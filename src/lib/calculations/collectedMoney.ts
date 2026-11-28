@@ -246,6 +246,25 @@ export function parseCollectionBalances(value: unknown): CollectionBalances | nu
   return result;
 }
 
+/**
+ * What a Game Club method can pay out of the till on a date: the month's money
+ * left for the method, capped by what the till holds on that day and every
+ * later one (get_collection_balances). The database refuses an expense or an
+ * exchange that would leave the till negative on any day (146, 169), and money
+ * already collected is no longer in the till, so the month figure alone offers
+ * too much. Without a till figure (dollars, or before migration 169) the month
+ * figure stands; without a month figure (before 125) nothing is limited.
+ */
+export function tillSpendableAmount(
+  monthLeft: number | null,
+  balances: CollectionBalances | null,
+  method: string,
+): number | null {
+  if (monthLeft === null) return null;
+  const till = balances && isCollectedMethod(method) ? balances[method].till : null;
+  return till === null ? monthLeft : Math.min(monthLeft, till);
+}
+
 /** One line of the collected money ledger: a collect (every method of one save), an expense, or a move to the reserve. */
 export interface CollectedLedgerEntry extends ByCollectedMethod {
   kind: CollectedMoneyMove['kind'];

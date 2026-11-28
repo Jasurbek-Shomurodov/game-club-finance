@@ -37,7 +37,7 @@ import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods } from
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
-import type { CollectionBalances } from '@/lib/calculations/collectedMoney';
+import { tillSpendableAmount, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import type { ExpensePaymentMethod } from '@/types';
 
 // The reserve is the owner's own money, apart from Game Club and Bar: it holds sums and dollars only (155).
@@ -142,7 +142,7 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
   const reserve = reserveQuery.data;
   const onReserve = form.payment_source === 'reserve';
   const onCollected = form.payment_source === 'collected';
-  // What collected money can pay per method on the expense's day (169); null before the migration.
+  // What the till and collected money can pay per method on the expense's day (169); null before the migration.
   const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
     selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null
   ), [form.date, selectedClubId]);
@@ -157,11 +157,17 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
   ), [enabledPaymentMethods, isOwner]);
   const paymentMethods = methodsFor(form.payment_source);
 
-  /** What each offered method still holds, or null when it is not limited (Bar money, or before migration 125). */
+  /**
+   * What each offered method still holds, or null when it is not limited (Bar
+   * money, or before migration 125). Game Club money is what is left for the
+   * month and still in the till on the expense's day: the database refuses an
+   * expense that would leave the till negative on any day (169).
+   */
   function heldBy(method: ExpensePaymentMethod): number | null {
     if (onReserve) return method === 'usd' ? dollarsHeld : reserve?.sums ?? null;
     if (onCollected) return method === 'usd' ? null : collectedQuery.data?.[method].collected ?? null;
-    return form.payment_source === 'game_club' ? balanceQuery.data?.balances[method] ?? null : null;
+    if (form.payment_source !== 'game_club') return null;
+    return tillSpendableAmount(balanceQuery.data?.balances[method] ?? null, collectedQuery.data, method);
   }
   const showsBalances = paymentMethods.some((method) => heldBy(method) !== null);
 
@@ -377,6 +383,8 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
         setError(expenseErrorMessage(code));
         // Money was spent meanwhile: show what is left now.
         if (code === 'INSUFFICIENT_BALANCE' || code === 'DOLLAR_COST_UNKNOWN') void balanceQuery.reload({ silent: true });
+        // The till limit comes from the same read as collected money.
+        if (code === 'INSUFFICIENT_BALANCE') void collectedQuery.reload({ silent: true });
         if (code === 'RESERVE_INSUFFICIENT') void reserveQuery.reload({ silent: true });
         if (code === 'COLLECTED_INSUFFICIENT') void collectedQuery.reload({ silent: true });
         // The plan was archived or changed meanwhile: drop it and show the current list.

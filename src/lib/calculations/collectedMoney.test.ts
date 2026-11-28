@@ -12,6 +12,7 @@ import {
   summarizeCollectedMoney,
   summarizeCollectedMoneyThrough,
   summarizeMoneyWhereabouts,
+  tillSpendableAmount,
   type CollectedMoneyMove,
 } from './collectedMoney';
 
@@ -66,6 +67,35 @@ describe('parseCollectedMoneyMoves', () => {
       null,
     ])).toEqual([{ kind: 'collect', id: 'r1', date: '2026-11-02', method: 'cash', amount: 100, comment: 'x', createdBy: 'u', createdAt: 't' }]);
     expect(parseCollectedMoneyMoves(null)).toEqual([]);
+  });
+});
+
+describe('tillSpendableAmount', () => {
+  const balances = parseCollectionBalances({
+    cash: { till: 400_000, collected: 600_000 },
+    terminal: { till: 900_000, collected: 0 },
+    playstation: { till: 0, collected: 50_000 },
+  });
+
+  it('caps the month figure by what the till holds on the date', () => {
+    // The month left 1 000 000 in cash, but 600 000 was collected: the till has 400 000.
+    expect(tillSpendableAmount(1_000_000, balances, 'cash')).toBe(400_000);
+    expect(tillSpendableAmount(0, balances, 'playstation')).toBe(0);
+    expect(tillSpendableAmount(200_000, balances, 'playstation')).toBe(0);
+  });
+
+  it('keeps the month figure when it is the smaller one, negatives included', () => {
+    expect(tillSpendableAmount(300_000, balances, 'terminal')).toBe(300_000);
+    expect(tillSpendableAmount(-50_000, balances, 'terminal')).toBe(-50_000);
+  });
+
+  it('falls back to the month figure without a till figure', () => {
+    expect(tillSpendableAmount(1_000_000, null, 'cash')).toBe(1_000_000);
+    expect(tillSpendableAmount(120, balances, 'usd')).toBe(120);
+  });
+
+  it('limits nothing without a month figure', () => {
+    expect(tillSpendableAmount(null, balances, 'cash')).toBeNull();
   });
 });
 

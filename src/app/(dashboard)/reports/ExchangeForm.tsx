@@ -24,8 +24,10 @@ import {
   exchangeReceivedAmount,
   type ExchangeMethod,
 } from '@/lib/calculations/moneyExchanges';
+import { tillSpendableAmount, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { fetchExpenseMethodBalances, type ExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
+import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useCollectedDay } from '@/lib/useCollectedDay';
@@ -71,6 +73,21 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
   ), [form.date, selectedClubId]);
   const balanceQuery = useClubQuery<ExpenseMethodBalances | null>(loadBalances, null);
   const balances = balanceQuery.loading ? null : balanceQuery.data?.balances ?? null;
+  // What the till holds per method on the exchange's day (169): the database
+  // refuses an exchange that leaves the till negative on any day, and money
+  // already collected is no longer in it. Null before the migration.
+  const loadTill = useCallback(async (): Promise<CollectionBalances | null> => (
+    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null
+  ), [form.date, selectedClubId]);
+  const tillQuery = useClubQuery<CollectionBalances | null>(loadTill, null);
+  /**
+   * What the "from" method can give: the month's money left, capped by the
+   * till on the date. Unknown until both reads land, so the limit never shrinks
+   * under a typed amount.
+   */
+  const availableFor = (method: ExchangeMethod): number | null => (
+    balances && !tillQuery.loading ? tillSpendableAmount(balances[method], tillQuery.data, method) : null
+  );
   // A date whose money was collected is closed (097); say so before saving.
   const dayClosed = useCollectedDay(selectedClubId, form.date);
   const [saving, setSaving] = useState(false);
@@ -108,7 +125,8 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
       // Leaving dollars for som: som amounts are whole, so show what will be saved.
       if (current.from === 'usd' && next.from !== 'usd') next.amount = formatCurrencyInput(current.amount);
       // The amount cannot exceed what the "from" method holds.
-      const limit = balances ? Math.max(0, balances[next.from]) : null;
+      const held = availableFor(next.from);
+      const limit = held === null ? null : Math.max(0, held);
       if (limit !== null && (field === 'amount' || field === 'from')) {
         const typed = next.from === 'usd' ? parseDecimalInput(next.amount) : parseCurrencyInput(next.amount);
         if (typed > limit) next.amount = next.from === 'usd' ? formatDecimalInput(limit) : formatCurrencyInput(limit);
@@ -122,7 +140,7 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
   const needsRate = exchangeNeedsRate(form.from, form.to);
   const rate = needsRate ? parseDecimalInput(form.rate) : null;
   const received = exchangeReceivedAmount(form.from, form.to, amount, rate);
-  const availableFrom = balances ? balances[form.from] : null;
+  const availableFrom = availableFor(form.from);
   const nothingAvailable = availableFrom !== null && availableFrom <= 0;
   const formatAmount = (method: ExchangeMethod, value: number) => (
     method === 'usd' ? formatDollars(value) : `${formatCurrency(value)} ${tc('currency')}`
@@ -197,7 +215,10 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
           note.reject(form.comment);
           return;
         }
-        if (body?.code === 'INSUFFICIENT_BALANCE') void balanceQuery.reload({ silent: true });
+        if (body?.code === 'INSUFFICIENT_BALANCE') {
+          void balanceQuery.reload({ silent: true });
+          void tillQuery.reload({ silent: true });
+        }
         const key = typeof body?.code === 'string' ? ERROR_KEYS[body.code] : undefined;
         setError(key ? t(`errors.${key}`) : t('saveError'));
         return;
@@ -214,6 +235,7 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
     }
     if (saved) {
       void balanceQuery.reload({ silent: true });
+      void tillQuery.reload({ silent: true });
       await onSaved?.();
     }
   }
