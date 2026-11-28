@@ -3,6 +3,7 @@ import type { OwnerProfitCarryover, OwnerWithdrawal } from '../../types';
 import {
   applyOwnerProfitCarryovers,
   allSourcesWithdrawable,
+  ownerLeftToTake,
   availableForPaymentMethod,
   buildOwnerProfitSnapshot,
   gameClubMoneyLeftByPaymentMethodByMonth,
@@ -288,5 +289,30 @@ describe('withdrawn by source for a month', () => {
       { date: '2026-10-01', amount: 9_999, payment_source: 'bar' },
     ], '2026-09')).toEqual({ game_club: 2_001_000, bar: 500_000 });
     expect(investedBySourceForMonth([], '2026-09')).toEqual({ game_club: 0, bar: 0 });
+  });
+});
+
+describe('ownerLeftToTake', () => {
+  it('counts each side from zero, so a short bar does not shrink the Game Club', () => {
+    expect(ownerLeftToTake({ gameClub: 1_000_000, bar: -300_000 })).toEqual({ total: 1_000_000, shares: [1, 0] });
+  });
+
+  it('adds both sides and splits the total between them', () => {
+    expect(ownerLeftToTake({ gameClub: 600_000, bar: 200_000 })).toEqual({ total: 800_000, shares: [0.75, 0.25] });
+  });
+
+  it('is zero with no shares when nothing is left on either side', () => {
+    expect(ownerLeftToTake({ gameClub: 0, bar: -50_000 })).toEqual({ total: 0, shares: [0, 0] });
+  });
+
+  it('with payment methods, equals what "All" lets the owner take', () => {
+    // 1 000 000 of Game Club profit, but the methods hold only 700 000: the rest is in dollars.
+    const methods = [500_000, -100_000, 0, 200_000];
+    const left = ownerLeftToTake({ gameClub: 1_000_000, bar: 300_000, gameClubMethods: methods });
+    expect(left.total).toBe(allSourcesWithdrawable(methods, 1_000_000, 300_000));
+    expect(left).toEqual({ total: 1_000_000, shares: [0.7, 0.3] });
+    // Methods never lift the Game Club above its month balance.
+    expect(ownerLeftToTake({ gameClub: 400_000, bar: -1, gameClubMethods: methods }).total)
+      .toBe(allSourcesWithdrawable(methods, 400_000, -1));
   });
 });

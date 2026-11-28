@@ -45,6 +45,7 @@ import {
   availableForPaymentMethod,
   carryoversForMonth,
   gameClubWithdrawalsByMethod,
+  ownerLeftToTake,
 } from '@/lib/calculations/ownerProfitSnapshot';
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { clampWithdrawalInput } from '@/lib/withdrawalInput';
@@ -362,10 +363,20 @@ export default function MoneyTakenPage() {
   });
   // PlayStation money is part of Game Club profit; its own card follows it without adding to the total.
   const playstationProfit = methodBreakdown.methods.find((row) => row.method === 'playstation') ?? null;
+  // Earned and withdrawn add both sides (the owner-approved exception); what is
+  // left is what "All" lets the owner take: each side from zero, and the Game
+  // Club's part limited to what its payment methods hold when it is taken by method.
+  const leftToTake = ownerLeftToTake({
+    gameClub: monthlyBalance?.gameClub.available ?? 0,
+    bar: monthlyBalance?.bar.available ?? 0,
+    gameClubMethods: methodsSupported ? Object.values(methodWithdrawable) : null,
+  });
   const overall = headlineSources.reduce(
-    (sum, side) => ({ earned: sum.earned + side.earned, withdrawn: sum.withdrawn + side.withdrawn, available: sum.available + side.available }),
-    { earned: 0, withdrawn: 0, available: 0 },
+    (sum, side) => ({ ...sum, earned: sum.earned + side.earned, withdrawn: sum.withdrawn + side.withdrawn }),
+    { earned: 0, withdrawn: 0, available: leftToTake.total },
   );
+  // The PlayStation card shows what the form lets the owner take from it: capped by Game Club money.
+  const playstationWithdrawable = methodWithdrawable.playstation ?? 0;
   const amountValue = parseCurrencyInput(form.amount);
   const amountValid = Number.isFinite(amountValue) && amountValue > 0 && amountValue <= withdrawable;
   // Carryovers move money between months of one source (and one Game Club method).
@@ -1057,23 +1068,23 @@ export default function MoneyTakenPage() {
             {!loading && overall.available > 0 ? (
               <div className="mt-5">
                 <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                  {headlineSources.map((side) => (
-                    side.available > 0 ? (
+                  {headlineSources.map((side, index) => (
+                    leftToTake.shares[index] > 0 ? (
                       <div
                         key={side.source}
                         className={cn('grow-x h-full transition-[width] duration-300 motion-reduce:transition-none', SOURCE_TINTS[side.source].bar)}
-                        style={{ width: `${(side.available / overall.available) * 100}%` }}
+                        style={{ width: `${leftToTake.shares[index] * 100}%` }}
                       />
                     ) : null
                   ))}
                 </div>
                 <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
-                  {headlineSources.map((side) => (
+                  {headlineSources.map((side, index) => (
                     <li key={side.source} className="flex items-center gap-1.5">
                       <span className={cn('h-2 w-2 shrink-0 rounded-full', SOURCE_TINTS[side.source].dot)} aria-hidden="true" />
                       {t(`sources.${side.source}`)}
                       <span className="font-medium tabular-nums text-gray-700">
-                        {formatPercentShare(Math.max(0, side.available) / overall.available, locale)}
+                        {formatPercentShare(leftToTake.shares[index], locale)}
                       </span>
                     </li>
                   ))}
@@ -1212,8 +1223,8 @@ export default function MoneyTakenPage() {
                                 </p>
                               </div>
                             </div>
-                            <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(playstationProfit.available)])}>
-                              {formatCurrency(playstationProfit.available)}
+                            <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(playstationWithdrawable)])}>
+                              {formatCurrency(playstationWithdrawable)}
                             </p>
                           </div>
                         ) : null}

@@ -203,6 +203,29 @@ export function allSourcesWithdrawable(
   return Math.max(0, Math.min(methods, gameClubAvailable)) + Math.max(0, barAvailable);
 }
 
+/**
+ * What the owner can still take from the two businesses together, and each
+ * side's share of it, the same as the "All" withdrawal allows
+ * (`allSourcesWithdrawable`). Each side counts from zero: a bar that is short
+ * this month does not take money away from the Game Club. When Game Club money
+ * is taken method by method (142), its part is what the methods hold, never
+ * more than its month balance, so profit held in dollars stays out. A negative
+ * side keeps its own figure on its card.
+ */
+export function ownerLeftToTake(input: {
+  gameClub: number;
+  bar: number;
+  /** What each Game Club payment method can give; null or absent before migration 142. */
+  gameClubMethods?: readonly number[] | null;
+}): { total: number; shares: [gameClub: number, bar: number] } {
+  const gameClub = input.gameClubMethods
+    ? allSourcesWithdrawable(input.gameClubMethods, input.gameClub, 0)
+    : Math.max(0, input.gameClub);
+  const bar = Math.max(0, input.bar);
+  const total = gameClub + bar;
+  return { total, shares: total > 0 ? [gameClub / total, bar / total] : [0, 0] };
+}
+
 export interface MonthCarryovers {
   /** Net carried per source: money in from the previous month minus money on to the next. */
   bySource: Record<OwnerWithdrawalSource, number>;
