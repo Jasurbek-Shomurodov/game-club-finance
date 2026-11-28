@@ -46,7 +46,7 @@ const EMPTY: MonthRows = { current: [], previous: [] };
  * against last month at the same point, the days still without an entry, a
  * calendar to jump to any day, and how the money came in.
  */
-export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethods, version, onSelectDate, monthDetailsHref }: {
+export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethods, version, onSelectDate, monthIncomeHref }: {
   clubId: string | null;
   /** The date open in the form; its month is shown. */
   date: string;
@@ -57,7 +57,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
   version: number;
   onSelectDate: (date: string) => void;
   /** Builds the link behind the month total, or returns nothing when the viewer may not open that page. */
-  monthDetailsHref?: (range: { from: string; to: string }) => string | undefined;
+  monthIncomeHref?: (range: { from: string; to: string }) => string | undefined;
 }) {
   const t = useTranslations('glance');
   const td = useTranslations('dailyCash');
@@ -133,7 +133,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
               value={formatCurrency(glance.total)}
               unit={currency}
               tone="success"
-              href={monthDetailsHref?.(monthRange(yearMonth))}
+              href={monthIncomeHref?.(monthRange(yearMonth))}
               hint={<ChangeHint ratio={change} label={t('vsSameDays', { month: formatYearMonth(previousMonth, locale) })} locale={locale} />}
             />
             <GlanceStat

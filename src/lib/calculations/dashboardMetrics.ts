@@ -666,6 +666,15 @@ export function calculateDashboardTotals(
   };
 }
 
+/**
+ * Game Club income's two parts: the daily cash entries (Reports' income list)
+ * and the new debt principal (the debts added in the period). The card that
+ * opens the first names both, so the list's total can be found on it.
+ */
+export function gameClubIncomeParts(totals: Pick<DashboardTotals, 'gameClubIncome' | 'debtIncome'>): { dailyCash: number; newDebts: number } {
+  return { dailyCash: totals.gameClubIncome - totals.debtIncome, newDebts: totals.debtIncome };
+}
+
 export function calculateInventoryValue(products: ProductValueRow[]): number {
   return products.reduce(
     (sum, product) => product.tracks_inventory === false

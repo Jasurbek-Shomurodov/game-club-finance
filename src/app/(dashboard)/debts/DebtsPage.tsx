@@ -45,6 +45,7 @@ import {
   metricGridClassName,
 } from '@/components/PresentationFoundation';
 import { DebtsSkeleton } from './DebtsSkeleton';
+import { DebtsPeriodCard } from './DebtsPeriodCard';
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cn } from '@/lib/utils';
@@ -72,6 +73,8 @@ import {
   summarizeDebts,
   type OpenDebtSort,
 } from '@/lib/calculations/debt';
+import { debtsAddedInRange, debtsOpenOn, debtsPeriodFilterFromParams } from '@/lib/calculations/debtPeriod';
+import type { LaterDebtPaymentRow } from '@/lib/calculations/dashboardSnapshot';
 import { getDebtDateIssue, validateDebtPayment } from '@/lib/validation';
 import { ChevronRight, CircleCheck, HandCoins, Plus, Users, Wallet } from 'lucide-react';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
@@ -95,6 +98,13 @@ function statusVariant(status: string): DebtStatusVariant {
 function remainingFor(debt: Pick<NewDebt, 'amount' | 'paid_amount'>): number {
   return calculateRemainingDebt(Number(debt.amount) || 0, Number(debt.paid_amount) || 0);
 }
+
+/** Payments dated after an "open on" day, with the debts they were read for. */
+interface LaterPaymentsRead {
+  key: string | null;
+  rows: LaterDebtPaymentRow[];
+}
+const EMPTY_LATER_PAYMENTS: LaterPaymentsRead = { key: null, rows: [] };
 
 /** A short list needs no search box. */
 const SEARCH_MIN_DEBTS = 6;
@@ -123,6 +133,15 @@ export default function DebtsPage() {
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   // A person picked in the command palette opens the list narrowed to them.
   usePageSearch('debts', setSearch);
+  // A dated figure opens the debts behind it: added in a period (`?from&to`) or open on a day (`?asOf`).
+  const periodFrom = searchParams.get('from');
+  const periodTo = searchParams.get('to');
+  const periodAsOf = searchParams.get('asOf');
+  const periodFilter = useMemo(
+    () => debtsPeriodFilterFromParams({ from: periodFrom, to: periodTo, asOf: periodAsOf }),
+    [periodFrom, periodTo, periodAsOf],
+  );
+  const openOnDate = periodFilter?.kind === 'openOn' ? periodFilter.asOf : null;
   const [sort, setSort] = useState<OpenDebtSort>('newest');
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentsError, setPaymentsError] = useState('');
@@ -198,6 +217,32 @@ export default function DebtsPage() {
     }
   }, [selectedClubId]);
   const { data: debts, loading, error: loadError, reload: reloadDebts } = useClubQuery<NewDebt[]>(loadDebts, []);
+
+  const paidAmountsKey = useMemo(() => `${debts.length}:${debts.reduce((sum, debt) => sum + (Number(debt.paid_amount) || 0), 0)}`, [debts]);
+  // The debts the later payments must be read for: a payment recorded here changes the paid
+  // amounts, and so the rebuilt balances. Rows read for any other key are not this view's.
+  const laterPaymentsKey = openOnDate && !loading ? `${selectedClubId}|${openOnDate}|${paidAmountsKey}` : null;
+  // Open on a past day: today's balances plus the payments dated after it rebuild that day's (append-only ledger).
+  const loadLaterPayments = useCallback(async (): Promise<LaterPaymentsRead> => {
+    if (!selectedClubId || !openOnDate || !laterPaymentsKey) return EMPTY_LATER_PAYMENTS;
+    const supabase = createClient();
+    const { data, error: fetchError } = await fetchAllRows<LaterDebtPaymentRow>(() => supabase
+      .from('debt_payments')
+      .select('debt_id,date,amount')
+      .eq('club_id', selectedClubId)
+      .gt('date', openOnDate)
+      .order('date', { ascending: true })
+      .order('id'));
+    if (fetchError) {
+      console.error('Failed to load later debt payments', fetchError);
+      throw fetchError;
+    }
+    return { key: laterPaymentsKey, rows: data ?? [] };
+  }, [selectedClubId, openOnDate, laterPaymentsKey]);
+  // Read once the debts are in, so the first load is not followed by a second one.
+  const laterPayments = useClubQuery<LaterPaymentsRead>(laterPaymentsKey ? loadLaterPayments : null, EMPTY_LATER_PAYMENTS);
+  // Until a read for the current debts has landed, that day's balances are unknown, not "nothing paid later".
+  const laterPaymentsKnown = laterPaymentsKey !== null && laterPayments.data.key === laterPaymentsKey;
 
   // Paid dates are read only once the paid list is open, and again whenever a debt becomes paid.
   const paidDebtsKey = debts.filter((d) => d.status === 'paid').map((d) => d.id).join(',');
@@ -495,6 +540,12 @@ export default function DebtsPage() {
     setShowPaid((value) => !value);
   };
   const { outstandingTotal, debtorCount, paidTotal } = useMemo(() => summarizeDebts(debts), [debts]);
+  const periodView = useMemo(() => {
+    if (!periodFilter) return null;
+    return periodFilter.kind === 'added'
+      ? debtsAddedInRange(debts, periodFilter)
+      : debtsOpenOn(debts, laterPayments.data.rows, periodFilter.asOf);
+  }, [debts, laterPayments.data, periodFilter]);
   /** Every debt, open ones first as on the page, with what is still owed. */
   function exportDebts(): ExportFile {
     const statusTone = { unpaid: 'danger', partial: 'warning', paid: 'success' } as const;
@@ -555,12 +606,12 @@ export default function DebtsPage() {
       />
 
       {loading ? (
-        <SkeletonStatus><DebtsSkeleton /></SkeletonStatus>
+        <SkeletonStatus><DebtsSkeleton period={periodFilter !== null} /></SkeletonStatus>
       ) : loadError ? (
         <LoadErrorAlert retrying={loading} onRetry={() => void reloadDebts()}>
           {t('loadError')}
         </LoadErrorAlert>
-      ) : debts.length === 0 ? (
+      ) : debts.length === 0 && !periodFilter ? (
         <Card>
           <EmptyState
             icon={Users}
@@ -572,6 +623,18 @@ export default function DebtsPage() {
         </Card>
       ) : (
         <>
+          {periodFilter && periodView && (
+            <DebtsPeriodCard
+              filter={periodFilter}
+              view={periodView}
+              loading={periodFilter.kind === 'openOn' && !laterPayments.error && (laterPayments.loading || !laterPaymentsKnown)}
+              error={periodFilter.kind === 'openOn' && Boolean(laterPayments.error)}
+              onRetry={() => void laterPayments.reload()}
+              onOpen={openDetail}
+              locale={locale}
+            />
+          )}
+
           <section className={cn(metricGridClassName, 'sm:grid-cols-3')}>
             <MetricCard
               label={t('outstandingTotal')}

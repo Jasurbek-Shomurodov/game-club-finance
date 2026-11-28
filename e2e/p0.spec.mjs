@@ -1098,6 +1098,21 @@ test('NET-001 losing the connection is said on the page, and the notice leaves w
   await expect(page.getByText('You are offline')).toHaveCount(0);
 });
 
+test('DEBT-007 the daily report\'s debt income opens the debts added that day, and Show all debts clears it', async ({ page }) => {
+  await page.goto(`/daily-report?date=${today}`);
+  await expect(page.getByRole('heading', { name: 'Daily Report', level: 1 })).toBeVisible();
+  await page.locator('#main-content').getByRole('link', { name: /^Debt Income/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/debts\\?from=${today}&to=${today}$`));
+  // The card's total is the figure that was tapped: the principal of the debts added that day.
+  const added = page.getByRole('region', { name: /^Added / });
+  await expect(added).toContainText(`${debts.length} debts added, ${uzs(debts.reduce((sum, debt) => sum + debt.amount, 0))}`);
+  for (const debt of debts) await expect(added).toContainText(debt.person_name);
+  await added.getByRole('link', { name: 'Show all debts' }).click();
+  await expect(page).toHaveURL(/\/debts$/);
+  await expect(page.getByRole('region', { name: /^Added / })).toHaveCount(0);
+  await expect(page.locator('#main-content')).toContainText('E2E Alibek');
+});
+
 test('EXP-001 Debts export downloads the list as a spreadsheet file', async ({ page }) => {
   await page.goto('/debts');
   await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();
@@ -1651,7 +1666,7 @@ test('SYS-001 the owner opens System sanity checks from the command palette and 
   await expect(checks.getByRole('listitem').first()).toContainText(`Total ${uzs(expected.gameClubIncome - debts.reduce((sum, debt) => sum + debt.amount, 0))} UZS`);
 });
 
-test('MD-001 the dashboard\'s income cards open the month\'s money details, and Best day jumps to that day', async ({ page }) => {
+test('MD-001 the dashboard\'s income card opens its entries, money left opens the month\'s money details, and Best day jumps to that day', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const [year, monthNumber] = today.split('-').map(Number);
@@ -1663,13 +1678,20 @@ test('MD-001 the dashboard\'s income cards open the month\'s money details, and 
 
   await page.goto('/dashboard');
   await expectDashboardAmount(page, 'Game Club Income', expected.gameClubIncome);
+  // Income opens the month's income entries in Reports, as the daily report's income does; the card
+  // names both its parts, so the list's total (the daily cash) is on it.
+  const newDebts = debts.reduce((sum, debt) => sum + debt.amount, 0);
+  await expect.poll(() => pageText(page)).toContain(`Daily cash ${uzs(expected.gameClubIncome - newDebts)} UZS · New debts ${uzs(newDebts)} UZS`);
   await main.getByRole('link', { name: /^Game Club Income/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/reports\\?${range}&category=income$`));
+  await page.goto('/dashboard');
+  await main.getByRole('link', { name: /^Total Money Left/ }).click();
   await expect(page).toHaveURL(new RegExp(`/game-club-money-details\\?${range}$`));
   await expect(page.getByRole('heading', { name: 'Total Money Left calculation', level: 1 })).toBeVisible();
-  // The headline: what was collected, less what the game club paid, is the money left.
+  // The headline: what was collected, less what the game club paid and moved to the reserve, is the money left.
   await expectDashboardAmount(page, 'Total Money Left', expected.gameClubMoneyLeft);
   await expectDashboardAmount(page, 'Total collected', collected);
-  await expectDashboardAmount(page, 'Game club expenses', expected.gameClubExpenses);
+  await expectDashboardAmount(page, 'Expenses and reserve moves', expected.gameClubExpenses);
   // The fixture has one business day, closed until it is asked for.
   const day = main.getByRole('button', { name: /Left for day/ });
   await expect(day).toHaveCount(1);

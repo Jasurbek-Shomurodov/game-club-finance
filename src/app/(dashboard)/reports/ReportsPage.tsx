@@ -622,7 +622,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   );
   // Game Club spending by category for the period, each slice opening its entries.
   const spendingSlices = useMemo(() => toDonutSlices(
-    expenseTotalsByCategory(reportRows.expenses, 'game_club').map(({ category, value }) => ({ key: category, label: expenseCategoryLabel(category), value })),
+    // Reserve-paid purchases included, like the card above and the list each slice opens.
+    expenseTotalsByCategory(reportRows.expenses, 'game_club', { includeReservePaid: true }).map(({ category, value }) => ({ key: category, label: expenseCategoryLabel(category), value })),
     { key: 'other', label: tg('other') },
     (category) => showCloseout(`expense:${category}`, 'game_club'),
   // Labels and the click handler only read stable translators and setters.
@@ -1406,7 +1407,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         <>
           <section className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')}>
             <SummaryCard loading={loading} onClick={() => showCloseout('money_in', null)} label={t('totalCollected')} value={report.totalCollected} icon={WalletCards} tone="success" />
-            <SummaryCard loading={loading} onClick={() => showCloseout('expense', 'game_club')} label={t('gameClubExpenses')} value={report.gameClubExpenses} icon={ReceiptText} tone="danger" />
+            {/* Every Game Club expense, as on the Dashboard, so its list adds up to it; the reserve's part took no Game Club money. */}
+            <SummaryCard
+              loading={loading}
+              onClick={() => showCloseout('expense', 'game_club')}
+              label={t('gameClubExpenses')}
+              value={report.gameClubAllExpenses}
+              icon={ReceiptText}
+              tone="danger"
+              helper={report.gameClubReservePaidExpenses > 0 ? <>{t('reservePaidExpenses')}: <Money amount={report.gameClubReservePaidExpenses} /></> : undefined}
+            />
             <SummaryCard
               loading={loading}
               href={moneyDetailsHref('game_club', range)}
@@ -1452,7 +1462,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                       <DailyInOutChart
                         data={dailyFlow}
                         incomeLabel={t('dailyChartIncome')}
-                        expensesLabel={t('gameClubExpenses')}
+                        expensesLabel={t('dailyChartExpenses')}
                         legendLabel={t('dailyChartTitle')}
                         incomeColor="rgb(var(--c-primary-600))"
                         currency={tc('currency')}

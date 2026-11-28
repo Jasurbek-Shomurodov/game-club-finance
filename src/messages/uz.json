@@ -140,6 +140,8 @@
     "bestDay": "Eng yaxshi kun",
     "worstDay": "Eng kuchsiz kun",
     "averagePerDay": "Kunlik o‘rtacha",
+    "moneyLeftPerDay": "Kunlik o‘rtacha qoldiq",
+    "collectedPerDay": "Kunlik o‘rtacha yig‘ilgan",
     "daysCount": "{count, plural, other {# kun}}",
     "moneyLeftForPeriod": "Davr uchun qoldiq",
     "totalCollected": "Jami tushum",
@@ -157,6 +159,9 @@
     "gameClubMoneyCalculation": "O'yin klubi pul qoldig'i hisobi",
     "debtPaymentsCollected": "Qarz to'lovlari",
     "gameClubPaidExpenses": "O'yin klubi xarajatlari",
+    "incomeParts": "Kunlik kassa {cash} · Yangi qarzlar {debts}",
+    "expensesAndReserveMoves": "Xarajatlar va jamg'arma harakatlari",
+    "reserveMovesNet": "Jamg'arma harakatlari",
     "noGameClubMoneyData": "Bu davr uchun o'yin klubi hisob-kitob ma'lumotlari yo'q",
     "barSales": "Bar savdosi",
     "stockPurchase": "Ombor xaridi",
@@ -207,6 +212,7 @@
     "title": "Moliyaviy tahlil",
     "loadError": "Tahlilni yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.",
     "moneyIn": "Kirim",
+    "incomeParts": "Kirim: kunlik kassa {cash} · yangi qarzlar {debts}",
     "spent": "Sarflangan",
     "profit": "Foyda",
     "vsPrevious": "oldingi oyga nisbatan",
@@ -551,6 +557,7 @@
     "exchangeDeleteSpent": "Bu almashtirishni o‘chirib bo‘lmaydi: undan kelgan pul allaqachon sarflangan yoki almashtirilgan. Avval o‘sha keyingi yozuvlarni o‘chiring.",
     "deleteEntryConfirmDetailed": "{date} sanasidagi «{category}» ({type}, {amount}) o'chirilsinmi? Bu amalni qaytarib bo'lmaydi.",
     "gameClubExpenses": "Klub xarajatlari",
+    "reservePaidExpenses": "Jamg'armadan to'langan",
     "gameClubLeft": "Klub qoldig‘i",
     "categoryUpdated": "Toifa o'zgartirildi",
     "categoryUpdateError": "Toifani o'zgartirib bo'lmadi. Qayta urinib ko'ring.",
@@ -679,8 +686,9 @@
       "noMatches": "Bu filtrlarga mos hech narsa yo‘q."
     },
     "dailyChartTitle": "O‘yin klubi kunlar bo‘yicha",
-    "dailyChartDesc": "Davrning har bir kunida yig‘ilgan daromad va o‘yin klubi to‘lagan xarajatlar.",
+    "dailyChartDesc": "Davrning har bir kunida yig‘ilgan daromad va klub pulidan to‘langan xarajatlar. Jamg'armadan to'langan xaridlar bunga kirmaydi.",
     "dailyChartIncome": "Daromad",
+    "dailyChartExpenses": "Klub pulidan to‘langan",
     "fromEarlierThisMonth": "Shu oyning oldingi kunlaridan",
     "usdPeriodChange": "Davr ichida",
     "usdHeldNote": "Davrning oxirgi kunidagi qoldiq; nom ostidagi qator — davr ichida sotib olingan minus sotilgan va sarflangan."
@@ -1288,7 +1296,20 @@
     "personTotal": "Ochiq qarzlar: {count} ta, jami",
     "detailsAge": "Muddati",
     "detailsRecordedAt": "Yozilgan",
-    "detailsNoPayments": "Hali to'lov yo'q"
+    "detailsNoPayments": "Hali to'lov yo'q",
+    "period": {
+      "added": "{period} qo‘shilgan",
+      "openOn": "{date} holatiga ochiq",
+      "addedSummary": "{count} ta qarz qo‘shilgan, {amount}",
+      "openSummary": "{count} ta qarz ochiq, qarz {amount}",
+      "remainingNow": "Hozirgi qoldiq",
+      "remainingThen": "O‘sha kungi qoldiq",
+      "ofAmount": "{amount} dan",
+      "clear": "Barcha qarzlarni ko‘rsatish",
+      "emptyAdded": "Bu davrda qarz qo‘shilmagan.",
+      "emptyOpen": "Bu kun oxirida ochiq qarz bo‘lmagan.",
+      "loadError": "Bu kun uchun to‘lovlarni yuklab bo‘lmadi."
+    }
   },
   "dailyReport": {
     "title": "Kunlik hisobot",

@@ -147,6 +147,8 @@ export interface AmountCardProps extends TappableCardProps {
   subMetric?: { label: string; amount: number | null; unavailableLabel?: string };
   /** Phrasing content only (it sits in a `<p>`); separate lines as block spans. */
   helper?: ReactNode;
+  /** Lines the helper takes, for the loading placeholder; defaults to one. */
+  helperLines?: number;
   /** The amount day by day, drawn as a small trend line beside it; needs at least two values. */
   sparkline?: readonly number[];
   loading?: boolean;
@@ -166,6 +168,7 @@ export function AmountCard({
   comparisonGoodWhen = 'up',
   subMetric,
   helper,
+  helperLines = 1,
   sparkline,
   loading = false,
   tone = 'default',
@@ -213,7 +216,9 @@ export function AmountCard({
         )
       ) : null}
       {loading ? (
-        <Skeleton className="mt-3 h-3 w-3/4 bg-gray-100" />
+        Array.from({ length: Math.max(1, helperLines) }, (_, index) => (
+          <Skeleton key={index} className={cn('h-3 bg-gray-100', index === 0 ? 'mt-3 w-3/4' : 'mt-2 w-2/3')} />
+        ))
       ) : helper ? <p className="mt-2 text-xs leading-5 text-gray-500">{helper}</p> : null}
       {!loading && subMetric ? (
         <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-gray-100 pt-3">

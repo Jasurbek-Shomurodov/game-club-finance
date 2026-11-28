@@ -42,6 +42,7 @@ import {
   buildDailySalesLines,
   countDashboardRangeDays,
   countDashboardRangeDaysThroughDate,
+  gameClubIncomeParts,
   percentChange,
   projectRangeIncome,
   withRunningDailyAverages,
@@ -62,7 +63,7 @@ import {
   markPerformanceRpcMissing,
   shouldTryPerformanceRpc,
 } from '@/lib/supabase/performanceRpc';
-import { closingStockHref, dailyReportHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { closingStockHref, dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 import { expenseTotalsByCategory, periodProgress, valuesByDate } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 import { chartColors } from '@/components/dashboard/ChartCard';
@@ -322,10 +323,11 @@ export default function DashboardPage({
   const canOpenReports = Boolean(pathIfAllowed('/reports'));
   const canOpenGameClubDetails = Boolean(pathIfAllowed('/game-club-money-details'));
   const canOpenBarDetails = Boolean(pathIfAllowed('/bar-money-details'));
+  const canOpenAnalysis = Boolean(pathIfAllowed('/financial-analysis'));
   const glanceLinks = useMemo(() => ({
-    game_club: { moneyDetails: canOpenGameClubDetails, dailyReport: canOpenDailyReport, reports: canOpenReports },
-    bar: { moneyDetails: canOpenBarDetails, dailyReport: canOpenDailyReport, reports: canOpenReports },
-  }), [canOpenBarDetails, canOpenDailyReport, canOpenGameClubDetails, canOpenReports]);
+    game_club: { moneyDetails: canOpenGameClubDetails, dailyReport: canOpenDailyReport, reports: canOpenReports, financialAnalysis: canOpenAnalysis },
+    bar: { moneyDetails: canOpenBarDetails, dailyReport: canOpenDailyReport, reports: canOpenReports, financialAnalysis: canOpenAnalysis },
+  }), [canOpenAnalysis, canOpenBarDetails, canOpenDailyReport, canOpenGameClubDetails, canOpenReports]);
   // The month so far, day by day, as the small line beside each income figure.
   const sparkDays = useMemo(
     () => data.trend.filter((row) => row.date <= businessToday),
@@ -354,6 +356,9 @@ export default function DashboardPage({
     return projected === null ? undefined : `${t('onPaceFor')}: ${formatCurrency(projected)} ${currency}`;
   };
 
+
+  const gameClubIncomeSplit = gameClubIncomeParts(totals);
+  const gameClubPace = paceNote(totals.gameClubIncome, averageGameClubDayCount);
 
   const gameClubDetailsHref = canOpenGameClubDetails ? moneyDetailsHref('game_club', range) : undefined;
   const barDetailsHref = canOpenBarDetails ? moneyDetailsHref('bar', range) : undefined;
@@ -434,13 +439,21 @@ export default function DashboardPage({
               loading={loading}
               currency={currency}
               label={t('gameClubIncome')}
-              href={gameClubDetailsHref}
+              // The income entries behind it, as the daily report opens them.
+              href={pathIfAllowed('/reports') && reportsHref(range, { category: 'income' })}
               amount={totals.gameClubIncome}
               icon={SIDE_ICONS.gameClub}
               accent="primary"
               tone="success"
               comparison={comparisonFor(comparison.gameClub.current.gameClubIncome, comparison.gameClub.previous.gameClubIncome)}
-              helper={paceNote(totals.gameClubIncome, averageGameClubDayCount)}
+              // The list it opens holds the daily cash only: name both parts, so its total is on the card.
+              helper={(
+                <>
+                  <span className="block">{t('incomeParts', { cash: `${formatCurrency(gameClubIncomeSplit.dailyCash)} ${currency}`, debts: `${formatCurrency(gameClubIncomeSplit.newDebts)} ${currency}` })}</span>
+                  {gameClubPace && <span className="block">{gameClubPace}</span>}
+                </>
+              )}
+              helperLines={isCurrentMonth ? 2 : 1}
               sparkline={gameClubSpark}
             />
             {/* PlayStation money is part of Game Club income, collected with the daily cash. */}
@@ -475,7 +488,8 @@ export default function DashboardPage({
               loading={loading}
               currency={currency}
               label={t('gameClubNetProfit')}
-              href={gameClubDetailsHref}
+              // Accounting profit: Financial Analysis of the month shows it; money details show cash left.
+              href={pathIfAllowed('/financial-analysis') && financialAnalysisHref(month)}
               amount={totals.gameClubProfit}
               icon={totals.gameClubProfit < 0 ? ArrowDownRight : ArrowUpRight}
               accent="primary"
@@ -582,9 +596,10 @@ export default function DashboardPage({
                     loading={loading}
                     items={[
                       { href: gameClubDetailsHref, label: t('totalMoneyLeft'), helper: t('totalMoneyLeftDesc'), amount: totals.gameClubMoneyLeft, currency, tone: toneForAmount(totals.gameClubMoneyLeft) },
-                      { href: pathIfAllowed('/debts'), label: isCurrentMonth ? t('activeDebts') : t('activeDebtsOn', { date: formatDateShort(range.to, locale) }), helper: t('activeDebtsDesc', { count: totals.activeDebtCount }), amount: totals.activeDebts, currency, tone: totals.activeDebts > 0 ? 'danger' : 'default' },
-                      { href: gameClubDetailsHref, label: t('averageDailyIncome'), helper: t('averageDailyClubIncomeDesc'), amount: averageGameClubIncome, currency },
-                      { href: gameClubDetailsHref, label: t('averageWeeklyIncome'), helper: t('averageWeeklyClubIncomeDesc'), amount: averageWeeklyGameClubIncome, currency },
+                      { href: pathIfAllowed('/debts') && (isCurrentMonth ? debtsHref() : debtsHref({ asOf: range.to })), label: isCurrentMonth ? t('activeDebts') : t('activeDebtsOn', { date: formatDateShort(range.to, locale) }), helper: t('activeDebtsDesc', { count: totals.activeDebtCount }), amount: totals.activeDebts, currency, tone: totals.activeDebts > 0 ? 'danger' : 'default' },
+                      // Income with new debts over the days through the latest entry: no other page shows it, so it stays plain.
+                      { label: t('averageDailyIncome'), helper: t('averageDailyClubIncomeDesc'), amount: averageGameClubIncome, currency },
+                      { label: t('averageWeeklyIncome'), helper: t('averageWeeklyClubIncomeDesc'), amount: averageWeeklyGameClubIncome, currency },
                     ]}
                   />
                 ),
@@ -599,8 +614,8 @@ export default function DashboardPage({
                     items={[
                       { href: barDetailsHref, label: t('barMoneyLeft'), helper: t('barMoneyLeftDesc'), amount: totals.barIncome, currency, tone: toneForAmount(totals.barIncome) },
                       { href: isCurrentMonth ? productsHref : pathIfAllowed('/closing-stock') && closingStockHref(range.to), label: t('inventoryValue'), helper: inventoryNote, amount: totals.inventoryValue, currency },
-                      { href: barDetailsHref, label: t('averageDailyIncome'), helper: t('averageDailyBarIncomeDesc'), amount: averageBarIncome, currency },
-                      { href: barDetailsHref, label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
+                      { label: t('averageDailyIncome'), helper: t('averageDailyBarIncomeDesc'), amount: averageBarIncome, currency },
+                      { label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
                     ]}
                   />
                 ),

@@ -30,6 +30,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import {
+  gameClubIncomeParts,
   getDashboardComparisonRange,
   getSideComparisonRanges,
   percentChange,
@@ -431,6 +432,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
   const methodName = (method: PaymentMethodFlowRow['method']) => td(method);
 
   const { indicators } = analysis;
+  const gameClubIncomeSplit = gameClubIncomeParts(analysis.totals);
   const comparisonLabel = t('vsPrevious');
   const compare = (now: number, before: number) => {
     const value = percentChange(now, before);
@@ -456,8 +458,14 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
           <div className="grid gap-3 lg:grid-cols-2">
             <SideScorecard
               title={td('gameClub')}
-              detailsHref={moneyDetailsHref('game_club', range)}
-              spentHref={reportsHref(range, { category: 'expense', source: 'game_club' })}
+              // Income opens its entries; every Game Club expense is in Reports; profit is this page's own figure.
+              incomeHref={canOpenReports ? reportsHref(range, { category: 'income' }) : undefined}
+              // Money in also counts new debts, which the income list does not: name both parts.
+              incomeNote={t('incomeParts', {
+                cash: `${formatCurrency(gameClubIncomeSplit.dailyCash)} ${currency}`,
+                debts: `${formatCurrency(gameClubIncomeSplit.newDebts)} ${currency}`,
+              })}
+              spentHref={canOpenReports ? reportsHref(range, { category: 'expense', source: 'game_club' }) : undefined}
               icon={SIDE_ICONS.gameClub}
               accent="primary"
               color={chartColors.primary}
@@ -473,8 +481,8 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
             />
             <SideScorecard
               title={td('bar')}
-              detailsHref={moneyDetailsHref('bar', range)}
-              spentHref={reportsHref(range, { category: 'expense', source: 'bar' })}
+              // Bar sales are what bar money details collect; spent (goods cost and expenses) and profit are shown only here.
+              incomeHref={moneyDetailsHref('bar', range)}
               icon={SIDE_ICONS.bar}
               accent="bar"
               color={chartColors.orange}

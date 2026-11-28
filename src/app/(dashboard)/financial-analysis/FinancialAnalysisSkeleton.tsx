@@ -15,7 +15,8 @@ export function FinancialAnalysisSkeleton({ view = 'monthly' }: { view?: 'monthl
   return (
     <div className="space-y-6" aria-hidden="true">
       <div className="grid gap-3 lg:grid-cols-2">
-        <SideScorecardSkeleton />
+        {/* The game club's card has its money-in line; the bar's has none. */}
+        <SideScorecardSkeleton note />
         <SideScorecardSkeleton />
       </div>
       <AnalysisBodySkeleton />

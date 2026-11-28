@@ -95,7 +95,7 @@ import {
   summarizeCashShortages,
   type CashShortageSummary,
 } from '@/lib/calculations/cashShortages';
-import { financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { OwnerProfitTrend, OwnerProfitTrendSkeleton } from './OwnerProfitTrend';
 
@@ -1043,11 +1043,11 @@ export default function MoneyTakenPage() {
                 )}
               </div>
 
-              {/* Earned and withdrawn for both businesses, each a link to where it comes from. */}
+              {/* Earned and withdrawn for both businesses. No page shows the two sides' cash earned
+                  together, so Earned stays plain (each side's card links to its own); Withdrawn opens the history. */}
               <div className="grid gap-3 sm:grid-cols-2 lg:min-w-96">
                 <StatTile
                   variant="soft"
-                  href={financialAnalysisHref(form.month)}
                   icon={TrendingUp}
                   label={t('hero.earned')}
                   value={loading ? '—' : formatCurrency(overall.earned)}

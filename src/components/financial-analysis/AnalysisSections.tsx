@@ -60,7 +60,7 @@ const FIGURE_TILE = 'min-w-0 rounded-xl bg-gray-50 px-3 py-2.5 max-sm:flex max-s
  * margin ring and the daily average. The game club and the bar each get one;
  * the two are never added together.
  */
-export function SideScorecard({ title, icon: Icon, accent = 'neutral', color, incomeLabel, now, compareNow = now, before, compare, loading, currency, locale, detailsHref, spentHref, labels }: {
+export function SideScorecard({ title, icon: Icon, accent = 'neutral', color, incomeLabel, now, compareNow = now, before, compare, loading, currency, locale, incomeHref, spentHref, profitHref, incomeNote, labels }: {
   title: string;
   icon: LucideIcon;
   /** Kept for call-site compatibility; the icon tile takes its colour from `accent`. */
@@ -77,11 +77,15 @@ export function SideScorecard({ title, icon: Icon, accent = 'neutral', color, in
   loading: boolean;
   currency: string;
   locale: string;
-  detailsHref?: string;
+  /** Each figure opens a page that shows that same figure for the period; one without such a page stays plain. */
+  incomeHref?: string;
   spentHref?: string;
+  profitHref?: string;
+  /** One line under the figures saying what money in is made of, so the list `incomeHref` opens can be found in it. */
+  incomeNote?: ReactNode;
   labels: { spent: string; profit: string; margin: string; perDay: string; kept: string };
 }) {
-  if (loading) return <SideScorecardSkeleton />;
+  if (loading) return <SideScorecardSkeleton note={incomeNote !== undefined} />;
   const margin = now.marginPct === null ? null : now.marginPct / 100;
   const marginText = margin === null ? '—' : formatPercentShare(margin, locale, 1);
   // Without income there is nothing to split: the bar stays empty and the shares read "—".
@@ -91,9 +95,9 @@ export function SideScorecard({ title, icon: Icon, accent = 'neutral', color, in
   const spentText = hasIncome ? formatPercentShare(spentShare, locale) : '—';
   const keptText = hasIncome ? formatPercentShare(keptShare, locale) : '—';
   const figures: Array<{ key: string; label: string; amount: number; tone: MetricTone; href?: string; goodWhen: 'up' | 'down'; compared: number; previous?: number }> = [
-    { key: 'in', label: incomeLabel, amount: now.income, tone: 'default', href: detailsHref, goodWhen: 'up', compared: compareNow.income, previous: before?.income },
+    { key: 'in', label: incomeLabel, amount: now.income, tone: 'default', href: incomeHref, goodWhen: 'up', compared: compareNow.income, previous: before?.income },
     { key: 'spent', label: labels.spent, amount: now.spent, tone: 'danger', href: spentHref, goodWhen: 'down', compared: compareNow.spent, previous: before?.spent },
-    { key: 'profit', label: labels.profit, amount: now.left, tone: toneForAmount(now.left), href: detailsHref, goodWhen: 'up', compared: compareNow.left, previous: before?.left },
+    { key: 'profit', label: labels.profit, amount: now.left, tone: toneForAmount(now.left), href: profitHref, goodWhen: 'up', compared: compareNow.left, previous: before?.left },
   ];
   return (
     <Card as="section" aria-label={title}>
@@ -144,6 +148,8 @@ export function SideScorecard({ title, icon: Icon, accent = 'neutral', color, in
         })}
       </div>
 
+      {incomeNote && <p className="mt-2 text-xs leading-5 text-gray-500">{incomeNote}</p>}
+
       <div className="mt-4">
         <div className="flex h-2.5 overflow-hidden rounded-full bg-gray-100" role="img" aria-label={`${labels.spent} ${spentText}, ${labels.kept} ${keptText}`}>
           {hasIncome && <span className="grow-x h-full bg-danger-500/80 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${spentShare * 100}%` }} />}
@@ -159,8 +165,8 @@ export function SideScorecard({ title, icon: Icon, accent = 'neutral', color, in
   );
 }
 
-/** Placeholder in the scorecard's shape: header and ring, three figures, the spent/kept bar and its legend. */
-export function SideScorecardSkeleton() {
+/** Placeholder in the scorecard's shape: header and ring, three figures (and the money-in line under them), the spent/kept bar and its legend. */
+export function SideScorecardSkeleton({ note = false }: { /** The card has its money-in line under the figures. */ note?: boolean } = {}) {
   return (
     <SkeletonCard>
       <div className="flex items-center gap-3">
@@ -179,6 +185,7 @@ export function SideScorecardSkeleton() {
           </div>
         ))}
       </div>
+      {note && <Skeleton className="mt-3 h-3 w-64 max-w-full bg-gray-100" />}
       <Skeleton className="mt-4 h-2.5 w-full rounded-full bg-gray-100" />
       <div className="mt-2 flex flex-wrap justify-between gap-3">
         <Skeleton className="h-3 w-20 bg-gray-100" />

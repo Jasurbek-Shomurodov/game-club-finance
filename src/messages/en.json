@@ -140,6 +140,8 @@
     "bestDay": "Best day",
     "worstDay": "Weakest day",
     "averagePerDay": "Average per day",
+    "moneyLeftPerDay": "Money left per day",
+    "collectedPerDay": "Collected per day",
     "daysCount": "{count, plural, one {# day} other {# days}}",
     "moneyLeftForPeriod": "Left for period",
     "totalCollected": "Total collected",
@@ -157,6 +159,9 @@
     "gameClubMoneyCalculation": "Total Money Left calculation",
     "debtPaymentsCollected": "Debt payments",
     "gameClubPaidExpenses": "Game club expenses",
+    "incomeParts": "Daily cash {cash} · New debts {debts}",
+    "expensesAndReserveMoves": "Expenses and reserve moves",
+    "reserveMovesNet": "Reserve moves",
     "noGameClubMoneyData": "No game club calculation data for this period",
     "barSales": "Bar Sales",
     "stockPurchase": "Stock Purchase",
@@ -207,6 +212,7 @@
     "title": "Financial Analysis",
     "loadError": "Could not load the analysis. Check your connection and try again.",
     "moneyIn": "Money in",
+    "incomeParts": "Money in: daily cash {cash} · new debts {debts}",
     "spent": "Spent",
     "profit": "Profit",
     "vsPrevious": "vs previous month",
@@ -551,6 +557,7 @@
     "exchangeDeleteSpent": "This exchange can't be deleted: the money it brought in has already been spent or exchanged. Delete those later entries first.",
     "deleteEntryConfirmDetailed": "Delete “{category}” ({type}, {amount}) from {date}? This cannot be undone.",
     "gameClubExpenses": "Game club expenses",
+    "reservePaidExpenses": "Paid from the reserve",
     "gameClubLeft": "Game club left",
     "categoryUpdated": "Category changed",
     "categoryUpdateError": "Could not change the category. Try again.",
@@ -679,8 +686,9 @@
       "noMatches": "Nothing matches these filters."
     },
     "dailyChartTitle": "Game Club day by day",
-    "dailyChartDesc": "Income collected and Game Club expenses paid each day of the period.",
+    "dailyChartDesc": "Income collected and the expenses Game Club money paid each day of the period. Purchases the reserve paid are not in it.",
     "dailyChartIncome": "Income",
+    "dailyChartExpenses": "Paid from Game Club money",
     "fromEarlierThisMonth": "From earlier this month",
     "usdPeriodChange": "This period",
     "usdHeldNote": "Held on the period's last day; the line under the name is bought minus sold and spent in the period."
@@ -1288,7 +1296,20 @@
     "personTotal": "{count} open debts, in total",
     "detailsAge": "Age",
     "detailsRecordedAt": "Recorded",
-    "detailsNoPayments": "No payments yet"
+    "detailsNoPayments": "No payments yet",
+    "period": {
+      "added": "Added {period}",
+      "openOn": "Open on {date}",
+      "addedSummary": "{count, plural, one {# debt} other {# debts}} added, {amount}",
+      "openSummary": "{count, plural, one {# debt} other {# debts}} open, {amount} owed",
+      "remainingNow": "Owed now",
+      "remainingThen": "Owed then",
+      "ofAmount": "of {amount}",
+      "clear": "Show all debts",
+      "emptyAdded": "No debts were added in this period.",
+      "emptyOpen": "No debt was open at the end of this day.",
+      "loadError": "Could not load the payments for this day."
+    }
   },
   "dailyReport": {
     "title": "Daily Report",

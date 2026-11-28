@@ -277,9 +277,12 @@ month balances and adds reserve purchases back to that month's earned. A
 reserve purchase still counts as an expense in profit (dashboard, analysis,
 Telegram): it is real money leaving the club. It takes nothing from any payment
 method, so the Reports closeout (`buildMoneyReport`) leaves it, and dollar
-expenses, out of "Game Club expenses" and the daily expense figure; there,
-collected minus Game Club expenses is Game Club left, and the purchase is still
-listed in the closeout table.
+expenses, out of the methods' money and the daily expense figure
+(`gameClubExpenses`): collected minus those is Game Club left. "Game club
+expenses" means every Game Club expense on every page: the Reports card shows
+`gameClubAllExpenses` (the Dashboard's figure, and what its list adds up to)
+with the reserve's part (`gameClubReservePaidExpenses`) on a second line, and
+the purchase is listed in the closeout table.
 
 A deposit or return also has the business day the money moved,
 `entry_date` (migration 162), always inside its `period_month`. The owner

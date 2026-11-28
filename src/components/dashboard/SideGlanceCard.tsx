@@ -15,7 +15,7 @@ import { DonutBreakdown, type DonutSlice } from '@/components/charts/DonutBreakd
 import { RadialMeter } from '@/components/charts/RadialMeter';
 import { WeekdayBars } from '@/components/charts/WeekdayBars';
 import { formatPercentShare } from '@/components/charts/chartFormat';
-import { dailyReportHref, moneyDetailsHref, reportsHref, type MoneySide } from '@/lib/detailLinks';
+import { dailyReportHref, financialAnalysisHref, moneyDetailsHref, reportsHref, type MoneySide } from '@/lib/detailLinks';
 import { categoricalColors, chartColors } from './ChartCard';
 
 export interface SideGlanceSpending {
@@ -71,7 +71,7 @@ export function SideGlanceCard({
   locale: string;
   side: MoneySide;
   /** Which pages the viewer may open; a part whose page is closed to them stays plain. */
-  links?: { moneyDetails?: boolean; dailyReport?: boolean; reports?: boolean };
+  links?: { moneyDetails?: boolean; dailyReport?: boolean; reports?: boolean; financialAnalysis?: boolean };
 }) {
   const router = useRouter();
   const t = useTranslations('dashboard');
@@ -149,7 +149,8 @@ export function SideGlanceCard({
           href={extremes && links.dailyReport ? dailyReportHref(extremes.worst.date) : undefined} />
         <GlanceFact label={t('glanceProfit')} tone={profit < 0 ? 'danger' : 'success'}
           value={formatCurrency(profit)} currency={currency} className="max-sm:col-span-2"
-          href={links.moneyDetails ? moneyDetailsHref(side, range) : undefined} />
+          // Accounting profit is on Financial Analysis for the month, not on the cash-left page.
+          href={links.financialAnalysis ? financialAnalysisHref(yearMonth) : undefined} />
       </div>
 
       <div className="grid gap-5 sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">

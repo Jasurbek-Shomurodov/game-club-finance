@@ -21,6 +21,7 @@ import {
   getSideComparisonRanges,
   localIsoDate,
   percentChange,
+  gameClubIncomeParts,
 } from './dashboardMetrics';
 
 describe('dashboard metrics', () => {
@@ -779,5 +780,12 @@ describe('buildDailySalesLines', () => {
     const result = buildDailySalesLines(rows, cashRows, { gameClub: '2026-10-02', bar: '2026-10-01' });
     expect(result[2]).toEqual({ date: '2026-10-03', gameClub: null, playstation: null, bar: null });
     expect(result[1]).toMatchObject({ gameClub: 100, playstation: 0, bar: null });
+  });
+});
+
+describe('gameClubIncomeParts', () => {
+  it('splits Game Club income into daily cash and new debts', () => {
+    expect(gameClubIncomeParts({ gameClubIncome: 3_450_000, debtIncome: 800_000 })).toEqual({ dailyCash: 2_650_000, newDebts: 800_000 });
+    expect(gameClubIncomeParts({ gameClubIncome: 0, debtIncome: 0 })).toEqual({ dailyCash: 0, newDebts: 0 });
   });
 });

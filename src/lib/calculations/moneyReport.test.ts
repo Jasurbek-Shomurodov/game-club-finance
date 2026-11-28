@@ -306,6 +306,21 @@ describe('money report', () => {
     expect(report.gameClubLeft).toBe(report.totalCollected - report.gameClubExpenses);
     expect(report.days[0].gameClubExpenses).toBe(5_135_000);
     expect(report.days[0].total).toBe(report.days[0].income - report.days[0].gameClubExpenses);
+    // "Game club expenses" is every Game Club expense; the reserve's part is named beside it.
+    expect(report.gameClubReservePaidExpenses).toBe(7_200_100);
+    expect(report.gameClubAllExpenses).toBe(12_335_100);
+  });
+
+  it('keeps bar expenses out of every Game Club expense total, reserve-paid ones included', () => {
+    const report = buildMoneyReport([], [
+      { id: 'a', date: '2026-11-11', amount: 500, category: 'other', payment_method: 'cash', payment_source: 'bar', comment: null, created_at: '2026-11-11T09:00:00Z' },
+      { id: 'b', date: '2026-11-11', amount: 300, category: 'other', payment_method: 'cash', payment_source: 'bar', paid_from_reserve: true, comment: null, created_at: '2026-11-11T09:01:00Z' },
+      { id: 'c', date: '2026-11-11', amount: 200, category: 'other', payment_method: 'card', payment_source: null, comment: null, created_at: '2026-11-11T09:02:00Z' },
+    ]);
+
+    expect(report.gameClubExpenses).toBe(200);
+    expect(report.gameClubReservePaidExpenses).toBe(0);
+    expect(report.gameClubAllExpenses).toBe(200);
   });
 
   it('filters the complete report by activity and expense category', () => {

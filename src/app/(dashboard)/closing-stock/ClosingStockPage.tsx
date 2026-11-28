@@ -51,7 +51,7 @@ import { BulkStockUpdateModal } from './BulkStockUpdateModal';
 import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
 import { groupByCategory } from '@/lib/productSections';
 import { calendarTodayIso, cn, isoDateParam, todayIso } from '@/lib/utils';
-import { dayRange, moneyDetailsHref, purchaseHistoryHref, reportsHref } from '@/lib/detailLinks';
+import { dayRange, financialAnalysisHref, moneyDetailsHref, purchaseHistoryHref, reportsHref } from '@/lib/detailLinks';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
@@ -791,7 +791,8 @@ export default function ClosingStockPage() {
   const kpis: Array<{ label: string; value: ReactNode; icon: LucideIcon; tone?: MetricTone; accent?: Tone; href: string }> = [
     { href: dayMoneyHref, label: t('totalSold'), value: `${formatNumber(totals.sold)} ${t('pcs')}`, icon: ShoppingCart, accent: 'bar' },
     { href: dayMoneyHref, label: t('barIncomeEst'), value: <MetricMoney amount={totals.income} />, icon: Banknote, tone: 'success' },
-    { href: dayMoneyHref, label: t('barProfitEst'), value: <MetricMoney amount={totals.profit} />, icon: TrendingUp, tone: toneForAmount(totals.profit) },
+    // Profit is accounting profit: Financial Analysis of the month explains it, not the cash-left page.
+    { href: financialAnalysisHref(date.slice(0, 7)), label: t('barProfitEst'), value: <MetricMoney amount={totals.profit} />, icon: TrendingUp, tone: toneForAmount(totals.profit) },
     { href: '/products', label: t('stockValue'), value: <MetricMoney amount={totals.stockValue} />, icon: Package, accent: 'bar' },
     { href: purchaseHistoryHref(date), label: t('stockPurchased'), value: `${formatNumber(totals.added)} ${t('pcs')}`, icon: PackagePlus, accent: 'bar' },
   ];

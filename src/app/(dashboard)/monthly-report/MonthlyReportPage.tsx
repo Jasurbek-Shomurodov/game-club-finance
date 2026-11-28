@@ -33,7 +33,7 @@ import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { BarChart2 } from 'lucide-react';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
-import { dailyReportHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 
 interface DayRow {
   date: string;
@@ -216,16 +216,19 @@ export default function MonthlyReportPage() {
 
   // The game club and the bar are separate businesses: one row each, never added together.
   const monthBounds = monthRange(month);
-  const gameClubHref = linkIfAllowed(moneyDetailsHref('game_club', monthBounds));
   const barHref = linkIfAllowed(moneyDetailsHref('bar', monthBounds));
   // Profit is accounting profit: Financial Analysis of the month explains it, not the cash-left pages.
   const profitHref = linkIfAllowed(financialAnalysisHref(month));
   const totalFigures = {
-    gameClubIncome: { href: gameClubHref, label: t('gameClubIncome'), amount: totals.gameClubIncome },
+    // Game Club income in its two parts, as on the daily report: each opens its own records.
+    manualIncome: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'income' })), label: t('manualIncome'), amount: totals.manualIncome },
+    // New debt principal, not payments: the debts added in the month.
+    debtIncome: { href: linkIfAllowed(debtsHref(monthBounds)), label: t('debtIncome'), amount: totals.debtIncome },
     gameClubExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'game_club' })), label: t('gameClubExpenses'), amount: totals.gameClubExpenses },
     gameClubProfit: { href: profitHref, label: t('gameClubProfit'), amount: totals.gameClubProfit },
     barSales: { href: barHref, label: t('barSales'), amount: totals.barSales },
-    costOfGoodsSold: { href: barHref, label: t('costOfGoodsSold'), amount: totals.barCost },
+    // Goods cost is part of the bar's profit, which Financial Analysis breaks down; bar money details show cash, not it.
+    costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: totals.barCost },
     barExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: totals.barExpenses },
     barProfit: { href: profitHref, label: t('barProfit'), amount: totals.barProfit },
     inventoryPurchases: { href: barHref, label: t('inventoryPurchases'), amount: totals.stockPurchaseCost },

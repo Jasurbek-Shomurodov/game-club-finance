@@ -73,7 +73,7 @@ export default function GameClubMoneyDetailsPage({ requestedFrom, requestedTo }:
         resultLabel: t('totalMoneyLeft'),
         resultDescription: t('totalMoneyLeftDesc'),
         collectedLabel: t('totalCollected'),
-        deductionsLabel: t('gameClubPaidExpenses'),
+        deductionsLabel: t('expensesAndReserveMoves'),
         emptyLabel: t('noGameClubMoneyData'),
       }}
     />

@@ -124,12 +124,13 @@ export default function DailyReportPage() {
   const incomeHref = linkIfAllowed(reportsHref(day, { category: 'income' }));
   const totalFigures = {
     manualIncome: { href: incomeHref, label: t('manualIncome'), amount: manualIncome },
-    // Debt income is new debt principal, not payments: it opens the debts themselves.
-    debtIncome: { href: linkIfAllowed(debtsHref()), label: t('debtIncome'), amount: debtIncome },
+    // Debt income is new debt principal, not payments: it opens the debts added that day.
+    debtIncome: { href: linkIfAllowed(debtsHref(day)), label: t('debtIncome'), amount: debtIncome },
     gameClubExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'game_club' })), label: t('gameClubExpenses'), amount: reportTotals.gameClubExpenses },
     gameClubProfit: { href: profitHref, label: t('gameClubProfit'), amount: reportTotals.gameClubProfit },
     barSales: { href: stockHref, label: t('barSales'), amount: reportTotals.barSales },
-    costOfGoodsSold: { href: stockHref, label: t('costOfGoodsSold'), amount: reportTotals.barCost },
+    // Goods cost is part of the bar's profit, which Financial Analysis breaks down.
+    costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: reportTotals.barCost },
     barExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: reportTotals.barExpenses },
     barProfit: { href: profitHref, label: t('barProfit'), amount: reportTotals.barProfit },
     inventoryPurchases: { href: barHref, label: t('inventoryPurchases'), amount: reportTotals.stockPurchaseCost },

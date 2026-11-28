@@ -94,8 +94,18 @@ export interface MoneyReportDay {
 /** Game-club and bar money are separate businesses and are never added together. */
 export interface MoneyReport {
   totalCollected: number;
-  /** Expenses paid from game-club money; a purchase the reserve paid is not one (156). */
+  /**
+   * Expenses Game Club money paid (the till and collected money); a purchase the
+   * reserve paid is not one (156). Collected minus these is `gameClubLeft`.
+   */
   gameClubExpenses: number;
+  /**
+   * Every Game Club expense, whichever money paid it: the "Game club expenses"
+   * figure the Dashboard, Financial Analysis and the reports show.
+   */
+  gameClubAllExpenses: number;
+  /** The part of `gameClubAllExpenses` the owner reserve paid, in UZS or in dollars. */
+  gameClubReservePaidExpenses: number;
   /** Expenses paid from bar money. */
   barExpenses: number;
   /**
@@ -217,6 +227,14 @@ function sumGameClubPaidExpenses(rows: readonly ExpenseRow[]): number {
   );
 }
 
+/** Game Club expenses the owner reserve paid (UZS or dollars): booked as expenses, but no Game Club money left (156). */
+function sumGameClubReservePaidExpenses(rows: readonly ExpenseRow[]): number {
+  return rows.reduce(
+    (sum, row) => (row.payment_source !== 'bar' && isReservePaidExpense(row) ? sum + Number(row.amount ?? 0) : sum),
+    0,
+  );
+}
+
 /**
  * Sum of the methods' money left. UZS moved between methods nets to zero;
  * UZS sent into dollars went into the owner reserve (143, 156), so it left
@@ -333,6 +351,7 @@ export function buildMoneyReport(
     0,
   );
   const gameClubExpenses = sumGameClubPaidExpenses(expenseRows);
+  const gameClubReservePaidExpenses = sumGameClubReservePaidExpenses(expenseRows);
   // Bar purchases the reserve paid take nothing from the Bar; money it put in left it (156).
   const barReservePaid = expenseRows.reduce(
     (sum, row) => (row.payment_source === 'bar' && isReservePaidExpense(row) ? sum + Number(row.amount ?? 0) : sum),
@@ -411,7 +430,18 @@ export function buildMoneyReport(
     return day;
   });
 
-  return { totalCollected, gameClubExpenses, barExpenses, gameClubLeft, barLeft, paymentMethods, usd, days };
+  return {
+    totalCollected,
+    gameClubExpenses,
+    gameClubAllExpenses: gameClubExpenses + gameClubReservePaidExpenses,
+    gameClubReservePaidExpenses,
+    barExpenses,
+    gameClubLeft,
+    barLeft,
+    paymentMethods,
+    usd,
+    days,
+  };
 }
 
 /** Expenses paid from one side's money (no `source`: every expense). Unmarked rows are game club money. */

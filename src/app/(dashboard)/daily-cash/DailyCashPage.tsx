@@ -18,7 +18,7 @@ import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { createClient } from '@/lib/supabase/client';
 import { calculateFinancialReportTotals, calculateManualIncome } from '@/lib/calculations/dailyReport';
 import { canAccessFeature, canAccessPath, canReadFinancialTotals, canReadStockCounts } from '@/lib/permissions';
-import { closingStockHref, dayRange, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { closingStockHref, dayRange, financialAnalysisHref, rangeThrough, reportsHref } from '@/lib/detailLinks';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
 import { fetchCashShortages, type ShortageEmployee } from '@/lib/supabase/cashShortages';
@@ -653,10 +653,10 @@ export default function DailyCashPage() {
               <StatTile variant="soft" size="sm" href={linkIfAllowed(closingStockHref(form.date))} label={t('barSales')} value={formatCurrency(barSummary.sales)} unit={tc('currency')} />
               {/* Bar and game club profit need the expense and debt ledgers, read only for these members. */}
               {canSeeNetProfit && (
-                <StatTile variant="soft" size="sm" href={linkIfAllowed(moneyDetailsHref('bar', dayRange(form.date)))} label={t('barProfit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
+                <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('barProfit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
               )}
               {canSeeNetProfit && financeSummary && (
-                <StatTile variant="soft" size="sm" href={linkIfAllowed(moneyDetailsHref('game_club', dayRange(form.date)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} />
+                <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} />
               )}
             </div>
           </Card>
@@ -716,7 +716,8 @@ export default function DailyCashPage() {
           enabledPaymentMethods={enabledPaymentMethods}
           version={monthVersion}
           onSelectDate={selectDate}
-          monthDetailsHref={(range) => linkIfAllowed(moneyDetailsHref('game_club', range))}
+          // Month to date is the month's income entries, through today.
+          monthIncomeHref={(range) => linkIfAllowed(reportsHref(rangeThrough(range, businessToday), { category: 'income' }))}
         />
       )}
 

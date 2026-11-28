@@ -26,6 +26,16 @@ export function reportsHref(range: DateRange, filters: { category?: string; sour
   return `/reports?${params.toString()}`;
 }
 
+/**
+ * A range cut off at `through` (the club's business today): a running month
+ * opens through today, not through its last day. A range wholly after it
+ * becomes that one day.
+ */
+export function rangeThrough(range: DateRange, through: string): DateRange {
+  if (range.to <= through) return range;
+  return { from: range.from <= through ? range.from : through, to: through };
+}
+
 /** A single day as a range. */
 export function dayRange(date: string): DateRange {
   return { from: date, to: date };
@@ -78,9 +88,16 @@ export function productsHref(): string {
   return '/products';
 }
 
-/** Customer debts. */
-export function debtsHref(): string {
-  return '/debts';
+/**
+ * Customer debts. A range opens the debts added in it (`?from&to`, paid or not);
+ * `asOf` opens the debts that were open at the end of that day (`?asOf`).
+ */
+export function debtsHref(filter?: DateRange | { asOf: string }): string {
+  if (!filter) return '/debts';
+  const params = 'asOf' in filter
+    ? new URLSearchParams({ asOf: filter.asOf })
+    : new URLSearchParams({ from: filter.from, to: filter.to });
+  return `/debts?${params.toString()}`;
 }
 
 /** Owner Profit: what the owner withdrew each month and what is left to take. */

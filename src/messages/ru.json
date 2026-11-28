@@ -140,6 +140,8 @@
     "bestDay": "Лучший день",
     "worstDay": "Слабый день",
     "averagePerDay": "В среднем за день",
+    "moneyLeftPerDay": "Остаток за день в среднем",
+    "collectedPerDay": "Собрано за день в среднем",
     "daysCount": "{count, plural, one {# день} few {# дня} many {# дней} other {# дня}}",
     "moneyLeftForPeriod": "Остаток за период",
     "totalCollected": "Всего получено",
@@ -157,6 +159,9 @@
     "gameClubMoneyCalculation": "Расчёт остатка игрового клуба",
     "debtPaymentsCollected": "Оплаты долгов",
     "gameClubPaidExpenses": "Расходы игрового клуба",
+    "incomeParts": "Касса дня {cash} · Новые долги {debts}",
+    "expensesAndReserveMoves": "Расходы и движения резерва",
+    "reserveMovesNet": "Движения резерва",
     "noGameClubMoneyData": "Нет данных для расчёта игрового клуба за этот период",
     "barSales": "Продажи бара",
     "stockPurchase": "Закупка склада",
@@ -207,6 +212,7 @@
     "title": "Финансовый анализ",
     "loadError": "Не удалось загрузить анализ. Проверьте подключение и попробуйте снова.",
     "moneyIn": "Поступило",
+    "incomeParts": "Поступило: касса дня {cash} · новые долги {debts}",
     "spent": "Потрачено",
     "profit": "Прибыль",
     "vsPrevious": "к прошлому месяцу",
@@ -551,6 +557,7 @@
     "exchangeDeleteSpent": "Этот обмен нельзя удалить: полученные по нему деньги уже потрачены или обменяны. Сначала удалите эти более поздние записи.",
     "deleteEntryConfirmDetailed": "Удалить «{category}» ({type}, {amount}) за {date}? Это действие нельзя отменить.",
     "gameClubExpenses": "Расходы клуба",
+    "reservePaidExpenses": "Оплачено из резерва",
     "gameClubLeft": "Остаток клуба",
     "categoryUpdated": "Категория изменена",
     "categoryUpdateError": "Не удалось изменить категорию. Попробуйте ещё раз.",
@@ -679,8 +686,9 @@
       "noMatches": "Ничего не найдено по этим фильтрам."
     },
     "dailyChartTitle": "Игровой клуб по дням",
-    "dailyChartDesc": "Собранный доход и оплаченные расходы игрового клуба за каждый день периода.",
+    "dailyChartDesc": "Собранный доход и расходы, оплаченные из денег клуба, за каждый день периода. Покупки за счёт резерва сюда не входят.",
     "dailyChartIncome": "Доход",
+    "dailyChartExpenses": "Оплачено из денег клуба",
     "fromEarlierThisMonth": "Ранее в этом месяце",
     "usdPeriodChange": "За период",
     "usdHeldNote": "Остаток на последний день периода; строка под названием — куплено минус продано и потрачено за период."
@@ -1288,7 +1296,20 @@
     "personTotal": "Открытых долгов: {count}, всего",
     "detailsAge": "Срок",
     "detailsRecordedAt": "Записано",
-    "detailsNoPayments": "Оплат пока нет"
+    "detailsNoPayments": "Оплат пока нет",
+    "period": {
+      "added": "Добавлены {period}",
+      "openOn": "Открытые на {date}",
+      "addedSummary": "{count, plural, one {Добавлен # долг} few {Добавлено # долга} many {Добавлено # долгов} other {Добавлено # долга}}, {amount}",
+      "openSummary": "{count, plural, one {Открыт # долг} few {Открыто # долга} many {Открыто # долгов} other {Открыто # долга}}, долг {amount}",
+      "remainingNow": "Остаток сейчас",
+      "remainingThen": "Остаток на тот день",
+      "ofAmount": "из {amount}",
+      "clear": "Показать все долги",
+      "emptyAdded": "За этот период долгов не добавлено.",
+      "emptyOpen": "На конец этого дня открытых долгов не было.",
+      "loadError": "Не удалось загрузить оплаты для этого дня."
+    }
   },
   "dailyReport": {
     "title": "Ежедневный отчёт",

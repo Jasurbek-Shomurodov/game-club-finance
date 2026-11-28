@@ -94,6 +94,7 @@ Telegram group if one is set up.
 | DEBT-004 | S1 | Settled debts move out of the open list | Pay the remaining 60 000 (approved) | Listed under settled; open total excludes it |
 | DEBT-005 | S1 | Debt totals agree with the dashboard | Compare open debt total with the dashboard debt card | Equal |
 | DEBT-006 | S2 | Creditor names localize nothing | Enter a Cyrillic name (approved) | Shown identically in EN, RU, UZ |
+| DEBT-007 | S1 | A dated figure opens the debts behind it [e2e] | Tap the daily report's Debt income; on the dashboard of a past month, tap Active debts on its last day | `/debts?from&to` lists that day's new debts with the same total; `/debts?asOf` lists what was open then with the same total; "Show all debts" clears it |
 
 ## OWN — owner money and balance
 

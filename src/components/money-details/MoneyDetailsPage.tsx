@@ -57,7 +57,7 @@ import { formatCurrency, formatDateShort, formatNumber } from '@/lib/formatters'
 import { canAccessPath } from '@/lib/permissions';
 import { scrollBehavior } from '@/lib/scroll';
 import { cn } from '@/lib/utils';
-import { moneyDetailLineHref } from '@/lib/detailLinks';
+import { moneyDetailLineHref, rangeThrough } from '@/lib/detailLinks';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { summarizeMoneyDetailRows } from '@/lib/calculations/moneyDetailsSummary';
@@ -163,7 +163,8 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
   const requested = useMemo(() => {
     const from = validDate(requestedFrom) ? requestedFrom : fallbackDate;
     const to = validDate(requestedTo) ? requestedTo : fallbackDate;
-    return from <= to ? { from, to } : { from: to, to: from };
+    // A link for a running month ends on its last day; the page shows it through today.
+    return rangeThrough(from <= to ? { from, to } : { from: to, to: from }, fallbackDate);
   }, [fallbackDate, requestedFrom, requestedTo]);
   // A range the user picked here wins until the URL props change; an untouched
   // page follows the requested range (and the business day as it rolls over).
@@ -203,7 +204,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
     window.history.replaceState(null, '', `${pathname}?${params.toString()}`);
   }
 
-  const summary = useMemo(() => summarizeMoneyDetailRows(rows), [rows]);
+  const summary = useMemo(() => summarizeMoneyDetailRows(rows, { range, side }), [rows, range, side]);
   const allRowsExpanded = rows.length > 0 && rows.every((row) => expandedDates.has(row.date));
   // Collected against deducted per day, oldest first, for the shared in/out chart.
   const dailyFlow = useMemo(
@@ -327,14 +328,22 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
               value={<MetricMoney amount={summary.collected} currency={currency} />}
               tone="success"
               icon={SideIcon}
-              helper={<>{t('averagePerDay')}: <Money amount={Math.round(summary.collected / rows.length)} className="font-semibold text-gray-700" currencyClassName="text-gray-500" /></>}
+              // Collected money (not income) over the days through the latest one with money in, by the dashboard's day rule.
+              helper={<>{t('collectedPerDay')}: <Money amount={summary.collectedPerDay} className="font-semibold text-gray-700" currencyClassName="text-gray-500" /></>}
             />
             <MetricCard
               label={labels.deductionsLabel}
               value={<MetricMoney amount={summary.deductions} currency={currency} />}
               tone="danger"
               icon={Receipt}
-              helper={labels.deductionsHint}
+              // The game club's deductions are two different things: name each one's part.
+              helper={variant === 'gameClub' ? (
+                <>
+                  {t('expenses')}: <Money amount={summary.deductionsByKind.expense} className="font-semibold text-gray-700" currencyClassName="text-gray-500" />
+                  {' · '}
+                  {t('reserveMovesNet')}: <Money amount={summary.deductionsByKind.reserve} className="font-semibold text-gray-700" currencyClassName="text-gray-500" />
+                </>
+              ) : labels.deductionsHint}
             />
           </div>
 
@@ -364,7 +373,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                   onClick={() => jumpToDate(summary.worst!.date)}
                 />
               )}
-              <StatTile size="sm" icon={Sigma} label={t('averagePerDay')} value={formatCurrency(summary.averagePerDay)} unit={currency} tone={summary.averagePerDay < 0 ? 'danger' : 'default'} />
+              <StatTile size="sm" icon={Sigma} label={t('moneyLeftPerDay')} value={formatCurrency(summary.averagePerDay)} unit={currency} tone={summary.averagePerDay < 0 ? 'danger' : 'default'} />
             </div>
             {dailyFlow.length > 1 && (
               <div className="mt-4">

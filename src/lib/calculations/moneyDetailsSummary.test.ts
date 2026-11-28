@@ -30,6 +30,45 @@ describe('summarizeMoneyDetailRows', () => {
   });
 });
 
+describe('summarizeMoneyDetailRows: deductions and collected per day', () => {
+  it('splits the deductions into expenses and net reserve moves', () => {
+    const summary = summarizeMoneyDetailRows([
+      {
+        date: '2026-11-01',
+        collected: [],
+        collectedTotal: 1_000_000,
+        deductions: [
+          { kind: 'expense', category: 'rent', comment: null, amount: 300_000 },
+          { kind: 'reserve', amount: 200_000 },
+        ],
+        deductionsTotal: 500_000,
+        moneyLeft: 500_000,
+      },
+      {
+        date: '2026-11-02',
+        collected: [],
+        collectedTotal: 0,
+        deductions: [{ kind: 'reserve', amount: -50_000 }],
+        deductionsTotal: -50_000,
+        moneyLeft: 50_000,
+      },
+    ]);
+    expect(summary.deductionsByKind).toEqual({ purchase: 0, expense: 300_000, reserve: 150_000 });
+    expect(summary.deductionsByKind.expense + summary.deductionsByKind.reserve).toBe(summary.deductions);
+  });
+
+  it('divides collected money by the days through the latest day with money in, as the dashboard does', () => {
+    const rows = [row('2026-11-01', 1_000_000, 0), row('2026-11-03', 2_000_000, 0), row('2026-11-05', 0, 400_000)];
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    // 1–3 Nov is three days; the expense-only day after it does not stretch the count.
+    expect(summarizeMoneyDetailRows(rows, { range, side: 'game_club' }).collectedPerDay).toBe(1_000_000);
+    expect(summarizeMoneyDetailRows(rows, { range, side: 'bar' }).collectedPerDay).toBe(1_000_000);
+    // Nothing came in: the whole range counts, and the figure is 0.
+    expect(summarizeMoneyDetailRows([row('2026-11-05', 0, 400_000)], { range, side: 'game_club' }).collectedPerDay).toBe(0);
+    expect(summarizeMoneyDetailRows(rows).collectedPerDay).toBe(0);
+  });
+});
+
 describe('sharePercent', () => {
   it('clamps to 0–100 and guards an empty whole', () => {
     expect(sharePercent(25, 100)).toBe(25);

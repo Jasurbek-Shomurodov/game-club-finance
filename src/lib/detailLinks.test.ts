@@ -5,10 +5,12 @@ import {
   closingStockHref,
   dailyReportHref,
   dayRange,
+  debtsHref,
   employeeSalaryHref,
   moneyCheckHref,
   moneyDetailLineHref,
   moneyDetailsHref,
+  rangeThrough,
   reportsHref,
   reserveHistoryHref,
   reserveHref,
@@ -21,6 +23,18 @@ describe('detail links', () => {
   it('opens the reserve overview or its history', () => {
     expect(reserveHref()).toBe('/reserve');
     expect(reserveHistoryHref()).toBe('/reserve?view=history');
+  });
+
+  it('opens debts added in a period or open on a day', () => {
+    expect(debtsHref()).toBe('/debts');
+    expect(debtsHref(dayRange('2026-11-12'))).toBe('/debts?from=2026-11-12&to=2026-11-12');
+    expect(debtsHref({ asOf: '2026-10-31' })).toBe('/debts?asOf=2026-10-31');
+  });
+
+  it('cuts a running month off at the business today', () => {
+    expect(rangeThrough(november, '2026-11-28')).toEqual({ from: '2026-11-01', to: '2026-11-28' });
+    expect(rangeThrough(november, '2026-12-03')).toBe(november);
+    expect(rangeThrough(november, '2026-10-30')).toEqual({ from: '2026-10-30', to: '2026-10-30' });
   });
 
   it('opens each side’s money details for the period', () => {

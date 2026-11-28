@@ -6,7 +6,7 @@ import { Monitor } from 'lucide-react';
 import messages from '@/messages/en.json';
 import { averageByWeekday } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
-import { SideScorecard } from '@/components/financial-analysis/AnalysisSections';
+import { SideScorecard, SideScorecardSkeleton } from '@/components/financial-analysis/AnalysisSections';
 import { BalanceFlowChart, formatFlowAxis, nextSelectionKey, visibleBarHeight, type BalanceFlowRow } from './BalanceFlowChart';
 import { BalanceFlowChartSkeleton } from './ChartSkeletons';
 import { CalendarHeatmap } from './CalendarHeatmap';
@@ -282,12 +282,27 @@ describe('SideScorecard', () => {
         now={{ income: 1000, spent: 600, left: 400, marginPct: 40, averageDailyIncome: 50 }}
         before={{ income: 500, spent: 600, left: -100, marginPct: null, averageDailyIncome: 25 }}
         compare={(now, before) => ({ value: before ? Math.round(((now - before) / Math.abs(before)) * 100) : null, label: 'vs previous' })}
-        loading={false} currency="UZS" locale="en" detailsHref="/details" spentHref="/spent"
+        loading={false} currency="UZS" locale="en" incomeHref="/income" spentHref="/spent"
         labels={{ spent: 'Spent', profit: 'Profit', margin: 'Margin', perDay: 'Per day', kept: 'Kept' }} />,
     );
     expect(html).toContain('aria-label="Spent 60%, Kept 40%"');
+    expect(html).toContain('href="/income"');
     expect(html).toContain('href="/spent"');
+    // Profit has no page of its own here, so it stays plain.
+    expect(html.match(/href=/g)).toHaveLength(2);
     expect(html).toContain('+100%');
+  });
+
+  it('names what money in is made of, and its skeleton keeps that line', () => {
+    const props = {
+      title: 'Game Club', icon: Monitor, color: 'red', incomeLabel: 'Money in', currency: 'UZS', locale: 'en',
+      now: { income: 1000, spent: 600, left: 400, marginPct: 40, averageDailyIncome: 50 },
+      incomeNote: 'Money in: daily cash 700 · new debts 300',
+      labels: { spent: 'Spent', profit: 'Profit', margin: 'Margin', perDay: 'Per day', kept: 'Kept' },
+    };
+    expect(render(<SideScorecard {...props} loading={false} />)).toContain('Money in: daily cash 700 · new debts 300');
+    expect(render(<SideScorecard {...props} loading />)).toContain('h-3 w-64');
+    expect(render(<SideScorecardSkeleton />)).not.toContain('h-3 w-64');
   });
 
   it('draws no split and dashes when there was no income', () => {
