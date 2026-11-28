@@ -2,6 +2,7 @@ import {
   calculateDashboardTotals,
   gameClubExpensePaymentBucket,
   getAverageIncomeDayCounts,
+  isBarPaidExpense,
   percentChange,
   sumGameClubRows,
   type DailyCashRow,
@@ -188,6 +189,24 @@ export function groupExpensesByCategory(expenseRows: ExpenseRow[]): CategoryAmou
   }))
     .filter((row) => row.amount > 0)
     .sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
+}
+
+export interface SideCategoryAmount extends CategoryAmount {
+  side: 'game_club' | 'bar';
+}
+
+/**
+ * Expenses by category for each side on its own: the game club and the bar are
+ * separate businesses, so a category's share is of its own side's expenses,
+ * never of both together. Game club rows come first, each side largest first.
+ */
+export function groupExpensesByCategoryPerSide(expenseRows: ExpenseRow[]): SideCategoryAmount[] {
+  const bar = expenseRows.filter((row) => isBarPaidExpense(row));
+  const gameClub = expenseRows.filter((row) => !isBarPaidExpense(row));
+  return [
+    ...groupExpensesByCategory(gameClub).map((row) => ({ ...row, side: 'game_club' as const })),
+    ...groupExpensesByCategory(bar).map((row) => ({ ...row, side: 'bar' as const })),
+  ];
 }
 
 /** Keep the largest categories and fold the rest (and any "other") into one row. */

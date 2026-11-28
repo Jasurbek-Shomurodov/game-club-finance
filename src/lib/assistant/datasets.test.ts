@@ -76,8 +76,8 @@ describe('productSalesTable', () => {
       { product_id: 'a', product_name: 'Cola', sold_quantity: 3, bar_income: 30_000, bar_cost: 18_000, giveaway_quantity: null },
     ]);
     expect(table.rows).toEqual([
-      { product: 'Chips', soldQuantity: 5, giveawayQuantity: 0, barSales: 50_000, barCost: 30_000, barProfit: 20_000 },
-      { product: 'Cola', soldQuantity: 5, giveawayQuantity: 1, barSales: 50_000, barCost: 30_000, barProfit: 20_000 },
+      { product: 'Chips', soldQuantity: 5, giveawayQuantity: 0, barSales: 50_000, barCost: 30_000, productProfit: 20_000 },
+      { product: 'Cola', soldQuantity: 5, giveawayQuantity: 1, barSales: 50_000, barCost: 30_000, productProfit: 20_000 },
     ]);
   });
 });
@@ -141,7 +141,7 @@ describe('dataset labels', () => {
       datasets.moneyTable(buildMoneyReport([], [])),
       datasets.dailyTable([]),
       datasets.monthlyTable([]),
-      datasets.categoriesTable(analysis),
+      datasets.categoriesTable([]),
       expensesTable([]),
       productSalesTable([]),
       stockTable([]),
@@ -186,6 +186,54 @@ describe('PlayStation in the assistant datasets', () => {
     expect(daily.rows.map((row) => row.playstation)).toEqual([30_000, 0, 60_000]);
     const monthly = monthlyTable(buildMonthlyAnalysis('2026-11-03', ledgers, 2), cashRows);
     expect(monthly.rows.map((row) => [row.month, row.playstation])).toEqual([['2026-10', 0], ['2026-11', 90_000]]);
+  });
+});
+
+describe('profit and money left in the assistant datasets', () => {
+  const ledgers = {
+    cashRows: [{ date: '2026-11-01', cash_income: 1_000_000, terminal_income: 0, card_income: 0, playstation_income: 0 }],
+    stockRows: [{ date: '2026-11-01', bar_income: 200_000, bar_cost: 120_000, bar_profit: 80_000, sold_quantity: 10 }],
+    purchaseRows: [],
+    expenseRows: [
+      { id: 'e1', date: '2026-11-01', amount: 300_000, category: 'rent', payment_method: 'cash', payment_source: 'game_club' as const, comment: null, created_at: '2026-11-01T00:00:00Z' },
+      { id: 'e2', date: '2026-11-01', amount: 30_000, category: 'cleaning', payment_method: 'cash', payment_source: 'bar' as const, comment: null, created_at: '2026-11-01T00:00:00Z' },
+    ],
+    debtRows: [],
+    debtPaymentRows: [],
+  };
+
+  it('names accounting profit as profit in the summary, daily and monthly datasets, per side', async () => {
+    const { buildFinancialAnalysis, buildMonthlyAnalysis } = await import('@/lib/calculations/financialAnalysis');
+    const { summaryTable, dailyTable, monthlyTable } = await import('./datasets');
+    const analysis = buildFinancialAnalysis({ from: '2026-11-01', to: '2026-11-01' }, ledgers);
+    const summary = summaryTable(analysis).rows;
+    const metric = (name: string) => summary.find((row) => row.metric === name)?.value;
+    expect(metric('gameClubProfit')).toBe(700_000);
+    expect(metric('barProfit')).toBe(50_000);
+    const daily = dailyTable(analysis.daily);
+    expect(daily.rows[0]).toMatchObject({ gameClubProfit: 700_000, barProfit: 50_000 });
+    const monthly = monthlyTable(buildMonthlyAnalysis('2026-11-01', ledgers, 1));
+    expect(monthly.rows.at(-1)).toMatchObject({ gameClubProfit: 700_000, barProfit: 50_000 });
+    // "Left" is the money dataset's word for money left; no profit is named that way.
+    for (const keys of [summary.map((row) => String(row.metric)), daily.columns.map((c) => c.key), monthly.columns.map((c) => c.key)]) {
+      expect(keys).not.toContain('gameClubLeft');
+      expect(keys).not.toContain('barLeft');
+      // The two sides are never added together.
+      expect(keys.filter((key) => /^(income|profit|spent|total)/i.test(key))).toEqual([]);
+    }
+  });
+
+  it('splits expense categories by side, each share of its own side only', async () => {
+    const { categoriesTable } = await import('./datasets');
+    const extra = { id: 'e3', date: '2026-11-01', amount: 100_000, category: 'cleaning', payment_method: 'cash', payment_source: 'game_club' as const, comment: null, created_at: '2026-11-01T00:00:00Z' };
+    const table = categoriesTable([...ledgers.expenseRows, extra]);
+    expect(table.columns.map((column) => column.key)).toEqual(['side', 'category', 'amount', 'sharePct', 'count']);
+    expect(table.rows).toEqual([
+      { side: 'game_club', category: 'rent', amount: 300_000, sharePct: 75, count: 1 },
+      { side: 'game_club', category: 'cleaning', amount: 100_000, sharePct: 25, count: 1 },
+      // The bar's cleaning is all of the bar's expenses, not a share of both sides.
+      { side: 'bar', category: 'cleaning', amount: 30_000, sharePct: 100, count: 1 },
+    ]);
   });
 });
 

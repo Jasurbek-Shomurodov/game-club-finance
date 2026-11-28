@@ -1,6 +1,6 @@
 import type { UserRole } from '@/types';
 import type { DailyCashRow, ExpenseRow } from '@/lib/calculations/dashboardMetrics';
-import type { DailyAnalysisRow, FinancialAnalysis, MonthlyAnalysisRow } from '@/lib/calculations/financialAnalysis';
+import { groupExpensesByCategoryPerSide, type DailyAnalysisRow, type FinancialAnalysis, type MonthlyAnalysisRow } from '@/lib/calculations/financialAnalysis';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
 import type { SideForecast } from '@/lib/calculations/analysisSeries';
 import type { AvailableMoneyResult } from '@/lib/calculations/availableMoney';
@@ -90,6 +90,7 @@ export function summaryTable(analysis: FinancialAnalysis): DataTable {
     analysis.sources.find((row) => row.key === key)?.amount ?? 0
   );
   // The game club and the bar are separate businesses: no metric adds them together.
+  // Their profit is accounting profit, not money left: the money dataset has that.
   const metrics: Array<[string, number | null, ColumnType]> = [
     ['gameClubIncome', indicators.gameClub.income, 'money'],
     ['computers', source('computers'), 'money'],
@@ -97,7 +98,7 @@ export function summaryTable(analysis: FinancialAnalysis): DataTable {
     ['newDebts', source('debts'), 'money'],
     ['debtPayments', totals.debtPaymentsCollected, 'money'],
     ['gameClubExpenses', totals.gameClubExpenses, 'money'],
-    ['gameClubLeft', indicators.gameClub.left, 'money'],
+    ['gameClubProfit', indicators.gameClub.left, 'money'],
     ['gameClubMarginPct', indicators.gameClub.marginPct, 'percent'],
     ['gameClubAverageDailyIncome', indicators.gameClub.averageDailyIncome, 'money'],
     // PlayStation is part of game-club income, tracked on its own over the same counted days.
@@ -111,7 +112,7 @@ export function summaryTable(analysis: FinancialAnalysis): DataTable {
     ['barCost', totals.barCost, 'money'],
     ['barExpenses', totals.barExpenses, 'money'],
     ['barSpent', indicators.bar.spent, 'money'],
-    ['barLeft', indicators.bar.left, 'money'],
+    ['barProfit', indicators.bar.left, 'money'],
     ['barMarginPct', indicators.bar.marginPct, 'percent'],
     ['barAverageDailySales', indicators.bar.averageDailyIncome, 'money'],
   ];
@@ -172,22 +173,22 @@ export function dailyTable(rows: DailyAnalysisRow[], cashRows: readonly DailyCas
       { key: 'gameClubIncome', type: 'money' },
       { key: 'playstation', type: 'money' },
       { key: 'gameClubExpenses', type: 'money' },
-      { key: 'gameClubLeft', type: 'money' },
+      { key: 'gameClubProfit', type: 'money' },
       { key: 'barSales', type: 'money' },
       { key: 'barCost', type: 'money' },
       { key: 'barExpenses', type: 'money' },
-      { key: 'barLeft', type: 'money' },
+      { key: 'barProfit', type: 'money' },
     ],
     rows: rows.map((row) => ({
       date: row.date,
       gameClubIncome: row.gameClubIncome,
       playstation: playstation.get(row.date) ?? 0,
       gameClubExpenses: row.gameClubExpenses,
-      gameClubLeft: row.gameClubIncome - row.gameClubExpenses,
+      gameClubProfit: row.gameClubIncome - row.gameClubExpenses,
       barSales: row.barSales,
       barCost: row.barCost,
       barExpenses: row.barExpenses,
-      barLeft: row.barSales - row.barCost - row.barExpenses,
+      barProfit: row.barSales - row.barCost - row.barExpenses,
     })),
   };
 }
@@ -203,31 +204,37 @@ export function monthlyTable(rows: MonthlyAnalysisRow[], cashRows: readonly Dail
       { key: 'month', type: 'month' },
       { key: 'gameClubIncome', type: 'money' },
       { key: 'playstation', type: 'money' },
-      { key: 'gameClubLeft', type: 'money' },
+      { key: 'gameClubProfit', type: 'money' },
       { key: 'barSales', type: 'money' },
-      { key: 'barLeft', type: 'money' },
+      { key: 'barProfit', type: 'money' },
     ],
     rows: rows.map((row) => ({
       month: row.month.slice(0, 7),
       gameClubIncome: row.gameClubIncome,
       playstation: playstation.get(row.month.slice(0, 7)) ?? 0,
-      gameClubLeft: row.gameClubLeft,
+      gameClubProfit: row.gameClubLeft,
       barSales: row.barSales,
-      barLeft: row.barLeft,
+      barProfit: row.barLeft,
     })),
   };
 }
 
-export function categoriesTable(analysis: FinancialAnalysis): DataTable {
+/**
+ * Expenses by category, one block per side: a category's share is of its own
+ * side's expenses, since the game club and the bar are never added together.
+ */
+export function categoriesTable(expenseRows: ExpenseRow[]): DataTable {
   return {
     dataset: 'categories',
     columns: [
+      { key: 'side', type: 'text' },
       { key: 'category', type: 'text' },
       { key: 'amount', type: 'money' },
       { key: 'sharePct', type: 'percent' },
       { key: 'count', type: 'number' },
     ],
-    rows: analysis.categories.map((row) => ({
+    rows: groupExpensesByCategoryPerSide(expenseRows).map((row) => ({
+      side: row.side,
       category: row.category,
       amount: row.amount,
       sharePct: row.share,
@@ -290,7 +297,8 @@ export function productSalesTable(rows: ProductSalesInputRow[]): DataTable {
       { key: 'giveawayQuantity', type: 'number' },
       { key: 'barSales', type: 'money' },
       { key: 'barCost', type: 'money' },
-      { key: 'barProfit', type: 'money' },
+      // A product's sales minus its cost, before any expenses: not the bar's profit.
+      { key: 'productProfit', type: 'money' },
     ],
     rows: [...byProduct.values()]
       .sort((a, b) => b.sales - a.sales || b.sold - a.sold || a.product.localeCompare(b.product, 'ru'))
@@ -300,7 +308,7 @@ export function productSalesTable(rows: ProductSalesInputRow[]): DataTable {
         giveawayQuantity: row.giveaway,
         barSales: row.sales,
         barCost: row.cost,
-        barProfit: row.sales - row.cost,
+        productProfit: row.sales - row.cost,
       })),
   };
 }

@@ -370,10 +370,10 @@ export function createDatasetLoader(context: AssistantDataContext) {
       case 'expenses': {
         const rows = await ledgers(range!);
         if (query.dataset === 'expenses') return { table: expensesTable(rows.expenseRows, query.category), period: range };
+        if (query.dataset === 'categories') return { table: categoriesTable(rows.expenseRows), period: range };
         const analysis = buildFinancialAnalysis(range!, rows);
         if (query.dataset === 'summary') return { table: summaryTable(analysis), period: range };
-        if (query.dataset === 'daily') return { table: dailyTable(analysis.daily, rows.cashRows), period: range };
-        return { table: categoriesTable(analysis), period: range };
+        return { table: dailyTable(analysis.daily, rows.cashRows), period: range };
       }
       case 'money':
         return { table: moneyTable(await moneyReportFor(range!)), period: range };

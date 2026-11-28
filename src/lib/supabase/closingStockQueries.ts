@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Product } from '@/types';
-import type { ClosingStockExistingCount, ClosingStockPurchaseQuantity } from '../closingStock';
+import type { ClosingStockExistingCount, ClosingStockPurchaseQuantity, ClosingStockSavedValues } from '../closingStock';
 import { fetchActiveProductsOrdered, isMissingSortOrder } from './products';
 import { fetchStockOpeningBalances, fetchStockPurchasesForDate } from './stockOpeningBalances';
 
@@ -207,6 +207,28 @@ async function loadOpenDay(
     },
     error: null,
   };
+}
+
+const SAVED_VALUE_COLUMNS = 'product_id,closing_stock,sold_quantity,adjustment_quantity,adjustment_reason';
+
+/**
+ * The values each saved count of one club date records now, read right before
+ * a save to tell whether the sheet on screen is still what the database holds.
+ */
+export async function fetchSavedCountValues(
+  supabase: SupabaseClient,
+  clubId: string,
+  date: string,
+): Promise<{ data: ClosingStockSavedValues[] | null; error: { message?: string } | null }> {
+  const query = (columns: string) => supabase
+    .from('daily_stock_counts')
+    .select(columns)
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .returns<ClosingStockSavedValues[]>();
+  let result = await query(`${SAVED_VALUE_COLUMNS},${GIVEAWAY_COLUMNS}`);
+  if (isMissingGiveawayColumns(result.error)) result = await query(SAVED_VALUE_COLUMNS);
+  return { data: result.data ?? null, error: result.error };
 }
 
 /** Loads one club date for the closing-stock page; every read is club-scoped. */

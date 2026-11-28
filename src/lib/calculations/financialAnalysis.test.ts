@@ -17,6 +17,7 @@ import {
   foldCategories,
   gameClubFlow,
   groupExpensesByCategory,
+  groupExpensesByCategoryPerSide,
   type AnalysisLedgers,
   visiblePaymentMethodRows,
 } from './financialAnalysis';
@@ -160,6 +161,19 @@ describe('expense categories', () => {
     expect(grouped.map((row) => row.category)).toEqual(['a', 'b', 'c', 'd', OTHER_CATEGORY]);
     const folded = foldCategories(grouped, 2);
     expect(folded.map((row) => [row.category, row.amount])).toEqual([['a', 40], ['b', 30], [OTHER_CATEGORY, 35]]);
+  });
+
+  it('groups each side on its own, with shares of that side only', () => {
+    const rows = [
+      expense('1', '2026-09-01', 300, 'rent', { payment_source: 'game_club' }),
+      expense('2', '2026-09-01', 100, 'cleaning'),
+      expense('3', '2026-09-01', 50, 'cleaning', { payment_source: 'bar' }),
+    ];
+    expect(groupExpensesByCategoryPerSide(rows).map((row) => [row.side, row.category, row.amount, row.share])).toEqual([
+      ['game_club', 'rent', 300, 75],
+      ['game_club', 'cleaning', 100, 25],
+      ['bar', 'cleaning', 50, 100],
+    ]);
   });
 
   it('compares categories with the previous period', () => {

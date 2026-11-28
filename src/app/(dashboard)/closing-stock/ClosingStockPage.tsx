@@ -5,9 +5,9 @@
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
+import { createClient, invalidateReadCache } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
-import { loadClosingStockDay } from '@/lib/supabase/closingStockQueries';
+import { fetchSavedCountValues, loadClosingStockDay } from '@/lib/supabase/closingStockQueries';
 import { fetchPromotions } from '@/lib/supabase/promotions';
 import { promotionsForProduct } from '@/lib/promotions';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
@@ -66,13 +66,17 @@ import {
   calculatePurchaseCostsByProduct,
   changedClosingStockRows,
   clearClosingStockDraft,
+  closingStockRowsToSave,
   closingStockRowTotalsInput,
   isReadOnlyClosingStockProduct,
   isWholeNumberInput,
   hasUnsavedSheetCounts,
   normalizeStockCount,
+  reapplyClosingStockEdits,
   readClosingStockDraft,
   saveClosingStockDraft,
+  savedCountFingerprints,
+  staleClosingStockProductIds,
   usesSoldQuantityEntry,
   validateClosingStockRows,
   withClosingStock,
@@ -186,9 +190,11 @@ interface ClosingStockDayData {
   purchaseCostsByProduct: Record<string, number>;
   /** A browser draft changed the loaded rows: they are not what the database holds. */
   draftApplied: boolean;
+  /** What each saved count held when the day loaded, to refuse a save over a newer one. */
+  savedFingerprints: ReadonlyMap<string, string>;
 }
 
-const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false };
+const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map() };
 
 /** `null` date means "follow the club's current business day". */
 interface DateSelection {
@@ -226,6 +232,10 @@ export default function ClosingStockPage() {
   const [writeOffOpen, setWriteOffOpen] = useState(false);
   const [viewedWriteOff, setViewedWriteOff] = useState<StockWriteOffEntry | null>(null);
   const [error, setError] = useState('');
+  // Products whose saved counts changed since the sheet loaded; the save was refused.
+  const [staleProductIds, setStaleProductIds] = useState<string[]>([]);
+  // Set by Reload after a refused save: the edits to put back on the reloaded sheet.
+  const pendingEdits = useRef<{ clubId: string | null; date: string; edited: RowData[]; loaded: RowData[]; staleIds: string[] } | null>(null);
   const [invalidProductId, setInvalidProductId] = useState<string | null>(null);
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
@@ -297,6 +307,7 @@ export default function ClosingStockPage() {
       rows,
       hasSavedCounts: day.hasSavedCounts,
       draftApplied: changedClosingStockRows(rows, editableRows).length > 0,
+      savedFingerprints: savedCountFingerprints(day.counts),
       // Promotions only label giveaways; a failed read must not block counting.
       promotions: promotionsRes.data ?? [],
       promotionsFailed: Boolean(promotionsRes.error),
@@ -311,14 +322,27 @@ export default function ClosingStockPage() {
   // full load runs and disabled while a silent one runs, so no unsaved edit
   // can be overwritten; a failed silent reload keeps the rows as they are.
   useEffect(() => {
-    setRows(dayQuery.data.rows);
-    setDirty(false);
+    const pending = pendingEdits.current;
+    pendingEdits.current = null;
+    if (pending && pending.clubId === selectedClubId && pending.date === date) {
+      // Only the stale products take the saved values; every other edit stays.
+      const next = reapplyClosingStockEdits(dayQuery.data.rows, pending.edited, pending.loaded, pending.staleIds);
+      setRows(next);
+      setDirty(changedClosingStockRows(next, dayQuery.data.rows).length > 0);
+    } else {
+      setRows(dayQuery.data.rows);
+      setDirty(false);
+    }
     setInvalidProductId(null);
+    setStaleProductIds([]);
+    // Runs once per landed load; the club and date are read only to match a pending reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dayQuery.data]);
 
   // A full load (new date, club or role) starts from a clean slate.
   useEffect(() => {
     if (!loading) return;
+    pendingEdits.current = null;
     setDirty(false);
     setError('');
   }, [loading]);
@@ -544,7 +568,7 @@ export default function ClosingStockPage() {
   async function persistStockCounts(
     nextRows: RowData[],
     successMessage: string,
-  ): Promise<{ ok: boolean; message: string | null }> {
+  ): Promise<{ ok: boolean; message: string | null; stale?: boolean }> {
     if (isReadOnly) return { ok: false, message: t('readOnlyBody') };
     // A failed reload leaves stale rows (one may predate a write-off): never re-send them.
     if (loadError) return { ok: false, message: t('loadFailed') };
@@ -555,11 +579,13 @@ export default function ClosingStockPage() {
     if (nextRows.length === 0) return { ok: false, message: tc('noData') };
     if (!selectedClubId) return { ok: false, message: tc('error') };
 
-    // The RPC recalculates later days for every product it receives, so a saved
-    // past day sends only what the owner changed; other products' later
-    // snapshots stay untouched. A day with no saved counts is saved whole.
-    if (isHistoricalDate && hasSavedCounts) {
-      nextRows = changedClosingStockRows(nextRows, dayQuery.data.rows);
+    // A date with saved counts sends only what was changed (and products not
+    // saved yet): an untouched row re-sent from this sheet would overwrite a
+    // write-off or sale saved elsewhere since it loaded, and on a past day the
+    // RPC recalculates later days for every product it receives. A day with no
+    // saved counts is saved whole.
+    if (hasSavedCounts) {
+      nextRows = closingStockRowsToSave(nextRows, dayQuery.data.rows, dayQuery.data.savedFingerprints);
       if (nextRows.length === 0) {
         setError('');
         setDirty(false);
@@ -576,8 +602,25 @@ export default function ClosingStockPage() {
 
     setSaving(true);
     setError('');
+    setStaleProductIds([]);
     try {
       const supabase = createClient();
+      // The saved rows of the products being sent must still be the ones this
+      // sheet loaded; otherwise the save would undo what was recorded since.
+      // The read skips the short browser read cache.
+      invalidateReadCache();
+      const current = await fetchSavedCountValues(supabase, selectedClubId, date);
+      if (current.error || !current.data) return { ok: false, message: t('saveFailed') };
+      const staleIds = staleClosingStockProductIds(
+        nextRows.map((row) => row.product.id),
+        dayQuery.data.savedFingerprints,
+        current.data,
+      );
+      if (staleIds.length > 0) {
+        setStaleProductIds(staleIds);
+        return { ok: false, stale: true, message: t('staleCounts', { products: productNames(staleIds) }) };
+      }
+
       // save_closing_stock_counts records auth.uid() itself and ignores
       // created_by in the payload, so no session lookup is needed here.
       const { upserts } = buildClosingStockUpserts({
@@ -611,10 +654,27 @@ export default function ClosingStockPage() {
     const result = await persistStockCounts(rows, t('success'));
     if (!result.ok) {
       const message = result.message ?? tc('error');
-      setError(message);
+      // A stale sheet has its own alert with a Reload action.
+      if (!result.stale) setError(message);
       // The alert sits near the top of a long list; the toast is seen from the phone's bottom Save bar too.
       showToast(message, 'error');
     }
+  }
+
+  function productNames(ids: readonly string[]): string {
+    return ids.map((id) => productNameById.get(id) ?? t('unknownProduct')).join(', ');
+  }
+
+  /**
+   * Shows the counts saved since the sheet loaded. Only the stale products take
+   * them; the edits to every other product are put back on the reloaded sheet.
+   */
+  function handleReloadStaleDay() {
+    pendingEdits.current = { clubId: selectedClubId, date, edited: rows, loaded: dayQuery.data.rows, staleIds: staleProductIds };
+    invalidateReadCache();
+    setStaleProductIds([]);
+    setError('');
+    void reload({ silent: true });
   }
 
   async function handleBulkStockSave(
@@ -906,6 +966,18 @@ export default function ClosingStockPage() {
           )}
 
           {error && <InlineAlert variant="danger">{error}</InlineAlert>}
+          {staleProductIds.length > 0 && (
+            <InlineAlert
+              variant="warning"
+              action={(
+                <Button variant="outline" size="sm" onClick={handleReloadStaleDay} disabled={saving || refreshing}>
+                  {t('reloadCounts')}
+                </Button>
+              )}
+            >
+              {t('staleCounts', { products: productNames(staleProductIds) })}
+            </InlineAlert>
+          )}
 
           {loading ? <StockGlanceSkeleton figures={glanceFigures.length} /> : (
             <StockGlance

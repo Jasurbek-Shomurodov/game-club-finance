@@ -12,12 +12,16 @@ import {
   clearClosingStockDraft,
   closingStockDraftKey,
   closingStockRowTotalsInput,
+  closingStockRowsToSave,
   isReadOnlyClosingStockProduct,
   hasUnsavedSheetCounts,
   normalizeStockAdjustment,
   normalizeStockCount,
+  reapplyClosingStockEdits,
   readClosingStockDraft,
   saveClosingStockDraft,
+  savedCountFingerprints,
+  staleClosingStockProductIds,
   validateClosingStockRows,
   withClosingStock,
   withGiveaway,
@@ -984,6 +988,101 @@ describe('closing stock row edits', () => {
 
     it('treats a row missing from the snapshot as changed', () => {
       expect(changedClosingStockRows([row()], [])).toHaveLength(1);
+    });
+  });
+
+  describe('rows a save sends', () => {
+    const tea = row({ product: { ...row().product, id: 'tea', name: 'Tea' } });
+    const juice = row({ product: { ...row().product, id: 'juice', name: 'Juice' } });
+    const saved = savedCountFingerprints([
+      { product_id: 'cola', closing_stock: 10, sold_quantity: 0 },
+      { product_id: 'tea', closing_stock: 10, sold_quantity: 0 },
+    ]);
+
+    it('sends the whole sheet for a date with no saved counts', () => {
+      expect(closingStockRowsToSave([row(), tea], [row(), tea], new Map())).toEqual([row(), tea]);
+    });
+
+    it('sends only edited rows once the date has saved counts', () => {
+      const edited = withClosingStock(tea, '7');
+      expect(closingStockRowsToSave([row(), edited], [row(), tea], saved)).toEqual([edited]);
+      expect(closingStockRowsToSave([row(), tea], [row(), tea], saved)).toEqual([]);
+    });
+
+    it('still sends a product that had no saved row when the sheet loaded', () => {
+      expect(closingStockRowsToSave([row(), tea, juice], [row(), tea, juice], saved)).toEqual([juice]);
+    });
+  });
+
+  describe('saved counts that changed since the sheet loaded', () => {
+    const loaded = savedCountFingerprints([
+      { product_id: 'cola', closing_stock: 62, sold_quantity: 12, adjustment_quantity: 0, adjustment_reason: null, giveaway_quantity: 0, promotion_id: null },
+      { product_id: 'tea', closing_stock: '5', sold_quantity: '1' },
+    ]);
+
+    it('finds nothing when the saved rows are as loaded, whatever the number format', () => {
+      expect(staleClosingStockProductIds(['cola', 'tea'], loaded, [
+        { product_id: 'cola', closing_stock: '62', sold_quantity: '12', adjustment_quantity: '0', adjustment_reason: '', giveaway_quantity: '0', promotion_id: 'ignored' },
+        { product_id: 'tea', closing_stock: 5, sold_quantity: 1 },
+      ])).toEqual([]);
+    });
+
+    it('names a product written off elsewhere after the sheet loaded', () => {
+      expect(staleClosingStockProductIds(['cola', 'tea'], loaded, [
+        { product_id: 'cola', closing_stock: 59, sold_quantity: 12, adjustment_quantity: -3, adjustment_reason: 'expired' },
+        { product_id: 'tea', closing_stock: 5, sold_quantity: 1 },
+      ])).toEqual(['cola']);
+    });
+
+    it('notices sales, giveaways, reasons and promotions', () => {
+      for (const change of [
+        { sold_quantity: 13 }, { giveaway_quantity: 1, promotion_id: 'p' }, { adjustment_quantity: -1, adjustment_reason: 'shortage' },
+      ]) {
+        expect(staleClosingStockProductIds(['cola'], loaded, [{ product_id: 'cola', closing_stock: 62, sold_quantity: 12, ...change }])).toEqual(['cola']);
+      }
+    });
+
+    it('notices a saved row that appeared or disappeared', () => {
+      expect(staleClosingStockProductIds(['juice'], loaded, [{ product_id: 'juice', closing_stock: 3, sold_quantity: 0 }])).toEqual(['juice']);
+      expect(staleClosingStockProductIds(['tea'], loaded, [])).toEqual(['tea']);
+      expect(staleClosingStockProductIds(['juice'], new Map(), [])).toEqual([]);
+    });
+
+    it('ignores products the save does not send', () => {
+      expect(staleClosingStockProductIds(['tea'], loaded, [
+        { product_id: 'cola', closing_stock: 0, sold_quantity: 74 },
+        { product_id: 'tea', closing_stock: 5, sold_quantity: 1 },
+      ])).toEqual([]);
+    });
+  });
+
+  describe('reloading after a refused save keeps the edits that are still valid', () => {
+    const tea = row({ product: { ...row().product, id: 'tea', name: 'Tea' } });
+    const juice = row({ product: { ...row().product, id: 'juice', name: 'Juice' } });
+
+    it('puts back edits to products that did not change and lets stale ones take the saved values', () => {
+      const loaded = [row(), tea, juice];
+      const edited = [withClosingStock(row(), '7'), withClosingStock(tea, '6'), juice];
+      // Cola was written off elsewhere: its saved row moved and it is stale.
+      const fresh = [row({ adjustmentQuantity: '-2', adjustmentReason: 'expired', closingStock: '8' }), tea, juice];
+      const next = reapplyClosingStockEdits(fresh, edited, loaded, ['cola']);
+      expect(next[0]).toBe(fresh[0]);
+      expect(next[1]).toMatchObject({ closingStock: '6', soldQuantity: '4' });
+      expect(next[2]).toBe(fresh[2]);
+    });
+
+    it('drops an edit whose opening or purchases moved underneath it', () => {
+      const loaded = [tea];
+      const edited = [withClosingStock(tea, '6')];
+      const fresh = [{ ...tea, addedToday: '5', closingStock: '15' }];
+      expect(reapplyClosingStockEdits(fresh, edited, loaded, [])).toEqual(fresh);
+    });
+
+    it('takes the fresh product, so saved prices stay the saved ones', () => {
+      const repriced = { ...tea, product: { ...tea.product, sale_price: 20000 } };
+      const [next] = reapplyClosingStockEdits([repriced], [withClosingStock(tea, '6')], [tea], []);
+      expect(next.product.sale_price).toBe(20000);
+      expect(next.closingStock).toBe('6');
     });
   });
 

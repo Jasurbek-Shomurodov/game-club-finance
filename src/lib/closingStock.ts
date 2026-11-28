@@ -290,6 +290,94 @@ export function changedClosingStockRows(
 }
 
 /**
+ * The rows a save sends. A date with saved counts sends only the rows the user
+ * changed, plus products that had no saved row when the sheet loaded (the open
+ * day lists the whole catalog, and an unsaved product is saved as shown), so
+ * untouched saved rows are never re-sent from a sheet that may be stale. A date
+ * with no saved counts is saved whole.
+ */
+export function closingStockRowsToSave(
+  rows: ClosingStockRowData[],
+  snapshot: ClosingStockRowData[],
+  savedFingerprints: ReadonlyMap<string, string>,
+): ClosingStockRowData[] {
+  if (savedFingerprints.size === 0) return rows;
+  const changed = new Set(changedClosingStockRows(rows, snapshot).map((row) => row.product.id));
+  return rows.filter((row) => changed.has(row.product.id) || !savedFingerprints.has(row.product.id));
+}
+
+/** The saved-count values a save would overwrite. */
+export type ClosingStockSavedValues = Pick<
+  ClosingStockExistingCount,
+  'product_id' | 'closing_stock' | 'sold_quantity' | 'adjustment_quantity' | 'adjustment_reason' | 'giveaway_quantity' | 'promotion_id'
+>;
+
+/** What a saved `daily_stock_counts` row records, compared as numbers. */
+function savedCountFingerprint(count: ClosingStockSavedValues): string {
+  const giveaway = normalizeStockCount(count.giveaway_quantity);
+  return JSON.stringify([
+    normalizeStockCount(count.closing_stock),
+    normalizeStockCount(count.sold_quantity),
+    normalizeStockAdjustment(count.adjustment_quantity),
+    String(count.adjustment_reason ?? '').trim(),
+    giveaway,
+    giveaway > 0 ? count.promotion_id ?? null : null,
+  ]);
+}
+
+/** One fingerprint per product with a saved count for the date. */
+export function savedCountFingerprints(counts: ClosingStockSavedValues[]): Map<string, string> {
+  return new Map(counts.map((count) => [count.product_id, savedCountFingerprint(count)]));
+}
+
+/**
+ * The products a save would send whose saved count changed since the sheet
+ * loaded: a row that differs, appeared or disappeared. Saving them would
+ * overwrite a write-off or a sale recorded elsewhere in the meantime.
+ */
+export function staleClosingStockProductIds(
+  productIds: string[],
+  loaded: ReadonlyMap<string, string>,
+  current: ClosingStockSavedValues[],
+): string[] {
+  const now = savedCountFingerprints(current);
+  return productIds.filter((id) => loaded.get(id) !== now.get(id));
+}
+
+/** A row's counts together with the opening and purchases they were typed against. */
+function closingRowBase(row: ClosingStockRowData): string {
+  return JSON.stringify([
+    closingRowFingerprint(row),
+    normalizeStockCount(row.previousStock),
+    normalizeStockCount(row.addedToday),
+  ]);
+}
+
+/**
+ * The sheet after a save refused as stale is reloaded: the fresh rows, with
+ * the user's edits put back on every product whose row is still what they
+ * edited. A stale product, or one whose counts, opening or purchases moved
+ * underneath the edit, takes the fresh values, so nothing is typed over
+ * numbers the user has not seen.
+ */
+export function reapplyClosingStockEdits(
+  fresh: ClosingStockRowData[],
+  edited: ClosingStockRowData[],
+  loaded: ClosingStockRowData[],
+  staleProductIds: readonly string[],
+): ClosingStockRowData[] {
+  const stale = new Set(staleProductIds);
+  const loadedById = new Map(loaded.map((row) => [row.product.id, row]));
+  const edits = new Map(changedClosingStockRows(edited, loaded).map((row) => [row.product.id, row]));
+  return fresh.map((row) => {
+    const edit = edits.get(row.product.id);
+    const before = loadedById.get(row.product.id);
+    if (!edit || !before || stale.has(row.product.id) || closingRowBase(before) !== closingRowBase(row)) return row;
+    return { ...edit, product: row.product };
+  });
+}
+
+/**
  * Whether the sheet holds counts the database does not: edits that differ
  * from the rows that loaded, or a browser draft applied on load. A write-off
  * saves one product from its saved count (migration 188), so it is refused

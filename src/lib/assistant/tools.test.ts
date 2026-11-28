@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DataTable } from './datasets';
 import { createTranslator } from './i18n';
 import { DatasetQueryError } from './loaders';
-import { assistantTools } from './tools';
+import { assistantTools, DATASET_HELP } from './tools';
 
 const stockTable: DataTable = {
   dataset: 'stock',
@@ -98,5 +98,26 @@ describe('assistantTools', () => {
     expect(file.fileName).not.toContain(':');
     expect(file.data.byteLength).toBeGreaterThan(0);
     expect(result).toEqual({ fileName: file.fileName, sheets: [{ dataset: 'stock', rows: 1, period: null }] });
+  });
+});
+
+describe('DATASET_HELP', () => {
+  const help = Object.values(DATASET_HELP).join('\n');
+
+  it('describes the money dataset as it is: per method, then the game club and the bar, no total row', () => {
+    expect(DATASET_HELP.money).toContain('one gameClub row and one bar row');
+    expect(DATASET_HELP.money).toContain('there is no total row');
+    expect(DATASET_HELP.money).not.toMatch(/bar and total rows/);
+  });
+
+  it('names the profit columns per side and never a combined total', () => {
+    for (const dataset of ['daily', 'monthly'] as const) {
+      expect(DATASET_HELP[dataset]).toContain('gameClubProfit');
+      expect(DATASET_HELP[dataset]).toContain('barProfit');
+    }
+    expect(help).not.toMatch(/total spent/i);
+    expect(help).not.toMatch(/share of all expenses/i);
+    expect(DATASET_HELP.categories).toContain('own side');
+    expect(DATASET_HELP.product_sales).toContain('productProfit');
   });
 });
