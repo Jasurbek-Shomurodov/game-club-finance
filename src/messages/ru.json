@@ -91,7 +91,7 @@
     "finalizedMonth": "Сохранённый месяц",
     "currentMonth": "Текущий месяц",
     "totalMoneyLeft": "Остаток денег",
-    "totalMoneyLeftDesc": "Полученные деньги клуба, PlayStation и платежи по долгам после расходов клуба",
+    "totalMoneyLeftDesc": "Полученные деньги клуба, PlayStation и платежи по долгам за вычетом расходов клуба и денег, отложенных в резерв",
     "totalMoneyLeftByCategory": "Остаток денег по категориям",
     "remainingAfterExpenses": "Осталось после расходов",
     "noMoneyLeftForPeriod": "Нет данных по остатку за этот период",

@@ -91,7 +91,7 @@
     "finalizedMonth": "Saved month",
     "currentMonth": "Current month",
     "totalMoneyLeft": "Total Money Left",
-    "totalMoneyLeftDesc": "Collected computer, PlayStation, and debt payments after game-club-paid expenses",
+    "totalMoneyLeftDesc": "Collected computer, PlayStation and debt payments, minus game-club-paid expenses and money put into the reserve",
     "totalMoneyLeftByCategory": "Total Money Left by Category",
     "remainingAfterExpenses": "Left after expenses",
     "noMoneyLeftForPeriod": "No money left data for this period",
