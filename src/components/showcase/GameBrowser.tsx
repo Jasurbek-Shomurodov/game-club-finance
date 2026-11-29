@@ -58,7 +58,7 @@ export function GameBrowser({ games }: { games: PublicShowcaseGame[] }) {
       {shown.length > 0 && (
         <ul className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
           {shown.map((game) => (
-            <li key={game.id} className="sc-game relative aspect-[3/4] overflow-hidden rounded-xl bg-[#0d0d18] ring-1 ring-white/10 sm:rounded-2xl">
+            <li key={game.id} className="sc-game relative aspect-[3/4] overflow-hidden rounded-xl bg-[#141414] ring-1 ring-white/10 sm:rounded-2xl">
               <span className="sc-game-media absolute inset-0 block">
                 {game.image_url ? (
                   <ShimmerImage src={game.image_url} alt="" />

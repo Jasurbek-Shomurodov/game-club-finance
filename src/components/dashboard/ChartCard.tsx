@@ -72,7 +72,7 @@ export function ChartCard({ title, description, help, action, headline, fullscre
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-48">
           <div className="flex items-center gap-1">
-            <h2 id={headingId} className="min-w-0 break-words text-sm font-semibold text-gray-950">{title}</h2>
+            <h2 id={headingId} className="display-tight min-w-0 break-words text-base text-gray-950">{title}</h2>
             {help && <HelpButton title={title} body={help} className="-my-2 shrink-0" />}
           </div>
           {description && <p className="mt-0.5 text-xs leading-5 text-gray-500">{description}</p>}

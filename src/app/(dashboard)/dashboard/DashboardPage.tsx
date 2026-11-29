@@ -27,6 +27,7 @@ import {
   LoadErrorAlert,
   MetricMoney,
   MonthPicker,
+  MonthScrubber,
   PageHeader,
   SectionHeading,
   StatTile,
@@ -147,6 +148,8 @@ export default function DashboardPage({
   const [pickedMonth, setPickedMonth] = useState('');
   const month = pickedMonth && pickedMonth < currentMonth ? pickedMonth : currentMonth;
   const isCurrentMonth = month === currentMonth;
+  // The picker and the scrubber choose the same way: the current month is stored as '' so it keeps following the calendar.
+  const pickMonth = (value: string) => setPickedMonth(value >= currentMonth ? '' : value);
   const snapshotRanges = useMemo(() => getDashboardSnapshotRanges(businessToday, month), [businessToday, month]);
   const { range } = snapshotRanges;
   const initialSnapshotMatches = initialSnapshot?.clubId === selectedClubId
@@ -414,13 +417,15 @@ export default function DashboardPage({
         title={t('title')}
         className="mb-0"
         action={(
-          <Field label={t('month')} className="sm:w-56">
-            <MonthPicker
-              value={month}
-              max={currentMonth}
-              onChange={(value) => setPickedMonth(value >= currentMonth ? '' : value)}
-            />
-          </Field>
+          <div className="sm:flex sm:items-end sm:gap-3">
+            {/* The recent months at a glance where a wide screen has room; the picker stays for older months and on phones. */}
+            <div className="hidden 2xl:block">
+              <MonthScrubber value={month} max={currentMonth} months={6} onChange={pickMonth} className="w-80" />
+            </div>
+            <Field label={t('month')} className="sm:w-56">
+              <MonthPicker value={month} max={currentMonth} onChange={pickMonth} />
+            </Field>
+          </div>
         )}
       />
 
@@ -518,10 +523,10 @@ export default function DashboardPage({
               title={<span id="dashboard-glance-heading">{capitalizeFirst(t('glanceSectionTitle', { month: formatYearMonth(month, locale) }), locale)}</span>}
               // Only a month still running has a "day N of M"; a finished one is simply whole.
               action={isCurrentMonth ? (
-                <div className="flex min-w-44 items-center gap-2 text-xs text-gray-500">
-                  <span className="tabular-nums">{t('monthDayProgress', { elapsed: monthProgress.elapsed, total: monthProgress.total })}</span>
-                  <span className="h-1.5 w-28 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                    <span className="grow-x block h-full rounded-full bg-primary-600 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${monthProgress.ratio * 100}%` }} />
+                <div className="flex min-w-44 items-center gap-3">
+                  <span className="micro-label tabular-nums">{t('monthDayProgress', { elapsed: monthProgress.elapsed, total: monthProgress.total })}</span>
+                  <span className="h-0.5 w-28 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
+                    <span className="grow-x block h-full rounded-full bg-gray-950 transition-[width] duration-slow ease-out motion-reduce:transition-none" style={{ width: `${monthProgress.ratio * 100}%` }} />
                   </span>
                 </div>
               ) : undefined}

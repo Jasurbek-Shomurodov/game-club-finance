@@ -27,7 +27,7 @@ export function HeroBackdrop({ imageUrl }: { imageUrl: string | null }) {
       {imageUrl && (
         <div className="absolute inset-0 -z-10">
           <ShimmerImage src={imageUrl} alt="" priority imgClassName="opacity-40" />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#05050b]/70 via-[#05050b]/60 to-[#05050b]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0a0a0a]/70 via-[#0a0a0a]/60 to-[#0a0a0a]" />
         </div>
       )}
       <div className="sc-aurora -z-10">
@@ -146,22 +146,22 @@ export async function ZoneGrid({ zones, heading: Heading = 'h3' }: { zones: Publ
   return (
     <ul className={`grid gap-6 ${columns}`}>
       {zones.map((zone, index) => (
-        <Reveal as="li" key={zone.id} delay={index * 0.1}>
+        <Reveal as="li" key={zone.id} delay={index * 0.04}>
           <article className="sc-zone group h-full rounded-3xl">
-            <div className={`flex h-full flex-col overflow-hidden rounded-3xl bg-[#0b0b16]/95 ${single ? 'lg:flex-row' : ''}`}>
+            <div className={`flex h-full flex-col overflow-hidden rounded-3xl bg-[#141414] ${single ? 'lg:flex-row' : ''}`}>
               <div className={`relative aspect-[16/9] overflow-hidden ${single ? 'lg:aspect-auto lg:min-h-[20rem] lg:w-1/2' : ''}`}>
                 {zone.image_url ? (
                   <span className="absolute inset-0 block transition-transform duration-700 group-hover:scale-105">
                     <ShimmerImage src={zone.image_url} alt={zone.name} />
                   </span>
                 ) : (
-                  <span className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_30%_20%,rgba(139,92,246,0.45),transparent_60%),radial-gradient(circle_at_80%_80%,rgba(139,92,246,0.35),transparent_55%)]">
+                  <span className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%),radial-gradient(circle_at_80%_80%,rgba(255,255,255,0.06),transparent_55%)]">
                     {zone.kind === 'playstation'
                       ? <Gamepad2 size={56} className="text-white/60" aria-hidden="true" />
                       : <Monitor size={56} className="text-white/60" aria-hidden="true" />}
                   </span>
                 )}
-                <span className="absolute inset-0 bg-gradient-to-t from-[#0b0b16] via-[#0b0b16]/20 to-transparent" />
+                <span className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/20 to-transparent" />
                 <span className="absolute left-4 top-4 flex flex-wrap gap-2">
                   <span className="sc-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white">
                     {zone.kind === 'playstation' ? <Gamepad2 size={13} aria-hidden="true" /> : <Monitor size={13} aria-hidden="true" />}

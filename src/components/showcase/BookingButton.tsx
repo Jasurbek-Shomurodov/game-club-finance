@@ -149,7 +149,7 @@ export function BookingButton({ clubs, initialSlug, className, ariaLabel, childr
                   id={`${id}-time`}
                   value={time}
                   onChange={(event) => setTime(event.target.value)}
-                  className="sc-num h-11 rounded-xl border border-white/10 bg-[#161624] px-3 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+                  className="sc-num h-11 rounded-xl border border-white/10 bg-[#1c1c1c] px-3 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
                 >
                   {slots.map((slot) => <option key={slot} value={slot}>{slot}</option>)}
                 </select>

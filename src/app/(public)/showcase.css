@@ -1,8 +1,16 @@
 /*
  * Public site (/, /club/<slug>). A self-contained dark look that does not
  * follow the dashboard theme: visitors always see the same page.
- * One accent (violet) for actions and one signal colour (lime) for "open now",
- * prices and savings; photos carry the rest of the colour.
+ * Premium minimal on a neutral near-black: a #0a0a0a canvas, #141414 cards
+ * with #27272a hairlines, white ink, bold tight display headings and small
+ * uppercase eyebrows. The booking call to action is inverted (white fill, ink
+ * label, `.cta-arrow`). Violet is only a small accent (icons, focus rings);
+ * lime is the one signal colour, for "open now", prices and savings. Photos
+ * carry the rest of the colour. Radii follow the admin app's scale: cards
+ * 20px (`rounded-3xl`), tiles 12px (`rounded-2xl`), controls 10px
+ * (`rounded-xl`), chips round. Motion uses the shared tokens from globals.css
+ * (--motion-*, --ease-*): reveals rise 12px over --motion-slow on --ease-out,
+ * 40ms apart and never more than 200ms late; reduced motion only fades.
  * Every class is prefixed `sc-` so nothing leaks into the dashboard.
  */
 
@@ -12,18 +20,24 @@
 }
 
 :root:has(.sc-root) body {
-  background: #05050b;
+  background: #0a0a0a;
 }
 
 .sc-root {
-  --sc-bg: #05050b;
+  --sc-bg: #0a0a0a;
+  --sc-surface: #141414;
+  --sc-line: #27272a;
+  --sc-ink: #fafafa;
+  --sc-muted: #a1a1aa;
   --sc-violet: #8b5cf6;
   --sc-lime: #a3e635;
-  --sc-surface: #0e0e19;
-  --sc-line: rgba(255, 255, 255, 0.09);
-  --sc-gradient: linear-gradient(100deg, #ffffff 0%, #ddd6fe 45%, #a78bfa 100%);
+  /* The brand name: white ink easing into zinc, no hue. */
+  --sc-gradient: linear-gradient(100deg, #ffffff 0%, #fafafa 45%, #a1a1aa 100%);
+  /* The shared motion tokens, with fallbacks so the page stands alone. */
+  --sc-ease: var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  --sc-reveal: var(--motion-slow, 400ms);
   background: var(--sc-bg);
-  color: #f5f5fa;
+  color: var(--sc-ink);
   font-family: var(--font-display-body, var(--font-sans)), ui-sans-serif, system-ui, sans-serif;
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
@@ -31,10 +45,27 @@
 
 .sc-display {
   font-family: var(--font-display), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-display, -0.025em);
 }
 
-/* ---------- Aurora background ---------- */
+/* The largest headline of a screen (the brand name): the shared display-xl size, bold and tight. */
+.sc-display-xl {
+  font-size: var(--type-display-xl, clamp(40px, 5.4vw, 64px));
+  font-weight: 700;
+  line-height: 1.02;
+}
+
+/* Eyebrows above a name or a heading: 11px, uppercase, tracked, muted (the admin app's micro-label). */
+.sc-eyebrow {
+  font-size: var(--type-label, 0.6875rem);
+  line-height: 1rem;
+  font-weight: 600;
+  letter-spacing: var(--tracking-label, 0.08em);
+  text-transform: uppercase;
+  color: var(--sc-muted);
+}
+
+/* ---------- Hero backdrop: neutral haze, no hue ---------- */
 
 .sc-aurora {
   position: absolute;
@@ -47,7 +78,7 @@
   position: absolute;
   border-radius: 9999px;
   filter: blur(90px);
-  opacity: 0.4;
+  opacity: 0.32;
   mix-blend-mode: screen;
   will-change: transform;
 }
@@ -57,7 +88,7 @@
   height: 46rem;
   left: -14rem;
   top: -16rem;
-  background: radial-gradient(circle, #7c3aed 0%, transparent 65%);
+  background: radial-gradient(circle, #52525b 0%, transparent 65%);
   animation: sc-drift-1 18s ease-in-out infinite alternate;
 }
 
@@ -66,7 +97,7 @@
   height: 38rem;
   right: -12rem;
   top: 4rem;
-  background: radial-gradient(circle, #4f46e5 0%, transparent 65%);
+  background: radial-gradient(circle, #3f3f46 0%, transparent 65%);
   animation: sc-drift-2 22s ease-in-out infinite alternate;
 }
 
@@ -75,7 +106,7 @@
   height: 40rem;
   left: 30%;
   bottom: -22rem;
-  background: radial-gradient(circle, #6d28d9 0%, transparent 65%);
+  background: radial-gradient(circle, #3f3f46 0%, transparent 65%);
   animation: sc-drift-3 26s ease-in-out infinite alternate;
 }
 
@@ -97,8 +128,8 @@
   bottom: -10%;
   height: 60%;
   background-image:
-    linear-gradient(rgba(167, 139, 250, 0.35) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(167, 139, 250, 0.35) 1px, transparent 1px);
+    linear-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px);
   background-size: 64px 64px;
   transform: perspective(520px) rotateX(62deg);
   transform-origin: center top;
@@ -127,7 +158,7 @@
   height: 3px;
   border-radius: 9999px;
   background: #fff;
-  box-shadow: 0 0 10px 2px rgba(196, 181, 253, 0.8);
+  box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.55);
   opacity: 0;
   animation: sc-spark var(--d, 9s) linear var(--delay, 0s) infinite;
 }
@@ -172,13 +203,12 @@
   45%, 100% { background-position: -100% 0; }
 }
 
-/* ---------- Entrance ---------- */
+/* ---------- Entrance: rise 12px and fade, on the shared motion tokens ---------- */
 
 .sc-rise {
   opacity: 0;
-  transform: translate3d(0, 28px, 0);
-  filter: blur(8px);
-  animation: sc-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay, 0s) forwards;
+  transform: translate3d(0, 12px, 0);
+  animation: sc-rise var(--sc-reveal) var(--sc-ease) var(--delay, 0s) forwards;
 }
 
 @keyframes sc-rise {
@@ -187,10 +217,10 @@
 
 .sc-reveal {
   opacity: 0;
-  transform: translate3d(0, 36px, 0) scale(0.98);
+  transform: translate3d(0, 12px, 0);
   transition:
-    opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay, 0s),
-    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay, 0s);
+    opacity var(--sc-reveal) var(--sc-ease) var(--delay, 0s),
+    transform var(--sc-reveal) var(--sc-ease) var(--delay, 0s);
 }
 .sc-reveal[data-visible='true'] {
   opacity: 1;
@@ -217,37 +247,49 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: rgba(5, 5, 11, 0.7);
+  background: rgba(10, 10, 10, 0.72);
   backdrop-filter: blur(16px);
   opacity: 0;
   transition: opacity 0.3s;
   pointer-events: none;
 }
 .sc-nav[data-scrolled='true'] {
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: var(--sc-line);
 }
 .sc-nav[data-scrolled='true']::before {
   opacity: 1;
 }
 
-/* Primary call to action: the one solid violet thing on a screen. */
-.sc-cta {
+/*
+ * Primary call to action (booking): inverted, a white fill with an ink label,
+ * the one light thing on a screen. The doubled class beats the `text-white`
+ * the markup carries. It gives by --press when pressed; its `.cta-arrow` nudges
+ * ahead on hover (globals.css).
+ */
+.sc-cta.sc-cta {
   position: relative;
-  background: linear-gradient(180deg, #8b5cf6, #7c3aed);
-  box-shadow: 0 10px 30px -12px rgba(124, 58, 237, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: transform 0.2s, box-shadow 0.3s, filter 0.2s;
+  background: var(--sc-ink, #fafafa);
+  color: var(--sc-bg, #0a0a0a);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 32px -18px rgba(255, 255, 255, 0.35);
+  transition:
+    transform var(--motion-fast, 150ms) var(--sc-ease),
+    background-color var(--motion-fast, 150ms) ease,
+    box-shadow var(--motion-base, 250ms) var(--sc-ease);
 }
-.sc-cta:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.1);
-  box-shadow: 0 14px 36px -12px rgba(139, 92, 246, 1), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+@media (hover: hover) {
+  .sc-cta.sc-cta:hover {
+    background: #e4e4e7;
+  }
 }
-.sc-cta:focus-visible {
-  outline: 2px solid #ddd6fe;
+.sc-cta.sc-cta:active {
+  transform: scale(var(--press, 0.97));
+}
+.sc-cta.sc-cta:focus-visible {
+  outline: 2px solid var(--sc-ink, #fafafa);
   outline-offset: 2px;
 }
 
-/* A plain card: quiet surface, hairline border. */
+/* A plain card: the #141414 surface, a #27272a hairline. */
 .sc-card {
   background: var(--sc-surface);
   border: 1px solid var(--sc-line);
@@ -277,7 +319,7 @@
 /* ---------- Loading shimmer ---------- */
 
 .sc-shimmer {
-  background: linear-gradient(110deg, #12121f 8%, #232340 18%, #12121f 33%);
+  background: linear-gradient(110deg, #141414 8%, #27272a 18%, #141414 33%);
   background-size: 200% 100%;
   animation: sc-shimmer 1.4s linear infinite;
 }
@@ -304,7 +346,7 @@
   transition: transform 0.25s ease-out, box-shadow 0.4s;
 }
 .sc-game:hover {
-  box-shadow: 0 24px 50px -22px rgba(139, 92, 246, 0.55), 0 0 0 1px rgba(196, 181, 253, 0.35);
+  box-shadow: 0 24px 50px -22px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
 .sc-game .sc-game-media {
   transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -355,7 +397,7 @@
   z-index: -1;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(150deg, rgba(167, 139, 250, 0.55), rgba(255, 255, 255, 0.09) 35%, rgba(255, 255, 255, 0.06));
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.3), #27272a 35%, #27272a);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -366,7 +408,7 @@
   inset: 20% 10% -10%;
   z-index: -2;
   border-radius: inherit;
-  background: radial-gradient(closest-side, rgba(139, 92, 246, 0.35), transparent);
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.08), transparent);
   filter: blur(40px);
   opacity: 0;
   transition: opacity 0.5s;
@@ -438,7 +480,7 @@
     display: none;
   }
   .sc-glass {
-    background-color: rgba(12, 12, 24, 0.72);
+    background-color: rgba(20, 20, 20, 0.72);
   }
   .sc-glass,
   .sc-root [class*='backdrop-blur'] {
@@ -473,11 +515,19 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
-  .sc-rise,
-  .sc-reveal {
-    opacity: 1;
+  /* Arrivals only fade, at once and within 150ms, so nothing appears silently. */
+  .sc-root .sc-rise {
     transform: none;
-    filter: none;
+    animation-duration: 150ms !important;
+    animation-delay: 0s !important;
+    animation-timing-function: linear !important;
+  }
+  .sc-root .sc-reveal {
+    transform: none;
+    transition: opacity 150ms linear !important;
+  }
+  .sc-cta.sc-cta:active {
+    transform: none;
   }
   .sc-spark {
     display: none;
@@ -489,49 +539,67 @@
    chrome and never floats over the cards it scrolls past. */
 
 .sc-tabs {
-  background: rgba(5, 5, 11, 0.94);
+  background: rgba(10, 10, 10, 0.94);
   border-bottom: 1px solid var(--sc-line);
 }
 
+/* The chosen club: a muted marker that slides between tabs on the shared spring. */
 .sc-tab-indicator {
-  background: linear-gradient(180deg, #8b5cf6, #7c3aed);
-  box-shadow: 0 8px 24px -10px rgba(124, 58, 237, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: left 0.45s cubic-bezier(0.3, 1.3, 0.4, 1), width 0.45s cubic-bezier(0.3, 1.3, 0.4, 1);
+  background: #27272a;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition:
+    left var(--motion-base, 250ms) var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    width var(--motion-base, 250ms) var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
 }
 
 .sc-panel-in {
-  animation: sc-panel-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: sc-panel-in var(--sc-reveal) var(--sc-ease);
 }
 
 @keyframes sc-panel-in {
-  from { opacity: 0; transform: translate3d(0, 20px, 0); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: none; }
 }
 
-/* Location cards lift and their photo zooms on hover. */
+/* A club on the first screen: the #141414 card on a hairline; it lifts and its photo zooms on hover. */
 .sc-location {
-  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.35s;
+  background: var(--sc-surface);
+  /* An outer hairline, so the photo at the top never covers it. */
+  box-shadow: 0 0 0 1px var(--sc-line);
+  transition:
+    transform var(--motion-base, 250ms) var(--sc-ease),
+    box-shadow var(--motion-base, 250ms) var(--sc-ease);
 }
-.sc-location:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 30px 60px -28px rgba(139, 92, 246, 0.6), 0 0 0 1px rgba(196, 181, 253, 0.3);
+@media (hover: hover) {
+  .sc-location:hover {
+    transform: translateY(var(--lift, -2px));
+    box-shadow: 0 0 0 1px #3f3f46, 0 24px 48px -24px rgba(0, 0, 0, 0.9);
+  }
 }
 .sc-location .sc-location-media {
-  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform var(--motion-slow, 400ms) var(--sc-ease);
 }
 .sc-location:hover .sc-location-media {
-  transform: scale(1.08);
+  transform: scale(1.04);
+}
+/* The photo fades into the card's own surface. */
+.sc-location-fade {
+  background: linear-gradient(to top, var(--sc-surface), rgba(20, 20, 20, 0.25) 55%, transparent);
 }
 
 /* ---------- Offer tickets ---------- */
 
 .sc-offer {
-  background: linear-gradient(150deg, rgba(167, 139, 250, 0.5), rgba(255, 255, 255, 0.09) 40%, rgba(255, 255, 255, 0.06));
-  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.35s;
+  background: linear-gradient(150deg, rgba(167, 139, 250, 0.4), #27272a 40%, #27272a);
+  transition:
+    transform var(--motion-base, 250ms) var(--sc-ease),
+    box-shadow var(--motion-base, 250ms) var(--sc-ease);
 }
-.sc-offer:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 30px 60px -28px rgba(124, 58, 237, 0.6);
+@media (hover: hover) {
+  .sc-offer:hover {
+    transform: translateY(var(--lift, -2px));
+    box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.9);
+  }
 }
 
 /* Perforated tear line with half-circle notches on both edges. */
@@ -551,7 +619,7 @@
   width: 20px;
   height: 20px;
   border-radius: 9999px;
-  background: #05050b;
+  background: var(--sc-bg);
 }
 .sc-offer-cut::before { left: -10px; }
 .sc-offer-cut::after { right: -10px; }
@@ -597,26 +665,29 @@
 /* ---------- Dialogs (booking, photo viewer) ---------- */
 
 .sc-dialog-backdrop {
-  background: rgba(3, 3, 8, 0.78);
-  animation: sc-fade 0.2s ease-out;
+  background: rgba(0, 0, 0, 0.72);
+  animation: sc-fade var(--motion-base, 250ms) var(--sc-ease);
 }
 .sc-sheet {
-  animation: sc-sheet-in 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: sc-sheet-in var(--motion-base, 250ms) var(--sc-ease);
 }
 
 @keyframes sc-fade {
   from { opacity: 0; }
 }
 @keyframes sc-sheet-in {
-  from { opacity: 0; transform: translate3d(0, 24px, 0); }
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
 }
 
-/* A choice chip: quiet until picked. */
+/* A choice chip: quiet until picked, then ink on white like the call to action. */
 .sc-chip {
   border: 1px solid var(--sc-line);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(255, 255, 255, 0.8);
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background-color var(--motion-fast, 150ms) ease,
+    border-color var(--motion-fast, 150ms) ease,
+    color var(--motion-fast, 150ms) ease;
 }
 .sc-chip:hover {
   background: rgba(255, 255, 255, 0.09);
@@ -624,11 +695,11 @@
 }
 .sc-chip[aria-pressed='true'],
 .sc-chip[aria-checked='true'] {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: rgba(167, 139, 250, 0.7);
-  color: #fff;
+  background: var(--sc-ink);
+  border-color: var(--sc-ink);
+  color: var(--sc-bg);
 }
 .sc-chip:focus-visible {
-  outline: 2px solid #c4b5fd;
+  outline: 2px solid var(--sc-ink);
   outline-offset: 2px;
 }

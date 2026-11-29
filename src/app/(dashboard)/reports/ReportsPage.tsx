@@ -1528,7 +1528,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                         incomeLabel={t('dailyChartIncome')}
                         expensesLabel={t('dailyChartExpenses')}
                         legendLabel={t('dailyChartTitle')}
-                        incomeColor="rgb(var(--c-primary-600))"
                         currency={tc('currency')}
                         locale={locale}
                       />

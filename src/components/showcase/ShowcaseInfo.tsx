@@ -154,7 +154,7 @@ export async function PriceTable({ club, heading: Heading = 'h4' }: { club: Publ
         <ul className={`grid gap-4 ${specials.length > 1 ? 'md:grid-cols-2' : ''}`}>
           {specials.map((offer) => (
             <li key={offer.id} className="sc-offer rounded-3xl p-[1px]">
-              <article className="flex h-full flex-col gap-3 rounded-[calc(1.5rem-1px)] bg-[#0b0b16] p-5 sm:flex-row sm:items-center sm:gap-5">
+              <article className="flex h-full flex-col gap-3 rounded-[calc(1.25rem-1px)] bg-[#141414] p-5 sm:flex-row sm:items-center sm:gap-5">
                 <span className="inline-flex h-12 min-w-12 shrink-0 items-center justify-center self-start rounded-2xl bg-violet-500/20 px-3 text-xs font-bold uppercase tracking-wider text-violet-200 ring-1 ring-violet-300/30 sm:self-center">
                   {offer.badge ?? <BadgePercent size={20} aria-hidden="true" />}
                 </span>

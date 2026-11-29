@@ -91,7 +91,7 @@ export function MapChooser({ address, trigger, triggerClassName, links, labels }
           id={menuId}
           role="menu"
           style={position}
-          className="sc-panel-in z-[60] rounded-2xl border border-white/10 bg-[#0d0d1a]/95 p-1.5 font-sans shadow-[0_20px_50px_-15px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+          className="sc-panel-in z-[60] rounded-2xl border border-white/10 bg-[#141414]/95 p-1.5 font-sans shadow-[0_20px_50px_-15px_rgba(0,0,0,0.9)] backdrop-blur-xl"
         >
           <span className="flex items-center gap-2 px-3 pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-white/70">
             <MapPinned size={13} aria-hidden="true" /> {labels.title}

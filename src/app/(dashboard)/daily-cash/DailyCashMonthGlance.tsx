@@ -127,7 +127,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
         </div>
       ) : (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 rounded-xl bg-gray-50 p-4 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 border-y border-gray-200 py-4 lg:grid-cols-4">
             <GlanceStat
               label={t('dailyCash.monthToDate')}
               value={formatCurrency(glance.total)}
@@ -181,7 +181,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
 
           <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             <div className="min-w-0">
-              <SectionHeading as="h3" size="sm" title={t('dailyCash.calendar')} className="mb-2" />
+              <SectionHeading as="h3" size="label" title={t('dailyCash.calendar')} className="mb-2" />
               <CalendarHeatmap
                 yearMonth={yearMonth}
                 values={glance.values}
@@ -198,7 +198,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
             </div>
             <div className="min-w-0 space-y-5">
               <div>
-                <SectionHeading as="h3" size="sm" title={t('dailyCash.byMethod')} className="mb-2" />
+                <SectionHeading as="h3" size="label" title={t('dailyCash.byMethod')} className="mb-2" />
                 {slices.length ? (
                   <DonutBreakdown size="sm" slices={slices} total={glance.total} totalLabel={t('dailyCash.monthToDate')} currency={currency} locale={locale} />
                 ) : (
@@ -207,7 +207,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
               </div>
               {glance.enteredDays > 1 && (
                 <div>
-                  <SectionHeading as="h3" size="sm" title={t('weekdayTitle')} className="mb-2" />
+                  <SectionHeading as="h3" size="label" title={t('weekdayTitle')} className="mb-2" />
                   <WeekdayBars data={weekdays} color={chartColors.primary} currency={currency} locale={locale} averageLabel={t('weekdayAverage')} />
                 </div>
               )}
@@ -223,22 +223,22 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
 function DailyCashMonthGlanceBodySkeleton() {
   return (
     <div aria-hidden="true">
-      <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 rounded-xl bg-gray-50 p-4 lg:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 border-y border-gray-200 py-4 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, index) => <GlanceStatSkeleton key={index} />)}
       </div>
       <Skeleton className="mt-4 h-9 w-72 max-w-full rounded-full bg-gray-100" />
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-2">
-          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-3 w-24" />
           <CalendarSkeleton />
         </div>
         <div className="min-w-0 space-y-5">
           <div className="space-y-2">
-            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3 w-28" />
             <DonutSkeleton />
           </div>
           <div className="space-y-2">
-            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-32" />
             <div className="flex h-28 items-end gap-1.5">
               {[55, 70, 45, 80, 60, 95, 75].map((height, index) => (
                 <Skeleton key={index} className="flex-1 rounded-b-sm rounded-t bg-gray-100" style={{ height: `${height}%` }} />

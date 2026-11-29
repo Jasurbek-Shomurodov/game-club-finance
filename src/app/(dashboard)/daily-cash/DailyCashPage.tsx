@@ -8,7 +8,6 @@ import {
   Banknote,
   Clock3,
   ReceiptText,
-  Save,
   Trash2,
   TrendingUp,
   TriangleAlert,
@@ -558,9 +557,9 @@ export default function DailyCashPage() {
       {/* Wide screens: the form on the left, what the day adds up to beside it. */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:items-start">
       <Card as="form" onSubmit={handleSave} aria-busy={saving || undefined}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-sm font-medium text-gray-600">{t('date')}</span>
+            <span className="micro-label">{t('date')}</span>
             <div className="w-full max-w-56">
               <DatePicker
                 ariaLabel={t('date')}
@@ -607,9 +606,9 @@ export default function DailyCashPage() {
 
         {/* After a failed load the figures are unknown, not zero: the alert above is all that shows. */}
         {!loadFailed && (
-          <div className="mt-6" aria-live="polite">
-            <p className="text-sm font-medium text-gray-500">{t('totalGameClubIncome')}</p>
-            <p className="mt-1 break-words text-3xl font-bold tracking-tight tabular-nums text-gray-950">
+          <div className="mt-6 border-t border-gray-200 pt-5" aria-live="polite">
+            <p className="micro-label">{t('totalGameClubIncome')}</p>
+            <p className="display-tight mt-1.5 break-words text-[length:var(--type-stat)] leading-tight tabular-nums text-gray-950">
               <Money amount={total} currencyClassName="text-sm font-medium text-gray-500" />
             </p>
           </div>
@@ -633,7 +632,7 @@ export default function DailyCashPage() {
           <Button type="button" variant="ghost" disabled={saving || loadFailed || !isDirty} onClick={handleReset}>
             {t('reset')}
           </Button>
-          <Button type="submit" size="lg" disabled={disabled} loading={saving} loadingLabel={tc('saving')} icon={<Save size={18} aria-hidden="true" />}>
+          <Button type="submit" size="lg" arrow disabled={disabled} loading={saving} loadingLabel={tc('saving')}>
             {t('saveEntry')}
           </Button>
         </div>
@@ -690,7 +689,7 @@ export default function DailyCashPage() {
             />
           </div>
 
-          <div className="mt-4 flex flex-col gap-2 rounded-lg border border-gray-200 px-4 py-3 text-sm text-gray-600 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-4 flex flex-col gap-2 rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-600 sm:flex-row sm:items-center sm:justify-between">
             <span>{t('createdLabel')} {formatDateTime(entry.created_at, locale)}</span>
             {createdByName && <span>{t('byLabel')} {createdByName}</span>}
           </div>

@@ -140,7 +140,7 @@ export async function ShowcaseFooter({ name, logoUrl, description, hours, phone,
   const hasContacts = locations.length > 0 || phone || email || hours;
 
   return (
-    <footer className="relative border-t border-white/5 bg-[#0a0a14]">
+    <footer className="relative border-t border-white/10 bg-[#0a0a0a]">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-violet-500/60 to-transparent" aria-hidden="true" />
       <div className="mx-auto grid max-w-7xl gap-12 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.4fr] lg:px-8">
         <div>

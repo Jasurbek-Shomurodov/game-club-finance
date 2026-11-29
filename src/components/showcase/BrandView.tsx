@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
-import { ArrowDown, ArrowUpRight, Camera, Clock, Gamepad2, ListChecks, MapPin, Milestone, Monitor, MonitorPlay, Navigation, Phone, Send, Wallet, Zap } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Camera, Clock, Gamepad2, ListChecks, MapPin, Milestone, Monitor, MonitorPlay, Navigation, Phone, Send, Wallet, Zap } from 'lucide-react';
 import { formatCurrency, formatPhone } from '@/lib/formatters';
 import { brandInsights, brandLogoUrl, clubInsights, clubLabel, mapLinks, openStatus, telHref, type PublicBrand, type PublicShowcase } from '@/lib/showcase';
 import { localizedHref } from '@/lib/seoServer';
@@ -55,8 +55,9 @@ export async function BrandView({ brand }: { brand: PublicBrand }) {
         clubName={brand.name}
         links={navLinks}
         action={booking.length > 0 ? (
-          <BookingButton clubs={booking} className="sc-cta inline-flex min-h-10 items-center rounded-xl px-4 text-sm font-semibold text-white">
+          <BookingButton clubs={booking} className="sc-cta inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white">
             {t('bookTelegram')}
+            <ArrowRight size={16} aria-hidden="true" className="cta-arrow" />
           </BookingButton>
         ) : undefined}
       />
@@ -65,18 +66,18 @@ export async function BrandView({ brand }: { brand: PublicBrand }) {
       <section className="relative isolate overflow-hidden pb-12 pt-24 sm:pb-16 sm:pt-28">
         <HeroBackdrop imageUrl={brand.hero_image_url ?? brand.clubs.find((club) => club.hero_image_url)?.hero_image_url ?? null} />
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-          <p className="sc-rise mb-4 inline-flex items-center gap-2.5 rounded-full border border-white/10 bg-black/40 px-4 py-1.5 text-sm font-medium text-white/85" style={riseDelay(0.05)}>
-            <span className="sc-pulse-dot h-2 w-2 rounded-full bg-lime-400" aria-hidden="true" />
+          <p className="sc-rise sc-eyebrow mb-4 inline-flex items-center gap-2.5" style={riseDelay(0)}>
+            <span className="sc-pulse-dot h-1.5 w-1.5 rounded-full bg-violet-400" aria-hidden="true" />
             {t('clubsAcrossCity', { count: totals.clubCount })}
           </p>
-          <h1 className="sc-rise sc-display text-[2.5rem] font-black leading-[1.02] sm:text-6xl lg:text-7xl" style={riseDelay(0.12)}>
+          <h1 className="sc-rise sc-display sc-display-xl" style={riseDelay(0.04)}>
             <span className="sc-gradient-text">{brand.name}</span>
           </h1>
-          <p className="sc-rise mt-4 max-w-2xl text-base leading-7 text-white/80 sm:text-lg" style={riseDelay(0.2)}>
+          <p className="sc-rise mt-4 max-w-2xl text-base leading-7 text-white/75 sm:text-lg" style={riseDelay(0.08)}>
             {brand.tagline ?? t('defaultTagline')}
           </p>
           {facts.length > 0 && (
-            <ul className="sc-rise sc-num mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-sm font-semibold text-white sm:text-base" style={riseDelay(0.26)}>
+            <ul className="sc-rise sc-num mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-sm font-semibold text-white sm:text-base" style={riseDelay(0.12)}>
               {facts.map((fact) => (
                 <li key={fact} className="flex items-center gap-2">
                   <span className="h-1.5 w-1.5 rounded-full bg-violet-400" aria-hidden="true" /> {fact}
@@ -87,7 +88,8 @@ export async function BrandView({ brand }: { brand: PublicBrand }) {
 
           <ul id="locations" className={`mt-8 grid scroll-mt-20 gap-4 ${brand.clubs.length === 1 ? 'max-w-xl' : brand.clubs.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-2 xl:grid-cols-3'}`}>
             {brand.clubs.map((club, index) => (
-              <li key={club.slug} className="sc-rise" style={riseDelay(0.32 + index * 0.08)}>
+              // 40ms apart after the headline, none later than 200ms.
+              <li key={club.slug} className="sc-rise" style={riseDelay(Math.min(0.16 + index * 0.04, 0.2))}>
                 <QuickClubCard club={club} now={now} booking={booking} />
               </li>
             ))}
@@ -151,16 +153,16 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
   const action = 'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 text-sm font-semibold text-white transition-colors hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300';
 
   return (
-    <article className="sc-location flex h-full flex-col overflow-hidden rounded-3xl bg-[#0b0b16]/95 ring-1 ring-white/10">
+    <article className="sc-location flex h-full flex-col overflow-hidden rounded-3xl">
       <div className="relative h-36 overflow-hidden sm:h-44">
         <span className="sc-location-media absolute inset-0 block">
           {image ? (
             <ShimmerImage src={image} alt="" priority />
           ) : (
-            <span className="absolute inset-0 block bg-[radial-gradient(circle_at_25%_25%,rgba(139,92,246,0.55),transparent_60%),radial-gradient(circle_at_80%_75%,rgba(79,70,229,0.4),transparent_55%)]" />
+            <span className="absolute inset-0 block bg-[radial-gradient(circle_at_25%_25%,rgba(255,255,255,0.12),transparent_60%),radial-gradient(circle_at_80%_75%,rgba(255,255,255,0.06),transparent_55%)]" />
           )}
         </span>
-        <span className="absolute inset-0 bg-gradient-to-t from-[#0b0b16] via-[#0b0b16]/25 to-transparent" />
+        <span className="sc-location-fade absolute inset-0" />
         <span className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
           <RatingBadge club={club} />
           {status && (
@@ -179,14 +181,14 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
 
       <div className="flex flex-1 flex-col gap-4 p-5 pt-3">
         <div>
-          {club.branch_name && <p className="text-xs font-semibold uppercase tracking-wider text-violet-200">{club.club_name}</p>}
-          <h2 className="sc-display text-2xl font-bold text-white sm:text-3xl">{clubLabel(club)}</h2>
+          {club.branch_name && <p className="sc-eyebrow">{club.club_name}</p>}
+          <h2 className="sc-display mt-1 text-2xl font-bold text-white sm:text-3xl">{clubLabel(club)}</h2>
         </div>
 
         <div className="space-y-2 text-sm leading-6 text-white/85">
           {club.address && (
             <p className="flex items-start gap-2">
-              <MapPin size={16} className="mt-1 shrink-0 text-violet-300" aria-hidden="true" />
+              <MapPin size={16} className="mt-1 shrink-0 text-white/45" aria-hidden="true" />
               {maps ? (
                 <MapChooser address={club.address} links={maps} labels={{ title: t('mapChooserTitle'), yandex: t('mapYandex'), google: t('mapGoogle') }} />
               ) : club.address}
@@ -194,12 +196,12 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
           )}
           {club.landmark && (
             <p className="flex items-start gap-2 text-white/70">
-              <Milestone size={16} className="mt-1 shrink-0 text-violet-300" aria-hidden="true" /> {club.landmark}
+              <Milestone size={16} className="mt-1 shrink-0 text-white/45" aria-hidden="true" /> {club.landmark}
             </p>
           )}
           {club.opening_hours && (
             <p className="flex items-center gap-2 text-white/70">
-              <Clock size={16} className="shrink-0 text-violet-300" aria-hidden="true" /> {club.opening_hours}
+              <Clock size={16} className="shrink-0 text-white/45" aria-hidden="true" /> {club.opening_hours}
             </p>
           )}
         </div>
@@ -242,7 +244,7 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
             </a>
           )}
         </div>
-        <a href={`#club-${club.slug}`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-violet-200 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
+        <a href={`#club-${club.slug}`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white/70 transition-colors duration-150 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
           {t('pricesAndDetails')} <ArrowDown size={15} aria-hidden="true" />
         </a>
       </div>
@@ -256,7 +258,7 @@ function PanelSection({ name, icon, title, description, children }: { name: stri
     <section data-section={name} className="scroll-mt-36">
       <div className="mb-6">
         <h3 className="sc-display flex items-center gap-2.5 text-2xl font-bold text-white sm:text-3xl">
-          <span className="text-violet-300">{icon}</span> {title}
+          <span className="text-white/40">{icon}</span> {title}
         </h3>
         {description && <p className="mt-2 max-w-2xl text-base leading-7 text-white/70">{description}</p>}
       </div>
@@ -277,7 +279,7 @@ async function ClubPanel({ club, booking, now }: { club: PublicShowcase; booking
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-white/75">
-            {club.branch_name && <span className="uppercase tracking-wider text-violet-200">{club.club_name}</span>}
+            {club.branch_name && <span className="sc-eyebrow">{club.club_name}</span>}
             {status && (
               <span className={`inline-flex items-center gap-1.5 ${status === 'open' ? 'text-lime-200' : 'text-white/70'}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${status === 'open' ? 'bg-lime-400' : 'bg-white/50'}`} aria-hidden="true" />
@@ -285,10 +287,10 @@ async function ClubPanel({ club, booking, now }: { club: PublicShowcase; booking
               </span>
             )}
           </p>
-          <p className="sc-display mt-1 text-3xl font-black text-white sm:text-5xl">{clubLabel(club)}</p>
+          <p className="sc-display mt-1 text-3xl font-bold text-white sm:text-5xl">{clubLabel(club)}</p>
           {club.headline && <p className="mt-2 text-base font-medium text-white/80 sm:text-lg">{club.headline}</p>}
         </div>
-        <a href={clubHref} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start rounded-xl text-sm font-semibold text-violet-200 transition-colors hover:text-white sm:self-auto">
+        <a href={clubHref} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start rounded-xl text-sm font-semibold text-white/70 transition-colors duration-150 hover:text-white sm:self-auto">
           {t('fullPage')} <ArrowUpRight size={16} aria-hidden="true" />
         </a>
       </header>

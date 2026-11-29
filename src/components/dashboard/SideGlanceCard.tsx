@@ -6,7 +6,7 @@ import { ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Card, EmptyState, IconChip, Skeleton, TappableSurface, type Tone } from '@/components/PresentationFoundation';
+import { Card, EmptyState, IconChip, SectionHeading, Skeleton, TappableSurface, type Tone } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
 import { averageByWeekday, bestAndWorstDays, rankShares, safeRatio } from '@/lib/calculations/insights';
@@ -116,14 +116,14 @@ export function SideGlanceCard({
       <header className="flex items-start gap-3">
         <IconChip icon={Icon} tone={accent} />
         <div className="min-w-0 flex-1">
-          <h2 id={headingId} className="text-sm font-semibold text-gray-950">
+          <h2 id={headingId} className="display-tight text-base text-gray-950">
             {links.moneyDetails ? (
               <Link
                 href={moneyDetailsHref(side, range)}
                 className="group inline-flex items-center gap-1 rounded hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
               >
                 {title}
-                <ChevronRight size={14} aria-hidden="true" className="text-gray-300 transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-primary-600 motion-reduce:transition-none" />
+                <ChevronRight size={14} aria-hidden="true" className="text-gray-400 transition-[color,transform] duration-base ease-out group-hover:translate-x-0.5 group-hover:text-gray-950 motion-reduce:transition-none" />
               </Link>
             ) : title}
           </h2>
@@ -134,7 +134,7 @@ export function SideGlanceCard({
           <RadialMeter value={margin} color={margin !== null && margin < 0 ? chartColors.danger : color} size={56} stroke={6} label={`${t('glanceMargin')}: ${marginLabel}`}>
             <span className="text-xs font-bold tabular-nums text-gray-950">{marginLabel}</span>
           </RadialMeter>
-          <span className="text-xs leading-none text-gray-500" aria-hidden="true">{t('glanceMargin')}</span>
+          <span className="micro-label leading-none" aria-hidden="true">{t('glanceMargin')}</span>
         </div>
       </header>
 
@@ -155,7 +155,7 @@ export function SideGlanceCard({
 
       <div className="grid gap-5 sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="min-w-0">
-          <h3 className="mb-2 text-xs font-semibold text-gray-700">{t('dayByDay')}</h3>
+          <SectionHeading as="h3" size="label" title={t('dayByDay')} className="mb-2" />
           <CalendarHeatmap
             yearMonth={yearMonth}
             values={values}
@@ -170,13 +170,13 @@ export function SideGlanceCard({
           />
         </div>
         <div className="min-w-0">
-          <h3 className="mb-2 text-xs font-semibold text-gray-700">{t('byWeekday')}</h3>
+          <SectionHeading as="h3" size="label" title={t('byWeekday')} className="mb-2" />
           <WeekdayBars data={weekdays} color={color} currency={currency} locale={locale} averageLabel={t('averagePerDay')} className="h-36" />
         </div>
       </div>
 
       <div>
-        <h3 className="mb-3 text-xs font-semibold text-gray-700">{t('glanceWhereMoneyWent')}</h3>
+        <SectionHeading as="h3" size="label" title={t('glanceWhereMoneyWent')} className="mb-3" />
         {slices.length ? (
           <DonutBreakdown slices={slices} total={income} totalLabel={t('glanceIncomeCenter')} currency={currency} locale={locale} size="sm" />
         ) : (
@@ -199,13 +199,13 @@ function GlanceFact({ label, value, note, currency, icon: Icon, tone, className,
   href?: string;
 }) {
   return (
-    <TappableSurface href={href} chevron={false} className={cn('min-w-0 rounded-xl bg-gray-50 px-3 py-2.5', href && 'hover:bg-gray-100', className)}>
-      <p className="flex items-center gap-1 text-xs font-medium text-gray-500">
+    <TappableSurface href={href} chevron={false} className={cn('min-w-0 rounded-xl bg-gray-100 px-3 py-2.5', className)}>
+      <p className="micro-label flex items-center gap-1">
         {Icon && <Icon size={12} aria-hidden="true" className={tone === 'success' ? 'text-success-600' : 'text-gray-400'} />}
         <span className="truncate">{label}</span>
       </p>
       <p className="mt-1">
-        <span className={cn('whitespace-nowrap text-sm font-bold tabular-nums tracking-tight', tone === 'danger' ? 'text-danger-600' : 'text-gray-950')}>{value}</span>{' '}
+        <span className={cn('display-tight whitespace-nowrap text-sm tabular-nums', tone === 'danger' ? 'text-danger-600' : 'text-gray-950')}>{value}</span>{' '}
         <span className="text-xs text-gray-500">{currency}</span>
         {note && <span className="block text-xs text-gray-500">{note}</span>}
       </p>
@@ -230,7 +230,7 @@ export function SideGlanceCardSkeleton() {
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {[0, 1, 2].map((index) => (
-          <div key={index} className={cn('space-y-2 rounded-xl bg-gray-50 px-3 py-2.5', index === 2 && 'max-sm:col-span-2')}>
+          <div key={index} className={cn('space-y-2 rounded-xl bg-gray-100 px-3 py-2.5', index === 2 && 'max-sm:col-span-2')}>
             <Skeleton className="h-3 w-16" />
             <Skeleton className="h-4 w-24" />
           </div>

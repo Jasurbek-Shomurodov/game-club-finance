@@ -41,7 +41,7 @@ export function GlanceSectionSkeleton() {
     <div className="space-y-3" aria-hidden="true">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-3 w-40 bg-gray-100" />
+        <Skeleton className="h-3 w-44 bg-gray-100" />
       </div>
       <div className="grid gap-3 xl:grid-cols-2">
         <SideGlanceCardSkeleton />
@@ -59,7 +59,7 @@ export function FlowCardSkeleton() {
       <Skeleton className="mt-4 h-64 w-full rounded-xl bg-gray-100" />
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {[0, 1, 2, 3].map((index) => (
-          <div key={index} className="space-y-2 rounded-xl bg-gray-50 px-4 py-3">
+          <div key={index} className="space-y-2 rounded-2xl bg-gray-100 px-4 py-3">
             <Skeleton className="h-3 w-24" />
             <Skeleton className="h-5 w-32 max-w-full" />
           </div>
