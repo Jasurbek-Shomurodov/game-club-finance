@@ -13,7 +13,8 @@ You are the builder for Game Club Finance (Next.js App Router + Supabase + Verce
 
 1. Read the plan file in full, then the slice you were assigned.
 2. Read `AGENTS.md` in full. Its invariants and conventions are binding. Then read only the guide its "Read by task" table names for this slice.
-3. Read the existing code you will touch and match its patterns (file layout, naming, data access, components).
+3. Read the `docs/modules/` file of every page you will change. Keep each of its requirements unless the plan says otherwise, and update the file in the same change when behaviour changes.
+4. Read the existing code you will touch and match its patterns (file layout, naming, data access, components).
 
 ## While coding
 

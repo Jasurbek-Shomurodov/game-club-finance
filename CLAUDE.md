@@ -28,29 +28,32 @@ Don't run the full pipeline for something a few tool calls settle.
 ## 2. Full pipeline
 
 1. **Research** (only what the task needs). Read the guide the "Read by task" table in `AGENTS.md` names for the area. For product features, look at how strong real-world apps solve it, then fit it to this app: one club owner on a phone, uz/ru/en, UZS, the club's business date.
-2. **Place it.** Decide where the feature lives with `docs/agents/system-design.md` section 2 before designing anything else. A feature attached to the wrong page is the most expensive mistake in this app.
-3. **Write the plan** to `docs/plans/<feature-slug>.md`. It must contain:
+2. **Read the page's module file** in `docs/modules/` for every page the change touches. The plan lists which requirements it keeps, changes or adds (by ID).
+3. **Place it.** Decide where the feature lives with `docs/agents/system-design.md` section 2 before designing anything else. A feature attached to the wrong page is the most expensive mistake in this app.
+4. **Write the plan** to `docs/plans/<feature-slug>.md`. It must contain:
    - Goal and user flow
    - Placement: area, page, section, and what other pages link to it
    - Architecture: routes and API, components, where state lives, which `src/lib/calculations` functions are new or reused
    - Data model: tables, columns, constraints, RLS policies, indexes, RPCs, the migration(s) needed
    - Design rules: components from `PresentationFoundation`, tones, tappable targets (`detailLinks.ts`), skeletons, the three locales
    - Tests: which unit tests, and which `e2e/` specs change
+   - Module requirements: the `docs/modules/` IDs kept, changed or added, and the module file edits that ship with the slice
    - A numbered list of **slices**: each slice is independently buildable, shippable, and leaves `main` working
    - Risks and open questions (ask the user about anything that changes the design before building)
-4. **Per slice:**
+5. **Per slice:**
    1. `builder` — prompt it with the plan path and the slice number. Don't retype the plan.
    2. `reviewer` — always for slices touching financial formulas, club scoping/RLS, migrations, auth, owner money, salaries, debts or the Telegram report. Otherwise use judgment. Give it the slice description only, not your reasoning.
    3. If the reviewer finds real issues → back to `builder` with the findings.
    4. `shipper` — tell it which slice, whether there is a migration, and the commit message summary.
    5. `operator` — only when the slice needs something outside the repo (an environment variable, a cron, a dashboard setting) or a check of production after the push.
-5. **Report** to the user: what shipped (commits), what migrations ran, the CI result, what's left.
+6. **Report** to the user: what shipped (commits), what migrations ran, the CI result, what's left.
 
 One writer at a time: never run two `builder`s on overlapping files, and never start a `builder` while a `shipper` is committing.
 
 ## 3. Hard rules (all agents)
 
 - `AGENTS.md` is the law for code: the non-negotiable invariants, the implementation conventions and the verification section apply to every agent.
+- **Page requirements survive redesigns.** Every page has a requirements file in `docs/modules/`. A UI/UX change, a redesign (`/ui-upgrade`) or a trivial change to a page keeps every requirement in its file unless the user asked to change it; a behaviour change edits the file in the same commit. Check the module file before calling any page change done.
 - Everything lands on `main`. No feature branches, no worktrees. Pushing to `main` deploys to **production** (`admin.pixelgaming.uz` and the public site).
 - **Gate.** The builder runs `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` before handing back. The git hooks then run it again on exactly what is committed and pushed (`pre-commit`: typecheck, lint, coverage; `pre-push`: dependency audit, pending migrations, the browser suite). Never skip them with `--no-verify`. After every push `npm run ci:watch` must end green; a red "Project checks" run on `main` is fixed before anything else.
 - **Migrations** are `migrations/NNN_snake_name.sql`, next number in sequence, written by `builder` together with the regenerated manifest (`npm run migrations:manifest`). They are applied only by `shipper`, and only through the push: the `pre-push` hook runs `scripts/db-migrate.sh` against production before the code goes out.

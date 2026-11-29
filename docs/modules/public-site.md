@@ -1,0 +1,120 @@
+# Public site (pixelgaming.uz): requirements
+
+| | |
+|---|---|
+| Routes | `/` (landing brand page), `/brand/<slug>`, `/club/<slug>`, `/privacy`, `/robots.txt`, `/sitemap.xml` (+ `/sitemap.xsl`), `/indexnow-key.txt`; every page accepts `?lang=uz` / `?lang=en` (Russian at the plain path); in-page hashes `#club-<slug>`, `#sec-<name>`, `#games`, `#zones`, `#playstation`, `#prices`, `#photos`, `#faq`, `#contacts`, `#locations`, `#top` |
+| Area and nav | Public, outside the admin app; no sidebar. Served on `PUBLIC_SITE_HOSTS` (`pixelgaming.uz`, `www.pixelgaming.uz`) and on the admin host at the same paths |
+| Who | Anyone, signed in or not. No sign-in link. Reads only `get_public_showcase` / `get_public_brand` RPCs of published pages |
+| Code | `src/app/(public)/*` (`layout`, `page`, `club/[slug]`, `brand/[slug]`, `privacy`, `error`, `not-found`, `showcase.css`); `src/components/showcase/*` (`BrandView`, `ShowcaseView`, `BookingButton`, `MapChooser`, `MapFrame`, `GameBrowser`, `ClubTabs`, `PhotoGallery`, `ShowcaseNav`, `ShowcaseActionBar`, `ShowcaseFooter`, `ShowcaseInfo`, `ShowcaseFaq`, `ShowcaseParts`, `ShowcaseSections`, `JsonLd`, `BrandJsonLd`); `src/app/robots.ts`, `src/app/sitemap.xml/route.ts`; `src/lib/{showcase,showcaseFaq,seo,seoServer,publicSite,locale,sitemapXml,indexNow}.ts`; `src/lib/supabase/publicShowcase.ts` |
+| Verified against | Commit `4ed28ef`, `2026-11-30` (component files modified in the working tree were read from `HEAD`) |
+
+## Purpose
+
+Tells a visitor where the clubs are, whether they are open, what an hour
+costs, what hardware and games they have, and gets them to book through
+Telegram, get directions or call in one tap.
+
+## Requirements
+
+### Routing, domains and caching
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R01 | On a public host `/` renders the brand page of `PUBLIC_SITE_BRAND_SLUG` (default `pixel-gaming`) without login; `/club/*`, `/brand/*` and `PUBLIC_PAGES` pass; any other path redirects to `ADMIN_SITE_URL` + path + query | `src/proxy.ts`, `lib/publicSite.ts` | `src/proxyPublicSite.test.ts`, `src/lib/publicSite.test.ts` |
+| PUB-R02 | `/` (any host) shows the landing brand; when that brand is not published it redirects to `/login` | `(public)/page.tsx` | `src/proxy.test.ts` |
+| PUB-R03 | An unknown or unpublished `/club/<slug>` or `/brand/<slug>` is a 404 in the public site's own look with a "Back home" link to the localized `/`; never the admin sign-in | `(public)/not-found.tsx`, `club/[slug]/page.tsx`, `brand/[slug]/page.tsx` | `e2e: PUB-001` |
+| PUB-R04 | A render error shows the public error card with a Retry button (`reset`) | `(public)/error.tsx` | gap |
+| PUB-R05 | Public data reads are cached 60 s per slug under `PUBLIC_SHOWCASE_TAG` (shared by every visitor and language); an admin save clears the tag through `/api/showcase/refresh` | `lib/supabase/publicShowcase.ts` | `src/lib/supabase/publicShowcase.test.ts`, `src/app/api/showcase/refresh/route.test.ts` |
+| PUB-R06 | A brand with no published club, or a failed RPC, reads as not found | `lib/supabase/publicShowcase.ts` | `src/lib/supabase/publicShowcase.test.ts` |
+| PUB-R07 | Public pages ship only the `common`, `publicShowcase` and `privacy` message namespaces (proxy sets `x-site-section`) | `src/proxy.ts`, `lib/locale.ts` | `src/lib/locale.test.ts` |
+| PUB-R08 | On phones and tablets (`(hover: none), (max-width: 767px)`) live blurs, blend modes and repainting animations are off; only the standard `backdrop-filter` is written | `(public)/showcase.css` | gap |
+| PUB-R09 | The public pages do not export the admin install manifest; they keep the club or brand logo as icon | `(public)/layout.tsx`, `lib/appInstall.ts` | `src/lib/appInstall.test.ts` |
+
+### Locales
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R10 | Language: `?lang=` (copied by the proxy into `x-app-locale`, client copies dropped) wins over the `locale` cookie and Accept-Language; Russian lives at the plain path, Uzbek and English at `?lang=uz` / `?lang=en` | `src/proxy.ts`, `src/i18n.ts`, `lib/seo.ts` (`localizedPath`) | `src/lib/locale.test.ts`, `src/lib/seo.test.ts` |
+| PUB-R11 | Headline, tagline, branch, landmark, address, zone names and offers show in the visitor's language, falling back to Russian then the plain value (`pickLocalized`, `parsePublicShowcase`, `parsePublicBrand`) | `lib/showcase.ts` | `src/lib/showcasePublic.test.ts`, `src/lib/showcase.test.ts` |
+| PUB-R12 | A dark `LanguageSwitcher` (RU, UZ, EN) sits in the top bar and on `/privacy`; internal links keep only the address language (`localizedHref`); the server re-renders on language change (`LocaleServerRefresh`) | `ShowcaseNav.tsx`, `privacy/page.tsx`, `lib/seoServer.ts` | `src/lib/seoServer.test.ts` |
+
+### Brand page (`/` and `/brand/<slug>`)
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R13 | Top bar (4rem, transparent then frosted): brand name links `#top`; section links Prices, Zones, Games, Find us, FAQ only when some club has that content; on phones the links are in a Sections menu; booking button when any club has Telegram | `BrandView.tsx`, `ShowcaseNav.tsx` | `e2e: PUB-002` |
+| PUB-R14 | Hero: "N clubs across the city" pill, brand name, tagline (or default), facts line from `brandInsights`: PCs, consoles, games, "from <min price> UZS" (`formatCurrency`), each only when non-zero | `BrandView.tsx`, `lib/showcase.ts` | `src/lib/showcase.test.ts` |
+| PUB-R15 | One quick card per club (`#locations`): photo (hero, else first gallery, else zone image), Google rating badge (opens the place), Open now / Closed now from `openStatus` at request time, logo, club and branch name, address as a `MapChooser`, landmark, hours, chips (from price, PCs, consoles, top GPU, max Hz from `clubInsights`), and actions Book (Telegram), Route (map chooser), Call (`tel:`), plus "Prices and details" that opens that club below | `BrandView.tsx` (`QuickClubCard`) | `src/lib/showcase.test.ts` |
+| PUB-R16 | Club switch (`ClubTabs`): sticky tabs under the top bar, one per club (label plus address and hours); `#club-<slug>` opens that club and scrolls to it; `#sec-<name>` scrolls to that section of the open club; the hash is updated with `replaceState` | `ClubTabs.tsx` | gap |
+| PUB-R17 | Each club panel: open status, club name, headline, "Full page" link to the localized `/club/<slug>`, then sections Prices (`PriceTable`), Hardware (`ZoneGrid`), Games (`GameBrowser`), Photos (`PhotoGallery`), Amenities, Find us (`FindUs`), each only when it has content | `BrandView.tsx` (`ClubPanel`) | gap |
+| PUB-R18 | Brand FAQ compares the clubs (prices per club, locations, hours only when shared) and is also emitted as FAQPage JSON-LD | `ShowcaseFaq.tsx`, `lib/showcaseFaq.ts` | `src/lib/showcaseFaq.test.ts` |
+| PUB-R19 | Footer: brand wordmark and logo, tagline, email, socials (Telegram channel, group, Instagram, YouTube), Pages (Home, Locations, sections), Help (FAQ, "Book in <club>" per club), each club's address (map chooser), phone and hours, and a Privacy link | `ShowcaseFooter.tsx`, `BrandView.tsx` | gap |
+
+### Club page (`/club/<slug>`)
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R20 | Top bar links: Games, Zones, PlayStation, Prices, Photos, FAQ (each only with content), Contacts; action is the booking button, or a Call link when the club has no Telegram but has a phone | `ShowcaseView.tsx` | `e2e: PUB-002` |
+| PUB-R21 | Hero: "Open <hours>" or welcome pill, headline (or club name) and club name under it, tagline (or default), rating badge and landmark, Book / Call CTA, a secondary CTA to the first existing section (PCs, else consoles, else contacts), stats with count-up: PCs, consoles, games, from price + currency, hours | `ShowcaseView.tsx`, `lib/showcase.ts` (`totalPcCount`, `totalConsoleCount`, `lowestHourlyPrice`) | `src/lib/showcase.test.ts` |
+| PUB-R22 | Below the hero: section tiles with images, a marquee of game titles, then sections Games, Zones (PC), PlayStation, Prices, Photos, Amenities (each only with content), FAQ, Contacts; `scroll-mt` keeps headings below the bar | `ShowcaseView.tsx`, `ShowcaseSections.tsx` | `e2e: PUB-003` |
+| PUB-R23 | Prices table: one row per zone, single hour first then packages in display order, day and night rates as columns, the saving of a package against single hours (never negative), offers without a zone as specials, "—" for missing cells | `ShowcaseInfo.tsx` (`PriceTable`), `lib/showcase.ts` | `src/lib/showcasePublic.test.ts`, `e2e: PUB-003` |
+| PUB-R24 | Zone cards (`ZoneGrid`): photo, name, count, hourly price, specs (PC: CPU, GPU, RAM, monitor, peripherals; PlayStation: console, controllers, TV) | `ShowcaseParts.tsx` | `e2e: PUB-003` |
+| PUB-R25 | Game browser: search by title, genre chips (when more than one genre), status line (installed count, found count, no match), 12 covers until "Show all" (filters show every match) | `GameBrowser.tsx` | gap |
+| PUB-R26 | Photo gallery: first photo large, the rest in a grid; tapping opens a full-screen viewer with previous/next buttons and arrow keys | `PhotoGallery.tsx` | gap |
+| PUB-R27 | Club FAQ ("Questions and answers") from the club's data: price, consoles, hours, booking, address, games; questions without an answer are left out; FAQPage JSON-LD | `ShowcaseFaq.tsx`, `lib/showcaseFaq.ts` | `src/lib/showcaseFaq.test.ts` |
+| PUB-R28 | Contacts (`FindUs`): address, landmark, hours, phone (`formatPhone`, `tel:` link), Book, Yandex and Google buttons, Call, and an embedded map (`MapFrame`, shimmer until drawn) | `ShowcaseInfo.tsx`, `MapFrame.tsx` | gap |
+| PUB-R29 | Footer: logo, tagline, hours, phone, email, socials (Telegram, Instagram, YouTube), Pages (Home, sections, "All clubs" to the localized `/`), Help (How to find us, Book), address with map chooser, Privacy link | `ShowcaseView.tsx`, `ShowcaseFooter.tsx` | gap |
+
+### Booking, maps and phone actions
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R30 | Book button opens a dialog: club choice (when several), zone (Any or a zone name), Today / Tomorrow (Today disabled when no hour is left), start time from `bookingTimeSlots` (next full hour in Tashkent today, every hour tomorrow), duration 1, 2, 3, 5, 7 h (default 2), people 1 to 10 (default 1), and a live preview of the message | `BookingButton.tsx`, `lib/showcase.ts` | `src/lib/showcase.test.ts`, `e2e: PUB-003` |
+| PUB-R31 | Send opens the club's Telegram in a new tab with the message prefilled (`telegramDraftUrl`, only for a personal `t.me/<user>` link; other links open as they are), copies the message to the clipboard, and closes. Nothing is reserved; the admin confirms in the chat | `BookingButton.tsx`, `lib/showcase.ts` | `src/lib/showcase.test.ts`, `e2e: PUB-003` |
+| PUB-R32 | Booking is offered only for clubs with a Telegram link (`bookingClubs`); the message names "<brand> — <branch>" on the brand page | `ShowcaseInfo.tsx` (`bookingClubs`) | gap |
+| PUB-R33 | Map chooser: tapping an address (or Route) opens a small menu, portalled to body and placed above when there is no room below, with Yandex Maps and Google Maps links; saved place links win, else a search for "<club>, <address>" (`mapLinks`) | `MapChooser.tsx`, `lib/showcase.ts` | `src/lib/showcase.test.ts` |
+| PUB-R34 | Phone action bar (phones only, fixed at the bottom): Book, Directions (Yandex link), Call; missing ones drop out and the remaining one becomes primary | `ShowcaseActionBar.tsx` | gap |
+
+### Privacy
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R35 | `/privacy`: back link to the localized home, language switcher, title, "updated <date>" (`formatDateOnly`, constant `UPDATED_ON` 2026-10-29), intro, sections visitors, admin, google, storage, removal, contact. Linked from every footer and the Google OAuth consent screen | `(public)/privacy/page.tsx` | gap |
+
+### SEO metadata
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R36 | Brand, club and privacy pages are indexable with a canonical on the www origin, hreflang alternates for ru/uz/en and an Open Graph locale; every other page (and unknown slugs) is `noindex`. Titles from `publicShowcase.seo.title`, descriptions from the saved taglines (`snippetText`) | `lib/seoServer.ts`, `lib/seo.ts` | `src/lib/seoServer.test.ts`, `src/lib/seo.test.ts` |
+| PUB-R37 | JSON-LD: brand page has organization, website and every club as a local business; club page has the local business with address, phone, opening hours (`openingHoursSpecification`) and prices; the script tag cannot be broken out of | `BrandJsonLd.tsx`, `JsonLd.tsx`, `lib/seo.ts` | `src/lib/seo.test.ts` |
+| PUB-R38 | `/robots.txt` on a public host allows `/` and `/api/showcase/price-card/`, disallows other `/api/`, and names the sitemap; on any other host it disallows everything | `src/app/robots.ts` | gap |
+| PUB-R39 | `/sitemap.xml` on a public host lists `/` (weekly, 1.0), each published club (weekly, 0.8) and `/privacy` (yearly, 0.2) with hreflang alternates and the `/sitemap.xsl` stylesheet; empty elsewhere | `src/app/sitemap.xml/route.ts`, `lib/sitemapXml.ts` | `src/lib/sitemapXml.test.ts` |
+| PUB-R40 | Admin saves ping IndexNow with every language of the home page and each club | `lib/indexNow.ts`, `api/showcase/refresh` | `src/lib/indexNow.test.ts` |
+
+### States and formatting
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| PUB-R41 | Prices use `formatCurrency` with the UZS label; counts and hours use the translated plural messages; phones use `formatPhone` | `BrandView.tsx`, `ShowcaseView.tsx`, `ShowcaseInfo.tsx` | gap |
+| PUB-R42 | Images load behind a shimmer (`ShimmerImage`); missing images fall back to a gradient or icon | `ShimmerImage.tsx`, `GameBrowser.tsx`, `BrandView.tsx` | gap |
+| PUB-R43 | Every page fits 375 px with no horizontal scroll; dialogs return focus to their trigger | `ShowcaseDialog.tsx`, `showcase.css` | gap |
+
+## Entry points
+
+- Search engines and map listings (Google, Yandex) to `https://www.pixelgaming.uz/` and `/club/<slug>`, with `?lang=` per language.
+- Admin Public page "Open public page" and "Open brand page" buttons (new tab).
+- Footer "All clubs", club panel "Full page", not-found "Back home".
+- Yandex price list images come from `/api/showcase/price-card/<slug>/<itemId>.png` (see `showcase-admin.md`).
+
+## Test coverage gaps
+
+1. PUB-R16 club switch hashes: e2e that `#club-<slug>` opens that club and `#sec-prices` scrolls to its prices.
+2. PUB-R34 phone action bar: e2e at 375 px that Book, Directions and Call show and lead to the right places.
+3. PUB-R38 robots per host: route test for public vs admin host.
+4. PUB-R25 game browser: component test for search, genre filter and the 12-cover limit.
+5. PUB-R28, PUB-R33 contacts and map chooser: e2e that the chooser opens with both map links.
+6. PUB-R04 error boundary and PUB-R35 privacy page: render tests.
+7. PUB-R32 booking only with Telegram: unit test for `bookingClubs`.
+8. PUB-R26 gallery viewer keyboard: component test for arrow keys and focus return.
+9. PUB-R08 phone performance CSS: a check that `showcase.css` has no `-webkit-backdrop-filter` source line.
+10. PUB-R41 to PUB-R43 formatting and widths: add the public pages to `e2e: UI-001`.

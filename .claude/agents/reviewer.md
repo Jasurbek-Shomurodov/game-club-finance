@@ -20,6 +20,7 @@ Read `AGENTS.md` first: its non-negotiable invariants are the checklist. Look fo
 - Ledgers: anything that rewrites or deletes debts, debt payments or saved stock counts; multiple browser writes replacing an atomic RPC; writes to the retired tables
 - Migrations: an edited old migration; destructive statements; a missing index on a foreign key or filter column; statements that lock big tables; a stale `migrationManifest.json`; code that needs the migration but would deploy before it
 - Queries: one that can exceed 1,000 rows without `fetchAllRows`; N+1 reads
+- Module requirements: for every page the diff touches, read its file in `docs/modules/` and report any requirement the change drops or breaks (a figure, filter, link, permission check, state) that the slice description does not say was meant to change, and any behaviour change whose module file was not updated in the same diff
 - UI contract: copy missing from one of `en.json`/`ru.json`/`uz.json`; a figure that is not tappable and has records behind it; skeletons not updated with a changed layout; hand-built buttons or cards
 
 Report only real problems, most severe first. For each: file:line, what's wrong, a concrete scenario where it fails, and the fix. If you find nothing, say so plainly. No style nitpicks.

@@ -1,0 +1,106 @@
+# Settings: requirements
+
+| | |
+|---|---|
+| Routes | `/settings`. No query parameters. |
+| Area and nav | Manage. No sidebar item of its own: tapping the profile block at the foot of the sidebar opens it (shown when the `settings` feature is allowed); also in the command palette. No tab row. |
+| Who | Every role by default (`settings` is in the owner, admin and viewer defaults in `src/lib/permissions.ts`; an owner can remove it on Team). Everyone sees their account, the club list and switches club. Only an owner of the selected club changes club details, business day, payment methods, internet payment day, planned expenses, adds a club, and sees the database health check. The owner Telegram link shows to anyone who owns any club. |
+| Code | `src/app/(dashboard)/settings/` (`SettingsPageClient.tsx`, `ClubLogoField.tsx`, `ExpensePresetsSection.tsx`, `MigrationHealthPanel.tsx`, `OwnerTelegramSection.tsx`, `OwnerTelegramCard.tsx`, `SettingsSection.tsx`, `SettingsSkeleton.tsx`), `src/lib/clubDetails.ts`, `src/lib/paymentMethods.ts`, `src/lib/utils.ts` (`normalizeBusinessDayStartHour`), `src/lib/supabase/expensePresets.ts`, `src/components/expense-presets/useExpensePresetForm.tsx`, `src/lib/supabase/migrationHealth.ts`, `src/lib/supabase/ownerTelegram.ts`, `src/lib/ownerTelegramLink.ts`, `src/lib/activityNotices.ts` |
+| Verified against | Commit `4ed28ef`, `2026-11-30` |
+
+## Purpose
+
+Who am I signed in as, and how is this club set up: its name and logo, when
+its day starts, which payment methods it takes, its planned monthly expenses,
+and whether the database is up to date.
+
+## Requirements
+
+### Layout and sections
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R01 | Sections top to bottom: account card, owner Telegram (when shown), the selected club's settings card (titled with the club's name), Clubs, Planned expenses (when readable), Database health (owners). | `SettingsPageClient.tsx` | gap |
+| SET-R02 | Account card: avatar, full name (or "Account"), a role badge from the profile's role, email (or a dash), and a Sign out button with a loading state. It uses the account the shell already loaded; no second profile read. | `SettingsPageClient.tsx`, `useSignOut` | gap |
+| SET-R03 | Club settings card has four rows, label and help on the left, control on the right (stacked on phones): Club details (logo, name, address, Save), Business day start, Payment methods, Internet payment day. | `SettingsPageClient.tsx` (`SettingRow`) | gap |
+| SET-R04 | Clubs section: heading with the number of memberships, one card per club with logo, name, address, role badge and a "Selected" mark on the current one; owners also get a dashed "Add club" card. | `SettingsPageClient.tsx` | gap |
+| SET-R05 | Planned expenses section: help text, then one row per live (not archived) preset with category icon (Game Club or Bar tone), name, category, source badge, method badge when set, and the monthly amount "/ month"; owners get Add, Edit and Archive. | `ExpensePresetsSection.tsx` | `e2e: EXP-008` |
+| SET-R06 | Database health card (owners): a Check button; after a check, counts of applied, not applied or partial, and unknown migrations, an "attention / all" filter over the migration list with a status badge per file, and the owner-profit feature checks (050/051 functions) with "matches" or not. | `MigrationHealthPanel.tsx` | `e2e: SET-001` |
+| SET-R07 | Owner Telegram section: one row "Owner bot". Not linked: help naming the bot and a "Get code" button. With a code: the `/link <code>` command with Copy, its expiry time, "Open @bot" (t.me link, new tab) and "Check". Linked: "Linked to <account> since <date>" and Unlink. | `OwnerTelegramCard.tsx`, `OwnerTelegramSection.tsx` | `e2e: SET-009`, `src/app/(dashboard)/settings/OwnerTelegramCard.test.tsx` |
+
+### Figures and formulas
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R08 | The only money figure is each planned expense's monthly amount (`formatCurrency` + UZS). The health counts are plain numbers from `migrationStatuses(manifest, recordedVersions, probes)`. | `ExpensePresetsSection.tsx`, `src/lib/supabase/migrationHealth.ts` | `src/lib/supabase/migrationHealth.test.ts` |
+
+### Period, filters and search
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R09 | No period picker. The health list filter defaults to "needs attention" (partial, not applied, unknown) after each check and can switch to all. | `MigrationHealthPanel.tsx` | `e2e: SET-001` |
+
+### Actions and forms
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R10 | Club details: name (required, max `CLUB_NAME_MAX_LENGTH`) and address (max `CLUB_ADDRESS_MAX_LENGTH`) validated by `validateClubDetails`; Save is disabled while nothing changed (`clubDetailsUnchanged`) or a logo uploads; saves with `buildClubDetailsUpdate` (blank address becomes null) to `clubs` for the selected club, then refreshes the club list. | `SettingsPageClient.tsx`, `src/lib/clubDetails.ts` | `src/lib/clubDetails.test.ts` |
+| SET-R11 | Logo: tap the square to pick an image (jpeg, png, webp, avif, gif), up to 2 MB, uploaded with `uploadShowcaseImage(club, 'logo')`; × resets to the default badge. The logo is saved only with the club details Save. Wrong type, too large and failed upload show their own messages. | `ClubLogoField.tsx` | `qa: SET-005` |
+| SET-R12 | Business day start: a select of 00:00 to 23:00 that saves on change to `clubs.business_day_start_hour`; a failed save puts the saved hour back. After saving, the shell's club data refreshes so every page's business date (`todayIso`, cashier, closing stock, reports defaults) follows the new hour. | `SettingsPageClient.tsx` | `qa: SET-002`, `src/lib/utils.test.ts` (`normalizeBusinessDayStartHour`) |
+| SET-R13 | Payment methods: a checkbox card each for cash, terminal and card (`PAYMENT_METHODS` order) that saves on change to `clubs.enabled_payment_methods`; the last enabled method cannot be turned off ("at least one" error). A failed save puts the saved set back. Every form then offers only this subset (`normalizePaymentMethods`); existing records do not change. | `SettingsPageClient.tsx`, `src/lib/paymentMethods.ts` | `qa: SET-001`, `src/lib/paymentMethods.test.ts` |
+| SET-R14 | Internet payment day: "None" or day 1 to 31, saves on change to `clubs.internet_payment_day`; used by the Telegram daily report the day before to remind about internet (a later day falls on the month's last day). Read on this page only; before migration 087 the control is disabled with an "unavailable" note. | `SettingsPageClient.tsx`, `src/lib/telegram/sendDailyFinanceReport.ts` | gap |
+| SET-R15 | Every club update checks a row was updated; RLS matching no row (owner role revoked meanwhile) is an error, not success. | `SettingsPageClient.tsx` | gap |
+| SET-R16 | Tapping a club card switches the selected club (`setSelectedClubId`); the page then shows that club's settings. | `SettingsPageClient.tsx` | gap |
+| SET-R17 | Add club (owner): modal with name (required, max 120) and address (max 200), calls `create_club_with_owner`, then refreshes clubs and selects the new club. The modal cannot close while saving. | `SettingsPageClient.tsx` | gap |
+| SET-R18 | Planned expenses: Add and Edit open the shared preset form (`useExpensePresetForm`, same one Financial analysis uses); with a payment linked the category is locked and the amount stays editable. Archive asks for confirmation and sets `archived_at` (club-scoped); history is kept. | `ExpensePresetsSection.tsx`, `useExpensePresetForm.tsx` | `e2e: EXP-008`, `src/lib/supabase/expensePresets.test.ts` |
+| SET-R19 | Owner Telegram: Get code calls `createOwnerTelegramLinkCode`; Check clears the read cache and re-reads the link (toast "linked", or "not linked yet"); Unlink asks for confirmation, then `unlinkOwnTelegram`. Copy puts the command on the clipboard; a blocked clipboard leaves it on screen. The link is per person, not per club. | `OwnerTelegramSection.tsx`, `src/lib/supabase/ownerTelegram.ts` | `e2e: SET-009`, `src/lib/supabase/ownerTelegram.test.ts` |
+| SET-R20 | Database health Check loads the manifest lazily and runs `loadMigrationHealth` and `loadProbeResults` for the club; a newer check discards an older one. Read-only. | `MigrationHealthPanel.tsx` | `e2e: SET-001`, `src/lib/supabase/migrationHealthRpc.test.ts` |
+
+### Telegram and other side effects
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R21 | Saving club details, business day, payment methods, internet payment day, and archiving a planned expense call `announceActivity(clubId)`, which asks `/api/activity` to send the club's pending activity notices (migration 183). | `SettingsPageClient.tsx`, `ExpensePresetsSection.tsx`, `src/lib/activityNotices.ts` | `src/lib/activityNotices.test.ts` |
+| SET-R22 | The page never shows a bot token or chat id; Telegram group routing is set by environment variables, not here. | `SettingsPageClient.tsx` | `qa: SET-003` |
+
+### Links (what each tap opens)
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R23 | Club cards and the Add club card are tappable `Card`s (switch club, open the modal). "Open @bot" opens `https://t.me/<bot>`. No other figure links. | `SettingsPageClient.tsx`, `OwnerTelegramCard.tsx` | `e2e: SET-009` |
+
+### Permissions and club scoping
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R24 | For a non-owner of the selected club, the club details inputs, logo, business day, payment methods and internet day are disabled, Save is not shown, and a note says only owners can change these. Every write function also returns early unless owner; RLS enforces it. | `SettingsPageClient.tsx` | gap |
+| SET-R25 | Add club card and modal, and the Database health card, render only for an owner of the selected club. | `SettingsPageClient.tsx` | `e2e: SET-001` (owner side only) |
+| SET-R26 | Planned expenses show only to members with `dashboard`, `expenses`, `reports` or `owner_profit` (the 091 read policy); Add, Edit and Archive only to owners. Hidden before migration 091. | `ExpensePresetsSection.tsx` | `src/lib/supabase/expensePresets.test.ts` |
+| SET-R27 | Owner Telegram shows only when `NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME` is set, the user owns any club (`ownsAnyClub`), and migration 190 exists. | `OwnerTelegramSection.tsx`, `src/lib/ownerTelegramLink.ts` | `src/lib/ownerTelegramLink.test.ts` |
+| SET-R28 | All club reads and writes use the selected club's id; switching club resets the drafts (details, hour, methods, internet day) to that club's saved values and remounts the presets and health sections. A silent club refresh does not wipe an unsaved payment-method draft. | `SettingsPageClient.tsx` | gap |
+
+### States (loading, empty, error) and formatting
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| SET-R29 | Route loading shows `SettingsSkeleton` (sections with divided setting rows); before a club is known, each control shows its own skeleton; the internet day and presets show skeletons while loading; the owner Telegram card has `OwnerTelegramCardSkeleton`. | `SettingsSkeleton.tsx`, `loading.tsx`, `OwnerTelegramCard.tsx` | `src/app/(dashboard)/settings/OwnerTelegramCard.test.tsx` (Telegram only) |
+| SET-R30 | Save errors appear as inline alerts under the club settings card, one per setting; presets and Telegram show a retry alert on a failed load; no planned expenses shows an empty state. | `SettingsPageClient.tsx`, `ExpensePresetsSection.tsx`, `OwnerTelegramCard.tsx` | `src/app/(dashboard)/settings/OwnerTelegramCard.test.tsx` |
+| SET-R31 | Hours show as `HH:00`; dates and times in the app language (`formatDateOnly`, `formatTime`); money with thousands separators. All copy exists in en, ru and uz (`settings.*`). | `SettingsPageClient.tsx`, `OwnerTelegramCard.tsx` | `src/app/(dashboard)/settings/OwnerTelegramCard.test.tsx` (Telegram messages only) |
+
+## Links into this page
+
+- Sidebar profile block (name and role) opens `/settings` when the `settings` feature is allowed.
+- Command palette entry "Settings" (`can('/settings')`).
+- Edit history rows about `clubs` and `expense_presets` open `/settings` (`src/lib/entryHistory.ts`).
+
+## Test coverage gaps
+
+1. SET-R13: payment-method subset is only a manual case. Add an e2e that turns off `card`, checks the Daily cash and salary payment forms no longer offer it, that the last method cannot be turned off, and turns it back on.
+2. SET-R12: business day hour. Add an e2e that sets a start hour after the current time and checks the dashboard's "today" moves to the previous date, then restores it.
+3. SET-R24: non-owner view. Extend `e2e: AUTH-003` to open `/settings` as a viewer and check the club controls are disabled, no Save, no Add club, no health card.
+4. SET-R10, SET-R15: club details save. Add an e2e that renames the test club and checks the club picker, and a component test for the "no row updated" error.
+5. SET-R17, SET-R16: create and switch club. Add an e2e that creates a club in a disposable account and lands on it.
+6. SET-R14: internet payment day. Add a component test for the unavailable state and an e2e for saving a day.
+7. SET-R28: club switch resets drafts. Add a component test switching `selectedClub` with an unsaved draft.
+8. SET-R29, SET-R30, SET-R01: page skeleton and error layout. Add component tests for `SettingsSkeleton` shape and each inline error.
+9. SET-R11: logo type and size validation. Add a component test for `ClubLogoField`.

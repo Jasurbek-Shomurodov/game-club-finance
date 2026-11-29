@@ -1,0 +1,105 @@
+# Financial Analysis: requirements
+
+| | |
+|---|---|
+| Routes | `/financial-analysis?month=YYYY-MM` (monthly view) and `/financial-analysis?view=overall`. Also reads `to` (its month is used when `month` is absent, so dashboard-style `?from&to` links work); `period`, `from`, `to`, `month`, `view` are rewritten to the canonical form with `history.replaceState` |
+| Area and nav | Overview; sidebar item "Financial Analysis". Two views switched by tabs beside the title (Monthly, Overall) |
+| Who | Anyone with the `dashboard` feature (`featureForPath('/financial-analysis')` = `dashboard`; owner, admin, viewer by default). Only the owner sees plan suggestions and can add a plan from them. The overall view's owner section and withdrawn columns need the `owner_profit` feature. Report links appear only when `/reports` is allowed |
+| Code | `src/app/(dashboard)/financial-analysis/` (`page.tsx`, `FinancialAnalysisPage.tsx`, `FinancialAnalysisSkeleton.tsx`, `loading.tsx`); `src/components/financial-analysis/*` (`AnalysisSections`, `AnalysisPanels`, `AnalysisTimeCharts`, `CategoryDrawer`, `MoneyChecksPanel`, `ExpensePlanPanel`, `PlanPaymentHistoryCard`, `MoneyFlowSankeys`, `SankeyDrillModal`, `OverallAnalysis`, `OverallSummary`, `OverallCharts`, `OverallSkeleton`); `src/components/expense-presets/useExpensePresetForm.tsx`; `src/lib/calculations/financialAnalysis.ts`, `dashboardMetrics.ts`, `moneyChecks.ts`, `expensePlans.ts`, `planPaymentHistory.ts`, `upcomingPayments.ts`, `analysisSeries.ts`, `sankeyDrill.ts`, `ownerProfitSnapshot.ts`; `src/lib/supabase/analysisLedgers.ts`, `expensePresets.ts`, `moneyExchanges.ts`, `ownerMoney.ts` |
+| Verified against | Commit `4ed28ef`, `2026-11-30` |
+
+## Purpose
+
+What made each business's month (or its whole history) what it was: money in, what it was spent on, what was left, what looks off, and how it compares with earlier months. The game club and the bar are never added together.
+
+## Requirements
+
+### Layout and sections
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R01 | `PageHeader` with title "Financial Analysis", a Monthly / Overall tab control, and (monthly view only) a `MonthPicker`. | `FinancialAnalysisPage.tsx` | `e2e: REP-008` |
+| FA-R02 | Monthly view order: two side scorecards (game club, bar), "Worth a look" money checks, Planned expenses (when there are plans or suggestions), Money flow section (two Sankeys, category donut, category comparison), Trends section (daily flow, PlayStation, 12-month trend), Details section (largest payments, payment methods). | `FinancialAnalysisPage.tsx` | `e2e: REP-008` |
+| FA-R03 | Each `SideScorecard`: icon, title, margin ring, three figures (money in, spent, profit) each with its change vs the compared period, a spent/kept bar with percentages, and the daily average. The game club card has a "Daily cash X · New debts Y" line under its figures. | `AnalysisSections.tsx` | gap |
+| FA-R04 | Overall view: a section nav (anchors), then Overview (two `SideSummaryCard`s since the first entry), Money flow, Owner money (only with `owner_profit`), This month's forecast, Profit by month, Reports over time (with a Day / Week / Month granularity switch: side flows, cumulative profit, income mix, category trend, weekly averages, weekday pattern, two calendar heatmaps), Year over year, the month table, Expenses (donut, largest payments). | `OverallAnalysis.tsx`, `OverallSummary.tsx` | gap |
+
+### Figures and formulas
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R05 | Monthly figures come from `buildFinancialAnalysis(range, ledgersInRange(ledgers, range), { exchangeRows })`. Game club: in = `gameClubFlow` (daily cash incl. PlayStation plus new debts), spent = game-club-paid expenses, left = in minus spent. Bar: in = bar sales, spent = goods cost plus bar-paid expenses (`barFlow`). The two are never summed. | `financialAnalysis.ts` | `src/lib/calculations/financialAnalysis.test.ts` |
+| FA-R06 | Margin = left / income (`marginPct`, one decimal, "—" without income). Daily average = income over each side's days through its latest entry (`getAverageIncomeDayCounts`), the same definition as the dashboard. | `financialAnalysis.ts`, `dashboardMetrics.ts` | `src/lib/calculations/financialAnalysis.test.ts`, `src/lib/calculations/dashboardMetrics.gaps.test.ts` |
+| FA-R07 | Change vs previous: current month compares each side through its own latest entered day with the same days of last month (`getSideComparisonRanges`, `buildSideComparisons`); a past month compares whole with the whole month before. `percentChange`; null shows "—" with "No comparable previous data". Arrow and colour follow whether up is good (spent: down is good). | `FinancialAnalysisPage.tsx`, `AnalysisSections.tsx` | `src/lib/calculations/financialAnalysis.test.ts` |
+| FA-R08 | "Worth a look" (`buildMoneyChecks`): duplicate expenses, category spikes against the three earlier months (planned categories left to the plan panel), low-income finished days, repeated shortages; sides kept apart; danger first. No checks shows one quiet line. Computed only after plans settle and not while ledgers reload. | `moneyChecks.ts`, `MoneyChecksPanel.tsx` | `src/lib/calculations/moneyChecks.test.ts`, `e2e: REP-008` |
+| FA-R09 | Planned expenses per side (`buildExpensePlanSummary`): planned, actual, difference ("+X over" red, "X under" green, "on plan"), each plan's "spent X of Y". In the current month only, each plan's status (paid, overdue, due around a date, not paid yet) and the side's "still due" (`buildUpcomingPayments`). Archived plans are marked. | `ExpensePlanPanel.tsx`, `expensePlans.ts`, `upcomingPayments.ts` | `e2e: EXP-008`, `src/lib/calculations/expensePlans.test.ts`, `src/lib/calculations/upcomingPayments.test.ts` |
+| FA-R10 | Plan payment history (`buildPlanPaymentHistory`): one row per plan, six month columns ending with the selected month, short amounts, a muted dash (never red) when nothing was paid, "paid N of 6 months"; game club and bar plans under their own subheadings. | `PlanPaymentHistoryCard.tsx`, `planPaymentHistory.ts` | `e2e: EXP-008`, `src/lib/calculations/planPaymentHistory.test.ts` |
+| FA-R11 | Plan suggestions (owner, current month only): regular expenses without a live plan (`suggestExpensePlans`: three of the last four full months, within 25% of the median, at most three per side, salaries, shortages and reserve-paid excluded). | `upcomingPayments.ts`, `ExpensePlanPanel.tsx` | `src/lib/calculations/upcomingPayments.test.ts` |
+| FA-R12 | Money flow Sankeys: same component as the dashboard (`MoneyFlowSankeys` over the month's ledgers, category colours shared with the donut); each side on its own; nodes drill into `SankeyDrillModal`. | `MoneyFlowSankeys.tsx`, `sankeyDrill.ts` | `e2e: REP-008`, `src/lib/calculations/sankeyDrill.test.ts` |
+| FA-R13 | Category donut: top 7 categories plus folded "Other" (`foldCategories`) of every expense of both sides (`totals.totalExpenses`, a breakdown only). Category comparison: each category now vs the previous period (`buildCategoryComparison`), "new" when it had none before. | `AnalysisPanels.tsx`, `financialAnalysis.ts` | `src/lib/calculations/financialAnalysis.test.ts` |
+| FA-R14 | Daily flow chart (`buildDailyAnalysis`): each side's spending as its own stack and money in as its own line, days after the business today dropped; headline is each side's own money in. | `AnalysisTimeCharts.tsx` | `src/components/financial-analysis/analysisCharts.test.tsx` |
+| FA-R15 | PlayStation chart (`buildPlaystationDaily`): daily bars plus running total through today. Figures: total with change vs the game club's compared stretch, average over days with money, share of Game Club income. Empty month shows "playstationEmpty". | `FinancialAnalysisPage.tsx` (`PlaystationFigures`), `financialAnalysis.ts` | `src/lib/calculations/financialAnalysis.test.ts` |
+| FA-R16 | 12-month trend (`buildMonthlyAnalysis`): each side's money in as bars and money left as a line for the 12 months ending with the business month; its own load error with Retry. | `AnalysisTimeCharts.tsx`, `financialAnalysis.ts` | `src/lib/calculations/financialAnalysis.test.ts`, `src/components/financial-analysis/analysisCharts.test.tsx` |
+| FA-R17 | Largest payments: top 8 expenses by amount (`buildFinancialAnalysis().largest`) with date and paying side. Payment methods (`buildPaymentMethodFlow`): game club money in, spent, exchanged in/out and into reserve per method; shows the club's enabled methods plus any that moved money (`visiblePaymentMethodRows`). | `AnalysisPanels.tsx`, `financialAnalysis.ts` | `src/lib/calculations/financialAnalysis.test.ts` |
+| FA-R18 | Category drawer (`buildCategoryDetail`): total, share, count, average, previous total and change (monthly only), paid-from split, payment list newest first; "Other" collects every folded category. | `CategoryDrawer.tsx` | `src/lib/calculations/financialAnalysis.test.ts` |
+| FA-R19 | Overall view reads every ledger row from the club's first entry through today in one read; `buildOverallSummary` gives each side's average, best, worst month and loss-month count, leaving the running month out. The month table lists each month (the running one as "so far") with game club income and left, bar sales and left, and with `owner_profit` the withdrawn amounts per side. | `OverallAnalysis.tsx`, `financialAnalysis.ts` | `src/lib/calculations/financialAnalysis.test.ts`, `src/lib/calculations/analysisSeries.test.ts` |
+| FA-R20 | Overall owner money: `fetchOwnerMoney` and `sumOwnerBalances` per side (earned, withdrawn, left or overdrawn), month chart from `buildOwnerMonthSeries`; own load error with Retry. Forecast (`buildMonthForecast`) per side and PlayStation; year over year (`buildYearOverYear`). | `OverallAnalysis.tsx`, `OverallSummary.tsx`, `analysisSeries.ts` | `src/lib/calculations/analysisSeries.test.ts`, `src/lib/calculations/ownerProfitSnapshot.test.ts` |
+
+### Period, filters and search
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R21 | Default month is the club's business month (`useBusinessToday`). A `month` (or `to`) later than the business month or malformed falls back to it. The picker's max is the business month. | `FinancialAnalysisPage.tsx` (`initialMonth`) | `e2e: EXP-008` (from `?from&to`) |
+| FA-R22 | On a business-month rollover the default month follows; a month the user picked stays (`useBusinessRollover`). | `FinancialAnalysisPage.tsx` | gap |
+| FA-R23 | The URL always carries the state: `?month=YYYY-MM` in the monthly view, `?view=overall` in the overall view, other parameters kept. | `FinancialAnalysisPage.tsx` | gap |
+| FA-R24 | One ledger read covers the month, its comparison period and the history the checks and suggestions need; when that falls inside the 12-month window it reuses the window read. Exchanges are read for the month only. | `FinancialAnalysisPage.tsx` | `src/lib/supabase/analysisLedgers.test.ts` |
+| FA-R25 | Overall granularity switch (Day, Week, Month; default Week) re-buckets the side flows, cumulative profit, income mix and category trend. | `OverallAnalysis.tsx` | gap |
+
+### Actions and forms
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R26 | Owner taps "Add" on a suggestion: the shared plan form (`useExpensePresetForm`) opens prefilled with name, category, side and typical amount; save inserts into `expense_presets` for the selected club (RLS), shows the "saved" toast and silently reloads the plans. No other write on this page. | `FinancialAnalysisPage.tsx`, `useExpensePresetForm.tsx` | gap |
+
+### Links (what each tap opens)
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R27 | Game club money in opens `reportsHref(range, { category: 'income' })`; game club spent opens `reportsHref(range, { category: 'expense', source: 'game_club' })` (both need `/reports`); game club profit is plain. | `FinancialAnalysisPage.tsx` | gap |
+| FA-R28 | Bar money in opens `moneyDetailsHref('bar', range)`; bar spent and profit are plain. | `FinancialAnalysisPage.tsx` | gap |
+| FA-R29 | A money check opens `moneyCheckHref`: duplicate or spike to that category's expenses in Reports for the side; low-income day to its daily report; repeated shortages to Owner Profit (owner, current month) else the shortage expenses. Nothing when the target is closed to the member. | `MoneyChecksPanel.tsx`, `detailLinks.ts` | `src/lib/detailLinks.test.ts` |
+| FA-R30 | A plan row opens `reportsHref(range, { category: 'expense:<cat>', source })`; a history cell with money opens that month's payments the same way (needs `/reports`); a suggestion opens its category's expenses over `planSuggestionRange`. | `FinancialAnalysisPage.tsx`, `PlanPaymentHistoryCard.tsx` | `e2e: EXP-008` |
+| FA-R31 | Donut slice, comparison row and largest-payment row open the category drawer (no navigation). | `AnalysisPanels.tsx` | gap |
+| FA-R32 | PlayStation total opens `reportsHref(range, { category: 'income' })` when `/reports` is allowed; average and share are plain. | `FinancialAnalysisPage.tsx` | gap |
+| FA-R33 | Overall: a month-table row switches to the monthly view of that month and scrolls to the top; the owner section has an "Open" link to `/money-taken`; section-nav items jump to their anchors. | `OverallAnalysis.tsx`, `OverallSummary.tsx` | gap |
+
+### Permissions and club scoping
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R34 | Every read is for the selected `club_id` (`fetchAnalysisLedgers`, presets, exchanges, owner money); loaded data remembers its club and month so another club's rows never render as current. | `FinancialAnalysisPage.tsx`, `OverallAnalysis.tsx` | `e2e: AUTH-002` (dashboard only) / gap |
+| FA-R35 | Suggestions and their "Add" button appear only for the owner; the owner money section and withdrawn columns only with `owner_profit`. | `FinancialAnalysisPage.tsx`, `OverallAnalysis.tsx` | gap |
+
+### States (loading, empty, error) and formatting
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| FA-R36 | Route and Suspense placeholder is `FinancialAnalysisSkeleton` in the shape of the view the URL asks for (`view=overall` gives the overall shape). Scorecards show their own skeleton while loading; the body shows `AnalysisBodySkeleton` until there is activity, then dims (`aria-busy`) on reload. Money checks show `MoneyChecksPanelSkeleton` while loading. | `page.tsx`, `FinancialAnalysisSkeleton.tsx`, `OverallSkeleton.tsx` | gap |
+| FA-R37 | A failed ledger load shows only `LoadErrorAlert` with Retry (retries ledgers, monthly trend and plans); a failed plan read shows its own alert inside the plan section; the monthly trend and owner money have their own alerts. | `FinancialAnalysisPage.tsx`, `OverallAnalysis.tsx` | gap |
+| FA-R38 | Empty states: charts show `ChartEmpty` ("empty", "noExpenses", "playstationEmpty", "forecastNoData", "yoyEmpty"); scorecards show zero and "—" shares; no NaN. | page and panels | `src/components/financial-analysis/analysisCharts.test.tsx` |
+| FA-R39 | Money with thousands separators (`formatCurrency`) and the currency label; percentages with `formatPercentShare`/`formatShare` in the app locale; dates with `formatDateShort`/`formatYearMonth`; copy in en, ru, uz. | page and panels | `src/components/financial-analysis/analysisFormat.test.ts` |
+
+## Links into this page
+
+- Dashboard: Game Club Net Profit card, each glance card's Profit fact, Income Trend "Open analysis" (`financialAnalysisHref(month)` → `?month=YYYY-MM`).
+- Sidebar "Financial Analysis" (no parameters, business month).
+- Old links with `?from&to` or `?period` are accepted and rewritten to `?month`.
+
+## Test coverage gaps
+
+1. FA-R27, R28, R32 scorecard and PlayStation links: e2e on `/financial-analysis?month=` asserting each tile's href, and that profit stays plain.
+2. FA-R26 add plan from a suggestion: e2e as owner with three months of a regular expense, tap Add, save, assert the plan row appears; as admin assert no Add button (FA-R35).
+3. FA-R37 error states: e2e failing the ledger read, asserting only the alert and a working Retry.
+4. FA-R23 and R22 URL state and rollover: unit test of the URL rewrite (`?from&to` → `?month`, overall → `?view=overall`).
+5. FA-R33 overall month table row opens the monthly view of that month.
+6. FA-R03, R04, R31, R36, R25: component tests for scorecard contents, overall sections, drawer opening, skeleton shape per view and granularity switching.
+7. FA-R34 club scoping on this page: extend AUTH-002 to open `/financial-analysis` after the switch.

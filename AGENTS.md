@@ -26,6 +26,7 @@ guide relevant to the task; do not load every document or migration by default.
 | Task | Read |
 |---|---|
 | Adding a feature, page, card or chart; where things go; tappability; motion | `docs/agents/system-design.md` |
+| Any change to a page's UI or behaviour (what the page must keep doing) | that page's file in `docs/modules/` (index: `docs/modules/README.md`) |
 | Colours, type, components and layout rules in one page | `DESIGN.md` |
 | Runtime structure or data flow | `docs/agents/architecture.md` |
 | Totals, reports, owner money, or financial definitions | `docs/agents/domain-finance.md` |
@@ -83,6 +84,12 @@ There is no admin subdomain locally:
 11. Never expose `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, Telegram tokens,
     Google OAuth secrets or refresh tokens, or private environment values to
     client code, logs, fixtures, or documentation.
+12. Every page is a module with a requirements file in `docs/modules/`. A UI
+    or UX change keeps every requirement of that module (figures, formulas,
+    filters, links, permissions, states) unless the user asked to change that
+    behaviour. A change of behaviour updates the module file in the same
+    commit (new or edited requirement with its test, or a requirement marked
+    removed); IDs are never reused. See `docs/modules/README.md`.
 
 ## Implementation conventions
 
