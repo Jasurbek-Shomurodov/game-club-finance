@@ -2,7 +2,6 @@
 
 // Route: /reports
 
-import { announceActivity } from '@/lib/activityNotices';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -95,7 +94,6 @@ import { expensePaymentMethods } from '@/lib/paymentMethods';
 import ExpenseRegistrationForm from '@/components/expenses/ExpenseRegistrationForm';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { ExchangeModal } from './ExchangeForm';
-import CollectedTab from './CollectedTab';
 import { DonutSkeleton, InOutChartSkeleton } from '@/components/charts/ChartSkeletons';
 import { MoneyWhereabouts, PaymentMethodTiles } from './PaymentMethodSection';
 import { EntryDetailsSheet, activityKindVariant, type EntryReserveMoving, type ExpenseCorrection } from './EntryDetailsSheet';
@@ -108,19 +106,12 @@ import {
   collectedMovesHeldOn,
   isCurrentMonthPeriod,
   monthToDateRange,
+  collectedMoneyHeld,
   periodCoversMoneyNow,
-  summarizeCollectedMoneyThrough,
   summarizeMoneyWhereabouts,
-  type CollectedMethod,
   type CollectedMoneyMove,
-  type CollectionGroup,
 } from '@/lib/calculations/collectedMoney';
-import {
-  deleteMoneyCollection,
-  fetchCollectedMoneyMoves,
-  isCollectedInsufficientError,
-  moveCollectedToReserve,
-} from '@/lib/supabase/moneyCollections';
+import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
 import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
@@ -143,7 +134,7 @@ import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
-import { moneyDetailsHref } from '@/lib/detailLinks';
+import { collectedHref, moneyDetailsHref } from '@/lib/detailLinks';
 import dynamic from 'next/dynamic';
 import { ChartCard } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
@@ -181,12 +172,10 @@ const emptyReportRows = {
   opening: null as OpeningBalances | null,
   /**
    * Collected money moves (169) from the first day of the period's first month
-   * through its end, so the Collected ledger's running balance is right; the
-   * tab shows only the period's own days. What is held counts only the last
-   * month's (`collectedMovesHeldOn`), like the cards' money left.
+   * through its end. What is held counts only the last month's
+   * (`collectedMovesHeldOn`), like the cards' money left.
    */
   collectedMoves: [] as CollectedMoneyMove[],
-  collectorNames: new Map<string, string | null>() as ReadonlyMap<string, string | null>,
   /** The owner reserve's sums, for owners; null when it cannot be read. */
   reserveSums: null as number | null,
   /**
@@ -341,7 +330,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const [search, setSearch] = useState('');
   /** Narrows the closeout to entries that moved money in any of these payment methods (empty: all); day figures follow them. */
   const [methodFilters, setMethodFilters] = useState<ReportPaymentMethod[]>([]);
-  const [view, setView] = useState<ReportsView>(requestedView === 'collected' || (requestedView === 'writeOffs' && role === 'owner') ? requestedView : 'closeout');
+  const [view, setView] = useState<ReportsView>(requestedView === 'writeOffs' && role === 'owner' ? requestedView : 'closeout');
   // Keep the tab shareable without dropping the rest of the link.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -425,11 +414,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       periodCoversMoneyNow({ from: range.from, to: range.to }, businessToday) ? Promise.resolve(null) : loadMoneyNow(selectedClubId),
       loadEarlierDollars(selectedClubId),
     ]);
-    // Everyone who moved collected money: collectors, and who paid from it or moved it to the reserve.
-    const collectorNames = await fetchProfileNames(supabase, collectedMoves.flatMap((move) => (
-      move.createdBy ? [move.createdBy] : []
-    )));
-    const collectedRows = { collectedMoves, collectorNames, reserveSums: reserveHoldings?.sums ?? null, now, earlierDollars };
+    const collectedRows = { collectedMoves, reserveSums: reserveHoldings?.sums ?? null, now, earlierDollars };
 
     if (!snapshotResult.error) {
       const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
@@ -695,14 +680,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     [report.usd, reportRows.earlierDollars],
   );
   // Collected money held over the same span as the cards' money left: the first day of the period's
-  // last month through its end (collected money also resets on the 1st). What was collected, spent
-  // and moved counts only the period's own days.
+  // last month through its end (collected money also resets on the 1st).
   const heldCollectedMoves = useMemo(() => collectedMovesHeldOn(reportRows.collectedMoves, range.to), [range.to, reportRows.collectedMoves]);
-  const collectedSummary = useMemo(
-    () => summarizeCollectedMoneyThrough(reportRows.collectedMoves, { from: range.from, to: range.to }),
-    [range.from, range.to, reportRows.collectedMoves],
-  );
-  const collectedByMethod = collectedSummary.held;
+  const collectedByMethod = useMemo(() => collectedMoneyHeld(heldCollectedMoves), [heldCollectedMoves]);
   // Where the money is today, whatever the period: the till and collected money start each month
   // at zero, so they come from this month's first day through today (the period's own figures
   // when they already are that). What the admin still holds is each method's money left, less
@@ -732,53 +712,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setEntryMoved({});
     setActionError('');
   }, [selectedClubId]);
-
-  /** Owner: give a collection back to the admin's kassa (a mistake). */
-  async function handleUndoCollection(group: CollectionGroup) {
-    if (!isOwner || !selectedClubId) return;
-    const clubId = selectedClubId;
-    const confirmed = await confirm({
-      title: t('collectMoney.undo'),
-      description: t('collectMoney.undoConfirm', {
-        amount: `${formatCurrency(group.total)} ${tc('currency')}`,
-        date: formatDateOnly(group.date, locale),
-      }),
-      confirmLabel: t('collectMoney.undo'),
-    });
-    if (!confirmed || currentClubId.current !== clubId) return;
-    setActionError('');
-    const { error } = await deleteMoneyCollection(createClient(), clubId, group.id);
-    if (!error) announceActivity(clubId);
-    if (currentClubId.current !== clubId) return;
-    if (error) {
-      setActionError(isCollectedInsufficientError(error) ? t('collectMoney.undoSpent') : t('collectMoney.error'));
-      return;
-    }
-    showToast(t('collectMoney.undone'));
-    void reloadReport({ silent: true });
-  }
-
-  /** Owner: move collected money into the reserve. Resolves to an error message, or null when saved. */
-  async function handleMoveCollectedToReserve(input: { method: CollectedMethod; amount: number; date: string }): Promise<string | null> {
-    if (!isOwner || !selectedClubId) return tc('accessDeniedDescription');
-    const { error } = await moveCollectedToReserve(createClient(), {
-      clubId: selectedClubId,
-      id: crypto.randomUUID(),
-      date: input.date,
-      method: input.method,
-      amount: input.amount,
-      comment: null,
-    });
-    if (error) {
-      if (isCollectedInsufficientError(error)) return t('collectMoney.toReserveTooMuch', { amount: `${formatCurrency(collectedSummary.held[input.method])} ${tc('currency')}` });
-      if ((error as { hint?: string }).hint === 'reserve_exceeds_available') return t('collectMoney.toReserveNoProfit');
-      return t('collectMoney.error');
-    }
-    announceActivity(selectedClubId);
-    showToast(t('collectMoney.movedToReserveToast'));
-    void reloadReport({ silent: true });
-    return null;
-  }
 
   /**
    * Moves an income entry's money into the reserve at once (no form), dated
@@ -1481,7 +1414,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     }] : []),
   ];
 
-  // Where the money is right now: on the closeout under the period totals, on Collected above its own.
+  // Where the money is right now, under the period totals.
   const whereabouts = (
     <MoneyWhereabouts
       loading={loading}
@@ -1497,11 +1430,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       collectedHelper={t('collectMoney.collectedCardHelper')}
       reserveLabel={t('collectMoney.reserveCard')}
       reserveHelper={t('collectMoney.reserveCardHelper')}
-      onCollectedClick={() => {
-        // Collected money now is this month's: from another period, open this month's collections.
-        if (whereaboutsNow) setRange(getDashboardRange('month', businessToday));
-        setView('collected');
-      }}
+      // Collected money has its own page, which opens on this month.
+      collectedHref={collectedHref()}
       onKassaClick={showPendingDays}
       kassaSelected={view === 'closeout' && collectionFilter === 'pending' && !whereaboutsNow}
       reserveDepositLabel={tor('depositForm.button')}
@@ -1572,21 +1502,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       {/* After a failed load the figures are unknown, not zero: show only the error. */}
       {hasReportsAccess && isOwner && view === 'writeOffs' && (
         <WriteOffsTab clubId={selectedClubId} from={range.from} to={range.to} />
-      )}
-      {hasReportsAccess && !loadFailed && view === 'collected' && whereabouts}
-      {hasReportsAccess && !loadFailed && view === 'collected' && (
-        <CollectedTab
-          summary={collectedSummary}
-          moves={reportRows.collectedMoves}
-          range={range}
-          collectorNames={reportRows.collectorNames}
-          enabledPaymentMethods={enabledPaymentMethods}
-          loading={loading}
-          isOwner={isOwner}
-          businessToday={businessToday}
-          onUndo={(group) => void handleUndoCollection(group)}
-          onMoveToReserve={handleMoveCollectedToReserve}
-        />
       )}
       {hasReportsAccess && !loadFailed && view === 'closeout' && (
         <>

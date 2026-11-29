@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, CircleCheck, HandCoins, PiggyBank, ReceiptText, Trash2, UserRound, WalletCards } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
@@ -58,10 +58,11 @@ type LedgerKindFilter = 'all' | CollectedMoneyMove['kind'];
 const KIND_BADGE: Record<CollectedMoneyMove['kind'], BadgeVariant> = { collect: 'success', expense: 'danger', reserve: 'purple' };
 
 /**
- * Reports' Collected tab (migration 169): money collectors took out of the
- * admin's kassa, what it paid for, what went into the reserve, and what the
- * collector still holds. Two views: the collections themselves (filterable by
- * collector) and a ledger of every move with the running balance.
+ * The Collected page's period (migration 169): money collectors took out of
+ * the admin's kassa, what it paid for, what went into the reserve, and what
+ * the collector still held at the period's end. Two views: the collections
+ * themselves (filterable by collector) and a ledger of every move with the
+ * running balance. Moving money on is the page's "With the collector now" card.
  */
 export default function CollectedTab({
   summary,
@@ -73,7 +74,7 @@ export default function CollectedTab({
   isOwner,
   businessToday,
   onUndo,
-  onMoveToReserve,
+  ledgerRequest = 0,
 }: {
   summary: CollectedMoneySummary;
   /**
@@ -82,7 +83,7 @@ export default function CollectedTab({
    * chart show only those dated within `range`, as `summary` counts them.
    */
   moves: readonly CollectedMoneyMove[];
-  /** The Reports period. */
+  /** The period picked on the page. */
   range: { from: string; to: string };
   /** Names of everyone who saved a move (collectors, and who paid or moved collected money). */
   collectorNames: ReadonlyMap<string, string | null>;
@@ -91,20 +92,28 @@ export default function CollectedTab({
   isOwner: boolean;
   businessToday: string;
   onUndo: (group: CollectionGroup) => void;
-  /** Resolves to an error message, or null when saved. */
-  onMoveToReserve: (input: { method: CollectedMethod; amount: number; date: string }) => Promise<string | null>;
+  /** Raised by the page (a "With the collector now" tile): show the running ledger, unfiltered, and scroll to it. */
+  ledgerRequest?: number;
 }) {
   const t = useTranslations('reports');
   const tm = useTranslations('reports.collectMoney');
   const tv = useTranslations('reports.collectedView');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
-  const [moveOpen, setMoveOpen] = useState(false);
   const [view, setView] = useState<CollectedView>('collections');
   const [kindFilter, setKindFilter] = useState<LedgerKindFilter>('all');
   /** A collector's user id, '' for an unknown one, or null for everyone. */
   const [collectorFilter, setCollectorFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    if (ledgerRequest === 0) return;
+    setView('ledger');
+    setKindFilter('all');
+    setCollectorFilter(null);
+    setSearch('');
+    document.getElementById('collected-list')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+  }, [ledgerRequest]);
 
   // A method the club turned off still shows while it carries collected money.
   const methods = COLLECTED_METHODS.filter((method) => (method !== 'playstation' && enabledPaymentMethods.includes(method))
@@ -499,19 +508,7 @@ export default function CollectedTab({
               title={view === 'collections' ? t('collectedTitle') : tv('ledgerTitle')}
               description={view === 'collections' ? t('collectedDescription') : tv('ledgerDescription')}
             />
-            <div className="flex flex-wrap gap-2">
-              <ExportButton build={exportLists} disabled={loading || shownCount === 0} />
-              {isOwner && (
-                <Button
-                  variant="secondary"
-                  icon={<PiggyBank size={16} aria-hidden="true" />}
-                  disabled={summary.held.total <= 0}
-                  onClick={() => setMoveOpen(true)}
-                >
-                  {tm('toReserveButton')}
-                </Button>
-              )}
-            </div>
+            <ExportButton build={exportLists} disabled={loading || shownCount === 0} />
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <SegmentedControl
@@ -584,26 +581,12 @@ export default function CollectedTab({
           />
         )}
       </Card>
-
-      {moveOpen && (
-        <MoveToReserveModal
-          held={summary.held}
-          methods={methods}
-          methodLabel={methodLabel}
-          businessToday={businessToday}
-          onClose={() => setMoveOpen(false)}
-          onSubmit={async (input) => {
-            const error = await onMoveToReserve(input);
-            if (!error) setMoveOpen(false);
-            return error;
-          }}
-        />
-      )}
     </>
   );
 }
 
-function MoveToReserveModal({
+/** Owner: moves collected money into the reserve, at most what each method holds (`held`). */
+export function MoveToReserveModal({
   held,
   methods,
   methodLabel,

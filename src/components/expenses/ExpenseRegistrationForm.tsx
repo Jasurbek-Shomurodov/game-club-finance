@@ -62,6 +62,8 @@ interface ExpenseRegistrationFormProps extends ModalFormProps {
   onSaved?: () => void | Promise<void>;
   /** Start on "Paid From: Reserve". */
   defaultFromReserve?: boolean;
+  /** Start on "Paid From: Collected" (169). Only for whoever may pay from it: owners and the `collection` feature. */
+  defaultFromCollected?: boolean;
 }
 
 const EXPENSE_ERROR_KEYS: Record<string, string> = {
@@ -82,7 +84,7 @@ const EXPENSE_ERROR_KEYS: Record<string, string> = {
   SERVER_ERROR: 'serverError',
 };
 
-export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = false, formId, onFormState }: ExpenseRegistrationFormProps) {
+export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = false, defaultFromCollected = false, formId, onFormState }: ExpenseRegistrationFormProps) {
   const t = useTranslations('expenses');
   const tc = useTranslations('common');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role, featureAccess } = useClub();
@@ -104,14 +106,14 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
     amount: '',
     category: '',
     payment_method: defaultPaymentMethod(enabledPaymentMethods) as ExpensePaymentMethod,
-    payment_source: (defaultFromReserve ? 'reserve' : 'game_club') as PaymentSource,
+    payment_source: (defaultFromReserve ? 'reserve' : defaultFromCollected ? 'collected' : 'game_club') as PaymentSource,
     comment: '',
     preset_id: '',
     // The UZS account's "Price in dollars" converter: it only fills the sums, nothing about dollars is saved.
     price_in_dollars: false,
     price_dollars: '',
     price_rate: '',
-  }), [businessToday, defaultFromReserve, enabledPaymentMethods]);
+  }), [businessToday, defaultFromCollected, defaultFromReserve, enabledPaymentMethods]);
   const [form, setForm] = useState(emptyForm);
   // A date whose money was collected is closed (097); say so before saving.
   const dayClosed = useCollectedDay(selectedClubId, form.date);

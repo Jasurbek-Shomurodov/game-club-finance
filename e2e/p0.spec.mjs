@@ -755,8 +755,9 @@ test('SAL-008 deactivating an employee asks for the date', async ({ page, contex
   await page.reload();
 
   const card = page.locator('article', { hasText: 'E2E Sardor' });
-  await expect(card.getByText('Total earned')).toBeVisible();
-  await expect(card.getByText('Paid out')).toBeVisible();
+  // The card shows the current month's money.
+  await expect(card.getByText(/^Earned · /)).toBeVisible();
+  await expect(card.getByText(/^Paid · /)).toBeVisible();
   await card.getByRole('button', { name: 'Deactivate' }).click();
   const dialog = page.getByRole('dialog', { name: 'Deactivate · E2E Sardor' });
   await expect(dialog.getByRole('button', { name: 'Deactivate from' })).toBeVisible();
@@ -1027,9 +1028,11 @@ test('NAV-001 the bar, reports and team sections each open from one sidebar item
   await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
   await reportTabs.getByRole('radio', { name: 'Month', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Monthly Report', level: 1 })).toBeVisible();
+  // Collected money is a page of its own in the same row.
   await reportTabs.getByRole('radio', { name: 'Collected', exact: true }).click();
-  await expect(page).toHaveURL(/\/reports\?view=collected$/);
-  await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/collected$/);
+  await expect(page.getByRole('heading', { name: 'Collected money', level: 1 })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
 
   // The Team item carries the count of open access requests, so match it by its start.
   const team = nav.getByRole('link', { name: /^Team/ });
@@ -1222,7 +1225,7 @@ test.describe('on a phone', () => {
   test('UI-001 every core page fits 375 px with no horizontal scroll', async ({ page }) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    for (const [path, heading] of [['/', 'Dashboard'], ['/showcase/brand', 'Public page'], ['/daily-cash', 'Daily Cash Entry'], ['/closing-stock', 'Closing Stock'], ['/stock-purchase', 'Stock Purchase'], ['/reports', 'Reports'], ['/debts', 'Debts'], ['/history', 'Edit history'], ['/products', 'Products'], ['/salaries/history', 'History'], ['/daily-report', 'Daily Report'], ['/monthly-report', 'Monthly Report']]) {
+    for (const [path, heading] of [['/', 'Dashboard'], ['/showcase/brand', 'Public page'], ['/daily-cash', 'Daily Cash Entry'], ['/closing-stock', 'Closing Stock'], ['/stock-purchase', 'Stock Purchase'], ['/reports', 'Reports'], ['/collected', 'Collected money'], ['/debts', 'Debts'], ['/history', 'Edit history'], ['/products', 'Products'], ['/salaries/history', 'History'], ['/daily-report', 'Daily Report'], ['/monthly-report', 'Monthly Report']]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { message: `${path} overflows` }).toBe(0);
@@ -1360,12 +1363,21 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(whereabouts).toContainText(uzs(280_000));
   await expect(whereabouts).toContainText(uzs(1_470_000));
 
-  // The Collected tab lists the collection and what it paid for.
+  // The Collected page holds what the collector has now (the Reports card's figure), the collection and what it paid for.
   await page.getByText('Taken by the collector, not yet in the reserve').click();
-  await expect(page).toHaveURL(/view=collected/);
+  await expect(page).toHaveURL(/\/collected$/);
+  const withCollector = page.locator('section').filter({ hasText: 'With the collector now' }).first();
+  await expect(withCollector).toContainText(uzs(1_470_000));
+  await expect(withCollector.getByRole('button', { name: 'Pay an expense' })).toBeEnabled();
+  await expect(withCollector.getByRole('button', { name: 'Move to reserve' })).toBeEnabled();
   await expect(page.getByRole('table').filter({ hasText: 'Collected by' })).toContainText(uzs(2_370_000));
   // The card first, then the split bar's legend naming the same share.
   await expect(page.getByText('Paid from collected').first()).toBeVisible();
+
+  // The old Reports view still leads here.
+  await page.goto('/reports?view=collected');
+  await expect(page).toHaveURL(/\/collected$/);
+  await expect(page.getByRole('heading', { name: 'Collected money', level: 1 })).toBeVisible();
 });
 
 // The reserve (/reserve) is the home of everything done with reserve money: paying from it and returning it to profit.

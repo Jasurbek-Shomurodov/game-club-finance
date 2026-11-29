@@ -327,8 +327,9 @@ export function auditRecordHref(table: string, date: string | null, row: Row = {
   switch (table) {
     case 'daily_cash_entries':
     case 'daily_cash_collections':
-    case 'money_collections':
       return `/reports${day}`;
+    case 'money_collections':
+      return `/collected${day}`;
     case 'expenses':
       return `/reports${day}${day ? '&' : '?'}category=expense`;
     case 'money_exchanges':

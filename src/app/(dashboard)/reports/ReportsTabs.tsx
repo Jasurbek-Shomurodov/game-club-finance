@@ -3,12 +3,17 @@
 import { SectionTabs } from '@/components/layout/SectionTabs';
 
 /** Views inside the Reports page itself. */
-export type ReportsView = 'closeout' | 'collected' | 'writeOffs';
-/** Every report tab: the Reports views plus the day and month reports, which are pages of their own. */
-export type ReportsTab = ReportsView | 'day' | 'month';
+export type ReportsView = 'closeout' | 'writeOffs';
+/** Every report tab: the Reports views plus collected money and the day and month reports, which are pages of their own. */
+export type ReportsTab = ReportsView | 'collected' | 'day' | 'month';
+type ReportsPageTab = Exclude<ReportsTab, ReportsView>;
 
-const PAGE_OF_TAB: Record<'day' | 'month', string> = { day: '/daily-report', month: '/monthly-report' };
-const VIEWS: readonly ReportsView[] = ['closeout', 'collected', 'writeOffs'];
+const PAGE_OF_TAB: Record<ReportsPageTab, string> = { collected: '/collected', day: '/daily-report', month: '/monthly-report' };
+const VIEWS: readonly ReportsView[] = ['closeout', 'writeOffs'];
+
+function isReportsView(tab: ReportsTab): tab is ReportsView {
+  return (VIEWS as readonly string[]).includes(tab);
+}
 
 /** The Reports address that opens on `view`. */
 export function reportsViewHref(view: ReportsView): string {
@@ -17,8 +22,8 @@ export function reportsViewHref(view: ReportsView): string {
 
 /**
  * The `reports` section tabs (`SECTION_TABS` in `src/lib/navigation.ts`), named
- * by view: the money closeout, collected days and write-offs of the Reports
- * page, and the day and month profit reports. The Reports page switches its
+ * by view: the money closeout and write-offs of the Reports page, collected
+ * money, and the day and month profit reports. The Reports page switches its
  * own views in place (`onSelectView`); everything else is a navigation to a
  * prefetched route.
  */
@@ -30,7 +35,7 @@ export function ReportsTabs({ value, onSelectView }: {
   return (
     <SectionTabs
       section="reports"
-      active={value === 'day' || value === 'month' ? PAGE_OF_TAB[value] : reportsViewHref(value)}
+      active={isReportsView(value) ? reportsViewHref(value) : PAGE_OF_TAB[value]}
       onSelect={(href) => {
         const view = VIEWS.find((candidate) => reportsViewHref(candidate) === href);
         if (!view || !onSelectView) return false;

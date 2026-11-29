@@ -1,7 +1,6 @@
 import { MetricGridSkeleton, Skeleton, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
 import { DonutCardSkeleton, HeadingSkeleton, InOutChartCardSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { cn } from '@/lib/utils';
-import { CollectedGlanceSkeleton, CollectedSplitSkeleton } from './CollectedGlance';
 import type { ReportsView } from './ReportsTabs';
 
 /** Tiles per row from `sm` up follow how many there are, so a row never ends in a lone tile or an empty cell. */
@@ -72,9 +71,8 @@ export function CloseoutTableSkeleton() {
  * Reports while the route loads, in the shape of the view being opened.
  * Closeout: the four period totals, where the money is, money left by method,
  * the day-by-day chart beside the spending donut and the closeout table.
- * Collected: where the money is, the four collected totals, the split bar, its
- * two charts and the list. Write-offs: the ledger. Keep it in step with
- * ReportsPage, CollectedTab and StockAdjustmentsLedger.
+ * Write-offs: the ledger. Keep it in step with ReportsPage and
+ * StockAdjustmentsLedger. Collected money is a page of its own (CollectedSkeleton).
  */
 export function ReportsSkeleton({ view = 'closeout', whereabouts = 3, tallMethodTiles = false }: {
   view?: ReportsView;
@@ -88,17 +86,6 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3, tallMethod
       <div className="space-y-5">
         <MetricGridSkeleton count={3} className={cn(metricGridClassName, 'sm:grid-cols-3 xl:grid-cols-3')} />
         <TableSkeleton rows={8} columns={6} />
-      </div>
-    );
-  }
-  if (view === 'collected') {
-    return (
-      <div className="space-y-5">
-        <MoneyTilesCardSkeleton count={whereabouts} description tall action={whereabouts === 3} />
-        <MetricGridSkeleton count={4} className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')} />
-        <CollectedSplitSkeleton />
-        <CollectedGlanceSkeleton />
-        <TableSkeleton rows={6} columns={6} />
       </div>
     );
   }

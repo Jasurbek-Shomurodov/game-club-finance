@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectedHeldNow,
   collectedMovesHeldOn,
   collectedMovesWithin,
   isCurrentMonthPeriod,
@@ -133,6 +134,35 @@ describe('summarizeMoneyWhereabouts', () => {
       ],
       reserve: { sums: 15_000_000, usd: 1_200 },
     })).toEqual({ kassa: 2_234_000, collected: 2_000_000, reserveSums: 15_000_000, reserveUsd: 1_200, totalSums: 19_234_000 });
+  });
+});
+
+describe('collectedHeldNow', () => {
+  const today = '2026-11-28';
+  const moves = [
+    // October's money reset on the 1st: it holds nothing now.
+    move({ id: 'o1', date: '2026-10-30', method: 'cash', amount: 9_000_000 }),
+    move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 2_000_000 }),
+    move({ id: 'r1', date: '2026-11-02', method: 'terminal', amount: 700_000 }),
+    move({ kind: 'expense', id: 'e1', date: '2026-11-10', method: 'cash', amount: -500_000 }),
+    move({ kind: 'reserve', id: 'v1', date: '2026-11-20', method: 'terminal', amount: -200_000 }),
+  ];
+
+  it('holds this business month\'s collected money, less what it paid and moved', () => {
+    expect(collectedHeldNow(moves, today)).toEqual({ cash: 1_500_000, terminal: 500_000, card: 0, playstation: 0, total: 2_000_000 });
+  });
+
+  it('is the figure Reports\' "Collected" card shows for the same moves', () => {
+    // Reports counts collected money held over the month to date, whatever period it shows.
+    const reportsCard = summarizeMoneyWhereabouts({
+      left: { cash: 4_000_000, terminal: 1_000_000, card: 0, playstation: 0 },
+      collectedMoves: collectedMovesHeldOn(moves, today),
+      reserve: { sums: 0, usd: 0 },
+    }).collected;
+    expect(collectedHeldNow(moves, today).total).toBe(reportsCard);
+    // Moves read for the month to date alone give the same figure.
+    const monthToDate = moves.filter((entry) => entry.date >= monthToDateRange(today).from);
+    expect(collectedHeldNow(monthToDate, today).total).toBe(reportsCard);
   });
 });
 

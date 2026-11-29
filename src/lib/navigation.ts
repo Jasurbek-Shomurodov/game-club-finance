@@ -15,7 +15,7 @@ export type TabSection = NavSection | 'reports' | 'salaries' | 'showcase';
 export type TabLabelNamespace = 'nav' | 'reports' | 'salaries' | 'showcase';
 
 export interface SectionTab {
-  /** Where the tab leads; a view inside one page carries its query (`/reports?view=collected`). */
+  /** Where the tab leads; a view inside one page carries its query (`/reports?view=writeOffs`). */
   href: string;
   /** Key of the label in `labelNs` (the `nav` messages unless given). */
   labelKey: string;
@@ -41,10 +41,10 @@ const SECTION_TABS: Record<TabSection, readonly SectionTab[]> = {
     { href: '/team', labelKey: 'team' },
     { href: '/history', labelKey: 'history' },
   ],
-  // The closeout, collected days and write-offs are views of /reports; the day and month reports are pages.
+  // The closeout and write-offs are views of /reports; collected money and the day and month reports are pages.
   reports: [
     { href: '/reports', labelKey: 'title', labelNs: 'reports' },
-    { href: '/reports?view=collected', labelKey: 'collectedTab', labelNs: 'reports' },
+    { href: '/collected', labelKey: 'collectedTab', labelNs: 'reports' },
     // Write-offs are an owner tool.
     { href: '/reports?view=writeOffs', labelKey: 'writeOffsTab', labelNs: 'reports', ownerOnly: true },
     { href: '/daily-report', labelKey: 'dayTab', labelNs: 'reports' },

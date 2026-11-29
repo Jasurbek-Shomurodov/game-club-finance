@@ -15,7 +15,7 @@ import { MoneyTilesSkeleton, moneyTilesGridClassName } from './ReportsSkeleton';
  * The figures are always today's, whatever period the page shows.
  * An owner can put money into the reserve from here; the form is the reserve's own.
  */
-export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, kassaLabel, kassaHelper, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, onCollectedClick, kassaSelected, reserveDepositLabel, onReserveDeposit }: {
+export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, kassaLabel, kassaHelper, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, reserveDepositLabel, onReserveDeposit }: {
   loading: boolean;
   title: string;
   /** Says the figures are today's, when the page shows another period. */
@@ -32,7 +32,8 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
   reserveHelper: string;
   /** Narrows the closeout to the days whose money is still with the admin; a second tap clears it. */
   onKassaClick: () => void;
-  onCollectedClick: () => void;
+  /** The Collected page (`collectedHref`), where what the collector holds is moved on. */
+  collectedHref: string;
   kassaSelected: boolean;
   /** Owner: opens the reserve deposit form (ReserveDepositModal); shown beside the reserve, with its label. */
   reserveDepositLabel?: string;
@@ -54,7 +55,7 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
       ) : (
         <div className={cn(moneyTilesGridClassName(count), 'mt-3')}>
           <StatTile variant="soft" icon={Landmark} label={place(kassaLabel, kassaHelper)} value={<Money amount={kassa} currencyClassName="text-xs tracking-normal text-gray-500" />} tone={toneForAmount(kassa, 'primary')} onClick={onKassaClick} selected={kassaSelected} />
-          <StatTile variant="soft" icon={HandCoins} label={place(collectedLabel, collectedHelper)} value={<Money amount={collected} currencyClassName="text-xs tracking-normal text-gray-500" />} tone="success" onClick={onCollectedClick} />
+          <StatTile variant="soft" icon={HandCoins} label={place(collectedLabel, collectedHelper)} value={<Money amount={collected} currencyClassName="text-xs tracking-normal text-gray-500" />} tone="success" href={collectedHref} />
           {reserve !== null && (
             <StatTile variant="soft" icon={PiggyBank} label={place(reserveLabel, reserveHelper)} value={<Money amount={reserve} currencyClassName="text-xs tracking-normal text-gray-500" />} href="/reserve" />
           )}

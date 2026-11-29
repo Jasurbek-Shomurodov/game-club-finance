@@ -18,7 +18,7 @@ of the owner's day.
 | Overview | How is the club doing? | `/dashboard`, `/financial-analysis`, `/assistant` | Dashboard, Financial Analysis, AI Assistant |
 | Every day | What do I record today? | `/daily-cash` | Daily cash |
 | Bar | What is in stock, what moved, what went missing? | `/closing-stock`, `/write-offs`, `/stock-purchase`, `/products`, `/promotions` | Bar (tabs) |
-| Money | Where is the money and who holds it? | `/reports` (closeout, collected, write-offs), `/daily-report`, `/monthly-report`, `/debts` | Reports, Debts |
+| Money | Where is the money and who holds it? | `/reports` (closeout, write-offs), `/collected`, `/daily-report`, `/monthly-report`, `/debts` | Reports, Debts |
 | Owner | What can I take, what have I set aside? | `/money-taken`, `/reserve` | Owner Profit, Reserve (owners) |
 | People | Who is owed what? | `/salaries/*` | Salaries |
 | Manage | Who can do what, what does the public see? | `/showcase/*`, `/team`, `/history`, `/settings` | Public page, Team |
@@ -68,7 +68,7 @@ one-line balance that links there:
 | Bar write-offs and corrections | `/write-offs` (today's form + month ledger) | Reports tab (same ledger for any range), Owner Profit (month loss, link) |
 | Cash shortages | Owner Profit | a "record shortage" button |
 | Expenses | Reports closeout | "add expense" button that opens the same form |
-| Collected money | Reports → Collected | the three pots on the closeout |
+| Collected money | `/collected` (held now, moving it on, collections and ledger) | the three pots on the closeout, as a link |
 
 ## 3. Anatomy of a page
 

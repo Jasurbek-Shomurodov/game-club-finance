@@ -44,7 +44,6 @@ function render(props: { moves?: CollectedMoneyMove[]; isOwner?: boolean; loadin
           isOwner={props.isOwner ?? true}
           businessToday="2026-11-19"
           onUndo={() => undefined}
-          onMoveToReserve={async () => null}
         />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
@@ -65,7 +64,8 @@ describe('CollectedTab', () => {
     expect(html).toContain('Collections (2)');
     expect(html).toContain('All movements (4)');
     expect(html).toContain('Give back to the kassa');
-    expect(html).toContain('Move to reserve');
+    // Moving money on is the page's "With the collector now" card, not the list's.
+    expect(html).not.toContain('Move to reserve');
   });
 
   it('lists only the collections and movements dated within the period', () => {
@@ -87,7 +87,6 @@ describe('CollectedTab', () => {
   it('hides owner actions from a collector', () => {
     const html = render({ isOwner: false });
     expect(html).not.toContain('Give back to the kassa');
-    expect(html).not.toContain('Move to reserve');
   });
 
   it('shows the empty state and no collector list without collections', () => {

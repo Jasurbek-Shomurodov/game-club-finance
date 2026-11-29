@@ -33,7 +33,7 @@ const ICONS: Record<string, ElementType> = {
   'page:/products': Package,
   'page:/promotions': Tag,
   'page:/reports': BarChart3,
-  'page:/reports?view=collected': HandCoins,
+  'page:/collected': HandCoins,
   'page:/daily-report': CalendarDays,
   'page:/monthly-report': CalendarRange,
   'page:/money-taken': CircleDollarSign,

@@ -40,10 +40,10 @@ describe('sectionTabs', () => {
 
 describe('tab rows of pages with their own sidebar item', () => {
   it('lists the report views and pages, write-offs for owners only', () => {
-    expect(hrefs(sectionTabs('reports', 'owner', null))).toEqual(['/reports', '/reports?view=collected', '/reports?view=writeOffs', '/daily-report', '/monthly-report']);
-    expect(hrefs(sectionTabs('reports', 'admin', ['reports']))).toEqual(['/reports', '/reports?view=collected', '/daily-report', '/monthly-report']);
+    expect(hrefs(sectionTabs('reports', 'owner', null))).toEqual(['/reports', '/collected', '/reports?view=writeOffs', '/daily-report', '/monthly-report']);
+    expect(hrefs(sectionTabs('reports', 'admin', ['reports']))).toEqual(['/reports', '/collected', '/daily-report', '/monthly-report']);
     // Expenses alone opens /reports but not the day and month reports.
-    expect(hrefs(sectionTabs('reports', 'admin', ['expenses']))).toEqual(['/reports', '/reports?view=collected']);
+    expect(hrefs(sectionTabs('reports', 'admin', ['expenses']))).toEqual(['/reports']);
   });
 
   it('shows every member the salary views and keeps the brand page for owners', () => {
@@ -106,12 +106,12 @@ describe('accessibleSectionPaths', () => {
     expect(accessibleSectionPaths('owner', null)).toEqual([
       '/closing-stock', '/write-offs', '/stock-purchase', '/products', '/promotions', '/money-taken', '/team', '/history',
       // The views of /reports share one route, listed once.
-      '/reports', '/daily-report', '/monthly-report',
+      '/reports', '/collected', '/daily-report', '/monthly-report',
       '/salaries/employees', '/salaries/operations', '/salaries/history',
       '/showcase', '/showcase/games', '/showcase/google', '/showcase/brand',
     ]);
     expect(accessibleSectionPaths('viewer', null)).toEqual([
-      '/products', '/money-taken', '/reports', '/daily-report', '/monthly-report',
+      '/products', '/money-taken', '/reports', '/collected', '/daily-report', '/monthly-report',
       '/salaries/employees', '/salaries/operations', '/salaries/history',
     ]);
   });
@@ -199,6 +199,7 @@ describe('isSidebarItemActive', () => {
     expect(lit('/financial-analysis')).toEqual(['/financial-analysis']);
     expect(lit('/money-taken')).toEqual(['/money-taken']);
     expect(lit('/daily-report')).toEqual(['/reports']);
+    expect(lit('/collected')).toEqual(['/reports']);
     expect(lit('/write-offs')).toEqual(['/closing-stock']);
     expect(lit('/salaries/history')).toEqual(['/salaries']);
     expect(lit('/showcase/games')).toEqual(['/showcase']);

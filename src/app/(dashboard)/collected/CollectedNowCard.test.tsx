@@ -1,0 +1,73 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import { describe, expect, it } from 'vitest';
+import messages from '@/messages/en.json';
+import { collectedHeldNow, type CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
+import { CollectedNowCard } from './CollectedNowCard';
+import { CollectedSkeleton } from './CollectedSkeleton';
+
+const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({
+  kind: 'collect',
+  id: 'r1',
+  date: '2026-11-03',
+  method: 'cash',
+  amount: 0,
+  comment: null,
+  createdBy: 'u1',
+  createdAt: '2026-11-03T10:00:00Z',
+  ...values,
+});
+
+const held = collectedHeldNow([
+  move({ id: 'r1', method: 'cash', amount: 2_000_000 }),
+  move({ id: 'r1', method: 'terminal', amount: 800_000 }),
+  move({ kind: 'expense', id: 'e1', date: '2026-11-04', method: 'cash', amount: -500_000 }),
+], '2026-11-28');
+
+function render(loading = false) {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <CollectedNowCard
+        loading={loading}
+        title="With the collector now"
+        description="Today"
+        totalLabel="In total"
+        held={held}
+        methods={['cash', 'terminal']}
+        methodLabel={(method) => (method === 'cash' ? 'Cash' : 'Terminal')}
+        actions={<button type="button">Pay an expense</button>}
+        onOpenLedger={() => undefined}
+      />
+    </NextIntlClientProvider>,
+  );
+}
+
+describe('CollectedNowCard', () => {
+  it('shows what the collector holds in total and per method, every tile opening the ledger', () => {
+    const html = render();
+    expect(html).toContain('With the collector now');
+    expect(html).toContain('Pay an expense');
+    // 2 000 000 + 800 000 collected, 500 000 of the cash paid out.
+    expect(html).toContain('2 300 000');
+    expect(html).toContain('1 500 000');
+    expect(html).toContain('800 000');
+    // The total and both methods are buttons.
+    expect(html.match(/<button[^>]*type="button"/g)?.length).toBe(4);
+  });
+
+  it('draws tiles in the same grid while loading', () => {
+    const html = render(true);
+    expect(html).not.toContain('2 300 000');
+    expect(html).toContain('class="skeleton ');
+  });
+});
+
+describe('CollectedSkeleton', () => {
+  it('draws the held-now card above the period', () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={messages}><CollectedSkeleton /></NextIntlClientProvider>,
+    );
+    // Four held-now tiles, then the period's four totals.
+    expect(html.match(/\bh-16\b/g)?.length).toBe(4);
+  });
+});

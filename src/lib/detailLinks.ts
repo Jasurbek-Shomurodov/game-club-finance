@@ -73,6 +73,14 @@ export function financialAnalysisHref(month: string): string {
   return `/financial-analysis?${new URLSearchParams({ month }).toString()}`;
 }
 
+/**
+ * Collected money (169): what the collector holds now, and the collections and
+ * their running ledger over a period (`?from&to`, this business month without one).
+ */
+export function collectedHref(range?: DateRange): string {
+  return range ? `/collected?${new URLSearchParams({ from: range.from, to: range.to }).toString()}` : '/collected';
+}
+
 /** The owner reserve's overview: its UZS and USD accounts, with the dollars' rates. */
 export function reserveHref(): string {
   return '/reserve';

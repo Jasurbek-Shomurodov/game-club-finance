@@ -7,7 +7,7 @@ export const FEATURE_DEFINITIONS = [
   { key: 'closing_stock', paths: ['/closing-stock', '/write-offs', '/promotions'], labelKey: 'closingStock', descriptionKey: 'closingStockDescription' },
   { key: 'stock_purchase', paths: ['/stock-purchase'], labelKey: 'stockPurchase', descriptionKey: 'stockPurchaseDescription' },
   { key: 'expenses', paths: ['/expenses', '/expense', '/balance'], labelKey: 'expenses', descriptionKey: 'expensesDescription' },
-  { key: 'reports', paths: ['/reports', '/daily-report', '/monthly-report'], labelKey: 'reports', descriptionKey: 'reportsDescription' },
+  { key: 'reports', paths: ['/reports', '/collected', '/daily-report', '/monthly-report'], labelKey: 'reports', descriptionKey: 'reportsDescription' },
   { key: 'owner_profit', paths: ['/money-taken'], labelKey: 'ownerProfit', descriptionKey: 'ownerProfitDescription' },
   { key: 'debts', paths: ['/debts'], labelKey: 'debts', descriptionKey: 'debtsDescription' },
   { key: 'inventory', paths: ['/products'], labelKey: 'inventory', descriptionKey: 'inventoryDescription' },

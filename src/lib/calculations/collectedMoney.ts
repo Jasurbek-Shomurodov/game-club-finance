@@ -164,13 +164,28 @@ export interface MoneyWhereabouts {
   totalSums: number;
 }
 
+/** What collected money still holds per method after `moves` (collected - spent - moved to the reserve). */
+export function collectedMoneyHeld(moves: readonly CollectedMoneyMove[]): ByCollectedMethod {
+  return summarizeCollectedMoney(moves).held;
+}
+
+/**
+ * What the collector holds today, per method: the business month's moves
+ * through `today` (collected money starts each month at zero). `moves` may
+ * reach further back. The figure Reports' "Collected" card shows and the
+ * Collected page's "With the collector now" card, so both always agree.
+ */
+export function collectedHeldNow(moves: readonly CollectedMoneyMove[], today: string): ByCollectedMethod {
+  return collectedMoneyHeld(collectedMovesHeldOn(moves, today));
+}
+
 /** The till, collected money and the reserve as Reports shows them, with their total in sums. */
 export function summarizeMoneyWhereabouts(input: {
   left: Readonly<Record<CollectedMethod, number>>;
   collectedMoves: readonly CollectedMoneyMove[];
   reserve: { sums: number; usd: number };
 }): MoneyWhereabouts {
-  const collected = summarizeCollectedMoney(input.collectedMoves).held;
+  const collected = collectedMoneyHeld(input.collectedMoves);
   const kassa = moneyStillHeldByMethod(input.left, collected).total;
   return {
     kassa,

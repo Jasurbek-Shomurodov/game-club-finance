@@ -285,7 +285,7 @@ describe('auditRecordHref', () => {
     expect(auditRecordHref('expense_presets', null)).toBe('/settings');
     expect(auditRecordHref('salary_employees', null, { id: 'e1' })).toBe('/salaries/employees/e1');
     expect(auditRecordHref('salary_entries', '2026-11-05', { employee_id: 'e1' })).toBe('/salaries/employees/e1');
-    expect(auditRecordHref('money_collections', '2026-11-05')).toBe('/reports?from=2026-11-05&to=2026-11-05');
+    expect(auditRecordHref('money_collections', '2026-11-05')).toBe('/collected?from=2026-11-05&to=2026-11-05');
   });
 
   it('has nowhere to go for an unknown table', () => {

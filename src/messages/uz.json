@@ -587,6 +587,14 @@
     "viewSwitcher": "Hisobot ko‘rinishi",
     "collectedTab": "Yig‘ilgan",
     "collectedTitle": "Yig‘ilgan pul",
+    "collectedPage": {
+      "title": "Yig‘ilgan pul",
+      "nowTitle": "Hozir yig‘uvchida",
+      "nowDescription": "Admindan olingan, hali sarflanmagan va jamg‘armaga qo‘yilmagan. Bugun, {date}, qaysi davr tanlanganidan qat’i nazar.",
+      "total": "Jami",
+      "payExpense": "Xarajat to‘lash",
+      "payExpenseTitle": "Yig‘ilgan puldan xarajat to‘lash"
+    },
     "collectedDescription": "Admindan har safar pul olinganda: kim, qachon va har bir to‘lov usulidan qancha.",
     "collectedByColumn": "Kim olgan",
     "collectedTotal": "Jami olingan",

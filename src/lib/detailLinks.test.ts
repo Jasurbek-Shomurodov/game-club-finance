@@ -12,6 +12,7 @@ import {
   moneyDetailsHref,
   rangeThrough,
   reportsHref,
+  collectedHref,
   reserveHistoryHref,
   reserveHref,
   stockPurchaseHref,
@@ -22,6 +23,8 @@ const november = { from: '2026-11-01', to: '2026-11-30' };
 describe('detail links', () => {
   it('opens the reserve overview or its history', () => {
     expect(reserveHref()).toBe('/reserve');
+    expect(collectedHref()).toBe('/collected');
+    expect(collectedHref({ from: '2026-11-01', to: '2026-11-15' })).toBe('/collected?from=2026-11-01&to=2026-11-15');
     expect(reserveHistoryHref()).toBe('/reserve?view=history');
   });
 

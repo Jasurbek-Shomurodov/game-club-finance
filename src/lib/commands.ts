@@ -67,7 +67,7 @@ export function commandPages(role: UserRole, explicitAccess: unknown): CommandIt
     [can('/promotions'), page('promotions', '/promotions', 'bar discount')],
     // Members with only expenses still open Reports, as in the sidebar.
     [reports || canAccessFeature(role, explicitAccess, 'expenses'), page('reports', '/reports', 'expenses closeout')],
-    [reports, tab('reports', 'reports', 'collectedTab', '/reports?view=collected', 'collected handover days money')],
+    [reports, tab('reports', 'reports', 'collectedTab', '/collected', 'collected collector handover days money')],
     [reports, page('dailyReport', '/daily-report', 'day profit')],
     [reports, page('monthlyReport', '/monthly-report', 'month profit')],
     [can('/money-taken'), page('moneyTaken', '/money-taken', 'owner profit withdraw')],

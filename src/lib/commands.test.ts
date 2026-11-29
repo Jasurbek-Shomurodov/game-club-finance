@@ -30,7 +30,7 @@ describe('commandPages', () => {
   it('lists every screen for an owner, section tabs included', () => {
     expect(hrefs(commandPages('owner', null))).toEqual([
       '/dashboard', '/financial-analysis', '/assistant', '/daily-cash', '/closing-stock', '/write-offs', '/stock-purchase',
-      '/products', '/promotions', '/reports', '/reports?view=collected', '/daily-report', '/monthly-report', '/money-taken', '/reserve', '/debts',
+      '/products', '/promotions', '/reports', '/collected', '/daily-report', '/monthly-report', '/money-taken', '/reserve', '/debts',
       '/salaries', '/salaries/operations', '/salaries/history',
       '/showcase', '/showcase/games', '/showcase/google', '/showcase/brand', '/team', '/history', '/test-checklist', '/settings',
     ]);

@@ -131,10 +131,11 @@ Reports, Salaries and the Public page keep their own sidebar item and use the
 same tab mechanism: their rows are the `reports`, `salaries` and `showcase`
 entries of `SECTION_TABS`, rendered by `SectionTabs` (labels and the row's
 accessible name stay in each area's own messages; `ownerOnly` hides a tab from
-everyone else). The closeout, collected and write-off tabs are views of
-`/reports` (a tab href may carry a query) and switch in place through
-`SectionTabs`' `onSelect`, as the salary views do; the Day and Month tabs open
-`/daily-report` and `/monthly-report`, which show the same row.
+everyone else). The closeout and write-off tabs are views of `/reports` (a
+tab href may carry a query) and switch in place through `SectionTabs`'
+`onSelect`, as the salary views do; the Collected, Day and Month tabs open
+`/collected`, `/daily-report` and `/monthly-report`, which show the same row
+(`/reports?view=collected` redirects to `/collected`).
 `reports/ReportsTabs.tsx` and `showcase/ShowcaseTabs.tsx` only translate a
 page's own view name into the tab href.
 

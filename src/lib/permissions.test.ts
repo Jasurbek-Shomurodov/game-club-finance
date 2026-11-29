@@ -63,6 +63,10 @@ describe('feature permissions', () => {
     expect(canAccessPath('viewer', null, '/write-offs')).toBe(false);
     expect(canAccessPath('admin', ['reports'], '/reports')).toBe(true);
     expect(canAccessPath('admin', ['expenses'], '/reports')).toBe(true);
+    // Collected money is a Reports page: expenses alone does not open it.
+    expect(featureForPath('/collected')).toBe('reports');
+    expect(canAccessPath('admin', ['reports'], '/collected')).toBe(true);
+    expect(canAccessPath('admin', ['expenses', 'collection'], '/collected')).toBe(false);
     expect(canAccessPath('admin', ['expenses'], '/income')).toBe(false);
     expect(canAccessPath('admin', ['daily_cash'], '/income')).toBe(true);
     expect(canAccessPath('admin', ['expenses'], '/balance')).toBe(true);

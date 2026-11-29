@@ -587,6 +587,14 @@
     "viewSwitcher": "Reports view",
     "collectedTab": "Collected",
     "collectedTitle": "Collected money",
+    "collectedPage": {
+      "title": "Collected money",
+      "nowTitle": "With the collector now",
+      "nowDescription": "Taken from the admin and not yet spent or put into the reserve. Today, {date}, whatever period is picked.",
+      "total": "In total",
+      "payExpense": "Pay an expense",
+      "payExpenseTitle": "Pay an expense from collected money"
+    },
     "collectedDescription": "Every time money was taken from the admin: who took it, when, and how much from each payment method.",
     "collectedByColumn": "Collected by",
     "collectedTotal": "Total taken",

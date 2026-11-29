@@ -24,7 +24,7 @@ describe('route loading placeholders', () => {
     const names = entries.map(([path]) => path.split('/')[1]);
     expect(names).toEqual(expect.arrayContaining([
       'dashboard', 'financial-analysis', 'daily-cash', 'closing-stock', 'write-offs', 'stock-purchase', 'products',
-      'promotions', 'reports', 'daily-report', 'monthly-report', 'money-taken', 'reserve', 'debts', 'salaries',
+      'promotions', 'reports', 'collected', 'daily-report', 'monthly-report', 'money-taken', 'reserve', 'debts', 'salaries',
       'team', 'history', 'settings', 'game-club-money-details', 'bar-money-details',
       'showcase', 'test-checklist', 'assistant',
     ]));
