@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { PiggyBank } from 'lucide-react';
+import { Check, PiggyBank } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -32,6 +32,7 @@ import type { MoneyReportActivity } from '@/lib/calculations/moneyReport';
 import type { ExchangeMethod } from '@/lib/calculations/moneyExchanges';
 import type { ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
 import { reserveHistoryHref } from '@/lib/detailLinks';
+import type { OwnerWithdrawalPaymentMethod } from '@/types';
 import { formatCurrency, formatDateOnly, formatDollars, formatTime, formatUnitCurrency } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 
@@ -65,30 +66,44 @@ export interface EntryDetailsProps {
   paymentLabel: (method: string | null) => string;
   exchangeAmountLabel: (method: ExchangeMethod, amount: number) => string;
   onCorrect: (change: ExpenseCorrection) => void;
-  /** An owner: an income entry's money can go into the reserve from here. */
+  /** Move to reserve access (an owner, or an admin granted it): an income entry's money can go into the reserve from here. */
   canMoveToReserve: boolean;
-  /** Game Club money that went into the reserve on the entry's day; shown to an owner when above zero. */
+  /** The entry's methods already moved into the reserve from this sheet: their action is done. */
+  movedMethods: readonly OwnerWithdrawalPaymentMethod[];
+  /** The reserve page opens (owners only); otherwise what went in that day is shown plain. */
+  canOpenReserve: boolean;
+  /** Game Club money that went into the reserve on the entry's day; shown with Move to reserve access when above zero. */
   reservedThatDay: number;
-  /** Opens the reserve deposit form for the entry's day, starting from these amounts. */
-  onMoveToReserve: (amounts: ReserveDepositAmounts) => void;
+  /** Which move is being sent: a method's own, or `all`; null when none. Every reserve action waits meanwhile. */
+  moving: EntryReserveMoving;
+  /** Moves these amounts into the reserve at once, dated the entry's day (no form). */
+  onMoveToReserve: (amounts: ReserveDepositAmounts, which: NonNullable<EntryReserveMoving>) => void;
 }
 
+/** The reserve move in flight from the sheet. */
+export type EntryReserveMoving = OwnerWithdrawalPaymentMethod | 'all' | null;
+
 /** The reserve actions the sheet offers on an entry, whether or not its day is closed. */
-function reserveActionsOf(entry: EntryDetailsProps['entry'], canMoveToReserve: boolean): EntryReserveActions {
+function reserveActionsOf(
+  entry: EntryDetailsProps['entry'],
+  canMoveToReserve: boolean,
+  moved: readonly OwnerWithdrawalPaymentMethod[],
+): EntryReserveActions {
   if (!entry) return { kind: 'none' };
-  return entryReserveActions({ canMoveToReserve, activity: entry.activity });
+  return entryReserveActions({ canMoveToReserve, activity: entry.activity, moved });
 }
 
 /**
  * The details sheet of one closeout entry. Its facts are read-only, except
  * that an owner corrects an ordinary expense's date, category or payment
- * method in place (the page saves the change and reloads the report), and
- * moves an income entry's money into the reserve through the page's deposit form.
+ * method in place (the page saves the change and reloads the report), and a
+ * member with Move to reserve moves an income entry's money into the reserve
+ * with one tap (the page sends it and reloads the report).
  */
 export function EntryDetailsSheet(props: EntryDetailsProps) {
   const t = useTranslations('reports');
-  const { entry, onClose, canMoveToReserve, onMoveToReserve } = props;
-  const actions = reserveActionsOf(entry, canMoveToReserve);
+  const { entry, onClose, canMoveToReserve, movedMethods, moving, onMoveToReserve } = props;
+  const actions = reserveActionsOf(entry, canMoveToReserve, movedMethods);
 
   return (
     <Modal
@@ -96,21 +111,29 @@ export function EntryDetailsSheet(props: EntryDetailsProps) {
       onClose={onClose}
       title={t('entryDetails')}
       size="lg"
-      footer={actions.kind === 'open' ? <EntryDetailsFooter actions={actions} onMoveToReserve={onMoveToReserve} /> : undefined}
+      footer={actions.kind === 'open' ? <EntryDetailsFooter actions={actions} moving={moving} onMoveToReserve={onMoveToReserve} /> : undefined}
     >
       {entry && <EntryDetailsBody {...props} entry={entry} />}
     </Modal>
   );
 }
 
-/** The sheet's footer for an owner on an income entry: everything the entry brought in, to the reserve. */
-export function EntryDetailsFooter({ actions, onMoveToReserve }: {
+/** The sheet's footer with Move to reserve access on an income entry: everything not yet moved, to the reserve. */
+export function EntryDetailsFooter({ actions, moving, onMoveToReserve }: {
   actions: Extract<EntryReserveActions, { kind: 'open' }>;
-  onMoveToReserve: (amounts: ReserveDepositAmounts) => void;
+  moving: EntryReserveMoving;
+  onMoveToReserve: EntryDetailsProps['onMoveToReserve'];
 }) {
   const t = useTranslations('reports');
   return (
-    <Button variant="primary" fullWidth icon={<PiggyBank size={18} aria-hidden="true" />} onClick={() => onMoveToReserve(actions.all)}>
+    <Button
+      variant="primary"
+      fullWidth
+      icon={<PiggyBank size={18} aria-hidden="true" />}
+      loading={moving === 'all'}
+      disabled={moving !== null || Object.keys(actions.all).length === 0}
+      onClick={() => onMoveToReserve(actions.all, 'all')}
+    >
       {t('entryReserve.moveAll')}
     </Button>
   );
@@ -134,14 +157,17 @@ export function EntryDetailsBody({
   exchangeAmountLabel,
   onCorrect,
   canMoveToReserve,
+  movedMethods,
+  canOpenReserve,
   reservedThatDay,
+  moving,
   onMoveToReserve,
 }: Omit<EntryDetailsProps, 'entry' | 'onClose'> & { entry: NonNullable<EntryDetailsProps['entry']> }) {
   const t = useTranslations('reports');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const { activity } = entry;
-  const actions = reserveActionsOf(entry, canMoveToReserve);
+  const actions = reserveActionsOf(entry, canMoveToReserve, movedMethods);
   const methodRows = entryMethodRows(activity.paymentBreakdown);
   const showReserved = canMoveToReserve && isGameClubIncomeEntry(activity) && reservedThatDay > 0;
 
@@ -184,6 +210,7 @@ export function EntryDetailsBody({
             {methodRows.map((row) => {
               const Icon = PAYMENT_METHOD_ICONS[row.method];
               const amounts = entryMethodReserveAmounts(actions, row.method);
+              const moved = actions.kind === 'open' && actions.moved.includes(row.method);
               const label = paymentLabel(row.method);
               return (
                 <li key={row.method} className="flex items-center gap-3 px-4 py-2.5">
@@ -203,13 +230,24 @@ export function EntryDetailsBody({
                       </div>
                     )}
                   </div>
+                  {moved && (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      label={t('entryReserve.methodMoved', { method: label })}
+                      icon={<Check size={16} className={toneClasses.success.text} aria-hidden="true" />}
+                      disabled
+                    />
+                  )}
                   {amounts && (
                     <IconButton
                       size="sm"
                       variant="ghost"
                       label={t('entryReserve.moveMethod', { method: label })}
                       icon={<PiggyBank size={16} className={toneClasses.reserve.text} aria-hidden="true" />}
-                      onClick={() => onMoveToReserve(amounts)}
+                      loading={moving === row.method}
+                      disabled={moving !== null}
+                      onClick={() => onMoveToReserve(amounts, row.method)}
                     />
                   )}
                 </li>
@@ -220,7 +258,7 @@ export function EntryDetailsBody({
       )}
 
       {showReserved && (
-        <Card href={reserveHistoryHref()} padding="sm">
+        <Card href={canOpenReserve ? reserveHistoryHref() : undefined} padding="sm">
           <span className="flex items-center gap-3">
             <IconChip icon={PiggyBank} tone="reserve" size="sm" />
             <span className="min-w-0 flex-1 text-sm text-gray-700">{t('entryReserve.reservedThatDay')}</span>

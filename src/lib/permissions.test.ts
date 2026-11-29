@@ -5,6 +5,7 @@ import {
   STOCK_COUNT_READ_FEATURES,
   canAccessPath,
   canAccessFeature,
+  canMoveEntryToReserve,
   canReadFinancialTotals,
   canReadStockCounts,
   defaultPathForAccess,
@@ -88,6 +89,23 @@ describe('feature permissions', () => {
     expect(canAccessPath('admin', ['team'], '/showcase')).toBe(false);
     expect(canAccessPath('admin', ['showcase'], '/showcase')).toBe(true);
     expect(canAccessFeature('viewer', ['showcase'], 'showcase')).toBe(true);
+  });
+  it('gives Move to reserve to owners, and to others only with an explicit grant', () => {
+    expect(canAccessFeature('owner', null, 'reserve_deposit')).toBe(true);
+    expect(canAccessFeature('owner', [], 'reserve_deposit')).toBe(true);
+    for (const role of ['admin', 'viewer'] as const) {
+      expect(canAccessFeature(role, null, 'reserve_deposit')).toBe(false);
+      expect(canAccessFeature(role, ['reports'], 'reserve_deposit')).toBe(false);
+      expect(canAccessFeature(role, ['reports', 'reserve_deposit'], 'reserve_deposit')).toBe(true);
+    }
+    // Only an owner or a granted admin moves money from a Reports entry; the database refuses a granted viewer.
+    expect(canMoveEntryToReserve('owner', null)).toBe(true);
+    expect(canMoveEntryToReserve('admin', null)).toBe(false);
+    expect(canMoveEntryToReserve('admin', ['reports', 'reserve_deposit'])).toBe(true);
+    expect(canMoveEntryToReserve('viewer', ['reports', 'reserve_deposit'])).toBe(false);
+    // It has no page: a member with it still lands on a page they can open, and the reserve page stays the owner's.
+    expect(defaultPathForAccess('admin', ['reserve_deposit', 'reports'])).toBe('/reports');
+    expect(canAccessPath('admin', ['reserve_deposit', 'reports'], '/reserve')).toBe(false);
   });
   it('requires an explicit salary editing grant for nonowners', () => {
     for (const role of ['admin', 'viewer'] as const) {

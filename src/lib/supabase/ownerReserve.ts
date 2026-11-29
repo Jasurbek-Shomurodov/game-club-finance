@@ -10,6 +10,8 @@ export type ReserveErrorCode =
   /** On the chosen day the method held less than this (162's never-negative check): pick a later day. */
   | 'day_balance'
   | 'already_used'
+  /** The deposit's id was recorded before for another amount or day: a one-tap entry move already went in (194). */
+  | 'request_reused'
   /** The exchange's day was collected, so it is closed (097). */
   | 'day_collected'
   /** An exchange needs a note of at least 3 words (108). */
@@ -24,6 +26,7 @@ export function reserveErrorCode(error: { code?: string | null; message?: string
   if (error.hint === 'reserve_exceeds_available') return 'exceeds_available';
   if (error.hint === 'reserve_insufficient') return 'insufficient';
   if (error.hint === 'reserve_already_used') return 'already_used';
+  if (error.hint === 'reserve_request_reused') return 'request_reused';
   if (isDayCollectedError(error)) return 'day_collected';
   if (isNoteRequiredError(error)) return 'note_required';
   if (/not enabled for this club/i.test(error.message ?? '')) return 'method_disabled';

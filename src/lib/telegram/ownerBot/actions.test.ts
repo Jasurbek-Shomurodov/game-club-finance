@@ -77,6 +77,8 @@ describe('owner bot refusals', () => {
   it('leaves other failures to be logged, not answered as a refusal', () => {
     expect(ownerBotRefusal({ code: 'PGRST202', message: 'function owner_bot_today does not exist' })).toBeNull();
     expect(ownerBotRefusal({ code: '57014', message: 'canceling statement due to statement timeout' })).toBeNull();
+    // A bot request id reused for another reserve deposit is an inconsistency to log, not a reply (194).
+    expect(ownerBotRefusal({ code: 'P0001', hint: 'reserve_request_reused' })).toBeNull();
     expect(ownerBotRefusal(null)).toBeNull();
   });
 });

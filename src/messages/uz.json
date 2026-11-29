@@ -568,7 +568,10 @@
       "methodsTitle": "To‘lov usullari bo‘yicha",
       "moveAll": "Jamg‘armaga",
       "moveMethod": "{method}ni jamg‘armaga qo‘yish",
-      "reservedThatDay": "Shu kuni jamg‘armaga qo‘yilgan"
+      "reservedThatDay": "Shu kuni jamg‘armaga qo‘yilgan",
+      "movedToast": "Jamg‘armaga qo‘yildi: {parts}",
+      "alreadyMovedToast": "Allaqachon jamg‘armada: {parts}",
+      "methodMoved": "{method} jamg‘armaga qo‘yildi"
     },
     "collectionMark": "Kunni yopish",
     "collectionMarkConfirm": "{date} yopilsinmi? Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi. Pul olish uchun «Pulni olish» tugmasidan foydalaning.",
@@ -1556,7 +1559,9 @@
       "assistant": "AI yordamchi",
       "assistantDescription": "Klub ma'lumotlari bo'yicha savollar va Excel hisobotlari. Javoblar faqat shu xodim ko'ra oladigan ma'lumotlardan foydalanadi.",
       "collection": "Pul yig‘ish",
-      "collectionDescription": "Pul olib ketilgan sanani hisobotlarda belgilash. Belgilangan kun yopiladi: daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Belgini faqat egasi bekor qila oladi. Sanalarni ko‘rish uchun Hisobotlarga ruxsat kerak."
+      "collectionDescription": "Pul olib ketilgan sanani hisobotlarda belgilash. Belgilangan kun yopiladi: daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Belgini faqat egasi bekor qila oladi. Sanalarni ko‘rish uchun Hisobotlarga ruxsat kerak.",
+      "reserveDeposit": "Jamg‘armaga qo‘yish",
+      "reserveDepositDescription": "Adminlar uchun: klub kunlik kassasi yozuvidagi pulni Hisobotlardagi tafsilotlaridan bir bosishda, yozuv sanasi bilan egasining jamg‘armasiga qo‘yish. Klubning Telegram guruhiga xabar yuboriladi. Hisobotlarga ruxsat kerak."
     },
     "roles": {
       "owner": "Klub egasi",
@@ -3187,8 +3192,9 @@
       "insufficient": "Jamg'armada bundan kam pul bor.",
       "day_balance": "O'sha kuni bu to'lov turida bundan kam pul bo'lgan. Keyinroq sanani tanlang.",
       "already_used": "Bu pul allaqachon sarflangan, qaytarilgan yoki yechib olingan. Avval uni bekor qiling.",
+      "request_reused": "Bu yozuv puli allaqachon jamg‘armada. Yana qo‘yish uchun jamg‘arma sahifasidan foydalaning.",
       "migration_required": "Jamg'arma uchun 136-ma'lumotlar bazasi migratsiyasi kerak. Avval uni qo'llang.",
-      "forbidden": "Jamg'armadan faqat klub egasi foydalana oladi.",
+      "forbidden": "Sizda jamg‘arma bilan bu amalga ruxsat yo‘q.",
       "failed": "Saqlab bo'lmadi. Internetni tekshirib, qayta urinib ko'ring.",
       "day_collected": "Bu kun puli yig'ib olingan, kun yopilgan. Boshqa sanani tanlang.",
       "note_required": "Kamida 3 so'zdan iborat izoh yozing.",

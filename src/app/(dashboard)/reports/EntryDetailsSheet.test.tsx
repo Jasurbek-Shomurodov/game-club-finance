@@ -49,7 +49,10 @@ function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & {
           exchangeAmountLabel={() => ''}
           onCorrect={() => undefined}
           canMoveToReserve
+          movedMethods={[]}
+          canOpenReserve
           reservedThatDay={0}
+          moving={null}
           onMoveToReserve={() => undefined}
           {...rest}
         />
@@ -59,7 +62,7 @@ function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & {
 }
 
 describe('EntryDetailsBody', () => {
-  it('lists an income entry by method, and gives an owner a reserve action on each method that brought money in', () => {
+  it('lists an income entry by method, and gives a member with Move to reserve an action on each method that brought money in', () => {
     const html = render();
     expect(html).toContain(messages.reports.entryReserve.methodsTitle);
     expect(html).toContain('Cash');
@@ -73,7 +76,7 @@ describe('EntryDetailsBody', () => {
     expect(html).toContain('Long evening\nfull house');
   });
 
-  it('gives a non-owner no reserve actions', () => {
+  it('gives a member without Move to reserve no reserve actions', () => {
     const html = render({ canMoveToReserve: false, reservedThatDay: 300_000 });
     expect(html).toContain('Cash');
     expect(html).not.toContain('to reserve');
@@ -101,7 +104,7 @@ describe('EntryDetailsBody', () => {
     expect(html).toContain('US dollars');
   });
 
-  it('keeps the reserve actions on a closed day: closing moves no money, the form caps at the till', () => {
+  it('keeps the reserve actions on a closed day: closing moves no money, the database checks the till', () => {
     const html = render({ closedBy: 'Aziz' });
     expect(html).toContain(messages.reports.dayClosed);
     expect(html).toContain('Move Cash to reserve');
@@ -116,6 +119,30 @@ describe('EntryDetailsBody', () => {
     expect(html).toContain('href="/reserve?view=history"');
     expect(render()).not.toContain(messages.reports.entryReserve.reservedThatDay);
   });
+
+  it('shows what went in that day plain to a member who cannot open the reserve page', () => {
+    const html = render({ reservedThatDay: 300_000, canOpenReserve: false });
+    expect(html).toContain(messages.reports.entryReserve.reservedThatDay);
+    expect(html).toContain('300 000');
+    expect(html).not.toContain('href="/reserve');
+  });
+
+  it('marks a method moved from the sheet as done, and keeps the others movable', () => {
+    const html = render({ movedMethods: ['cash'] });
+    expect(html).not.toContain('Move Cash to reserve');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Cash moved to reserve"|<button[^>]*aria-label="Cash moved to reserve"[^>]*disabled=""/);
+    expect(html).toContain('Move Terminal to reserve');
+  });
+
+  it('holds every reserve action while a move is sent, with a spinner on the tapped one', () => {
+    const idle = render();
+    expect(idle).not.toMatch(/ disabled=""/);
+    const html = render({ moving: 'cash' });
+    const buttons = [...html.matchAll(/<button[^>]*aria-label="Move (\w+) to reserve"[^>]*>/g)];
+    expect(buttons.map((match) => match[1])).toEqual(['Cash', 'Terminal']);
+    for (const [button] of buttons) expect(button).toMatch(/ disabled=""/);
+    expect(html).toContain('animate-spin');
+  });
 });
 
 describe('EntryDetailsFooter', () => {
@@ -125,9 +152,36 @@ describe('EntryDetailsFooter', () => {
     expect(actions.all).toEqual({ cash: 1_200_000, terminal: 500_000 });
     const html = renderToStaticMarkup(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <EntryDetailsFooter actions={actions} onMoveToReserve={() => undefined} />
+        <EntryDetailsFooter actions={actions} moving={null} onMoveToReserve={() => undefined} />
       </NextIntlClientProvider>,
     );
     expect(html).toContain(messages.reports.entryReserve.moveAll);
+    expect(html).not.toMatch(/ disabled=""/);
+  });
+
+  it('waits while any move from the sheet is being sent', () => {
+    const actions = entryReserveActions({ canMoveToReserve: true, activity: income });
+    if (actions.kind !== 'open') throw new Error('expected actions');
+    const footer = (moving: 'all' | 'cash') => renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <EntryDetailsFooter actions={actions} moving={moving} onMoveToReserve={() => undefined} />
+      </NextIntlClientProvider>,
+    );
+    expect(footer('cash')).toMatch(/ disabled=""/);
+    expect(footer('all')).toContain('aria-busy="true"');
+  });
+
+  it('moves only what is not yet moved, and waits once everything is', () => {
+    const some = entryReserveActions({ canMoveToReserve: true, activity: income, moved: ['terminal'] });
+    if (some.kind !== 'open') throw new Error('expected actions');
+    expect(some.all).toEqual({ cash: 1_200_000 });
+    const done = entryReserveActions({ canMoveToReserve: true, activity: income, moved: ['cash', 'terminal'] });
+    if (done.kind !== 'open') throw new Error('expected actions');
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <EntryDetailsFooter actions={done} moving={null} onMoveToReserve={() => undefined} />
+      </NextIntlClientProvider>,
+    );
+    expect(html).toMatch(/ disabled=""/);
   });
 });

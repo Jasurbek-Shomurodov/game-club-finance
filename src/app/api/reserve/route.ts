@@ -30,6 +30,7 @@ const STATUS: Record<ReserveErrorCode, number> = {
   insufficient: 409,
   day_balance: 409,
   already_used: 409,
+  request_reused: 409,
   day_collected: 409,
   note_required: 400,
   method_disabled: 400,
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
   const body = parseMove(await request.json().catch(() => null) as Record<string, unknown> | null);
   if (!body) return refuse('invalid');
 
-  // Owner access, the month's available profit and the reserve's holdings are
+  // Move to reserve access, the month's available profit and the reserve's holdings are
   // checked atomically by each RPC; a retried id is recorded once.
   const write = body.kind === 'deposit' ? depositToReserve : returnFromReserve;
   const recorded: ReserveNoticePart[] = [];

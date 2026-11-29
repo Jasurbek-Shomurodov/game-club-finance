@@ -5043,10 +5043,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.move_owner_profit_to_reserve(uuid,uuid,date,text,text,numeric,text,date)"
-      },
-      {
-        "kind": "function",
         "signature": "public.return_owner_reserve(uuid,uuid,date,text,text,numeric,text,date)"
       }
     ]
@@ -6196,6 +6192,16 @@
       {
         "kind": "function",
         "signature": "public.owner_bot_release_day_message(uuid,date,bigint)"
+      }
+    ]
+  },
+  {
+    "file": "194_reserve_deposit_feature.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.move_owner_profit_to_reserve(uuid,uuid,date,text,text,numeric,text,date)",
+        "md5": "03cc65c979a502c8c9ce9ef36b99e31c"
       }
     ]
   }

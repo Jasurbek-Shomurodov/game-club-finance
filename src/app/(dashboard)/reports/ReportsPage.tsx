@@ -85,7 +85,7 @@ import { useClubQuery } from '@/lib/useClubQuery';
 import { useQuickAction } from '@/lib/quickActions';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
-import { canAccessFeature } from '@/lib/permissions';
+import { canAccessFeature, canMoveEntryToReserve } from '@/lib/permissions';
 import { expensePaymentMethods } from '@/lib/paymentMethods';
 import ExpenseRegistrationForm from '@/components/expenses/ExpenseRegistrationForm';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
@@ -93,7 +93,7 @@ import { ExchangeModal } from './ExchangeForm';
 import CollectedTab from './CollectedTab';
 import { DonutSkeleton, InOutChartSkeleton } from '@/components/charts/ChartSkeletons';
 import { MoneyWhereabouts, PaymentMethodTiles } from './PaymentMethodSection';
-import { EntryDetailsSheet, activityKindVariant, type ExpenseCorrection } from './EntryDetailsSheet';
+import { EntryDetailsSheet, activityKindVariant, type EntryReserveMoving, type ExpenseCorrection } from './EntryDetailsSheet';
 import WriteOffsTab from './WriteOffsTab';
 import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts, type DollarExpense } from '@/lib/supabase/moneyExchanges';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
@@ -119,8 +119,11 @@ import {
 import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
-import type { ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
+import { reserveDepositParts, type ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
 import { reservedFromGameClubOn } from '@/lib/calculations/entryReserve';
+import { requestReserveDepositByMethod } from '@/lib/ownerReserveRequests';
+import { entryReserveRequestId } from '@/lib/entryReserveRequestId';
+import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } from '@/types';
 import { ReportsTabs, type ReportsView } from './ReportsTabs';
 import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
@@ -145,6 +148,9 @@ const DailyInOutChart = dynamic(
   () => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart),
   { ssr: false, loading: () => <InOutChartSkeleton /> },
 );
+
+/** No method moved yet: one shared empty list, so the sheet's props stay stable. */
+const NO_METHODS: readonly OwnerWithdrawalPaymentMethod[] = [];
 
 const emptyReportRows = {
   cash: [] as MoneyReportCashRow[],
@@ -294,6 +300,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const canRegisterExpenses = canAccessFeature(role, featureAccess, 'expenses');
   // Collectors tick a date once they have the money; only an owner can undo it.
   const canCollect = canAccessFeature(role, featureAccess, 'collection');
+  // Moves a Daily club entry's money into the reserve from its sheet: owners, and admins granted it.
+  const canMoveToReserve = canMoveEntryToReserve(role, featureAccess);
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
   // Reached through "Add an expense" in the quick-add sheet or the command palette.
   // Without Reports access the form is already on the page.
@@ -368,6 +376,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const deletePending = useRef(false);
   const [methodSaving, setMethodSaving] = useState(false);
   const [collectingDate, setCollectingDate] = useState<string | null>(null);
+  /** The entry sheet's reserve move in flight; the ref guards a double tap before the state lands. */
+  const [entryMoving, setEntryMoving] = useState<EntryReserveMoving>(null);
+  const entryMovePending = useRef(false);
+  /** Methods moved into the reserve from each entry's sheet (by entry id) since the page opened. */
+  const [entryMoved, setEntryMoved] = useState<Record<string, OwnerWithdrawalPaymentMethod[]>>({});
   const isOwner = role === 'owner';
   const loadReport = useCallback(async (isCurrent: () => boolean): Promise<typeof emptyReportRows> => {
     if (!selectedClubId || !hasReportsAccess) return emptyReportRows;
@@ -679,6 +692,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setExchangeDialogOpen(false);
     setCollectDialogOpen(false);
     setReserveDeposit(null);
+    setEntryMoved({});
     setActionError('');
   }, [selectedClubId]);
 
@@ -727,6 +741,77 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     showToast(t('collectMoney.movedToReserveToast'));
     void reloadReport({ silent: true });
     return null;
+  }
+
+  /**
+   * Moves an income entry's money into the reserve at once (no form), dated
+   * the entry's business day: one request per method, stopping at the first
+   * refusal. Each method's id comes from the entry, so a repeat tap is the same
+   * deposit and is recorded once. The database checks the access, the day's
+   * till and the month's profit; /api/reserve tells the club's Telegram group.
+   */
+  async function handleEntryMoveToReserve(amounts: ReserveDepositAmounts, which: NonNullable<EntryReserveMoving>) {
+    if (!canMoveToReserve || !selectedClubId || !selectedEntry || entryMovePending.current) return;
+    const clubId = selectedClubId;
+    const { activity, date } = selectedEntry;
+    const entryId = activity.id;
+    if (!entryId) return;
+    const parts = reserveDepositParts(amounts, OWNER_WITHDRAWAL_PAYMENT_METHODS);
+    if (parts.length === 0) return;
+    const partLabel = (part: { method: OwnerWithdrawalPaymentMethod; amount: number }) => (
+      `${paymentLabel(part.method)} ${formatCurrency(part.amount)} ${tc('currency')}`
+    );
+
+    entryMovePending.current = true;
+    setEntryMoving(which);
+    setActionError('');
+    try {
+      const sending = await Promise.all(parts.map(async (part) => ({
+        id: await entryReserveRequestId(entryId, part.method),
+        method: part.method,
+        amount: part.amount,
+      })));
+      const { saved, alreadyStored, failure } = await requestReserveDepositByMethod(clubId, {
+        month: date.slice(0, 7),
+        date,
+        comment: '',
+        parts: sending,
+      });
+      if (currentClubId.current !== clubId) return;
+      const stored = sending.filter((part) => saved.includes(part.method));
+      // Stored, now or before (a reused id is this entry's earlier move under another amount or day):
+      // the method's action is done for this entry.
+      const done = [...stored.map((part) => part.method), ...(failure?.code === 'request_reused' ? [failure.method] : [])];
+      if (done.length > 0) {
+        setEntryMoved((current) => ({
+          ...current,
+          [entryId]: [...new Set([...(current[entryId] ?? []), ...done])],
+        }));
+      }
+      const added = stored.filter((part) => !alreadyStored.includes(part.method));
+      if (!failure) {
+        showToast(added.length > 0
+          ? t('entryReserve.movedToast', { parts: added.map(partLabel).join(', ') })
+          : t('entryReserve.alreadyMovedToast', { parts: stored.map(partLabel).join(', ') }));
+      } else if (stored.length === 0) {
+        setActionError(tor(`errors.${failure.code}`));
+      } else {
+        // What was stored stays stored; the refused method and those after it were not sent through.
+        const notStored = sending.filter((part) => !saved.includes(part.method));
+        setActionError(tor('depositAllPartial', {
+          saved: stored.map(partLabel).join(', '),
+          failed: notStored.map((part) => (part.method === failure.method
+            ? `${partLabel(part)} — ${tor(`errors.${failure.code}`)}`
+            : partLabel(part))).join('; '),
+        }));
+      }
+      if (added.length > 0) void reloadReport({ silent: true });
+    } catch {
+      if (currentClubId.current === clubId) setActionError(tor('errors.failed'));
+    } finally {
+      entryMovePending.current = false;
+      setEntryMoving(null);
+    }
   }
 
   async function handleDeleteActivity(activity: MoneyReportActivity, date: string) {
@@ -1670,15 +1755,13 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         paymentLabel={paymentLabel}
         exchangeAmountLabel={exchangeAmountLabel}
         onCorrect={(change) => selectedEntry && void handleUpdateExpense(selectedEntry.activity, change)}
-        canMoveToReserve={isOwner}
+        canMoveToReserve={canMoveToReserve}
+        movedMethods={(selectedEntry?.activity.id && entryMoved[selectedEntry.activity.id]) || NO_METHODS}
+        // The reserve page is the owner's own.
+        canOpenReserve={isOwner}
         reservedThatDay={selectedEntry ? reservedFromGameClubOn(reportRows.reserveMoves, selectedEntry.date, reportRows.collectedMoves) : 0}
-        onMoveToReserve={(amounts) => {
-          if (!isOwner || !selectedEntry) return;
-          // The deposit form takes over from the sheet: same day, the entry's amounts as the start.
-          const { date } = selectedEntry;
-          setSelectedEntry(null);
-          setReserveDeposit({ date, amounts });
-        }}
+        moving={entryMoving}
+        onMoveToReserve={(amounts, which) => void handleEntryMoveToReserve(amounts, which)}
       />
 
       {toastElement}

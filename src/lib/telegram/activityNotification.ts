@@ -92,6 +92,7 @@ const FEATURE_LABELS: Record<FeatureKey, string> = {
   salaries: 'Редактирование зарплат',
   assistant: 'ИИ-ассистент',
   collection: 'Инкассация',
+  reserve_deposit: 'В резерв',
   showcase: 'Публичная страница',
   team: 'Команда',
   settings: 'Настройки',

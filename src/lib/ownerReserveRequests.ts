@@ -10,20 +10,26 @@ import type { OwnerWithdrawalPaymentMethod, OwnerWithdrawalSource } from '@/type
  */
 
 const CODES: readonly ReserveErrorCode[] = [
-  'exceeds_available', 'insufficient', 'day_balance', 'already_used', 'day_collected', 'note_required', 'method_disabled',
+  'exceeds_available', 'insufficient', 'day_balance', 'already_used', 'request_reused', 'day_collected', 'note_required', 'method_disabled',
   'migration_required', 'forbidden', 'failed',
 ];
 
-async function send(method: 'POST' | 'DELETE', body: unknown, path = '/api/reserve'): Promise<ReserveErrorCode | null> {
+async function sendFor(method: 'POST' | 'DELETE', body: unknown, path = '/api/reserve'): Promise<{
+  failure: ReserveErrorCode | null;
+  /** How many parts the reply says were newly recorded; null when it does not say. */
+  recorded: number | null;
+}> {
   const response = await mutateFinanceRequest(path, {
     method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (response.ok) return null;
-  const payload = await response.json().catch(() => null) as { failure?: unknown } | null;
-  return CODES.includes(payload?.failure as ReserveErrorCode) ? payload?.failure as ReserveErrorCode : 'failed';
+  const payload = await response.json().catch(() => null) as { failure?: unknown; recorded?: unknown } | null;
+  if (response.ok) return { failure: null, recorded: typeof payload?.recorded === 'number' ? payload.recorded : null };
+  return { failure: CODES.includes(payload?.failure as ReserveErrorCode) ? payload?.failure as ReserveErrorCode : 'failed', recorded: null };
 }
+
+const send = async (method: 'POST' | 'DELETE', body: unknown, path?: string) => (await sendFor(method, body, path)).failure;
 
 export interface ReserveMoveRequest {
   kind: 'deposit' | 'return';
@@ -81,8 +87,10 @@ export async function requestReserveMoveParts(clubId: string, move: ReserveMoveR
 }
 
 export interface ReserveDepositByMethodResult {
-  /** The methods stored by this call, in the order sent. */
+  /** The methods stored by this call, in the order sent (a retried id included). */
   saved: OwnerWithdrawalPaymentMethod[];
+  /** Of `saved`, the methods whose id was already recorded before this call: nothing new went in. */
+  alreadyStored: OwnerWithdrawalPaymentMethod[];
   /** The method that was refused (or whose request failed) and why; null when every part was stored. */
   failure: { method: OwnerWithdrawalPaymentMethod; code: ReserveErrorCode } | null;
 }
@@ -92,8 +100,9 @@ export interface ReserveDepositByMethodResult {
  * after another, stopping at the first refusal. /api/reserve stores the parts
  * of one request in order and keeps those before a refusal, so one request per
  * method lets the form know exactly which parts are stored. Each part keeps its
- * own id, so a retried method is stored once. `onSaved` hears each stored part
- * as it lands. The group gets one Telegram notice per method.
+ * own id, so a retried method is stored once (and named in `alreadyStored`).
+ * `onSaved` hears each stored part as it lands. The group gets one Telegram
+ * notice per newly recorded method.
  */
 export async function requestReserveDepositByMethod(
   clubId: string,
@@ -104,19 +113,22 @@ export async function requestReserveDepositByMethod(
 ): Promise<ReserveDepositByMethodResult> {
   const { parts, ...move } = deposit;
   const saved: OwnerWithdrawalPaymentMethod[] = [];
+  const alreadyStored: OwnerWithdrawalPaymentMethod[] = [];
   for (const part of parts) {
-    let code: ReserveErrorCode | null;
+    let reply: Awaited<ReturnType<typeof sendFor>>;
     try {
-      code = await requestReserveMove(clubId, { ...move, kind: 'deposit', source: 'game_club', parts: [part] });
+      reply = await sendFor('POST', { clubId, ...move, kind: 'deposit', source: 'game_club', parts: [part] });
     } catch {
       // The request may or may not have arrived; its id is kept, so a retry is stored once.
-      code = 'failed';
+      reply = { failure: 'failed', recorded: null };
     }
-    if (code) return { saved, failure: { method: part.method, code } };
+    if (reply.failure) return { saved, alreadyStored, failure: { method: part.method, code: reply.failure } };
     saved.push(part.method);
+    // The id was recorded before: a repeat, so no new money went in and the group heard nothing.
+    if (reply.recorded === 0) alreadyStored.push(part.method);
     onSaved?.(part.method);
   }
-  return { saved, failure: null };
+  return { saved, alreadyStored, failure: null };
 }
 
 export const requestReserveDelete = (clubId: string, entryId: string) => send('DELETE', { clubId, entryId });

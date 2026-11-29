@@ -58,8 +58,21 @@ describe('entryReserveActions', () => {
     expect(entryReserveActions({ canMoveToReserve: true, activity: entry })).toEqual({
       kind: 'open',
       methods: ['cash', 'terminal'],
+      moved: [],
       all: { cash: 1_200_000, terminal: 850_000 },
     });
+  });
+
+  it('leaves a method already moved from the sheet out of what is still to move', () => {
+    expect(entryReserveActions({ canMoveToReserve: true, activity: entry, moved: ['terminal', 'card'] })).toEqual({
+      kind: 'open',
+      methods: ['cash', 'terminal'],
+      moved: ['terminal'],
+      all: { cash: 1_200_000 },
+    });
+    const done = entryReserveActions({ canMoveToReserve: true, activity: entry, moved: ['cash', 'terminal'] });
+    expect(done).toEqual({ kind: 'open', methods: ['cash', 'terminal'], moved: ['cash', 'terminal'], all: {} });
+    expect(entryMethodReserveAmounts(done, 'cash')).toBeNull();
   });
 
   it('gives a non-owner nothing', () => {
@@ -79,7 +92,7 @@ describe('entryReserveActions', () => {
 
   it('offers whole sums only', () => {
     expect(entryReserveActions({ canMoveToReserve: true, activity: income({ cash: 1_000.7, card: 0.4 }) })).toEqual({
-      kind: 'open', methods: ['cash'], all: { cash: 1_000 },
+      kind: 'open', methods: ['cash'], moved: [], all: { cash: 1_000 },
     });
   });
 });

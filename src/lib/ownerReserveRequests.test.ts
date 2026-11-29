@@ -127,7 +127,7 @@ describe('requestReserveDepositByMethod', () => {
     const result = await requestReserveDepositByMethod('club-1', deposit, (method) => heard.push(method));
 
     // THEN each method went alone, with its own id, as a deposit of that day
-    expect(result).toEqual({ saved: ['cash', 'terminal', 'card'], failure: null });
+    expect(result).toEqual({ saved: ['cash', 'terminal', 'card'], alreadyStored: [], failure: null });
     expect(heard).toEqual(['cash', 'terminal', 'card']);
     expect(sentParts()).toEqual([[deposit.parts[0]], [deposit.parts[1]], [deposit.parts[2]]]);
     expect(JSON.parse(String((mutateFinanceRequest.mock.calls[0][1] as RequestInit).body))).toMatchObject({
@@ -145,8 +145,23 @@ describe('requestReserveDepositByMethod', () => {
     const result = await requestReserveDepositByMethod('club-1', deposit);
 
     // THEN cash is stored, the terminal is refused and the card is never sent
-    expect(result).toEqual({ saved: ['cash'], failure: { method: 'terminal', code: 'day_balance' } });
+    expect(result).toEqual({ saved: ['cash'], alreadyStored: [], failure: { method: 'terminal', code: 'day_balance' } });
     expect(sentParts()).toEqual([[deposit.parts[0]], [deposit.parts[1]]]);
+  });
+
+  it('names the methods whose id was already recorded, so a repeat is not reported as new money', async () => {
+    // GIVEN a server that records cash anew and finds the terminal's id already recorded
+    const reply = (recorded: number, id: string) => new Response(JSON.stringify({ recorded, saved: [{ id }], failed: [] }), { status: 200 });
+    mutateFinanceRequest
+      .mockResolvedValueOnce(reply(1, 'id-cash'))
+      .mockResolvedValueOnce(reply(0, 'id-terminal'))
+      .mockResolvedValueOnce(reply(1, 'id-card'));
+
+    // WHEN the split deposit is sent
+    const result = await requestReserveDepositByMethod('club-1', deposit);
+
+    // THEN every method is stored and only the terminal was there before
+    expect(result).toEqual({ saved: ['cash', 'terminal', 'card'], alreadyStored: ['terminal'], failure: null });
   });
 
   it('treats a request that did not come back as a failed method', async () => {
@@ -157,7 +172,7 @@ describe('requestReserveDepositByMethod', () => {
     const result = await requestReserveDepositByMethod('club-1', deposit);
 
     // THEN nothing is reported stored and the first method failed
-    expect(result).toEqual({ saved: [], failure: { method: 'cash', code: 'failed' } });
+    expect(result).toEqual({ saved: [], alreadyStored: [], failure: { method: 'cash', code: 'failed' } });
   });
 });
 

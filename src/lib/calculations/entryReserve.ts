@@ -1,6 +1,7 @@
 /**
  * What the Reports entry sheet shows about one income entry's money by
- * payment method, and which reserve actions an owner gets on it. Pure, so the
+ * payment method, and which reserve actions a member with Move to reserve
+ * (an owner, or a member granted `reserve_deposit`) gets on it. Pure, so the
  * sheet only renders the answer.
  */
 import type { MoneyReportActivity } from './moneyReport';
@@ -32,26 +33,30 @@ export function entryMethodRows(breakdown: MoneyReportActivity['paymentBreakdown
 
 /**
  * The reserve actions an entry sheet offers:
- * - `none`: nothing (not an owner, not a Game Club income entry, or no money came in);
- * - `open`: one action per method that brought money in, and one for all of them.
+ * - `none`: nothing (no Move to reserve access, not a Game Club income entry, or no money came in);
+ * - `open`: every method that brought money in (`methods`); the ones already
+ *   moved from this sheet (`moved`) are done, and `all` is what the others
+ *   still bring, for one action that moves them all at once.
  *
  * A ticked (closed) day gets the actions too: since 169 the tick only closes
- * the day, money leaves the till only through Collect, and the deposit form's
- * till cap decides what can still move.
+ * the day, money leaves the till only through Collect, and the database
+ * refuses money the day's till no longer holds.
  */
 export type EntryReserveActions =
   | { kind: 'none' }
-  | { kind: 'open'; methods: OwnerWithdrawalPaymentMethod[]; all: ReserveDepositAmounts };
+  | { kind: 'open'; methods: OwnerWithdrawalPaymentMethod[]; moved: OwnerWithdrawalPaymentMethod[]; all: ReserveDepositAmounts };
 
 /** A Game Club income entry: the day's cash entry, split by method. */
 export function isGameClubIncomeEntry(activity: MoneyReportActivity): boolean {
   return activity.kind === 'income' && activity.source === 'daily_cash' && Boolean(activity.paymentBreakdown);
 }
 
-export function entryReserveActions({ canMoveToReserve, activity }: {
-  /** Only an owner moves money into the reserve. */
+export function entryReserveActions({ canMoveToReserve, activity, moved = [] }: {
+  /** An owner, or an admin granted Move to reserve (`reserve_deposit`). */
   canMoveToReserve: boolean;
   activity: MoneyReportActivity;
+  /** Methods of this entry already moved into the reserve from its sheet. */
+  moved?: readonly OwnerWithdrawalPaymentMethod[];
 }): EntryReserveActions {
   if (!canMoveToReserve || !isGameClubIncomeEntry(activity)) return { kind: 'none' };
   const parts = entryMethodRows(activity.paymentBreakdown)
@@ -59,14 +64,16 @@ export function entryReserveActions({ canMoveToReserve, activity }: {
     .map((row) => ({ method: row.method, amount: Math.floor(row.amount) }))
     .filter((part) => part.amount > 0);
   if (parts.length === 0) return { kind: 'none' };
+  const done = new Set(moved);
   return {
     kind: 'open',
     methods: parts.map((part) => part.method),
-    all: Object.fromEntries(parts.map((part) => [part.method, part.amount])) as ReserveDepositAmounts,
+    moved: parts.filter((part) => done.has(part.method)).map((part) => part.method),
+    all: Object.fromEntries(parts.filter((part) => !done.has(part.method)).map((part) => [part.method, part.amount])) as ReserveDepositAmounts,
   };
 }
 
-/** What a method's own reserve action starts the deposit form from: that method's part only. */
+/** What a method's own reserve action moves: that method's part only; nothing once it was moved. */
 export function entryMethodReserveAmounts(
   actions: EntryReserveActions,
   method: OwnerWithdrawalPaymentMethod,

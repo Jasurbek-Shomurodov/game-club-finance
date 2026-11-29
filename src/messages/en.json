@@ -568,7 +568,10 @@
       "methodsTitle": "By payment method",
       "moveAll": "Move to reserve",
       "moveMethod": "Move {method} to reserve",
-      "reservedThatDay": "In the reserve from this day"
+      "reservedThatDay": "In the reserve from this day",
+      "movedToast": "{parts} moved to reserve",
+      "alreadyMovedToast": "Already in the reserve: {parts}",
+      "methodMoved": "{method} moved to reserve"
     },
     "collectionMark": "Close the day",
     "collectionMarkConfirm": "Close {date}? No income or expense can be added, changed or deleted on it. Only an owner can reopen it. To take money, use “Collect money”.",
@@ -1556,7 +1559,9 @@
       "assistant": "AI Assistant",
       "assistantDescription": "Ask questions about club data and export Excel reports. Answers only use data this member can already see.",
       "collection": "Money collection",
-      "collectionDescription": "Tick a date in Reports once its money has been collected. A ticked day is closed: no income or expense can be added, changed or deleted. Only an owner can undo a tick. Needs Reports access to see the dates."
+      "collectionDescription": "Tick a date in Reports once its money has been collected. A ticked day is closed: no income or expense can be added, changed or deleted. Only an owner can undo a tick. Needs Reports access to see the dates.",
+      "reserveDeposit": "Move to reserve",
+      "reserveDepositDescription": "Admins: move a Daily club entry's money into the owner reserve from its details in Reports, with one tap, dated the entry's day. The club's Telegram group is told. Needs Reports access."
     },
     "roles": {
       "owner": "Owner",
@@ -3187,8 +3192,9 @@
       "insufficient": "The reserve holds less than that.",
       "day_balance": "On that day this payment method had less money than that. Choose a later date.",
       "already_used": "This money has already been spent, returned or withdrawn. Undo that first.",
+      "request_reused": "This entry's money is already in the reserve. Use the reserve page to move more.",
       "migration_required": "The reserve needs database migration 136. Apply it first.",
-      "forbidden": "Only the club owner can use the reserve.",
+      "forbidden": "You don't have access to this reserve action.",
       "failed": "Could not save. Check your connection and try again.",
       "day_collected": "The money for this day was collected, so the day is closed. Choose another date.",
       "note_required": "Write a note of at least 3 words.",
