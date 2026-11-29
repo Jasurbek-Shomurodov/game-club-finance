@@ -1400,6 +1400,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           {' → '}
           {exchangeAmountLabel(row.activity.exchange.to, row.activity.exchange.toAmount)}
         </span>
+      ) : row.activity.dollars ? (
+        // Paid from the reserve's dollars: the dollars spent lead, their sum value below.
+        <span className="block leading-tight">
+          <span className={cn('block font-semibold', amountToneClassName(row.activity.amount))}>
+            {formatDollars(-row.activity.dollars.amount)}
+          </span>
+          <span className="block text-xs text-gray-500">
+            {formatCurrency(Math.abs(row.activity.amount))} {tc('currency')}
+          </span>
+        </span>
       ) : (
         <span className={cn('font-semibold', amountToneClassName(row.activity.amount))}>
           <Money amount={row.activity.amount} showPlus currency={null} />
