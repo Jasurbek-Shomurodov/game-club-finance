@@ -54,6 +54,7 @@ export function CloseoutTableSkeleton() {
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <Skeleton className="h-10 rounded-xl lg:w-72" />
           <Skeleton className="h-10 rounded-xl lg:w-52" />
+          <Skeleton className="h-10 rounded-xl lg:w-44" />
           <Skeleton className="h-8 rounded-full lg:ml-auto lg:w-72" />
         </div>
       </div>

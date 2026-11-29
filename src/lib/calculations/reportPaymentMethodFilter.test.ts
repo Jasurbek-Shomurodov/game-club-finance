@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import type { ExpenseRow } from './dashboardMetrics';
+import type { MoneyExchangeRow } from './moneyExchanges';
+import { buildMoneyReport, type MoneyReportCashRow, type MoneyReportDebtPaymentRow } from './moneyReport';
+import {
+  activityUsesPaymentMethod,
+  paymentMethodDayFigures,
+  rowsForPaymentMethod,
+  type PaymentMethodRows,
+} from './reportPaymentMethodFilter';
+
+const date = '2026-11-20';
+const expense = (id: string, amount: number, payment_method: string, extra: Partial<ExpenseRow> = {}): ExpenseRow => ({
+  id, date, amount, category: 'other', payment_method, payment_source: 'game_club', comment: null, created_at: `${date}T10:00:0${id.length}Z`, ...extra,
+});
+const cash: MoneyReportCashRow[] = [{ id: 'income', date, cash_income: 500, terminal_income: 300, card_income: 0, playstation_income: 100 }];
+const debtPayments: MoneyReportDebtPaymentRow[] = [{ id: 'debt', date, amount: 50, payment_method: 'terminal' }];
+const expenses: ExpenseRow[] = [
+  expense('e1', 120, 'cash'),
+  expense('e22', 40, 'terminal'),
+  expense('e333', 30, 'cash', { payment_source: 'bar' }),
+  expense('e4444', 200, 'usd', { usd_amount: 0.02, usd_rate: 10_000 }),
+];
+const exchanges: MoneyExchangeRow[] = [
+  { id: 'x1', date, from_method: 'cash', to_method: 'terminal', from_amount: 100, to_amount: 100, rate: null },
+  { id: 'x2', date, from_method: 'cash', to_method: 'usd', from_amount: 1000, to_amount: 0.1, rate: 10_000 },
+];
+const rows: PaymentMethodRows = { cash, expenses, debtPayments, exchanges };
+const report = buildMoneyReport(cash, expenses, debtPayments, [], [], exchanges);
+const activities = report.days[0].activities;
+const ids = (method: Parameters<typeof activityUsesPaymentMethod>[1]) => activities
+  .filter((activity) => activityUsesPaymentMethod(activity, method))
+  .map((activity) => activity.id);
+
+describe('report payment method filter', () => {
+  it('keeps the entries that moved money in the method', () => {
+    expect(ids('cash')).toEqual(['income', 'e1', 'e333', 'x1', 'x2']);
+    expect(ids('terminal')).toEqual(['income', 'debt', 'e22', 'x1']);
+    expect(ids('card')).toEqual([]);
+    expect(ids('playstation')).toEqual(['income']);
+    expect(ids('usd')).toEqual(['e4444', 'x2']);
+  });
+
+  it('gives each day only the method’s own figures', () => {
+    const narrow = (method: 'cash' | 'terminal' | 'usd') => {
+      const methodRows = rowsForPaymentMethod(rows, method);
+      return paymentMethodDayFigures(
+        buildMoneyReport(methodRows.cash, methodRows.expenses, methodRows.debtPayments, [], [], methodRows.exchanges),
+        method,
+      ).get(date);
+    };
+    // Cash: 500 in, 120 club expense, 100 to terminal and 1 000 into dollars; the bar expense is the bar's.
+    expect(narrow('cash')).toEqual({ total: 500 - 120 - 100 - 1000, income: 500, gameClubExpenses: 120, barExpenses: 30 });
+    expect(narrow('terminal')).toEqual({ total: 300 + 50 - 40 + 100, income: 350, gameClubExpenses: 40, barExpenses: 0 });
+    // Dollar expenses take no sums from a method; buying dollars took 1 000 from Game Club money.
+    expect(narrow('usd')).toEqual({ total: -1000, income: 0, gameClubExpenses: 0, barExpenses: 0 });
+  });
+
+  it('keeps only the chosen column of a daily income', () => {
+    expect(rowsForPaymentMethod(rows, 'playstation').cash).toEqual([
+      { ...cash[0], cash_income: 0, terminal_income: 0, card_income: 0, playstation_income: 100 },
+    ]);
+    expect(rowsForPaymentMethod(rows, 'card').cash).toEqual([]);
+  });
+});

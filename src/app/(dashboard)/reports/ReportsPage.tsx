@@ -128,6 +128,13 @@ import { ReportsTabs, type ReportsView } from './ReportsTabs';
 import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
 import type { DayFigure } from '@/lib/calculations/dayExclusion';
+import {
+  activityUsesPaymentMethod,
+  paymentMethodDayFigures,
+  rowsForPaymentMethod,
+  type ReportPaymentMethod,
+  type ReportPaymentMethodFilter,
+} from '@/lib/calculations/reportPaymentMethodFilter';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
@@ -324,6 +331,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const [collectionFilter, setCollectionFilter] = useState<'all' | 'pending' | 'collected'>('all');
   /** Narrows the closeout to entries whose comment, person, type, category, method or amount match. */
   const [search, setSearch] = useState('');
+  /** Narrows the closeout to entries that moved money in one payment method; day figures follow it. */
+  const [methodFilter, setMethodFilter] = useState<ReportPaymentMethodFilter>('all');
   const [view, setView] = useState<ReportsView>(requestedView === 'collected' || (requestedView === 'writeOffs' && role === 'owner') ? requestedView : 'closeout');
   // Keep the tab shareable without dropping the rest of the link.
   useEffect(() => {
@@ -342,6 +351,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setSourceFilter(source);
     setCollectionFilter('all');
     setSearch('');
+    setMethodFilter('all');
     document.getElementById('report-closeout')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
   /**
@@ -625,6 +635,25 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     sourceFilter === 'bar' ? [] : reportRows.exchanges,
     sourceFilter ? reportRows.reserveMoves.filter((move) => move.source === sourceFilter) : reportRows.reserveMoves,
   )), [categoryFilter, report, reportRows, sourceFilter]);
+  // With a payment method chosen, each day's header counts only that method's money.
+  const methodDayFigures = useMemo(() => {
+    if (methodFilter === 'all') return null;
+    const methodRows = rowsForPaymentMethod({
+      cash: reportRows.cash,
+      expenses: expensesFromSource(reportRows.expenses, sourceFilter),
+      debtPayments: reportRows.debtPayments,
+      exchanges: sourceFilter === 'bar' ? [] : reportRows.exchanges,
+    }, methodFilter);
+    return paymentMethodDayFigures(buildFilteredMoneyReport(
+      methodRows.cash,
+      methodRows.expenses,
+      methodRows.debtPayments,
+      categoryFilter,
+      [],
+      [],
+      methodRows.exchanges,
+    ), methodFilter);
+  }, [categoryFilter, methodFilter, reportRows, sourceFilter]);
   // The cards start from what each method already held when the period began.
   // Game Club money in and out per day, oldest first, for the day-by-day chart.
   const dailyFlow = useMemo(
@@ -1152,12 +1181,22 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       ...amounts.map((amount) => String(amount)),
     ].join(' ')).includes(searchQuery);
   }
-  // Days in the chosen state, each with its entries that match the search; a day with none is left out while searching.
+  function matchesMethod(activity: MoneyReportActivity): boolean {
+    return methodFilter === 'all' || activityUsesPaymentMethod(activity, methodFilter);
+  }
+  // Methods the table can narrow to: the cards shown above, plus dollars once the period used them.
+  const methodFilterOptions: ReportPaymentMethod[] = [
+    ...shownPaymentCards.map((card) => card.method),
+    ...(methodFilter === 'usd' || report.days.some((day) => day.activities.some((activity) => activityUsesPaymentMethod(activity, 'usd')))
+      ? ['usd' as const]
+      : []),
+  ];
+  // Days in the chosen state, each with its entries that match the search and method; a day with none is left out while narrowing.
   const closeoutDays = filteredReport.days
     .filter((day) => collectionFilter === 'all' || collectionsByDate.has(day.date) === (collectionFilter === 'collected'))
     .map((day) => ({
       day,
-      rows: day.activities.filter(matchesSearch).map((activity, index): CloseoutRow => ({
+      rows: day.activities.filter((activity) => matchesSearch(activity) && matchesMethod(activity)).map((activity, index): CloseoutRow => ({
         key: activity.id ? `${activity.source}:${activity.id}` : `${day.date}-${activity.source}-${index}`,
         date: day.date,
         activity,
@@ -1230,26 +1269,31 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }
 
   /** One line per day over its entries: date, day total, the figures that open their entries, and the collection tick. */
-  function dayHeader(day: MoneyReport['days'][number]) {
+  function dayHeader(day: MoneyReport['days'][number], entryCount: number) {
     const closed = collectionsByDate.has(day.date);
-    const left = { cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation };
+    // One method chosen: the day's figures are that method's money only, and the per-method chips step aside.
+    const methodFigures = methodDayFigures?.get(day.date);
+    const figures = methodFigures ?? day;
+    const left = methodFigures
+      ? { cash: 0, terminal: 0, card: 0, playstation: 0 }
+      : { cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation };
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex items-center gap-2 whitespace-nowrap">
           <span className={closed ? 'text-danger-700' : 'text-gray-900'}>{formatDateOnly(day.date, locale)}</span>
-          <Badge variant="outline" size="sm">{day.activities.length}</Badge>
+          <Badge variant="outline" size="sm">{entryCount}</Badge>
           {closed && <Badge variant="danger" size="sm" icon={<Lock size={11} aria-hidden="true" />}>{t('dayClosed')}</Badge>}
         </span>
-        <span className={cn('whitespace-nowrap tabular-nums', amountToneClassName(day.total))}>
-          <Money amount={day.total} showPlus currency={null} />
+        <span className={cn('whitespace-nowrap tabular-nums', amountToneClassName(figures.total))}>
+          <Money amount={figures.total} showPlus currency={null} />
         </span>
         {/* Income minus these game-club expenses is the day total; bar-paid
             expenses come out of bar cash, so they are listed separately.
             Each figure opens its entries, where some can be left out. */}
         <span className="flex flex-1 flex-wrap items-center gap-x-0.5 font-normal">
-          {dayFigureButton(day.date, 'income', <>{t('income')} <Money amount={day.income} currency={null} className="text-gray-900" /></>)}
-          {dayFigureButton(day.date, 'expenses', <>{t('expenses')} <Money amount={day.gameClubExpenses} currency={null} className="text-gray-900" /></>)}
-          {day.barExpenses > 0 && dayFigureButton(day.date, 'barExpenses', <>{t('bar')} · {t('expenses')} <Money amount={day.barExpenses} currency={null} className="text-gray-900" /></>)}
+          {dayFigureButton(day.date, 'income', <>{t('income')} <Money amount={figures.income} currency={null} className="text-gray-900" /></>)}
+          {dayFigureButton(day.date, 'expenses', <>{t('expenses')} <Money amount={figures.gameClubExpenses} currency={null} className="text-gray-900" /></>)}
+          {figures.barExpenses > 0 && dayFigureButton(day.date, 'barExpenses', <>{t('bar')} · {t('expenses')} <Money amount={figures.barExpenses} currency={null} className="text-gray-900" /></>)}
           {paymentCards.filter((card) => left[card.method] !== 0).map(({ method, icon: Icon, label }) => (
             dayFigureButton(day.date, method, (
               <>
@@ -1616,6 +1660,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                     ))}
                   </optgroup>
                 </Select>
+                <Select
+                  controlSize="sm"
+                  value={methodFilter}
+                  onChange={(event) => setMethodFilter(event.target.value as ReportPaymentMethodFilter)}
+                  aria-label={t('filterByPaymentMethod')}
+                  className="lg:w-44"
+                >
+                  <option value="all">{t('allPaymentMethods')}</option>
+                  {methodFilterOptions.map((method) => (
+                    <option key={method} value={method}>{paymentLabel(method)}</option>
+                  ))}
+                </Select>
                 <SegmentedControl
                   variant="chips"
                   size="sm"
@@ -1644,12 +1700,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                 data={closeoutRows}
                 groups={closeoutDays.map(({ day, rows }) => ({
                   key: day.date,
-                  header: dayHeader(day),
+                  header: dayHeader(day, rows.length),
                   rows,
                   className: collectionsByDate.has(day.date) ? CLOSED_DAY_HEADER : undefined,
                 }))}
                 keyExtractor={(row) => row.key}
-                emptyState={<EmptyState compact title={searchQuery ? t('noSearchMatches') : t('noData')} />}
+                emptyState={<EmptyState compact title={searchQuery ? t('noSearchMatches') : methodFilter !== 'all' ? t('noMethodMatches') : t('noData')} />}
                 rowClassName={(row) => (collectionsByDate.has(row.date)
                   // A collected day is closed: its header and entries read as one red block.
                   ? cn(CLOSED_DAY_ROW, 'bg-danger-50 hover:bg-danger-100/50')
