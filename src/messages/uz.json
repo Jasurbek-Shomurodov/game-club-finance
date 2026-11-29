@@ -2293,6 +2293,7 @@
   "exchanges": {
     "from": "Qayerdan",
     "to": "Qayerga",
+    "toReserveHint": "Dollarlar darhol jamg'armaga tushadi. Ularni xarajat formasida jamg'armaning dollar hisobidan sarflang.",
     "amount": "Summa",
     "rate": "Kurs",
     "rateHint": "1 AQSH dollari uchun so‘m",

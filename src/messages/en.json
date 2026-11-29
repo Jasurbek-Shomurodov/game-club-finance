@@ -2293,6 +2293,7 @@
   "exchanges": {
     "from": "From",
     "to": "To",
+    "toReserveHint": "The dollars go straight into the reserve. Spend them from the reserve's USD account in the expense form.",
     "amount": "Amount",
     "rate": "Exchange rate",
     "rateHint": "UZS for 1 US dollar",

@@ -249,7 +249,8 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
       <Field label={t('from')}>
         <SegmentedControl label={t('from')} value={form.from} onChange={(method) => set('from', method)} options={methodOptions} />
       </Field>
-      <Field label={t('to')}>
+      {/* Dollars always land in the reserve (143); its USD account pays dollar expenses. */}
+      <Field label={t('to')} hint={form.to === 'usd' ? t('toReserveHint') : undefined}>
         <SegmentedControl label={t('to')} value={form.to} onChange={(method) => set('to', method)} options={methodOptions} />
       </Field>
 
