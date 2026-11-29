@@ -19,6 +19,7 @@ import {
   ReceiptText,
   Trash2,
   WalletCards,
+  X,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -31,6 +32,7 @@ import {
   DataTable,
   DateRangePicker,
   EmptyState,
+  FilterMenu,
   IconButton,
   InlineAlert,
   LoadErrorAlert,
@@ -38,7 +40,6 @@ import {
   Money,
   PageHeader,
   SectionHeading,
-  Select,
   SearchInput,
   SegmentedControl,
   TableSkeleton,
@@ -46,6 +47,7 @@ import {
   useConfirm,
   useToast,
   type DataTableColumn,
+  type FilterMenuOption,
   type MetricTone,
   metricGridClassName,
 } from '@/components/PresentationFoundation';
@@ -53,8 +55,11 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   buildFilteredMoneyReport,
   buildMoneyReport,
+  buildMultiFilteredMoneyReport,
+  collapseCategoryFilters,
   dollarsHeldAtPeriodEnd,
   earlierDaysRange,
+  expandCategoryFilters,
   expensesFromSource,
   moneyLeftByMethod,
   openingBalanceSpan,
@@ -131,9 +136,8 @@ import type { DayFigure } from '@/lib/calculations/dayExclusion';
 import {
   activityUsesPaymentMethod,
   paymentMethodDayFigures,
-  rowsForPaymentMethod,
+  rowsForPaymentMethods,
   type ReportPaymentMethod,
-  type ReportPaymentMethodFilter,
 } from '@/lib/calculations/reportPaymentMethodFilter';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
@@ -260,14 +264,17 @@ function requestedReportRange(from: string | undefined, to: string | undefined):
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
-/** A `?category` filter from a link; unknown values fall back to every row. */
-function requestedCategoryFilter(category: string | undefined): MoneyReportCategoryFilter {
-  if (category === 'money_in' || category === 'income' || category === 'debt_payment' || category === 'expense' || category === 'exchange') return category;
+/** A `?category` filter from a link, as the one chosen category; unknown values fall back to every row. */
+function requestedCategoryFilters(category: string | undefined): MoneyReportCategoryFilter[] {
+  if (category === 'money_in' || category === 'income' || category === 'debt_payment' || category === 'expense' || category === 'exchange') return [category];
   if (category?.startsWith('expense:') && isKnownExpenseCategory(category.slice('expense:'.length))) {
-    return category as MoneyReportCategoryFilter;
+    return [category as MoneyReportCategoryFilter];
   }
-  return 'all';
+  return [];
 }
+
+/** Every payment method in the order the cards show them, dollars last. */
+const REPORT_PAYMENT_METHODS: readonly ReportPaymentMethod[] = ['cash', 'terminal', 'card', 'playstation', 'usd'];
 
 /** A `?source` filter from a money-flow link: only expenses paid from that side's money. */
 function requestedSourceFilter(source: string | undefined): ExpenseSourceFilter {
@@ -323,16 +330,17 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     [businessToday, requestedFrom, requestedTo],
   );
   const [range, setRange] = useBusinessPeriod<ReportRange>(defaultRange, selectedClubId, sameRange);
-  const [categoryFilter, setCategoryFilter] = useState<MoneyReportCategoryFilter>(() => requestedCategoryFilter(requestedCategory));
+  /** The categories the closeout shows, as one union; empty is every entry. */
+  const [categoryFilters, setCategoryFilters] = useState<MoneyReportCategoryFilter[]>(() => requestedCategoryFilters(requestedCategory));
   useEffect(() => {
-    setCategoryFilter(requestedCategoryFilter(requestedCategory));
+    setCategoryFilters(requestedCategoryFilters(requestedCategory));
   }, [requestedCategory]);
   /** Narrows the closeout table to dates ticked as collected, or to the ones still waiting. */
   const [collectionFilter, setCollectionFilter] = useState<'all' | 'pending' | 'collected'>('all');
   /** Narrows the closeout to entries whose comment, person, type, category, method or amount match. */
   const [search, setSearch] = useState('');
-  /** Narrows the closeout to entries that moved money in one payment method; day figures follow it. */
-  const [methodFilter, setMethodFilter] = useState<ReportPaymentMethodFilter>('all');
+  /** Narrows the closeout to entries that moved money in any of these payment methods (empty: all); day figures follow them. */
+  const [methodFilters, setMethodFilters] = useState<ReportPaymentMethod[]>([]);
   const [view, setView] = useState<ReportsView>(requestedView === 'collected' || (requestedView === 'writeOffs' && role === 'owner') ? requestedView : 'closeout');
   // Keep the tab shareable without dropping the rest of the link.
   useEffect(() => {
@@ -346,12 +354,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }, [view]);
   const [sourceFilter, setSourceFilter] = useState<ExpenseSourceFilter>(() => requestedSourceFilter(requestedSource));
   /** A summary card narrows the closeout to the entries behind its figure and scrolls to them. */
-  const showCloseout = (category: MoneyReportCategoryFilter, source: ExpenseSourceFilter) => {
-    setCategoryFilter(category);
+  const showCloseout = (categories: MoneyReportCategoryFilter[], source: ExpenseSourceFilter, methods: ReportPaymentMethod[] = []) => {
+    setCategoryFilters(categories);
     setSourceFilter(source);
     setCollectionFilter('all');
     setSearch('');
-    setMethodFilter('all');
+    setMethodFilters(methods);
     document.getElementById('report-closeout')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
   /**
@@ -624,36 +632,36 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     reportRows.exchanges,
     reportRows.reserveMoves,
   ), [reportRows]);
-  const filteredReport = useMemo(() => (categoryFilter === 'all' && !sourceFilter ? report : buildFilteredMoneyReport(
+  const filteredReport = useMemo(() => (categoryFilters.length === 0 && !sourceFilter ? report : buildMultiFilteredMoneyReport(
     reportRows.cash,
     expensesFromSource(reportRows.expenses, sourceFilter),
     reportRows.debtPayments,
-    categoryFilter,
+    categoryFilters,
     reportRows.barSales,
     reportRows.stockPurchases,
     // Exchanges move Game Club money; a bar-only view has none.
     sourceFilter === 'bar' ? [] : reportRows.exchanges,
     sourceFilter ? reportRows.reserveMoves.filter((move) => move.source === sourceFilter) : reportRows.reserveMoves,
-  )), [categoryFilter, report, reportRows, sourceFilter]);
-  // With a payment method chosen, each day's header counts only that method's money.
+  )), [categoryFilters, report, reportRows, sourceFilter]);
+  // With payment methods chosen, each day's header counts only those methods' money.
   const methodDayFigures = useMemo(() => {
-    if (methodFilter === 'all') return null;
-    const methodRows = rowsForPaymentMethod({
+    if (methodFilters.length === 0) return null;
+    const methodRows = rowsForPaymentMethods({
       cash: reportRows.cash,
       expenses: expensesFromSource(reportRows.expenses, sourceFilter),
       debtPayments: reportRows.debtPayments,
       exchanges: sourceFilter === 'bar' ? [] : reportRows.exchanges,
-    }, methodFilter);
-    return paymentMethodDayFigures(buildFilteredMoneyReport(
+    }, methodFilters);
+    return paymentMethodDayFigures(buildMultiFilteredMoneyReport(
       methodRows.cash,
       methodRows.expenses,
       methodRows.debtPayments,
-      categoryFilter,
+      categoryFilters,
       [],
       [],
       methodRows.exchanges,
-    ), methodFilter);
-  }, [categoryFilter, methodFilter, reportRows, sourceFilter]);
+    ), methodFilters);
+  }, [categoryFilters, methodFilters, reportRows, sourceFilter]);
   // The cards start from what each method already held when the period began.
   // Game Club money in and out per day, oldest first, for the day-by-day chart.
   const dailyFlow = useMemo(
@@ -667,7 +675,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     // Reserve-paid purchases included, like the card above and the list each slice opens.
     expenseTotalsByCategory(reportRows.expenses, 'game_club', { includeReservePaid: true }).map(({ category, value }) => ({ key: category, label: expenseCategoryLabel(category), value })),
     { key: 'other', label: tg('other') },
-    (category) => showCloseout(`expense:${category}`, 'game_club'),
+    (category) => showCloseout([`expense:${category}`], 'game_club'),
   // Labels and the click handler only read stable translators and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [reportRows.expenses, tg]);
@@ -1182,15 +1190,53 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     ].join(' ')).includes(searchQuery);
   }
   function matchesMethod(activity: MoneyReportActivity): boolean {
-    return methodFilter === 'all' || activityUsesPaymentMethod(activity, methodFilter);
+    return methodFilters.length === 0 || activityUsesPaymentMethod(activity, methodFilters);
   }
-  // Methods the table can narrow to: the cards shown above, plus dollars once the period used them.
-  const methodFilterOptions: ReportPaymentMethod[] = [
-    ...shownPaymentCards.map((card) => card.method),
-    ...(methodFilter === 'usd' || report.days.some((day) => day.activities.some((activity) => activityUsesPaymentMethod(activity, 'usd')))
-      ? ['usd' as const]
-      : []),
+  // Methods the table can narrow to: the cards shown above, dollars once the period used them,
+  // and whatever is already chosen, so a choice never hides behind "All".
+  const usedDollars = report.days.some((day) => day.activities.some((activity) => activityUsesPaymentMethod(activity, ['usd'])));
+  const methodFilterOptions: FilterMenuOption[] = REPORT_PAYMENT_METHODS
+    .filter((method) => methodFilters.includes(method)
+      || (method === 'usd' ? usedDollars : shownPaymentCards.some((card) => card.method === method)))
+    .map((method) => {
+      const Icon = method === 'usd' ? CircleDollarSign : paymentCards.find((card) => card.method === method)?.icon;
+      return { value: method, label: paymentLabel(method), icon: Icon ? <Icon size={15} /> : undefined };
+    });
+  // The categories as the picker lists them: income kinds, exchanges, then each expense category.
+  const categoryFilterGroups = [
+    { key: 'income', label: t('incomeCategories') },
+    { key: 'expense', label: t('expenseCategories') },
   ];
+  // A chosen category outside the list (an old one, from a spending-chart slice) joins it while chosen,
+  // so the picker shows it and ticking another option keeps it.
+  const pickerExpenseCategories: string[] = [
+    ...EXPENSE_CATEGORIES,
+    ...categoryFilters.flatMap((filter) => {
+      const category = filter.startsWith('expense:') ? filter.slice('expense:'.length) : null;
+      return category !== null && !isKnownExpenseCategory(category) ? [category] : [];
+    }),
+  ];
+  const categoryFilterOptions: FilterMenuOption[] = [
+    { value: 'income', label: t('dailyClubIncome'), group: 'income' },
+    { value: 'debt_payment', label: t('debtPayment'), group: 'income' },
+    { value: 'exchange', label: t('exchanges') },
+    ...pickerExpenseCategories.map((category) => ({ value: `expense:${category}`, label: expenseCategoryLabel(category), group: 'expense' })),
+  ];
+  /** A chosen category's name on its removable chip; a whole group is named as one. */
+  function categoryFilterLabel(filter: MoneyReportCategoryFilter): string {
+    if (filter === 'money_in') return t('allIncome');
+    if (filter === 'expense') return t('allExpenses');
+    return categoryFilterOptions.find((option) => option.value === filter)?.label ?? filter;
+  }
+  const filterSummary = (label: string, count: number) => t('filterSummary', { label, count });
+  const anyCloseoutFilter = searchQuery !== '' || categoryFilters.length > 0 || methodFilters.length > 0 || sourceFilter !== null;
+  /** Shows every entry again: no search, category, payment method or money source. */
+  function clearCloseoutFilters() {
+    setSearch('');
+    setCategoryFilters([]);
+    setMethodFilters([]);
+    setSourceFilter(null);
+  }
   // Days in the chosen state, each with its entries that match the search and method; a day with none is left out while narrowing.
   const closeoutDays = filteredReport.days
     .filter((day) => collectionFilter === 'all' || collectionsByDate.has(day.date) === (collectionFilter === 'collected'))
@@ -1535,11 +1581,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       {hasReportsAccess && !loadFailed && view === 'closeout' && (
         <>
           <section className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')}>
-            <SummaryCard loading={loading} onClick={() => showCloseout('money_in', null)} label={t('totalCollected')} value={report.totalCollected} icon={WalletCards} tone="success" />
+            <SummaryCard loading={loading} onClick={() => showCloseout(['money_in'], null)} label={t('totalCollected')} value={report.totalCollected} icon={WalletCards} tone="success" />
             {/* Every Game Club expense, as on the Dashboard, so its list adds up to it; the reserve's part took no Game Club money. */}
             <SummaryCard
               loading={loading}
-              onClick={() => showCloseout('expense', 'game_club')}
+              onClick={() => showCloseout(['expense'], 'game_club')}
               label={t('gameClubExpenses')}
               value={report.gameClubAllExpenses}
               icon={ReceiptText}
@@ -1579,7 +1625,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             usdChangeLabel={t('usdPeriodChange')}
             usdNote={t('usdHeldNote')}
             onSelectMethod={setMethodDays}
-            onSelectUsd={() => showCloseout('exchange', null)}
+            // Every entry that moved dollars: exchanges and dollar-paid expenses alike.
+            onSelectUsd={() => showCloseout([], null, ['usd'])}
           />
 
           {(loading || dailyFlow.length > 1 || spendingSlices.length > 0) && (
@@ -1637,41 +1684,30 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   placeholder={t('searchEntries')}
                   className="lg:w-72"
                 />
-                <Select
-                  controlSize="sm"
-                  value={categoryFilter}
-                  onChange={(event) => setCategoryFilter(event.target.value as MoneyReportCategoryFilter)}
-                  aria-label={t('filterByCategory')}
-                  className="lg:w-52"
-                >
-                  <option value="all">{t('allCategories')}</option>
-                  <optgroup label={t('incomeCategories')}>
-                    <option value="money_in">{t('allIncome')}</option>
-                    <option value="income">{t('dailyClubIncome')}</option>
-                    <option value="debt_payment">{t('debtPayment')}</option>
-                  </optgroup>
-                  <option value="exchange">{t('exchanges')}</option>
-                  <optgroup label={t('expenseCategories')}>
-                    <option value="expense">{t('allExpenses')}</option>
-                    {EXPENSE_CATEGORIES.map((category) => (
-                      <option key={category} value={`expense:${category}`}>
-                        {te(category)}
-                      </option>
-                    ))}
-                  </optgroup>
-                </Select>
-                <Select
-                  controlSize="sm"
-                  value={methodFilter}
-                  onChange={(event) => setMethodFilter(event.target.value as ReportPaymentMethodFilter)}
-                  aria-label={t('filterByPaymentMethod')}
-                  className="lg:w-44"
-                >
-                  <option value="all">{t('allPaymentMethods')}</option>
-                  {methodFilterOptions.map((method) => (
-                    <option key={method} value={method}>{paymentLabel(method)}</option>
-                  ))}
-                </Select>
+                <div className="grid grid-cols-2 gap-2 lg:flex">
+                  <FilterMenu
+                    controlSize="sm"
+                    label={t('filterByCategory')}
+                    allLabel={t('allCategories')}
+                    options={categoryFilterOptions}
+                    groups={categoryFilterGroups}
+                    value={expandCategoryFilters(categoryFilters, pickerExpenseCategories)}
+                    onChange={(next) => setCategoryFilters(collapseCategoryFilters(next as MoneyReportCategoryFilter[], pickerExpenseCategories))}
+                    summary={filterSummary}
+                    className="min-w-0 lg:w-52"
+                  />
+                  <FilterMenu
+                    controlSize="sm"
+                    align="end"
+                    label={t('filterByPaymentMethod')}
+                    allLabel={t('allPaymentMethods')}
+                    options={methodFilterOptions}
+                    value={methodFilters}
+                    onChange={(next) => setMethodFilters(next as ReportPaymentMethod[])}
+                    summary={filterSummary}
+                    className="min-w-0 lg:w-48"
+                  />
+                </div>
                 <SegmentedControl
                   variant="chips"
                   size="sm"
@@ -1686,6 +1722,35 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   ]}
                 />
               </div>
+              {anyCloseoutFilter && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {[
+                    ...categoryFilters.map((filter) => ({
+                      key: filter,
+                      label: categoryFilterLabel(filter),
+                      remove: () => setCategoryFilters(categoryFilters.filter((entry) => entry !== filter)),
+                    })),
+                    ...methodFilters.map((method) => ({
+                      key: method,
+                      label: paymentLabel(method),
+                      remove: () => setMethodFilters(methodFilters.filter((entry) => entry !== method)),
+                    })),
+                  ].map((chip) => (
+                    <Button
+                      key={chip.key}
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full"
+                      iconRight={<X size={14} aria-hidden="true" />}
+                      aria-label={t('removeFilter', { label: chip.label })}
+                      onClick={chip.remove}
+                    >
+                      {chip.label}
+                    </Button>
+                  ))}
+                  <Button variant="ghost" size="sm" onClick={clearCloseoutFilters}>{t('clearFilters')}</Button>
+                </div>
+              )}
             </CardHeader>
             {loading ? (
               <TableSkeleton bare rows={8} columns={showActions ? 7 : 6} />
@@ -1705,7 +1770,13 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   className: collectionsByDate.has(day.date) ? CLOSED_DAY_HEADER : undefined,
                 }))}
                 keyExtractor={(row) => row.key}
-                emptyState={<EmptyState compact title={searchQuery ? t('noSearchMatches') : methodFilter !== 'all' ? t('noMethodMatches') : t('noData')} />}
+                emptyState={anyCloseoutFilter ? (
+                  <EmptyState
+                    compact
+                    title={t('noFilterMatches')}
+                    action={<Button variant="outline" size="sm" onClick={clearCloseoutFilters}>{t('clearFilters')}</Button>}
+                  />
+                ) : <EmptyState compact title={t('noData')} />}
                 rowClassName={(row) => (collectionsByDate.has(row.date)
                   // A collected day is closed: its header and entries read as one red block.
                   ? cn(CLOSED_DAY_ROW, 'bg-danger-50 hover:bg-danger-100/50')

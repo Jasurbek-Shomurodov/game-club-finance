@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildFilteredMoneyReport,
   buildMoneyReport,
+  buildMultiFilteredMoneyReport,
+  collapseCategoryFilters,
+  expandCategoryFilters,
   dollarsHeldAtPeriodEnd,
   earlierDaysRange,
   expensesFromSource,
@@ -10,6 +13,7 @@ import {
   periodOwnLeft,
   openingBalanceTotal,
   withOpeningBalances,
+  type MoneyReportCategoryFilter,
 } from './moneyReport';
 
 describe('money report', () => {
@@ -377,6 +381,65 @@ describe('money report', () => {
     const debtPayments = buildFilteredMoneyReport(cashRows, expenseRows, debtRows, 'debt_payment');
     expect(debtPayments.totalCollected).toBe(100);
     expect(debtPayments.days[0].activities.map((activity) => activity.kind)).toEqual(['debt_payment']);
+  });
+});
+
+describe('multi-filtered money report', () => {
+  const date = '2026-08-25';
+  const cashRows = [{ id: 'income', date, cash_income: 1_000, terminal_income: 0, card_income: 0, playstation_income: 0 }];
+  const expense = (id: string, amount: number, category: string) => ({
+    id, date, amount, category, payment_method: 'cash', payment_source: 'game_club' as const, comment: null, created_at: `${date}T1${id.length}:00:00Z`,
+  });
+  const expenseRows = [expense('rent', 300, 'rent'), expense('salary', 200, 'salary'), expense('legacy', 50, 'old_kind')];
+  const debtRows = [{ id: 'debt', date, amount: 100, payment_method: 'card' }];
+  const exchangeRows = [{ id: 'x', date, from_method: 'cash' as const, to_method: 'terminal' as const, from_amount: 70, to_amount: 70, rate: null }];
+  const build = (...filters: MoneyReportCategoryFilter[]) => buildMultiFilteredMoneyReport(
+    cashRows, expenseRows, debtRows, filters, [{ date, bar_income: 900 }], [], exchangeRows,
+  );
+  const ids = (report: ReturnType<typeof build>) => report.days.flatMap((day) => day.activities.map((activity) => activity.id));
+
+  it('shows the union of the chosen filters', () => {
+    expect(ids(build('expense:rent', 'expense:salary'))).toEqual(['rent', 'salary']);
+    expect(build('expense:rent', 'expense:salary').gameClubExpenses).toBe(500);
+    expect(ids(build('income', 'exchange'))).toEqual(['income', 'x']);
+    expect(ids(build('debt_payment', 'expense:rent'))).toEqual(['debt', 'rent']);
+    // `expense` keeps expenses under any category, an old one too.
+    expect(ids(build('money_in', 'expense'))).toEqual(['income', 'debt', 'rent', 'salary', 'legacy']);
+  });
+
+  it('is the whole picture with no filters or with `all`', () => {
+    const whole = buildMoneyReport(cashRows, expenseRows, debtRows, [{ date, bar_income: 900 }], [], exchangeRows);
+    expect(build()).toEqual(whole);
+    expect(build('all', 'income')).toEqual(whole);
+    expect(build().barLeft).toBe(900);
+  });
+
+  it('matches the single filter it extends', () => {
+    for (const filter of ['income', 'money_in', 'debt_payment', 'expense', 'expense:rent', 'exchange'] as const) {
+      expect(build(filter)).toEqual(buildFilteredMoneyReport(cashRows, expenseRows, debtRows, filter, [{ date, bar_income: 900 }], [], exchangeRows));
+    }
+  });
+});
+
+describe('category filter choices', () => {
+  const categories = ['rent', 'salary', 'internet'];
+
+  it('expands a filter into the picker choices it stands for', () => {
+    expect(expandCategoryFilters(['money_in'], categories)).toEqual(['income', 'debt_payment']);
+    expect(expandCategoryFilters(['expense', 'expense:rent'], categories)).toEqual(['expense:rent', 'expense:salary', 'expense:internet']);
+    expect(expandCategoryFilters(['all'], categories)).toEqual([]);
+    expect(expandCategoryFilters(['exchange', 'income'], categories)).toEqual(['exchange', 'income']);
+  });
+
+  it('collapses whole groups back into one filter, in the picker’s order', () => {
+    expect(collapseCategoryFilters(['debt_payment', 'income'], categories)).toEqual(['money_in']);
+    expect(collapseCategoryFilters(['expense:internet', 'expense:rent', 'expense:salary', 'income'], categories)).toEqual(['income', 'expense']);
+    expect(collapseCategoryFilters(['expense:salary', 'exchange', 'expense:rent'], categories)).toEqual(['exchange', 'expense:rent', 'expense:salary']);
+    // Everything chosen is no filter at all.
+    expect(collapseCategoryFilters(['money_in', 'exchange', 'expense'], categories)).toEqual([]);
+    expect(collapseCategoryFilters([], categories)).toEqual([]);
+    // An old category the picker lists while it is chosen survives another choice.
+    expect(collapseCategoryFilters(['expense:old_kind', 'exchange'], [...categories, 'old_kind'])).toEqual(['exchange', 'expense:old_kind']);
   });
 });
 

@@ -9,7 +9,6 @@ import type {
 
 /** A method the Daily closing table can be narrowed to: the UZS methods, PlayStation, or the club's dollars. */
 export type ReportPaymentMethod = 'cash' | 'terminal' | 'card' | 'playstation' | 'usd';
-export type ReportPaymentMethodFilter = 'all' | ReportPaymentMethod;
 
 const INCOME_COLUMN = {
   cash: 'cash_income',
@@ -18,17 +17,29 @@ const INCOME_COLUMN = {
   playstation: 'playstation_income',
 } as const;
 
-/** An expense or debt payment's method as the method cards count it: dollars apart, anything unknown as card. */
-function recordedMethodMatches(recorded: string | null | undefined, method: ReportPaymentMethod): boolean {
-  if (method === 'usd') return recorded === 'usd';
-  return recorded !== 'usd' && gameClubExpensePaymentBucket(recorded) === method;
+/** The UZS methods whose daily income has its own column, and whose day figures add up. */
+type ColumnMethod = keyof typeof INCOME_COLUMN;
+
+function isColumnMethod(method: ReportPaymentMethod): method is ColumnMethod {
+  return method !== 'usd';
 }
 
-/** True when an entry moved money in this method: its share of a daily income, its own method, or either side of an exchange. */
-export function activityUsesPaymentMethod(activity: MoneyReportActivity, method: ReportPaymentMethod): boolean {
-  if (activity.exchange) return activity.exchange.from === method || activity.exchange.to === method;
-  if (activity.paymentBreakdown) return method !== 'usd' && activity.paymentBreakdown[method] !== 0;
-  return recordedMethodMatches(activity.paymentMethod, method);
+/** An expense or debt payment's method as the method cards count it: dollars apart, anything unknown as card. */
+function recordedMethodMatches(recorded: string | null | undefined, methods: ReadonlySet<ReportPaymentMethod>): boolean {
+  if (recorded === 'usd') return methods.has('usd');
+  return methods.has(gameClubExpensePaymentBucket(recorded));
+}
+
+/**
+ * True when an entry moved money in any of the chosen methods: its share of a
+ * daily income, its own method, or either side of an exchange.
+ */
+export function activityUsesPaymentMethod(activity: MoneyReportActivity, methods: readonly ReportPaymentMethod[]): boolean {
+  const chosen = new Set(methods);
+  if (activity.exchange) return chosen.has(activity.exchange.from) || chosen.has(activity.exchange.to);
+  const breakdown = activity.paymentBreakdown;
+  if (breakdown) return methods.some((method) => isColumnMethod(method) && breakdown[method] !== 0);
+  return recordedMethodMatches(activity.paymentMethod, chosen);
 }
 
 export interface PaymentMethodRows {
@@ -39,45 +50,51 @@ export interface PaymentMethodRows {
 }
 
 /**
- * The report's rows with only this method's money: a daily income keeps just
- * this method's column, other entries stay only when they used it. Built into
- * a report, its days give the day figures for one method.
+ * The report's rows with only the chosen methods' money: a daily income keeps
+ * just their columns, other entries stay only when they used one of them.
+ * Built into a report, its days give the day figures for those methods.
  */
-export function rowsForPaymentMethod(rows: PaymentMethodRows, method: ReportPaymentMethod): PaymentMethodRows {
-  const cash = method === 'usd' ? [] : rows.cash
-    .filter((row) => Number(row[INCOME_COLUMN[method]] ?? 0) !== 0)
+export function rowsForPaymentMethods(rows: PaymentMethodRows, methods: readonly ReportPaymentMethod[]): PaymentMethodRows {
+  const chosen = new Set(methods);
+  const columns = methods.filter(isColumnMethod);
+  const cash = rows.cash
+    .filter((row) => columns.some((method) => Number(row[INCOME_COLUMN[method]] ?? 0) !== 0))
     .map((row) => ({
       ...row,
-      cash_income: 0,
-      terminal_income: 0,
-      card_income: 0,
-      playstation_income: 0,
-      [INCOME_COLUMN[method]]: Number(row[INCOME_COLUMN[method]] ?? 0),
+      cash_income: chosen.has('cash') ? Number(row.cash_income ?? 0) : 0,
+      terminal_income: chosen.has('terminal') ? Number(row.terminal_income ?? 0) : 0,
+      card_income: chosen.has('card') ? Number(row.card_income ?? 0) : 0,
+      playstation_income: chosen.has('playstation') ? Number(row.playstation_income ?? 0) : 0,
     }));
   return {
     cash,
-    expenses: rows.expenses.filter((row) => recordedMethodMatches(row.payment_method, method)),
-    debtPayments: rows.debtPayments.filter((row) => recordedMethodMatches(row.payment_method, method)),
-    exchanges: rows.exchanges.filter((row) => row.from_method === method || row.to_method === method),
+    expenses: rows.expenses.filter((row) => recordedMethodMatches(row.payment_method, chosen)),
+    debtPayments: rows.debtPayments.filter((row) => recordedMethodMatches(row.payment_method, chosen)),
+    exchanges: rows.exchanges.filter((row) => chosen.has(row.from_method) || chosen.has(row.to_method)),
   };
 }
 
-/** A day header's figures when the table shows one method. */
+/** A day header's figures when the table shows some methods only. */
 export interface PaymentMethodDayFigures {
-  /** What the method gained or lost that day; for dollars, the Game Club money their entries moved. */
+  /**
+   * What the chosen UZS methods gained or lost that day (money moved between
+   * two of them nets to zero); with dollars alone, the Game Club money their
+   * entries moved.
+   */
   total: number;
   income: number;
   gameClubExpenses: number;
   barExpenses: number;
 }
 
-/** Each day's figures for one method, from a report built of `rowsForPaymentMethod` rows. */
+/** Each day's figures for the chosen methods, from a report built of `rowsForPaymentMethods` rows. */
 export function paymentMethodDayFigures(
   report: MoneyReport,
-  method: ReportPaymentMethod,
+  methods: readonly ReportPaymentMethod[],
 ): Map<string, PaymentMethodDayFigures> {
+  const columns = Array.from(new Set(methods.filter(isColumnMethod)));
   return new Map(report.days.map((day) => [day.date, {
-    total: method === 'usd' ? day.total : day[method],
+    total: columns.length === 0 ? day.total : columns.reduce((sum, method) => sum + day[method], 0),
     income: day.income,
     gameClubExpenses: day.gameClubExpenses,
     barExpenses: day.barExpenses,

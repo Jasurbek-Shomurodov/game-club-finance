@@ -45,7 +45,10 @@ function MoneyTilesCardSkeleton({ count, description = false, tall = false, acti
   );
 }
 
-/** The closeout card: heading with export, the search and filter line, then day-grouped entries. */
+/**
+ * The closeout card: heading with export, the search and filter line (on phones the search, then
+ * the category and method menus side by side, then the open/closed chips), then day-grouped entries.
+ */
 export function CloseoutTableSkeleton() {
   return (
     <div className="overflow-hidden rounded-2xl border border-gray-200 bg-surface shadow-card" aria-hidden="true">
@@ -53,8 +56,10 @@ export function CloseoutTableSkeleton() {
         <HeadingSkeleton action />
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           <Skeleton className="h-10 rounded-xl lg:w-72" />
-          <Skeleton className="h-10 rounded-xl lg:w-52" />
-          <Skeleton className="h-10 rounded-xl lg:w-44" />
+          <div className="grid grid-cols-2 gap-2 lg:flex">
+            <Skeleton className="h-10 rounded-xl lg:w-52" />
+            <Skeleton className="h-10 rounded-xl lg:w-48" />
+          </div>
           <Skeleton className="h-8 rounded-full lg:ml-auto lg:w-72" />
         </div>
       </div>

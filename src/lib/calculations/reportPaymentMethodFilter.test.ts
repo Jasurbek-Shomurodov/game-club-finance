@@ -5,8 +5,9 @@ import { buildMoneyReport, type MoneyReportCashRow, type MoneyReportDebtPaymentR
 import {
   activityUsesPaymentMethod,
   paymentMethodDayFigures,
-  rowsForPaymentMethod,
+  rowsForPaymentMethods,
   type PaymentMethodRows,
+  type ReportPaymentMethod,
 } from './reportPaymentMethodFilter';
 
 const date = '2026-11-20';
@@ -28,9 +29,17 @@ const exchanges: MoneyExchangeRow[] = [
 const rows: PaymentMethodRows = { cash, expenses, debtPayments, exchanges };
 const report = buildMoneyReport(cash, expenses, debtPayments, [], [], exchanges);
 const activities = report.days[0].activities;
-const ids = (method: Parameters<typeof activityUsesPaymentMethod>[1]) => activities
-  .filter((activity) => activityUsesPaymentMethod(activity, method))
+const ids = (...methods: ReportPaymentMethod[]) => activities
+  .filter((activity) => activityUsesPaymentMethod(activity, methods))
   .map((activity) => activity.id);
+
+const narrow = (...methods: ReportPaymentMethod[]) => {
+  const methodRows = rowsForPaymentMethods(rows, methods);
+  return paymentMethodDayFigures(
+    buildMoneyReport(methodRows.cash, methodRows.expenses, methodRows.debtPayments, [], [], methodRows.exchanges),
+    methods,
+  ).get(date);
+};
 
 describe('report payment method filter', () => {
   it('keeps the entries that moved money in the method', () => {
@@ -42,13 +51,6 @@ describe('report payment method filter', () => {
   });
 
   it('gives each day only the method’s own figures', () => {
-    const narrow = (method: 'cash' | 'terminal' | 'usd') => {
-      const methodRows = rowsForPaymentMethod(rows, method);
-      return paymentMethodDayFigures(
-        buildMoneyReport(methodRows.cash, methodRows.expenses, methodRows.debtPayments, [], [], methodRows.exchanges),
-        method,
-      ).get(date);
-    };
     // Cash: 500 in, 120 club expense, 100 to terminal and 1 000 into dollars; the bar expense is the bar's.
     expect(narrow('cash')).toEqual({ total: 500 - 120 - 100 - 1000, income: 500, gameClubExpenses: 120, barExpenses: 30 });
     expect(narrow('terminal')).toEqual({ total: 300 + 50 - 40 + 100, income: 350, gameClubExpenses: 40, barExpenses: 0 });
@@ -57,9 +59,41 @@ describe('report payment method filter', () => {
   });
 
   it('keeps only the chosen column of a daily income', () => {
-    expect(rowsForPaymentMethod(rows, 'playstation').cash).toEqual([
+    expect(rowsForPaymentMethods(rows, ['playstation']).cash).toEqual([
       { ...cash[0], cash_income: 0, terminal_income: 0, card_income: 0, playstation_income: 100 },
     ]);
-    expect(rowsForPaymentMethod(rows, 'card').cash).toEqual([]);
+    expect(rowsForPaymentMethods(rows, ['card']).cash).toEqual([]);
+  });
+
+  it('keeps the entries that moved money in any of several methods', () => {
+    expect(ids('cash', 'terminal')).toEqual(['income', 'debt', 'e1', 'e22', 'e333', 'x1', 'x2']);
+    expect(ids('card', 'usd')).toEqual(['e4444', 'x2']);
+    expect(ids('playstation', 'card')).toEqual(['income']);
+  });
+
+  it('adds the chosen methods’ day figures, so money moved between two of them nets out', () => {
+    // Cash and terminal: 800 in plus the 50 debt payment, 160 club expenses, 1 000 into dollars;
+    // the 100 cash to terminal leaves one and reaches the other.
+    expect(narrow('cash', 'terminal')).toEqual({
+      total: (500 - 120 - 100 - 1000) + (300 + 50 - 40 + 100),
+      income: 850,
+      gameClubExpenses: 160,
+      barExpenses: 30,
+    });
+    // A cash-to-terminal exchange alone, between two chosen methods, changes nothing.
+    const exchangeOnly = rowsForPaymentMethods({ cash: [], expenses: [], debtPayments: [], exchanges: [exchanges[0]] }, ['cash', 'terminal']);
+    expect(paymentMethodDayFigures(
+      buildMoneyReport([], [], [], [], [], exchangeOnly.exchanges),
+      ['cash', 'terminal'],
+    ).get(date)?.total).toBe(0);
+    // With dollars beside a UZS method, the day counts the UZS side: buying dollars is the cash leaving.
+    expect(narrow('cash', 'usd')?.total).toBe(500 - 120 - 100 - 1000);
+  });
+
+  it('keeps every chosen column of a daily income and zeroes the rest', () => {
+    expect(rowsForPaymentMethods(rows, ['cash', 'playstation']).cash).toEqual([
+      { ...cash[0], cash_income: 500, terminal_income: 0, card_income: 0, playstation_income: 100 },
+    ]);
+    expect(rowsForPaymentMethods(rows, ['usd']).cash).toEqual([]);
   });
 });

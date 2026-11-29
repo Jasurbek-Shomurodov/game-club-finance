@@ -453,6 +453,41 @@ export function expensesFromSource<T extends Pick<ExpenseRow, 'payment_source'>>
   return rows.filter((row) => isBarPaidExpense(row) === (source === 'bar'));
 }
 
+/**
+ * The report of the rows a set of category filters chooses, as one union:
+ * daily income for `income` or `money_in`, debt payments for `debt_payment`
+ * or `money_in`, exchanges for `exchange`, and expenses for `expense` or their
+ * own `expense:<category>`. No filters (or `all` among them) is the whole
+ * picture, with the bar's sales and purchases and the reserve moves.
+ */
+export function buildMultiFilteredMoneyReport(
+  cashRows: MoneyReportCashRow[],
+  expenseRows: ExpenseRow[],
+  debtPaymentRows: MoneyReportDebtPaymentRow[] = [],
+  categoryFilters: readonly MoneyReportCategoryFilter[] = [],
+  barSalesRows: MoneyReportBarSalesRow[] = [],
+  stockPurchaseRows: StockPurchaseCostRow[] = [],
+  exchangeRows: MoneyExchangeRow[] = [],
+  reserveMoves: readonly ReserveMove[] = [],
+): MoneyReport {
+  const filters = new Set(categoryFilters);
+  if (filters.size === 0 || filters.has('all')) {
+    // Reserve moves only belong to the whole picture; a filtered view shows its own rows.
+    return buildMoneyReport(cashRows, expenseRows, debtPaymentRows, barSalesRows, stockPurchaseRows, exchangeRows, reserveMoves);
+  }
+  const categories = new Set(
+    categoryFilters.flatMap((filter) => (filter.startsWith('expense:') ? [filter.slice('expense:'.length)] : [])),
+  );
+  return buildMoneyReport(
+    filters.has('income') || filters.has('money_in') ? cashRows : [],
+    filters.has('expense') ? expenseRows : expenseRows.filter((row) => categories.has(row.category)),
+    filters.has('debt_payment') || filters.has('money_in') ? debtPaymentRows : [],
+    [],
+    [],
+    filters.has('exchange') ? exchangeRows : [],
+  );
+}
+
 export function buildFilteredMoneyReport(
   cashRows: MoneyReportCashRow[],
   expenseRows: ExpenseRow[],
@@ -463,32 +498,63 @@ export function buildFilteredMoneyReport(
   exchangeRows: MoneyExchangeRow[] = [],
   reserveMoves: readonly ReserveMove[] = [],
 ): MoneyReport {
-  if (categoryFilter === 'exchange') {
-    return buildMoneyReport([], [], [], [], [], exchangeRows);
-  }
-  if (categoryFilter === 'money_in') {
-    return buildMoneyReport(cashRows, [], debtPaymentRows);
-  }
-  if (categoryFilter === 'income') {
-    return buildMoneyReport(cashRows, [], []);
-  }
-  if (categoryFilter === 'debt_payment') {
-    return buildMoneyReport([], [], debtPaymentRows);
-  }
-  if (categoryFilter === 'expense') {
-    return buildMoneyReport([], expenseRows, []);
-  }
-  if (categoryFilter.startsWith('expense:')) {
-    const category = categoryFilter.slice('expense:'.length);
-    return buildMoneyReport(
-      [],
-      expenseRows.filter((row) => row.category === category),
-      [],
-    );
-  }
+  return buildMultiFilteredMoneyReport(
+    cashRows,
+    expenseRows,
+    debtPaymentRows,
+    [categoryFilter],
+    barSalesRows,
+    stockPurchaseRows,
+    exchangeRows,
+    reserveMoves,
+  );
+}
 
-  // Reserve moves only belong to the whole picture; a filtered view shows its own rows.
-  return buildMoneyReport(cashRows, expenseRows, debtPaymentRows, barSalesRows, stockPurchaseRows, exchangeRows, reserveMoves);
+/**
+ * The picker's own choices a set of filters stands for: `money_in` is daily
+ * income and debt payments, `expense` every listed category. `all` is none.
+ */
+export function expandCategoryFilters(
+  filters: readonly MoneyReportCategoryFilter[],
+  expenseCategories: readonly string[],
+): MoneyReportCategoryFilter[] {
+  const leaves = filters.flatMap((filter): MoneyReportCategoryFilter[] => {
+    if (filter === 'all') return [];
+    if (filter === 'money_in') return ['income', 'debt_payment'];
+    if (filter === 'expense') return expenseCategories.map((category) => `expense:${category}` as const);
+    return [filter];
+  });
+  return Array.from(new Set(leaves));
+}
+
+/**
+ * The filters a set of picker choices means, in the picker's order: daily
+ * income with debt payments is `money_in`, every listed category is `expense`
+ * (so an expense under an old category still shows), and everything is none.
+ */
+export function collapseCategoryFilters(
+  choices: readonly MoneyReportCategoryFilter[],
+  expenseCategories: readonly string[],
+): MoneyReportCategoryFilter[] {
+  const chosen = new Set(expandCategoryFilters(choices, expenseCategories));
+  const moneyIn = chosen.has('income') && chosen.has('debt_payment');
+  const everyExpense = expenseCategories.length > 0
+    && expenseCategories.every((category) => chosen.has(`expense:${category}`));
+  if (moneyIn && everyExpense && chosen.has('exchange')) return [];
+  const result: MoneyReportCategoryFilter[] = [];
+  if (moneyIn) result.push('money_in');
+  else {
+    if (chosen.has('income')) result.push('income');
+    if (chosen.has('debt_payment')) result.push('debt_payment');
+  }
+  if (chosen.has('exchange')) result.push('exchange');
+  if (everyExpense) result.push('expense');
+  else {
+    expenseCategories.forEach((category) => {
+      if (chosen.has(`expense:${category}`)) result.push(`expense:${category}`);
+    });
+  }
+  return result;
 }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

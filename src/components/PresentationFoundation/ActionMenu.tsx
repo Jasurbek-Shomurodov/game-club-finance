@@ -1,7 +1,7 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IconButton, type IconButtonProps } from './IconButton';
@@ -114,28 +114,17 @@ export function ActionMenuList({ items, label, id, onSelect, listRef, className 
   );
 }
 
-export interface ActionMenuProps {
-  /** Accessible name of the button, e.g. "More actions for Coca-Cola". */
-  label: string;
-  items: readonly ActionMenuItem[];
-  /** Which edge of the button the menu lines up with. */
-  align?: 'start' | 'end';
-  /** Replaces the three dots. */
-  icon?: ReactNode;
-  variant?: IconButtonProps['variant'];
-  size?: IconButtonProps['size'];
-  disabled?: boolean;
-  className?: string;
-}
+/** Any row of an anchored menu: plain items and checkable ones. */
+const MENU_ITEM = '[role="menuitem"], [role="menuitemcheckbox"]';
 
 /**
- * The overflow ("more actions") button of a row or a card: an `IconButton`
- * that opens a small menu. Use it when a row has more actions than fit as
- * icons. Arrow keys, Home and End move between items; Escape, Tab, a click
- * outside, scrolling or resizing close it. It joins the dialog stack, so
- * Escape closes the menu and not the dialog it was opened in.
+ * The one popover system for menus opened from a button (`ActionMenu`,
+ * `FilterMenu`): open state, placement under the button before paint,
+ * focus on the first row, arrow/Home/End keys, and closing on Escape, Tab, a
+ * tap outside, scrolling or resizing. It joins the dialog stack, so Escape
+ * closes the menu and not the dialog it was opened in.
  */
-export function ActionMenu({ label, items, align = 'end', icon, variant = 'ghost', size = 'md', disabled = false, className }: ActionMenuProps) {
+export function useAnchoredMenu(align: 'start' | 'end') {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -157,12 +146,12 @@ export function ActionMenu({ label, items, align = 'end', icon, variant = 'ghost
     list.style.top = `${place.top}px`;
     list.style.left = `${place.left}px`;
     list.style.transformOrigin = `${place.above ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}`;
-    list.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
+    Array.from(list.querySelectorAll<HTMLButtonElement>(MENU_ITEM)).find((item) => !item.disabled)?.focus({ preventScroll: true });
   }, [align, open]);
 
   useEffect(() => {
     if (!open) return;
-    const menuItems = () => Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+    const menuItems = () => Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>(MENU_ITEM) ?? []);
     function onKeyDown(event: KeyboardEvent) {
       if (!isTopModal(layerId)) return;
       const elements = menuItems();
@@ -201,38 +190,78 @@ export function ActionMenu({ label, items, align = 'end', icon, variant = 'ghost
     };
   }, [layerId, open]);
 
+  /** Closes the menu and puts focus back on its button. */
+  const close = () => {
+    setOpen(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  };
+
+  /** What the opening button needs: its ref, menu attributes, and a tap or ArrowDown to open. */
+  const buttonProps = {
+    ref: buttonRef,
+    'aria-haspopup': 'menu' as const,
+    'aria-expanded': open,
+    'aria-controls': open ? menuId : undefined,
+    onClick: () => setOpen((current) => !current),
+    onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      if (event.key !== 'ArrowDown' || open) return;
+      event.preventDefault();
+      setOpen(true);
+    },
+  };
+
+  /** The open list's classes: fixed on the picker layer, fading and growing from the button. */
+  const listClassName = cn('fixed z-[80]', popoverMotion(visible), !open && 'pointer-events-none');
+
+  return { open, menuId, listRef, mounted, close, buttonProps, listClassName };
+}
+
+export interface ActionMenuProps {
+  /** Accessible name of the button, e.g. "More actions for Coca-Cola". */
+  label: string;
+  items: readonly ActionMenuItem[];
+  /** Which edge of the button the menu lines up with. */
+  align?: 'start' | 'end';
+  /** Replaces the three dots. */
+  icon?: ReactNode;
+  variant?: IconButtonProps['variant'];
+  size?: IconButtonProps['size'];
+  disabled?: boolean;
+  className?: string;
+}
+
+/**
+ * The overflow ("more actions") button of a row or a card: an `IconButton`
+ * that opens a small menu. Use it when a row has more actions than fit as
+ * icons. Arrow keys, Home and End move between items; Escape, Tab, a click
+ * outside, scrolling or resizing close it. It joins the dialog stack, so
+ * Escape closes the menu and not the dialog it was opened in.
+ */
+export function ActionMenu({ label, items, align = 'end', icon, variant = 'ghost', size = 'md', disabled = false, className }: ActionMenuProps) {
+  const menu = useAnchoredMenu(align);
+
   return (
     <>
       <IconButton
-        ref={buttonRef}
+        {...menu.buttonProps}
         label={label}
         icon={icon ?? <MoreHorizontal size={size === 'sm' ? 16 : 18} aria-hidden="true" />}
         variant={variant}
         size={size}
         disabled={disabled}
         className={className}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown' || open) return;
-          event.preventDefault();
-          setOpen(true);
-        }}
       />
-      {mounted && createPortal(
+      {menu.mounted && createPortal(
         <ActionMenuList
-          listRef={listRef}
-          id={menuId}
+          listRef={menu.listRef}
+          id={menu.menuId}
           label={label}
           items={items}
           onSelect={(item) => {
-            setOpen(false);
-            buttonRef.current?.focus({ preventScroll: true });
+            menu.close();
             item.onSelect();
           }}
-          className={cn('fixed z-[80] max-h-[calc(100dvh-1rem)]', popoverMotion(visible), !open && 'pointer-events-none')}
+          className={cn(menu.listClassName, 'max-h-[calc(100dvh-1rem)]')}
         />,
         document.body,
       )}
