@@ -3,53 +3,68 @@
 @tailwind utilities;
 
 /*
- * Colour tokens as RGB triplets so Tailwind opacity modifiers keep working
+ * Design language: premium minimal (29 November 2026), shared with the
+ * user's other apps (finance-app `docs/design-language.md`). A near-white
+ * canvas, white cards with a hairline and a soft wide shadow, black ink and
+ * black primary buttons; dark mode is the same roles on a neutral near-black.
+ *
+ * Colour tokens are RGB triplets so Tailwind opacity modifiers keep working
  * (`bg-gray-950/40`). Light values on :root; the dark set follows the system
  * setting unless the user picks a theme (data-theme on <html>). Component
  * code never branches on the theme: `bg-surface`, `text-gray-900`,
  * `bg-primary-50` and friends simply resolve differently.
+ *
+ * Roles (design language name → token here):
+ *   background (canvas) gray-50 · card surface · muted panel gray-100 ·
+ *   border (hairline) gray-200 · input gray-300 · muted-foreground gray-500 ·
+ *   foreground (ink) gray-950 · primary (ink) primary-500..700 ·
+ *   primary-foreground on-accent · positive success-600 · negative danger-600 ·
+ *   caution warning-600. gray-400 is for icons and placeholders only.
  */
 :root {
   color-scheme: light;
   --c-surface: 255 255 255;
+  /* A marker raised out of a muted track (segmented controls, the month scrubber's thumb). */
+  --c-raised: 255 255 255;
   --c-on-accent: 255 255 255;
-  --c-gray-50: 247 248 250;
-  --c-gray-100: 239 241 245;
-  --c-gray-200: 227 231 238;
-  --c-gray-300: 203 210 221;
-  --c-gray-400: 152 162 179;
-  --c-gray-500: 96 106 127;
-  --c-gray-600: 75 85 101;
-  --c-gray-700: 54 65 82;
-  --c-gray-800: 31 41 55;
-  --c-gray-900: 19 26 38;
-  --c-gray-950: 11 16 24;
-  --c-primary-50: 238 243 255;
-  --c-primary-100: 220 230 255;
-  --c-primary-200: 185 205 255;
-  --c-primary-300: 142 174 255;
-  --c-primary-400: 95 134 255;
-  --c-primary-500: 59 99 246;
-  --c-primary-600: 47 82 224;
-  --c-primary-700: 37 66 184;
-  --c-primary-800: 31 55 143;
-  --c-primary-900: 27 47 110;
-  --c-success-50: 232 247 240;
-  --c-success-100: 205 238 224;
-  --c-success-500: 18 163 111;
-  --c-success-600: 10 120 80;
-  --c-success-700: 11 112 73;
-  --c-danger-50: 253 238 237;
-  --c-danger-100: 251 217 214;
+  --c-gray-50: 250 250 250;
+  --c-gray-100: 244 244 245;
+  --c-gray-200: 229 229 229;
+  --c-gray-300: 217 217 220;
+  --c-gray-400: 161 161 170;
+  --c-gray-500: 95 95 102;
+  --c-gray-600: 82 82 91;
+  --c-gray-700: 63 63 70;
+  --c-gray-800: 39 39 42;
+  --c-gray-900: 24 24 27;
+  --c-gray-950: 10 10 10;
+  /* The accent is ink: primary buttons, the current thing, focus. */
+  --c-primary-50: 244 244 245;
+  --c-primary-100: 228 228 231;
+  --c-primary-200: 212 212 216;
+  --c-primary-300: 161 161 170;
+  --c-primary-400: 113 113 122;
+  --c-primary-500: 10 10 10;
+  --c-primary-600: 10 10 10;
+  --c-primary-700: 0 0 0;
+  --c-primary-800: 0 0 0;
+  --c-primary-900: 0 0 0;
+  --c-success-50: 236 247 241;
+  --c-success-100: 210 237 222;
+  --c-success-500: 34 154 102;
+  --c-success-600: 29 122 82;
+  --c-success-700: 22 101 67;
+  --c-danger-50: 253 240 240;
+  --c-danger-100: 250 220 220;
   --c-danger-400: 236 107 102;
-  --c-danger-500: 224 69 63;
-  --c-danger-600: 199 55 49;
-  --c-danger-700: 165 45 40;
-  --c-warning-50: 253 245 230;
-  --c-warning-100: 250 232 196;
-  --c-warning-500: 227 154 30;
-  --c-warning-600: 150 96 8;
-  --c-warning-700: 126 80 10;
+  --c-danger-500: 220 60 60;
+  --c-danger-600: 196 38 44;
+  --c-danger-700: 163 30 36;
+  --c-warning-50: 253 246 232;
+  --c-warning-100: 250 233 200;
+  --c-warning-500: 214 140 20;
+  --c-warning-600: 154 90 0;
+  --c-warning-700: 124 72 0;
   --c-orange-50: 255 244 236;
   --c-orange-100: 255 228 208;
   --c-orange-500: 240 122 43;
@@ -69,68 +84,75 @@
   --c-viz-6: 14 140 160;
   --c-viz-7: 104 122 52;
   /* The always-dark brand panel beside the sign-in forms: the same in both themes. */
-  --c-panel: 11 16 24;
+  --c-panel: 10 10 10;
   --c-on-panel: 255 255 255;
   /* Highlight that sweeps across loading placeholders. */
   --c-shimmer: 255 255 255;
+  /* Floating cards: a hairline edge and a soft, large, low shadow; a card that answers a press lifts to the float. */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 4%), 0 20px 40px -20px rgb(0 0 0 / 18%);
+  --shadow-float: 0 2px 6px rgb(0 0 0 / 5%), 0 28px 48px -20px rgb(0 0 0 / 26%);
+  --shadow-pop: 0 4px 12px rgb(0 0 0 / 6%), 0 24px 48px -12px rgb(0 0 0 / 20%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
 }
 
 /*
- * Dark tokens, matching the personal-finance app: green-tinted near-black
- * neutrals, one teal accent, green for money in and salmon for money out.
- * Accent fills are light here, so text on them uses the dark `on-accent` ink.
- * "System" (no data-theme) follows the OS setting; the in-app theme switch
- * sets data-theme on <html> to force light or dark.
+ * Dark tokens: the same roles on a neutral near-black canvas, white ink and
+ * white primary buttons, green for money in and salmon for money out. Accent
+ * fills are light here, so text on them uses the dark `on-accent` ink.
+ * Shadows are deeper and tighter so they still read; the hairline carries the
+ * edge. "System" (no data-theme) follows the OS setting; the in-app theme
+ * switch sets data-theme on <html> to force light or dark.
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --c-surface: 24 30 27;
-    --c-on-accent: 5 46 42;
-    --c-gray-50: 16 20 18;
-    --c-gray-100: 34 42 37;
-    --c-gray-200: 48 59 51;
-    --c-gray-300: 59 73 63;
-    --c-gray-400: 104 119 109;
-    --c-gray-500: 140 155 145;
-    --c-gray-600: 161 175 165;
-    --c-gray-700: 193 205 196;
-    --c-gray-800: 220 229 223;
-    --c-gray-900: 237 243 239;
-    --c-gray-950: 247 250 248;
-    --c-primary-50: 25 48 44;
-    --c-primary-100: 29 63 57;
-    --c-primary-200: 38 92 83;
-    --c-primary-300: 53 132 121;
-    --c-primary-400: 76 178 164;
-    --c-primary-500: 92 200 185;
-    --c-primary-600: 92 200 185;
-    --c-primary-700: 127 216 203;
-    --c-primary-800: 167 233 223;
-    --c-primary-900: 208 245 239;
-    --c-success-50: 20 42 32;
-    --c-success-100: 28 64 48;
+    --c-surface: 20 20 20;
+    --c-raised: 58 58 63;
+    --c-on-accent: 10 10 10;
+    --c-gray-50: 10 10 10;
+    --c-gray-100: 28 28 31;
+    --c-gray-200: 39 39 42;
+    --c-gray-300: 63 63 70;
+    --c-gray-400: 113 113 122;
+    --c-gray-500: 161 161 170;
+    --c-gray-600: 186 186 194;
+    --c-gray-700: 212 212 216;
+    --c-gray-800: 228 228 231;
+    --c-gray-900: 244 244 245;
+    --c-gray-950: 250 250 250;
+    --c-primary-50: 35 35 38;
+    --c-primary-100: 44 44 48;
+    --c-primary-200: 63 63 70;
+    --c-primary-300: 113 113 122;
+    --c-primary-400: 161 161 170;
+    --c-primary-500: 250 250 250;
+    --c-primary-600: 250 250 250;
+    --c-primary-700: 250 250 250;
+    --c-primary-800: 250 250 250;
+    --c-primary-900: 250 250 250;
+    --c-success-50: 18 36 28;
+    --c-success-100: 24 52 40;
     --c-success-500: 76 195 138;
     --c-success-600: 76 195 138;
     --c-success-700: 125 216 172;
-    --c-danger-50: 50 30 28;
-    --c-danger-100: 74 41 37;
+    --c-danger-50: 38 22 21;
+    --c-danger-100: 56 30 28;
     --c-danger-400: 232 140 129;
     --c-danger-500: 236 150 139;
     --c-danger-600: 240 160 150;
     --c-danger-700: 247 192 184;
-    --c-warning-50: 45 37 24;
-    --c-warning-100: 64 52 32;
+    --c-warning-50: 36 30 20;
+    --c-warning-100: 52 42 26;
     --c-warning-500: 223 184 131;
     --c-warning-600: 223 184 131;
     --c-warning-700: 238 211 172;
-    --c-orange-50: 48 31 20;
-    --c-orange-100: 68 43 27;
+    --c-orange-50: 38 25 17;
+    --c-orange-100: 56 36 23;
     --c-orange-500: 236 150 96;
     --c-orange-600: 242 168 120;
     --c-orange-700: 249 196 158;
-    --c-purple-50: 36 31 58;
-    --c-purple-100: 49 41 82;
+    --c-purple-50: 30 26 46;
+    --c-purple-100: 42 36 68;
     --c-purple-500: 160 140 245;
     --c-purple-600: 176 159 250;
     --c-purple-700: 200 188 255;
@@ -141,58 +163,63 @@
     --c-viz-5: 217 87 143;
     --c-viz-6: 48 170 190;
     --c-viz-7: 148 166 84;
-    --c-shimmer: 84 100 89;
+    --c-shimmer: 60 60 66;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 30%), 0 16px 32px -20px rgb(0 0 0 / 70%);
+    --shadow-float: 0 2px 4px rgb(0 0 0 / 35%), 0 24px 40px -20px rgb(0 0 0 / 80%);
+    --shadow-pop: 0 4px 12px rgb(0 0 0 / 40%), 0 20px 40px -12px rgb(0 0 0 / 70%);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --c-surface: 24 30 27;
-  --c-on-accent: 5 46 42;
-  --c-gray-50: 16 20 18;
-  --c-gray-100: 34 42 37;
-  --c-gray-200: 48 59 51;
-  --c-gray-300: 59 73 63;
-  --c-gray-400: 104 119 109;
-  --c-gray-500: 140 155 145;
-  --c-gray-600: 161 175 165;
-  --c-gray-700: 193 205 196;
-  --c-gray-800: 220 229 223;
-  --c-gray-900: 237 243 239;
-  --c-gray-950: 247 250 248;
-  --c-primary-50: 25 48 44;
-  --c-primary-100: 29 63 57;
-  --c-primary-200: 38 92 83;
-  --c-primary-300: 53 132 121;
-  --c-primary-400: 76 178 164;
-  --c-primary-500: 92 200 185;
-  --c-primary-600: 92 200 185;
-  --c-primary-700: 127 216 203;
-  --c-primary-800: 167 233 223;
-  --c-primary-900: 208 245 239;
-  --c-success-50: 20 42 32;
-  --c-success-100: 28 64 48;
+  --c-surface: 20 20 20;
+  --c-raised: 58 58 63;
+  --c-on-accent: 10 10 10;
+  --c-gray-50: 10 10 10;
+  --c-gray-100: 28 28 31;
+  --c-gray-200: 39 39 42;
+  --c-gray-300: 63 63 70;
+  --c-gray-400: 113 113 122;
+  --c-gray-500: 161 161 170;
+  --c-gray-600: 186 186 194;
+  --c-gray-700: 212 212 216;
+  --c-gray-800: 228 228 231;
+  --c-gray-900: 244 244 245;
+  --c-gray-950: 250 250 250;
+  --c-primary-50: 35 35 38;
+  --c-primary-100: 44 44 48;
+  --c-primary-200: 63 63 70;
+  --c-primary-300: 113 113 122;
+  --c-primary-400: 161 161 170;
+  --c-primary-500: 250 250 250;
+  --c-primary-600: 250 250 250;
+  --c-primary-700: 250 250 250;
+  --c-primary-800: 250 250 250;
+  --c-primary-900: 250 250 250;
+  --c-success-50: 18 36 28;
+  --c-success-100: 24 52 40;
   --c-success-500: 76 195 138;
   --c-success-600: 76 195 138;
   --c-success-700: 125 216 172;
-  --c-danger-50: 50 30 28;
-  --c-danger-100: 74 41 37;
+  --c-danger-50: 38 22 21;
+  --c-danger-100: 56 30 28;
   --c-danger-400: 232 140 129;
   --c-danger-500: 236 150 139;
   --c-danger-600: 240 160 150;
   --c-danger-700: 247 192 184;
-  --c-warning-50: 45 37 24;
-  --c-warning-100: 64 52 32;
+  --c-warning-50: 36 30 20;
+  --c-warning-100: 52 42 26;
   --c-warning-500: 223 184 131;
   --c-warning-600: 223 184 131;
   --c-warning-700: 238 211 172;
-  --c-orange-50: 48 31 20;
-  --c-orange-100: 68 43 27;
+  --c-orange-50: 38 25 17;
+  --c-orange-100: 56 36 23;
   --c-orange-500: 236 150 96;
   --c-orange-600: 242 168 120;
   --c-orange-700: 249 196 158;
-  --c-purple-50: 36 31 58;
-  --c-purple-100: 49 41 82;
+  --c-purple-50: 30 26 46;
+  --c-purple-100: 42 36 68;
   --c-purple-500: 160 140 245;
   --c-purple-600: 176 159 250;
   --c-purple-700: 200 188 255;
@@ -201,9 +228,46 @@
   --c-viz-3: 79 143 224;
   --c-viz-4: 179 138 18;
   --c-viz-5: 217 87 143;
-    --c-viz-6: 48 170 190;
-    --c-viz-7: 148 166 84;
-  --c-shimmer: 84 100 89;
+  --c-viz-6: 48 170 190;
+  --c-viz-7: 148 166 84;
+  --c-shimmer: 60 60 66;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 30%), 0 16px 32px -20px rgb(0 0 0 / 70%);
+  --shadow-float: 0 2px 4px rgb(0 0 0 / 35%), 0 24px 40px -20px rgb(0 0 0 / 80%);
+  --shadow-pop: 0 4px 12px rgb(0 0 0 / 40%), 0 20px 40px -12px rgb(0 0 0 / 70%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
+}
+
+/*
+ * Type, radius and motion tokens (the design language's names). Tailwind
+ * reads the motion and radius values through `tailwind.config.ts`
+ * (`duration-fast`, `ease-out`, `ease-spring`, `rounded-xl`/`2xl`/`3xl`).
+ */
+:root {
+  /* Arrivals start quick and land softly, exits are shorter and accelerate
+     away, small pops overshoot a little. A press or a colour is fast, an
+     arrival takes the base time, a growing line or large reveal the slow one,
+     and an effect follows its cause by the lead. */
+  --motion-fast: 150ms;
+  --motion-base: 250ms;
+  --motion-slow: 400ms;
+  --motion-exit: 140ms;
+  --motion-lead: 120ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* A control gives by --press when pressed, a wide row or card by --press-wide; a tappable card lifts by --lift. */
+  --press: 0.97;
+  --press-wide: 0.985;
+  --lift: -2px;
+  --radius-card: 12px;
+  --radius-control: 10px;
+  --tracking-display: -0.025em;
+  --tracking-label: 0.08em;
+  --type-display-xl: clamp(40px, 5.4vw, 64px);
+  --type-page: clamp(24px, 2.4vw, 30px);
+  --type-display: clamp(20px, 1.8vw, 24px);
+  --type-stat: clamp(24px, 2.2vw, 30px);
+  --type-label: 0.6875rem;
 }
 
 @layer base {
@@ -215,7 +279,7 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply overflow-x-hidden bg-gray-50 text-gray-900;
+    @apply overflow-x-hidden bg-gray-50 text-gray-950;
     /* Finance app: digits line up in every column and metric. */
     font-variant-numeric: tabular-nums;
   }
@@ -252,6 +316,42 @@
 }
 
 /*
+ * Type roles of the design language. `className` utilities still win (they
+ * come later), so a micro-label can take an ink colour where it is the value.
+ */
+@layer components {
+  /* Eyebrows, drawer and table headings, key-figure labels: 11px, uppercase, tracked, muted. */
+  .micro-label {
+    font-size: var(--type-label);
+    line-height: 1rem;
+    font-weight: 600;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: rgb(var(--c-gray-500));
+  }
+  /* Every display heading and key figure: bold and tight. */
+  .display-tight {
+    font-weight: 700;
+    letter-spacing: var(--tracking-display);
+  }
+  /*
+   * The arrow of a call to action (`Button arrow`): it nudges 3px ahead with
+   * the spring while its control is hovered or focused. Right to left, `scale`
+   * mirrors the arrow and is applied after `transform`, so the same 3px nudge
+   * points the reading way there too; no separate right-to-left rule.
+   */
+  .cta-arrow {
+    flex-shrink: 0;
+    transition: transform var(--motion-base) var(--ease-spring);
+  }
+  [dir="rtl"] .cta-arrow { scale: -1 1; }
+  @media (hover: hover) {
+    :is(button, a):hover:not(:disabled) > .cta-arrow { transform: translateX(3px); }
+  }
+  :is(button, a):focus-visible:not(:disabled) > .cta-arrow { transform: translateX(3px); }
+}
+
+/*
  * Toast countdown: the bar shrinks over the toast's lifetime and its end
  * dismisses the toast. Under reduced motion it still runs (it is the timer)
  * but is not drawn.
@@ -272,7 +372,7 @@
     opacity: 0;
     /* A little room so focus rings inside an open panel are not clipped. */
     overflow-clip-margin: 4px;
-    transition: block-size 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, content-visibility 250ms allow-discrete;
+    transition: block-size var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out), content-visibility var(--motion-base) allow-discrete;
   }
   details[open]::details-content { block-size: auto; opacity: 1; }
   @media (prefers-reduced-motion: reduce) { details::details-content { transition: none; } }
@@ -319,14 +419,14 @@
 /* min-width: a grid item defaults to its content width, which let one long truncated line widen the whole row. */
 .presence > * { min-height: 0; min-width: 0; }
 .presence[data-presence] > * { overflow: hidden; }
-.presence[data-presence="enter"] { animation: presence-open 250ms cubic-bezier(0.22, 1, 0.36, 1); }
-.presence[data-presence="exit"] { animation: presence-close 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.presence[data-presence="enter"] { animation: presence-open var(--motion-base) var(--ease-out); }
+.presence[data-presence="exit"] { animation: presence-close var(--motion-base) var(--ease-out) forwards; }
 /* Table cells: both wrapper layers are boxless at rest. */
 .presence-cell, .presence-cell > * { display: contents; }
-tr[data-presence] > td { animation: presence-pad-open 250ms cubic-bezier(0.22, 1, 0.36, 1); }
-tr[data-presence="exit"] > td { animation: presence-pad-close 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-tr[data-presence] > td > .presence-cell { display: grid; grid-template-rows: 1fr; animation: presence-open 250ms cubic-bezier(0.22, 1, 0.36, 1); }
-tr[data-presence="exit"] > td > .presence-cell { animation: presence-close 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+tr[data-presence] > td { animation: presence-pad-open var(--motion-base) var(--ease-out); }
+tr[data-presence="exit"] > td { animation: presence-pad-close var(--motion-base) var(--ease-out) forwards; }
+tr[data-presence] > td > .presence-cell { display: grid; grid-template-rows: 1fr; animation: presence-open var(--motion-base) var(--ease-out); }
+tr[data-presence="exit"] > td > .presence-cell { animation: presence-close var(--motion-base) var(--ease-out) forwards; }
 tr[data-presence] > td > .presence-cell > * { display: block; min-height: 0; overflow: hidden; }
 [data-presence="exit"] { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -352,20 +452,27 @@ roll-strip > roll-char { display: block; height: 1lh; }
 }
 
 /*
- * Motion system. One easing and three movements shared by every admin page:
+ * Motion system. One set of tokens (top of this file: --motion-*, --ease-*,
+ * --press, --lift) and a few named movements shared by every admin page.
+ * Transform and opacity only:
  *
  *   shimmer     a highlight sweeping across loading placeholders (Skeleton)
- *   rise-in     content settling into place when it mounts
- *   press       a tappable surface dipping under the finger (.tappable)
+ *   rise-in     content rising 12px and fading in when it mounts (base, ease-out)
+ *   pop-in      a chip or count springing in (base, spring)
+ *   grow-x      a meter or line filling from its start edge (slow, ease-out)
+ *   press       a tappable surface giving under the finger (.tappable, .tappable-sm)
+ *   lift        a tappable card floating up under a fine pointer (.tappable)
  *
- * `.page-enter` (DashboardShell) staggers a page's top-level sections, so a
- * page and the content that replaces its skeleton arrive in reading order
- * without any page opting in. `.stagger` does the same for a grid or list a
- * page marks itself. Animations fill backwards only: once played they leave no
- * transform behind, so sticky headers and fixed children keep working.
+ * `.page-enter` (DashboardShell) staggers a page's top-level sections, 40ms
+ * apart and none more than 200ms late, so a page and the content that
+ * replaces its skeleton arrive in reading order without any page opting in.
+ * `.stagger` does the same for a grid or list a page marks itself. Animations
+ * fill backwards only: once played they leave no transform behind, so sticky
+ * headers and fixed children keep working.
+ *
+ * Reduced motion: nothing travels, scales, lifts or grows; arrivals only fade
+ * (120ms) so a change is never silent, and figures do not roll.
  */
-:root { --ease-out: cubic-bezier(0.22, 1, 0.36, 1); }
-
 @keyframes shimmer { from { background-position: 180% 0; } to { background-position: -80% 0; } }
 .skeleton {
   background-image: linear-gradient(100deg, transparent 35%, rgb(var(--c-shimmer) / 0.55) 50%, transparent 65%);
@@ -374,41 +481,59 @@ roll-strip > roll-char { display: block; height: 1lh; }
   animation: shimmer 1.5s linear infinite;
 }
 
-@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes pop-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.8); } }
 @keyframes grow-x { from { transform: scaleX(0); } }
 
-.rise-in { animation: rise-in 280ms var(--ease-out) backwards; }
-.fade-in { animation: fade-in 300ms ease-out backwards; }
-.pop-in { animation: pop-in 240ms var(--ease-out) backwards; }
-/* A meter or share bar filling from its start edge. */
-.grow-x { transform-origin: left center; animation: grow-x 450ms var(--ease-out) backwards; }
+.rise-in { animation: rise-in var(--motion-base) var(--ease-out) backwards; }
+.fade-in { animation: fade-in var(--motion-base) var(--ease-out) backwards; }
+/* Chips and counts that appear. */
+.pop-in { animation: pop-in var(--motion-base) var(--ease-spring) backwards; }
+/* A meter, share bar or step line filling from its start edge. */
+.grow-x { transform-origin: left center; animation: grow-x var(--motion-slow) var(--ease-out) backwards; }
+[dir="rtl"] .grow-x { transform-origin: right center; }
 
 .page-enter > * > *,
-.stagger > * { animation: rise-in 280ms var(--ease-out) backwards; animation-delay: calc(var(--stagger-step, 30ms) * var(--i, 0)); }
+.stagger > * { animation: rise-in var(--motion-base) var(--ease-out) backwards; animation-delay: calc(var(--stagger-step, 40ms) * var(--i, 0)); }
 .page-enter > * > *:nth-child(2), .stagger > *:nth-child(2) { --i: 1; }
 .page-enter > * > *:nth-child(3), .stagger > *:nth-child(3) { --i: 2; }
 .page-enter > * > *:nth-child(4), .stagger > *:nth-child(4) { --i: 3; }
 .page-enter > * > *:nth-child(5), .stagger > *:nth-child(5) { --i: 4; }
-.page-enter > * > *:nth-child(6), .stagger > *:nth-child(6) { --i: 5; }
-.page-enter > * > *:nth-child(7), .stagger > *:nth-child(7) { --i: 6; }
-.page-enter > * > *:nth-child(n + 8), .stagger > *:nth-child(n + 8) { --i: 7; }
+/* Capped: nothing starts later than 200ms. */
+.page-enter > * > *:nth-child(n + 6), .stagger > *:nth-child(n + 6) { --i: 5; }
 /* A placeholder is already "loading": it appears at once and only shimmers. */
 .page-enter [role="status"], .page-enter [role="status"] * { animation-delay: 0ms; }
-.page-enter > * > [role="status"], .page-enter > [role="status"] > * { animation-name: fade-in; animation-duration: 200ms; }
+.page-enter > * > [role="status"], .page-enter > [role="status"] > * { animation-name: fade-in; animation-duration: var(--motion-fast); }
 
-/* Tappable surfaces: lift on hover, dip on press. */
-.tappable {
+/*
+ * Tappable surfaces. Cards and rows (`.tappable`) give by --press-wide when
+ * pressed and, under a fine pointer, lift by --lift;
+ * small controls (`.tappable-sm`, and Button/IconButton through their own
+ * classes) give by --press.
+ */
+.tappable,
+.tappable-sm {
   cursor: pointer;
-  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out), border-color 180ms ease, background-color 180ms ease;
+  transition:
+    transform var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
   -webkit-tap-highlight-color: transparent;
 }
-@media (hover: hover) { .tappable:hover { transform: translateY(-1px); } }
-.tappable:active { transform: scale(0.985); transition-duration: 80ms; }
+@media (hover: hover) {
+  /* The float shadow comes from the component (`shadow-float` in Tappable.tsx), so it composes with focus and selected rings. */
+  .tappable:hover { transform: translateY(var(--lift)); transition-duration: var(--motion-base); }
+}
+.tappable:active { transform: scale(var(--press-wide)); transition-duration: var(--motion-fast); }
+.tappable-sm:active:not(:disabled) { transform: scale(var(--press)); }
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; background-image: none; }
-  .rise-in, .fade-in, .pop-in, .grow-x, .page-enter > * > *, .stagger > * { animation: none; }
-  .tappable, .tappable:hover, .tappable:active { transform: none; transition: none; }
+  .rise-in, .fade-in, .pop-in, .page-enter > * > *, .stagger > * { animation: fade-in 120ms linear backwards; animation-delay: 0ms; }
+  .grow-x { animation: none; }
+  .tappable, .tappable:hover, .tappable:active, .tappable-sm:active:not(:disabled) { transform: none; }
+  .tappable, .tappable-sm { transition-property: box-shadow, border-color, background-color; }
+  .cta-arrow { transition: none; transform: none !important; }
 }

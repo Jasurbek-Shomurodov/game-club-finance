@@ -300,7 +300,7 @@ function CalendarDialog({ open, mode, from, to = '', min, max, onClose, onApply 
         aria-modal="true"
         aria-label={mode === 'range' ? t('selectRange') : t('selectDate')}
         className={cn(
-          'relative flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-gray-200 bg-surface shadow-2xl outline-none sm:rounded-2xl',
+          'relative flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl border border-gray-200 bg-surface shadow-pop outline-none sm:rounded-3xl',
           sheetMotion(visible),
         )}
         onMouseDown={(event) => event.stopPropagation()}
@@ -443,7 +443,7 @@ export function DatePicker({
         onClick={() => setOpen(true)}
         aria-label={ariaLabel ?? t('selectDate')}
         className={cn(
-          'flex h-11 w-full items-center gap-3 rounded-lg border border-gray-200 bg-surface px-3 text-left text-sm shadow-sm transition hover:border-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400',
+          'flex h-11 w-full items-center gap-3 rounded-xl border border-gray-300 bg-surface px-3 text-left text-sm shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400',
           buttonClassName,
         )}
       >
@@ -498,7 +498,7 @@ export function DateRangePicker({
         disabled={disabled}
         onClick={() => setOpen(true)}
         data-range-trigger
-        className="grid min-h-14 w-full grid-cols-[1fr_auto_1fr_auto] items-center gap-2 rounded-xl border border-gray-200 bg-surface px-3 py-2 text-left shadow-sm transition hover:border-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+        className="grid min-h-14 w-full grid-cols-[1fr_auto_1fr_auto] items-center gap-2 rounded-xl border border-gray-300 bg-surface px-3 py-2 text-left shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50"
       >
         <span className="min-w-0">
           <span data-range-label className="block text-xs font-semibold text-gray-500">{fromLabel ?? t('from')}</span>
@@ -555,7 +555,7 @@ export function MonthPicker({ value, onChange, min, max, disabled = false, class
         type="button"
         disabled={disabled}
         onClick={() => setOpen(true)}
-        className="flex h-11 w-full items-center gap-3 rounded-lg border border-gray-200 bg-surface px-3 text-left text-sm shadow-sm transition hover:border-primary-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+        className="flex h-11 w-full items-center gap-3 rounded-xl border border-gray-300 bg-surface px-3 text-left text-sm shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50"
       >
         <CalendarDays size={17} className="shrink-0 text-primary-600" />
         <span className="min-w-0 flex-1 truncate font-bold capitalize text-gray-950">{formatYearMonth(value, locale)}</span>
@@ -576,7 +576,7 @@ export function MonthPicker({ value, onChange, min, max, disabled = false, class
             aria-modal="true"
             aria-label={t('selectMonth')}
             className={cn(
-              'relative flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-gray-200 bg-surface shadow-2xl outline-none sm:rounded-2xl',
+              'relative flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-gray-200 bg-surface shadow-pop outline-none sm:rounded-3xl',
               sheetMotion(visible),
             )}
             onMouseDown={(event) => event.stopPropagation()}

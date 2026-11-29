@@ -2,7 +2,7 @@
 
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { DIALOG_EXIT_MS } from './motion';
+import { MOTION_BASE_MS } from './motion';
 
 export type Presence = 'enter' | 'exit';
 
@@ -80,7 +80,7 @@ export function useListPresence<T>(items: ReadonlyArray<T>, keyOf: (item: T) => 
     if (!animating) return;
     const timer = window.setTimeout(() => {
       setShown((current) => current.filter((entry) => entry.presence !== 'exit').map(({ key, item }) => ({ key, item })));
-    }, DIALOG_EXIT_MS);
+    }, MOTION_BASE_MS);
     return () => window.clearTimeout(timer);
   }, [animating, generation]);
 

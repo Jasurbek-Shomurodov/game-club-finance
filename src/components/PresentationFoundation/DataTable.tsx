@@ -122,7 +122,7 @@ const STICKY_COLUMN_LAYER = { always: 'z-10', wide: 'sm:z-10' };
 
 const alignClass = { left: 'text-left', right: 'text-right tabular-nums', center: 'text-center' };
 
-/** Standard data table: sentence-case header, zebra hover, optional totals row. */
+/** Standard data table: micro-label header, hairline rows, a tinted hover, optional totals row. */
 export function DataTable<T>({
   columns,
   data,
@@ -178,7 +178,7 @@ export function DataTable<T>({
         }
       } : undefined}
       tabIndex={onRowClick ? 0 : undefined}
-      className={cn('transition-colors hover:bg-gray-50/80', stickyColumn && 'group/row', mobileCards && MOBILE_ROW, onRowClick && 'cursor-pointer focus-visible:bg-primary-50 focus-visible:outline-none', rowClassName?.(row, index))}
+      className={cn('transition-colors duration-fast hover:bg-gray-100', stickyColumn && 'group/row', mobileCards && MOBILE_ROW, onRowClick && 'cursor-pointer focus-visible:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-950', rowClassName?.(row, index))}
     >
       {columns.map((column, columnIndex) => {
         const content = column.render ? column.render(row, index) : String((row as Record<string, unknown>)[column.key] ?? '');
@@ -189,7 +189,7 @@ export function DataTable<T>({
         return (
         <td
           key={column.key}
-          className={cn(cellPadding, 'text-gray-800', alignClass[column.align ?? 'left'], columnIndex === 0 && stickyColumn && cn(stickyColumn, stickyColumnLayer, 'bg-surface group-hover/row:bg-gray-50', onRowClick && 'group-focus-visible/row:bg-primary-50'), column.className, column.cellClassName, mobileCards && (blank ? 'max-sm:hidden' : mobileCellClassName(mode, hasAction)))}
+          className={cn(cellPadding, 'text-gray-800', alignClass[column.align ?? 'left'], columnIndex === 0 && stickyColumn && cn(stickyColumn, stickyColumnLayer, 'bg-surface group-hover/row:bg-gray-100', onRowClick && 'group-focus-visible/row:bg-gray-100'), column.className, column.cellClassName, mobileCards && (blank ? 'max-sm:hidden' : mobileCellClassName(mode, hasAction)))}
         >
           <PresenceCell>
             {labelled && <span className={MOBILE_LABEL}>{column.header}</span>}
@@ -246,7 +246,7 @@ export function DataTable<T>({
                   scope="col"
                   className={cn(
                     cellPadding,
-                    'text-xs font-medium text-gray-500',
+                    'micro-label',
                     alignClass[column.align ?? 'left'],
                     stickyHeader && cn('sticky top-0 border-b border-gray-200 bg-surface', stickyColumn ? LAYER.header : 'z-20'),
                     columnIndex === 0 && stickyColumn && cn(stickyColumn, 'bg-surface', stickyHeader ? LAYER.corner : stickyColumnLayer),
@@ -260,7 +260,7 @@ export function DataTable<T>({
           </thead>
           {groups && data.length > 0 ? (
             groups.map((group) => ({ group, entries: shown.filter((entry) => entry.item.group === group.key) })).filter(({ entries }) => entries.length > 0).map(({ group, entries }) => (
-              <tbody key={group.key} className={cn('divide-y divide-gray-100 bg-surface', mobileCards && 'max-sm:block')}>
+              <tbody key={group.key} className={cn('divide-y divide-gray-200 bg-surface', mobileCards && 'max-sm:block')}>
                 <tr className={cn('bg-gray-50', mobileCards && 'max-sm:block')}>
                   <th
                     scope="colgroup"
@@ -281,7 +281,7 @@ export function DataTable<T>({
               </tbody>
             ))
           ) : (
-            <tbody className={cn('divide-y divide-gray-100 bg-surface', mobileCards && 'max-sm:block')}>
+            <tbody className={cn('divide-y divide-gray-200 bg-surface', mobileCards && 'max-sm:block')}>
               {withLiveIndex(shown).map(({ entry, index }) => renderRow(entry.item.row, index, entry.presence))}
             </tbody>
           )}

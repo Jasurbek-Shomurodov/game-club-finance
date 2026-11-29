@@ -7,7 +7,8 @@
  * Layout & surfaces: Card, CardHeader, CardBody, CardFooter, SectionHeading, PageHeader, TopBarSlotProvider
  * Actions:           Button, ButtonLink, IconButton, ActionMenu, Stepper, NavTab
  * Forms:             Field, Input, CurrencyInput, DecimalInput, Textarea, Select, NativeSelectOverlay, Checkbox, SearchInput, FilterMenu, NoteField/useEntryNoteGuard,
- *                    SegmentedControl, DatePicker, DateRangePicker, MonthPicker
+ *                    SegmentedControl, DatePicker, DateRangePicker, MonthPicker, MonthScrubber
+ * Progress:          NumberedSteps
  * Feedback:          InlineAlert, LoadErrorAlert, Toast/useToast, Modal, Drawer, ConfirmDialog/useConfirm, EmptyState, Disclosure, HelpButton,
  *                    Badge, Spinner, skeletons
  * Data display:      MetricCard, AmountCard, StatTile, DataTable, DetailList, DetailHero, Sparkline
@@ -51,6 +52,8 @@ export { LoadErrorAlert, type LoadErrorAlertProps } from './LoadErrorAlert';
 export { ThemeToggle } from './ThemeToggle';
 export { AmountCard, MetricCard, MetricMoney, StatTile, metricGridClassName, metricToneClassName, toneForAmount, type MetricTone } from './MetricCard';
 export { Modal } from './Modal';
+export { MonthScrubber, type MonthScrubberProps } from './MonthScrubber';
+export { NumberedSteps, type NumberedStep, type NumberedStepsProps } from './NumberedSteps';
 export { NavTab, type NavTabProps } from './NavTab';
 export { NoteField, useEntryNoteGuard, type EntryNoteGuard, type NoteFieldProps } from './NoteField';
 export { PageHeader } from './PageHeader';

@@ -2,9 +2,9 @@ import type { Config } from "tailwindcss";
 import plugin from 'tailwindcss/plugin';
 
 /**
- * Design tokens. One cobalt accent for actions and the current page; slate
- * neutrals with a slight blue tint; green/red/amber reserved for meaning
- * (money in, money out, needs attention).
+ * Design tokens, premium minimal (DESIGN.md): ink on a near-white canvas,
+ * black primary buttons, neutral zinc greys; green/red/amber reserved for
+ * meaning (money in, money out, needs attention).
  *
  * Every colour resolves through a CSS variable declared in globals.css, where
  * the dark set is swapped in under `prefers-color-scheme: dark`. `<alpha-value>`
@@ -34,12 +34,14 @@ const config: Config = {
         sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
       },
       colors: {
-        // Card / panel background: white in light mode, a raised dark slate in dark mode.
+        // Card / panel background: white in light mode, a raised near-black in dark mode.
         surface: "rgb(var(--c-surface) / <alpha-value>)",
+        // A marker raised out of a muted track: white in light mode, lighter than the track in dark mode.
+        raised: "rgb(var(--c-raised) / <alpha-value>)",
         // Text on a filled accent (primary/success/danger buttons): white in light mode,
         // dark ink in dark mode where the accent fills are light.
         "on-accent": "rgb(var(--c-on-accent) / <alpha-value>)",
-        // Slate-tinted neutrals replace Tailwind's pure greys everywhere.
+        // Neutral zinc greys replace Tailwind's palette everywhere; 950 is the ink.
         gray: scale("gray", [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]),
         primary: scale("primary", [50, 100, 200, 300, 400, 500, 600, 700, 800, 900]),
         success: scale("success", [50, 100, 500, 600, 700]),
@@ -55,14 +57,29 @@ const config: Config = {
       ringOffsetColor: {
         DEFAULT: "rgb(var(--c-gray-50))",
       },
+      // Controls 10px, cards 12px, dialogs 20px (--radius-control, --radius-card).
       borderRadius: {
-        xl: "0.875rem",
-        "2xl": "1.125rem",
+        xl: "var(--radius-control)",
+        "2xl": "var(--radius-card)",
+        "3xl": "1.25rem",
       },
+      // Theme-aware through CSS variables (globals.css): soft and wide in light, deeper and tighter in dark.
       boxShadow: {
-        sm: "0 1px 2px rgba(11, 16, 24, 0.04)",
-        card: "0 1px 2px rgba(11, 16, 24, 0.04), 0 2px 8px rgba(11, 16, 24, 0.04)",
-        pop: "0 4px 12px rgba(11, 16, 24, 0.08), 0 12px 40px rgba(11, 16, 24, 0.10)",
+        sm: "var(--shadow-sm)",
+        card: "var(--shadow-card)",
+        float: "var(--shadow-float)",
+        pop: "var(--shadow-pop)",
+      },
+      transitionDuration: {
+        fast: "var(--motion-fast)",
+        base: "var(--motion-base)",
+        slow: "var(--motion-slow)",
+        exit: "var(--motion-exit)",
+      },
+      transitionTimingFunction: {
+        out: "var(--ease-out)",
+        in: "var(--ease-in)",
+        spring: "var(--ease-spring)",
       },
     },
   },

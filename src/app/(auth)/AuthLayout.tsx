@@ -18,14 +18,14 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       <aside className="relative hidden flex-col justify-between overflow-hidden bg-panel p-10 text-on-panel lg:flex xl:p-14">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-primary-600/40 blur-3xl"
+          className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-on-panel/10 blur-3xl"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-primary-400/20 blur-3xl"
+          className="pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-on-panel/5 blur-3xl"
         />
         <div className="relative flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-600 text-on-accent">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-on-panel/10 text-on-panel ring-1 ring-on-panel/15">
             <Gamepad2 size={20} aria-hidden="true" />
           </span>
           <span className="text-base font-semibold">{tn('appName')} · {tn('appSubtitle')}</span>

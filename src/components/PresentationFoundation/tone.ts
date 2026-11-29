@@ -4,14 +4,16 @@
  * on every page:
  *
  *   neutral   no meaning, structure only
- *   primary   the app's accent: actions, the current thing, debts repaid
+ *   primary   the app's accent, which is ink: actions, the current thing, debts repaid
  *   success   money in, profit, done
  *   danger    money out, loss, debt
  *   warning   needs attention
  *   bar       the bar's side of the business (orange)
  *   reserve   the owner's reserve and other set-aside money (purple)
  *
- * The game club's own identity colour is `primary`.
+ * The game club's own identity colour is `primary`. Since the premium
+ * minimal redesign (DESIGN.md) the accent is ink, not a hue: black on the
+ * light canvas, near-white on the dark one.
  */
 export type Tone = 'neutral' | 'primary' | 'success' | 'danger' | 'warning' | 'bar' | 'reserve';
 
@@ -37,11 +39,11 @@ export const toneClasses: Record<Tone, ToneClasses> = {
     hover: 'hover:border-gray-300',
   },
   primary: {
-    text: 'text-primary-700',
-    chip: 'bg-primary-50 text-primary-600',
-    surface: 'border-primary-100 bg-primary-50/50',
-    solid: 'bg-primary-500',
-    hover: 'hover:border-primary-300',
+    text: 'text-gray-950',
+    chip: 'bg-gray-100 text-gray-900',
+    surface: 'border-gray-200 bg-gray-100/60',
+    solid: 'bg-gray-950',
+    hover: 'hover:border-gray-400',
   },
   success: {
     text: 'text-success-600',

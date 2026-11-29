@@ -9,12 +9,12 @@ type IconButtonSize = 'sm' | 'md' | 'lg';
 type IconButtonShape = 'square' | 'round';
 
 const variantClasses: Record<IconButtonVariant, string> = {
-  outline: 'border border-gray-200 bg-surface text-gray-700 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-950',
+  outline: 'border border-gray-200 bg-surface text-gray-700 hover:border-gray-300 hover:bg-gray-100 hover:text-gray-950',
   ghost: 'text-gray-500 hover:bg-gray-100 hover:text-gray-900',
-  soft: 'bg-primary-50 text-primary-700 hover:bg-primary-100',
+  soft: 'bg-gray-100 text-gray-900 hover:bg-gray-200',
   danger: 'text-gray-500 hover:bg-danger-50 hover:text-danger-600 focus-visible:ring-danger-500',
   // Filled, like the `Button` variants of the same name.
-  primary: 'bg-primary-600 text-on-accent hover:bg-primary-700 dark:hover:bg-primary-400',
+  primary: 'bg-primary-600 text-on-accent hover:bg-primary-600/85',
   success: 'bg-success-600 text-on-accent hover:bg-success-700 focus-visible:ring-success-500',
 };
 
@@ -22,7 +22,8 @@ const variantClasses: Record<IconButtonVariant, string> = {
 const variantShadow: Partial<Record<IconButtonVariant, string>> = { outline: 'shadow-sm', primary: 'shadow-sm', success: 'shadow-sm' };
 
 const shapeClasses: Record<IconButtonShape, string> = {
-  square: 'rounded-xl',
+  // Gives by --press when pressed, like `Button`.
+  square: 'rounded-xl motion-safe:active:enabled:scale-[var(--press)]',
   // The one floating action of a bar (the bottom navigation's "+"): a lifted
   // circle that dips when pressed, with a hit area 6px wider than it looks.
   round: "relative rounded-full shadow-pop active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-offset-2 before:absolute before:-inset-1.5 before:content-['']",
@@ -59,7 +60,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       title={label}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
+        'inline-flex shrink-0 items-center justify-center transition duration-fast ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
         variantClasses[variant],
         shape === 'square' && variantShadow[variant],
         shapeClasses[shape],

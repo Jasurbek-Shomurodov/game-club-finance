@@ -13,8 +13,8 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Need | Use |
 |---|---|
 | Page title, tabs, actions, back link | `PageHeader` |
-| White panel / section | `Card` (+ `SectionHeading`, `CardHeader`, `CardBody`, `CardFooter`) |
-| Any clickable action | `Button` (`variant`: primary, outline, secondary, ghost, danger, dangerOutline, success), `ButtonLink` for navigation (`download`, or `target="_blank"`, makes it a plain link out of the app), `IconButton` for icon-only (`variant`: outline, ghost, soft, danger, primary, success; `size`: sm, md, `lg` = 44 px beside a `Button`; `shape="round"` for the one floating circular action of a bar, with `variant="primary"` and `size="lg"`) |
+| White panel / section | `Card` (+ `SectionHeading`, `CardHeader`, `CardBody`, `CardFooter`). `SectionHeading size="label"` is the micro-label heading of a part inside a card ("Day by day", "By weekday") |
+| Any clickable action | `Button` (`variant`: primary (ink fill), outline, secondary (surface + hairline), ghost, danger, dangerOutline, success; `arrow` appends the call-to-action arrow, for the one primary action of a screen), `ButtonLink` (also takes `arrow`) for navigation (`download`, or `target="_blank"`, makes it a plain link out of the app), `IconButton` for icon-only (`variant`: outline, ghost, soft, danger, primary, success; `size`: sm, md, `lg` = 44 px beside a `Button`; `shape="round"` for the one floating circular action of a bar, with `variant="primary"` and `size="lg"`) |
 | More actions than fit in a row | `ActionMenu` (`label`, `items`: `{ label, icon?, onSelect, disabled?, tone?: 'danger' }`): the three-dots button and its menu |
 | A filter that takes several values (categories, payment methods) | `FilterMenu` (`label`, `allLabel`, `options`: `{ value, label, icon?, group? }`, `groups`: `{ key, label }`, `value`: chosen values, empty = all, `onChange`, `summary(first, more)` for the "Rent +2" text). Rows are checkboxes that keep the menu open; the first row clears, a group header ticks its group (mixed when part of it is chosen); the button wears the selected ring and a count while anything is chosen. It opens through the same popover as `ActionMenu` (`useAnchoredMenu`); on phones the list spans the screen |
 | Text / money / select / textarea | `Field` + `Input` / `CurrencyInput` / `DecimalInput` / `Select` / `Textarea` / `Checkbox` |
@@ -25,7 +25,9 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Search box | `SearchInput` (forwards its ref and `id`, `role`, `aria-controls`, `aria-expanded`, `aria-activedescendant`, `aria-autocomplete`, `onKeyDown`, `autoComplete`, `autoCorrect`, `spellCheck`, `enterKeyHint` to the input, so it can be a combobox over a list of results; `variant="bare"` is the borderless 56 px line that heads a dialog; `clearable={false}` drops the clear button; `trailing` for a keyboard hint) |
 | A custom-looking row that picks from a native list (the sidebar's club switcher) | `NativeSelectOverlay` (`display`: what shows; `children`: the `<option>`s; always `aria-label`). The invisible `<select>` covers the row, and the row carries the focus ring |
 | An item of a bottom tab bar | `NavTab` (`icon`, `label`, `active`, `badge`; with `href` a link that sets `aria-current`, without it a button) |
-| Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips; `size="lg"` for a big payment-method picker) |
+| Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips, tabs; `size="lg"` for a big payment-method picker). solid and soft are a muted track with a sliding white marker, tabs an ink underline that slides (and grows in when the tabs first appear), chips turn ink when chosen |
+| A flow with real steps | `NumberedSteps` (`steps`: `{ label }[]`, `current` zero-based, `onSelect` makes passed steps buttons, `label`): "01 02 03" micro-labels over 2px hairlines, passed steps ink, the current line grows in; an ordered list with `aria-current="step"`. Never invent steps for one form |
+| Recent months on one track | `MonthScrubber` (`value` YYYY-MM, `onChange`, `max`, `min?`, `months` = 12, `label?`): press or drag to pick, ←/→/Home/End, the thumb springs; a `role="slider"` read as the month and year. It sits beside a `MonthPicker` where it fits; the picker stays for older months and on phones |
 | Whole-number quantity | `Stepper` |
 | Dates and months | `DatePicker`, `DateRangePicker`, `MonthPicker` |
 | Save results, errors, notes | `InlineAlert` (inline; `size="sm"` inside a form row) or `useToast` (transient) |
@@ -47,12 +49,18 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Loading | `Skeleton`, `SkeletonCard` from `charts/ChartSkeletons` (`padding`: sm, md, like `Card`), `MetricGridSkeleton`, `TableSkeleton`, `FormSkeleton`, `DetailListSkeleton`, `EmployeeCardGridSkeleton`, `ChartSkeleton`, `PageSkeleton` |
 | Loading in a page's own shape | A `<Page>Skeleton.tsx` beside the page (dashboard, reports, financial analysis, reserve, owner profit), used by its `loading.tsx`, its Suspense fallback and in-page loading, wrapped in `SkeletonStatus` for the "Loading…" announcement. A new card or chart exports its own `<Name>Skeleton` (`SideGlanceCardSkeleton`, `SideScorecardSkeleton`). Update the skeleton whenever the layout changes |
 
-Design rules ("quiet surfaces, loud numbers"):
+Design rules ("quiet surfaces, loud numbers", premium minimal; see `DESIGN.md`):
 
-- One accent (`primary-*`) for actions and the current nav item. Colour is
-  reserved for meaning: `success` money in / profit, `danger` money out /
-  debts, `warning` needs attention. Never tint a section just to label it;
-  `Card tone` is deliberately faint and should be rare.
+- The accent is ink: primary buttons are black (white in dark), the current
+  nav item is ink text on the muted fill, a selected card wears a 1px ink
+  ring. Colour is reserved for meaning: `success` money in / profit, `danger`
+  money out / debts, `warning` needs attention. Never tint a section just to
+  label it; `Card tone` is deliberately faint and should be rare.
+- Cards are 12px rounded (`rounded-2xl`) with a hairline and `shadow-card`;
+  controls are 10px (`rounded-xl`); dialogs 20px (`rounded-3xl`).
+- Labels of figures, table headers and nav group headings are micro-labels
+  (`micro-label`: 11px uppercase, tracked, muted); titles and figures are
+  `display-tight` (bold, −0.025em).
 - Numbers are the loudest thing on a page: `MetricCard`/`AmountCard`/
   `StatTile` set them bold with tight tracking and the currency as a small
   muted suffix on the same line. The icon sits on a small tile toned by what
@@ -103,13 +111,16 @@ Rules of thumb:
   `trapFocus` from `./Modal` to join it.
 - Overlays animate through `./motion`: `usePresence` keeps an overlay mounted
   while it plays its exit, and `backdropMotion`/`sheetMotion`/`slideMotion`
-  give the shared fade, bottom-sheet/scale and side-slide transitions (skipped
-  for reduced motion). `Modal` holds its last open content while closing, so
+  give the shared fade, bottom-sheet/scale (from 0.97) and side-slide
+  transitions: in on `duration-base ease-out` (250ms), out on
+  `duration-exit ease-in` (140ms, `DIALOG_EXIT_MS`). Under reduced motion they
+  only fade, in 150ms. `Modal` holds its last open content while closing, so
   callers may clear the state that fed it as soon as it closes.
-- Menus and popovers open through `popoverMotion` (fade and grow from the control) on the picker layer (`z-[80]`, above `Modal`), and register with the modal stack like `ActionMenu` does.
+- Menus and popovers open through `popoverMotion` (fade and grow from 0.97 out of the control) on the picker layer (`z-[80]`, above `Modal`), and register with the modal stack like `ActionMenu` does.
 - `SegmentedControl` is a radio group: one Tab stop, arrow keys move and select.
-  In the `soft` and `tabs` variants one shared pill/underline glides to the
-  selected option.
+  In the `solid`, `soft` and `tabs` variants one shared marker/underline glides
+  to the selected option (250ms, ease-out; the underline moves by transform
+  alone).
 - Toasts appear at the top on phones (never over a bottom sheet's Save button)
   and bottom-right on larger screens; errors stay 8 s and pause on hover/focus.
   They slide in and out, and a thin countdown bar is their timer.
@@ -120,17 +131,25 @@ Rules of thumb:
   and render each entry with `PresenceItem`. Up to three changes at once
   animate; a bigger change (another month, a filter) is shown at once.
 
-Motion (globals.css, "Motion system"; all of it is skipped under reduced motion):
+Motion (globals.css, "Motion system"; tokens `--motion-fast` 150ms,
+`--motion-base` 250ms, `--motion-slow` 400ms, `--motion-exit` 140ms, curves
+`--ease-out`, `--ease-in`, `--ease-spring`, also as Tailwind `duration-*` and
+`ease-*`). Under reduced motion nothing moves or scales; arrivals only fade:
 
 - Pages arrive on their own: the shell's `.page-enter` staggers each page's
-  top-level sections, and whatever replaces a skeleton rises in the same way.
-  Mark a grid or list `stagger` to cascade its items; mark a meter's fill
-  `grow-x` so it fills from its start edge.
+  top-level sections (rise 12px and fade, 40ms apart, none later than 200ms),
+  and whatever replaces a skeleton rises in the same way. Mark a grid or list
+  `stagger` to cascade its items; mark a meter's fill `grow-x` (400ms) so it
+  fills from its start edge; `pop-in` springs a chip or count in.
 - `Skeleton` is a shimmer sweep, not a pulse. Keep using `Skeleton` and the
   page-shaped `<Page>Skeleton`; never write `animate-pulse`.
-- Tappable surfaces get `.tappable` (hover lift, press dip) from `Card`,
+- Tappable surfaces get `.tappable` (lift by `--lift` onto `shadow-float` under
+  a fine pointer, give by `--press-wide` when pressed) from `Card`,
   `MetricCard`, `AmountCard`, `StatTile` and `TappableSurface`. A hand-built
-  row button may add the class itself.
+  row button may add the class itself; a small control takes `.tappable-sm`
+  (gives by `--press`). `Button` and `IconButton` press by `--press` on their own.
+- `.cta-arrow` (through `Button arrow`) nudges the arrow 3px ahead on hover and
+  focus with the spring, mirrored right to left.
 - These animations fill backwards only, so nothing keeps a transform after it
   has played (sticky headers and fixed children are safe). Do not animate with
   `forwards`/`both` on a container.

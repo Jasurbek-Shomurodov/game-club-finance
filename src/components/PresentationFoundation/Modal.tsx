@@ -200,16 +200,16 @@ export function Modal({
         aria-busy={locked || undefined}
         tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-[calc(100dvh-1rem)] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-pop outline-none sm:rounded-2xl',
+          'relative z-10 flex max-h-[calc(100dvh-1rem)] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-pop outline-none sm:rounded-3xl',
           sizeClasses[size],
           sheetMotion(visible),
           className,
         )}
       >
         {(content.title || content.description) && (
-          <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 short:py-2 sm:px-6">
+          <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4 short:py-2 sm:px-6">
             <div className="min-w-0">
-              {content.title && <h2 id={titleId} className="break-words text-lg font-bold tracking-tight text-gray-950">{content.title}</h2>}
+              {content.title && <h2 id={titleId} className="display-tight break-words text-[length:var(--type-display)] leading-tight text-gray-950">{content.title}</h2>}
               {content.description && <p id={descriptionId} className="mt-1 text-sm text-gray-500 short:sr-only">{content.description}</p>}
             </div>
             <button
@@ -218,7 +218,7 @@ export function Modal({
               onClick={requestClose}
               disabled={locked}
               aria-label={tc('close')}
-              className="-mr-2 -mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50"
+              className="-mr-2 -mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-500 transition duration-fast hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-50"
             >
               <X size={18} />
             </button>
@@ -226,7 +226,7 @@ export function Modal({
         )}
         <div className={cn('min-h-0 flex-1 overflow-y-auto', padding === 'md' && 'px-5 py-5 short:py-3 sm:px-6', padding === 'md' && !content.footer && 'pb-[max(1.25rem,env(safe-area-inset-bottom))]', bodyClassName)}>{content.children}</div>
         {content.footer && (
-          <div className="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50/80 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] short:flex-row short:justify-end short:py-2 short:[&>*]:flex-1 sm:flex-row sm:justify-end sm:px-6 sm:short:[&>*]:flex-none">
+          <div className="flex flex-col-reverse gap-2 border-t border-gray-200 bg-surface px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] short:flex-row short:justify-end short:py-2 short:[&>*]:flex-1 sm:flex-row sm:justify-end sm:px-6 sm:short:[&>*]:flex-none">
             {content.footer}
           </div>
         )}

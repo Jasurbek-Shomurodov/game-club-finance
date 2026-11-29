@@ -44,7 +44,7 @@ export function Toast({ message, type, onClose, durationMs }: ToastProps) {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
       className={cn(
-        'fixed left-4 right-4 top-[max(1rem,env(safe-area-inset-top))] z-[90] flex items-center gap-3 overflow-hidden rounded-xl px-4 py-3 text-sm font-medium shadow-pop sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:top-auto sm:max-w-sm',
+        'fixed left-4 right-4 top-[max(1rem,env(safe-area-inset-top))] z-[90] flex items-center gap-3 overflow-hidden rounded-2xl px-4 py-3 text-sm font-medium shadow-pop sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:left-auto sm:top-auto sm:max-w-sm',
         type === 'success' ? 'bg-gray-950 text-gray-50' : 'bg-danger-600 text-on-accent',
         toastMotion(visible),
       )}

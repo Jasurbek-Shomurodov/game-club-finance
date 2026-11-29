@@ -63,12 +63,12 @@ export function ConfirmDialog({
             <TriangleAlert size={22} aria-hidden="true" />
           </span>
         ) : (
-          <span className="mt-0.5 shrink-0 text-primary-600">
+          <span className="mt-0.5 shrink-0 text-gray-950">
             <Info size={22} aria-hidden="true" />
           </span>
         )}
         <div className="min-w-0">
-          <h2 id={titleId} className="text-base font-bold text-gray-950">{title}</h2>
+          <h2 id={titleId} className="display-tight text-[length:var(--type-display)] leading-tight text-gray-950">{title}</h2>
           {description && <div className="mt-1 text-sm leading-6 text-gray-600">{description}</div>}
           {error && <p role="alert" className="mt-3 text-sm font-semibold text-danger-600">{error}</p>}
         </div>

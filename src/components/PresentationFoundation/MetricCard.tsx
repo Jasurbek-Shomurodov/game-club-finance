@@ -32,9 +32,12 @@ export function toneForAmount(amount: number, positive: MetricTone = 'success'):
   return amount < 0 ? 'danger' : positive;
 }
 
-// Big numbers: tight tracking, one line where the width allows, and a
-// smaller step on phones so "68 314 000 сум" never wraps mid-number.
-const metricValueClassName = 'break-words text-xl font-bold leading-none tracking-tight tabular-nums max-[400px]:text-lg sm:text-2xl';
+// Big numbers: display weight and tracking (`display-tight`), tabular digits,
+// one line where the width allows, and a smaller step on phones so
+// "68 314 000 сум" never wraps mid-number. From `sm` up the figure sits at
+// 24px, the floor of `--type-stat`; it does not grow with the viewport because
+// five-up rows at 1280–1536px would push a long amount out of its card.
+const metricValueClassName = 'display-tight break-words text-xl leading-none tabular-nums max-[400px]:text-lg sm:text-2xl';
 
 /**
  * Grid for a row of MetricCards. Phones get two cards to a line (an odd last
@@ -100,7 +103,7 @@ export function MetricCard({
     >
       <div className="flex items-center gap-2">
         {Icon && <IconChip icon={Icon} size="sm" tone={chipTone(tone, accent)} className={iconClassName} />}
-        <p className="min-w-0 hyphens-auto break-words text-[13px] font-medium text-gray-500">{label}</p>
+        <p className="micro-label min-w-0 hyphens-auto break-words">{label}</p>
       </div>
       {loading ? (
         <div className="mt-3 space-y-2" role="status" aria-label={tc('loading')}>
@@ -190,7 +193,7 @@ export function AmountCard({
     >
       <div className="flex items-center gap-2">
         <IconChip icon={Icon} size="sm" tone={chipTone(tone, accent)} className={iconClassName} />
-        <p className="min-w-0 hyphens-auto break-words text-[13px] font-medium text-gray-500">{label}</p>
+        <p className="micro-label min-w-0 hyphens-auto break-words">{label}</p>
       </div>
       {loading ? (
         <div className="mt-3 space-y-2" role="status" aria-label={tc('loading')}>
@@ -221,7 +224,7 @@ export function AmountCard({
         ))
       ) : helper ? <p className="mt-2 text-xs leading-5 text-gray-500">{helper}</p> : null}
       {!loading && subMetric ? (
-        <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-gray-100 pt-3">
+        <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-gray-200 pt-3">
           <p className="text-xs font-medium text-gray-500">{subMetric.label}</p>
           <p className="shrink-0 text-sm font-semibold tabular-nums text-gray-800">
             {subMetric.amount === null ? (
@@ -274,20 +277,20 @@ export function StatTile({
       onClick={onClick}
       selected={selected}
       className={cn(
-        'min-w-0 rounded-xl',
+        'min-w-0 rounded-2xl',
         variant === 'card' && 'border border-gray-200 bg-surface px-4 py-3',
-        variant === 'soft' && 'bg-gray-50 px-4 py-3',
+        variant === 'soft' && 'bg-gray-100 px-4 py-3',
         align === 'center' && 'text-center',
         (href || onClick) && 'pr-8',
-        (href || onClick) && variant === 'flat' && 'rounded-lg hover:bg-gray-50',
+        (href || onClick) && variant === 'flat' && 'rounded-lg hover:bg-gray-100',
         className,
       )}
     >
       <div className={cn('flex items-center gap-1.5', align === 'center' && 'justify-center')}>
         {Icon && <Icon size={13} className={cn('shrink-0 text-gray-400', iconClassName)} aria-hidden="true" />}
-        <p className="text-xs font-medium text-gray-500">{label}</p>
+        <p className="micro-label">{label}</p>
       </div>
-      <p className={cn('mt-1 break-words font-bold leading-tight tracking-tight tabular-nums', size === 'sm' ? 'text-base' : 'text-lg', metricToneClassName[tone])}>
+      <p className={cn('display-tight mt-1 break-words leading-tight tabular-nums', size === 'sm' ? 'text-base' : 'text-lg', metricToneClassName[tone])}>
         {typeof value === 'string' ? <RollingText text={value} /> : value}
         {unit && <span className="ml-1 text-xs font-medium tracking-normal text-gray-500">{unit}</span>}
       </p>

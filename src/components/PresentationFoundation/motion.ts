@@ -3,8 +3,11 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 
-/** Exit length shared by dialogs, sheets and pickers; matches `duration-[250ms]` below. */
-export const DIALOG_EXIT_MS = 250;
+/** Exit length shared by dialogs, sheets, pickers and toasts: `--motion-exit` (globals.css), `duration-exit` below. */
+export const DIALOG_EXIT_MS = 140;
+
+/** An arrival or a settle: `--motion-base` (globals.css). Rows folding in and out (`useListPresence`) take this long. */
+export const MOTION_BASE_MS = 250;
 
 /**
  * Enter/exit state for an overlay. `mounted` keeps it in the DOM until the
@@ -55,7 +58,19 @@ function shallowEqual<T extends object>(a: T, b: T): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.is(a[key], b[key]));
 }
 
-const MOTION = 'duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+/**
+ * Overlays arrive on the base time with the ease-out curve and leave sooner
+ * (`--motion-exit`) with the ease-in curve. Under reduced motion nothing
+ * travels or scales (every offset below is `motion-safe:`): the overlay only
+ * fades, in at most 150ms and out within the exit time, so the fade always
+ * ends before `DIALOG_EXIT_MS` unmounts it.
+ */
+function timing(visible: boolean) {
+  return cn(
+    visible ? 'duration-base ease-out motion-reduce:duration-fast' : 'duration-exit ease-in motion-reduce:duration-exit',
+    'motion-reduce:transition-opacity',
+  );
+}
 
 /**
  * The one scrim behind every dialog, sheet, drawer and picker. Plain black on
@@ -66,39 +81,39 @@ export const SCRIM_CLASS = 'bg-black/40 backdrop-blur-[2px]';
 
 /** Dimmed, blurred backdrop that fades with the dialog. */
 export function backdropMotion(visible: boolean) {
-  return cn('transition-opacity', MOTION, visible ? 'opacity-100' : 'opacity-0');
+  return cn('transition-opacity', timing(visible), visible ? 'opacity-100' : 'opacity-0');
 }
 
-/** Bottom sheet that slides up on phones; a card that fades and scales in from `sm` up. */
+/** Bottom sheet that slides up on phones; a card that fades and scales in from 0.97 from `sm` up. */
 export function sheetMotion(visible: boolean) {
   return cn(
     'transition-[transform,opacity]',
-    MOTION,
+    timing(visible),
     visible
-      ? 'translate-y-0 sm:scale-100 sm:opacity-100'
-      : 'translate-y-full sm:translate-y-3 sm:scale-95 sm:opacity-0',
+      ? 'translate-y-0 opacity-100 sm:scale-100'
+      : 'motion-safe:translate-y-full motion-reduce:opacity-0 sm:opacity-0 motion-safe:sm:translate-y-3 motion-safe:sm:scale-[0.97]',
   );
 }
 
 /** Side panel that slides in from the given edge. */
 export function slideMotion(visible: boolean, side: 'left' | 'right') {
   return cn(
-    'transition-transform',
-    MOTION,
-    visible ? 'translate-x-0' : side === 'left' ? '-translate-x-full' : 'translate-x-full',
+    'transition-[transform,opacity]',
+    timing(visible),
+    visible ? 'translate-x-0 opacity-100' : cn(side === 'left' ? 'motion-safe:-translate-x-full' : 'motion-safe:translate-x-full', 'motion-reduce:opacity-0'),
   );
 }
 
-/** Menu or popover that fades and grows out of the control that opened it (set the `origin-*` on the element). */
+/** Menu or popover that fades and grows out of the control that opened it, from 0.97 (set the `origin-*` on the element). */
 export function popoverMotion(visible: boolean) {
-  return cn('transition-[transform,opacity]', MOTION, visible ? 'scale-100 opacity-100' : 'scale-95 opacity-0');
+  return cn('transition-[transform,opacity]', timing(visible), visible ? 'scale-100 opacity-100' : 'opacity-0 motion-safe:scale-[0.97]');
 }
 
 /** Toast that drops in from the top on phones and rises from the bottom from `sm` up. */
 export function toastMotion(visible: boolean) {
   return cn(
     'transition-[transform,opacity]',
-    MOTION,
-    visible ? 'translate-y-0 opacity-100' : '-translate-y-3 opacity-0 sm:translate-y-3',
+    timing(visible),
+    visible ? 'translate-y-0 opacity-100' : 'opacity-0 motion-safe:-translate-y-3 motion-safe:sm:translate-y-3',
   );
 }

@@ -6,7 +6,7 @@ interface NavTabBase {
   /** A lucide icon component; drawn at 20px, a little heavier when active. */
   icon: ElementType;
   label: ReactNode;
-  /** The current screen: accent colour, and `aria-current="page"` on a link. */
+  /** The current screen: ink, and `aria-current="page"` on a link. */
   active?: boolean;
   /** A count on the icon's corner (something behind this tab is waiting). */
   badge?: number;
@@ -25,7 +25,7 @@ type NavTabButtonProps = NavTabBase
 export type NavTabProps = NavTabLinkProps | NavTabButtonProps;
 
 const navTabClassName =
-  'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-xs leading-tight transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500';
+  'flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-xs leading-tight transition-colors duration-fast motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500';
 
 /**
  * One item of a bottom tab bar: the icon over a 12px label, 56px tall, sharing
@@ -34,7 +34,7 @@ const navTabClassName =
  */
 export function NavTab(props: NavTabProps) {
   const { icon: Icon, label, active = false, badge = 0, className, ...rest } = props;
-  const classes = cn(navTabClassName, active ? 'font-semibold text-primary-700' : 'font-medium text-gray-500 hover:text-gray-950', className);
+  const classes = cn(navTabClassName, active ? 'font-semibold text-gray-950' : 'font-medium text-gray-500 hover:text-gray-950', className);
   const content = (
     <>
       <span className="relative">

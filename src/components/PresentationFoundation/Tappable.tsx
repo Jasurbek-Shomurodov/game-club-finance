@@ -15,10 +15,12 @@ export interface TappableCardProps {
 
 /**
  * Hover lift, press dip (`.tappable`, globals.css) and the focus ring every
- * tappable surface shares. `group` lets children react to the hover.
+ * tappable surface shares: under a fine pointer the surface floats up onto
+ * `shadow-float` and its hairline firms up. `group` lets children react to
+ * the hover.
  */
 export const tappableClassName =
-  'tappable group relative block w-full text-left hover:border-gray-300 hover:shadow-pop ' +
+  'tappable group relative block w-full text-left hover:border-gray-300 [@media(hover:hover)]:hover:shadow-float ' +
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2';
 
 /**
@@ -26,8 +28,8 @@ export const tappableClassName =
  * or a plain `div` from the same classes, and draws the corner chevron that
  * says "this opens". Cards, metric cards and stat tiles are all built on it.
  */
-/** The ring a tappable surface wears while the filter it stands for is on. */
-export const selectedClassName = 'border-primary-400 ring-1 ring-primary-400';
+/** The ring a tappable surface wears while the filter it stands for is on: a 1px ink ring over an ink hairline. */
+export const selectedClassName = 'border-gray-950 ring-1 ring-gray-950 hover:border-gray-950';
 
 export function TappableSurface({ href, onClick, selected, className, chevron = true, label, expanded, controls, fit = false, children }: TappableCardProps & {
   className?: string;
@@ -47,7 +49,7 @@ export function TappableSurface({ href, onClick, selected, className, chevron = 
     <ChevronRight
       size={15}
       aria-hidden="true"
-      className="absolute right-3 top-3.5 text-gray-300 transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-primary-600 sm:top-4"
+      className="absolute right-3 top-3.5 text-gray-400 transition-[color,transform] duration-base ease-out motion-safe:group-hover:translate-x-0.5 group-hover:text-gray-950 sm:top-4"
     />
   ) : null;
   if (href) {

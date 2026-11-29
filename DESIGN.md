@@ -12,72 +12,107 @@ If this file and a source disagree, the source wins; fix this file.
 
 ## 1. Visual theme and atmosphere
 
-A finance tool an owner opens every morning. Calm, dense without being
-cramped, and the same in three languages and two themes.
+Premium minimal, the one design language shared by all of the owner's apps
+since 29 November 2026 (finance-app `docs/design-language.md` is the shared
+spec; this file maps it onto this repo). A finance tool an owner opens every
+morning: calm, dense without being cramped, the same in three languages and
+two themes.
 
+- **Ink on a near-white canvas.** White cards with a hairline and a soft, wide
+  shadow float on a `#fafafa` canvas; text and primary buttons are black.
+  Dark mode is the same roles on a neutral near-black (`#0a0a0a` canvas,
+  `#141414` cards), white ink and white primary buttons.
 - **Quiet surfaces, loud numbers.** Cards are plain; the figure is the loudest
-  thing on the screen.
+  thing on the screen, bold and tight with tabular digits.
 - **Colour means something or it is not used.** Green is money in, red or
   salmon is money out, amber needs attention, orange is the bar, purple is the
-  owner reserve, the accent is the app and the game club.
-- **Two themes from one set of class names.** Light is a slate-tinted white
-  with a blue accent. Dark is a green-tinted near-black with one teal accent.
-  Components never branch on the theme.
+  owner reserve. The accent is ink, not a hue: actions, the current page and
+  the game club read in black (white in dark).
+- **Two themes from one set of class names.** Components never branch on the
+  theme.
 - The public site (`src/app/(public)`, `src/components/showcase`) is a separate,
-  always-dark marketing look with its own stylesheet (`showcase.css`): one
-  accent (violet) for actions, lime only for "open now", prices and savings,
-  white headings, and photos for the rest of the colour. These rules are for
-  the admin app.
+  always-dark look with its own stylesheet (`showcase.css`), in the same
+  language on a neutral near-black: `#0a0a0a` canvas, `#141414` cards,
+  `#27272a` hairlines, bold tight white display headings, micro-label
+  eyebrows, and the booking call to action inverted (white fill, ink label,
+  `.cta-arrow`). Violet is only a small accent; lime only means "open now",
+  prices and savings; photos carry the rest of the colour. The other rules in
+  this file are for the admin app.
 
 ## 2. Colour palette and roles
 
 Tokens are RGB triplets (`--c-*`) used through Tailwind classes. Never write a
 hex value, `white`, `black` or a raw Tailwind palette (`slate`, `emerald`).
+The design-language role is given for each, so the other apps' names map.
 
-| Role | Class family | Light | Dark |
+| Role (design language) | Class family | Light | Dark |
 |---|---|---|---|
-| Page background | `bg-gray-50` | `247 248 250` | `16 20 18` |
-| Card surface | `bg-surface` | `255 255 255` | `24 30 27` |
-| Hairline border | `border-gray-200` | `227 231 238` | `48 59 51` |
-| Body text | `text-gray-950` / `900` | `11 16 24` | `247 250 248` |
-| Muted text (smallest allowed for text) | `text-gray-500` | `102 112 133` | `140 155 145` |
-| Icons, placeholders only | `text-gray-400` | `152 162 179` | `104 119 109` |
-| Accent (actions, game club) | `primary-600` | `47 82 224` | `92 200 185` |
-| Text on a filled accent | `text-on-accent` | `255 255 255` | `5 46 42` |
-| Money in, profit | `success-600` | `14 138 93` | `76 195 138` |
-| Money out, loss, debt | `danger-600` | `199 55 49` | `240 160 150` |
-| Needs attention | `warning-600` | `192 127 18` | `223 184 131` |
-| The bar | `orange-600` | `217 100 26` | `242 168 120` |
+| Page background (`--background`) | `bg-gray-50` | `250 250 250` | `10 10 10` |
+| Card surface (`--card`) | `bg-surface` | `255 255 255` | `20 20 20` |
+| Muted panel, track, hover (`--muted`) | `bg-gray-100` | `244 244 245` | `28 28 31` |
+| Marker raised out of a track (segmented control, scrubber thumb) | `bg-raised` | `255 255 255` | `58 58 63` |
+| Hairline border (`--border`) | `border-gray-200` | `229 229 229` | `39 39 42` |
+| Field border (`--input`) | `border-gray-300` | `217 217 220` | `63 63 70` |
+| Body text, ink (`--foreground`) | `text-gray-950` / `900` | `10 10 10` | `250 250 250` |
+| Muted text and micro-labels (`--muted-foreground`) | `text-gray-500` | `95 95 102` | `161 161 170` |
+| Icons, placeholders only | `text-gray-400` | `161 161 170` | `113 113 122` |
+| Accent = ink (`--primary`): actions, current page, game club | `primary-500`..`700` | `10 10 10` / `0 0 0` | `250 250 250` |
+| Text on a filled accent (`--primary-foreground`) | `text-on-accent` | `255 255 255` | `10 10 10` |
+| Money in, profit (`--positive`) | `success-600` | `29 122 82` | `76 195 138` |
+| Money out, loss, debt (`--negative`) | `danger-600` | `196 38 44` | `240 160 150` |
+| Needs attention (`--caution`) | `warning-600` | `154 90 0` | `223 184 131` |
+| The bar | `orange-600` | `190 84 16` | `242 168 120` |
 | Owner reserve | `purple-600` | `106 72 224` | `176 159 250` |
-| Auth brand panel | `bg-panel` / `text-on-panel` | `11 16 24` / white | same |
+| Auth brand panel | `bg-panel` / `text-on-panel` | `10 10 10` / white | same |
+
+`primary-50`/`100` are neutral tints (`244`/`228` light, `35`/`44` dark) and
+`200`..`400` a zinc ramp, so older `primary-*` classes read as ink and grey.
+New code says what it means: `toneClasses.primary` (ink), `bg-gray-100`
+(accent fill), `border-gray-950` (selected).
+
+Measured contrast: muted text is 6.1:1 on the canvas and 6.3:1 on a card in
+light, 7.7:1 and 7.2:1 in dark; ink is 19.8:1 and 17.7:1.
 
 Rules:
 
 - Pick a **tone**, not a colour: `neutral`, `primary`, `success`, `danger`,
   `warning`, `bar`, `reserve` (`tone.ts`). `IconChip tone`, `MetricCard accent`,
-  `Card tone`, `Badge variant` take it.
+  `Card tone`, `Badge variant` take it. `primary` is ink.
 - `text-gray-400` is for icons and placeholders. Text a person reads is
   `text-gray-500` or darker (4.5:1 in both themes).
 - Charts use `chartColors` and `categoricalColors` from
   `src/components/dashboard/ChartCard.tsx`: five hues in a fixed order
-  (`viz-1`..`viz-5`), the tail folds into grey "other". One business per chart.
+  (`viz-1`..`viz-5`), the tail folds into grey "other". The lead series is
+  ink (`chartColors.primary`). One business per chart.
 
 ## 3. Typography
 
 - Family: **Onest** (Latin and Cyrillic), variable weight, `font-sans`.
-- Scale: 12 (`text-xs`), 13 (card labels and small buttons only), 14, 16, 18,
-  20, 24, 30, 36 px. **Nothing under 12px.**
+- Type tokens (`globals.css`): `--type-display-xl` 40–64px (landing and setup
+  headings), `--type-page` 24–30px (page titles outside the top bar),
+  `--type-display` 20–24px (card, panel and dialog titles), `--type-stat`
+  24–30px (key figures), `--type-label` 11px (micro-labels). Use them as
+  `text-[length:var(--type-page)]`.
+- Display headings and figures are **bold and tight**: `display-tight`
+  (700, `--tracking-display` −0.025em).
+- **Micro-labels** are required for eyebrows, key-figure labels, table headers
+  and navigation group headings: `micro-label` (11px, uppercase, 0.08em
+  tracking, weight 600, `gray-500`). They are the one place type goes under
+  12px; running text never does.
+- Body scale: 12 (`text-xs`), 13 (small buttons and chips only), 14, 16, 18,
+  20, 24, 30, 36 px.
 - Money: `tabular-nums`, thousands separated by spaces (`1 000 000`), the unit
   (`сум` / `so'm` / `UZS` from `tc('currency')`) as a muted suffix after a real
-  space. The number never wraps; only the gap before the unit may.
+  space. The number never wraps; only the gap before the unit may. Metric
+  figures sit at 24px from `sm` up (the floor of `--type-stat`) so five-up rows
+  keep long amounts inside their cards.
 - Negative amounts carry a real minus sign (U+2212). Dollars print as
   `$546,92` through `formatDollars`.
 - Everything goes through `src/lib/formatters.ts`. Never `toLocaleString`,
   `toFixed` or a typed "UZS".
 - Money is never truncated with an ellipsis. Names may truncate; figures wrap
   or the layout changes.
-- Labels are sentence case at weight 500 to 600. No tracked capitals, no
-  small "eyebrow" line above a heading.
+- Other labels are sentence case at weight 500 to 600.
 - Russian words are long: card labels hyphenate (`hyphens-auto`); words never
   break between letters without a hyphen.
 
@@ -97,6 +132,8 @@ code.
 | Actions | `Button` (md 44px, sm 36px, lg 48px), `IconButton`, `ButtonLink` |
 | Forms | `Field` + `Input` / `CurrencyInput` / `DecimalInput` / `Select` / `Textarea` (grows with text) / `DatePicker` / `MonthPicker` |
 | Choice | `SegmentedControl` (solid, soft, chips, tabs), `Checkbox variant="card"` |
+| A flow with real steps | `NumberedSteps` ("01 02 03" over hairlines) |
+| Recent months at a glance | `MonthScrubber` beside a `MonthPicker` where it fits |
 | Feedback | `InlineAlert`, `LoadErrorAlert` (with retry), `useToast`, `useConfirm` |
 | Nothing to show | `EmptyState` with the next step |
 | Loading | a page-shaped `<Page>Skeleton`, never the generic one |
@@ -108,10 +145,10 @@ Rules:
   width). Colour, padding, radius or type through `className` means a variant
   is missing: add the variant.
 - Radius and shadow come from the component (`rounded-2xl` cards, `shadow-card`,
-  `shadow-pop` for overlays). Pages do not set them.
+  `shadow-pop` for overlays, `rounded-3xl` dialogs). Pages do not set them.
 - One primary action per header and per dialog footer. Dialog buttons live in
   the `Modal footer`; Cancel is `secondary`.
-- A card that is a filter that is on uses `selected` (one ring, `aria-pressed`).
+- A card that is a filter that is on uses `selected` (one ink ring, `aria-pressed`).
 
 ## 5. Layout
 
@@ -128,24 +165,53 @@ A page that needs more is two pages. Spacing follows a 4px scale; sections are
 
 ## 6. Depth and layers
 
-Flat by default: a hairline border and `shadow-card`. Overlays use
-`shadow-pop`. Layers, lowest to highest: content, sticky table cells, top bar
-and bottom nav, navigation progress, `Modal` / `Drawer`, popovers and pickers,
-toasts. Components own their z-index; pages do not write `z-*`.
+- Radii: controls (buttons, fields, chips' tracks) `rounded-xl` = 10px
+  (`--radius-control`), cards and tiles `rounded-2xl` = 12px
+  (`--radius-card`), dialogs and sheets `rounded-3xl` = 20px.
+- Cards: a 1px hairline (`border-gray-200`) and `shadow-card`, a soft wide low
+  shadow (`0 1px 2px` at 4% plus `0 20px 40px -20px` at 18% in light). A card
+  that answers a press lifts onto `shadow-float` under a fine pointer.
+  Overlays use `shadow-pop`. In dark the shadows are deeper and tighter and
+  the hairline carries the edge. All three are CSS variables, so they follow
+  the theme.
+- No gradients on surfaces. Dividers are hairlines (`gray-200`).
+- Layers, lowest to highest: content, sticky table cells, top bar and bottom
+  nav, navigation progress, `Modal` / `Drawer`, popovers and pickers, toasts.
+  Components own their z-index; pages do not write `z-*`.
 
 ## 7. Interaction and motion
 
 - **Everything that shows a figure or a record is tappable** and opens what is
   behind it (`href` from `src/lib/detailLinks.ts`, or `onClick`). A ratio or a
   day count stays plain. Never fake a destination.
-- Motion has three jobs, all skipped under reduced motion: *arrive*
-  (`.page-enter`, `.stagger`, `.grow-x`), *load* (`Skeleton` shimmer),
-  *respond* (`.tappable` lift and press, `RollingText`, overlays through
-  `motion.ts`). Durations stay at or under 300ms; only opacity and transform.
-- No one-off keyframes, hover effects or `animate-pulse` in a page.
-- Timings: hover and press under 200ms, arrivals about 280ms, meters 450ms at
-  most. Hover lift only on fine pointers (`@media (hover: hover)`); a focus
-  ring appears at once and is never animated.
+- One set of motion tokens (`globals.css`), used as Tailwind `duration-*` /
+  `ease-*` and in CSS:
+
+  | Token | Value | Use |
+  |---|---|---|
+  | `--motion-fast` / `duration-fast` | 150ms | Presses, colour and hover changes |
+  | `--motion-base` / `duration-base` | 250ms | Arrivals, sliding markers, lifts |
+  | `--motion-slow` / `duration-slow` | 400ms | Growing lines, large reveals |
+  | `--motion-exit` / `duration-exit` | 140ms | Overlays leaving (sooner than they came) |
+  | `--motion-lead` | 120ms | Delay of an effect after its cause |
+  | `--ease-out` / `ease-out` | `cubic-bezier(.22,1,.36,1)` | Everything that enters or settles |
+  | `--ease-in` / `ease-in` | `cubic-bezier(.4,0,1,1)` | Exits |
+  | `--ease-spring` / `ease-spring` | `cubic-bezier(.34,1.56,.64,1)` | Small pops: chips, counts, thumbs, the CTA arrow |
+
+- Motion has three jobs: *arrive* (`.page-enter`, `.stagger`: rise 12px and
+  fade, 40ms apart, none more than 200ms late; `.grow-x` fills a meter or a
+  line; `.pop-in` springs a chip in), *load* (`Skeleton` shimmer), *respond*
+  (`.tappable` lifts by `--lift` and gives by `--press-wide`; buttons give by
+  `--press` 0.97; `RollingText`; the segmented marker and tab line slide;
+  overlays through `motion.ts`, scaling in from 0.97 and leaving faster).
+- A call to action carries an arrow (`Button arrow`, `.cta-arrow`) that nudges
+  3px ahead on hover or focus with the spring. One per screen.
+- Transform and opacity only. No one-off keyframes, hover effects or
+  `animate-pulse` in a page.
+- Hover lift only on fine pointers (`@media (hover: hover)`); a focus ring
+  appears at once and is never animated.
+- Reduced motion: nothing travels, scales, lifts or counts; arrivals and
+  overlays only fade (at most 150ms) so a change is never silent.
 - Programmatic scrolling uses `scrollBehavior()` from `src/lib/scroll.ts`.
 
 ## 8. Responsive behaviour
@@ -203,8 +269,12 @@ The page anatomy, tone vocabulary and tappability rules are this project's
 own. In November 2026 the file was checked against two public agent design
 skills, Impeccable (pbakaus/impeccable) and taste-skill (Leonxlnx/taste-skill).
 What fits a dense finance tool was adopted: restrained accent, the full state
-matrix per control, no nested cards, no tracked capitals, motion that only
-shows a state change and settles within about 300ms, empty states that teach.
+matrix per control, no nested cards, motion that only shows a state change and
+settles quickly, empty states that teach.
 What is for marketing pages was not: hero sections, 16px minimum body text,
 scroll moments, and their ban on purple (here purple means the owner reserve).
+
+On 29 November 2026 the premium minimal language replaced the blue/teal accent
+with ink and brought in uppercase micro-labels (the one place tracked capitals
+are used) and the 150/250/400ms timings, to match the owner's other apps.
 

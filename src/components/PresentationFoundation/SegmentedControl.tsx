@@ -17,10 +17,10 @@ export interface SegmentedControlProps<T extends string> {
   /** Accessible group name. */
   label: string;
   /**
-   * solid: bordered buttons, selected is filled primary (payment methods, sources).
-   * soft: grey track with a raised white pill (tabs).
-   * chips: pill-shaped filter chips that wrap or scroll.
-   * tabs: plain text with an underline under the selected one (page tabs beside the title).
+   * solid: a muted track with a raised white marker and a bolder selected label (payment methods, sources).
+   * soft: the same track, lighter labels (view switches inside a card).
+   * chips: pill-shaped filter chips that wrap or scroll; the selected one is ink.
+   * tabs: plain text with an ink underline under the selected one (page tabs beside the title).
    */
   variant?: 'solid' | 'soft' | 'chips' | 'tabs';
   /** `lg` is 56px tall, for a big payment-method picker. Chips and tabs have one size. */
@@ -92,9 +92,10 @@ export function SegmentedControl<T extends string>({
   const selectedIndex = options.findIndex((option) => option.value === value);
   // Roving tab stop: the selected option (or the first enabled one) is the only Tab target.
   const tabStopIndex = enabledIndexes.includes(selectedIndex) ? selectedIndex : enabledIndexes[0];
-  // Solid and chip buttons each have their own opaque surface, so a shared
-  // indicator would vanish behind them mid-glide; only soft and tabs slide.
-  const slides = variant === 'soft' || isTabs;
+  // Chip buttons each have their own opaque surface, so a shared indicator
+  // would vanish behind them mid-glide; the tracks (solid, soft) and tabs slide.
+  const isTrack = variant === 'solid' || variant === 'soft';
+  const slides = isTrack || isTabs;
   const box = useIndicatorBox(slides, selectedIndex, buttonsRef, group);
   // A scrolling tab row keeps the selected tab in sight (it may sit past the edge on a phone).
   useLayoutEffect(() => {
@@ -133,24 +134,34 @@ export function SegmentedControl<T extends string>({
           : isTabs
             // Phones: one row that scrolls sideways instead of dropping the last tab onto a line of its own.
             ? 'flex items-center gap-x-3 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 max-sm:[scrollbar-width:none] sm:flex-wrap sm:gap-y-1 max-sm:[&::-webkit-scrollbar]:hidden'
-            : cn('grid', variant === 'soft' ? 'gap-1 rounded-xl bg-gray-100 p-1' : 'gap-2'),
+            : 'grid gap-1 rounded-xl bg-gray-100 p-1',
         className,
       )}
       style={!isChips && !isTabs && columns !== 'auto' ? { gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` } : undefined}
     >
-      {box && (
+      {box && (isTabs ? (
+        // The ink line: a 1px-wide bar scaled to the tab's width, so the glide is transform only.
+        // Its inner line grows in when the tabs first appear (a new page's tabs).
         <span
           aria-hidden="true"
           className={cn(
-            'pointer-events-none absolute left-0 top-0',
-            box.animated && 'transition-[transform,width,height] duration-[250ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-            isTabs ? 'bg-primary-600' : 'rounded-[10px] bg-surface shadow-sm',
+            'pointer-events-none absolute left-0 top-0 h-0.5 w-px origin-left',
+            box.animated && 'transition-transform duration-base ease-out motion-reduce:transition-none',
           )}
-          style={isTabs
-            ? { width: box.width, height: 2, transform: `translate(${box.x}px, ${box.y + box.height - 2}px)` }
-            : { width: box.width, height: box.height, transform: `translate(${box.x}px, ${box.y}px)` }}
+          style={{ transform: `translate(${box.x}px, ${box.y + box.height - 2}px) scaleX(${box.width})` }}
+        >
+          <span className="grow-x block h-full w-full bg-gray-950" />
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute left-0 top-0 rounded-[8px] bg-raised shadow-sm ring-1 ring-gray-950/5',
+            box.animated && 'transition-[transform,width,height] duration-base ease-out motion-reduce:transition-none',
+          )}
+          style={{ width: box.width, height: box.height, transform: `translate(${box.x}px, ${box.y}px)` }}
         />
-      )}
+      ))}
       {options.map((option, index) => {
         const selected = option.value === value;
         // Once the shared indicator is drawn, the button keeps only its text style.
@@ -169,23 +180,20 @@ export function SegmentedControl<T extends string>({
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50',
+              'inline-flex items-center justify-center gap-1.5 font-medium transition duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50',
               isChips
-                ? cn('whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px]', selected
+                ? cn('whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] motion-safe:active:enabled:scale-[var(--press)]', selected
                   ? 'border-gray-950 bg-gray-950 text-gray-50'
-                  : 'border-gray-200 bg-surface text-gray-600 hover:border-gray-300 hover:text-gray-900')
+                  : 'border-gray-200 bg-surface text-gray-600 hover:border-gray-300 hover:text-gray-950')
                 : isTabs
-                  ? cn('relative min-h-10 whitespace-nowrap border-b-2 px-1 py-1 text-sm sm:min-h-0', drawn ? 'border-primary-600' : 'border-transparent', selected
-                    ? 'text-primary-600'
-                    : 'text-gray-500 hover:text-gray-900')
-                  : variant === 'soft'
-                  // Raised white pill: the selected tab is the only one with a surface.
-                  ? cn('relative rounded-[10px] px-3', height, drawn && 'bg-surface shadow-sm', selected
+                  // Same weight selected or not, so the row never shifts under the sliding line.
+                  ? cn('relative min-h-10 whitespace-nowrap border-b-2 px-1 py-1 text-sm sm:min-h-0', drawn ? 'border-gray-950' : 'border-transparent', selected
+                    ? 'text-gray-950'
+                    : 'text-gray-500 hover:text-gray-950')
+                  // A track: the selected option is the only one with a surface (the shared marker once measured).
+                  : cn('relative rounded-[8px] px-3', variant === 'solid' && 'px-2', height, drawn && 'bg-raised shadow-sm', selected
                     ? 'font-semibold text-gray-950'
-                    : 'text-gray-500 hover:text-gray-900')
-                  : cn('rounded-xl border px-2', height, selected
-                    ? 'border-primary-600 bg-primary-600 font-semibold text-on-accent shadow-sm'
-                    : 'border-gray-200 bg-surface text-gray-700 hover:border-gray-300 hover:bg-gray-50'),
+                    : cn('hover:text-gray-950', variant === 'solid' ? 'text-gray-600' : 'text-gray-500')),
             )}
           >
             {option.icon}

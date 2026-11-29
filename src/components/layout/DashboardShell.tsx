@@ -123,7 +123,7 @@ function PendingApproval({ fullName }: { fullName: string }) {
           description={(
             <>
               {t('description', { name: fullName || t('fallbackName') })}
-              <span className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-primary-50 px-4 py-3 font-medium text-primary-800">
+              <span className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-gray-100 px-4 py-3 font-medium text-gray-900">
                 <ShieldCheck size={17} aria-hidden="true" />
                 {t('ownerOnly')}
               </span>
@@ -535,17 +535,17 @@ export function DashboardShell({
       <div className={cn('relative min-h-dvh overflow-x-clip bg-gray-50', bottomNavShown && 'max-lg:[--bottom-nav:calc(3.5rem+env(safe-area-inset-bottom))]')}>
         <a
           href="#main-content"
-          className="sr-only z-[100] rounded-lg bg-surface px-4 py-2 text-sm font-semibold text-primary-700 shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+          className="sr-only z-[100] rounded-lg bg-surface px-4 py-2 text-sm font-semibold text-gray-950 shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
         >
           {tn('skipToContent')}
         </a>
         {navigationPending && (
           <div
-            className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden bg-primary-100"
+            className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden bg-gray-200"
             role="status"
             aria-label={tc('loading')}
           >
-            <div className="fade-in h-full w-full bg-primary-600" />
+            <div className="fade-in h-full w-full bg-gray-950" />
           </div>
         )}
         <Sidebar
@@ -566,7 +566,7 @@ export function DashboardShell({
 
         <div className={cn('flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-linear motion-reduce:transition-none', sidebarCollapsed ? 'lg:pl-0' : 'lg:pl-64')}>
           {/* Top bar: the drawer button, the open page's title (the club name on phones until a page sets one), and the light/dark toggle. */}
-          <div ref={topBarRef} className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-gray-200 bg-surface/90 px-3 pt-[env(safe-area-inset-top)] backdrop-blur lg:sticky lg:mx-auto lg:w-full lg:max-w-screen-2xl lg:border-b-0 lg:bg-gray-50/90 lg:px-8">
+          <div ref={topBarRef} className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-gray-200 bg-gray-50/85 px-3 pt-[env(safe-area-inset-top)] backdrop-blur lg:sticky lg:mx-auto lg:w-full lg:max-w-screen-2xl lg:border-b-0 lg:bg-gray-50/90 lg:px-8">
             {/* On desktop the toggle only appears once the sidebar is collapsed. */}
             <IconButton
               className={sidebarCollapsed ? undefined : 'lg:hidden'}

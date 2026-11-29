@@ -54,7 +54,7 @@ export function PageHeader({ title, tabs, action, meta, back, backLabel, classNa
   const topBarTitle = slot?.title && createPortal(
     <>
       <div className="flex min-w-0 items-center gap-2">
-        <h1 className="truncate text-base font-semibold leading-tight text-gray-950">{title}</h1>
+        <h1 className="truncate text-base font-bold leading-tight tracking-tight text-gray-950">{title}</h1>
         {meta && <div className="shrink-0">{meta}</div>}
       </div>
       {tabs && actionsInTopBar && <div data-page-tabs className="shrink-0">{tabs}</div>}
@@ -91,7 +91,7 @@ export function PageHeader({ title, tabs, action, meta, back, backLabel, classNa
             </Link>
           )
         )}
-        {!inTopBar && <h1 className="break-words text-2xl font-bold tracking-tight text-gray-950">{title}</h1>}
+        {!inTopBar && <h1 className="display-tight break-words text-[length:var(--type-page)] leading-tight text-gray-950">{title}</h1>}
         {tabs && !actionsInTopBar && <div data-page-tabs className={cn(!inTopBar && 'mt-2')}>{tabs}</div>}
         {meta && !inTopBar && <div className="mt-3">{meta}</div>}
       </div>

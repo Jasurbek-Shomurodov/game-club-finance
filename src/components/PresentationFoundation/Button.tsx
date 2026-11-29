@@ -2,6 +2,7 @@
 
 import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributeAnchorTarget, type ReactNode } from 'react';
 import Link, { type LinkProps } from 'next/link';
+import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Spinner } from './Spinner';
 
@@ -16,22 +17,25 @@ export type ButtonVariant =
 
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
+// Controls are 10px rounded (`rounded-xl`), give by --press when pressed and
+// change colour on the fast token; the focus ring is ink.
 const baseClasses =
-  'inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-150 ' +
+  'inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-fast ease-out ' +
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 ' +
-  'active:enabled:scale-[0.98] disabled:cursor-not-allowed';
+  'motion-safe:active:enabled:scale-[var(--press)] disabled:cursor-not-allowed';
 
 // Disabled state is a distinct grey, not a faded copy of the enabled style,
-// so a form's "nothing to save yet" is readable at a glance.
+// so a form's "nothing to save yet" is readable at a glance. Primary is the
+// ink fill (black in light, near-white in dark) with the on-accent label.
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'bg-primary-600 text-on-accent shadow-sm hover:bg-primary-700 dark:hover:bg-primary-400 disabled:bg-gray-200 disabled:text-gray-500 disabled:shadow-none',
+    'bg-primary-600 text-on-accent shadow-sm hover:bg-primary-600/85 disabled:bg-gray-200 disabled:text-gray-500 disabled:shadow-none',
   secondary:
-    'bg-gray-100 text-gray-800 hover:bg-gray-200 disabled:bg-gray-100 disabled:text-gray-400',
+    'border border-gray-200 bg-surface text-gray-900 shadow-sm hover:border-gray-300 hover:bg-gray-100 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400 disabled:shadow-none',
   outline:
-    'border border-gray-200 bg-surface text-gray-800 shadow-sm hover:border-gray-300 hover:bg-gray-50 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400 disabled:shadow-none',
+    'border border-gray-200 bg-surface text-gray-900 shadow-sm hover:border-gray-300 hover:bg-gray-50 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400 disabled:shadow-none',
   ghost:
-    'text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:text-gray-400 disabled:hover:bg-transparent',
+    'text-gray-600 hover:bg-gray-100 hover:text-gray-950 disabled:text-gray-400 disabled:hover:bg-transparent',
   danger:
     'bg-danger-600 text-on-accent shadow-sm hover:bg-danger-700 focus-visible:ring-danger-500 disabled:bg-gray-200 disabled:text-gray-500 disabled:shadow-none',
   dangerOutline:
@@ -69,6 +73,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode;
   iconRight?: ReactNode;
   fullWidth?: boolean;
+  /**
+   * Appends an arrow that nudges ahead on hover and focus (`.cta-arrow`). For
+   * the one primary call to action of a screen, not for every button.
+   */
+  arrow?: boolean;
+}
+
+/** The arrow of a call to action; mirrored right to left by `.cta-arrow`. */
+function CtaArrow({ size }: { size: ButtonSize }) {
+  return <ArrowRight size={size === 'sm' ? 14 : 16} aria-hidden="true" className="cta-arrow" />;
 }
 
 /**
@@ -84,6 +98,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     icon,
     iconRight,
     fullWidth = false,
+    arrow = false,
     className,
     children,
     disabled,
@@ -104,6 +119,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {loading ? <Spinner size={size === 'sm' ? 14 : 16} /> : icon}
       {loading && loadingLabel !== undefined ? loadingLabel : children}
       {!loading && iconRight}
+      {!loading && arrow && <CtaArrow size={size} />}
     </button>
   );
 });
@@ -122,6 +138,8 @@ export interface ButtonLinkProps extends Omit<LinkProps, 'className'> {
   rel?: string;
   /** Saves the file instead of navigating; pass a string to name it. */
   download?: boolean | string;
+  /** Appends the call-to-action arrow, as on `Button`. */
+  arrow?: boolean;
 }
 
 /**
@@ -139,6 +157,7 @@ export function ButtonLink({
   target,
   rel,
   download,
+  arrow = false,
   ...rest
 }: ButtonLinkProps) {
   const leavesApp = (download !== undefined && download !== false) || (target !== undefined && target !== '_self');
@@ -156,6 +175,7 @@ export function ButtonLink({
         {icon}
         {children}
         {iconRight}
+        {arrow && <CtaArrow size={size} />}
       </a>
     );
   }
@@ -164,6 +184,7 @@ export function ButtonLink({
       {icon}
       {children}
       {iconRight}
+      {arrow && <CtaArrow size={size} />}
     </Link>
   );
 }

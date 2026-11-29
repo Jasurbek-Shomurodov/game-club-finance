@@ -310,7 +310,7 @@ describe('NavTab', () => {
   it('is a link that marks the current screen', () => {
     const active = renderToStaticMarkup(<NavTab href="/reports" icon={Trash2} label="Reports" active />);
     expect(active).toMatch(/^<a [^>]*aria-current="page"[^>]*href="\/reports"|^<a [^>]*href="\/reports"[^>]*aria-current="page"/);
-    expect(active).toContain('text-primary-700');
+    expect(active).toContain('text-gray-950');
     expect(active).toContain('text-xs');
     expect(active).toContain('min-h-14');
     const idle = renderToStaticMarkup(<NavTab href="/reports" icon={Trash2} label="Reports" />);

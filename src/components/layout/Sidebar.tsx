@@ -113,13 +113,14 @@ function NavLink({
       onTouchStart={() => setPrefetchOnIntent(true)}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+        'flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+        // The open page: ink text on the accent (muted) fill, no hue.
         active
-          ? 'bg-primary-50 font-semibold text-primary-700'
+          ? 'bg-gray-100 font-semibold text-gray-950'
           : 'font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-950',
       )}
     >
-      <Icon size={17} strokeWidth={active ? 2.25 : 2} className={active ? 'text-primary-600' : 'text-gray-400'} aria-hidden="true" />
+      <Icon size={17} strokeWidth={active ? 2.25 : 2} className={active ? 'text-gray-950' : 'text-gray-400'} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {badge ? (
         <span className="rounded-full bg-warning-50 px-1.5 py-0.5 text-xs font-semibold leading-none text-warning-700">
@@ -306,7 +307,7 @@ export function Sidebar({
         {groups.map((group, index) => (
           <div key={group.label ?? index} className="space-y-0.5">
             {group.label && (
-              <p className="px-2.5 pb-1 pt-1 text-xs font-semibold text-gray-500">{group.label}</p>
+              <p className="micro-label px-2.5 pb-1 pt-1">{group.label}</p>
             )}
             {group.items.map((item) => (
               <NavLink
@@ -323,7 +324,7 @@ export function Sidebar({
         ))}
       </nav>
 
-      <div className="space-y-2 border-t border-gray-100 px-3 py-3">
+      <div className="space-y-2 border-t border-gray-200 px-3 py-3">
         <LanguageSwitcher className="flex w-full [&>button]:flex-1" />
         <div className="flex items-center gap-1">
           {/* Tapping the profile opens Settings, which no longer has its own nav item. */}
@@ -340,7 +341,7 @@ export function Sidebar({
               title={t('settings')}
               className={cn(
                 'flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
-                activeFeature === 'settings' ? 'bg-primary-50' : 'hover:bg-gray-100',
+                activeFeature === 'settings' ? 'bg-gray-100' : 'hover:bg-gray-100',
               )}
             >
               {profile}

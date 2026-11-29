@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 export type InlineAlertVariant = 'info' | 'success' | 'warning' | 'danger';
 
 const variantStyles: Record<InlineAlertVariant, { box: string; icon: string; Icon: typeof Info }> = {
-  info: { box: 'border-primary-100 bg-primary-50/70 text-primary-900', icon: 'text-primary-600', Icon: Info },
+  info: { box: 'border-gray-200 bg-gray-100/70 text-gray-900', icon: 'text-gray-950', Icon: Info },
   success: { box: 'border-success-100 bg-success-50/70 text-success-700', icon: 'text-success-600', Icon: CheckCircle2 },
   warning: { box: 'border-warning-100 bg-warning-50/70 text-warning-700', icon: 'text-warning-600', Icon: TriangleAlert },
   danger: { box: 'border-danger-100 bg-danger-50/70 text-danger-700', icon: 'text-danger-600', Icon: AlertCircle },

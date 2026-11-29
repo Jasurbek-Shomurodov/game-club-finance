@@ -245,7 +245,7 @@ export function FilterMenu({
           controlClassName,
           controlSize === 'sm' ? 'h-10' : 'h-11',
           'relative flex items-center gap-2 pr-9 text-left',
-          active && cn(selectedClassName, 'hover:border-primary-400', toneClasses.primary.text),
+          active && cn(selectedClassName, toneClasses.primary.text),
           className,
         )}
       >

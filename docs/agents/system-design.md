@@ -124,16 +124,24 @@ README for the component table). The rules that make pages look like one app:
 - **Icons say what a thing is.** A metric card, a section and a ledger row
   start with an icon on a tinted tile: `IconChip` for concepts, `CategoryIcon`
   for expense categories, `Avatar` for people and products.
-- **Motion has three jobs** (globals.css, "Motion system"), all skipped under
-  reduced motion:
+- **Motion has three jobs** (globals.css, "Motion system"), all on one set of
+  tokens: `--motion-fast` 150ms (presses, colour), `--motion-base` 250ms
+  (arrivals, sliding markers, lifts), `--motion-slow` 400ms (growing lines),
+  `--motion-exit` 140ms (overlays leaving), with `--ease-out`, `--ease-in` and
+  `--ease-spring`. Transform and opacity only:
   - *arrive*: `.page-enter` staggers a page's sections in reading order with no
-    opt-in; `.stagger` does the same for a grid or list; `.grow-x` fills a meter.
+    opt-in (rise 12px and fade, 40ms apart, none later than 200ms); `.stagger`
+    does the same for a grid or list; `.grow-x` fills a meter or a step line;
+    `.pop-in` springs a chip in.
   - *load*: `Skeleton` shimmers; every page has a placeholder in its own shape.
-  - *respond*: `.tappable` lifts on hover and dips on press; figures roll to a
-    new value (`RollingText`); rows fold in and out (`useListPresence`);
-    overlays slide through `motion.ts`.
-  Do not add a one-off keyframe to a page. If a new movement is needed, add it
-  to the motion system and name it.
+  - *respond*: `.tappable` lifts by `--lift` and gives by `--press-wide`,
+    buttons give by `--press`; the CTA arrow nudges ahead (`Button arrow`);
+    figures roll to a new value (`RollingText`); rows fold in and out
+    (`useListPresence`); overlays scale in from 0.97 and leave faster through
+    `motion.ts`.
+  Under reduced motion nothing travels, scales or lifts; arrivals and overlays
+  only fade (at most 150ms). Do not add a one-off keyframe to a page. If a new
+  movement is needed, add it to the motion system and name it.
 - **Charts** come from `src/components/charts` and `dashboard/ChartCard`
   (`chartColors`, `categoricalColors`, `ChartTooltipBody`, `ChartLegendToggle`).
   A new chart uses those; it does not bring its own palette, tooltip or legend.

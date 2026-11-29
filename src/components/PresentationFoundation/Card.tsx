@@ -40,7 +40,8 @@ export interface CardProps extends Omit<HTMLAttributes<HTMLElement>, 'onClick'>,
 }
 
 /**
- * The single surface primitive: white rounded panel with a hairline border.
+ * The single surface primitive: a white card on the canvas, 12px rounded, a
+ * hairline edge and the soft wide `shadow-card`.
  * Pass `href` or `onClick` and the whole card becomes one tap target with the
  * shared lift, press and focus ring; never wrap a Card in a button by hand.
  */
@@ -97,14 +98,18 @@ export interface SectionHeadingProps {
   /** Small chip rendered next to the title (a count, a status). */
   badge?: ReactNode;
   as?: 'h2' | 'h3';
-  size?: 'sm' | 'md' | 'lg';
+  /** `label`: a micro-label heading for a part inside a card (11px, uppercase, muted). */
+  size?: 'label' | 'sm' | 'md' | 'lg';
   className?: string;
 }
 
+// Section titles take display weight: bold and tight (`--tracking-display`);
+// the large one is the card/dialog title size (`--type-display`).
 const headingSize = {
+  label: 'micro-label',
   sm: 'text-sm font-semibold text-gray-950',
-  md: 'text-base font-semibold text-gray-950',
-  lg: 'text-lg font-bold tracking-tight text-gray-950 sm:text-xl',
+  md: 'display-tight text-base text-gray-950',
+  lg: 'display-tight text-[length:var(--type-display)] leading-tight text-gray-950',
 };
 
 /** Title + description row used at the top of cards and page sections. */
@@ -125,7 +130,7 @@ export function SectionHeading({
         {icon && (
           <span
             className={cn(
-              'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600',
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-700',
               iconClassName,
             )}
           >
@@ -148,7 +153,7 @@ export function SectionHeading({
 /** Card whose header/body are separated by a divider. */
 export function CardHeader({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('border-b border-gray-100 px-4 py-4 sm:px-5', className)} {...rest}>
+    <div className={cn('border-b border-gray-200 px-4 py-4 sm:px-5', className)} {...rest}>
       {children}
     </div>
   );
@@ -164,7 +169,7 @@ export function CardBody({ className, children, ...rest }: HTMLAttributes<HTMLDi
 
 export function CardFooter({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('border-t border-gray-100 px-4 py-4 sm:px-5', className)} {...rest}>
+    <div className={cn('border-t border-gray-200 px-4 py-4 sm:px-5', className)} {...rest}>
       {children}
     </div>
   );
