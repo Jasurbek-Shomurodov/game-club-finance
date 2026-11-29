@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import messages from '@/messages/en.json';
 import { ReportsSkeleton } from './ReportsSkeleton';
 
-function render(tallMethodTiles?: boolean): string {
+function render(): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <ReportsSkeleton tallMethodTiles={tallMethodTiles} />
+      <ReportsSkeleton />
     </NextIntlClientProvider>,
   );
 }
@@ -18,11 +18,7 @@ function tallTiles(html: string): number {
 }
 
 describe('ReportsSkeleton', () => {
-  it('draws the where-the-money tiles tall and the money-left tiles short by default', () => {
+  it('draws the where-the-money tiles tall and the money-left tiles short, as every period has them', () => {
     expect(tallTiles(render())).toBe(3);
-  });
-
-  it('draws the money-left tiles tall when the period has an opening', () => {
-    expect(tallTiles(render(true))).toBe(7);
   });
 });

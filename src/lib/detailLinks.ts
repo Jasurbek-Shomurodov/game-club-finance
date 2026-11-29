@@ -51,6 +51,29 @@ export function dailyReportHref(date: string): string {
   return `/daily-report?date=${encodeURIComponent(date)}`;
 }
 
+/** The monthly report for a month (`YYYY-MM`). */
+export function monthlyReportHref(month: string): string {
+  return `/monthly-report?${new URLSearchParams({ month }).toString()}`;
+}
+
+/**
+ * Where a Reports section tab (`SECTION_TABS.reports`) leads for a period, so
+ * every tab opens on the period already picked: Reports' own views and
+ * Collected take the range, the day report its last day, the month report
+ * that day's month. Any other tab keeps its own address.
+ */
+export function reportsTabHref(tabHref: string, range: DateRange): string {
+  if (tabHref === '/reports') return reportsHref(range);
+  if (tabHref.startsWith('/reports?')) {
+    const view = new URLSearchParams(tabHref.slice('/reports?'.length)).get('view');
+    return reportsHref(range, view ? { view } : {});
+  }
+  if (tabHref === '/collected') return collectedHref(range);
+  if (tabHref === '/daily-report') return dailyReportHref(range.to);
+  if (tabHref === '/monthly-report') return monthlyReportHref(range.to.slice(0, 7));
+  return tabHref;
+}
+
 /** One employee's salary page: their months, payments and balance. */
 export function employeeSalaryHref(employeeId: string): string {
   return `/salaries/employees/${encodeURIComponent(employeeId)}`;

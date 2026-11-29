@@ -1028,9 +1028,10 @@ test('NAV-001 the bar, reports and team sections each open from one sidebar item
   await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
   await reportTabs.getByRole('radio', { name: 'Month', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Monthly Report', level: 1 })).toBeVisible();
-  // Collected money is a page of its own in the same row.
+  // Collected money is a page of its own in the same row; every tab opens on the period shown
+  // (here the month report's month, through today).
   await reportTabs.getByRole('radio', { name: 'Collected', exact: true }).click();
-  await expect(page).toHaveURL(/\/collected$/);
+  await expect(page).toHaveURL(new RegExp(`/collected\\?from=${today.slice(0, 7)}-01&to=${today}$`));
   await expect(page.getByRole('heading', { name: 'Collected money', level: 1 })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page');
 
@@ -1320,13 +1321,13 @@ test.describe('on a phone', () => {
 test('REP-010 a collector takes money from the admin, and a bill is paid from what was collected', async ({ page }) => {
   // Today's Arcade money left: cash 1 200 000 + 200 000 debt payment - 120 000 cleaning = 1 280 000,
   // terminal 850 000, card 350 000 - 80 000 = 270 000, PlayStation 250 000: 2 650 000 with the admin.
-  // The three places are always today's money: last month's report shows the same, named as now.
+  // The three places follow the picked period: last month had no money, so it shows none of today's.
   const [year, monthNumber] = today.split('-').map(Number);
   const lastMonthEnd = new Date(Date.UTC(year, monthNumber - 1, 0)).toISOString().slice(0, 10);
   await page.goto(`/reports?from=${lastMonthEnd.slice(0, 8)}01&to=${lastMonthEnd}`);
-  const whereNow = page.locator('section').filter({ hasText: 'Where the money is now' }).first();
-  await expect(whereNow).toContainText('Money still in the club’s kassa');
-  await expect(whereNow).toContainText(uzs(expected.gameClubMoneyLeft));
+  const lastMonthWhere = page.locator('section').filter({ hasText: 'Money still in the club’s kassa' }).first();
+  await expect(lastMonthWhere).toContainText('At the end of');
+  await expect(lastMonthWhere).not.toContainText(uzs(expected.gameClubMoneyLeft));
 
   await page.goto('/reports');
   const whereabouts = page.locator('section').filter({ hasText: 'Money still in the club’s kassa' }).first();
@@ -1364,8 +1365,10 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(whereabouts).toContainText(uzs(1_470_000));
 
   // The Collected page holds what the collector has now (the Reports card's figure), the collection and what it paid for.
+  // It opens on the period Reports shows: this month, through its last day.
   await page.getByText('Taken by the collector, not yet in the reserve').click();
-  await expect(page).toHaveURL(/\/collected$/);
+  const monthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  await expect(page).toHaveURL(new RegExp(`/collected\\?from=${today.slice(0, 7)}-01&to=${monthEnd}$`));
   const withCollector = page.locator('section').filter({ hasText: 'With the collector now' }).first();
   await expect(withCollector).toContainText(uzs(1_470_000));
   await expect(withCollector.getByRole('button', { name: 'Pay an expense' })).toBeEnabled();
@@ -1373,6 +1376,13 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(page.getByRole('table').filter({ hasText: 'Collected by' })).toContainText(uzs(2_370_000));
   // The card first, then the split bar's legend naming the same share.
   await expect(page.getByText('Paid from collected').first()).toBeVisible();
+
+  // Last month's period shows what the collector held on its last day (nothing), and today's money
+  // cannot be moved from there.
+  await page.goto(`/collected?from=${lastMonthEnd.slice(0, 8)}01&to=${lastMonthEnd}`);
+  const heldThen = page.locator('section').filter({ hasText: 'With the collector on' }).first();
+  await expect(heldThen).not.toContainText(uzs(1_470_000));
+  await expect(heldThen.getByRole('button', { name: 'Pay an expense' })).toBeDisabled();
 
   // The old Reports view still leads here.
   await page.goto('/reports?view=collected');

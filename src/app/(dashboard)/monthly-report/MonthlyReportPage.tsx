@@ -2,9 +2,9 @@
 
 // Route: /monthly-report
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ReportsTabs } from '../reports/ReportsTabs';
@@ -20,7 +20,7 @@ import {
 import { ReportTotals } from '@/components/reports/ReportTotals';
 import { MonthlyReportSkeleton } from './MonthlyReportSkeleton';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { monthRange } from '@/lib/utils';
+import { monthRange, yearMonthParam } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -33,7 +33,7 @@ import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { BarChart2 } from 'lucide-react';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
-import { dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, rangeThrough, reportsHref } from '@/lib/detailLinks';
 
 interface DayRow {
   date: string;
@@ -137,9 +137,18 @@ export default function MonthlyReportPage() {
   const linkIfAllowed = (href: string) => (role && canAccessPath(role, featureAccess, href.split('?')[0]) ? href : undefined);
   const { locale } = useAppLocale();
   // Business dates are ISO strings, so the business month is their YYYY-MM prefix.
-  const businessYearMonth = useBusinessToday(businessDayStartHour).slice(0, 7);
+  const businessToday = useBusinessToday(businessDayStartHour);
+  const businessYearMonth = businessToday.slice(0, 7);
   const [month, setMonth] = useBusinessPeriod(businessYearMonth, selectedClubId);
   const router = useRouter();
+  // `?month=YYYY-MM` (from another Reports tab) opens that month once.
+  const searchParams = useSearchParams();
+  const linkedMonth = useRef(yearMonthParam(searchParams.get('month')));
+  useEffect(() => {
+    const linked = linkedMonth.current;
+    linkedMonth.current = null;
+    if (linked && linked <= businessYearMonth) setMonth(linked);
+  }, [businessYearMonth, setMonth]);
 
   const loadRows = useCallback(async () => {
     if (!selectedClubId) return [];
@@ -239,7 +248,7 @@ export default function MonthlyReportPage() {
     <div>
       <PageHeader
         title={t('title')}
-        tabs={<ReportsTabs value="month" />}
+        tabs={<ReportsTabs value="month" range={rangeThrough(monthBounds, businessToday)} />}
         action={(
           <>
             <ExportButton build={exportMonth} disabled={loading || rows.length === 0} />

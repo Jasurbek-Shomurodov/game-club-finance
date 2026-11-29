@@ -61,11 +61,7 @@ import {
   expandCategoryFilters,
   expensesFromSource,
   moneyLeftByMethod,
-  openingBalanceSpan,
-  openingBalanceTotal,
-  withOpeningBalances,
   type MoneyReport,
-  type OpeningBalances,
   type MoneyReportActivity,
   type MoneyReportCategoryFilter,
   type MoneyReportCashRow,
@@ -103,16 +99,17 @@ import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { requestCollectionChange } from '@/lib/collectionsApi';
 import {
-  collectedMovesHeldOn,
-  isCurrentMonthPeriod,
-  monthToDateRange,
+  collectedHeldNow,
+  collectedMovesWithin,
   collectedMoneyHeld,
-  periodCoversMoneyNow,
-  summarizeMoneyWhereabouts,
+  moneyStillHeldByMethod,
+  periodIsTillBalance,
+  tillBalanceSpan,
+  whereaboutsDay,
   type CollectedMoneyMove,
 } from '@/lib/calculations/collectedMoney';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
-import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
+import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerReserve';
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
 import { reserveDepositParts, type ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
@@ -165,26 +162,22 @@ const emptyReportRows = {
   reserveMoves: [] as ReserveMove[],
   collections: [] as DailyCashCollection[],
   /**
-   * The `openingBalanceSpan` flows that turn the period's own method flows into
-   * each method's balance on its last day; null when it starts on the 1st of
-   * that month or is unknown.
-   */
-  opening: null as OpeningBalances | null,
-  /**
    * Collected money moves (169) from the first day of the period's first month
-   * through its end. What is held counts only the last month's
-   * (`collectedMovesHeldOn`), like the cards' money left.
+   * through its end. Reports counts only the period's own (`collectedMovesWithin`);
+   * the entry sheet reads a day's moves from them.
    */
   collectedMoves: [] as CollectedMoneyMove[],
-  /** The owner reserve's sums, for owners; null when it cannot be read. */
+  /**
+   * The owner reserve's sums at the end of the whereabouts day (`whereaboutsDay`:
+   * the period's last day, or today), for owners; null when it cannot be read.
+   */
   reserveSums: null as number | null,
   /**
-   * Where the money is today when the period's own figures are not (it ends
-   * before today or starts in another month): the method cards and collected
-   * money of the business month's first day through today. Null when the
-   * period's figures already are today's, or the snapshot RPC (047) is missing.
+   * The till's balance per method and collected money's moves from the 1st of
+   * the whereabouts day's month through it, when the period's own figures are
+   * not that (`periodIsTillBalance`). Null when they are, or before 047.
    */
-  now: null as { methods: MoneyReport['paymentMethods']; collectedMoves: CollectedMoneyMove[] } | null,
+  tillBalance: null as { methods: MoneyReport['paymentMethods']; collectedMoves: CollectedMoneyMove[] } | null,
   /** Exchanges and dollar expenses dated before the period, for the dollars held at its end. */
   earlierDollars: { exchanges: [] as MoneyExchangeRow[], dollarExpenses: [] as DollarExpense[] },
 };
@@ -352,12 +345,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     document.getElementById('report-closeout')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
   /**
-   * "With the admin" is the money of this month's days nobody has collected yet: show those days,
-   * or every day on a second tap. From another period it opens this month, whose money it is.
+   * "With the admin" is the money of the period's days nobody has collected yet: show those days,
+   * or every day on a second tap.
    */
   const showPendingDays = () => {
-    const selected = view === 'closeout' && collectionFilter === 'pending' && !whereaboutsNow;
-    if (whereaboutsNow) setRange(getDashboardRange('month', businessToday));
+    const selected = view === 'closeout' && collectionFilter === 'pending';
     setView('closeout');
     setCollectionFilter(selected ? 'all' : 'pending');
     if (selected) return;
@@ -394,8 +386,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
     const supabase = createClient();
     const collectedFrom = `${range.from.slice(0, 7)}-01`;
-    const nowRange = monthToDateRange(businessToday);
-    const [snapshotResult, exchangeRows, collections, dollarExpenses, { opening }, reserveMoves, collectedMoves, reserveHoldings, now, earlierDollars] = await Promise.all([
+    const balanceDay = whereaboutsDay({ from: range.from, to: range.to }, businessToday);
+    const [snapshotResult, exchangeRows, collections, dollarExpenses, reserveMoves, collectedMoves, reserveSums, tillBalance, earlierDollars] = await Promise.all([
       supabase.rpc('get_money_report_snapshot', {
         p_club_id: selectedClubId,
         p_range_from: range.from,
@@ -406,15 +398,13 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       fetchDailyCashCollections(supabase, selectedClubId, range.from, range.to),
       // Dollars spent by expenses (124) are read beside the snapshot, which predates them.
       fetchDollarExpenses(supabase, selectedClubId, range.from, range.to),
-      loadOpening(selectedClubId),
       fetchReserveMoves(supabase, selectedClubId, range.from, range.to),
       fetchCollectedMoneyMoves(supabase, selectedClubId, collectedFrom, range.to),
-      isOwner ? fetchReserveHoldings(supabase, selectedClubId) : Promise.resolve(null),
-      // The period's own figures are today's when it starts this month and reaches today.
-      periodCoversMoneyNow({ from: range.from, to: range.to }, businessToday) ? Promise.resolve(null) : loadMoneyNow(selectedClubId),
+      isOwner ? loadReserveSums(selectedClubId) : Promise.resolve(null),
+      periodIsTillBalance({ from: range.from, to: range.to }, businessToday) ? Promise.resolve(null) : loadTillBalance(selectedClubId),
       loadEarlierDollars(selectedClubId),
     ]);
-    const collectedRows = { collectedMoves, reserveSums: reserveHoldings?.sums ?? null, now, earlierDollars };
+    const collectedRows = { collectedMoves, reserveSums, tillBalance, earlierDollars };
 
     if (!snapshotResult.error) {
       const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
@@ -427,7 +417,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         exchanges: await withExchangeCreators(exchangeRows),
         reserveMoves,
         collections,
-        opening,
         ...collectedRows,
       };
     }
@@ -511,7 +500,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       })),
       reserveMoves,
       collections,
-      opening,
       ...collectedRows,
     };
 
@@ -535,25 +523,34 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     }
 
     /**
-     * Where the money is today (the till and collected money start each month
-     * at zero): the method cards and collected money of the business month's
-     * first day through today, counted as the period's cards are. Null before
-     * the snapshot RPC (047): the period's own figures are shown instead.
+     * What the reserve's sums held at the end of the whereabouts day: today's
+     * balance when the period reaches today, else the balance on its last day (195).
      */
-    async function loadMoneyNow(clubId: string): Promise<typeof emptyReportRows['now']> {
-      const [result, nowExchanges, nowReserveMoves, nowCollectedMoves] = await Promise.all([
-        supabase.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: nowRange.from, p_range_to: nowRange.to }),
-        fetchMoneyExchanges(supabase, clubId, nowRange.from, nowRange.to),
-        fetchReserveMoves(supabase, clubId, nowRange.from, nowRange.to),
-        fetchCollectedMoneyMoves(supabase, clubId, nowRange.from, nowRange.to),
+    async function loadReserveSums(clubId: string): Promise<number | null> {
+      if (balanceDay === businessToday) return (await fetchReserveHoldings(supabase, clubId))?.sums ?? null;
+      return fetchReserveSumsOn(supabase, clubId, balanceDay);
+    }
+
+    /**
+     * The till's balance on the whereabouts day and collected money's moves behind
+     * it, from the 1st of that day's month (both start each month at zero), counted
+     * as the method cards are. Null before the snapshot RPC (047).
+     */
+    async function loadTillBalance(clubId: string): Promise<typeof emptyReportRows['tillBalance']> {
+      const span = tillBalanceSpan(balanceDay);
+      const [result, spanExchanges, spanReserveMoves, spanCollectedMoves] = await Promise.all([
+        supabase.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: span.from, p_range_to: span.to }),
+        fetchMoneyExchanges(supabase, clubId, span.from, span.to),
+        fetchReserveMoves(supabase, clubId, span.from, span.to),
+        fetchCollectedMoneyMoves(supabase, clubId, span.from, span.to),
       ]);
       if (result.error) {
         if (isMissingDatabaseFunction(result.error, 'get_money_report_snapshot')) return null;
         throw result.error;
       }
       const rows = result.data as MoneyReportSnapshotPayload;
-      const methods = buildMoneyReport(rows.cash ?? [], rows.expenses ?? [], rows.debtPayments ?? [], [], [], nowExchanges, nowReserveMoves).paymentMethods;
-      return { methods, collectedMoves: nowCollectedMoves };
+      const methods = buildMoneyReport(rows.cash ?? [], rows.expenses ?? [], rows.debtPayments ?? [], [], [], spanExchanges, spanReserveMoves).paymentMethods;
+      return { methods, collectedMoves: spanCollectedMoves };
     }
 
     /** Every exchange and dollar expense before the period: the dollars it starts with. */
@@ -565,31 +562,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         fetchDollarExpenses(supabase, clubId, earlier.from, earlier.to),
       ]);
       return { exchanges, dollarExpenses: earlierDollarExpenses };
-    }
-
-    /**
-     * Money is counted per month, so the cards show each method's balance on
-     * the period's last day from the 1st of that month (`openingBalanceSpan`):
-     * a period starting mid-month adds what the month's earlier days left, one
-     * starting in an earlier month takes off its days before that 1st. Null
-     * before the snapshot RPC (047) exists: the cards then show the period alone.
-     */
-    async function loadOpening(clubId: string): Promise<Pick<typeof emptyReportRows, 'opening'>> {
-      const none = { opening: null };
-      const span = openingBalanceSpan({ from: range.from, to: range.to });
-      if (!span) return none;
-      const [result, spanExchanges, spanMoves] = await Promise.all([
-        supabase.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: span.from, p_range_to: span.to }),
-        fetchMoneyExchanges(supabase, clubId, span.from, span.to),
-        fetchReserveMoves(supabase, clubId, span.from, span.to),
-      ]);
-      if (result.error) {
-        if (isMissingDatabaseFunction(result.error, 'get_money_report_snapshot')) return none;
-        throw result.error;
-      }
-      const rows = result.data as MoneyReportSnapshotPayload;
-      const spanReport = buildMoneyReport(rows.cash ?? [], rows.expenses ?? [], rows.debtPayments ?? [], [], [], spanExchanges, spanMoves);
-      return { opening: { kind: span.kind, methods: spanReport.paymentMethods } };
     }
 
     /** The snapshot names its own rows' creators; exchanges need the same lookup. */
@@ -647,7 +619,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       methodRows.exchanges,
     ), methodFilters);
   }, [categoryFilters, methodFilters, reportRows, sourceFilter]);
-  // The cards start from what each method already held when the period began.
   // Game Club money in and out per day, oldest first, for the day-by-day chart.
   const dailyFlow = useMemo(
     () => [...report.days]
@@ -664,37 +635,35 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // Labels and the click handler only read stable translators and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [reportRows.expenses, tg]);
-  const paymentCardData = useMemo(
-    () => withOpeningBalances(report.paymentMethods, reportRows.opening),
-    [report.paymentMethods, reportRows.opening],
-  );
-  // What the cards add (from earlier in the month) or take off (earlier months, reset on the 1st):
-  // the cards sum to the headline plus this.
-  const openingTotal = openingBalanceTotal(reportRows.opening);
-  const openingResets = reportRows.opening?.kind === 'reset';
-  // Each method's own flows over the period, the tiles' second line when an opening applies.
-  const periodChange = reportRows.opening ? moneyLeftByMethod(report.paymentMethods) : null;
+  // Each method's money over the period's own days, from its first day through its last: the cards
+  // add up to Game Club left above.
+  const paymentCardData = report.paymentMethods;
   // Dollars held on the period's last day; the period's own movement is the tile's second line.
   const usdHeld = useMemo(
     () => dollarsHeldAtPeriodEnd(reportRows.earlierDollars.exchanges, reportRows.earlierDollars.dollarExpenses, report.usd),
     [report.usd, reportRows.earlierDollars],
   );
-  // Collected money held over the same span as the cards' money left: the first day of the period's
-  // last month through its end (collected money also resets on the 1st).
-  const heldCollectedMoves = useMemo(() => collectedMovesHeldOn(reportRows.collectedMoves, range.to), [range.to, reportRows.collectedMoves]);
-  const collectedByMethod = useMemo(() => collectedMoneyHeld(heldCollectedMoves), [heldCollectedMoves]);
-  // Where the money is today, whatever the period: the till and collected money start each month
-  // at zero, so they come from this month's first day through today (the period's own figures
-  // when they already are that). What the admin still holds is each method's money left, less
-  // what the collector holds of it; the Telegram report's caption counts it with the same function.
-  const moneyNow = useMemo(() => summarizeMoneyWhereabouts({
-    left: moneyLeftByMethod(reportRows.now?.methods ?? paymentCardData),
-    collectedMoves: reportRows.now?.collectedMoves ?? heldCollectedMoves,
-    reserve: { sums: reportRows.reserveSums ?? 0, usd: 0 },
-  }), [heldCollectedMoves, paymentCardData, reportRows.now, reportRows.reserveSums]);
-  // Named "now" when the period is not this month; not before 047, when only the period's figures exist.
-  const whereaboutsNow = (periodCoversMoneyNow(range, businessToday) || reportRows.now !== null)
-    && !isCurrentMonthPeriod(range, businessToday);
+  // Collected money over the same days as the cards: collected, less what it paid and moved to the
+  // reserve, within the period.
+  const periodCollectedMoves = useMemo(
+    () => collectedMovesWithin(reportRows.collectedMoves, range),
+    [range, reportRows.collectedMoves],
+  );
+  const collectedByMethod = useMemo(() => collectedMoneyHeld(periodCollectedMoves), [periodCollectedMoves]);
+  // Where the money is at the end of the period's last day (today, when it reaches today): the till,
+  // collected money and the reserve are places, so each is a balance on that day, never a period
+  // flow that could read below zero. The till and collected money count from the 1st of that day's
+  // month; the Collected page shows the same collected figure for the same period.
+  const balanceDay = whereaboutsDay(range, businessToday);
+  const moneyWhereabouts = useMemo(() => {
+    const collected = collectedHeldNow(reportRows.tillBalance?.collectedMoves ?? reportRows.collectedMoves, balanceDay);
+    const kassa = moneyStillHeldByMethod(moneyLeftByMethod(reportRows.tillBalance?.methods ?? paymentCardData), collected).total;
+    return { kassa, collected: collected.total };
+  }, [balanceDay, paymentCardData, reportRows.collectedMoves, reportRows.tillBalance]);
+  /** The period as one label: a day, or its first and last days. */
+  const periodLabel = range.from === range.to
+    ? formatDateOnly(range.from, locale)
+    : `${formatDateOnly(range.from, locale)} – ${formatDateOnly(range.to, locale)}`;
   const [collectDialogOpen, setCollectDialogOpen] = useState(false);
   /** Owner: the reserve deposit form, open with the day and amounts it starts from (none: today, all the till holds). */
   const [reserveDeposit, setReserveDeposit] = useState<{ date?: string; amounts?: ReserveDepositAmounts } | null>(null);
@@ -1414,15 +1383,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     }] : []),
   ];
 
-  // Where the money is right now, under the period totals.
+  // Where the period's money is, under the period totals.
   const whereabouts = (
     <MoneyWhereabouts
       loading={loading}
-      title={whereaboutsNow ? t('collectMoney.whereTitleNow') : t('collectMoney.whereTitle')}
-      // Always today's, whatever the period: say so in every period.
-      description={t('collectMoney.whereNowHint', { date: formatDateOnly(businessToday, locale) })}
-      kassa={moneyNow.kassa}
-      collected={moneyNow.collected}
+      title={t('collectMoney.whereTitle')}
+      description={t(balanceDay === businessToday ? 'collectMoney.whereTodayHint' : 'collectMoney.whereOnHint', {
+        date: formatDateOnly(balanceDay, locale),
+      })}
+      kassa={moneyWhereabouts.kassa}
+      collected={moneyWhereabouts.collected}
       reserve={reportRows.reserveSums}
       kassaLabel={t('collectMoney.inKassaCard')}
       kassaHelper={t('collectMoney.inKassaCardHelper')}
@@ -1430,10 +1400,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       collectedHelper={t('collectMoney.collectedCardHelper')}
       reserveLabel={t('collectMoney.reserveCard')}
       reserveHelper={t('collectMoney.reserveCardHelper')}
-      // Collected money has its own page, which opens on this month.
-      collectedHref={collectedHref()}
+      // Collected money has its own page, opened on the same period.
+      collectedHref={collectedHref(range)}
       onKassaClick={showPendingDays}
-      kassaSelected={view === 'closeout' && collectionFilter === 'pending' && !whereaboutsNow}
+      kassaSelected={view === 'closeout' && collectionFilter === 'pending'}
       reserveDepositLabel={tor('depositForm.button')}
       onReserveDeposit={isOwner ? () => setReserveDeposit({}) : undefined}
     />
@@ -1443,7 +1413,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     <div className="space-y-5">
       <PageHeader
         title={t('title')}
-        tabs={hasReportsAccess ? <ReportsTabs value={view} onSelectView={setView} /> : undefined}
+        tabs={hasReportsAccess ? <ReportsTabs value={view} range={range} onSelectView={setView} /> : undefined}
         action={hasReportsAccess || canRegisterExpenses ? (
           <>
             {/* Without Reports access the expense form is inline, below. */}
@@ -1524,9 +1494,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               value={report.gameClubLeft}
               icon={CircleDollarSign}
               tone={toneForAmount(report.gameClubLeft, 'default')}
-              // The method cards also hold what the month's earlier days left, or leave out what earlier
-              // months held before the reset on the 1st: name it, so they add up.
-              helper={openingTotal ? <>{t(openingResets ? 'earlierMonthsReset' : 'fromEarlierThisMonth')}: <Money amount={openingTotal} /></> : undefined}
             />
             <SummaryCard loading={loading} href={moneyDetailsHref('bar', range)} label={t('barCashLeft')} value={report.barLeft} icon={Banknote} tone={toneForAmount(report.barLeft, 'default')} />
           </section>
@@ -1536,14 +1503,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           <PaymentMethodTiles
             loading={loading}
             skeletonCount={enabledPaymentMethods.length + 1}
-            // Known from the dates alone, so the loading tiles already have the second line.
-            skeletonTall={openingBalanceSpan(range) !== null}
             title={t('moneyLeftByPaymentMethod')}
-            description={t('moneyLeftDescription', { date: formatDateOnly(range.to, locale) })}
+            description={t('moneyLeftDescription', { period: periodLabel })}
             methods={shownPaymentCards}
             data={paymentCardData}
-            change={periodChange}
-            changeLabel={t('periodChange')}
             usd={usdHeld}
             usdChange={report.usd}
             usdLabel={t('usd')}
@@ -1730,7 +1693,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         label={paymentCards.find((card) => card.method === methodDays)?.label ?? ''}
         days={report.days}
         data={methodDays ? paymentCardData[methodDays] : null}
-        openingLabel={t(openingResets ? 'earlierMonthsReset' : 'openingBalance')}
+        openingLabel={t('openingBalance')}
         taken={methodDays ? collectedByMethod[methodDays] : 0}
         onSelectDay={(date) => methodDays && setDayBreakdown({ date, figure: methodDays })}
         onClose={() => setMethodDays(null)}

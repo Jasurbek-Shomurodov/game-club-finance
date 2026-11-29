@@ -10,8 +10,10 @@ import {
   moneyCheckHref,
   moneyDetailLineHref,
   moneyDetailsHref,
+  monthlyReportHref,
   rangeThrough,
   reportsHref,
+  reportsTabHref,
   collectedHref,
   reserveHistoryHref,
   reserveHref,
@@ -21,6 +23,18 @@ import {
 const november = { from: '2026-11-01', to: '2026-11-30' };
 
 describe('detail links', () => {
+  it('opens every Reports tab on the period already picked', () => {
+    const range = { from: '2026-10-10', to: '2026-10-20' };
+    expect(reportsTabHref('/reports', range)).toBe('/reports?from=2026-10-10&to=2026-10-20');
+    expect(reportsTabHref('/reports?view=writeOffs', range)).toBe('/reports?from=2026-10-10&to=2026-10-20&view=writeOffs');
+    expect(reportsTabHref('/collected', range)).toBe('/collected?from=2026-10-10&to=2026-10-20');
+    // The day report shows the period's last day, the month report that day's month.
+    expect(reportsTabHref('/daily-report', range)).toBe('/daily-report?date=2026-10-20');
+    expect(reportsTabHref('/monthly-report', range)).toBe('/monthly-report?month=2026-10');
+    expect(monthlyReportHref('2026-10')).toBe('/monthly-report?month=2026-10');
+    expect(reportsTabHref('/somewhere-else', range)).toBe('/somewhere-else');
+  });
+
   it('opens the reserve overview or its history', () => {
     expect(reserveHref()).toBe('/reserve');
     expect(collectedHref()).toBe('/collected');

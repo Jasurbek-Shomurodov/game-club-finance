@@ -74,10 +74,8 @@ export function CloseoutTableSkeleton() {
  * Write-offs: the ledger. Keep it in step with ReportsPage and
  * StockAdjustmentsLedger. Collected money is a page of its own (CollectedSkeleton).
  */
-export function ReportsSkeleton({ view = 'closeout', whereabouts = 3, tallMethodTiles = false }: {
+export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
   view?: ReportsView;
-  /** The money-left tiles carry their "This period" line: the period needs an opening (`openingBalanceSpan`). */
-  tallMethodTiles?: boolean;
   /** Places shown in "where the money is": three for an owner (with the reserve and its "Put in"), two for everyone else. */
   whereabouts?: 2 | 3;
 }) {
@@ -93,7 +91,7 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3, tallMethod
     <div className="space-y-5">
       <MetricGridSkeleton count={4} className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')} />
       <MoneyTilesCardSkeleton count={whereabouts} description tall action={whereabouts === 3} />
-      <MoneyTilesCardSkeleton count={4} description tall={tallMethodTiles} />
+      <MoneyTilesCardSkeleton count={4} description />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <InOutChartCardSkeleton />
         <DonutCardSkeleton />

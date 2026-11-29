@@ -196,32 +196,6 @@ export function summarizeMoneyWhereabouts(input: {
   };
 }
 
-/**
- * The days whose money the till and collected money hold today: the business
- * month's first day through today. Both start each month at zero, so a period
- * reaching back into an earlier month says nothing about where money is now.
- */
-export function monthToDateRange(today: string): { from: string; to: string } {
-  return { from: `${today.slice(0, 7)}-01`, to: today };
-}
-
-/**
- * Whether a Reports period's own figures already are where the money is today.
- * Its method cards and collected money held run from the first day of its
- * last month through its end (`openingBalanceSpan`, `collectedMovesHeldOn`),
- * so a period that ends in today's month on or after today has counted every
- * day so far (nothing is ever dated after the business today).
- */
-export function periodCoversMoneyNow(range: { from: string; to: string }, today: string): boolean {
-  return range.to.slice(0, 7) === today.slice(0, 7) && range.to >= today;
-}
-
-/** Whether a period is the current business month: its first day through today or later in the month. */
-export function isCurrentMonthPeriod(range: { from: string; to: string }, today: string): boolean {
-  const month = today.slice(0, 7);
-  return range.from === `${month}-01` && range.to.slice(0, 7) === month && range.to >= today;
-}
-
 /** Moves from the RPC payload, or none when it is missing or malformed (before migration 169). */
 export function parseCollectedMoneyMoves(value: unknown): CollectedMoneyMove[] {
   if (!Array.isArray(value)) return [];
@@ -377,4 +351,31 @@ export function sumCollectedRows(rows: ReadonlyArray<ByCollectedMethod>): ByColl
     (sum, row) => COLLECTED_METHODS.reduce((acc, method) => add(acc, method, row[method]), sum),
     NO_COLLECTED_MONEY,
   );
+}
+
+/**
+ * The day Reports' "Where the money is" stands on for a period: its last day,
+ * or today when it reaches today (nothing is dated later). The till, collected
+ * money and the reserve are places that hold money, so they are balances at
+ * the end of that day, never a period's flows, which can read below zero.
+ */
+export function whereaboutsDay(range: { from: string; to: string }, today: string): string {
+  return range.to >= today ? today : range.to;
+}
+
+/**
+ * The days the till's balance on `day` counts: from the 1st of its month
+ * through it (the till and collected money start each month at zero).
+ */
+export function tillBalanceSpan(day: string): { from: string; to: string } {
+  return { from: `${day.slice(0, 7)}-01`, to: day };
+}
+
+/**
+ * Whether a period's own method figures already are the till's balance on its
+ * whereabouts day: it starts on the 1st of that day's month and runs through it.
+ */
+export function periodIsTillBalance(range: { from: string; to: string }, today: string): boolean {
+  const day = whereaboutsDay(range, today);
+  return range.from === tillBalanceSpan(day).from && range.to >= day;
 }

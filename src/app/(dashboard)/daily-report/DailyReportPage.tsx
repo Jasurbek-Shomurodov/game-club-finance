@@ -150,7 +150,7 @@ export default function DailyReportPage() {
     <div>
       <PageHeader
         title={t('title')}
-        tabs={<ReportsTabs value="day" />}
+        tabs={<ReportsTabs value="day" range={dayRange(date)} />}
         action={<DatePicker ariaLabel={t('date')} value={date} max={businessToday} onChange={setDate} className="sm:w-64" />}
       />
 

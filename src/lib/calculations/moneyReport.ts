@@ -18,11 +18,8 @@ import {
 
 export interface MoneyReportPaymentBreakdown {
   /**
-   * What `withOpeningBalances` adds so `left` is the balance on the period's
-   * last day, counted from the 1st of that month (`openingBalanceSpan`): what
-   * the month's earlier days left in the method, or, for a period crossing
-   * into a new month, minus the period's own flows before that 1st (balances
-   * reset on the 1st). Already included in `left`; 0 unless set.
+   * Money carried into the period from before its first day, already in
+   * `left`. Reports counts only the period's own days, so it is 0.
    */
   opening: number;
   collected: number;
@@ -557,68 +554,9 @@ export function collapseCategoryFilters(
   return result;
 }
 
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** The day before an ISO date, across month and year ends. */
-function previousIsoDay(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
-}
-
-/** Days whose money adjusts a period's method cards; see `openingBalanceSpan`. */
-export interface OpeningBalanceSpan {
-  kind: 'earlier' | 'reset';
-  from: string;
-  to: string;
-}
-
 /**
- * The days whose money `withOpeningBalances` adjusts a period's method cards
- * by, so each card is the method's balance on the period's last day. UZS
- * method balances run from the 1st of a month and reset to zero on the next
- * 1st, so that balance always counts from the 1st of `to`'s month:
- * - `earlier`: the period starts mid-month; the month's days before it
- *   (1st through `from` - 1) left money the method still holds, and is added.
- * - `reset`: the period starts in an earlier month; its own days before the
- *   1st of `to`'s month (`from` through that 1st - 1) were reset away, and are
- *   taken off.
- * Null when the period starts on the 1st of `to`'s month (or is malformed).
- */
-export function openingBalanceSpan(range: { from: string; to: string }): OpeningBalanceSpan | null {
-  if (!ISO_DATE.test(range.from) || !ISO_DATE.test(range.to) || range.from > range.to) return null;
-  const monthStart = `${range.to.slice(0, 7)}-01`;
-  if (range.from === monthStart) return null;
-  if (range.from > monthStart) return { kind: 'earlier', from: monthStart, to: previousIsoDay(range.from) };
-  return { kind: 'reset', from: range.from, to: previousIsoDay(monthStart) };
-}
-
-/** What each method's money did over an `OpeningBalanceSpan`, as `buildMoneyReport` counts it. */
-export interface OpeningBalances {
-  kind: OpeningBalanceSpan['kind'];
-  methods: MoneyReport['paymentMethods'];
-}
-
-/** The signed amount an opening span puts on a method's card: added for `earlier`, taken off for `reset`. */
-function openingAmount(opening: OpeningBalances, key: keyof MoneyReport['paymentMethods']): number {
-  const left = opening.methods[key].left;
-  // `0 - left` keeps an empty method at +0, never -0.
-  return opening.kind === 'reset' ? 0 - left : left;
-}
-
-/**
- * What `withOpeningBalances` puts on the method cards, all methods together,
- * or null when no opening applies. The cards sum to `gameClubLeft` plus this.
- */
-export function openingBalanceTotal(opening: OpeningBalances | null): number | null {
-  if (!opening) return null;
-  return (Object.keys(opening.methods) as Array<keyof MoneyReport['paymentMethods']>)
-    .reduce((sum, key) => sum + openingAmount(opening, key), 0);
-}
-
-/**
- * A method's own net flow over the period's days, without the opening
- * adjustment: what `left` was before `withOpeningBalances`. The tiles'
- * "This period" line and the method breakdown's share bar.
+ * A method's own net flow over the period's days, without any money carried
+ * in (`opening`): the method breakdown's share bar.
  */
 export function periodOwnLeft(method: MoneyReportPaymentBreakdown): number {
   return method.left - method.opening;
@@ -660,25 +598,4 @@ export function dollarsHeldAtPeriodEnd(
   periodMovement: number,
 ): number {
   return Math.round((heldDollars(earlierExchanges, earlierDollarExpenses) + periodMovement) * 100) / 100;
-}
-
-/**
- * Each method's balance on the period's last day: its own flows over the
- * period plus the `openingBalanceSpan` adjustment. A period starting mid-month
- * adds what the month's earlier days left, so an exchange or expense paid with
- * money collected earlier in the month does not show the method as negative;
- * one crossing into a new month takes off its days before that 1st, which
- * the monthly reset cleared. `opening` records the adjustment, so the method's
- * breakdown still adds up to `left`.
- */
-export function withOpeningBalances(
-  methods: MoneyReport['paymentMethods'],
-  opening: OpeningBalances | null,
-): MoneyReport['paymentMethods'] {
-  if (!opening) return methods;
-  const add = (key: keyof MoneyReport['paymentMethods']): MoneyReportPaymentBreakdown => {
-    const amount = openingAmount(opening, key);
-    return { ...methods[key], opening: amount, left: methods[key].left + amount };
-  };
-  return { cash: add('cash'), terminal: add('terminal'), card: add('card'), playstation: add('playstation') };
 }

@@ -22,8 +22,6 @@ import { getDashboardRange } from '@/lib/calculations/dashboardMetrics';
 import {
   COLLECTED_METHODS,
   collectedHeldNow,
-  monthToDateRange,
-  periodCoversMoneyNow,
   summarizeCollectedMoneyThrough,
   type CollectedMethod,
   type CollectedMoneyMove,
@@ -68,16 +66,15 @@ const emptyRows = {
    * totals show only the period's own days.
    */
   moves: [] as CollectedMoneyMove[],
-  /** The business month's moves through today, when the period's own moves do not already hold them. */
-  nowMoves: null as CollectedMoneyMove[] | null,
   /** Everyone who moved collected money in the period: collectors, and who paid from it or moved it. */
   names: new Map<string, string | null>() as ReadonlyMap<string, string | null>,
 };
 
 /**
- * Collected money (169): what the collector holds now, and how to move it on
- * (pay an expense, move it to the reserve), above the period's collections
- * and the running ledger. One home for collected money: Reports' "Collected"
+ * Collected money (169): what the collector holds at the end of the picked
+ * period (now, when it reaches today) and how to move it on (pay an expense,
+ * move it to the reserve; only for today's money), above the period's
+ * collections and the running ledger. One home for collected money: Reports' "Collected"
  * card links here, as does the Reports section tab.
  */
 export default function CollectedPage({ requestedFrom, requestedTo }: { requestedFrom?: string; requestedTo?: string } = {}) {
@@ -112,19 +109,11 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   const load = useCallback(async (isCurrent: () => boolean): Promise<typeof emptyRows> => {
     if (!selectedClubId || !hasReportsAccess) return emptyRows;
     const supabase = createClient();
-    const period = { from: range.from, to: range.to };
-    const nowRange = monthToDateRange(businessToday);
-    const [moves, nowMoves] = await Promise.all([
-      fetchCollectedMoneyMoves(supabase, selectedClubId, `${period.from.slice(0, 7)}-01`, period.to),
-      // The period's own moves already hold this month's when it ends in it on or after today.
-      periodCoversMoneyNow(period, businessToday)
-        ? Promise.resolve(null)
-        : fetchCollectedMoneyMoves(supabase, selectedClubId, nowRange.from, nowRange.to),
-    ]);
+    const moves = await fetchCollectedMoneyMoves(supabase, selectedClubId, `${range.from.slice(0, 7)}-01`, range.to);
     if (!isCurrent()) return emptyRows;
     const names = await fetchProfileNames(supabase, moves.flatMap((move) => (move.createdBy ? [move.createdBy] : [])));
-    return { moves, nowMoves, names };
-  }, [businessToday, hasReportsAccess, range.from, range.to, selectedClubId]);
+    return { moves, names };
+  }, [hasReportsAccess, range.from, range.to, selectedClubId]);
   const query = useClubQuery<typeof emptyRows>(load, emptyRows);
   const { loading, reload } = query;
   const loadFailed = query.error;
@@ -135,8 +124,11 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     () => summarizeCollectedMoneyThrough(rows.moves, { from: range.from, to: range.to }),
     [range.from, range.to, rows.moves],
   );
-  // What the collector holds today, whatever the period: the same function as Reports' "Collected" card.
-  const heldNow = useMemo(() => collectedHeldNow(rows.nowMoves ?? rows.moves, businessToday), [businessToday, rows.moves, rows.nowMoves]);
+  // The card follows the period: what the collector held at the end of its last day, or today when
+  // it reaches today. Only today's money can still be paid out or moved on.
+  const endsToday = range.to >= businessToday;
+  const heldOn = endsToday ? businessToday : range.to;
+  const heldNow = useMemo(() => collectedHeldNow(rows.moves, heldOn), [heldOn, rows.moves]);
   // A method the club turned off still shows while the collector holds its money.
   const nowMethods = COLLECTED_METHODS.filter((method) => (method !== 'playstation' && enabledPaymentMethods.includes(method))
     || heldNow[method] !== 0);
@@ -154,9 +146,8 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     setActionError('');
   }, [selectedClubId]);
 
-  /** A tile of "With the collector now" opens the ledger; what is held now is this month's. */
+  /** A tile of the held card opens the ledger, whose running balance ends on the same day. */
   function openLedger() {
-    if (!periodCoversMoneyNow(range, businessToday)) setRange(getDashboardRange('month', businessToday));
     setLedgerRequest((request) => request + 1);
   }
 
@@ -213,7 +204,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     return null;
   }
 
-  const nothingHeld = loading || loadFailed || heldNow.total <= 0;
+  const nothingHeld = loading || loadFailed || !endsToday || heldNow.total <= 0;
   const nowActions = (canPayExpense || isOwner) ? (
     <>
       {canPayExpense && (
@@ -234,7 +225,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     <div className="space-y-5">
       <PageHeader
         title={tp('title')}
-        tabs={<ReportsTabs value="collected" />}
+        tabs={<ReportsTabs value="collected" range={range} />}
         action={hasReportsAccess ? (
           <>
             {(canCollect || isOwner) && (
@@ -267,8 +258,8 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
         <>
           <CollectedNowCard
             loading={loading}
-            title={tp('nowTitle')}
-            description={tp('nowDescription', { date: formatDateOnly(businessToday, locale) })}
+            title={endsToday ? tp('nowTitle') : tp('heldOnTitle', { date: formatDateOnly(heldOn, locale) })}
+            description={tp(endsToday ? 'nowDescription' : 'heldOnDescription', { date: formatDateOnly(heldOn, locale) })}
             totalLabel={tp('total')}
             held={heldNow}
             methods={nowMethods}

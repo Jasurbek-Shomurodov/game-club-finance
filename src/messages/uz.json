@@ -486,10 +486,8 @@
     "takenByCollection": "Yig‘uvchida",
     "stillInKassa": "Admin qo‘lida qolgan",
     "moneyLeftByPaymentMethod": "To'lov usuli bo'yicha qolgan pul",
-    "moneyLeftDescription": "{date} holatiga qoldiq, shu oyning 1-sanasidan hisoblanadi: yig‘ilgan pul, shu to‘lov usulidagi klub xarajatlari, almashtirishlar va zaxira hisobga olinadi.",
+    "moneyLeftDescription": "{period} davrida har bir to‘lov usulida qolgan pul, faqat shu kunlar bo‘yicha: yig‘ilgan pul, shu to‘lov usulidagi klub xarajatlari, almashtirishlar va zaxira hisobga olinadi.",
     "openingBalance": "Oy boshidan qolgan",
-    "earlierMonthsReset": "Oldingi oylar (1-sanada nolga tushadi)",
-    "periodChange": "Davr ichida",
     "collected": "Yig'ildi",
     "left": "Qoldi",
     "cash": "Naqd pul",
@@ -590,7 +588,9 @@
     "collectedPage": {
       "title": "Yig‘ilgan pul",
       "nowTitle": "Hozir yig‘uvchida",
-      "nowDescription": "Admindan olingan, hali sarflanmagan va jamg‘armaga qo‘yilmagan. Bugun, {date}, qaysi davr tanlanganidan qat’i nazar.",
+      "nowDescription": "Admindan olingan, hali sarflanmagan va jamg‘armaga qo‘yilmagan, bugun, {date}.",
+      "heldOnTitle": "{date} holatiga yig‘uvchida",
+      "heldOnDescription": "Davrning oxirgi kuni, {date} oxirida yig‘uvchida qolgan pul. Uni sarflash yoki o‘tkazish uchun bugungacha bo‘lgan davrni tanlang.",
       "total": "Jami",
       "payExpense": "Xarajat to‘lash",
       "payExpenseTitle": "Yig‘ilgan puldan xarajat to‘lash"
@@ -663,15 +663,15 @@
       "toReserveTooMuch": "Bu usulda yig‘ilgan pul faqat {amount}.",
       "toReserveNoProfit": "Bu oydagi egasining foydasi bu summadan kam.",
       "movedToReserveToast": "Jamg‘armaga o‘tkazildi",
-      "whereTitle": "Pul hozir qayerda",
+      "whereTitle": "Pul qayerda",
+      "whereTodayHint": "Bugun, {date}: kassada, yig‘uvchida va jamg‘armada.",
+      "whereOnHint": "Davrning oxirgi kuni, {date} oxiriga: kassada, yig‘uvchida va jamg‘armada.",
       "inKassaCard": "Adminda",
       "inKassaCardHelper": "Hali klub kassasidagi pul",
       "collectedCard": "Yig‘ilgan",
       "collectedCardHelper": "Yig‘uvchi olgan, hali jamg‘armada emas",
       "reserveCard": "Jamg‘armada",
-      "reserveCardHelper": "Egasi ajratib qo‘ygan",
-      "whereTitleNow": "Pul hozir qayerda",
-      "whereNowHint": "Bugun, {date}, qaysi davr tanlanganidan qat’i nazar"
+      "reserveCardHelper": "Egasi ajratib qo‘ygan"
     },
     "collectedView": {
       "viewLabel": "Yig‘ilgan pul ko‘rinishi",
@@ -705,7 +705,6 @@
     "dailyChartDesc": "Davrning har bir kunida yig‘ilgan daromad va klub pulidan to‘langan xarajatlar. Jamg'armadan to'langan xaridlar bunga kirmaydi.",
     "dailyChartIncome": "Daromad",
     "dailyChartExpenses": "Klub pulidan to‘langan",
-    "fromEarlierThisMonth": "Shu oyning oldingi kunlaridan",
     "usdPeriodChange": "Davr ichida",
     "usdHeldNote": "Davrning oxirgi kunidagi qoldiq; nom ostidagi qator — davr ichida sotib olingan minus sotilgan va sarflangan."
   },

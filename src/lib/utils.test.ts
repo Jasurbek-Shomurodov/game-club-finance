@@ -5,6 +5,7 @@ import {
   businessDayDate,
   calendarTodayIso,
   isoDateParam,
+  yearMonthParam,
   currentYearMonth,
   monthRange,
   nextYearMonth,
@@ -75,6 +76,16 @@ describe('serverTodayIso', () => {
     expect(serverTodayIso(new Date(Date.UTC(2026, 6, 4, 0, 30)), 6)).toBe('2026-07-03');
     // 01:00 UTC = 06:00 Tashkent: the new business day has started.
     expect(serverTodayIso(new Date(Date.UTC(2026, 6, 4, 1, 0)), 6)).toBe('2026-07-04');
+  });
+});
+
+describe('yearMonthParam', () => {
+  it('keeps a real month and drops anything else', () => {
+    expect(yearMonthParam('2026-10')).toBe('2026-10');
+    expect(yearMonthParam('2026-13')).toBeNull();
+    expect(yearMonthParam('2026-00')).toBeNull();
+    expect(yearMonthParam('2026-10-01')).toBeNull();
+    expect(yearMonthParam(null)).toBeNull();
   });
 });
 

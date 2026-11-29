@@ -486,10 +486,8 @@
     "takenByCollection": "With the collector",
     "stillInKassa": "Still with the admin",
     "moneyLeftByPaymentMethod": "Money left by payment method",
-    "moneyLeftDescription": "Balance on {date}, counted from the 1st of that month: collected money, minus game-club expenses paid from it, plus or minus exchanges and reserve moves.",
+    "moneyLeftDescription": "Money each method was left with over {period}, counting only those days: collected money, minus game-club expenses paid from it, plus or minus exchanges and reserve moves.",
     "openingBalance": "From earlier this month",
-    "earlierMonthsReset": "Earlier months (reset on the 1st)",
-    "periodChange": "This period",
     "collected": "Collected",
     "left": "Left",
     "cash": "Cash",
@@ -590,7 +588,9 @@
     "collectedPage": {
       "title": "Collected money",
       "nowTitle": "With the collector now",
-      "nowDescription": "Taken from the admin and not yet spent or put into the reserve. Today, {date}, whatever period is picked.",
+      "nowDescription": "Taken from the admin and not yet spent or put into the reserve, today, {date}.",
+      "heldOnTitle": "With the collector on {date}",
+      "heldOnDescription": "What the collector still held at the end of {date}, the period's last day. Pick a period that reaches today to pay or move it.",
       "total": "In total",
       "payExpense": "Pay an expense",
       "payExpenseTitle": "Pay an expense from collected money"
@@ -664,14 +664,14 @@
       "toReserveNoProfit": "This month’s owner profit is less than that amount.",
       "movedToReserveToast": "Moved to the reserve",
       "whereTitle": "Where the money is",
+      "whereTodayHint": "Today, {date}: still in the kassa, with the collector and in the reserve.",
+      "whereOnHint": "At the end of {date}, the period's last day: in the kassa, with the collector and in the reserve.",
       "inKassaCard": "With the admin",
       "inKassaCardHelper": "Money still in the club’s kassa",
       "collectedCard": "Collected",
       "collectedCardHelper": "Taken by the collector, not yet in the reserve",
       "reserveCard": "In the reserve",
-      "reserveCardHelper": "Set aside by the owner",
-      "whereTitleNow": "Where the money is now",
-      "whereNowHint": "Today, {date}, whatever period is picked"
+      "reserveCardHelper": "Set aside by the owner"
     },
     "collectedView": {
       "viewLabel": "Collected money view",
@@ -705,7 +705,6 @@
     "dailyChartDesc": "Income collected and the expenses Game Club money paid each day of the period. Purchases the reserve paid are not in it.",
     "dailyChartIncome": "Income",
     "dailyChartExpenses": "Paid from Game Club money",
-    "fromEarlierThisMonth": "From earlier this month",
     "usdPeriodChange": "This period",
     "usdHeldNote": "Held on the period's last day; the line under the name is bought minus sold and spent in the period."
   },

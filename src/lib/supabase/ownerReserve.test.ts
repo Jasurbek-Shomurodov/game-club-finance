@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { deleteReserveEntry, depositToReserve, fetchReserveHoldings, reserveErrorCode, returnFromReserve } from './ownerReserve';
+import { deleteReserveEntry, depositToReserve, fetchReserveHoldings, fetchReserveSumsOn, reserveErrorCode, returnFromReserve } from './ownerReserve';
 
 const client = (result: { data?: unknown; error?: unknown }) => {
   const rpc = vi.fn(() => Promise.resolve({ data: result.data ?? null, error: result.error ?? null }));
@@ -84,5 +84,14 @@ describe('reserve RPC wrappers', () => {
   it('reports a missing migration and an overdrawn return', async () => {
     expect((await depositToReserve(client({ error: { code: 'PGRST202', message: 'not found' } }).supabase, 'club', move)).failure).toBe('migration_required');
     expect((await returnFromReserve(client({ error: { hint: 'reserve_insufficient' } }).supabase, 'club', move)).failure).toBe('insufficient');
+  });
+
+  it('reads the sums held on a day as a number, and nothing when refused or missing', async () => {
+    const { supabase, rpc } = client({ data: '1250000' });
+    expect(await fetchReserveSumsOn(supabase, 'club', '2026-10-31')).toBe(1_250_000);
+    expect(rpc).toHaveBeenCalledWith('get_owner_reserve_sums_on', { p_club_id: 'club', p_date: '2026-10-31' });
+    expect(await fetchReserveSumsOn(client({ data: 0 }).supabase, 'club', '2026-10-31')).toBe(0);
+    expect(await fetchReserveSumsOn(client({ error: { code: '42501' } }).supabase, 'club', '2026-10-31')).toBeNull();
+    expect(await fetchReserveSumsOn(client({ error: { code: 'PGRST202' } }).supabase, 'club', '2026-10-31')).toBeNull();
   });
 });

@@ -3,13 +3,13 @@ import {
   collectedHeldNow,
   collectedMovesHeldOn,
   collectedMovesWithin,
-  isCurrentMonthPeriod,
-  monthToDateRange,
+  periodIsTillBalance,
+  tillBalanceSpan,
+  whereaboutsDay,
   moneyStillHeld,
   moneyStillHeldByMethod,
   parseCollectedMoneyMoves,
   parseCollectionBalances,
-  periodCoversMoneyNow,
   summarizeCollectedMoney,
   summarizeCollectedMoneyThrough,
   summarizeMoneyWhereabouts,
@@ -161,36 +161,48 @@ describe('collectedHeldNow', () => {
     }).collected;
     expect(collectedHeldNow(moves, today).total).toBe(reportsCard);
     // Moves read for the month to date alone give the same figure.
-    const monthToDate = moves.filter((entry) => entry.date >= monthToDateRange(today).from);
+    const monthToDate = moves.filter((entry) => entry.date >= '2026-11-01');
     expect(collectedHeldNow(monthToDate, today).total).toBe(reportsCard);
   });
 });
 
-describe('where the money is now', () => {
+describe('where a period\'s money is', () => {
   const today = '2026-11-28';
 
-  it('counts the till from the business month\'s first day through today', () => {
-    expect(monthToDateRange(today)).toEqual({ from: '2026-11-01', to: today });
-    expect(monthToDateRange('2026-12-01')).toEqual({ from: '2026-12-01', to: '2026-12-01' });
+  it('stands on the period\'s last day, or today when the period reaches it', () => {
+    expect(whereaboutsDay({ from: '2026-11-01', to: '2026-11-30' }, today)).toBe(today);
+    expect(whereaboutsDay({ from: '2026-11-10', to: today }, today)).toBe(today);
+    expect(whereaboutsDay({ from: '2026-10-01', to: '2026-10-31' }, today)).toBe('2026-10-31');
+    expect(whereaboutsDay({ from: '2026-11-20', to: '2026-11-20' }, today)).toBe('2026-11-20');
   });
 
-  it('reuses a period\'s own figures only when it ends in today\'s month on or after today', () => {
-    expect(periodCoversMoneyNow({ from: '2026-11-01', to: '2026-11-30' }, today)).toBe(true);
-    expect(periodCoversMoneyNow({ from: '2026-11-10', to: today }, today)).toBe(true);
-    // Starts last month: its cards and collected money still count from 1 November.
-    expect(periodCoversMoneyNow({ from: '2026-10-15', to: today }, today)).toBe(true);
-    // Ends before today: the days since are missing.
-    expect(periodCoversMoneyNow({ from: '2026-11-01', to: '2026-11-20' }, today)).toBe(false);
-    expect(periodCoversMoneyNow({ from: '2026-10-01', to: '2026-10-31' }, today)).toBe(false);
+  it('counts the till from the 1st of that day\'s month, reusing a period that already is that', () => {
+    expect(tillBalanceSpan('2026-10-31')).toEqual({ from: '2026-10-01', to: '2026-10-31' });
+    expect(periodIsTillBalance({ from: '2026-11-01', to: '2026-11-30' }, today)).toBe(true);
+    expect(periodIsTillBalance({ from: '2026-10-01', to: '2026-10-31' }, today)).toBe(true);
+    // A mid-month or cross-month period needs the balance read on its own.
+    expect(periodIsTillBalance({ from: '2026-11-10', to: '2026-11-20' }, today)).toBe(false);
+    expect(periodIsTillBalance({ from: '2026-10-15', to: today }, today)).toBe(false);
   });
 
-  it('calls a period the current month only from its first day through today or later', () => {
-    expect(isCurrentMonthPeriod({ from: '2026-11-01', to: '2026-11-30' }, today)).toBe(true);
-    expect(isCurrentMonthPeriod({ from: '2026-11-01', to: today }, today)).toBe(true);
-    expect(isCurrentMonthPeriod({ from: '2026-11-10', to: today }, today)).toBe(false);
-    expect(isCurrentMonthPeriod({ from: '2026-11-01', to: '2026-11-20' }, today)).toBe(false);
-    expect(isCurrentMonthPeriod({ from: '2026-11-01', to: '2026-12-05' }, today)).toBe(false);
-    expect(isCurrentMonthPeriod({ from: '2026-10-01', to: '2026-10-31' }, today)).toBe(false);
+  it('never splits a one-day period into a negative till: the collector\'s money is held from the 1st', () => {
+    // 20 Nov alone: 300 000 cash came in, and the collector took 1 500 000 built up since 1 November.
+    const moves = [
+      move({ id: 'r1', date: '2026-11-20', method: 'cash', amount: 1_500_000 }),
+      move({ kind: 'expense', id: 'e1', date: '2026-11-20', method: 'cash', amount: -200_000 }),
+      move({ id: 'r0', date: '2026-10-30', method: 'cash', amount: 9_000_000 }),
+    ];
+    const day = whereaboutsDay({ from: '2026-11-20', to: '2026-11-20' }, today);
+    // The till's balance on 20 Nov, counted from the 1st: 2 100 000 cash.
+    const where = summarizeMoneyWhereabouts({
+      left: { cash: 2_100_000, terminal: 0, card: 0, playstation: 0 },
+      collectedMoves: collectedMovesHeldOn(moves, day),
+      reserve: { sums: 0, usd: 0 },
+    });
+    expect(where.collected).toBe(1_300_000);
+    expect(where.kassa).toBe(800_000);
+    // The Collected page shows the same figure for the same period.
+    expect(collectedHeldNow(moves, day).total).toBe(where.collected);
   });
 });
 

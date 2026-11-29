@@ -102,3 +102,9 @@ export function isoDateParam(value: string | null | undefined): string | null {
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
 }
+
+/** A `YYYY-MM` query value, or null when it is missing or not a real month. */
+export function yearMonthParam(value: string | null | undefined): string | null {
+  if (!value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
+  return value;
+}

@@ -142,3 +142,15 @@ export async function fetchReserveHoldings(supabase: SupabaseClient, clubId: str
     bar: { total: n(raw.bar?.total) },
   };
 }
+
+/**
+ * What the reserve's sums held at the end of `date` (195), without its dollars,
+ * as `fetchReserveHoldings`' `sums` counts today. Owners only; null for anyone
+ * else, on a failed read, or before migration 195.
+ */
+export async function fetchReserveSumsOn(supabase: SupabaseClient, clubId: string, date: string): Promise<number | null> {
+  const { data, error } = await supabase.rpc('get_owner_reserve_sums_on', { p_club_id: clubId, p_date: date });
+  if (error || data === null || data === undefined) return null;
+  const sums = Number(data);
+  return Number.isFinite(sums) ? sums : null;
+}

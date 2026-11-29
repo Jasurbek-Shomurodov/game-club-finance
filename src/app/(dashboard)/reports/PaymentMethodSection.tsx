@@ -10,15 +10,15 @@ import type { PaymentMethodFigure } from './MethodDaysModal';
 import { MoneyTilesSkeleton, moneyTilesGridClassName } from './ReportsSkeleton';
 
 /**
- * Where the Game Club's money is right now (169): with the admin, with the
- * collector, and in the owner reserve. Three places, not parts of one total.
- * The figures are always today's, whatever period the page shows.
+ * Where the period's Game Club money is (169): with the admin, with the
+ * collector (both over the period's own days), and in the owner reserve (its
+ * balance on the period's last day). Three places, not parts of one total.
  * An owner can put money into the reserve from here; the form is the reserve's own.
  */
 export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, kassaLabel, kassaHelper, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, reserveDepositLabel, onReserveDeposit }: {
   loading: boolean;
   title: string;
-  /** Says the figures are today's, when the page shows another period. */
+  /** Names the period, and the day the reserve's balance is on. */
   description?: string;
   kassa: number;
   collected: number;
@@ -72,26 +72,19 @@ export interface PaymentMethodTile {
 }
 
 /**
- * Each payment method's balance on the period's last day, one tile per
- * method; when the period's own flows differ from it (`change`), they are the
- * tile's second line. A tile opens the method's full breakdown and its days
+ * Each payment method's money over the period's own days, one tile per
+ * method. A tile opens the method's full breakdown and its days
  * (`MethodDaysModal`); the dollars tile, dollars held at the period's end over
  * the period's own movement, opens the exchanges behind it.
  */
-export function PaymentMethodTiles({ loading, skeletonCount, skeletonTall = false, title, description, methods, data, change, changeLabel, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectMethod, onSelectUsd }: {
+export function PaymentMethodTiles({ loading, skeletonCount, title, description, methods, data, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectMethod, onSelectUsd }: {
   loading: boolean;
   /** Tiles to draw while loading. */
   skeletonCount: number;
-  /** The loading tiles have the second line (`change` will be given). */
-  skeletonTall?: boolean;
   title: string;
   description: string;
   methods: readonly PaymentMethodTile[];
   data: Record<PaymentMethodFigure, MoneyReportPaymentBreakdown>;
-  /** Each method's own net flow over the period; null when it equals the balance (no opening applies). */
-  change: Record<PaymentMethodFigure, number> | null;
-  /** Names `change` on the tile's second line. */
-  changeLabel: string;
   /** Dollars held at the period's end; the tile is drawn when it or `usdChange` is not zero. */
   usd: number;
   /** Dollars bought minus sold and spent in the period. */
@@ -110,7 +103,7 @@ export function PaymentMethodTiles({ loading, skeletonCount, skeletonTall = fals
     <Card as="section">
       <SectionHeading size="sm" title={title} description={description} />
       {loading ? (
-        <SkeletonStatus><MoneyTilesSkeleton count={skeletonCount} tall={skeletonTall} className="mt-3" /></SkeletonStatus>
+        <SkeletonStatus><MoneyTilesSkeleton count={skeletonCount} className="mt-3" /></SkeletonStatus>
       ) : (
         <>
           <div className={cn(moneyTilesGridClassName(count), 'mt-3')}>
@@ -119,9 +112,7 @@ export function PaymentMethodTiles({ loading, skeletonCount, skeletonTall = fals
                 key={method}
                 variant="soft"
                 icon={icon}
-                label={change ? (
-                  <>{label}<span className="block font-normal">{changeLabel}: <Money amount={change[method]} showPlus currency={null} /></span></>
-                ) : label}
+                label={label}
                 value={<Money amount={data[method].left} currencyClassName="text-xs tracking-normal text-gray-500" />}
                 tone={data[method].left < 0 ? 'danger' : 'success'}
                 onClick={() => onSelectMethod(method)}

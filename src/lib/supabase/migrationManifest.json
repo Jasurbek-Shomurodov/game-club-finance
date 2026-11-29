@@ -6204,5 +6204,18 @@
         "md5": "03cc65c979a502c8c9ce9ef36b99e31c"
       }
     ]
+  },
+  {
+    "file": "195_owner_reserve_sums_on.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.owner_reserve_balance_on(uuid,text,text,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_owner_reserve_sums_on(uuid,date)"
+      }
+    ]
   }
 ]
