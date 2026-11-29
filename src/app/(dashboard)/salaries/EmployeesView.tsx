@@ -25,7 +25,7 @@ import {
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { salaryBalance, salaryEarnings, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
-import { formatCurrency, formatDateOnly } from '@/lib/formatters';
+import { formatCurrency, formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { useSalaryText, type EmployeeRateSummary, type SavingTarget } from './shared';
 
@@ -39,7 +39,9 @@ export interface EmployeesViewProps {
   employees: SalaryEmployee[];
   summaries: Map<string, EmployeeRateSummary>;
   balances: Record<string, SalaryMonth[]>;
-  /** Payments through today per employee, split by the profit source they came from. */
+  /** The club's current business month (yyyy-MM): the card's figures are this month's. */
+  month: string;
+  /** This month's payments through today per employee, split by the profit source they came from. */
   paidBySource: Record<string, { game_club: number; bar: number }>;
   loading: boolean;
   loadError: boolean;
@@ -100,7 +102,7 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
 }
 
 function EmployeeCard({
-  employee, summary, balances, paidBySource, isOwner, savingTarget, onEdit, onSetActive, onDelete,
+  employee, summary, month, balances, paidBySource, isOwner, savingTarget, onEdit, onSetActive, onDelete,
 }: Omit<EmployeesViewProps, 'employees' | 'summaries' | 'loading' | 'loadError'> & { employee: SalaryEmployee; summary: EmployeeRateSummary | undefined }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
@@ -110,9 +112,16 @@ function EmployeeCard({
   const rate = summary?.display;
   const status = summary?.status ?? 'inactive';
   const upcoming = status === 'upcoming';
-  const balance = salaryBalance(balances[employee.id] ?? []);
-  const earnings = salaryEarnings(balances[employee.id] ?? []);
-  const balanceLabel = t(balance < 0 ? 'advance' : 'balance');
+  const months = balances[employee.id] ?? [];
+  const thisMonth = months.find((row) => row.month === month);
+  // The card shows this month's money; what is left from earlier months stays visible below the balance.
+  const earnings = salaryEarnings(thisMonth ? [thisMonth] : []);
+  const balance = thisMonth?.balance ?? 0;
+  const totalBalance = salaryBalance(months);
+  const carried = Math.round((totalBalance - balance) * 100) / 100;
+  const monthLabel = formatYearMonth(month, locale);
+  const balanceLabel = t(balance < 0 ? 'monthAdvance' : 'monthBalance', { month: monthLabel });
+  const signed = (value: number) => `${value < 0 ? '−' : ''}${currency(Math.abs(value))}`;
   const paidPercent = earnings.earned > 0 ? Math.round((earnings.paid / earnings.earned) * 100) : 0;
   const paidPercentText = formatPercentShare(paidPercent / 100, locale);
   const [showBalance, setShowBalance] = useState(false);
@@ -154,8 +163,8 @@ function EmployeeCard({
           [t('kpiBasis'), kpiSummary(rate)],
           ...(summary?.deactivatesOn ? [[t('deactivatesOn'), formatDateOnly(summary.deactivatesOn, locale)]] : []),
           ...(summary?.deactivatedFrom ? [[t('deactivatedFrom'), formatDateOnly(summary.deactivatedFrom, locale)]] : []),
-          [t('breakdownEarned'), currency(earnings.earned)],
-          [t('breakdownPaid'), currency(earnings.paid)],
+          [t('monthEarned', { month: monthLabel }), currency(earnings.earned)],
+          [t('monthPaid', { month: monthLabel }), currency(earnings.paid)],
         ].map(([label, value]) => (
           <div key={label} className="flex items-center justify-between gap-4 py-2">
             <dt className="text-gray-500">{label}</dt>
@@ -190,11 +199,16 @@ function EmployeeCard({
               <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
             </span>
           </span>
+          {carried !== 0 && (
+            <span className="mt-0.5 block text-right text-xs tabular-nums text-gray-500">
+              {t('carriedOverLine', { carried: signed(carried), total: signed(totalBalance) })}
+            </span>
+          )}
         </TappableSurface>
       </div>
       <Modal open={showBalance} onClose={() => setShowBalance(false)} title={`${balanceLabel} · ${employee.name}`} size="md">
         <p className="text-sm leading-6 text-gray-700">
-          {t(balance < 0 ? 'advanceExplain' : balance > 0 ? 'balanceExplain' : 'settledExplain', { name: employee.name })}
+          {t(totalBalance < 0 ? 'advanceExplain' : totalBalance > 0 ? 'balanceExplain' : 'settledExplain', { name: employee.name })}
         </p>
         <SectionHeading as="h3" size="sm" title={t('paidBySource')} className="mt-5" />
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -228,17 +242,29 @@ function EmployeeCard({
             </div>
           ))}
           <div className="flex items-center justify-between gap-4 py-2">
-            <dt className="font-medium text-gray-700">{t('breakdownEarned')}</dt>
+            <dt className="font-medium text-gray-700">{t('monthEarned', { month: monthLabel })}</dt>
             <dd className="text-right font-semibold tabular-nums text-gray-950">{currency(earnings.earned)}</dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2">
-            <dt className="text-gray-500">{t('breakdownPaid')}</dt>
+            <dt className="text-gray-500">{t('monthPaid', { month: monthLabel })}</dt>
             <dd className="text-right font-semibold tabular-nums text-gray-900">−{currency(earnings.paid)}</dd>
           </div>
           <div className="flex items-center justify-between gap-4 pt-3">
             <dt className="font-semibold text-gray-950">{balanceLabel}</dt>
             <dd className={cn('text-right text-lg font-bold tabular-nums', balance > 0 ? 'text-warning-600' : 'text-gray-950')}>{currency(Math.abs(balance))}</dd>
           </div>
+          {carried !== 0 && (
+            <>
+              <div className="flex items-center justify-between gap-4 py-2">
+                <dt className="text-gray-500">{t('breakdownCarried')}</dt>
+                <dd className="text-right font-semibold tabular-nums text-gray-900">{signed(carried)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 pt-2">
+                <dt className="font-semibold text-gray-950">{t(totalBalance < 0 ? 'advance' : 'breakdownTotal')}</dt>
+                <dd className={cn('text-right font-bold tabular-nums', totalBalance > 0 ? 'text-warning-600' : 'text-gray-950')}>{currency(Math.abs(totalBalance))}</dd>
+              </div>
+            </>
+          )}
         </dl>
       </Modal>
       <div className="mt-5 flex flex-wrap gap-2">

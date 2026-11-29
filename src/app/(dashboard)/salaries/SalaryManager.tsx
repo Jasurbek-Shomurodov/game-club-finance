@@ -173,7 +173,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const historyMonths = useMemo(() => (employeeId
     ? balances[employeeId] ?? []
     : combineSalaryMonths(Object.fromEntries(employees.map((e) => [e.id, balances[e.id] ?? []])))), [balances, employeeId, employees]);
-  const paidBySource = useMemo(() => salaryPaymentsBySource(data.entries, today), [data.entries, today]);
+  // Employee cards show the current business month, so their payment split is this month's too.
+  const paidBySource = useMemo(() => salaryPaymentsBySource(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today), [data.entries, today]);
   // This business month's salary cost across the club, history view aside.
   const thisMonth = historyMonths.find((month) => month.month === today.slice(0, 7));
 
@@ -613,6 +614,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
         <EmployeesView
           employees={employees}
           summaries={summaries}
+          month={today.slice(0, 7)}
           balances={balances}
           paidBySource={paidBySource}
           loading={loading}

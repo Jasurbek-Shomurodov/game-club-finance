@@ -2057,7 +2057,14 @@
     "openInReports": "Open in Reports",
     "recordedAt": "Recorded",
     "openEmployee": "Open the employee",
-    "paidOfEarned": "Paid of earned"
+    "paidOfEarned": "Paid of earned",
+    "monthEarned": "Earned · {month}",
+    "monthPaid": "Paid · {month}",
+    "monthBalance": "Balance · {month}",
+    "monthAdvance": "Advance · {month}",
+    "carriedOverLine": "Earlier months: {carried} · all time: {total}",
+    "breakdownCarried": "Earlier months",
+    "breakdownTotal": "Balance · all time"
   },
   "testChecklist": {
     "title": "System sanity checks",

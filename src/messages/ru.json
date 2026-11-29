@@ -2057,7 +2057,14 @@
     "openInReports": "Открыть в отчётах",
     "recordedAt": "Записано",
     "openEmployee": "Открыть сотрудника",
-    "paidOfEarned": "Выплачено от начисленного"
+    "paidOfEarned": "Выплачено от начисленного",
+    "monthEarned": "Начислено · {month}",
+    "monthPaid": "Выплачено · {month}",
+    "monthBalance": "Остаток · {month}",
+    "monthAdvance": "Аванс · {month}",
+    "carriedOverLine": "Прошлые месяцы: {carried} · всего: {total}",
+    "breakdownCarried": "Прошлые месяцы",
+    "breakdownTotal": "Остаток · всего"
   },
   "testChecklist": {
     "title": "Проверки целостности",

@@ -2057,7 +2057,14 @@
     "openInReports": "Hisobotda ochish",
     "recordedAt": "Kiritilgan",
     "openEmployee": "Xodimni ochish",
-    "paidOfEarned": "Hisoblangandan to‘langan"
+    "paidOfEarned": "Hisoblangandan to‘langan",
+    "monthEarned": "Hisoblangan · {month}",
+    "monthPaid": "To‘langan · {month}",
+    "monthBalance": "Qoldiq · {month}",
+    "monthAdvance": "Avans · {month}",
+    "carriedOverLine": "Oldingi oylar: {carried} · jami: {total}",
+    "breakdownCarried": "Oldingi oylar",
+    "breakdownTotal": "Qoldiq · jami"
   },
   "testChecklist": {
     "title": "Tizim tekshiruvlari",
