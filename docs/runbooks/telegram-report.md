@@ -65,7 +65,7 @@ deleted entry posts one message naming the month whose profit the money left or
 joined. "Put all in" sends one message for all its method parts. Purchases paid
 from the reserve are expenses and are announced by `/api/expenses`.
 
-Supported target keys are `pixel`, `main`, and `bunker`. `CRON_SECRET` must be a
+Supported target keys are `pixel` and `main`. `CRON_SECRET` must be a
 header-safe random string of at least 16 characters and must match the value
 stored in Supabase Vault.
 

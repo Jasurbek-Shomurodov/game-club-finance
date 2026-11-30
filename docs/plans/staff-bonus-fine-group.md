@@ -20,8 +20,7 @@ No UI change. Server-side routing only: `src/lib/telegram/clubChat.ts`,
 ## Architecture
 
 - New optional env var per target: `TELEGRAM_<TARGET>_STAFF_CHAT_ID`
-  (`TELEGRAM_PIXEL_STAFF_CHAT_ID`, `TELEGRAM_MAIN_STAFF_CHAT_ID`,
-  `TELEGRAM_BUNKER_STAFF_CHAT_ID`). Both Pixel targets will be set to the same
+  (`TELEGRAM_PIXEL_STAFF_CHAT_ID`, `TELEGRAM_MAIN_STAFF_CHAT_ID`). Both Pixel targets will be set to the same
   chat id. Add `staffChatId(clubId)` to `clubChat.ts`, shaped like
   `ownerChatId`.
 - Routing for `bonus`, `fine`, and `entry_deleted` with kind `bonus`/`fine`:

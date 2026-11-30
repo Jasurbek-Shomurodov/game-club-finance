@@ -103,7 +103,7 @@ function filterTargets(
   if (!targetKey) return targets;
 
   if (!isTelegramReportTargetKey(targetKey)) {
-    throw new Error('target must be pixel, main, or bunker');
+    throw new Error('target must be pixel or main');
   }
 
   const selectedTarget = targets.find((target) => target.key === targetKey);

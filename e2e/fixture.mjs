@@ -12,16 +12,16 @@ const id = n => `e2e00000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const clubs = {
   // Not "Pixel": clubs named so enter sold quantities instead of closing counts on the Closing Stock page.
   arcade: { id: id(1), name: 'E2E Arcade' },
-  bunker: { id: id(2), name: 'E2E Bunker' },
+  arena: { id: id(2), name: 'E2E Arena' },
 };
 export const products = {
   cola: { id: id(10), club: 'arcade', name: 'E2E Cola 0.5L', category: 'drinks', sale_price: 8000, cost_price: 4500, current_stock: 50, low_stock_threshold: 10 },
   snickers: { id: id(11), club: 'arcade', name: 'E2E Snickers', category: 'snacks', sale_price: 5000, cost_price: 2800, current_stock: 30, low_stock_threshold: 8 },
-  water: { id: id(12), club: 'bunker', name: 'E2E Water 1.5L', category: 'drinks', sale_price: 4000, cost_price: 1800, current_stock: 60, low_stock_threshold: 15 },
+  water: { id: id(12), club: 'arena', name: 'E2E Water 1.5L', category: 'drinks', sale_price: 4000, cost_price: 1800, current_stock: 60, low_stock_threshold: 15 },
 };
 export const dailyCash = {
   arcade: { cash_income: 1_200_000, terminal_income: 850_000, card_income: 350_000, playstation_income: 250_000 },
-  bunker: { cash_income: 500_000, terminal_income: 0, card_income: 0, playstation_income: 0 },
+  arena: { cash_income: 500_000, terminal_income: 0, card_income: 0, playstation_income: 0 },
 };
 // Cola: 50 on hand + 24 bought = 74, 62 counted → 12 sold. Snickers: 30, 18 counted → 12 sold.
 export const purchase = { product: 'cola', quantity: 24, cost_price: 4500, payment_method: 'cash' };
@@ -61,7 +61,7 @@ export const expected = {
   barNetProfit: barSales - barCost, // 68 400
   activeDebts: debts.reduce((sum, debt) => sum + debt.amount - (debt.payment?.amount ?? 0), 0), // 600 000
   colaStock: products.cola.current_stock + purchase.quantity - closing.cola.sold_quantity, // 62
-  bunkerGameClubIncome: dailyCash.bunker.cash_income, // 500 000
+  arenaGameClubIncome: dailyCash.arena.cash_income, // 500 000
 };
 
 /** Seeds the fixture into a fresh fake (e2e/fake-supabase.mjs). */
@@ -73,7 +73,7 @@ export async function seed(fake) {
   await q(`update public.profiles set role = 'owner' where id = $1`, [owner.id]);
   for (const club of Object.values(clubs)) await q(`insert into public.clubs (id, name, address) values ($1, $2, 'E2E street 1')`, [club.id, club.name]);
   await q(`insert into public.club_memberships (club_id, user_id, role) values ($1, $2, 'owner'), ($3, $2, 'owner'), ($1, $4, 'admin'), ($1, $5, 'viewer')`,
-    [clubs.arcade.id, owner.id, clubs.bunker.id, admin.id, viewer.id]);
+    [clubs.arcade.id, owner.id, clubs.arena.id, admin.id, viewer.id]);
   for (const product of Object.values(products)) {
     await q(`insert into public.products (id, club_id, name, category, sale_price, cost_price, current_stock, low_stock_threshold, is_active, tracks_inventory)
       values ($1, $2, $3, $4, $5, $6, $7, $8, true, true)`,

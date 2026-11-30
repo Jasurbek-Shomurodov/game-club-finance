@@ -1,4 +1,4 @@
-export type TelegramReportTargetKey = 'pixel' | 'main' | 'bunker';
+export type TelegramReportTargetKey = 'pixel' | 'main';
 
 /** The single list of Telegram targets and the env vars that configure them. */
 export const TELEGRAM_REPORT_TARGET_ENV: ReadonlyArray<{
@@ -8,7 +8,6 @@ export const TELEGRAM_REPORT_TARGET_ENV: ReadonlyArray<{
 }> = [
   { key: 'pixel', chatEnvName: 'TELEGRAM_PIXEL_CHAT_ID', clubEnvName: 'TELEGRAM_PIXEL_CLUB_ID' },
   { key: 'main', chatEnvName: 'TELEGRAM_MAIN_CHAT_ID', clubEnvName: 'TELEGRAM_MAIN_CLUB_ID' },
-  { key: 'bunker', chatEnvName: 'TELEGRAM_BUNKER_CHAT_ID', clubEnvName: 'TELEGRAM_BUNKER_CLUB_ID' },
 ];
 
 export function isTelegramReportTargetKey(value: string): value is TelegramReportTargetKey {
@@ -22,7 +21,6 @@ export function isTelegramReportTargetKey(value: string): value is TelegramRepor
 const OWNER_CHAT_ENV: Readonly<Record<TelegramReportTargetKey, string>> = {
   pixel: 'TELEGRAM_PIXEL_OWNER_CHAT_ID',
   main: 'TELEGRAM_MAIN_OWNER_CHAT_ID',
-  bunker: 'TELEGRAM_BUNKER_OWNER_CHAT_ID',
 };
 
 /** The club's owners-only group, or null. Never falls back to the club group, which admins read. */
@@ -41,7 +39,6 @@ export function ownerChatId(clubId: string): string | null {
 const STAFF_CHAT_ENV: Readonly<Record<TelegramReportTargetKey, string>> = {
   pixel: 'TELEGRAM_PIXEL_STAFF_CHAT_ID',
   main: 'TELEGRAM_MAIN_STAFF_CHAT_ID',
-  bunker: 'TELEGRAM_BUNKER_STAFF_CHAT_ID',
 };
 
 /** The club's staff group, or null when none is configured (callers then use the club group). */

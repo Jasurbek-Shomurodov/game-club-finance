@@ -297,7 +297,7 @@ describe('NativeSelectOverlay', () => {
     const html = renderToStaticMarkup(
       <NativeSelectOverlay aria-label="Club" value="a" onChange={() => undefined} display={<span>Arcade</span>} className="flex-1">
         <option value="a">Arcade</option>
-        <option value="b">Bunker</option>
+        <option value="b">Branch B</option>
       </NativeSelectOverlay>,
     );
     expect(html).toMatch(/^<label class="[^"]*focus-within:ring-2 focus-within:ring-primary-500[^"]*flex-1"><span>Arcade<\/span><select class="absolute inset-0 [^"]*opacity-0[^"]*" aria-label="Club">/);

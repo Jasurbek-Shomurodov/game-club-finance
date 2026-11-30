@@ -384,9 +384,9 @@ test('DASH-009 a payment in a money-flow category opens its details, from the li
 });
 
 test('STOCK-001 STOCK-002 STOCK-003 a purchase and a closing count go through the atomic RPCs and agree with the stock math', async ({ page }) => {
-  // E2E Bunker's product has no closing yet today, so a purchase dated today is allowed.
+  // E2E Arena's product has no closing yet today, so a purchase dated today is allowed.
   await page.goto('/stock-purchase');
-  await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.bunker.name });
+  await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.arena.name });
   await expect(page.getByRole('heading', { name: 'Stock Purchase', level: 1 })).toBeVisible();
   await page.locator('#purchase-product').selectOption({ label: products.water.name });
   await page.locator('#purchase-quantity').fill('10');
@@ -408,7 +408,7 @@ test('STOCK-001 STOCK-002 STOCK-003 a purchase and a closing count go through th
   await page.getByRole('button', { name: 'Save Stock Counts' }).click();
   await expect(page.getByText('Stock counts saved')).toBeVisible();
   expect(rpcs).toEqual(['record_stock_purchase', 'save_closing_stock_counts']);
-  const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=previous_stock,added_today,closing_stock,sold_quantity,sale_price,cost_price,bar_income,bar_cost&club_id=eq.${clubs.bunker.id}&product_id=eq.${products.water.id}&date=eq.${today}`)).json();
+  const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=previous_stock,added_today,closing_stock,sold_quantity,sale_price,cost_price,bar_income,bar_cost&club_id=eq.${clubs.arena.id}&product_id=eq.${products.water.id}&date=eq.${today}`)).json();
   expect(Object.fromEntries(Object.entries(count).map(([key, value]) => [key, Number(value)]))).toEqual({
     previous_stock: 60, added_today: 10, closing_stock: 65, sold_quantity: 5, sale_price: products.water.sale_price, cost_price: products.water.cost_price,
     bar_income: 5 * products.water.sale_price, bar_cost: 5 * products.water.cost_price,
@@ -416,7 +416,7 @@ test('STOCK-001 STOCK-002 STOCK-003 a purchase and a closing count go through th
   await open(page, 'Dashboard');
   await expectDashboardAmount(page, 'Bar Sales', 5 * products.water.sale_price);
   await expectDashboardAmount(page, 'Inventory Value', 65 * products.water.cost_price);
-  await expectDashboardAmount(page, 'Game Club Income', expected.bunkerGameClubIncome);
+  await expectDashboardAmount(page, 'Game Club Income', expected.arenaGameClubIncome);
 });
 
 test('STOCK-008 a write-off removes units from closing stock without a sale, keeps sales saved elsewhere, charges its cost to bar profit and shows in Reports', async ({ page }) => {
@@ -501,9 +501,9 @@ test('AUTH-002 switching club shows only that club\'s figures and no row of the 
     const body = await response.text().catch(() => '');
     if (arcadeIds.some(id => body.includes(id))) leaked.push(response.url());
   });
-  await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.bunker.name });
-  await expectDashboardAmount(page, 'Game Club Income', expected.bunkerGameClubIncome);
-  await expectDashboardAmount(page, 'Game Club Net Profit', expected.bunkerGameClubIncome);
+  await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.arena.name });
+  await expectDashboardAmount(page, 'Game Club Income', expected.arenaGameClubIncome);
+  await expectDashboardAmount(page, 'Game Club Net Profit', expected.arenaGameClubIncome);
   await expectGameClubExpenses(page, 0);
   await expectDashboardAmount(page, 'Active Debts', 0);
   await open(page, 'Debts');
@@ -1068,7 +1068,7 @@ test.describe('as a viewer', () => {
     expect((await restAs(accounts.viewer, 'POST', 'new_debts', { club_id: clubs.arcade.id, person_name: 'E2E Intruder', amount: 1, remaining_amount: 1, date: today, category: 'other', status: 'unpaid', comment: 'Played four hours, pays tomorrow', created_by: accounts.viewer.id })).status).toBe(403);
     expect((await restAs(accounts.viewer, 'POST', 'rpc/record_stock_purchase', { p_club_id: clubs.arcade.id, p_date: today, p_product_id: products.cola.id, p_quantity: 1, p_cost_price: 1 })).status).toBe(403);
     // A member of E2E Arcade only: the other club's ledgers are invisible, not just empty on screen.
-    expect(await (await restAs(accounts.viewer, 'GET', `products?select=id&club_id=eq.${clubs.bunker.id}`)).json()).toEqual([]);
+    expect(await (await restAs(accounts.viewer, 'GET', `products?select=id&club_id=eq.${clubs.arena.id}`)).json()).toEqual([]);
     const rows = await (await restAs(accounts.owner, 'GET', `expenses?select=id&club_id=eq.${clubs.arcade.id}`)).json();
     // The owner-only health check is refused to a member, not reported as missing migrations.
     expect((await restAs(accounts.viewer, 'POST', 'rpc/get_migration_health', { p_club_id: clubs.arcade.id })).status).toBe(403);

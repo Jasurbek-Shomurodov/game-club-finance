@@ -108,8 +108,6 @@ describe('daily finance report cron route', () => {
     vi.stubEnv('TELEGRAM_PIXEL_CLUB_ID', CLUB_ID);
     vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', '');
     vi.stubEnv('TELEGRAM_MAIN_CLUB_ID', '');
-    vi.stubEnv('TELEGRAM_BUNKER_CHAT_ID', '');
-    vi.stubEnv('TELEGRAM_BUNKER_CLUB_ID', '');
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
