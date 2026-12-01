@@ -1990,6 +1990,11 @@
     "deleteEmployeeAdvance": "Неотработанный аванс {amount} этого сотрудника больше не будет виден в итогах.",
     "deleteReason": "Причина удаления",
     "deletedBy": "Удалил(а)",
+    "systemDeleteReasons": {
+      "backdatedChange": "Заменена изменением зарплаты задним числом",
+      "deactivationDateChanged": "Изменена дата деактивации",
+      "replacedByActivation": "Заменена активацией"
+    },
     "deleteReasonPlaceholder": "Почему удаляется эта запись?",
     "recordOperations": "Записать выплату / премию / штраф / невыход",
     "deactivate": "Деактивировать",

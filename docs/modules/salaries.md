@@ -34,7 +34,7 @@ and days not worked.
 | SAL-R12 | History shows, in one card: the activity calendar with the rate history beside it (below it on narrow screens), the Transactions list for the chosen month or day, and the Monthly breakdown table. | `HistoryView.tsx` | `e2e: SAL-007` |
 | SAL-R13 | Club-wide History covers every non-deleted employee and each row names its employee; one employee's history covers only them. | `HistoryView.tsx` (`employeePrefix`) | gap |
 | SAL-R14 | The calendar shows Monday-first weeks of the month; each day shows base pay earned that day, KPI that day, and per-kind totals (payment, bonus, fine, absence) from `md` up; phones show marks only, and a selected day's amounts appear below the grid. A legend lists every mark. Days with a fine are tinted red; today is highlighted. | `SalaryCalendar.tsx`, `buildSalaryCalendar` | `src/lib/calculations/salaryCalendar.test.ts` |
-| SAL-R15 | Rate history lists each rate newest first: effective date, active/inactive badge, salary type and amount, KPI % with basis and pools; deleted rates are struck through with delete reason, who deleted and when. | `HistoryView.tsx` | gap |
+| SAL-R15 | Rate history lists each rate newest first: effective date, active/inactive badge, salary type and amount, KPI % with basis and pools; deleted rates are dimmed and struck through with a Deleted badge, when, the delete reason and who deleted; a reason the database wrote itself (backdated change, deactivation date changed, replaced by activation) shows translated (`deleteReasonText`). Each card's details use the panel's full width, with only the delete button beside the date. | `HistoryView.tsx` | gap |
 
 ### Figures and formulas
 

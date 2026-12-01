@@ -87,6 +87,13 @@ const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' |
   ADVANCE_UNAVAILABLE: 'errors.advanceUnavailable',
 };
 
+/** Delete reasons the database writes itself, mapped to their translated text. */
+const SYSTEM_DELETE_REASONS: Record<string, string> = {
+  'Replaced by a backdated salary change': 'systemDeleteReasons.backdatedChange',
+  'Deactivation date changed': 'systemDeleteReasons.deactivationDateChanged',
+  'Replaced by activation': 'systemDeleteReasons.replacedByActivation',
+};
+
 /** Translated labels and messages shared by the salary views. */
 export function useSalaryText() {
   const t = useTranslations('salaries');
@@ -101,6 +108,8 @@ export function useSalaryText() {
       return `${t(KPI_BASIS_LABELS[rate?.kpi_basis ?? DEFAULT_KPI_BASIS].short)} · ${pools}`;
     },
     currency: (value: number) => `${formatCurrency(value)} ${tc('currency')}`,
+    /** A delete reason as shown: one the database wrote is translated, one a person typed stays as typed. */
+    deleteReasonText: (reason: string) => (SYSTEM_DELETE_REASONS[reason] ? t(SYSTEM_DELETE_REASONS[reason]) : reason),
     /** What a recorded entry is called: an advance is a payment, named Advance. */
     entryKindLabel: (entry: Pick<SalaryEntry, 'kind' | 'is_advance'>) => t(isSalaryAdvance(entry) ? 'advanceKind' : entry.kind),
     /** A record-form kind's label. */

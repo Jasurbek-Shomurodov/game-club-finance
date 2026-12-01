@@ -1990,6 +1990,11 @@
     "deleteEmployeeAdvance": "Bu xodim hali ishlab bermagan {amount} avans yakunlarda boshqa ko‘rinmaydi.",
     "deleteReason": "Oʻchirish sababi",
     "deletedBy": "Oʻchirgan",
+    "systemDeleteReasons": {
+      "backdatedChange": "Orqa sana bilan kiritilgan ish haqi oʻzgarishi bilan almashtirildi",
+      "deactivationDateChanged": "Faolsizlantirish sanasi oʻzgartirildi",
+      "replacedByActivation": "Faollashtirish bilan almashtirildi"
+    },
     "deleteReasonPlaceholder": "Bu yozuv nima uchun oʻchirilmoqda?",
     "recordOperations": "To‘lov / bonus / jarima / kelmaganlikni yozish",
     "deactivate": "Faolsizlantirish",

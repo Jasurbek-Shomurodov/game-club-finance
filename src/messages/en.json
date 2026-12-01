@@ -1990,6 +1990,11 @@
     "deleteEmployeeAdvance": "{amount} advance not yet worked off by this employee will no longer appear in the totals.",
     "deleteReason": "Reason for deleting",
     "deletedBy": "Deleted by",
+    "systemDeleteReasons": {
+      "backdatedChange": "Replaced by a backdated salary change",
+      "deactivationDateChanged": "Deactivation date changed",
+      "replacedByActivation": "Replaced by activation"
+    },
     "deleteReasonPlaceholder": "Why is this record being deleted?",
     "recordOperations": "Record payment / bonus / fine / absence",
     "deactivate": "Deactivate",

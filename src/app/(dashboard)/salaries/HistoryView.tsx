@@ -65,7 +65,7 @@ export function HistoryView({
   const tc = useTranslations('common');
   const tp = useTranslations('expenses');
   const { locale } = useAppLocale();
-  const { kpiSummary, currency, entryKindLabel } = useSalaryText();
+  const { kpiSummary, currency, entryKindLabel, deleteReasonText } = useSalaryText();
   const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState('');
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
@@ -113,7 +113,7 @@ export function HistoryView({
     <Card as="section" padding="lg">
       <div className="space-y-6">
         {/* The calendar with the rate changes beside it on wide screens, below it on narrow ones. */}
-        <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="min-w-0">
             <SalaryCalendar
               month={calendarMonth}
@@ -131,33 +131,36 @@ export function HistoryView({
               {historyRates.map((rate) => {
                 const deletable = canDeleteSalaryRate(rates, rate);
                 return (
-                  <div className="flex flex-wrap items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm" key={rate.id}>
-                    <div className={cn('min-w-0 flex-1', rate.deleted_at && 'opacity-60')}>
-                      <div className="flex flex-wrap items-center gap-2">
+                  <div className="rounded-xl border border-gray-200 p-3 text-sm" key={rate.id}>
+                    {/* The date, badges and delete button share the top row; the details run the card's full width below it. */}
+                    <div className="flex items-start gap-2">
+                      <div className={cn('flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1', rate.deleted_at && 'opacity-60')}>
                         <span className={cn('font-semibold text-gray-900', rate.deleted_at && 'line-through')}>{employeePrefix(rate.employee_id)}{formatDateOnly(rate.effective_date, locale)}</span>
                         <Badge variant={rate.active ? 'success' : 'neutral'} size="sm">{t(rate.active ? 'active' : 'inactive')}</Badge>
+                        {rate.deleted_at && <Badge variant="neutral" size="sm">{t('deleted')}</Badge>}
                       </div>
+                      {!rate.deleted_at && isOwner && deletable && (
+                        <IconButton
+                          variant="danger"
+                          size="sm"
+                          className="-my-1 shrink-0"
+                          label={`${t('delete')}: ${employeePrefix(rate.employee_id)}${formatDateOnly(rate.effective_date, locale)}`}
+                          icon={<Trash2 size={16} aria-hidden="true" />}
+                          disabled={saving}
+                          onClick={() => onDelete({ id: rate.id, employeeId: rate.employee_id, kind: 'rate', label: `${employeePrefix(rate.employee_id)}${formatDateOnly(rate.effective_date, locale)} · ${currency(Number(rate.amount))} · ${percent(rate.kpi_percent)}` })}
+                        />
+                      )}
+                    </div>
+                    <div className={cn('min-w-0', rate.deleted_at && 'opacity-60')}>
                       <p className="mt-1 text-gray-600">
                         {t(rate.salary_type)} · <span className="tabular-nums">{currency(Number(rate.amount))}</span>
                       </p>
                       <p className="mt-0.5 text-xs text-gray-500">{t('kpi')}: {percent(rate.kpi_percent)} ({kpiSummary(rate)})</p>
-                      {rate.delete_reason && <p className="mt-1 break-words text-xs text-gray-500">{t('deleteReason')}: {rate.delete_reason}</p>}
+                      {rate.deleted_at && <p className="mt-1 text-xs text-gray-500">{t('deleted')}: {formatDateTime(rate.deleted_at, locale)}</p>}
+                      {rate.delete_reason && <p className="mt-0.5 break-words text-xs text-gray-500">{t('deleteReason')}: {deleteReasonText(rate.delete_reason)}</p>}
                       {deleterName(rate.deleted_by) && <p className="mt-0.5 break-words text-xs text-gray-500">{t('deletedBy')}: {deleterName(rate.deleted_by)}</p>}
                       {!rate.deleted_at && isOwner && !deletable && <p className="mt-1.5 text-xs text-gray-500">{t('lastRateHelp')}</p>}
                     </div>
-                    {rate.deleted_at ? (
-                      <Badge variant="neutral" size="sm" className="shrink-0">{t('deleted')} · {formatDateTime(rate.deleted_at, locale)}</Badge>
-                    ) : isOwner && deletable && (
-                      <IconButton
-                        variant="danger"
-                        size="sm"
-                        className="shrink-0"
-                        label={`${t('delete')}: ${employeePrefix(rate.employee_id)}${formatDateOnly(rate.effective_date, locale)}`}
-                        icon={<Trash2 size={16} aria-hidden="true" />}
-                        disabled={saving}
-                        onClick={() => onDelete({ id: rate.id, employeeId: rate.employee_id, kind: 'rate', label: `${employeePrefix(rate.employee_id)}${formatDateOnly(rate.effective_date, locale)} · ${currency(Number(rate.amount))} · ${percent(rate.kpi_percent)}` })}
-                      />
-                    )}
                   </div>
                 );
               })}
@@ -297,7 +300,7 @@ export function HistoryView({
               openEntry.comment ? { label: t('comment'), value: <span className="whitespace-pre-line">{openEntry.comment}</span> } : null,
               { label: t('recordedAt'), value: formatDateTime(openEntry.created_at, locale) },
               openEntry.deleted_at ? { label: t('deleted'), value: formatDateTime(openEntry.deleted_at, locale) } : null,
-              openEntry.delete_reason ? { label: t('deleteReason'), value: openEntry.delete_reason } : null,
+              openEntry.delete_reason ? { label: t('deleteReason'), value: deleteReasonText(openEntry.delete_reason) } : null,
               deleterName(openEntry.deleted_by) ? { label: t('deletedBy'), value: deleterName(openEntry.deleted_by) } : null,
             ]}
           />

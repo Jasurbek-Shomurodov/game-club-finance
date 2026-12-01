@@ -16,7 +16,7 @@ export const salaryHistoryMetricGridClassName = cn(metricGridClassName, 'sm:grid
 export function SalaryHistoryBodySkeleton() {
   return (
     <SkeletonCard padded={false} className="space-y-6 p-5 sm:p-6">
-      <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0">
           <HeadingSkeleton />
           <div className="my-3 flex items-center justify-between gap-2">
