@@ -615,7 +615,7 @@ test('OWN-006 unspent dollars show on Owner Profit, and the methods plus dollars
   await expect(row('Game Club').first()).toContainText(uzs(expected.gameClubMoneyLeft));
   await expect(row('Cash')).toContainText(uzs(280_000));
   await expect(row('US dollars')).toContainText(uzs(1_000_000));
-  await expect(row('US dollars')).toContainText('Held $80');
+  await expect(row('US dollars')).toContainText('$80 in the reserve');
   // Dollars cannot be withdrawn: the picker still offers only what is left in cash.
   await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(280_000));
   await expect(page.getByRole('radio', { name: /US dollars/ })).toHaveCount(0);

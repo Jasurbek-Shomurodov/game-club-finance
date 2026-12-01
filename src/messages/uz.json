@@ -1710,7 +1710,7 @@
     "availableForMethod": "Mavjud: {method}",
     "noMethodAvailable": "Bu oy uchun hech bir to‘lov usulida o‘yin klubi foydasi qolmagan.",
     "dollars": "AQSH dollari",
-    "dollarsHint": "Mavjud {held} · jamg'armada saqlanadi",
+    "dollarsHint": "Jamg'armada {held}",
     "unassignedMethod": "To‘lov usulisiz",
     "unassignedMethodHint": "To‘lov usullari hisobga olinishidan oldin yozilgan. Usulni belgilash uchun o‘chirib, qayta yeching.",
     "allMigrationRequired": "Barcha manbalardan pul yechish uchun ma’lumotlar bazasining 142 migratsiyasi talab qilinadi. Yechishni yozishdan oldin uni qo‘llang.",

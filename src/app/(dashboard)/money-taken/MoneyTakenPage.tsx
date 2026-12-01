@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useClub } from '@/components/layout/DashboardShell';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
+  Badge,
   Button,
   Card,
   CardHeader,
@@ -117,6 +118,10 @@ interface BreakdownRow {
   available: number | null;
   nested?: boolean;
   hint?: string;
+  /** A short reserve badge under the label (the dollars row: "$425 in the reserve"). */
+  reserveBadge?: string;
+  /** Show "—" instead of 0 in the money cells: a zero there means nothing, not an amount. */
+  dashZeros?: boolean;
   icon?: LucideIcon;
 }
 
@@ -738,9 +743,8 @@ export default function MoneyTakenPage() {
       withdrawn: 0,
       available: monthDollars.uzs + monthReserve.byMethod.usd.spent - reservedNet(monthReserve.byMethod.usd),
       nested: true,
-      hint: t('dollarsHint', {
-        held: formatDollars(monthDollars.heldUsd),
-      }),
+      reserveBadge: t('dollarsHint', { held: formatDollars(monthDollars.heldUsd) }),
+      dashZeros: true,
     }] : []),
     {
       key: 'bar',
@@ -781,6 +785,16 @@ export default function MoneyTakenPage() {
           <span className="min-w-0">
             <span className="block">{row.label}</span>
             {row.hint ? <span className="block text-xs leading-5 text-gray-500">{row.hint}</span> : null}
+            {row.reserveBadge ? (
+              <Badge
+                variant="purple"
+                size="sm"
+                icon={<PiggyBank size={12} aria-hidden="true" />}
+                className="mt-1 tabular-nums"
+              >
+                {row.reserveBadge}
+              </Badge>
+            ) : null}
           </span>
         </span>
       ) : (
@@ -797,7 +811,7 @@ export default function MoneyTakenPage() {
       header: t('earnedBeforeWithdrawals'),
       align: 'right',
       className: moneyColumnClassName,
-      render: (row) => (row.earned === null
+      render: (row) => (row.earned === null || (row.dashZeros && row.earned === 0)
         ? emptyCell
         : amountCell(row.earned, cn(
           row.nested ? 'text-gray-700' : 'font-semibold',
@@ -809,14 +823,14 @@ export default function MoneyTakenPage() {
       header: t('carriedColumn'),
       align: 'right' as const,
       className: moneyColumnClassName,
-      render: (row: BreakdownRow) => (row.earned === null ? emptyCell : carriedCell(row.carried, row.nested ? undefined : 'font-semibold')),
+      render: (row: BreakdownRow) => (row.earned === null || (row.dashZeros && row.carried === 0) ? emptyCell : carriedCell(row.carried, row.nested ? undefined : 'font-semibold')),
     }] : []),
     ...(monthHasReserve ? [{
       key: 'reserved',
       header: tr('reservedColumn'),
       align: 'right' as const,
       className: moneyColumnClassName,
-      render: (row: BreakdownRow) => (row.earned === null ? emptyCell : amountCell(row.reserved, cn(
+      render: (row: BreakdownRow) => (row.earned === null || (row.dashZeros && row.reserved === 0) ? emptyCell : amountCell(row.reserved, cn(
         !row.nested && 'font-semibold',
         row.reserved !== 0 ? toneClasses.reserve.text : 'text-gray-500',
       ))),
@@ -826,17 +840,17 @@ export default function MoneyTakenPage() {
       header: t('monthlyWithdrawn'),
       align: 'right',
       className: moneyColumnClassName,
-      render: (row) => amountCell(row.withdrawn, cn(
+      render: (row) => (row.dashZeros && row.withdrawn === 0 ? emptyCell : amountCell(row.withdrawn, cn(
         !row.nested && 'font-semibold',
         row.withdrawn > 0 ? 'text-gray-900' : 'text-gray-500',
-      )),
+      ))),
     },
     {
       key: 'available',
       header: t('monthlyRemaining'),
       align: 'right',
       className: moneyColumnClassName,
-      render: (row) => (row.available === null
+      render: (row) => (row.available === null || (row.dashZeros && row.available === 0)
         ? emptyCell
         : amountCell(row.available, cn(
           !row.nested && 'font-semibold',

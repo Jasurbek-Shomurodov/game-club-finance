@@ -1710,7 +1710,7 @@
     "availableForMethod": "Available in {method}",
     "noMethodAvailable": "No payment method has Game Club profit left for this month.",
     "dollars": "US dollars",
-    "dollarsHint": "Held {held} · kept in the reserve",
+    "dollarsHint": "{held} in the reserve",
     "unassignedMethod": "No payment method",
     "unassignedMethodHint": "Recorded before methods were tracked. Delete and withdraw again to assign one.",
     "allMigrationRequired": "Withdrawing from all sources requires database migration 142. Apply it before recording a withdrawal.",
