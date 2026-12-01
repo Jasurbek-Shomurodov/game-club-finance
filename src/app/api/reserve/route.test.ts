@@ -71,7 +71,7 @@ describe('/api/reserve', () => {
 
     expect(response.status).toBe(200);
     expect(rpc).toHaveBeenCalledTimes(2);
-    expect(rpc).toHaveBeenNthCalledWith(1, 'move_owner_profit_to_reserve', expect.objectContaining({
+    expect(rpc).toHaveBeenNthCalledWith(1, 'deposit_owner_profit_to_reserve', expect.objectContaining({
       p_club_id: CLUB_ID, p_id: ID_1, p_period_month: '2026-10-01', p_payment_method: 'cash', p_amount: 649_200,
     }));
     expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
@@ -134,7 +134,7 @@ describe('/api/reserve', () => {
   it('passes the day the money moved, and refuses one outside the month', async () => {
     const { rpc } = mockSupabase();
     expect((await flush(POST(request('POST', { ...deposit, date: '2026-10-11' })))).status).toBe(200);
-    expect(rpc).toHaveBeenNthCalledWith(1, 'move_owner_profit_to_reserve', expect.objectContaining({ p_date: '2026-10-11' }));
+    expect(rpc).toHaveBeenNthCalledWith(1, 'deposit_owner_profit_to_reserve', expect.objectContaining({ p_date: '2026-10-11' }));
     rpc.mockClear();
     expect((await POST(request('POST', { ...deposit, date: '2026-11-11' }))).status).toBe(400);
     expect((await POST(request('POST', { ...deposit, date: '11.10.2026' }))).status).toBe(400);

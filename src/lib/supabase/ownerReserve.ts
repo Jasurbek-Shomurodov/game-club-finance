@@ -70,8 +70,29 @@ async function move(supabase: SupabaseClient, clubId: string, rpcName: string, i
   return error ? { failure: reserveErrorCode(error, rpcName), created: false } : { failure: null, created: data !== false };
 }
 
-/** Sets owner profit aside in the reserve instead of withdrawing it. Server-side: /api/reserve. */
-export const depositToReserve = (supabase: SupabaseClient, clubId: string, input: ReserveMoveInput) => move(supabase, clubId, 'move_owner_profit_to_reserve', input);
+const DEPOSIT_FROM_TILL_AND_COLLECTED = 'deposit_owner_profit_to_reserve';
+
+/**
+ * Sets owner profit aside in the reserve instead of withdrawing it. Server-side: /api/reserve.
+ * A Game Club deposit goes through 198, which takes what the till no longer
+ * holds from collected money, so a method's whole month left can go in after
+ * a collector took it. Without 198 (or for the Bar) the till-only RPC decides.
+ */
+export async function depositToReserve(supabase: SupabaseClient, clubId: string, input: ReserveMoveInput): Promise<ReserveMoveResult> {
+  if (input.source !== 'game_club' || !input.method) return move(supabase, clubId, 'move_owner_profit_to_reserve', input);
+  const args = {
+    p_club_id: clubId,
+    p_id: input.id,
+    p_period_month: `${input.month}-01`,
+    p_payment_method: input.method,
+    p_amount: input.amount,
+    p_comment: input.comment.trim() || null,
+    p_date: input.date || null,
+  };
+  const { data, error } = await supabase.rpc(DEPOSIT_FROM_TILL_AND_COLLECTED, args);
+  if (error && isMissingDatabaseFunction(error, DEPOSIT_FROM_TILL_AND_COLLECTED)) return move(supabase, clubId, 'move_owner_profit_to_reserve', input);
+  return error ? { failure: reserveErrorCode(error, DEPOSIT_FROM_TILL_AND_COLLECTED), created: false } : { failure: null, created: data !== false };
+}
 
 /** Gives reserve money back to a month's owner profit, where it can be withdrawn. Server-side: /api/reserve. */
 export const returnFromReserve = (supabase: SupabaseClient, clubId: string, input: ReserveMoveInput) => move(supabase, clubId, 'return_owner_reserve', input);

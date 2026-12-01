@@ -6249,5 +6249,14 @@
         "signature": "public.record_salary_advance_with_status(uuid,uuid,uuid,date,numeric,text,text,text)"
       }
     ]
+  },
+  {
+    "file": "198_reserve_deposit_from_till_and_collected.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.deposit_owner_profit_to_reserve(uuid,uuid,date,text,numeric,text,date)"
+      }
+    ]
   }
 ]
