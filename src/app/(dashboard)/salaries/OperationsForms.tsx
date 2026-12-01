@@ -20,8 +20,8 @@ import {
   StatTile,
   Textarea,
 } from '@/components/PresentationFoundation';
-import { KPI_BASES, salaryBalance, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
-import { formatCurrency } from '@/lib/formatters';
+import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
 import { employeeRoles, KPI_BASIS_LABELS, kpiBasisChange, knownEmployeeRole, useSalaryText, type EntryKind, type SavingTarget, type SetupMode } from './shared';
@@ -75,7 +75,7 @@ export interface OperationsFormsProps {
   onSubmit: (event: FormEvent, dialog: FormDialog) => void;
 }
 
-/** Payment/bonus/fine/absence form for salary editors, and the employee setup form for owners. */
+/** Payment/advance/bonus/fine/absence form for salary editors, and the employee setup form for owners. */
 export function OperationsForms(props: OperationsFormsProps) {
   const { isOwner } = props;
   return (
@@ -95,7 +95,7 @@ function OperationForm({
   const tc = useTranslations('common');
   const tp = useTranslations('expenses');
   const { enabledPaymentMethods } = useClub();
-  const { roleLabel } = useSalaryText();
+  const { roleLabel, formKindLabel, currency } = useSalaryText();
   const saving = savingTarget !== null;
   const selected = dialog === 'entry' ? entrySelected : selectedEmployee;
   const formDisabled = savingTarget === dialog || loading || loadError;
@@ -104,7 +104,7 @@ function OperationForm({
     value: mode,
     label: t(mode === 'new' ? 'addEmployee' : mode === 'salary' ? 'changeSalary' : mode === 'kpi' ? 'changeKpi' : 'editEmployee'),
   }));
-  const entryKindOptions = (['payment', 'bonus', 'fine', 'absence'] as const).map((kind) => ({ value: kind, label: t(kind) }));
+  const entryKindOptions = (['payment', 'advance', 'bonus', 'fine', 'absence'] as const).map((kind) => ({ value: kind, label: formKindLabel(kind) }));
   const title = dialog === 'entry'
     ? t('recordOperations')
     : t(setupMode === 'new' ? 'addEmployee' : setupMode === 'salary' ? 'changeSalary' : setupMode === 'kpi' ? 'changeKpi' : 'editEmployee');
@@ -203,20 +203,32 @@ function OperationForm({
   }
 
   function renderEntryFields() {
-    const balance = salaryBalance(balances[selected?.id ?? ''] ?? []);
+    const months = balances[selected?.id ?? ''] ?? [];
+    const balance = salaryBalance(months);
+    // An advance shows where the balance lands once it is recorded (usually an advance, shown unsigned).
+    const typedAmount = parseCurrencyInput(entryForm.amount);
+    const after = entryForm.kind === 'advance' && selected && Number.isFinite(typedAmount) && typedAmount > 0
+      ? salaryBalanceAfterPayment(months, typedAmount)
+      : null;
+    const paid = entryForm.kind === 'payment' || entryForm.kind === 'advance';
     return (
       <>
         {/* A negative balance is an advance, named and shown without a sign as on the employee's card. */}
         <StatTile className="sm:col-span-2" variant="soft" label={t(balance < 0 ? 'advance' : 'balance')} value={formatCurrency(Math.abs(balance))} unit={tc('currency')} tone="primary" />
         {entryForm.kind !== 'absence' && (
-          <Field label={t('amount')} htmlFor="salary-entry-amount" required>
+          <Field
+            label={t('amount')}
+            htmlFor="salary-entry-amount"
+            required
+            hint={after === null ? undefined : t('balanceAfter', { label: t(after < 0 ? 'advanceKind' : 'balance'), amount: currency(Math.abs(after)) })}
+          >
             <CurrencyInput id="salary-entry-amount" required value={entryForm.amount} onValueChange={(value) => setEntryForm({ ...entryForm, amount: value })} />
           </Field>
         )}
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
           <DatePicker ariaLabel={t('date')} min={selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
-        {entryForm.kind === 'payment' && (
+        {paid && (
           <>
             <Field label={tp('paymentMethod')} htmlFor="salary-entry-method">
               <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => setEntryForm({ ...entryForm, payment_method: e.target.value as EntryPaymentMethod })}>
@@ -270,6 +282,9 @@ function OperationForm({
             <div className="sm:col-span-2">
               <SegmentedControl
                 variant="soft"
+                // Five kinds do not fit one row on a phone.
+                className="grid-cols-3 sm:grid-cols-5"
+                columns="auto"
                 label={t('entryType')}
                 options={entryKindOptions}
                 value={entryForm.kind}

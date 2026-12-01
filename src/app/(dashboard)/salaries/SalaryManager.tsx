@@ -38,6 +38,7 @@ import {
   maxSalaryPayment,
   rateInForce,
   salaryBalance,
+  salaryAdvancesPaid,
   salaryEarnings,
   salaryPaymentsBySource,
   scheduledDeactivation,
@@ -175,6 +176,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
     : combineSalaryMonths(Object.fromEntries(employees.map((e) => [e.id, balances[e.id] ?? []])))), [balances, employeeId, employees]);
   // Employee cards show the current business month, so their payment split is this month's too.
   const paidBySource = useMemo(() => salaryPaymentsBySource(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today), [data.entries, today]);
+  // The part of this month's payments made as advances, shown under Paid in the balance modal.
+  const advancesPaid = useMemo(() => salaryAdvancesPaid(data.entries, `${today.slice(0, 7)}-01`, today), [data.entries, today]);
   // This business month's salary cost across the club, history view aside.
   const thisMonth = historyMonths.find((month) => month.month === today.slice(0, 7));
 
@@ -275,6 +278,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       setError(tc('invalidAmount'));
       return;
     }
+    // Only a plain payment is capped at the balance; an advance is paid before it is earned.
     if (dialog === 'entry' && entryForm.kind === 'payment') {
       const max = maxSalaryPayment(balances[targetEmployee!.id] ?? []);
       if (amount > max) {
@@ -299,8 +303,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
         await postSalary(clubId, {
           action: 'record_entry', employeeId: targetEmployee!.id, requestId: entryForm.id, date: entryForm.date,
           kind: entryForm.kind, amount, comment: entryForm.comment.trim(),
-          paymentMethod: entryForm.kind === 'payment' ? entryForm.payment_method : null,
-          paymentSource: entryForm.kind === 'payment' ? entryForm.payment_source : null,
+          paymentMethod: entryForm.kind === 'payment' || entryForm.kind === 'advance' ? entryForm.payment_method : null,
+          paymentSource: entryForm.kind === 'payment' || entryForm.kind === 'advance' ? entryForm.payment_source : null,
         });
       } else if (setupMode === 'salary' || setupMode === 'kpi') {
         await postSalary(clubId, {
@@ -439,7 +443,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
 
   function requestEmployeeDeletion(employee: SalaryEmployee) {
     const balance = salaryBalance(balances[employee.id] ?? []);
-    requestDeletion({ id: employee.id, employeeId: employee.id, kind: 'employee', label: employee.name, unpaid: balance > 0 ? balance : undefined });
+    requestDeletion({ id: employee.id, employeeId: employee.id, kind: 'employee', label: employee.name, unpaid: balance > 0 ? balance : undefined, advance: balance < 0 ? -balance : undefined });
   }
 
   async function deleteRecord() {
@@ -617,6 +621,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           month={today.slice(0, 7)}
           balances={balances}
           paidBySource={paidBySource}
+          advancesPaid={advancesPaid}
           loading={loading}
           loadError={loadError}
           isOwner={isOwner}
@@ -656,6 +661,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
             <p className="mb-2 font-semibold text-gray-900">{deletion?.label}</p>
             <p>{t(deletion?.kind === 'employee' ? 'deleteEmployeeHelp' : deletion?.kind === 'rate' ? 'deleteRateHelp' : 'deleteEntryHelp')}</p>
             {deletion?.unpaid !== undefined && <p className="mt-2 font-semibold text-warning-600">{t('deleteEmployeeDue', { amount: `${formatCurrency(deletion.unpaid)} ${tc('currency')}` })}</p>}
+            {deletion?.advance !== undefined && <p className="mt-2 font-semibold text-warning-600">{t('deleteEmployeeAdvance', { amount: `${formatCurrency(deletion.advance)} ${tc('currency')}` })}</p>}
             <Field label={t('deleteReason')} htmlFor="salary-delete-reason" required className="mt-3">
               <Textarea id="salary-delete-reason" required autoFocus maxLength={500} placeholder={t('deleteReasonPlaceholder')} value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} />
             </Field>

@@ -16,8 +16,8 @@ export type SalaryNotificationInput = {
   | { event: 'role_changed'; role: string; previousRole: string | null }
   | { event: 'deactivated'; date?: string }
   | { event: 'activated'; date?: string }
-  | { event: 'payment' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null }
-  | { event: 'entry_deleted'; kind: 'payment' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
+  | { event: 'payment' | 'advance' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null }
+  | { event: 'entry_deleted'; kind: 'payment' | 'advance' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
   | { event: 'rate_deleted'; effectiveDate: string; reason: string }
   | { event: 'employee_deleted'; reason: string }
 );
@@ -29,9 +29,10 @@ const BASES = {
   overall_profit: 'от общей прибыли (ежедневно)',
   game_club_income: 'от дохода игрового клуба (ежедневно)',
 } as const;
-const ENTRY_TITLES = { payment: 'Зарплата', bonus: 'Премия', fine: 'Штраф' } as const;
-const ENTRY_ICONS = { payment: '💵', bonus: '🎁', fine: '⚠️' } as const;
-const DELETED_TITLES = { payment: 'Удалена зарплата', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
+// An advance (migration 197) is a salary payment made before it is earned.
+const ENTRY_TITLES = { payment: 'Зарплата', advance: 'Аванс', bonus: 'Премия', fine: 'Штраф' } as const;
+const ENTRY_ICONS = { payment: '💵', advance: '💸', bonus: '🎁', fine: '⚠️' } as const;
+const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
 
 type StaffKind = 'bonus' | 'fine';
 const isStaffKind = (kind: string): kind is StaffKind => kind === 'bonus' || kind === 'fine';
@@ -111,7 +112,7 @@ export function buildSalaryNotification(input: SalaryNotificationInput, today = 
     default:
       return lines(
         `${ENTRY_ICONS[input.event]} ${isStaffKind(input.event) ? inBranch(ENTRY_TITLES[input.event]) : ENTRY_TITLES[input.event]} ${input.employee}: ${sum(input.amount)}`,
-        input.event === 'payment'
+        input.event === 'payment' || input.event === 'advance'
           ? details(input.paymentSource && source(input.paymentSource), input.paymentMethod && method(input.paymentMethod), noticeDate(input.date))
           : noticeDate(input.date),
         authorLine(by, input.comment),

@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { DEFAULT_KPI_BASIS, type KpiBasis, type SalaryEmployeeStatus, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
+import { DEFAULT_KPI_BASIS, isSalaryAdvance, type KpiBasis, type SalaryEmployeeStatus, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
 import { formatCurrency } from '@/lib/formatters';
 import { isSalaryErrorCode, type SalaryErrorCode } from '@/app/api/salaries/errors';
 import { mutateFinanceRequest } from '@/lib/supabase/client';
@@ -29,9 +29,13 @@ export type SetupMode = 'new' | 'salary' | 'kpi' | 'profile';
 export type HistoryKindFilter = 'payment' | 'bonus' | 'fine';
 
 export type SalaryView = 'operations' | 'employees' | 'history';
-export type EntryKind = SalaryEntry['kind'];
+/**
+ * A kind the record form offers. `advance` is a form kind only: it is stored
+ * as a payment marked `is_advance` (migration 197), allowed above the balance.
+ */
+export type EntryKind = SalaryEntry['kind'] | 'advance';
 export type SavingTarget = 'entry' | 'employee' | 'deactivate' | 'delete';
-export type DeletionTarget = { id: string; employeeId: string; kind: 'entry' | 'rate' | 'employee'; label: string; unpaid?: number };
+export type DeletionTarget = { id: string; employeeId: string; kind: 'entry' | 'rate' | 'employee'; label: string; unpaid?: number; advance?: number };
 
 /** Rate shown for an employee, the rate in force today, and the resulting status. */
 export interface EmployeeRateSummary {
@@ -80,6 +84,7 @@ const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' |
   DAY_COLLECTED: 'errors.dayCollected',
   INSUFFICIENT_BALANCE: 'errors.insufficientBalance',
   ALREADY_ABSENT: 'errors.alreadyAbsent',
+  ADVANCE_UNAVAILABLE: 'errors.advanceUnavailable',
 };
 
 /** Translated labels and messages shared by the salary views. */
@@ -96,6 +101,10 @@ export function useSalaryText() {
       return `${t(KPI_BASIS_LABELS[rate?.kpi_basis ?? DEFAULT_KPI_BASIS].short)} · ${pools}`;
     },
     currency: (value: number) => `${formatCurrency(value)} ${tc('currency')}`,
+    /** What a recorded entry is called: an advance is a payment, named Advance. */
+    entryKindLabel: (entry: Pick<SalaryEntry, 'kind' | 'is_advance'>) => t(isSalaryAdvance(entry) ? 'advanceKind' : entry.kind),
+    /** A record-form kind's label. */
+    formKindLabel: (kind: EntryKind) => t(kind === 'advance' ? 'advanceKind' : kind),
     /** Maps a stable API error code to a translated message; database text is never shown. */
     writeErrorMessage: (error: unknown) => {
       console.error('Salary write failed', error);

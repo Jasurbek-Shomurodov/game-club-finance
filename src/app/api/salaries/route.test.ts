@@ -13,9 +13,13 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const EMPLOYEE = '40c05af5-5a59-45ae-a891-19a18228a721';
 const REQUEST = '50c05af5-5a59-45ae-a891-19a18228a722';
 
-function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }] } = {}) {
+function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, isAdvance = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }] } = {}) {
   let rateRead = 0;
   const rpc = vi.fn((name: string) => {
+    if (name === 'record_salary_advance_with_status') {
+      if (!withAdvance) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.record_salary_advance_with_status' } });
+      return Promise.resolve(rpcError ? { data: null, error: rpcError } : { data: [{ entry_id: REQUEST, created: !existingEntry }], error: null });
+    }
     if (name !== 'record_salary_entry_with_status') return Promise.resolve({ error: rpcError });
     if (!withStatus) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.record_salary_entry_with_status' } });
     return Promise.resolve(rpcError ? { data: null, error: rpcError } : { data: [{ entry_id: REQUEST, created: !existingEntry }], error: null });
@@ -31,11 +35,13 @@ function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadat
     builder.order = () => builder;
     builder.limit = () => builder;
     builder.eq = () => builder;
-    builder.maybeSingle = () => Promise.resolve({
-      data: columns.startsWith('telegram_') ? coordinates
-        : table === 'salary_entries' ? (existingEntry ? { id: REQUEST, kind: entryKind, amount: 100, date: '2026-10-01' } : null) : result,
-      error: null,
-    });
+    builder.maybeSingle = () => Promise.resolve(table === 'salary_entries' && missingAdvanceColumn && columns.includes('is_advance')
+      ? { data: null, error: { code: '42703', message: 'column salary_entries.is_advance does not exist' } }
+      : {
+        data: columns.startsWith('telegram_') ? coordinates
+          : table === 'salary_entries' ? (existingEntry ? { id: REQUEST, kind: entryKind, amount: 100, date: '2026-10-01', ...(missingAdvanceColumn ? {} : { is_advance: isAdvance }) } : null) : result,
+        error: null,
+      });
     return builder;
   });
   mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user } }) }, rpc, from });
@@ -143,6 +149,64 @@ describe('POST /api/salaries', () => {
     await post(entry);
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('record_salary_entry_with_status', expect.objectContaining({ p_request_id: REQUEST }));
+  });
+
+  describe('advances', () => {
+    const advance = { action: 'record_entry', clubId: CLUB, employeeId: EMPLOYEE, requestId: REQUEST, date: '2026-10-01', kind: 'advance', amount: 900000, comment: 'Before payday', paymentMethod: 'cash', paymentSource: 'game_club' };
+
+    it('records an advance through its own RPC and announces it in the club group', async () => {
+      const { rpc } = mockSupabase();
+      const response = await post(advance);
+      expect(response.status).toBe(200);
+      expect(rpc).toHaveBeenCalledWith('record_salary_advance_with_status', {
+        p_club_id: CLUB, p_employee_id: EMPLOYEE, p_request_id: REQUEST, p_date: '2026-10-01',
+        p_amount: 900000, p_comment: 'Before payday', p_payment_method: 'cash', p_payment_source: 'game_club',
+      });
+      expect(rpc).not.toHaveBeenCalledWith('record_salary_entry_with_status', expect.anything());
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
+      const { chatId, text } = mocks.sendTelegramMessage.mock.calls[0][0];
+      expect(chatId).toBe('-100123');
+      expect(text.split('\n')).toEqual(['💸 Аванс Izzat: 900 000 сум', 'Игровой клуб · Наличные · 1 октября', 'Owner Name: Before payday']);
+      expect(rpc).toHaveBeenCalledWith('set_salary_record_telegram_message', expect.objectContaining({ p_kind: 'entry', p_id: REQUEST }));
+    });
+
+    it('does not announce a retried advance', async () => {
+      mockSupabase({ existingEntry: true });
+      expect((await post(advance)).status).toBe(200);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('refuses an advance with a stable code before migration 197, never recording a plain payment', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { rpc } = mockSupabase({ withAdvance: false });
+      const response = await post(advance);
+      expect(response.status).toBe(409);
+      expect((await response.json()).code).toBe('ADVANCE_UNAVAILABLE');
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['record_salary_advance_with_status']);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('maps a request id already used for a plain payment to a conflict', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockSupabase({ rpcError: { message: 'This request has already been used for a different entry.', code: 'P0001' } });
+      const response = await post(advance);
+      expect(response.status).toBe(409);
+      expect((await response.json()).code).toBe('REQUEST_CONFLICT');
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('names a deleted advance in the club group, and a payment before migration 197', async () => {
+      const deletion = { action: 'delete_record', clubId: CLUB, employeeId: EMPLOYEE, recordId: REQUEST, kind: 'entry', reason: 'Wrong person' };
+      mockSupabase({ existingEntry: true, entryKind: 'payment', isAdvance: true });
+      await post(deletion);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ chatId: '-100123', text: expect.stringContaining('🗑 Удалён аванс Izzat') }));
+
+      mocks.sendTelegramMessage.mockClear();
+      const { rpc } = mockSupabase({ existingEntry: true, entryKind: 'payment', missingAdvanceColumn: true });
+      expect((await post(deletion)).status).toBe(200);
+      expect(rpc).toHaveBeenCalledWith('delete_salary_record', expect.objectContaining({ p_id: REQUEST }));
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('🗑 Удалена зарплата Izzat') }));
+    });
   });
 
   it('falls back to a lookup and the original RPC before migration 077', async () => {

@@ -6226,5 +6226,28 @@
         "signature": "public.get_entry_reserve_marks(uuid,uuid[])"
       }
     ]
+  },
+  {
+    "file": "197_salary_advances.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.salary_entries",
+        "column": "is_advance"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "salary_entries_mark_advance"
+      },
+      {
+        "kind": "function",
+        "signature": "public.mark_salary_advance()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_salary_advance_with_status(uuid,uuid,uuid,date,numeric,text,text,text)"
+      }
+    ]
   }
 ]

@@ -13,6 +13,16 @@ describe('buildSalaryNotification', () => {
     ]);
   });
 
+  it('describes an advance like a payment, under its own title', () => {
+    expect(buildSalaryNotification({ ...base, event: 'advance', amount: 500000, date: '2026-10-03', comment: null, paymentMethod: 'terminal', paymentSource: 'game_club' }).split('\n')).toEqual([
+      '💸 Аванс Izzat: 500 000 сум',
+      'Игровой клуб · Терминал · 3 октября',
+      'Owner',
+    ]);
+    expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'advance', amount: 500000, date: '2026-10-03', reason: 'ошибка' }).split('\n')[0])
+      .toBe('🗑 Удалён аванс Izzat: 500 000 сум');
+  });
+
   it('announces a "did not come" day without an amount', () => {
     expect(buildSalaryNotification({ ...base, event: 'absence', amount: 0, date: '2026-10-01', comment: null }).split('\n')[0]).toContain('Не пришёл(а) на работу');
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'absence', amount: 0, date: '2026-10-01', reason: 'ошибка' }).split('\n')[0]).not.toContain(':');
@@ -83,6 +93,8 @@ describe('isStaffSalaryNotice', () => {
     expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'bonus' })).toBe(true);
     expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'payment' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'payment' })).toBe(false);
+    expect(isStaffSalaryNotice({ event: 'advance' })).toBe(false);
+    expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'advance' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'absence' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'rate_deleted' })).toBe(false);
   });

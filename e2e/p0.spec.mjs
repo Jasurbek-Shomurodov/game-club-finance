@@ -1767,7 +1767,7 @@ test('MD-001 the dashboard\'s income card opens its entries, money left opens th
   expect(errors).toEqual([]);
 });
 
-test('SAL-010 a history row opens its details with a link to the employee, and a KPI of 12,5 saves as 12.5', async ({ page }) => {
+test('SAL-010 a history row opens its details with a link to the employee, an advance above the balance is labelled Advance, and a KPI of 12,5 saves as 12.5', async ({ page }) => {
   const employee = crypto.randomUUID();
   expect((await restAs(accounts.owner, 'POST', 'rpc/save_salary_employee', {
     p_club_id: clubs.arcade.id, p_employee_id: employee, p_name: 'E2E Izzat', p_job_title: 'Admin',
@@ -1793,6 +1793,20 @@ test('SAL-010 a history row opens its details with a link to the employee, and a
   await dialog.getByRole('link', { name: 'Open the employee' }).click();
   await expect(page).toHaveURL(new RegExp(`/salaries/employees/${employee}$`));
   await expect(page.getByRole('heading', { name: 'E2E Izzat' })).toBeVisible();
+
+  // An advance may go above what is owed (100 000 earned today - 50 000 paid = 50 000) and is labelled Advance.
+  await page.goto('/salaries/operations');
+  const entryForm = page.locator('#salary-entry-form');
+  await entryForm.getByRole('radio', { name: 'Advance', exact: true }).click();
+  await page.locator('#salary-entry-employee').selectOption(employee);
+  await page.locator('#salary-entry-amount').fill('300000');
+  await expect(entryForm).toContainText(`Balance after: Advance ${uzs(250_000)} UZS`);
+  await entryForm.getByRole('button', { name: 'Record advance' }).click();
+  await expect.poll(async () => (await (await restAs(accounts.owner, 'GET', `salary_entries?select=kind,amount,is_advance&employee_id=eq.${employee}&is_advance=is.true`)).json())
+    .map(row => [row.kind, Number(row.amount)])).toEqual([['payment', 300000]]);
+  await page.goto('/salaries/history');
+  const advanceRow = page.locator('#main-content').getByRole('button', { name: /^Advance E2E Izzat/ });
+  await expect(advanceRow).toContainText(`−${uzs(300_000)} UZS`);
 
   // Daily operations: the KPI percent is typed the way it is written here, with a comma.
   await page.goto('/salaries/operations');

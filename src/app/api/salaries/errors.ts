@@ -22,6 +22,7 @@ export const SALARY_ERROR_CODES = [
   'DAY_COLLECTED',
   'INSUFFICIENT_BALANCE',
   'ALREADY_ABSENT',
+  'ADVANCE_UNAVAILABLE',
   'SERVER_ERROR',
 ] as const;
 
@@ -44,6 +45,7 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   DAY_COLLECTED: 'The money for this day was collected; the day is closed',
   INSUFFICIENT_BALANCE: 'The payment method does not hold enough money for this payment',
   ALREADY_ABSENT: 'The employee is already marked absent on this day',
+  ADVANCE_UNAVAILABLE: 'Salary advances need a database update first',
   SERVER_ERROR: 'Salary change failed',
 };
 
@@ -64,6 +66,7 @@ const STATUS: Record<SalaryErrorCode, number> = {
   DAY_COLLECTED: 409,
   INSUFFICIENT_BALANCE: 409,
   ALREADY_ABSENT: 409,
+  ADVANCE_UNAVAILABLE: 409,
   SERVER_ERROR: 500,
 };
 

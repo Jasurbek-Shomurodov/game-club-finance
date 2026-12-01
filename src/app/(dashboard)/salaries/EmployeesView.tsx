@@ -43,6 +43,8 @@ export interface EmployeesViewProps {
   month: string;
   /** This month's payments through today per employee, split by the profit source they came from. */
   paidBySource: Record<string, { game_club: number; bar: number }>;
+  /** This month's live advances through today per employee (part of what was paid). */
+  advancesPaid: Record<string, number>;
   loading: boolean;
   loadError: boolean;
   isOwner: boolean;
@@ -102,7 +104,7 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
 }
 
 function EmployeeCard({
-  employee, summary, month, balances, paidBySource, isOwner, savingTarget, onEdit, onSetActive, onDelete,
+  employee, summary, month, balances, paidBySource, advancesPaid, isOwner, savingTarget, onEdit, onSetActive, onDelete,
 }: Omit<EmployeesViewProps, 'employees' | 'summaries' | 'loading' | 'loadError'> & { employee: SalaryEmployee; summary: EmployeeRateSummary | undefined }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
@@ -125,6 +127,7 @@ function EmployeeCard({
   const paidPercent = earnings.earned > 0 ? Math.round((earnings.paid / earnings.earned) * 100) : 0;
   const paidPercentText = formatPercentShare(paidPercent / 100, locale);
   const [showBalance, setShowBalance] = useState(false);
+  const advanced = advancesPaid[employee.id] ?? 0;
   const paidSources = (['game_club', 'bar'] as const).map((source) => ({ source, amount: paidBySource[employee.id]?.[source] ?? 0 }));
   const breakdown: [string, string, string?][] = [
     [t('earnedBase'), currency(earnings.base)],
@@ -249,6 +252,12 @@ function EmployeeCard({
             <dt className="text-gray-500">{t('monthPaid', { month: monthLabel })}</dt>
             <dd className="text-right font-semibold tabular-nums text-gray-900">−{currency(earnings.paid)}</dd>
           </div>
+          {advanced > 0 && (
+            <div className="flex items-center justify-between gap-4 py-2 pl-3 text-xs">
+              <dt className="text-gray-500">{t('advancesPaidMonth')}</dt>
+              <dd className="text-right font-medium tabular-nums text-gray-700">{currency(advanced)}</dd>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-4 pt-3">
             <dt className="font-semibold text-gray-950">{balanceLabel}</dt>
             <dd className={cn('text-right text-lg font-bold tabular-nums', balance > 0 ? 'text-warning-600' : 'text-gray-950')}>{currency(Math.abs(balance))}</dd>

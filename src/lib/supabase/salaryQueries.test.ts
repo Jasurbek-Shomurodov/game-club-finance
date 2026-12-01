@@ -6,6 +6,7 @@ type Call = [string, unknown[]];
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => state.db }));
 
+import { isSalaryAdvance } from '@/lib/calculations/salaries';
 import { loadSalaries, loadSalaryEntries } from './salaries';
 
 /**
@@ -186,6 +187,15 @@ describe('loadSalaryEntries', () => {
     ]);
     // Employees, rates and profit are unchanged by an entry, so they are not re-read.
     expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('reads is_advance with every column, so a database before migration 197 simply has no advances', async () => {
+    const advance = { ...liveEntry, id: 'entry-7', kind: 'payment', is_advance: true };
+    const db = fakeDb({ salary_entries: { data: [advance, liveEntry], error: null } });
+    const { entries } = await loadSalaryEntries('club-1', '2026-10-25');
+    // select('*') never names the column, so it cannot fail where the column is missing.
+    expect(db.readsOf('salary_entries')[0]).toContainEqual(['select', ['*']]);
+    expect(entries.map((entry) => isSalaryAdvance(entry))).toEqual([true, false]);
   });
 
   it('returns no entries and reads no profiles for an empty ledger', async () => {

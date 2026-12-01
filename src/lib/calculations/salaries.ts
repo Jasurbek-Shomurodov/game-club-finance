@@ -78,6 +78,11 @@ export interface SalaryEntry {
   payment_method: string | null;
   payment_source: string | null;
   created_at: string;
+  /**
+   * A payment made before it was earned (migration 197). It counts as paid
+   * exactly like any payment; absent on databases before 197.
+   */
+  is_advance?: boolean;
 }
 
 export interface SalaryMonth {
@@ -277,6 +282,35 @@ export function salaryBalance(months: SalaryMonth[]): number {
 /** The most a new salary payment may be: what the employee is owed now, never below zero. */
 export function maxSalaryPayment(months: SalaryMonth[]): number {
   return Math.max(0, salaryBalance(months));
+}
+
+/** A live or deleted payment recorded as an advance (paid before it was earned). */
+export function isSalaryAdvance(entry: Pick<SalaryEntry, 'kind' | 'is_advance'>): boolean {
+  return entry.kind === 'payment' && entry.is_advance === true;
+}
+
+/**
+ * What the employee has been paid ahead of their earnings, all months
+ * together: the negative part of the balance, 0 when nothing is ahead. Later
+ * earnings (base, KPI, bonuses) reduce it; it carries across months.
+ */
+export function salaryAdvanceOutstanding(months: SalaryMonth[]): number {
+  return Math.max(0, money(-salaryBalance(months)));
+}
+
+/** The all-time balance once a new payment or advance of `amount` is recorded (negative: an advance). */
+export function salaryBalanceAfterPayment(months: SalaryMonth[], amount: number): number {
+  return money(salaryBalance(months) - amount);
+}
+
+/** Live advances per employee dated from `fromDate` through `throughDate` (both inclusive). */
+export function salaryAdvancesPaid(entries: SalaryEntry[], fromDate: string, throughDate: string): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const entry of entries) {
+    if (entry.deleted_at || !isSalaryAdvance(entry) || entry.date < fromDate || entry.date > throughDate) continue;
+    result[entry.employee_id] = money((result[entry.employee_id] ?? 0) + Number(entry.amount));
+  }
+  return result;
 }
 
 /** Each part of the balance across the given months: earned = base + kpi + bonus - fine, balance = earned - paid. */

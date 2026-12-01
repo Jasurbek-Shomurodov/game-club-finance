@@ -65,7 +65,7 @@ export function HistoryView({
   const tc = useTranslations('common');
   const tp = useTranslations('expenses');
   const { locale } = useAppLocale();
-  const { kpiSummary, currency } = useSalaryText();
+  const { kpiSummary, currency, entryKindLabel } = useSalaryText();
   const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState('');
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
@@ -106,7 +106,7 @@ export function HistoryView({
   ));
   const deleterName = (id?: string | null) => (id ? deleterNames[id] : undefined);
   const entryAmount = (entry: SalaryEntry) => (entry.kind === 'absence' ? t('absenceNoPay') : `${entry.kind === 'bonus' ? '+' : '−'}${currency(Number(entry.amount))}`);
-  const deleteEntry = (entry: SalaryEntry) => onDelete({ id: entry.id, employeeId: entry.employee_id, kind: 'entry', label: `${employeePrefix(entry.employee_id)}${t(entry.kind)} · ${formatDateOnly(entry.date, locale)}${entry.kind === 'absence' ? '' : ` · ${currency(Number(entry.amount))}`}` });
+  const deleteEntry = (entry: SalaryEntry) => onDelete({ id: entry.id, employeeId: entry.employee_id, kind: 'entry', label: `${employeePrefix(entry.employee_id)}${entryKindLabel(entry)} · ${formatDateOnly(entry.date, locale)}${entry.kind === 'absence' ? '' : ` · ${currency(Number(entry.amount))}`}` });
   const openEntry = historyEntries.find((entry) => entry.id === openEntryId) ?? null;
 
   return (
@@ -193,7 +193,7 @@ export function HistoryView({
                   <span className="flex items-start gap-3">
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <Badge variant={ENTRY_BADGE[entry.kind]} size="sm">{t(entry.kind)}</Badge>
+                        <Badge variant={ENTRY_BADGE[entry.kind]} size="sm">{entryKindLabel(entry)}</Badge>
                         <span className="font-semibold text-gray-900">{employeePrefix(entry.employee_id)}{formatDateOnly(entry.date, locale)}</span>
                       </span>
                       {entry.payment_method && (
@@ -215,7 +215,7 @@ export function HistoryView({
                     variant="danger"
                     size="sm"
                     className="shrink-0"
-                    label={`${t('delete')}: ${employeePrefix(entry.employee_id)}${t(entry.kind)} · ${formatDateOnly(entry.date, locale)}`}
+                    label={`${t('delete')}: ${employeePrefix(entry.employee_id)}${entryKindLabel(entry)} · ${formatDateOnly(entry.date, locale)}`}
                     icon={<Trash2 size={16} aria-hidden="true" />}
                     disabled={saving}
                     onClick={() => deleteEntry(entry)}
@@ -259,7 +259,7 @@ export function HistoryView({
           open
           onClose={() => setOpenEntryId(null)}
           size="md"
-          title={t(openEntry.kind)}
+          title={entryKindLabel(openEntry)}
           footer={(
             <div className="flex w-full items-center justify-between gap-3">
               {!openEntry.deleted_at && isOwner ? (
@@ -280,7 +280,7 @@ export function HistoryView({
           )}
         >
           <DetailHero
-            badge={<Badge variant={ENTRY_BADGE[openEntry.kind]} size="sm">{t(openEntry.kind)}</Badge>}
+            badge={<Badge variant={ENTRY_BADGE[openEntry.kind]} size="sm">{entryKindLabel(openEntry)}</Badge>}
             title={employees.find((e) => e.id === openEntry.employee_id)?.name ?? t('employee')}
             subtitle={formatDateOnly(openEntry.date, locale)}
             amount={entryAmount(openEntry)}
@@ -290,7 +290,7 @@ export function HistoryView({
             stack
             className="mt-5"
             items={[
-              { label: t('entryType'), value: t(openEntry.kind) },
+              { label: t('entryType'), value: entryKindLabel(openEntry) },
               { label: t('date'), value: formatDateOnly(openEntry.date, locale) },
               openEntry.payment_method ? { label: tp('paymentMethod'), value: tc(`paymentMethods.${openEntry.payment_method}`) } : null,
               openEntry.payment_source ? { label: tp('paymentSource'), value: tp(`paymentSources.${openEntry.payment_source}`) } : null,

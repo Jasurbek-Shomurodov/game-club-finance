@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, dailyBasePay, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, maxSalaryPayment, rateInForce, salaryBalance, salaryEarnings, salaryPaymentsBySource, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, dailyBasePay, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
 const rate: SalaryRate = { id: 'rate', employee_id: 'one', effective_date: '2026-09-01', salary_type: 'daily', amount: 100, kpi_percent: 10, active: true };
@@ -403,5 +403,48 @@ describe('maxSalaryPayment', () => {
   it('allows nothing once the balance is settled or advanced', () => {
     expect(maxSalaryPayment([])).toBe(0);
     expect(maxSalaryPayment([month(-5000)])).toBe(0);
+  });
+});
+
+describe('salary advances', () => {
+  const advance = (amount: number, date = '2026-09-02', id = `advance-${date}`): SalaryEntry => ({ ...entry('payment', amount, date), id, is_advance: true });
+
+  it('counts an advance as paid, leaving a negative balance that later earnings offset', () => {
+    // Base 100 a day, no KPI; 1000 paid on the 2nd, before it is earned.
+    const noKpi = { ...rate, kpi_percent: 0 };
+    const early = calculate({ rates: [noKpi], entries: [advance(1000)], monthlyProfit: [], throughDate: '2026-09-02' }).one;
+    expect(early[0]).toMatchObject({ earned: 200, paid: 1000, balance: -800 });
+    expect(salaryBalance(early)).toBe(-800);
+    expect(salaryAdvanceOutstanding(early)).toBe(800);
+    expect(maxSalaryPayment(early)).toBe(0);
+    expect(salaryBalanceAfterPayment(early, 200)).toBe(-1000);
+
+    const later = calculate({ rates: [noKpi], entries: [advance(1000)], monthlyProfit: [], throughDate: '2026-09-15' }).one;
+    expect(salaryBalance(later)).toBe(500);
+    expect(salaryAdvanceOutstanding(later)).toBe(0);
+  });
+
+  it('carries an unearned advance into the next month', () => {
+    const noKpi = { ...rate, kpi_percent: 0 };
+    // 4000 paid on 25 September against 3000 earned that month (30 days of 100), then 100 a day in October.
+    const months = calculate({ rates: [noKpi], entries: [advance(4000, '2026-09-25')], monthlyProfit: [], throughDate: '2026-10-05' }).one;
+    expect(months.map((month) => month.balance)).toEqual([-1000, 500]);
+    expect(salaryAdvanceOutstanding(months)).toBe(500);
+  });
+
+  it('is told apart from a plain payment and summed per employee for the month', () => {
+    expect(isSalaryAdvance(advance(10))).toBe(true);
+    expect(isSalaryAdvance(entry('payment', 10))).toBe(false);
+    expect(isSalaryAdvance({ ...entry('bonus', 10), is_advance: true })).toBe(false);
+    const entries = [
+      advance(300, '2026-09-02', 'a'),
+      advance(200, '2026-09-10', 'b'),
+      advance(50, '2026-08-31', 'before'),
+      advance(70, '2026-09-11', 'after'),
+      { ...advance(40, '2026-09-05', 'deleted'), deleted_at: '2026-09-06' },
+      { ...advance(25, '2026-09-04', 'other'), employee_id: 'two' },
+      entry('payment', 900, '2026-09-03'),
+    ];
+    expect(salaryAdvancesPaid(entries, '2026-09-01', '2026-09-10')).toEqual({ one: 500, two: 25 });
   });
 });

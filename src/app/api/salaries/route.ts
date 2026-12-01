@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { KPI_BASES, type KpiBasis } from '@/lib/calculations/salaries';
 import { pickLocalized } from '@/lib/showcase';
-import { isMissingDatabaseFunction } from '@/lib/supabase/errors';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { actorName } from '@/lib/telegram/actorName';
@@ -28,6 +28,12 @@ const isSalaryType = (value: unknown): value is 'daily' | 'monthly' => value ===
 const text = (value: unknown, max: number) => (typeof value === 'string' && value.length <= max ? value.trim() : null);
 
 class BadRequest extends Error {}
+
+/** Whether a `*_with_status` payroll RPC inserted its row (false for a retried request id). */
+function createdFlag(data: unknown): boolean {
+  const row = (Array.isArray(data) ? data[0] : data) as { created?: boolean } | null;
+  return row?.created === true;
+}
 
 /** Optional KPI basis/pools; null means "keep what the employee has today". */
 function kpiSettings(body: Body): { basis: string | null; gameClub: boolean | null; bar: boolean | null } {
@@ -231,30 +237,43 @@ export async function POST(request: Request) {
       }
       case 'record_entry': {
         if (!isId(body.requestId) || !isDate(body.date) || !isNumber(body.amount)
-          || (body.kind !== 'payment' && body.kind !== 'bonus' && body.kind !== 'fine' && body.kind !== 'absence')
+          || (body.kind !== 'payment' && body.kind !== 'advance' && body.kind !== 'bonus' && body.kind !== 'fine' && body.kind !== 'absence')
           // A "did not come" day carries no amount (migration 153).
           || ((body.kind === 'absence') !== (body.amount === 0))) throw new BadRequest();
         const comment = text(body.comment, 1000);
         if (comment === null) throw new BadRequest();
-        const paymentMethod = body.kind === 'payment' && typeof body.paymentMethod === 'string' ? body.paymentMethod : null;
-        const paymentSource = body.kind === 'payment' && typeof body.paymentSource === 'string' ? body.paymentSource : null;
+        // An advance (migration 197) is a payment allowed above the balance: it carries a method and source too.
+        const paid = body.kind === 'payment' || body.kind === 'advance';
+        const paymentMethod = paid && typeof body.paymentMethod === 'string' ? body.paymentMethod : null;
+        const paymentSource = paid && typeof body.paymentSource === 'string' ? body.paymentSource : null;
         const params = {
           p_club_id: clubId, p_employee_id: employeeId, p_request_id: body.requestId, p_date: body.date,
-          p_kind: body.kind, p_amount: body.amount, p_comment: comment, p_payment_method: paymentMethod, p_payment_source: paymentSource,
+          p_amount: body.amount, p_comment: comment, p_payment_method: paymentMethod, p_payment_source: paymentSource,
         };
-        // A retried request id is idempotent in the database, so it must not notify twice.
-        // Migration 077 reports that atomically; older databases need a read first.
-        const recorded = await supabase.rpc('record_salary_entry_with_status', params);
         let created: boolean;
-        if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_entry_with_status')) {
-          const { data: existing, error: lookupError } = await supabase.from('salary_entries').select('id').eq('club_id', clubId).eq('id', body.requestId).maybeSingle();
-          if (lookupError) return fail('entry_lookup', lookupError);
-          rpcResult = await supabase.rpc('record_salary_entry', params);
-          created = !existing;
-        } else {
+        if (body.kind === 'advance') {
+          // No fallback to a plain payment: before 197 an advance is refused, never recorded unmarked.
+          const recorded = await supabase.rpc('record_salary_advance_with_status', params);
+          if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_advance_with_status')) {
+            console.error('[salaries] advance RPC missing', { clubId, code: recorded.error.code });
+            return salaryErrorResponse('ADVANCE_UNAVAILABLE');
+          }
           rpcResult = recorded;
-          const row = (Array.isArray(recorded.data) ? recorded.data[0] : recorded.data) as { created?: boolean } | null;
-          created = row?.created === true;
+          created = createdFlag(recorded.data);
+        } else {
+          const entryParams = { ...params, p_kind: body.kind };
+          // A retried request id is idempotent in the database, so it must not notify twice.
+          // Migration 077 reports that atomically; older databases need a read first.
+          const recorded = await supabase.rpc('record_salary_entry_with_status', entryParams);
+          if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_entry_with_status')) {
+            const { data: existing, error: lookupError } = await supabase.from('salary_entries').select('id').eq('club_id', clubId).eq('id', body.requestId).maybeSingle();
+            if (lookupError) return fail('entry_lookup', lookupError);
+            rpcResult = await supabase.rpc('record_salary_entry', entryParams);
+            created = !existing;
+          } else {
+            rpcResult = recorded;
+            created = createdFlag(recorded.data);
+          }
         }
         announced = { kind: 'entry', id: body.requestId };
         if (created) notification = { event: body.kind, amount: body.amount, date: body.date, comment: comment || null, paymentMethod, paymentSource };
@@ -264,13 +283,17 @@ export async function POST(request: Request) {
         const reason = text(body.reason, 500);
         if (!isId(body.recordId) || (body.kind !== 'entry' && body.kind !== 'rate') || !reason) throw new BadRequest();
         // Read what is being deleted first, only to describe it in the group notification.
-        const lookup = body.kind === 'entry'
-          ? await supabase.from('salary_entries').select('kind, amount, date').eq('club_id', clubId).eq('id', body.recordId).maybeSingle()
+        const entryLookup = (columns: string) => supabase.from('salary_entries').select(columns).eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
+        let lookup = body.kind === 'entry'
+          ? await entryLookup('kind, amount, date, is_advance')
           : await supabase.from('salary_rates').select('effective_date').eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
+        // Before migration 197 there is no is_advance column, and no advance to name.
+        if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_advance')) lookup = await entryLookup('kind, amount, date');
         if (lookup.error) return fail('record_lookup', lookup.error);
-        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence'; amount?: number | string; date?: string; effective_date?: string } | null;
+        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence'; is_advance?: boolean; amount?: number | string; date?: string; effective_date?: string } | null;
         if (record?.kind && record.date) {
-          notification = { event: 'entry_deleted', kind: record.kind, amount: Number(record.amount), date: record.date, reason };
+          const kind = record.kind === 'payment' && record.is_advance === true ? 'advance' : record.kind;
+          notification = { event: 'entry_deleted', kind, amount: Number(record.amount), date: record.date, reason };
         } else if (record?.effective_date) {
           notification = { event: 'rate_deleted', effectiveDate: record.effective_date, reason };
         }

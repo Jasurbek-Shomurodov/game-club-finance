@@ -1962,6 +1962,11 @@
     "record_bonus": "Mukofot qo‘shish",
     "record_fine": "Jarima qo‘shish",
     "record_absence": "Kelmadi deb belgilash",
+    "advanceKind": "Avans",
+    "advanceHint": "Pul ishlab topilishidan oldin to‘lanadi. Keyingi hisoblanmalardan ushlab qolinadi, ishlab topilmagan qismi keyingi oyga o‘tadi.",
+    "record_advance": "Avansni kiritish",
+    "balanceAfter": "Kiritilgandan keyin: {label} {amount}",
+    "advancesPaidMonth": "Shundan avanslar",
     "absenceNoPay": "Kun uchun to‘lov yo‘q",
     "selectRole": "Lavozimni tanlang",
     "roles": {
@@ -1982,6 +1987,7 @@
     "deleteEmployeeTitle": "Xodim o‘chirilsinmi?",
     "deleteEmployeeHelp": "Xodim ro‘yxatlar va maosh yakunlaridan yo‘qoladi. To‘langan maoshlar xarajatlarda qoladi, o‘tgan hisobotlar o‘zgarmaydi.",
     "deleteEmployeeDue": "Bu xodimga to‘lanmagan {amount} yakunlarda boshqa ko‘rinmaydi.",
+    "deleteEmployeeAdvance": "Bu xodim hali ishlab bermagan {amount} avans yakunlarda boshqa ko‘rinmaydi.",
     "deleteReason": "Oʻchirish sababi",
     "deletedBy": "Oʻchirgan",
     "deleteReasonPlaceholder": "Bu yozuv nima uchun oʻchirilmoqda?",
@@ -2001,7 +2007,7 @@
     "poolGameClub": "O‘yin klubi",
     "poolBar": "Bar",
     "kpiPoolRequired": "O‘yin klubi, Bar yoki ikkalasini belgilang.",
-    "paymentExceedsBalance": "To‘lov balansdan oshmasligi kerak: {max} {currency}.",
+    "paymentExceedsBalance": "To‘lov balansdan oshmasligi kerak: {max} {currency}. Oldindan to‘lash uchun avans kiriting.",
     "activate": "Faollashtirish",
     "activated": "Xodim faollashtirildi. Ish haqi va KPI {date} dan hisoblanadi.",
     "activateConfirm": "Tanlangan sanadan boshlab {name} uchun maosh va KPI yana hisoblanadi. Oldingi tarix va to‘lanmagan qoldiq saqlanadi.",
@@ -2054,7 +2060,8 @@
       "employeeActive": "Avval xodimni faolsizlantiring. Faqat faolsizlantirilgan xodimni o‘chirish mumkin.",
       "dayCollected": "Bu kunning puli olindi, kun yopilgan. Boshqa sanani tanlang yoki egasidan kunni qayta ochishni so‘rang.",
       "insufficientBalance": "Bu kunda to‘lov usulida bu to‘lov uchun yetarli pul yo‘q.",
-      "alreadyAbsent": "Bu xodim shu kuni allaqachon kelmadi deb belgilangan."
+      "alreadyAbsent": "Bu xodim shu kuni allaqachon kelmadi deb belgilangan.",
+      "advanceUnavailable": "Avanslar hozircha mavjud emas: ma’lumotlar bazasini yangilash kerak."
     },
     "openInReports": "Hisobotda ochish",
     "recordedAt": "Kiritilgan",
