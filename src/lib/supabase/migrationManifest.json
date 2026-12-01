@@ -6217,5 +6217,14 @@
         "signature": "public.get_owner_reserve_sums_on(uuid,date)"
       }
     ]
+  },
+  {
+    "file": "196_entry_reserve_marks.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.get_entry_reserve_marks(uuid,uuid[])"
+      }
+    ]
   }
 ]

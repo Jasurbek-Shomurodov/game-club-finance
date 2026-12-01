@@ -127,11 +127,13 @@ describe('EntryDetailsBody', () => {
     expect(html).not.toContain('href="/reserve');
   });
 
-  it('marks a method moved from the sheet as done, and keeps the others movable', () => {
+  it('shows a method already in the reserve as an "In the reserve" badge instead of its action, and keeps the others movable', () => {
     const html = render({ movedMethods: ['cash'] });
     expect(html).not.toContain('Move Cash to reserve');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Cash moved to reserve"|<button[^>]*aria-label="Cash moved to reserve"[^>]*disabled=""/);
+    expect(html).toMatch(/<span[^>]*role="img"[^>]*aria-label="Cash moved to reserve"[^>]*>.*In the reserve<\/span>/);
+    expect(html).not.toMatch(/<button[^>]*aria-label="Cash moved to reserve"/);
     expect(html).toContain('Move Terminal to reserve');
+    expect(html).not.toContain('aria-label="Terminal moved to reserve"');
   });
 
   it('holds every reserve action while a move is sent, with a spinner on the tapped one', () => {

@@ -4,9 +4,14 @@ import {
   entryMethodReserveAmounts,
   entryMethodRows,
   entryReserveActions,
+  entryReserveCandidates,
+  entryReserveDoneByEntry,
+  entryReserveStatus,
   isGameClubIncomeEntry,
+  reserveCoveredMethods,
   reservedFromGameClubOn,
 } from './entryReserve';
+import type { ReserveMove } from './reserveMoves';
 
 const income = (breakdown: Partial<NonNullable<MoneyReportActivity['paymentBreakdown']>> = {}): MoneyReportActivity => {
   const paymentBreakdown = { cash: 0, terminal: 0, card: 0, playstation: 0, ...breakdown };
@@ -158,5 +163,116 @@ describe('reservedFromGameClubOn', () => {
     expect(reservedFromGameClubOn([
       { date: '2026-11-20', source: 'game_club', method: 'cash', amount: -400_000 },
     ], '2026-11-20')).toBe(0);
+  });
+});
+
+describe('entryReserveCandidates', () => {
+  it('lists each method of a Game Club income entry that brought whole sums in', () => {
+    expect(entryReserveCandidates([
+      { ...income({ cash: 1_200_000, terminal: 0, card: -5_000, playstation: 250_000 }), id: 'd1' },
+      { ...income({ terminal: 0.4 }), id: 'd2' },
+      { ...income({ cash: 100 }), id: null },
+      expense,
+    ])).toEqual([
+      { entryId: 'd1', method: 'cash' },
+      { entryId: 'd1', method: 'playstation' },
+    ]);
+  });
+});
+
+describe('reserveCoveredMethods', () => {
+  const day = '2026-11-21';
+  const entries = [
+    { ...income({ cash: 600_000, playstation: 100_000 }), id: 'd1' },
+    { ...income({ cash: 400_000, terminal: 300_000 }), id: 'd2' },
+  ];
+  const move = (method: string, amount: number, date = day, source: ReserveMove['source'] = 'game_club'): ReserveMove => (
+    { date, source, method, amount }
+  );
+
+  it('counts a method done when the day\'s net reserve moves reach what its entries brought in', () => {
+    expect(reserveCoveredMethods(entries, [move('cash', 700_000), move('cash', 300_000), move('playstation', 150_000)], day))
+      .toEqual(['cash', 'playstation']);
+  });
+
+  it('leaves a method that is only partly in the reserve', () => {
+    expect(reserveCoveredMethods(entries, [move('cash', 999_999), move('terminal', 100_000)], day)).toEqual([]);
+  });
+
+  it('nets returns against deposits', () => {
+    expect(reserveCoveredMethods(entries, [move('terminal', 300_000), move('terminal', -100_000)], day)).toEqual([]);
+    expect(reserveCoveredMethods(entries, [move('terminal', 400_000), move('terminal', -100_000)], day)).toEqual(['terminal']);
+  });
+
+  it('ignores another day, the Bar side and dollars', () => {
+    expect(reserveCoveredMethods(entries, [
+      move('cash', 1_000_000, '2026-11-22'),
+      move('playstation', 100_000, day, 'bar'),
+      move('usd', 5_000_000),
+    ], day)).toEqual([]);
+  });
+
+  it('does not count collected money from an earlier day moved into the reserve that day', () => {
+    // 1 000 000 cash collected on the 20th goes into the reserve on the 21st: not the 21st's money.
+    expect(reserveCoveredMethods(entries, [move('cash', 1_000_000)], day, [
+      { kind: 'collect', date: '2026-11-20', method: 'cash', amount: 1_000_000 },
+      { kind: 'reserve', date: day, method: 'cash', amount: -1_000_000 },
+    ])).toEqual([]);
+    // Partly the day's own collection: only that part counts.
+    expect(reserveCoveredMethods(entries, [move('cash', 1_000_000)], day, [
+      { kind: 'collect', date: day, method: 'cash', amount: 600_000 },
+      { kind: 'reserve', date: day, method: 'cash', amount: -1_000_000 },
+    ])).toEqual([]);
+  });
+
+  it('counts the day\'s own till collected and moved into the reserve the same day (the owner bot)', () => {
+    expect(reserveCoveredMethods(entries, [move('cash', 1_000_000), move('playstation', 100_000)], day, [
+      { kind: 'collect', date: day, method: 'cash', amount: 1_000_000 },
+      { kind: 'reserve', date: day, method: 'cash', amount: -1_000_000 },
+      { kind: 'collect', date: day, method: 'playstation', amount: 100_000 },
+      { kind: 'reserve', date: day, method: 'playstation', amount: -100_000 },
+      // An earlier day's collection and other kinds change nothing.
+      { kind: 'reserve', date: '2026-11-20', method: 'cash', amount: -500_000 },
+      { kind: 'expense', date: day, method: 'cash', amount: -50_000 },
+    ])).toEqual(['cash', 'playstation']);
+  });
+
+  it('covers nothing on a day without income entries', () => {
+    expect(reserveCoveredMethods([expense], [move('cash', 1_000_000)], day)).toEqual([]);
+  });
+});
+
+describe('entryReserveDoneByEntry', () => {
+  it('joins stored marks, moves since the page opened and what the day\'s reserve moves cover', () => {
+    const days = [
+      { date: '2026-11-21', activities: [{ ...income({ cash: 600_000, playstation: 100_000, card: 50_000 }), id: 'd1' }, expense] },
+      { date: '2026-11-22', activities: [{ ...income({ cash: 500_000, terminal: 200_000 }), id: 'd2' }] },
+      { date: '2026-11-23', activities: [{ ...income({ cash: 10_000 }), id: 'd3' }] },
+    ];
+    expect(entryReserveDoneByEntry({
+      days,
+      moves: [{ date: '2026-11-21', source: 'game_club', method: 'playstation', amount: 100_000 }],
+      marks: { d1: ['cash'], d2: ['terminal'] },
+      moved: { d2: ['cash'] },
+    })).toEqual({
+      d1: ['cash', 'playstation'],
+      d2: ['cash', 'terminal'],
+    });
+  });
+});
+
+describe('entryReserveStatus', () => {
+  const entry = income({ cash: 600_000, terminal: 300_000 });
+
+  it('is all, partial or none by the methods that brought money in', () => {
+    expect(entryReserveStatus(entry, ['cash', 'terminal'])).toBe('all');
+    expect(entryReserveStatus(entry, ['terminal'])).toBe('partial');
+    expect(entryReserveStatus(entry, [])).toBe('none');
+    expect(entryReserveStatus(entry)).toBe('none');
+  });
+
+  it('ignores a method without money and gives no status to other entries', () => {
+    expect(entryReserveStatus(entry, ['card'])).toBe('none');
+    expect(entryReserveStatus(expense, ['cash'])).toBe('none');
   });
 });

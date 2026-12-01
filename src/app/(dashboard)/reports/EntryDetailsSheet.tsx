@@ -68,7 +68,10 @@ export interface EntryDetailsProps {
   onCorrect: (change: ExpenseCorrection) => void;
   /** Move to reserve access (an owner, or an admin granted it): an income entry's money can go into the reserve from here. */
   canMoveToReserve: boolean;
-  /** The entry's methods already moved into the reserve from this sheet: their action is done. */
+  /**
+   * The entry's methods already in the reserve: a stored one-tap move, a move
+   * from this sheet, or the day's reserve moves covering the method. Their action is done.
+   */
   movedMethods: readonly OwnerWithdrawalPaymentMethod[];
   /** The reserve page opens (owners only); otherwise what went in that day is shown plain. */
   canOpenReserve: boolean;
@@ -231,13 +234,16 @@ export function EntryDetailsBody({
                     )}
                   </div>
                   {moved && (
-                    <IconButton
+                    <Badge
                       size="sm"
-                      variant="ghost"
-                      label={t('entryReserve.methodMoved', { method: label })}
-                      icon={<Check size={16} className={toneClasses.success.text} aria-hidden="true" />}
-                      disabled
-                    />
+                      variant="success"
+                      role="img"
+                      aria-label={t('entryReserve.methodMoved', { method: label })}
+                      title={t('entryReserve.methodMoved', { method: label })}
+                      icon={<Check size={12} aria-hidden="true" />}
+                    >
+                      {t('entryReserve.methodMovedShort')}
+                    </Badge>
                   )}
                   {amounts && (
                     <IconButton

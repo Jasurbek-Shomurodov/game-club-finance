@@ -113,7 +113,13 @@ import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerRe
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
 import { reserveDepositParts, type ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
-import { reservedFromGameClubOn } from '@/lib/calculations/entryReserve';
+import {
+  entryReserveCandidates,
+  entryReserveDoneByEntry,
+  entryReserveStatus,
+  reservedFromGameClubOn,
+} from '@/lib/calculations/entryReserve';
+import { fetchEntryReserveMarks } from '@/lib/supabase/entryReserveMarks';
 import { requestReserveDepositByMethod } from '@/lib/ownerReserveRequests';
 import { entryReserveRequestId } from '@/lib/entryReserveRequestId';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } from '@/types';
@@ -180,6 +186,11 @@ const emptyReportRows = {
   tillBalance: null as { methods: MoneyReport['paymentMethods']; collectedMoves: CollectedMoneyMove[] } | null,
   /** Exchanges and dollar expenses dated before the period, for the dollars held at its end. */
   earlierDollars: { exchanges: [] as MoneyExchangeRow[], dollarExpenses: [] as DollarExpense[] },
+  /**
+   * The methods of each listed income entry whose one-tap reserve move is
+   * stored (196), by entry id; read only with Move to reserve access.
+   */
+  entryReserveMarks: {} as Record<string, OwnerWithdrawalPaymentMethod[]>,
 };
 
 type ReportRange = { from: string; to: string };
@@ -408,16 +419,22 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
     if (!snapshotResult.error) {
       const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
+      const cash = snapshot.cash ?? [];
+      const [exchanges, entryReserveMarks] = await Promise.all([
+        withExchangeCreators(exchangeRows),
+        loadEntryReserveMarks(selectedClubId, cash),
+      ]);
       return {
-        cash: snapshot.cash ?? [],
+        cash,
         expenses: withDollarAmounts(snapshot.expenses ?? [], dollarExpenses),
         debtPayments: snapshot.debtPayments ?? [],
         barSales: snapshot.barSales ?? [],
         stockPurchases: snapshot.stockPurchases ?? [],
-        exchanges: await withExchangeCreators(exchangeRows),
+        exchanges,
         reserveMoves,
         collections,
         ...collectedRows,
+        entryReserveMarks,
       };
     }
 
@@ -480,7 +497,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     ].filter((creatorId): creatorId is string => Boolean(creatorId))));
     // A superseded load skips the creator lookup.
     if (!isCurrent()) return emptyReportRows;
-    const creatorNames = await fetchProfileNames(supabase, creatorIds);
+    const [creatorNames, entryReserveMarks] = await Promise.all([
+      fetchProfileNames(supabase, creatorIds),
+      loadEntryReserveMarks(selectedClubId, cashRows),
+    ]);
 
     return {
       cash: cashRows.map((row) => ({
@@ -501,7 +521,29 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       reserveMoves,
       collections,
       ...collectedRows,
+      entryReserveMarks,
     };
+
+    /**
+     * Which methods of the period's income entries were moved into the reserve
+     * with one tap (196): each method's deposit id is derived from the entry,
+     * so the stored ids are the moved methods. Only with Move to reserve access.
+     */
+    async function loadEntryReserveMarks(clubId: string, cashRows: MoneyReportCashRow[]): Promise<typeof emptyReportRows['entryReserveMarks']> {
+      if (!canMoveToReserve) return emptyReportRows.entryReserveMarks;
+      const candidates = entryReserveCandidates(buildMoneyReport(cashRows, []).days.flatMap((day) => day.activities));
+      if (candidates.length === 0) return emptyReportRows.entryReserveMarks;
+      const asked = await Promise.all(candidates.map(async (candidate) => ({
+        ...candidate,
+        requestId: await entryReserveRequestId(candidate.entryId, candidate.method),
+      })));
+      const stored = await fetchEntryReserveMarks(supabase, clubId, asked.map((candidate) => candidate.requestId));
+      const marks: Record<string, OwnerWithdrawalPaymentMethod[]> = {};
+      asked.forEach((candidate) => {
+        if (stored.has(candidate.requestId)) (marks[candidate.entryId] ??= []).push(candidate.method);
+      });
+      return marks;
+    }
 
     /**
      * The period's expenses for the compatibility path. A purchase the reserve
@@ -569,7 +611,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       const names = await fetchProfileNames(supabase, rows.map((row) => row.created_by));
       return rows.map((row) => ({ ...row, creator_name: row.created_by ? names.get(row.created_by) ?? null : null }));
     }
-  }, [businessToday, hasReportsAccess, isOwner, range.from, range.to, selectedClubId]);
+  }, [businessToday, canMoveToReserve, hasReportsAccess, isOwner, range.from, range.to, selectedClubId]);
   const reportQuery = useClubQuery<typeof emptyReportRows>(loadReport, emptyReportRows);
   const { loading, reload: reloadReport } = reportQuery;
   /** The report failed to load; shown with a Retry action instead of the empty state. */
@@ -589,6 +631,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     reportRows.exchanges,
     reportRows.reserveMoves,
   ), [reportRows]);
+  /**
+   * The methods of each income entry that are in the reserve, by entry id:
+   * stored one-tap moves, moves from a sheet since the page opened, and
+   * methods the day's reserve moves cover in full. Move to reserve access only.
+   */
+  const entryReserveDone = useMemo(() => (canMoveToReserve ? entryReserveDoneByEntry({
+    days: report.days,
+    moves: reportRows.reserveMoves,
+    collectedMoves: reportRows.collectedMoves,
+    marks: reportRows.entryReserveMarks,
+    moved: entryMoved,
+  }) : {}), [canMoveToReserve, entryMoved, report.days, reportRows.collectedMoves, reportRows.entryReserveMarks, reportRows.reserveMoves]);
   const filteredReport = useMemo(() => (categoryFilters.length === 0 && !sourceFilter ? report : buildMultiFilteredMoneyReport(
     reportRows.cash,
     expensesFromSource(reportRows.expenses, sourceFilter),
@@ -1289,7 +1343,21 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       key: 'category',
       header: t('category'),
       className: 'w-44',
-      render: (row) => <Badge size="sm" variant="neutral">{categoryLabel(row.activity)}</Badge>,
+      render: (row) => {
+        const reserveStatus = canMoveToReserve && row.activity.id
+          ? entryReserveStatus(row.activity, entryReserveDone[row.activity.id])
+          : 'none';
+        return (
+          <span className="flex flex-wrap items-center gap-1">
+            <Badge size="sm" variant="neutral">{categoryLabel(row.activity)}</Badge>
+            {reserveStatus !== 'none' && (
+              <Badge size="sm" variant="success" icon={<Check size={11} aria-hidden="true" />}>
+                {t(reserveStatus === 'all' ? 'entryReserve.listAll' : 'entryReserve.listPartial')}
+              </Badge>
+            )}
+          </span>
+        );
+      },
     },
     {
       key: 'amount',
@@ -1770,7 +1838,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         exchangeAmountLabel={exchangeAmountLabel}
         onCorrect={(change) => selectedEntry && void handleUpdateExpense(selectedEntry.activity, change)}
         canMoveToReserve={canMoveToReserve}
-        movedMethods={(selectedEntry?.activity.id && entryMoved[selectedEntry.activity.id]) || NO_METHODS}
+        movedMethods={(selectedEntry?.activity.id && entryReserveDone[selectedEntry.activity.id]) || NO_METHODS}
         // The reserve page is the owner's own.
         canOpenReserve={isOwner}
         reservedThatDay={selectedEntry ? reservedFromGameClubOn(reportRows.reserveMoves, selectedEntry.date, reportRows.collectedMoves) : 0}

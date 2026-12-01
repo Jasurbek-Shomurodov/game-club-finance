@@ -569,7 +569,10 @@
       "reservedThatDay": "Shu kuni jamg‘armaga qo‘yilgan",
       "movedToast": "Jamg‘armaga qo‘yildi: {parts}",
       "alreadyMovedToast": "Allaqachon jamg‘armada: {parts}",
-      "methodMoved": "{method} jamg‘armaga qo‘yildi"
+      "methodMoved": "{method} jamg‘armaga qo‘yildi",
+      "methodMovedShort": "Jamg‘armada",
+      "listAll": "Jamg‘armada",
+      "listPartial": "Qisman jamg‘armada"
     },
     "collectionMark": "Kunni yopish",
     "collectionMarkConfirm": "{date} yopilsinmi? Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi. Pul olish uchun «Pulni olish» tugmasidan foydalaning.",

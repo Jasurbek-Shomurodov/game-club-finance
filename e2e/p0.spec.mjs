@@ -1651,19 +1651,22 @@ test('RES-006 an owner moves an income entry\'s money to the reserve from its En
   await page.unroute('**/api/reserve');
   // The sheet stays open; the method is done, and the day shows what went in, linked to the reserve history.
   await expect(details).toBeVisible();
-  await expect(details.getByRole('button', { name: 'Terminal moved to reserve' })).toBeDisabled();
+  await expect(details.getByRole('img', { name: 'Terminal moved to reserve' })).toContainText('In the reserve');
+  await expect(details.getByRole('button', { name: 'Move Terminal to reserve' })).toHaveCount(0);
   await expect(details.getByRole('link', { name: /In the reserve from this day/ })).toContainText(uzs(dailyCash.arcade.terminal_income));
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ kind: 'deposit', source: 'game_club', month: today.slice(0, 7), date: today, comment: '' });
   expect(posts[0].parts.map(part => [part.method, part.amount])).toEqual([['terminal', dailyCash.arcade.terminal_income]]);
 
-  // A repeat tap, here after a reload, is the same deposit: the same id, nothing new stored.
+  // The done state is stored, not remembered by the page: after a reload the closeout row says the entry is
+  // partly in the reserve, and its sheet shows Terminal done with no action to tap twice.
   await page.reload();
+  await expect(page.getByText('Partly in the reserve').filter({ visible: true }).first()).toBeVisible();
   await page.getByText('E2E fixture').first().click();
-  await details.getByRole('button', { name: 'Move Terminal to reserve' }).click();
-  await expect(page.getByRole('status').filter({ hasText: `Already in the reserve: Terminal ${uzs(dailyCash.arcade.terminal_income)} UZS` })).toBeVisible();
-  expect(posts).toHaveLength(2);
-  expect(posts[1].parts).toEqual(posts[0].parts);
+  await expect(details.getByRole('img', { name: 'Terminal moved to reserve' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Move Terminal to reserve' })).toHaveCount(0);
+  await expect(details.getByRole('button', { name: 'Move Cash to reserve' })).toBeEnabled();
+  expect(posts).toHaveLength(1);
 
   // "Move to reserve" sends every method not yet moved, one request each, stopping at the first refusal.
   // What was stored before it is named, and so is what was not.
@@ -1684,7 +1687,7 @@ test('RES-006 an owner moves an income entry\'s money to the reserve from its En
     [today, [['cash', dailyCash.arcade.cash_income]]],
     [today, [['card', dailyCash.arcade.card_income]]],
   ]);
-  await expect(details.getByRole('button', { name: 'Cash moved to reserve' })).toBeDisabled();
+  await expect(details.getByRole('img', { name: 'Cash moved to reserve' })).toBeVisible();
   await expect(details.getByRole('button', { name: 'Move Card to reserve' })).toBeEnabled();
   await page.unroute('**/api/reserve');
 
