@@ -298,6 +298,9 @@ function stockCountNotice(change: ActivityChange, lookups: ActivityLookups, by: 
     `✏️ Изменён остаток бара: ${lookups.products.get(str(after.product_id)) || 'Товар'}`,
     details(kind === 'recount' && 'сохранённый подсчёт', noticeDate(str(after.date))),
     kind === 'recount' && diff('Остаток', units(num(before.closing_stock)), units(num(after.closing_stock))),
+    // A lower count is units sold, not written off: say so, so a sale is not read as a shortage.
+    kind === 'recount' && 'sold_quantity' in before && 'sold_quantity' in after
+      && diff('Продано', units(num(before.sold_quantity)), units(num(after.sold_quantity))),
     adjustmentChanged && `Корректировка: ${adjustmentLabel(was)} → ${adjustmentLabel(now)}`,
     authorLine(by, now?.note || null),
   );

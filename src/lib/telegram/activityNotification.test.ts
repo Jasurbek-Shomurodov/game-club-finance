@@ -173,6 +173,13 @@ describe('closing stock', () => {
     ]);
   });
 
+  it('says how many more sold when a re-saved count of the day goes down', () => {
+    const sold = { ...count, date: '2026-12-01', closing_stock: 23, sold_quantity: 0 };
+    expect(text(log('daily_stock_counts', 'update', sold, { ...sold, closing_stock: 22, sold_quantity: 1 }))).toEqual([
+      '✏️ Изменён остаток бара: Cola\nсохранённый подсчёт · 1 декабря\nОстаток: 23 шт. → 22 шт.\nПродано: 0 шт. → 1 шт.\nJasur',
+    ]);
+  });
+
   it('announces a correction set, changed or removed, with its note', () => {
     const corrected = { ...count, closing_stock: 12, adjustment_quantity: 2, adjustment_reason: 'correction: found a box' };
     expect(text(log('daily_stock_counts', 'update', count, corrected))).toEqual([[

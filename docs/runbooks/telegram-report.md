@@ -248,6 +248,11 @@ database trigger -> entry_audit_logs row, notice_pending = true (183)
   changed.
 - Cash shortage messages go to the owners' group (`TELEGRAM_*_OWNER_CHAT_ID`)
   and are dropped when it is not set; everything else goes to the club group.
+- A re-saved stock count (`✏️ Изменён остаток бара`) shows `Остаток` and, when
+  sold moved, `Продано: было → стало`. Admins who re-save the open day after
+  each sale send these all evening: a lower count is a sale (bar income), not a
+  shortage. Missing units are a write-off (Write-off → Shortage), which has its
+  own notice and shows on Bar → Write-offs.
 - Not announced again here: a bar write-off alone (`/api/stock-write-offs`), a
   purchase moving stock or cost (the purchase notice, which names a new sale
   price), the evening's first count over a write-off saved earlier that day,
