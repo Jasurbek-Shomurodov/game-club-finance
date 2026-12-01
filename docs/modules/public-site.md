@@ -87,7 +87,7 @@ Telegram, get directions or call in one tap.
 |---|---|---|---|
 | PUB-R36 | Brand, club and privacy pages are indexable with a canonical on the www origin, hreflang alternates for ru/uz/en and an Open Graph locale; every other page (and unknown slugs) is `noindex`. Titles from `publicShowcase.seo.title`, descriptions from the saved taglines (`snippetText`) | `lib/seoServer.ts`, `lib/seo.ts` | `src/lib/seoServer.test.ts`, `src/lib/seo.test.ts` |
 | PUB-R37 | JSON-LD: brand page has organization, website and every club as a local business; club page has the local business with address, phone, opening hours (`openingHoursSpecification`) and prices; the script tag cannot be broken out of | `BrandJsonLd.tsx`, `JsonLd.tsx`, `lib/seo.ts` | `src/lib/seo.test.ts` |
-| PUB-R38 | `/robots.txt` on a public host allows `/` and `/api/showcase/price-card/`, disallows other `/api/`, and names the sitemap; on any other host it disallows everything | `src/app/robots.ts` | gap |
+| PUB-R38 | `/robots.txt` on a public host allows `/`, `/api/showcase/price-card/` and `/api/showcase/price-feed/`, disallows other `/api/`, and names the sitemap; on any other host it disallows everything | `src/app/robots.ts` | `src/app/robots.test.ts` |
 | PUB-R39 | `/sitemap.xml` on a public host lists `/` (weekly, 1.0), each published club (weekly, 0.8) and `/privacy` (yearly, 0.2) with hreflang alternates and the `/sitemap.xsl` stylesheet; empty elsewhere | `src/app/sitemap.xml/route.ts`, `lib/sitemapXml.ts` | `src/lib/sitemapXml.test.ts` |
 | PUB-R40 | Admin saves ping IndexNow with every language of the home page and each club | `lib/indexNow.ts`, `api/showcase/refresh` | `src/lib/indexNow.test.ts` |
 
@@ -105,16 +105,16 @@ Telegram, get directions or call in one tap.
 - Admin Public page "Open public page" and "Open brand page" buttons (new tab).
 - Footer "All clubs", club panel "Full page", not-found "Back home".
 - Yandex price list images come from `/api/showcase/price-card/<slug>/<itemId>.png` (see `showcase-admin.md`).
+- 2GIS reads each club's price list from `/api/showcase/price-feed/<slug>.yml` (see `showcase-admin.md`).
 
 ## Test coverage gaps
 
 1. PUB-R16 club switch hashes: e2e that `#club-<slug>` opens that club and `#sec-prices` scrolls to its prices.
 2. PUB-R34 phone action bar: e2e at 375 px that Book, Directions and Call show and lead to the right places.
-3. PUB-R38 robots per host: route test for public vs admin host.
-4. PUB-R25 game browser: component test for search, genre filter and the 12-cover limit.
-5. PUB-R28, PUB-R33 contacts and map chooser: e2e that the chooser opens with both map links.
-6. PUB-R04 error boundary and PUB-R35 privacy page: render tests.
-7. PUB-R32 booking only with Telegram: unit test for `bookingClubs`.
-8. PUB-R26 gallery viewer keyboard: component test for arrow keys and focus return.
-9. PUB-R08 phone performance CSS: a check that `showcase.css` has no `-webkit-backdrop-filter` source line.
-10. PUB-R41 to PUB-R43 formatting and widths: add the public pages to `e2e: UI-001`.
+3. PUB-R25 game browser: component test for search, genre filter and the 12-cover limit.
+4. PUB-R28, PUB-R33 contacts and map chooser: e2e that the chooser opens with both map links.
+5. PUB-R04 error boundary and PUB-R35 privacy page: render tests.
+6. PUB-R32 booking only with Telegram: unit test for `bookingClubs`.
+7. PUB-R26 gallery viewer keyboard: component test for arrow keys and focus return.
+8. PUB-R08 phone performance CSS: a check that `showcase.css` has no `-webkit-backdrop-filter` source line.
+9. PUB-R41 to PUB-R43 formatting and widths: add the public pages to `e2e: UI-001`.

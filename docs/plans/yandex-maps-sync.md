@@ -178,3 +178,26 @@ RTX 4060, мониторы 27″, 280 Гц…"). Ours only repeat the package.
   `yandexPriceClubFromShowcase`, which already has these fields in the public payload) so the script and the route
   build identical items. The price-card image and its version hash do not use the description and must not change.
 - Tests for each rule. Runbook line.
+
+## Slice 4: a public price feed for 2GIS
+
+Why: 2GIS business ("Товары и услуги → Добавить → По ссылке") reads a YML or CSV price list from a direct link and
+re-reads it by itself (about daily, at most 3 days). So 2GIS can follow the app with no manual upload. Rules from
+2GIS's instruction: standard Yandex Market YML, UTF-8, direct HTTP(S) link, a constant file name, one file per
+branch.
+
+- Public route, no auth, no secrets: `GET /api/showcase/price-feed/[slug]` (a `.yml` suffix allowed, so the link is
+  `https://www.pixelgaming.uz/api/showcase/price-feed/<slug>.yml`). Same data source and loader as the price-card
+  route (the published showcase payload only; 404 for an unknown or unpublished slug; 503 `no-store` when the read
+  fails). `Content-Type: application/xml; charset=utf-8`, `Cache-Control: public, max-age=300, s-maxage=3600`.
+- Body: the same items as the Yandex list (`buildYandexPriceItems`, card pictures on, hardware descriptions), written
+  as full standard YML so a strict parser accepts it: `<yml_catalog date="YYYY-MM-DD HH:mm">`, `<shop>` with
+  `<name>`, `<company>`, `<url>` (the club's public page), `<currencies><currency id="UZS" rate="1"/></currencies>`,
+  `<categories>`, `<offers>`; each `<offer id available="true">` has `<name>`, `<url>` (club page), `<price>`,
+  `<currencyId>UZS</currencyId>`, `<categoryId>`, `<picture>`, `<description>`. Add this as an option of the existing
+  YML builder (e.g. `buildYandexYml(items, { standardShop: {...} })`) so the Yandex upload file stays byte-identical
+  unless the option is given. The date is the request time in the club's time zone helper if one is at hand, else UTC.
+- robots.txt: allow `/api/showcase/price-feed/` like the price cards.
+- Tests: route (200 XML, 404, 503, headers), builder option (shape, escaping, Yandex file unchanged), robots. Add the
+  feed to the PUB e2e check next to the price card. Runbook: a short "2GIS" section (where the link goes, that 2GIS
+  re-reads it itself). AGENTS.md "Read by task" row text may mention 2GIS.

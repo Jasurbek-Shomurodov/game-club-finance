@@ -227,10 +227,32 @@ const XML_INVALID = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{
 
 const escapeXml = (value: string) => value.replace(XML_INVALID, '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c] ?? c);
 
-/** The list as YML, in the shape of Yandex's own template (`/sprav/templates/price-list-template.xml`). */
-export function buildYandexYml(items: readonly YandexPriceItem[], { clubName }: { clubName: string }): string {
+/**
+ * The shop header of a full standard (Yandex Market) YML, for readers that
+ * want one, such as 2GIS's price feed (src/app/api/showcase/price-feed).
+ */
+export interface YandexYmlShop {
+  /** The shop's short name ("Pixel Gaming"). */
+  name: string;
+  /** The full name of the branch ("Pixel Gaming, Матбуотчилар 17"). */
+  company: string;
+  /** The club's public page; also each offer's `<url>`. */
+  url: string;
+  /** `yml_catalog date`: "YYYY-MM-DD HH:mm" (priceFeed.ts `ymlCatalogDate`). */
+  date: string;
+}
+
+/**
+ * The list as YML, in the shape of Yandex's own template
+ * (`/sprav/templates/price-list-template.xml`). With `standardShop`, a full
+ * standard YML instead: catalog date, shop name, company, url and currencies,
+ * and each offer available with its url, children in the order of the YML DTD.
+ * Without it the output is exactly the Yandex upload file.
+ */
+export function buildYandexYml(items: readonly YandexPriceItem[], { clubName, standardShop }: { clubName: string; standardShop?: YandexYmlShop }): string {
   const categories = [...new Map(items.map((item) => [item.category.id, item.category])).values()]
     .map((category) => `      <category id="${escapeXml(category.id)}">${escapeXml(category.name)}</category>`);
+  if (standardShop) return standardYml(items, categories, standardShop);
   const offers = items.map((item) => [
     `      <offer id="${escapeXml(item.id)}">`,
     `        <name>${escapeXml(item.name)}</name>`,
@@ -248,6 +270,41 @@ export function buildYandexYml(items: readonly YandexPriceItem[], { clubName }: 
     `<!-- ${label}: price list from Game Club Finance. Uploading it replaces the whole list. -->`,
     '<yml_catalog>',
     '  <shop>',
+    '    <categories>',
+    ...categories,
+    '    </categories>',
+    '    <offers>',
+    ...offers,
+    '    </offers>',
+    '  </shop>',
+    '</yml_catalog>',
+    '',
+  ].join('\n');
+}
+
+function standardYml(items: readonly YandexPriceItem[], categories: string[], shop: YandexYmlShop): string {
+  const url = escapeXml(shop.url);
+  const offers = items.map((item) => [
+    `      <offer id="${escapeXml(item.id)}" available="true">`,
+    `        <url>${url}</url>`,
+    `        <price>${item.price}</price>`,
+    '        <currencyId>UZS</currencyId>',
+    `        <categoryId>${escapeXml(item.category.id)}</categoryId>`,
+    ...(item.picture ? [`        <picture>${escapeXml(item.picture)}</picture>`] : []),
+    `        <name>${escapeXml(item.name)}</name>`,
+    ...(item.description ? [`        <description>${escapeXml(item.description)}</description>`] : []),
+    '      </offer>',
+  ].join('\n'));
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<yml_catalog date="${escapeXml(shop.date)}">`,
+    '  <shop>',
+    `    <name>${escapeXml(shop.name)}</name>`,
+    `    <company>${escapeXml(shop.company)}</company>`,
+    `    <url>${url}</url>`,
+    '    <currencies>',
+    '      <currency id="UZS" rate="1"/>',
+    '    </currencies>',
     '    <categories>',
     ...categories,
     '    </categories>',
@@ -423,16 +480,19 @@ function payloadZoneSpecs(zone: Record<string, unknown>): YandexZoneSpecs {
 
 /**
  * The club's price list input from its published page (`get_public_showcase`),
- * the only data the public price-card route reads. The payload holds active
- * offers only, each list already in the page's order. Null when unpublished.
+ * the only data the public price-card and price-feed routes read. The payload
+ * holds active offers only, each list already in the page's order. `address`
+ * is picked as the Russian page shows it. Null when unpublished.
  */
-export function yandexPriceClubFromShowcase(raw: unknown): { slug: string; club: YandexPriceClub } | null {
+export function yandexPriceClubFromShowcase(raw: unknown): { slug: string; address: string | null; club: YandexPriceClub } | null {
   if (!raw || typeof raw !== 'object') return null;
   const data = raw as Record<string, unknown>;
   const slug = payloadText(data.slug);
   if (!slug) return null;
+  const translations = data.translations && typeof data.translations === 'object' ? data.translations as Record<string, Partial<Record<string, unknown>> | undefined> : {};
   return {
     slug,
+    address: pickLocalized(translations.address, 'ru', payloadText(data.address)),
     club: {
       clubName: payloadText(data.club_name) ?? undefined,
       logoUrl: payloadText(data.logo_url),

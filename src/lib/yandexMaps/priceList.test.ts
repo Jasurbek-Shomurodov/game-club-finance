@@ -237,6 +237,77 @@ describe('buildYandexYml', () => {
     expect(yml).toContain('<description>Tab\there\nnew line</description>');
     expect(yml).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
   });
+
+  it('writes the Yandex upload file byte for byte when no standard shop is asked for', () => {
+    const items = [item({ id: 'z1', name: 'Игровой час — VIP', price: 25000, picture: 'https://cdn.example.com/a.png', description: 'ПК' })];
+    expect(buildYandexYml(items, { clubName: 'Pixel Gaming' })).toBe([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!-- Pixel Gaming: price list from Game Club Finance. Uploading it replaces the whole list. -->',
+      '<yml_catalog>',
+      '  <shop>',
+      '    <categories>',
+      '      <category id="1">VIP</category>',
+      '    </categories>',
+      '    <offers>',
+      '      <offer id="z1">',
+      '        <name>Игровой час — VIP</name>',
+      '        <price>25000</price>',
+      '        <currencyId>UZS</currencyId>',
+      '        <categoryId>1</categoryId>',
+      '        <picture>https://cdn.example.com/a.png</picture>',
+      '        <description>ПК</description>',
+      '      </offer>',
+      '    </offers>',
+      '  </shop>',
+      '</yml_catalog>',
+      '',
+    ].join('\n'));
+    expect(buildYandexYml(items, { clubName: 'Pixel Gaming', standardShop: undefined })).toBe(buildYandexYml(items, { clubName: 'Pixel Gaming' }));
+  });
+
+  it('writes a full standard YML with a shop header and available offers when asked', () => {
+    const shop = { name: 'Pixel <Gaming>', company: 'Pixel Gaming, "Матбуотчилар" 17 & Co', url: 'https://www.pixelgaming.uz/club/pixel-game-club?a=1&b=2', date: '2026-12-01 14:05' };
+    const items = [
+      item({ id: 'z1', name: 'Игровой час — VIP', price: 25000, picture: 'https://www.pixelgaming.uz/api/showcase/price-card/pixel-game-club/z1.png?v=ab12cd34', description: 'ПК & монитор' }),
+      item({ id: 'o1', name: 'Combo <PS>', price: 50000, category: COMBO }),
+    ];
+    expect(buildYandexYml(items, { clubName: 'Pixel Gaming', standardShop: shop })).toBe([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<yml_catalog date="2026-12-01 14:05">',
+      '  <shop>',
+      '    <name>Pixel &lt;Gaming&gt;</name>',
+      '    <company>Pixel Gaming, &quot;Матбуотчилар&quot; 17 &amp; Co</company>',
+      '    <url>https://www.pixelgaming.uz/club/pixel-game-club?a=1&amp;b=2</url>',
+      '    <currencies>',
+      '      <currency id="UZS" rate="1"/>',
+      '    </currencies>',
+      '    <categories>',
+      '      <category id="1">VIP</category>',
+      '      <category id="2">Комбо &amp; акции</category>',
+      '    </categories>',
+      '    <offers>',
+      '      <offer id="z1" available="true">',
+      '        <url>https://www.pixelgaming.uz/club/pixel-game-club?a=1&amp;b=2</url>',
+      '        <price>25000</price>',
+      '        <currencyId>UZS</currencyId>',
+      '        <categoryId>1</categoryId>',
+      '        <picture>https://www.pixelgaming.uz/api/showcase/price-card/pixel-game-club/z1.png?v=ab12cd34</picture>',
+      '        <name>Игровой час — VIP</name>',
+      '        <description>ПК &amp; монитор</description>',
+      '      </offer>',
+      '      <offer id="o1" available="true">',
+      '        <url>https://www.pixelgaming.uz/club/pixel-game-club?a=1&amp;b=2</url>',
+      '        <price>50000</price>',
+      '        <currencyId>UZS</currencyId>',
+      '        <categoryId>2</categoryId>',
+      '        <name>Combo &lt;PS&gt;</name>',
+      '      </offer>',
+      '    </offers>',
+      '  </shop>',
+      '</yml_catalog>',
+      '',
+    ].join('\n'));
+  });
 });
 
 describe('diffPriceList', () => {
@@ -402,6 +473,12 @@ describe('yandexPriceClubFromShowcase', () => {
     }).items;
     expect(buildYandexPriceItems(parsed.club).items).toEqual(fromRow);
     expect(fromRow[0].description).toBe('Intel Core i5-12400F, GeForce GTX 1660 Super, 16 GB RAM, монитор 25″ 300 Гц, мышь Logitech G102.');
+  });
+
+  it('reads the address as the Russian page shows it', () => {
+    expect(yandexPriceClubFromShowcase({ slug: 'a', address: 'Matbuotchilar 17', translations: { address: { ru: 'Матбуотчилар 17', uz: 'Matbuotchilar 17' } } })?.address).toBe('Матбуотчилар 17');
+    expect(yandexPriceClubFromShowcase({ slug: 'a', address: ' Matbuotchilar 17 ' })?.address).toBe('Matbuotchilar 17');
+    expect(yandexPriceClubFromShowcase({ slug: 'a', translations: null })?.address).toBeNull();
   });
 
   it('is null for an unknown or unpublished page', () => {

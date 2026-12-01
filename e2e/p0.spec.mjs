@@ -1971,6 +1971,18 @@ test.describe('a visitor of the public site', () => {
       expect(card.headers()['cache-control']).toContain('immutable');
       expect((await page.request.get(`/api/showcase/price-card/${slug}/o0000000000000000000.png`)).status()).toBe(404);
 
+      // The same list as a public YML feed that 2GIS reads from a link: every package available, its card as picture.
+      const feed = await page.request.get(`/api/showcase/price-feed/${slug}.yml`, { maxRedirects: 0 });
+      expect(feed.status()).toBe(200);
+      expect(feed.headers()['content-type']).toBe('application/xml; charset=utf-8');
+      const feedXml = await feed.text();
+      expect(feedXml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<yml_catalog date="\d{4}-\d{2}-\d{2} \d{2}:\d{2}">/);
+      expect(feedXml).toContain('<currency id="UZS" rate="1"/>');
+      expect(feedXml).toContain(`<offer id="${cardId}" available="true">`);
+      expect(feedXml).toMatch(new RegExp(`<picture>[^<]*/api/showcase/price-card/${slug}/${cardId}\\.png\\?v=[0-9a-f]{8}</picture>`));
+      expect(feedXml).toContain(`/club/${slug}</url>`);
+      expect((await page.request.get(`/api/showcase/price-feed/e2e-missing-${Date.now().toString(36)}.yml`)).status()).toBe(404);
+
       expect((await page.goto(`/club/${slug}`)).status()).toBe(200);
       const prices = page.locator('#prices');
       // On a phone the price list is one small table per zone: the hour rate, then each package with what it saves.

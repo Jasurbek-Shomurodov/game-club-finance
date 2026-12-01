@@ -5,7 +5,7 @@
 | Routes | `/showcase` (page settings, zones, offers, games), `/showcase/games` (game library), `/showcase/google` (Google Maps; reads `?google=<outcome>` once after the Google sign-in), `/showcase/brand` (owner's brand page) |
 | Area and nav | Manage; sidebar item "Public page"; tab row `showcase` in `SECTION_TABS` (Page, Games, Google Maps, Brand page owner-only) |
 | Who | Owners, and members an owner granted the `showcase` feature. Brand page: owners only. Google connect, reconnect, disconnect, choose listing, listing edits and the auto-reply switch: owners only. Posts, photos and videos: anyone with `showcase` |
-| Code | `src/app/(dashboard)/showcase/*` (`ShowcasePage`, `ZoneEditor`, `OfferEditor`, `GameEditor`, `LocalizedTextField`, `ShowcaseImageField`, `GalleryField`, `BrandSettingsCard`, `ShowcaseSkeletons`, `games/*`, `google/*`, `brand/*`); `src/app/api/showcase/{refresh,price-card}`; `src/app/api/google-business/*`; `src/app/api/cron/google-review-replies`; `src/lib/{showcase,showcaseGameLibrary,showcaseRefresh,indexNow}.ts`; `src/lib/supabase/{showcase,publicShowcase}.ts`; `src/lib/googleBusiness/*` |
+| Code | `src/app/(dashboard)/showcase/*` (`ShowcasePage`, `ZoneEditor`, `OfferEditor`, `GameEditor`, `LocalizedTextField`, `ShowcaseImageField`, `GalleryField`, `BrandSettingsCard`, `ShowcaseSkeletons`, `games/*`, `google/*`, `brand/*`); `src/app/api/showcase/{refresh,price-card,price-feed}`; `src/app/api/google-business/*`; `src/app/api/cron/google-review-replies`; `src/lib/{showcase,showcaseGameLibrary,showcaseRefresh,indexNow}.ts`; `src/lib/supabase/{showcase,publicShowcase}.ts`; `src/lib/googleBusiness/*` |
 | Verified against | Commit `4ed28ef`, `2026-11-30` |
 
 ## Purpose
@@ -71,6 +71,7 @@ Maps listing (posts, photos, videos, listing info, review auto-replies).
 |---|---|---|---|
 | SHOW-R40 | Zone row, offer row, game tile open their editor modal; "Add game" opens `/showcase/games`; "Open public page" and "Open brand page" open the public page in a new tab; "View on Google" opens the post's Google search link | `ShowcasePage.tsx`, `BrandSettingsCard.tsx`, `GoogleBusinessPage.tsx` | gap |
 | SHOW-R41 | `GET /api/showcase/price-card/<slug>/<itemId>.png?v=` is public: draws a price card PNG of a published page item (immutable cache), redirects a stale version, 404 for unknown/unpublished, 503 uncached on failure. Used by the Yandex price list | `api/showcase/price-card/[slug]/[itemId]/route.ts` | `src/app/api/showcase/price-card/[slug]/[itemId]/route.test.ts` |
+| SHOW-R51 | `GET /api/showcase/price-feed/<slug>.yml` (`.yml` optional) is public: the published page's price list (the Yandex items, price cards as pictures, hardware descriptions) as standard YML (`yml_catalog date`, shop name/company/url, UZS currency, available offers with url), `application/xml; charset=utf-8`, cached 5 min / 1 h at the edge; 404 for unknown/unpublished, 503 uncached on a failed read. Read by 2GIS from a link | `api/showcase/price-feed/[slug]/route.ts`, `lib/yandexMaps/priceFeed.ts` | `src/app/api/showcase/price-feed/[slug]/route.test.ts`, `src/lib/yandexMaps/priceFeed.test.ts`, `e2e: PUB-003` |
 
 ### Permissions and club scoping
 

@@ -205,6 +205,24 @@ have a reply, and only unanswered ones are read in step 5.
   upload again. A cover that does not load (not in the showcase bucket, too
   slow) falls back to the gradient.
 
+## 2GIS
+
+2GIS business reads a price list from a link and re-reads it by itself (about
+daily, at most every 3 days), so it follows the app with no upload and no run
+of this script. Each branch has its own feed, the same items as the Yandex
+list (price cards as pictures, hardware in the descriptions) as standard YML:
+
+```
+https://www.pixelgaming.uz/api/showcase/price-feed/<slug>.yml
+```
+
+In the branch's 2GIS business account: **Товары и услуги → Добавить → По
+ссылке**, paste the club's link (`pixel-game-club`, `main-game-club`), save.
+The address never changes. The feed lists only what the club's published
+public page shows; a change in the app reaches the feed within about an hour
+(edge cache) and 2GIS on its next read. A 404 means the page is not published
+or the slug is wrong; a 503 is a failed database read, try again later.
+
 ## Google products
 
 The same cards suit Google Business Profile → **Products** (Товары), which has
