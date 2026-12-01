@@ -83,6 +83,42 @@ export function useFocusOrigin(open: boolean): HTMLElement | null {
   return origin;
 }
 
+/**
+ * The part of the screen the keyboard leaves visible, while `open`. iOS Safari
+ * keeps fixed elements sized to the whole layout viewport when the keyboard
+ * comes up, so a bottom sheet ends up behind the keyboard or floating mid-screen
+ * with the page showing below it. Pinning the overlay to the visual viewport
+ * keeps the sheet's footer right above the keyboard. Null when nothing is
+ * covered (no keyboard, desktop, no `visualViewport`).
+ */
+export function useVisibleViewport(open: boolean) {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    const viewport = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!open || !viewport) return;
+    function update() {
+      if (!viewport) return;
+      // A difference of a toolbar or less is not a keyboard, and a pinch zoom is not one either.
+      const covered = viewport.scale <= 1.01 && window.innerHeight - viewport.height > 80;
+      setBox(covered ? { top: viewport.offsetTop, height: viewport.height } : null);
+      if (covered) {
+        const active = document.activeElement as HTMLElement | null;
+        // Bring the field being typed into back into the shrunken sheet.
+        requestAnimationFrame(() => active?.scrollIntoView?.({ block: 'nearest' }));
+      }
+    }
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      setBox(null);
+    };
+  }, [open]);
+  return box;
+}
+
 /** Keeps Tab / Shift+Tab inside `container` while it is the top dialog. */
 export function trapFocus(event: KeyboardEvent, container: HTMLElement | null) {
   if (event.key !== 'Tab' || !container) return;
@@ -133,6 +169,8 @@ export function Modal({
   const layerId = useModalLayer(open);
   const focusOrigin = useFocusOrigin(open);
   const { mounted, visible } = usePresence(open);
+  const keyboardBox = useVisibleViewport(open);
+  const keyboardUp = keyboardBox !== null;
   const content = useHeldWhileClosing(open, { title, description, footer, children });
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -183,7 +221,8 @@ export function Modal({
 
   return createPortal(
     <div
-      className={cn('fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4', !open && 'pointer-events-none')}
+      className={cn('fixed inset-x-0 top-0 z-[70] flex h-full items-end justify-center sm:items-center sm:p-4', !open && 'pointer-events-none')}
+      style={keyboardBox ? { top: keyboardBox.top, height: keyboardBox.height } : undefined}
       aria-hidden={!open || undefined}
     >
       <div
@@ -200,17 +239,19 @@ export function Modal({
         aria-busy={locked || undefined}
         tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-[calc(100dvh-1rem)] w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-pop outline-none sm:rounded-3xl',
+          'relative z-10 flex w-full flex-col overflow-hidden rounded-t-3xl bg-surface shadow-pop outline-none sm:rounded-3xl',
+          // Under the keyboard the sheet takes the whole visible height, so no page shows above it.
+          keyboardUp ? 'h-full max-h-full rounded-t-none' : 'max-h-[calc(100dvh-1rem)]',
           sizeClasses[size],
           sheetMotion(visible),
           className,
         )}
       >
         {(content.title || content.description) && (
-          <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4 short:py-2 sm:px-6">
+          <div className={cn('flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4 short:py-2 sm:px-6', keyboardUp && 'py-2')}>
             <div className="min-w-0">
               {content.title && <h2 id={titleId} className="display-tight break-words text-[length:var(--type-display)] leading-tight text-gray-950">{content.title}</h2>}
-              {content.description && <p id={descriptionId} className="mt-1 text-sm text-gray-500 short:sr-only">{content.description}</p>}
+              {content.description && <p id={descriptionId} className={cn('mt-1 text-sm text-gray-500 short:sr-only', keyboardUp && 'sr-only')}>{content.description}</p>}
             </div>
             <button
               type="button"
@@ -226,7 +267,13 @@ export function Modal({
         )}
         <div className={cn('min-h-0 flex-1 overflow-y-auto', padding === 'md' && 'px-5 py-5 short:py-3 sm:px-6', padding === 'md' && !content.footer && 'pb-[max(1.25rem,env(safe-area-inset-bottom))]', bodyClassName)}>{content.children}</div>
         {content.footer && (
-          <div className="flex flex-col-reverse gap-2 border-t border-gray-200 bg-surface px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] short:flex-row short:justify-end short:py-2 short:[&>*]:flex-1 sm:flex-row sm:justify-end sm:px-6 sm:short:[&>*]:flex-none">
+          <div
+            className={cn(
+              'flex flex-col-reverse gap-2 border-t border-gray-200 bg-surface px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] short:flex-row short:justify-end short:py-2 short:[&>*]:flex-1 sm:flex-row sm:justify-end sm:px-6 sm:short:[&>*]:flex-none',
+              // Above the keyboard: one compact row of actions, no home-indicator padding.
+              keyboardUp && 'flex-row py-2 pb-2 [&>*]:flex-1',
+            )}
+          >
             {content.footer}
           </div>
         )}

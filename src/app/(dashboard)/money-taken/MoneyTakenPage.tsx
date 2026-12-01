@@ -783,7 +783,7 @@ export default function MoneyTakenPage() {
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-gray-200" />
           {row.icon ? <row.icon size={15} aria-hidden="true" className="shrink-0 text-gray-400" /> : null}
           <span className="min-w-0">
-            <span className="block">{row.label}</span>
+            <span className={cn('block', row.reserveBadge && 'whitespace-nowrap')}>{row.label}</span>
             {row.hint ? <span className="block text-xs leading-5 text-gray-500">{row.hint}</span> : null}
             {row.reserveBadge ? (
               <Badge
