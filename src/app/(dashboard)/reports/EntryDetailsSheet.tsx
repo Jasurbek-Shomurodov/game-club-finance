@@ -28,6 +28,7 @@ import {
   isGameClubIncomeEntry,
   type EntryReserveActions,
 } from '@/lib/calculations/entryReserve';
+import type { ExpenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import type { MoneyReportActivity } from '@/lib/calculations/moneyReport';
 import type { ExchangeMethod } from '@/lib/calculations/moneyExchanges';
 import type { ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
@@ -81,6 +82,8 @@ export interface EntryDetailsProps {
   moving: EntryReserveMoving;
   /** Moves these amounts into the reserve at once, dated the entry's day (no form). */
   onMoveToReserve: (amounts: ReserveDepositAmounts, which: NonNullable<EntryReserveMoving>) => void;
+  /** Which money paid an expense (`expenseMoneySource`), shown read-only; null for any other entry. */
+  moneySource?: ExpenseMoneySource | null;
 }
 
 /** The reserve move in flight from the sheet. */
@@ -165,9 +168,11 @@ export function EntryDetailsBody({
   reservedThatDay,
   moving,
   onMoveToReserve,
+  moneySource = null,
 }: Omit<EntryDetailsProps, 'entry' | 'onClose'> & { entry: NonNullable<EntryDetailsProps['entry']> }) {
   const t = useTranslations('reports');
   const tc = useTranslations('common');
+  const te = useTranslations('expenses');
   const { locale } = useAppLocale();
   const { activity } = entry;
   const actions = reserveActionsOf(entry, canMoveToReserve, movedMethods);
@@ -340,6 +345,11 @@ export function EntryDetailsBody({
             ) : (
               paymentLabel(activity.paymentMethod)
             ),
+          },
+          // Which money paid an expense, as its form recorded it; read-only.
+          moneySource !== null && {
+            label: te('paymentSource'),
+            value: te(`paymentSources.${moneySource}`),
           },
         ]}
       />

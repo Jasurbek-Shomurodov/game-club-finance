@@ -312,6 +312,19 @@ describe('money report', () => {
     expect(report.gameClubAllExpenses).toBe(12_335_100);
   });
 
+  it('marks only an expense the reserve paid with paidFromReserve, for the entry sheet', () => {
+    const report = buildMoneyReport([], [
+      { id: 'reserve', date: '2026-11-11', amount: 500, category: 'other', payment_method: 'cash', payment_source: 'game_club', paid_from_reserve: true, comment: null, created_at: '2026-11-11T09:00:00Z' },
+      { id: 'till', date: '2026-11-11', amount: 300, category: 'other', payment_method: 'cash', payment_source: 'game_club', paid_from_reserve: false, comment: null, created_at: '2026-11-11T09:01:00Z' },
+      { id: 'bar', date: '2026-11-11', amount: 200, category: 'other', payment_method: 'card', payment_source: 'bar', comment: null, created_at: '2026-11-11T09:02:00Z' },
+    ]);
+    const byId = new Map(report.days[0].activities.map((activity) => [activity.id, activity]));
+
+    expect(byId.get('reserve')?.paidFromReserve).toBe(true);
+    expect(byId.get('till')).not.toHaveProperty('paidFromReserve');
+    expect(byId.get('bar')).not.toHaveProperty('paidFromReserve');
+  });
+
   it('keeps bar expenses out of every Game Club expense total, reserve-paid ones included', () => {
     const report = buildMoneyReport([], [
       { id: 'a', date: '2026-11-11', amount: 500, category: 'other', payment_method: 'cash', payment_source: 'bar', comment: null, created_at: '2026-11-11T09:00:00Z' },

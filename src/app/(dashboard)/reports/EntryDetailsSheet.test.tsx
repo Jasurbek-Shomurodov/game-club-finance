@@ -91,6 +91,19 @@ describe('EntryDetailsBody', () => {
     expect(html).toContain('Mops');
   });
 
+  it('says which money paid an expense', () => {
+    for (const source of ['game_club', 'bar', 'collected', 'reserve'] as const) {
+      const html = render({ activity: expense, moneySource: source });
+      expect(html).toContain(messages.expenses.paymentSource);
+      expect(html).toContain(messages.expenses.paymentSources[source]);
+    }
+  });
+
+  it('shows no paid-from row without a money source', () => {
+    expect(render({ activity: expense, moneySource: null })).not.toContain(messages.expenses.paymentSource);
+    expect(render()).not.toContain(messages.expenses.paymentSource);
+  });
+
   it('leads a USD-account expense with its dollars and what they count as, with no exchange rate', () => {
     const html = render({
       activity: {

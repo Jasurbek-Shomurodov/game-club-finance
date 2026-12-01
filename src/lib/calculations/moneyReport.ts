@@ -44,6 +44,8 @@ export interface MoneyReportActivity {
   amount: number;
   paymentMethod: string | null;
   paymentSource?: 'game_club' | 'bar' | null;
+  /** Only on an expense the owner reserve paid (`paid_from_reserve`, 136); absent otherwise. */
+  paidFromReserve?: boolean;
   comment: string | null;
   createdAt: string | null;
   createdByName?: string | null;
@@ -294,6 +296,7 @@ function buildDailyActivities(
         amount: -Number(row.amount ?? 0),
         paymentMethod: row.payment_method ?? null,
         paymentSource: row.payment_source ?? null,
+        ...(row.paid_from_reserve === true ? { paidFromReserve: true } : {}),
         ...(isDollarExpense(row) && row.usd_amount != null && row.usd_rate != null
           ? { dollars: { amount: Number(row.usd_amount), rate: Number(row.usd_rate) } }
           : {}),

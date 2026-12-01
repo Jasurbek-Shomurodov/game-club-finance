@@ -108,6 +108,7 @@ import {
   whereaboutsDay,
   type CollectedMoneyMove,
 } from '@/lib/calculations/collectedMoney';
+import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
 import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerReserve';
 import { CollectMoneyModal } from './CollectMoneyForm';
@@ -704,6 +705,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     [range, reportRows.collectedMoves],
   );
   const collectedByMethod = useMemo(() => collectedMoneyHeld(periodCollectedMoves), [periodCollectedMoves]);
+  // Expenses collected money paid (169): the snapshot has no such column, its moves name them.
+  const collectedPaidExpenseIds = useMemo(
+    () => new Set(reportRows.collectedMoves.filter((move) => move.kind === 'expense').map((move) => move.id)),
+    [reportRows.collectedMoves],
+  );
   // Where the money is at the end of the period's last day (today, when it reaches today): the till,
   // collected money and the reserve are places, so each is a balance on that day, never a period
   // flow that could read below zero. The till and collected money count from the 1st of that day's
@@ -1844,6 +1850,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         reservedThatDay={selectedEntry ? reservedFromGameClubOn(reportRows.reserveMoves, selectedEntry.date, reportRows.collectedMoves) : 0}
         moving={entryMoving}
         onMoveToReserve={(amounts, which) => void handleEntryMoveToReserve(amounts, which)}
+        moneySource={selectedEntry?.activity.kind === 'expense' ? expenseMoneySource({
+          paidFromReserve: selectedEntry.activity.paidFromReserve,
+          paymentMethod: selectedEntry.activity.paymentMethod,
+          paymentSource: selectedEntry.activity.paymentSource,
+          paidFromCollected: selectedEntry.activity.id !== null && collectedPaidExpenseIds.has(selectedEntry.activity.id),
+        }) : null}
       />
 
       {toastElement}
