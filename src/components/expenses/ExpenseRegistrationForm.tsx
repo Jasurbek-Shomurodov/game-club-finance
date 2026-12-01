@@ -116,7 +116,7 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
   }), [businessToday, defaultFromCollected, defaultFromReserve, enabledPaymentMethods]);
   const [form, setForm] = useState(emptyForm);
   // A date whose money was collected is closed (097); say so before saving.
-  const dayClosed = useCollectedDay(selectedClubId, form.date);
+  const collectedDay = useCollectedDay(selectedClubId, form.date);
 
   // The club's planned expenses: picking one fills its category and money
   // source; the amount is still entered by hand. Hidden before migration 091.
@@ -144,6 +144,8 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
   const reserve = reserveQuery.data;
   const onReserve = form.payment_source === 'reserve';
   const onCollected = form.payment_source === 'collected';
+  // The reserve is not the day's money: a reserve expense may go on a closed day (199).
+  const dayClosed = collectedDay && !onReserve;
   // What the till and collected money can pay per method on the expense's day (169); null before the migration.
   const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
     selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null

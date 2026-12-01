@@ -95,6 +95,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 | RES-R38 | A load error shows the header and a retry alert only; without the reserve migration the header and a "migration required" empty state; actions are disabled while loading, on error or while a delete runs. | `ReservePage.tsx` | gap |
 | RES-R39 | Empty states: no reserve activity (with a hint), nothing matching the filter or the date range, chart empty, donut empty for the period vs never spent. | `ReservePage.tsx` | gap |
 | RES-R40 | Sums use `formatCurrency` + UZS, signed (+ in, − out); dollars `formatDollars`; rates `formatUnitCurrency`; dates `formatDateOnly` / `formatDateRange` / `formatDateShort` in the app language; the year appears in the narrowing chip only when not this year. | `ReservePage.tsx`, `ReserveHistoryList.tsx` | gap |
+| RES-R41 | A reserve expense (sums or USD account) may be dated on a collected (closed) day: the expense form does not show or enforce the closed-day lock while the source is the reserve, and the database lets a reserve expense be added, edited or deleted there (199). Reports still shows such a row as locked (REP-R69). Till, Bar and collected-money expenses stay locked on a closed day. | `ExpenseRegistrationForm.tsx`, `migrations/199_reserve_expenses_skip_day_lock.sql` | `src/lib/supabase/reserveExpenseDayLockMigration.test.ts` |
 
 ## Links into this page
 

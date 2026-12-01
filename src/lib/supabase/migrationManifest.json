@@ -3191,11 +3191,6 @@
       },
       {
         "kind": "trigger",
-        "table": "public.expenses",
-        "name": "lock_collected_day"
-      },
-      {
-        "kind": "trigger",
         "table": "public.debt_payments",
         "name": "lock_collected_day"
       },
@@ -6256,6 +6251,19 @@
       {
         "kind": "function",
         "signature": "public.deposit_owner_profit_to_reserve(uuid,uuid,date,text,numeric,text,date)"
+      }
+    ]
+  },
+  {
+    "file": "199_reserve_expenses_skip_day_lock.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.expense_paid_from_reserve(boolean,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.prevent_collected_day_expense_changes()"
       }
     ]
   }
