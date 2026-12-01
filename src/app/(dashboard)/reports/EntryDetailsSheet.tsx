@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Check, PiggyBank } from 'lucide-react';
+import { Check, HandCoins, PiggyBank } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -21,18 +21,18 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
+import { entryMethodRows, isGameClubIncomeEntry } from '@/lib/calculations/entryReserve';
 import {
-  entryMethodReserveAmounts,
-  entryMethodRows,
-  entryReserveActions,
-  isGameClubIncomeEntry,
-  type EntryReserveActions,
-} from '@/lib/calculations/entryReserve';
+  entryCollectActions,
+  entryMethodCollectAmounts,
+  type EntryCollectActions,
+  type EntryCollectAmounts,
+  type EntryMethodSums,
+} from '@/lib/calculations/entryCollect';
 import type { ExpenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import type { MoneyReportActivity } from '@/lib/calculations/moneyReport';
 import type { ExchangeMethod } from '@/lib/calculations/moneyExchanges';
-import type { ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
-import { reserveHistoryHref } from '@/lib/detailLinks';
+import { collectedHref } from '@/lib/detailLinks';
 import type { OwnerWithdrawalPaymentMethod } from '@/types';
 import { formatCurrency, formatDateOnly, formatDollars, formatTime, formatUnitCurrency } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -67,49 +67,68 @@ export interface EntryDetailsProps {
   paymentLabel: (method: string | null) => string;
   exchangeAmountLabel: (method: ExchangeMethod, amount: number) => string;
   onCorrect: (change: ExpenseCorrection) => void;
-  /** Move to reserve access (an owner, or an admin granted it): an income entry's money can go into the reserve from here. */
-  canMoveToReserve: boolean;
+  /** May collect (the `collection` feature, or an owner): an income entry's money can be collected from the till here. */
+  canCollect: boolean;
   /**
-   * The entry's methods already in the reserve: a stored one-tap move, a move
-   * from this sheet, or the day's reserve moves covering the method. Their action is done.
+   * The entry's methods already collected: a stored one-tap collect, a collect
+   * from this sheet, or the day's collections covering the method. Their action is done.
    */
-  movedMethods: readonly OwnerWithdrawalPaymentMethod[];
-  /** The reserve page opens (owners only); otherwise what went in that day is shown plain. */
-  canOpenReserve: boolean;
-  /** Game Club money that went into the reserve on the entry's day; shown with Move to reserve access when above zero. */
-  reservedThatDay: number;
-  /** Which move is being sent: a method's own, or `all`; null when none. Every reserve action waits meanwhile. */
-  moving: EntryReserveMoving;
-  /** Moves these amounts into the reserve at once, dated the entry's day (no form). */
-  onMoveToReserve: (amounts: ReserveDepositAmounts, which: NonNullable<EntryReserveMoving>) => void;
+  collectedMethods: readonly OwnerWithdrawalPaymentMethod[];
+  /**
+   * The entry's methods already in the reserve (an earlier one-tap move, or the
+   * day's reserve moves covering the method): shown "In the reserve", with no action.
+   */
+  reservedMethods: readonly OwnerWithdrawalPaymentMethod[];
+  /** What earlier one-tap collects of the entry stored, per method: a collect takes only the rest of the part. */
+  collectedAmounts: Readonly<EntryMethodSums>;
+  /**
+   * What the till can still give from the entry's day on, per method
+   * (`get_collection_balances`): a collect takes no more, and a method with
+   * nothing there gets no action. Null when not known (before 169): the whole part is offered.
+   */
+  till: Readonly<EntryMethodSums> | null;
+  /** The till is being read: every collect action waits. */
+  tillLoading: boolean;
+  /** Game Club money collected from the till on the entry's day; shown to members who may collect when above zero. */
+  collectedThatDay: number;
+  /** Which collect is being sent: a method's own, or `all`; null when none. Every collect action waits meanwhile. */
+  collecting: EntryCollecting;
+  /** Collects these amounts from the till at once, dated the entry's day (no form). */
+  onCollect: (amounts: EntryCollectAmounts, which: NonNullable<EntryCollecting>) => void;
   /** Which money paid an expense (`expenseMoneySource`), shown read-only; null for any other entry. */
   moneySource?: ExpenseMoneySource | null;
 }
 
-/** The reserve move in flight from the sheet. */
-export type EntryReserveMoving = OwnerWithdrawalPaymentMethod | 'all' | null;
+/** The collect in flight from the sheet. */
+export type EntryCollecting = OwnerWithdrawalPaymentMethod | 'all' | null;
 
-/** The reserve actions the sheet offers on an entry, whether or not its day is closed. */
-function reserveActionsOf(
+/** The collect actions the sheet offers on an entry, whether or not its day is closed. */
+function collectActionsOf(
   entry: EntryDetailsProps['entry'],
-  canMoveToReserve: boolean,
-  moved: readonly OwnerWithdrawalPaymentMethod[],
-): EntryReserveActions {
+  props: Pick<EntryDetailsProps, 'canCollect' | 'collectedMethods' | 'reservedMethods' | 'collectedAmounts' | 'till'>,
+): EntryCollectActions {
   if (!entry) return { kind: 'none' };
-  return entryReserveActions({ canMoveToReserve, activity: entry.activity, moved });
+  return entryCollectActions({
+    canCollect: props.canCollect,
+    activity: entry.activity,
+    collected: props.collectedMethods,
+    reserved: props.reservedMethods,
+    stored: props.collectedAmounts,
+    till: props.till,
+  });
 }
 
 /**
  * The details sheet of one closeout entry. Its facts are read-only, except
  * that an owner corrects an ordinary expense's date, category or payment
  * method in place (the page saves the change and reloads the report), and a
- * member with Move to reserve moves an income entry's money into the reserve
- * with one tap (the page sends it and reloads the report).
+ * member who may collect takes an income entry's money out of the till with
+ * one tap (the page sends it and reloads the report).
  */
 export function EntryDetailsSheet(props: EntryDetailsProps) {
   const t = useTranslations('reports');
-  const { entry, onClose, canMoveToReserve, movedMethods, moving, onMoveToReserve } = props;
-  const actions = reserveActionsOf(entry, canMoveToReserve, movedMethods);
+  const { entry, onClose, collecting, tillLoading, onCollect } = props;
+  const actions = collectActionsOf(entry, props);
 
   return (
     <Modal
@@ -117,30 +136,35 @@ export function EntryDetailsSheet(props: EntryDetailsProps) {
       onClose={onClose}
       title={t('entryDetails')}
       size="lg"
-      footer={actions.kind === 'open' ? <EntryDetailsFooter actions={actions} moving={moving} onMoveToReserve={onMoveToReserve} /> : undefined}
+      footer={actions.kind === 'open' ? <EntryDetailsFooter actions={actions} collecting={collecting} waiting={tillLoading} onCollect={onCollect} /> : undefined}
     >
       {entry && <EntryDetailsBody {...props} entry={entry} />}
     </Modal>
   );
 }
 
-/** The sheet's footer with Move to reserve access on an income entry: everything not yet moved, to the reserve. */
-export function EntryDetailsFooter({ actions, moving, onMoveToReserve }: {
-  actions: Extract<EntryReserveActions, { kind: 'open' }>;
-  moving: EntryReserveMoving;
-  onMoveToReserve: EntryDetailsProps['onMoveToReserve'];
+/**
+ * The sheet's footer for a member who may collect, on an income entry:
+ * everything not yet collected or in the reserve that the till can still give.
+ * It waits while a collect is sent or the till is read (`waiting`).
+ */
+export function EntryDetailsFooter({ actions, collecting, waiting = false, onCollect }: {
+  actions: Extract<EntryCollectActions, { kind: 'open' }>;
+  collecting: EntryCollecting;
+  waiting?: boolean;
+  onCollect: EntryDetailsProps['onCollect'];
 }) {
   const t = useTranslations('reports');
   return (
     <Button
       variant="primary"
       fullWidth
-      icon={<PiggyBank size={18} aria-hidden="true" />}
-      loading={moving === 'all'}
-      disabled={moving !== null || Object.keys(actions.all).length === 0}
-      onClick={() => onMoveToReserve(actions.all, 'all')}
+      icon={<HandCoins size={18} aria-hidden="true" />}
+      loading={collecting === 'all'}
+      disabled={collecting !== null || waiting || Object.keys(actions.all).length === 0}
+      onClick={() => onCollect(actions.all, 'all')}
     >
-      {t('entryReserve.moveAll')}
+      {t('entryCollect.collectAll')}
     </Button>
   );
 }
@@ -162,12 +186,15 @@ export function EntryDetailsBody({
   paymentLabel,
   exchangeAmountLabel,
   onCorrect,
-  canMoveToReserve,
-  movedMethods,
-  canOpenReserve,
-  reservedThatDay,
-  moving,
-  onMoveToReserve,
+  canCollect,
+  collectedMethods,
+  reservedMethods,
+  collectedAmounts,
+  till,
+  tillLoading,
+  collectedThatDay,
+  collecting,
+  onCollect,
   moneySource = null,
 }: Omit<EntryDetailsProps, 'entry' | 'onClose'> & { entry: NonNullable<EntryDetailsProps['entry']> }) {
   const t = useTranslations('reports');
@@ -175,9 +202,9 @@ export function EntryDetailsBody({
   const te = useTranslations('expenses');
   const { locale } = useAppLocale();
   const { activity } = entry;
-  const actions = reserveActionsOf(entry, canMoveToReserve, movedMethods);
+  const actions = collectActionsOf(entry, { canCollect, collectedMethods, reservedMethods, collectedAmounts, till });
   const methodRows = entryMethodRows(activity.paymentBreakdown);
-  const showReserved = canMoveToReserve && isGameClubIncomeEntry(activity) && reservedThatDay > 0;
+  const showCollected = canCollect && isGameClubIncomeEntry(activity) && collectedThatDay > 0;
 
   return (
     <div className="space-y-5">
@@ -217,8 +244,10 @@ export function EntryDetailsBody({
           <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-100">
             {methodRows.map((row) => {
               const Icon = PAYMENT_METHOD_ICONS[row.method];
-              const amounts = entryMethodReserveAmounts(actions, row.method);
-              const moved = actions.kind === 'open' && actions.moved.includes(row.method);
+              const amounts = entryMethodCollectAmounts(actions, row.method);
+              const reserved = actions.kind === 'open' && actions.reserved.includes(row.method);
+              const collected = actions.kind === 'open' && actions.collected.includes(row.method);
+              const notInTill = actions.kind === 'open' && actions.notInTill.includes(row.method);
               const label = paymentLabel(row.method);
               return (
                 <li key={row.method} className="flex items-center gap-3 px-4 py-2.5">
@@ -238,27 +267,52 @@ export function EntryDetailsBody({
                       </div>
                     )}
                   </div>
-                  {moved && (
+                  {/* Moved into the reserve (an earlier one-tap move, or the day's reserve moves): read-only. */}
+                  {reserved && (
                     <Badge
                       size="sm"
                       variant="success"
                       role="img"
                       aria-label={t('entryReserve.methodMoved', { method: label })}
                       title={t('entryReserve.methodMoved', { method: label })}
-                      icon={<Check size={12} aria-hidden="true" />}
+                      icon={<PiggyBank size={12} aria-hidden="true" />}
                     >
                       {t('entryReserve.methodMovedShort')}
+                    </Badge>
+                  )}
+                  {collected && (
+                    <Badge
+                      size="sm"
+                      variant="success"
+                      role="img"
+                      aria-label={t('entryCollect.methodCollected', { method: label })}
+                      title={t('entryCollect.methodCollected', { method: label })}
+                      icon={<Check size={12} aria-hidden="true" />}
+                    >
+                      {t('entryCollect.methodCollectedShort')}
+                    </Badge>
+                  )}
+                  {/* The till can give nothing more of it from that day on (collected or spent since): no action. */}
+                  {notInTill && (
+                    <Badge
+                      size="sm"
+                      variant="neutral"
+                      role="img"
+                      aria-label={t('entryCollect.methodNotInTill', { method: label })}
+                      title={t('entryCollect.methodNotInTill', { method: label })}
+                    >
+                      {t('entryCollect.notInTill')}
                     </Badge>
                   )}
                   {amounts && (
                     <IconButton
                       size="sm"
                       variant="ghost"
-                      label={t('entryReserve.moveMethod', { method: label })}
-                      icon={<PiggyBank size={16} className={toneClasses.reserve.text} aria-hidden="true" />}
-                      loading={moving === row.method}
-                      disabled={moving !== null}
-                      onClick={() => onMoveToReserve(amounts, row.method)}
+                      label={t('entryCollect.collectMethod', { method: label })}
+                      icon={<HandCoins size={16} className={toneClasses.success.text} aria-hidden="true" />}
+                      loading={collecting === row.method}
+                      disabled={collecting !== null || tillLoading}
+                      onClick={() => onCollect(amounts, row.method)}
                     />
                   )}
                 </li>
@@ -268,12 +322,13 @@ export function EntryDetailsBody({
         </section>
       )}
 
-      {showReserved && (
-        <Card href={canOpenReserve ? reserveHistoryHref() : undefined} padding="sm">
+      {/* What was collected that day, however it was collected; the Collected page lists it. */}
+      {showCollected && (
+        <Card href={collectedHref({ from: entry.date, to: entry.date })} padding="sm">
           <span className="flex items-center gap-3">
-            <IconChip icon={PiggyBank} tone="reserve" size="sm" />
-            <span className="min-w-0 flex-1 text-sm text-gray-700">{t('entryReserve.reservedThatDay')}</span>
-            <Money amount={reservedThatDay} className={cn('text-sm font-semibold', toneClasses.reserve.text)} />
+            <IconChip icon={HandCoins} tone="success" size="sm" />
+            <span className="min-w-0 flex-1 text-sm text-gray-700">{t('entryCollect.collectedThatDay')}</span>
+            <Money amount={collectedThatDay} className={cn('text-sm font-semibold', toneClasses.success.text)} />
           </span>
         </Card>
       )}

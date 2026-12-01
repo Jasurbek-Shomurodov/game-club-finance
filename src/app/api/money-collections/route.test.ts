@@ -15,16 +15,25 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const REQUEST = '11111111-2222-4333-8444-555555555555';
 const DATE = '2026-11-03';
 
+type RpcResult = { data: unknown; error: { code: string; message: string; hint?: string } | null };
+
 function mockSupabase({
-  rpcResult = { data: true as unknown, error: null as { code: string; message: string; hint?: string } | null },
+  rpcResult = { data: true, error: null } as RpcResult,
+  /** Answers for successive calls, in order; `rpcResult` answers any call after them. */
+  rpcResults = [] as RpcResult[],
   user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as object | null,
+  /** The row a repeated request id holds, as `money_collections` answers it. */
+  storedRow = null as { amount: unknown } | null,
 } = {}) {
-  const rpc = vi.fn(() => Promise.resolve(rpcResult));
-  const from = vi.fn(() => {
+  const queue = [...rpcResults];
+  const rpc = vi.fn(() => Promise.resolve(queue.shift() ?? rpcResult));
+  const from = vi.fn((table: string) => {
     const builder: Record<string, unknown> = {};
     builder.select = () => builder;
     builder.eq = () => builder;
-    builder.maybeSingle = () => Promise.resolve({ data: { full_name: 'Mother' }, error: null });
+    builder.maybeSingle = () => Promise.resolve(table === 'money_collections'
+      ? { data: storedRow, error: null }
+      : { data: { full_name: 'Mother' }, error: null });
     return builder;
   });
   mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user } }) }, from, rpc });
@@ -86,5 +95,116 @@ describe('/api/money-collections', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mockSupabase({ rpcResult: { data: null, error: { code: 'XX000', message: 'boom' } } });
     expect((await call(body)).status).toBe(500);
+  });
+
+  describe('a one-tap collect of an income entry, by method', () => {
+    const CASH = '22222222-3333-4444-8555-666666666666';
+    const CARD = '33333333-4444-4555-8666-777777777777';
+    const PS = '44444444-5555-4666-8777-888888888888';
+    const parts = { clubId: CLUB, date: DATE, parts: [
+      { requestId: CASH, method: 'cash', amount: 1_200_000 },
+      { requestId: CARD, method: 'card', amount: 350_000 },
+      { requestId: PS, method: 'playstation', amount: 250_000 },
+    ] };
+
+    it('collects each method under its own request id, in order, and tells the club group once', async () => {
+      const { rpc } = mockSupabase();
+      const response = await call(parts);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({
+        saved: ['cash', 'card', 'playstation'], alreadyStored: [], stored: { cash: 1_200_000, card: 350_000, playstation: 250_000 }, failure: null,
+      });
+      expect(rpc.mock.calls.map((args) => (args as unknown[])[1])).toEqual([
+        { p_club_id: CLUB, p_request_id: CASH, p_date: DATE, p_amounts: { cash: 1_200_000 }, p_comment: null },
+        { p_club_id: CLUB, p_request_id: CARD, p_date: DATE, p_amounts: { card: 350_000 }, p_comment: null },
+        { p_club_id: CLUB, p_request_id: PS, p_date: DATE, p_amounts: { playstation: 250_000 }, p_comment: null },
+      ]);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({
+        text: expect.stringContaining('Деньги собраны: 1 800 000 сум'),
+      }));
+    });
+
+    it('stops at the first refusal, keeps what was stored and names the refused method', async () => {
+      const { rpc } = mockSupabase({ rpcResults: [
+        { data: true, error: null },
+        { data: null, error: { code: 'P0001', message: 'short', hint: 'INSUFFICIENT_BALANCE' } },
+      ] });
+      const response = await call(parts);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({
+        saved: ['cash'], alreadyStored: [], stored: { cash: 1_200_000 }, failure: { method: 'card', code: 'INSUFFICIENT_BALANCE' }, code: 'INSUFFICIENT_BALANCE',
+      });
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 1 200 000 сум') }));
+    });
+
+    it('answers with the refusal\'s status when nothing was stored', async () => {
+      mockSupabase({ rpcResult: { data: null, error: { code: '42501', message: 'no' } } });
+      const response = await call(parts);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ saved: [], alreadyStored: [], stored: {}, failure: { method: 'cash', code: 'FORBIDDEN' }, code: 'FORBIDDEN' });
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('does not tell the group again about a method stored before, and says what it holds', async () => {
+      mockSupabase({ rpcResults: [{ data: false, error: null }, { data: true, error: null }, { data: false, error: null }], storedRow: { amount: '1000000' } });
+      const response = await call(parts);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({
+        saved: ['cash', 'card', 'playstation'],
+        alreadyStored: ['cash', 'playstation'],
+        // What the earlier collect stored, not what this tap asked for.
+        stored: { cash: 1_000_000, card: 350_000, playstation: 1_000_000 },
+        failure: null,
+      });
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 350 000 сум') }));
+
+      vi.clearAllMocks();
+      mockSupabase({ rpcResult: { data: false, error: null } });
+      const repeat = await call(parts);
+      expect(repeat.status).toBe(200);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('treats a concurrent save of the same request (unique violation) as already stored and goes on', async () => {
+      const { rpc } = mockSupabase({ rpcResults: [
+        { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "money_collections_request_method"' } },
+        { data: true, error: null },
+        { data: true, error: null },
+      ] });
+      const response = await call(parts);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toEqual({
+        saved: ['cash', 'card', 'playstation'],
+        alreadyStored: ['cash'],
+        // The row could not be read back: the part's own amount stands in.
+        stored: { cash: 1_200_000, card: 350_000, playstation: 250_000 },
+        failure: null,
+      });
+      expect(rpc).toHaveBeenCalledTimes(3);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 600 000 сум') }));
+    });
+
+    it('refuses malformed parts', async () => {
+      const { rpc } = mockSupabase();
+      const part = parts.parts[0];
+      for (const bad of [
+        [],
+        [{ ...part, requestId: 'x' }],
+        [{ ...part, method: 'usd' }],
+        [{ ...part, amount: 0 }],
+        [{ ...part, amount: 1.5 }],
+        [part, { ...part, requestId: CARD }],
+        [part, { ...parts.parts[1], requestId: CASH }],
+        [...parts.parts, { requestId: '55555555-6666-4777-8888-999999999999', method: 'terminal', amount: 1 }, { requestId: '66666666-7777-4888-8999-aaaaaaaaaaaa', method: 'terminal', amount: 1 }],
+      ]) {
+        expect((await call({ ...parts, parts: bad })).status).toBe(400);
+      }
+      expect((await call({ ...parts, amounts: { cash: 1 } })).status).toBe(400);
+      expect(rpc).not.toHaveBeenCalled();
+    });
   });
 });

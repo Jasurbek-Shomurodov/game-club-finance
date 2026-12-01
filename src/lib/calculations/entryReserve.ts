@@ -1,8 +1,10 @@
 /**
  * What the Reports entry sheet shows about one income entry's money by
- * payment method, and which reserve actions a member with Move to reserve
- * (an owner, or a member granted `reserve_deposit`) gets on it. Pure, so the
- * sheet only renders the answer.
+ * payment method, and which of its methods are in the reserve. Since
+ * 1 December 2026 the sheet's one-tap action collects (`entryCollect.ts`);
+ * methods moved into the reserve before that (stored marks, 196) or covered
+ * by the day's reserve moves still show as "In the reserve", read-only. Pure,
+ * so the sheet only renders the answer.
  */
 import type { MoneyReportActivity } from './moneyReport';
 import type { ReserveDepositAmounts } from './ownerReserve';
@@ -52,10 +54,11 @@ export function isGameClubIncomeEntry(activity: MoneyReportActivity): boolean {
 }
 
 /**
- * What a Game Club income entry can move into the reserve: each method that
- * brought money in, its whole sums. None for any other entry.
+ * What a Game Club income entry brought in, per method: each method with a
+ * positive part, its whole sums. None for any other entry. What a one-tap
+ * collect takes, and what a one-tap reserve move took.
  */
-function entryReserveParts(activity: MoneyReportActivity): { method: OwnerWithdrawalPaymentMethod; amount: number }[] {
+export function entryIncomeParts(activity: MoneyReportActivity): { method: OwnerWithdrawalPaymentMethod; amount: number }[] {
   if (!isGameClubIncomeEntry(activity)) return [];
   return entryMethodRows(activity.paymentBreakdown)
     .filter((row) => row.amount > 0)
@@ -71,7 +74,7 @@ export function entryReserveActions({ canMoveToReserve, activity, moved = [] }: 
   moved?: readonly OwnerWithdrawalPaymentMethod[];
 }): EntryReserveActions {
   if (!canMoveToReserve) return { kind: 'none' };
-  const parts = entryReserveParts(activity);
+  const parts = entryIncomeParts(activity);
   if (parts.length === 0) return { kind: 'none' };
   const done = new Set(moved);
   return {
@@ -80,54 +83,6 @@ export function entryReserveActions({ canMoveToReserve, activity, moved = [] }: 
     moved: parts.filter((part) => done.has(part.method)).map((part) => part.method),
     all: Object.fromEntries(parts.filter((part) => !done.has(part.method)).map((part) => [part.method, part.amount])) as ReserveDepositAmounts,
   };
-}
-
-/** What a method's own reserve action moves: that method's part only; nothing once it was moved. */
-export function entryMethodReserveAmounts(
-  actions: EntryReserveActions,
-  method: OwnerWithdrawalPaymentMethod,
-): ReserveDepositAmounts | null {
-  if (actions.kind !== 'open') return null;
-  const amount = actions.all[method];
-  return amount && amount > 0 ? { [method]: amount } : null;
-}
-
-/**
- * Game Club till money that went into the reserve on a day, net: deposits less
- * returns, as `reservedNetBy` counts it, so an exchange inside the reserve (170,
- * a return and a dollar buy, or a dollar sale and a deposit, on one day) cancels
- * out. Deposits made from collected money (169) did not leave that day's till,
- * so they are taken off. Never below zero: a day that returned more shows nothing.
- */
-export function reservedFromGameClubOn(
-  moves: readonly ReserveMove[],
-  date: string,
-  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'amount'>[] = [],
-): number {
-  const net = reservedNetBy(moves.filter((move) => move.date === date), 'game_club');
-  const fromCollected = collectedMoves.reduce((sum, move) => (
-    move.kind === 'reserve' && move.date === date ? sum + Math.abs(move.amount) : sum
-  ), 0);
-  return Math.max(0, net - fromCollected);
-}
-
-/** One method of one income entry that a one-tap move could have put into the reserve. */
-export interface EntryReserveCandidate {
-  entryId: string;
-  method: OwnerWithdrawalPaymentMethod;
-}
-
-/**
- * Every method of the listed Game Club income entries that a one-tap move
- * could have put into the reserve: the ids to ask `get_entry_reserve_marks`
- * about (through `entryReserveRequestId`). Entries without an id are left out.
- */
-export function entryReserveCandidates(activities: readonly MoneyReportActivity[]): EntryReserveCandidate[] {
-  return activities.flatMap((activity) => {
-    const entryId = activity.id;
-    if (!entryId) return [];
-    return entryReserveParts(activity).map((part) => ({ entryId, method: part.method }));
-  });
 }
 
 /**
@@ -148,7 +103,7 @@ export function reserveCoveredMethods(
 ): OwnerWithdrawalPaymentMethod[] {
   const brought = new Map<OwnerWithdrawalPaymentMethod, number>();
   activities.forEach((activity) => {
-    entryReserveParts(activity).forEach((part) => brought.set(part.method, (brought.get(part.method) ?? 0) + part.amount));
+    entryIncomeParts(activity).forEach((part) => brought.set(part.method, (brought.get(part.method) ?? 0) + part.amount));
   });
   if (brought.size === 0) return [];
   const dayMoves = moves.filter((move) => move.date === date);

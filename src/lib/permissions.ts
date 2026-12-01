@@ -15,9 +15,10 @@ export const FEATURE_DEFINITIONS = [
   { key: 'assistant', paths: ['/assistant'], labelKey: 'assistant', descriptionKey: 'assistantDescription' },
   // Ticks a date in Reports as collected; it has no page of its own.
   { key: 'collection', paths: [], labelKey: 'collection', descriptionKey: 'collectionDescription' },
-  // Moves a Daily club entry's money into the owner reserve from Reports; no page of its own. Admins only
-  // (canMoveEntryToReserve; migration 194 checks the same).
-  { key: 'reserve_deposit', paths: [], labelKey: 'reserveDeposit', descriptionKey: 'reserveDepositDescription' },
+  // Retired 1 December 2026: it let an admin move a Daily club entry's money into the owner reserve from
+  // Reports, which now collects instead. Kept so stored grants and the database's feature list (194) stay
+  // valid; Team no longer offers it (`TEAM_FEATURES`).
+  { key: 'reserve_deposit', paths: [], labelKey: 'reserveDeposit', descriptionKey: 'reserveDepositDescription', retired: true },
   // Edits the public club page (/club/<slug>); owners grant it explicitly.
   { key: 'showcase', paths: ['/showcase'], labelKey: 'showcase', descriptionKey: 'showcaseDescription' },
   { key: 'team', paths: ['/team'], labelKey: 'team', descriptionKey: 'teamDescription', ownerOnly: true },
@@ -25,6 +26,14 @@ export const FEATURE_DEFINITIONS = [
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_DEFINITIONS)[number]['key'];
+
+/** A feature that is kept for stored grants but no longer offered or announced. */
+export function isRetiredFeature(feature: (typeof FEATURE_DEFINITIONS)[number]): boolean {
+  return 'retired' in feature && feature.retired;
+}
+
+/** The features Team lists and an owner can grant or see granted: every feature but the retired ones. */
+export const TEAM_FEATURES = FEATURE_DEFINITIONS.filter((feature) => !isRetiredFeature(feature));
 
 const FEATURE_KEYS = FEATURE_DEFINITIONS.map((feature) => feature.key) as FeatureKey[];
 
@@ -127,14 +136,4 @@ export function canReadStockCounts(role: UserRole, explicitAccess: unknown): boo
 /** These feature unions grant reads of every input to accounting net profit. */
 export function canReadFinancialTotals(role: UserRole, explicitAccess: unknown): boolean {
   return (['dashboard', 'reports', 'owner_profit'] as const).some((key) => canAccessFeature(role, explicitAccess, key));
-}
-
-/**
- * One-tap Move to reserve from a Reports entry: owners, and admins granted
- * `reserve_deposit`. Mirrors the guard of move_owner_profit_to_reserve
- * (migration 194), which also limits a non-owner to Game Club money on a named day.
- */
-export function canMoveEntryToReserve(role: UserRole, explicitAccess: unknown): boolean {
-  if (role === 'owner') return true;
-  return role === 'admin' && canAccessFeature(role, explicitAccess, 'reserve_deposit');
 }

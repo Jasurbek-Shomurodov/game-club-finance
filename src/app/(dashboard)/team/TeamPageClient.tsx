@@ -42,6 +42,8 @@ import {
 import type { UserRole } from '@/types';
 import {
   FEATURE_DEFINITIONS,
+  isRetiredFeature,
+  TEAM_FEATURES,
   featureAccessForMembership,
   updateFeatureAccessSelection,
   type FeatureKey,
@@ -287,7 +289,7 @@ export default function TeamPageClient() {
     enabled: boolean,
   ) {
     const definition = FEATURE_DEFINITIONS.find((feature) => feature.key === featureKey);
-    if (membership.role === 'owner' || (definition && 'ownerOnly' in definition && definition.ownerOnly)) return;
+    if (membership.role === 'owner' || !definition || ('ownerOnly' in definition && definition.ownerOnly) || isRetiredFeature(definition)) return;
     if (!ownedClubIds.has(membership.clubId)) return;
 
     const currentAccess = featureAccessForMembership(membership.role, membership.featureAccess);
@@ -320,7 +322,7 @@ export default function TeamPageClient() {
 
   /** Pages a member can open in this club, out of the pages a non-owner can be given. */
   function pageAccessFor(membership: TeamMembership) {
-    const grantable = FEATURE_DEFINITIONS.filter((feature) => !('ownerOnly' in feature && feature.ownerOnly));
+    const grantable = TEAM_FEATURES.filter((feature) => !('ownerOnly' in feature && feature.ownerOnly));
     if (membership.role === 'owner') return { all: true, count: grantable.length, total: grantable.length, labels: [] as string[] };
     const access = featureAccessForMembership(membership.role, membership.featureAccess);
     const labels = grantable

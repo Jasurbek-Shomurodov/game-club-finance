@@ -11,7 +11,7 @@ import {
   SectionHeading,
   Select,
 } from '@/components/PresentationFoundation';
-import { FEATURE_DEFINITIONS, featureAccessForMembership, type FeatureKey } from '@/lib/permissions';
+import { TEAM_FEATURES, featureAccessForMembership, type FeatureKey } from '@/lib/permissions';
 import { TEAM_ROLES, type TeamMember, type TeamMembership } from '@/lib/team';
 import type { UserRole } from '@/types';
 
@@ -86,7 +86,7 @@ export function MemberAccessPanel({
           />
 
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {FEATURE_DEFINITIONS.map((feature) => {
+            {TEAM_FEATURES.map((feature) => {
               const ownerOnly = 'ownerOnly' in feature && feature.ownerOnly;
               const disabled = savingFeatures || saving || membership.role === 'owner' || ownerOnly || !canManage;
               const checked = membership.role === 'owner'

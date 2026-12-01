@@ -1,5 +1,5 @@
 import { formatCurrency, formatYearMonth } from '../formatters';
-import { canAccessFeature, FEATURE_DEFINITIONS, type FeatureKey } from '../permissions';
+import { canAccessFeature, TEAM_FEATURES, type FeatureKey } from '../permissions';
 import { rowStockAdjustment, type RowStockAdjustment } from '../stockWriteOffs';
 import type { UserRole } from '@/types';
 import { WRITE_OFF_KIND_LABELS } from './dailyFinanceReport';
@@ -345,7 +345,7 @@ function promotionNotice(change: ActivityChange, lookups: ActivityLookups, by: s
 }
 
 const role = (row: Row): UserRole => (['owner', 'admin', 'viewer'].includes(str(row.role)) ? str(row.role) as UserRole : 'viewer');
-const sections = (row: Row) => FEATURE_DEFINITIONS
+const sections = (row: Row) => TEAM_FEATURES
   .filter((feature) => canAccessFeature(role(row), row.feature_access, feature.key))
   .map((feature) => feature.key);
 const sectionList = (keys: FeatureKey[]) => (keys.length ? keys.map((key) => FEATURE_LABELS[key]).join(', ') : '—');

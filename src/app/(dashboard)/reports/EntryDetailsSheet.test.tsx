@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
 import type { MoneyReportActivity } from '@/lib/calculations/moneyReport';
-import { entryReserveActions } from '@/lib/calculations/entryReserve';
+import { entryCollectActions } from '@/lib/calculations/entryCollect';
 import { EntryDetailsBody, EntryDetailsFooter, type EntryDetailsProps } from './EntryDetailsSheet';
 
 const income: MoneyReportActivity = {
@@ -48,12 +48,15 @@ function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & {
           paymentLabel={(method) => (method ? METHOD_LABELS[method] ?? method : '')}
           exchangeAmountLabel={() => ''}
           onCorrect={() => undefined}
-          canMoveToReserve
-          movedMethods={[]}
-          canOpenReserve
-          reservedThatDay={0}
-          moving={null}
-          onMoveToReserve={() => undefined}
+          canCollect
+          collectedMethods={[]}
+          reservedMethods={[]}
+          collectedAmounts={{}}
+          till={null}
+          tillLoading={false}
+          collectedThatDay={0}
+          collecting={null}
+          onCollect={() => undefined}
           {...rest}
         />
       </NextIntlClientProvider>
@@ -62,30 +65,32 @@ function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & {
 }
 
 describe('EntryDetailsBody', () => {
-  it('lists an income entry by method, and gives a member with Move to reserve an action on each method that brought money in', () => {
+  it('lists an income entry by method, and gives a member who may collect a collect action on each method that brought money in', () => {
     const html = render();
     expect(html).toContain(messages.reports.entryReserve.methodsTitle);
     expect(html).toContain('Cash');
     expect(html).toContain('1 200 000');
-    expect(html).toContain('Move Cash to reserve');
-    expect(html).toContain('Move Terminal to reserve');
+    expect(html).toContain('aria-label="Collect Cash"');
+    expect(html).toContain('aria-label="Collect Terminal"');
     // A method that moved nothing is not listed.
-    expect(html).not.toContain('Move Card to reserve');
+    expect(html).not.toContain('Collect Card');
     expect(html).not.toContain('>Card<');
+    // The one-tap action collects; nothing on the sheet puts money into the reserve.
+    expect(html).not.toContain('to reserve');
     // The description reads as text under the facts.
     expect(html).toContain('Long evening\nfull house');
   });
 
-  it('gives a member without Move to reserve no reserve actions', () => {
-    const html = render({ canMoveToReserve: false, reservedThatDay: 300_000 });
+  it('gives a member who may not collect no collect actions and no day\'s collections', () => {
+    const html = render({ canCollect: false, collectedThatDay: 300_000 });
     expect(html).toContain('Cash');
-    expect(html).not.toContain('to reserve');
-    expect(html).not.toContain(messages.reports.entryReserve.reservedThatDay);
+    expect(html).not.toContain('aria-label="Collect ');
+    expect(html).not.toContain(messages.reports.entryCollect.collectedThatDay);
   });
 
-  it('gives an expense no reserve actions and keeps its payment method', () => {
+  it('gives an expense no collect actions and keeps its payment method', () => {
     const html = render({ activity: expense });
-    expect(html).not.toContain('to reserve');
+    expect(html).not.toContain('aria-label="Collect ');
     expect(html).not.toContain(messages.reports.entryReserve.methodsTitle);
     expect(html).toContain(messages.reports.paymentMethod);
     expect(html).toContain('Mops');
@@ -117,43 +122,63 @@ describe('EntryDetailsBody', () => {
     expect(html).toContain('US dollars');
   });
 
-  it('keeps the reserve actions on a closed day: closing moves no money, the database checks the till', () => {
+  it('keeps the collect actions on a closed day: closing moves no money, the database checks the till', () => {
     const html = render({ closedBy: 'Aziz' });
     expect(html).toContain(messages.reports.dayClosed);
-    expect(html).toContain('Move Cash to reserve');
-    expect(html).toContain('Move Terminal to reserve');
-    expect(html).not.toContain('view=collected');
+    expect(html).toContain('aria-label="Collect Cash"');
+    expect(html).toContain('aria-label="Collect Terminal"');
   });
 
-  it('links what went into the reserve that day to the reserve history', () => {
-    const html = render({ reservedThatDay: 300_000 });
-    expect(html).toContain(messages.reports.entryReserve.reservedThatDay);
+  it('links what was collected that day to the Collected page on that day', () => {
+    const html = render({ collectedThatDay: 300_000 });
+    expect(html).toContain(messages.reports.entryCollect.collectedThatDay);
     expect(html).toContain('300 000');
-    expect(html).toContain('href="/reserve?view=history"');
-    expect(render()).not.toContain(messages.reports.entryReserve.reservedThatDay);
+    expect(html).toContain('href="/collected?from=2026-11-20&amp;to=2026-11-20"');
+    expect(render()).not.toContain(messages.reports.entryCollect.collectedThatDay);
+    // No card says what went into the reserve that day any more.
+    expect(render({ collectedThatDay: 300_000 })).not.toContain('href="/reserve');
   });
 
-  it('shows what went in that day plain to a member who cannot open the reserve page', () => {
-    const html = render({ reservedThatDay: 300_000, canOpenReserve: false });
-    expect(html).toContain(messages.reports.entryReserve.reservedThatDay);
-    expect(html).toContain('300 000');
-    expect(html).not.toContain('href="/reserve');
+  it('shows a collected method as a "Collected" badge instead of its action, and keeps the others collectable', () => {
+    const html = render({ collectedMethods: ['cash'] });
+    expect(html).not.toContain('aria-label="Collect Cash"');
+    expect(html).toMatch(/<span[^>]*role="img"[^>]*aria-label="Cash collected"[^>]*>.*Collected<\/span>/);
+    expect(html).not.toMatch(/<button[^>]*aria-label="Cash collected"/);
+    expect(html).toContain('aria-label="Collect Terminal"');
+    expect(html).not.toContain('aria-label="Terminal collected"');
   });
 
-  it('shows a method already in the reserve as an "In the reserve" badge instead of its action, and keeps the others movable', () => {
-    const html = render({ movedMethods: ['cash'] });
-    expect(html).not.toContain('Move Cash to reserve');
+  it('shows a method in the reserve as "In the reserve", read-only, with no collect action', () => {
+    const html = render({ reservedMethods: ['cash'], collectedMethods: ['cash'] });
+    expect(html).not.toContain('aria-label="Collect Cash"');
     expect(html).toMatch(/<span[^>]*role="img"[^>]*aria-label="Cash moved to reserve"[^>]*>.*In the reserve<\/span>/);
-    expect(html).not.toMatch(/<button[^>]*aria-label="Cash moved to reserve"/);
-    expect(html).toContain('Move Terminal to reserve');
-    expect(html).not.toContain('aria-label="Terminal moved to reserve"');
+    expect(html).not.toContain('aria-label="Cash collected"');
+    expect(html).toContain('aria-label="Collect Terminal"');
   });
 
-  it('holds every reserve action while a move is sent, with a spinner on the tapped one', () => {
+  it('gives a method the till holds nothing more of a muted "Not in the till" badge and no action', () => {
+    const html = render({ till: { cash: 0, terminal: 500_000 } });
+    expect(html).not.toContain('aria-label="Collect Cash"');
+    expect(html).toMatch(/<span[^>]*role="img"[^>]*aria-label="Cash: not in the till"[^>]*>Not in the till<\/span>/);
+    expect(html).toContain('aria-label="Collect Terminal"');
+    // A collected method keeps its own badge, whatever the till holds.
+    const collected = render({ till: { cash: 0, terminal: 0 }, collectedMethods: ['cash'] });
+    expect(collected).toContain('aria-label="Cash collected"');
+    expect(collected).not.toContain('aria-label="Cash: not in the till"');
+    expect(collected).toContain('aria-label="Terminal: not in the till"');
+  });
+
+  it('holds every collect action while the till is read', () => {
+    const buttons = [...render({ tillLoading: true }).matchAll(/<button[^>]*aria-label="Collect (\w+)"[^>]*>/g)];
+    expect(buttons.map((match) => match[1])).toEqual(['Cash', 'Terminal']);
+    for (const [button] of buttons) expect(button).toMatch(/ disabled=""/);
+  });
+
+  it('holds every collect action while a collect is sent, with a spinner on the tapped one', () => {
     const idle = render();
     expect(idle).not.toMatch(/ disabled=""/);
-    const html = render({ moving: 'cash' });
-    const buttons = [...html.matchAll(/<button[^>]*aria-label="Move (\w+) to reserve"[^>]*>/g)];
+    const html = render({ collecting: 'cash' });
+    const buttons = [...html.matchAll(/<button[^>]*aria-label="Collect (\w+)"[^>]*>/g)];
     expect(buttons.map((match) => match[1])).toEqual(['Cash', 'Terminal']);
     for (const [button] of buttons) expect(button).toMatch(/ disabled=""/);
     expect(html).toContain('animate-spin');
@@ -161,42 +186,43 @@ describe('EntryDetailsBody', () => {
 });
 
 describe('EntryDetailsFooter', () => {
-  it('moves every method the entry brought in', () => {
-    const actions = entryReserveActions({ canMoveToReserve: true, activity: income });
+  const footer = (actions: ReturnType<typeof entryCollectActions>, collecting: 'all' | 'cash' | null = null, waiting = false) => {
     if (actions.kind !== 'open') throw new Error('expected actions');
-    expect(actions.all).toEqual({ cash: 1_200_000, terminal: 500_000 });
-    const html = renderToStaticMarkup(
+    return renderToStaticMarkup(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <EntryDetailsFooter actions={actions} moving={null} onMoveToReserve={() => undefined} />
+        <EntryDetailsFooter actions={actions} collecting={collecting} waiting={waiting} onCollect={() => undefined} />
       </NextIntlClientProvider>,
     );
-    expect(html).toContain(messages.reports.entryReserve.moveAll);
+  };
+
+  it('collects every method the entry brought in', () => {
+    const actions = entryCollectActions({ canCollect: true, activity: income });
+    if (actions.kind !== 'open') throw new Error('expected actions');
+    expect(actions.all).toEqual({ cash: 1_200_000, terminal: 500_000 });
+    const html = footer(actions);
+    expect(html).toContain(messages.reports.entryCollect.collectAll);
     expect(html).not.toMatch(/ disabled=""/);
   });
 
-  it('waits while any move from the sheet is being sent', () => {
-    const actions = entryReserveActions({ canMoveToReserve: true, activity: income });
-    if (actions.kind !== 'open') throw new Error('expected actions');
-    const footer = (moving: 'all' | 'cash') => renderToStaticMarkup(
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <EntryDetailsFooter actions={actions} moving={moving} onMoveToReserve={() => undefined} />
-      </NextIntlClientProvider>,
-    );
-    expect(footer('cash')).toMatch(/ disabled=""/);
-    expect(footer('all')).toContain('aria-busy="true"');
+  it('waits while any collect from the sheet is being sent, or the till is read', () => {
+    const actions = entryCollectActions({ canCollect: true, activity: income });
+    expect(footer(actions, 'cash')).toMatch(/ disabled=""/);
+    expect(footer(actions, null, true)).toMatch(/ disabled=""/);
+    expect(footer(actions, 'all')).toContain('aria-busy="true"');
   });
 
-  it('moves only what is not yet moved, and waits once everything is', () => {
-    const some = entryReserveActions({ canMoveToReserve: true, activity: income, moved: ['terminal'] });
+  it('collects only what is neither collected nor in the reserve, and waits once nothing is left', () => {
+    const some = entryCollectActions({ canCollect: true, activity: income, collected: ['terminal'] });
     if (some.kind !== 'open') throw new Error('expected actions');
     expect(some.all).toEqual({ cash: 1_200_000 });
-    const done = entryReserveActions({ canMoveToReserve: true, activity: income, moved: ['cash', 'terminal'] });
-    if (done.kind !== 'open') throw new Error('expected actions');
-    const html = renderToStaticMarkup(
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <EntryDetailsFooter actions={done} moving={null} onMoveToReserve={() => undefined} />
-      </NextIntlClientProvider>,
-    );
-    expect(html).toMatch(/ disabled=""/);
+    expect(footer(entryCollectActions({ canCollect: true, activity: income, collected: ['terminal'], reserved: ['cash'] }))).toMatch(/ disabled=""/);
+    expect(footer(entryCollectActions({ canCollect: true, activity: income, collected: ['cash', 'terminal'] }))).toMatch(/ disabled=""/);
+    expect(footer(entryCollectActions({ canCollect: true, activity: income, till: { cash: 0, terminal: 0 } }))).toMatch(/ disabled=""/);
+  });
+
+  it('collects only what the till can still give, and the rest of a part an earlier collect took some of', () => {
+    const actions = entryCollectActions({ canCollect: true, activity: income, stored: { cash: 200_000 }, till: { cash: 5_000_000, terminal: 300_000 } });
+    if (actions.kind !== 'open') throw new Error('expected actions');
+    expect(actions.all).toEqual({ cash: 1_000_000, terminal: 300_000 });
   });
 });

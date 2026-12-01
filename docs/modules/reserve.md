@@ -75,7 +75,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| RES-R31 | Only owners open `/reserve`; admins and viewers are sent to an allowed page, including admins granted `reserve_deposit` (they move entries only from Reports' Entry details). | `src/lib/permissions.ts` | `src/lib/permissions.test.ts`, `e2e: RES-008` |
+| RES-R31 | Only owners open `/reserve`; admins and viewers are sent to an allowed page, including admins granted `reserve_deposit`. | `src/lib/permissions.ts` | `src/lib/permissions.test.ts` |
 | RES-R32 | Every read and write names the selected `club_id`; each RPC checks owner access, the month's available profit, the day's till balance and the reserve's holdings atomically. | `src/app/api/reserve/route.ts` | `src/app/api/reserve/route.test.ts` |
 | RES-R33 | The Dashboard reserve tile (sums held now, or on the range's last day for a past month) shows and links to `/reserve` only for members who may open it. | `src/app/(dashboard)/dashboard/DashboardPage.tsx` | `e2e: OWN-008`, `e2e: AUTH-003` |
 
@@ -102,7 +102,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 - Sidebar item "Reserve" (owners); command palette page `/reserve`.
 - Dashboard reserve tile → `/reserve` (`pathIfAllowed`).
 - Owner Profit reserve card: UZS account → `/reserve?view=history`, USD account → `/reserve`, "Charts and history" → `/reserve`.
-- Reports Entry details "In the reserve from this day" → `reserveHistoryHref()` when the member can open the reserve (`EntryDetailsSheet.tsx`); the one-tap move to reserve itself lives there (`docs/plans/one-tap-entry-reserve.md`).
+- None from Reports Entry details since 2026-12-01: its one-tap action collects (`docs/plans/entry-one-tap-collect.md`); methods an earlier one-tap move put in the reserve show there as "In the reserve", read-only.
 - Money details reserve line (`moneyDetailLineHref`, kind `reserve`) → `/reserve?view=history`.
 - Edit history reserve entries (`entryHistory.ts`) and assistant links → `/reserve?view=history`.
 

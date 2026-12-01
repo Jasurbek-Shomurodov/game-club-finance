@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { MoneyReportActivity } from './moneyReport';
 import {
-  entryMethodReserveAmounts,
   entryMethodRows,
   entryReserveActions,
-  entryReserveCandidates,
+  entryIncomeParts,
   entryReserveDoneByEntry,
   entryReserveStatus,
   isGameClubIncomeEntry,
   reserveCoveredMethods,
-  reservedFromGameClubOn,
 } from './entryReserve';
 import type { ReserveMove } from './reserveMoves';
 
@@ -77,7 +75,6 @@ describe('entryReserveActions', () => {
     });
     const done = entryReserveActions({ canMoveToReserve: true, activity: entry, moved: ['cash', 'terminal'] });
     expect(done).toEqual({ kind: 'open', methods: ['cash', 'terminal'], moved: ['cash', 'terminal'], all: {} });
-    expect(entryMethodReserveAmounts(done, 'cash')).toBeNull();
   });
 
   it('gives a non-owner nothing', () => {
@@ -102,20 +99,6 @@ describe('entryReserveActions', () => {
   });
 });
 
-describe('entryMethodReserveAmounts', () => {
-  const actions = entryReserveActions({ canMoveToReserve: true, activity: income({ cash: 300_000, terminal: 200_000 }) });
-
-  it('passes only the tapped method', () => {
-    expect(entryMethodReserveAmounts(actions, 'terminal')).toEqual({ terminal: 200_000 });
-    expect(entryMethodReserveAmounts(actions, 'cash')).toEqual({ cash: 300_000 });
-  });
-
-  it('passes nothing for a method without money or without actions', () => {
-    expect(entryMethodReserveAmounts(actions, 'card')).toBeNull();
-    expect(entryMethodReserveAmounts({ kind: 'none' }, 'cash')).toBeNull();
-  });
-});
-
 describe('isGameClubIncomeEntry', () => {
   it('is the day cash entry only', () => {
     expect(isGameClubIncomeEntry(income({ cash: 1 }))).toBe(true);
@@ -124,59 +107,13 @@ describe('isGameClubIncomeEntry', () => {
   });
 });
 
-describe('reservedFromGameClubOn', () => {
-  it('nets the Game Club money that went into the reserve on that day', () => {
-    expect(reservedFromGameClubOn([
-      { date: '2026-11-20', source: 'game_club', method: 'cash', amount: 300_000 },
-      { date: '2026-11-20', source: 'game_club', method: 'terminal', amount: 200_000 },
-      { date: '2026-11-20', source: 'game_club', method: 'cash', amount: -50_000 },
-      { date: '2026-11-20', source: 'bar', method: null, amount: 90_000 },
-      { date: '2026-11-21', source: 'game_club', method: 'card', amount: 70_000 },
-    ], '2026-11-20')).toBe(450_000);
-    expect(reservedFromGameClubOn([], '2026-11-20')).toBe(0);
-  });
-
-  it('does not count a dollar buy or sale inside the reserve as money from the till', () => {
-    expect(reservedFromGameClubOn([
-      // Buy: the sums return to the method and are exchanged into dollars.
-      { date: '2026-11-20', source: 'game_club', method: 'cash', amount: -1_280_000 },
-      { date: '2026-11-20', source: 'game_club', method: 'usd', amount: 1_280_000 },
-      // Sell: dollars become sums that are put back in.
-      { date: '2026-11-20', source: 'game_club', method: 'usd', amount: -640_000 },
-      { date: '2026-11-20', source: 'game_club', method: 'card', amount: 640_000 },
-    ], '2026-11-20')).toBe(0);
-  });
-
-  it('leaves out deposits made from collected money', () => {
-    const moves = [
-      { date: '2026-11-20', source: 'game_club' as const, method: 'cash', amount: 300_000 },
-      { date: '2026-11-20', source: 'game_club' as const, method: 'cash', amount: 500_000 },
-    ];
-    expect(reservedFromGameClubOn(moves, '2026-11-20', [
-      { kind: 'reserve', date: '2026-11-20', amount: -500_000 },
-      { kind: 'collect', date: '2026-11-20', amount: 900_000 },
-      { kind: 'reserve', date: '2026-11-19', amount: -100_000 },
-    ])).toBe(300_000);
-  });
-
-  it('is never below zero', () => {
-    expect(reservedFromGameClubOn([
-      { date: '2026-11-20', source: 'game_club', method: 'cash', amount: -400_000 },
-    ], '2026-11-20')).toBe(0);
-  });
-});
-
-describe('entryReserveCandidates', () => {
-  it('lists each method of a Game Club income entry that brought whole sums in', () => {
-    expect(entryReserveCandidates([
-      { ...income({ cash: 1_200_000, terminal: 0, card: -5_000, playstation: 250_000 }), id: 'd1' },
-      { ...income({ terminal: 0.4 }), id: 'd2' },
-      { ...income({ cash: 100 }), id: null },
-      expense,
-    ])).toEqual([
-      { entryId: 'd1', method: 'cash' },
-      { entryId: 'd1', method: 'playstation' },
+describe('entryIncomeParts', () => {
+  it('gives each method that brought whole sums in, for a Game Club income entry only', () => {
+    expect(entryIncomeParts(income({ cash: 1_000.7, terminal: -5, card: 0.4, playstation: 250_000 }))).toEqual([
+      { method: 'cash', amount: 1_000 },
+      { method: 'playstation', amount: 250_000 },
     ]);
+    expect(entryIncomeParts(expense)).toEqual([]);
   });
 });
 

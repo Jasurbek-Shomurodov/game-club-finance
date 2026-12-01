@@ -43,7 +43,7 @@ an owner ticks it on Team.
 | `/team`, `/history`, `/reserve`, `/test-checklist` | `team` (`ownerOnly`) | yes | never | never |
 | `/settings` | `settings` | yes | default | default |
 | Tick a date collected (Reports) | `collection` | yes | grant | grant |
-| Move entry to reserve (Reports) | `reserve_deposit`, admin only (`canMoveEntryToReserve`) | yes | grant | never |
+| ~~Move entry to reserve (Reports)~~ Removed (2026-12-01, the Reports entry sheet now collects instead): `reserve_deposit` stays a valid stored key (194) but grants nothing in the app and Team no longer lists it (`TEAM_FEATURES`); `canMoveEntryToReserve` is gone | `reserve_deposit` (retired) | yes | never offered | never |
 | Any unmapped path | none (`featureForPath` null) | yes | yes | yes |
 
 ## Requirements

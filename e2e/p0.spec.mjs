@@ -913,28 +913,30 @@ test.describe('a new sign-up with no club', () => {
 test.describe('as an admin', () => {
   test.use({ storageState: storageStatePath('admin') });
 
-  test('RES-008 an admin moves an entry\'s money to the reserve from Entry details only once the owner grants Move to reserve', async ({ page }) => {
+  test('REP-012 an admin collects an entry\'s money from Entry details only once the owner grants Collection', async ({ page }) => {
     await page.goto('/reports');
     await page.getByText('E2E fixture').first().click();
     const details = page.getByRole('dialog', { name: 'Entry details' });
     await expect(details.getByRole('heading', { name: 'By payment method' })).toBeVisible();
-    // An admin on role defaults gets no reserve actions.
+    // An admin on role defaults may not collect, and nothing on the sheet puts money into the reserve.
+    await expect(details.getByRole('button', { name: /^Collect / })).toHaveCount(0);
     await expect(details.getByRole('button', { name: /to reserve$/ })).toHaveCount(0);
 
-    // The owner ticks Move to reserve on Team (the same write the Team page makes).
+    // The owner ticks Collection on Team (the same write the Team page makes).
     const defaults = ['dashboard', 'daily_cash', 'closing_stock', 'stock_purchase', 'expenses', 'reports', 'owner_profit', 'debts', 'inventory', 'settings'];
-    const granted = await restAs(accounts.owner, 'PATCH', `club_memberships?club_id=eq.${clubs.arcade.id}&user_id=eq.${accounts.admin.id}`, { feature_access: [...defaults, 'reserve_deposit'] });
+    const granted = await restAs(accounts.owner, 'PATCH', `club_memberships?club_id=eq.${clubs.arcade.id}&user_id=eq.${accounts.admin.id}`, { feature_access: [...defaults, 'collection'] });
     expect(granted.status).toBe(200);
     await page.reload();
     await page.getByText('E2E fixture').first().click();
-    await details.getByRole('button', { name: 'Move PlayStation to reserve' }).click();
-    await expect(page.getByRole('status').filter({ hasText: `PlayStation ${uzs(dailyCash.arcade.playstation_income)} UZS moved to reserve` })).toBeVisible();
-    // The reserve page is the owner's: what went in that day is shown, not linked.
-    await expect(details.getByText('In the reserve from this day')).toBeVisible();
-    await expect(details.getByRole('link', { name: /In the reserve from this day/ })).toHaveCount(0);
+    await details.getByRole('button', { name: 'Collect PlayStation' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `Collected: PlayStation ${uzs(dailyCash.arcade.playstation_income)} UZS` })).toBeVisible();
+    await expect(details.getByRole('img', { name: 'PlayStation collected' })).toBeVisible();
+    await expect(details.getByRole('link', { name: /Collected on this day/ })).toContainText(uzs(dailyCash.arcade.playstation_income));
 
-    const rows = await (await restAs(accounts.owner, 'GET', `owner_reserve_entries?select=payment_method,amount,created_by&club_id=eq.${clubs.arcade.id}`)).json();
-    expect(rows).toEqual([{ payment_method: 'playstation', amount: dailyCash.arcade.playstation_income, created_by: accounts.admin.id }]);
+    const rows = await (await restAs(accounts.owner, 'GET', `money_collections?select=payment_method,amount,date,collected_by&club_id=eq.${clubs.arcade.id}`)).json();
+    expect(rows).toEqual([{ payment_method: 'playstation', amount: dailyCash.arcade.playstation_income, date: today, collected_by: accounts.admin.id }]);
+    const reserve = await (await restAs(accounts.owner, 'GET', `owner_reserve_entries?select=id&club_id=eq.${clubs.arcade.id}`)).json();
+    expect(reserve).toEqual([]);
   });
 
   test('STOCK-009 an admin records and adds to a write-off on its own page but cannot reduce it or see its cost', async ({ page }) => {
@@ -1628,74 +1630,80 @@ test('RES-005 an owner puts Game Club money into the reserve from Reports, by me
   await expect(page.getByRole('dialog', { name: 'Put into the reserve' }).locator('#reserve-deposit-cash')).toBeVisible();
 });
 
-test('RES-006 an owner moves an income entry\'s money to the reserve from its Entry details with one tap, one method or all', async ({ page }) => {
+test('REP-011 an owner collects an income entry\'s money from its Entry details with one tap, one method or all', async ({ page }) => {
   await page.goto('/reports');
   await page.getByText('E2E fixture').first().click();
   const details = page.getByRole('dialog', { name: 'Entry details' });
-  // The day's income is listed by method, each with its own reserve action.
+  // The day's income is listed by method, each with its own collect action; none puts money into the reserve.
   await expect(details.getByRole('heading', { name: 'By payment method' })).toBeVisible();
-  await expect(details.getByRole('button', { name: 'Move Cash to reserve' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Collect Cash' })).toBeVisible();
+  await expect(details.getByRole('button', { name: /to reserve$/ })).toHaveCount(0);
   const posts = [];
-  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/reserve')) posts.push(request.postDataJSON()); });
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/money-collections')) posts.push(request.postDataJSON()); });
 
-  // One tap moves one method at once: no form, no confirm. While it is sent, every reserve action waits.
+  // One tap collects one method at once: no form, no confirm. While it is sent, every collect action waits.
   let release;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/reserve', async route => { await held; await route.continue(); });
-  await details.getByRole('button', { name: 'Move Terminal to reserve' }).click();
-  await expect(details.getByRole('button', { name: 'Move Terminal to reserve' })).toBeDisabled();
-  await expect(details.getByRole('button', { name: 'Move Cash to reserve' })).toBeDisabled();
-  await expect(details.getByRole('button', { name: 'Move to reserve', exact: true })).toBeDisabled();
+  await page.route('**/api/money-collections', async route => { await held; await route.continue(); });
+  await details.getByRole('button', { name: 'Collect Terminal' }).click();
+  await expect(details.getByRole('button', { name: 'Collect Terminal' })).toBeDisabled();
+  await expect(details.getByRole('button', { name: 'Collect Cash' })).toBeDisabled();
+  await expect(details.getByRole('button', { name: 'Collect money', exact: true })).toBeDisabled();
   release();
-  await expect(page.getByRole('status').filter({ hasText: `Terminal ${uzs(dailyCash.arcade.terminal_income)} UZS moved to reserve` })).toBeVisible();
-  await page.unroute('**/api/reserve');
-  // The sheet stays open; the method is done, and the day shows what went in, linked to the reserve history.
+  await expect(page.getByRole('status').filter({ hasText: `Collected: Terminal ${uzs(dailyCash.arcade.terminal_income)} UZS` })).toBeVisible();
+  await page.unroute('**/api/money-collections');
+  // The sheet stays open; the method is done, and the day shows what was collected, linked to the Collected page.
   await expect(details).toBeVisible();
-  await expect(details.getByRole('img', { name: 'Terminal moved to reserve' })).toContainText('In the reserve');
-  await expect(details.getByRole('button', { name: 'Move Terminal to reserve' })).toHaveCount(0);
-  await expect(details.getByRole('link', { name: /In the reserve from this day/ })).toContainText(uzs(dailyCash.arcade.terminal_income));
+  await expect(details.getByRole('img', { name: 'Terminal collected' })).toContainText('Collected');
+  await expect(details.getByRole('button', { name: 'Collect Terminal' })).toHaveCount(0);
+  await expect(details.getByRole('link', { name: /Collected on this day/ })).toContainText(uzs(dailyCash.arcade.terminal_income));
   expect(posts).toHaveLength(1);
-  expect(posts[0]).toMatchObject({ kind: 'deposit', source: 'game_club', month: today.slice(0, 7), date: today, comment: '' });
+  expect(posts[0]).toMatchObject({ clubId: clubs.arcade.id, date: today });
   expect(posts[0].parts.map(part => [part.method, part.amount])).toEqual([['terminal', dailyCash.arcade.terminal_income]]);
 
   // The done state is stored, not remembered by the page: after a reload the closeout row says the entry is
-  // partly in the reserve, and its sheet shows Terminal done with no action to tap twice.
+  // partly collected, and its sheet shows Terminal done with no action to tap twice.
   await page.reload();
-  await expect(page.getByText('Partly in the reserve').filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText('Partly collected').filter({ visible: true }).first()).toBeVisible();
   await page.getByText('E2E fixture').first().click();
-  await expect(details.getByRole('img', { name: 'Terminal moved to reserve' })).toBeVisible();
-  await expect(details.getByRole('button', { name: 'Move Terminal to reserve' })).toHaveCount(0);
-  await expect(details.getByRole('button', { name: 'Move Cash to reserve' })).toBeEnabled();
+  await expect(details.getByRole('img', { name: 'Terminal collected' })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Collect Terminal' })).toHaveCount(0);
+  await expect(details.getByRole('button', { name: 'Collect Cash' })).toBeEnabled();
   expect(posts).toHaveLength(1);
 
-  // "Move to reserve" sends every method not yet moved, one request each, stopping at the first refusal.
-  // What was stored before it is named, and so is what was not.
+  // "Collect money" sends every method not yet collected in one request, collected one by one, each capped by what
+  // the till can still give from that day on. The card paid an 80 000 bill today, so only 270 000 of its 350 000 is
+  // there: that is what is taken, and the card is then shown as not in the till, with nothing left to tap.
   posts.length = 0;
-  await page.route('**/api/reserve', async route => {
-    if (route.request().postDataJSON().parts[0].method === 'card') {
-      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ failure: 'day_balance' }) });
-      return;
-    }
-    await route.continue();
-  });
-  await details.getByRole('button', { name: 'Move to reserve', exact: true }).click();
-  await expect(details.getByText(
-    `Put in: Cash ${uzs(dailyCash.arcade.cash_income)} UZS. Not put in: Card ${uzs(dailyCash.arcade.card_income)} UZS — `
-    + `On that day this payment method had less money than that. Choose a later date.; PlayStation ${uzs(dailyCash.arcade.playstation_income)} UZS.`,
-  )).toBeVisible();
-  expect(posts.map(post => [post.date, post.parts.map(part => [part.method, part.amount])])).toEqual([
-    [today, [['cash', dailyCash.arcade.cash_income]]],
-    [today, [['card', dailyCash.arcade.card_income]]],
+  await details.getByRole('button', { name: 'Collect money', exact: true }).click();
+  await expect(page.getByRole('status').filter({
+    hasText: `Collected: Cash ${uzs(dailyCash.arcade.cash_income)} UZS, Card ${uzs(270_000)} UZS, PlayStation ${uzs(dailyCash.arcade.playstation_income)} UZS`,
+  })).toBeVisible();
+  expect(posts).toHaveLength(1);
+  expect(posts[0].parts.map(part => [part.method, part.amount])).toEqual([
+    ['cash', dailyCash.arcade.cash_income],
+    ['card', 270_000],
+    ['playstation', dailyCash.arcade.playstation_income],
   ]);
-  await expect(details.getByRole('img', { name: 'Cash moved to reserve' })).toBeVisible();
-  await expect(details.getByRole('button', { name: 'Move Card to reserve' })).toBeEnabled();
-  await page.unroute('**/api/reserve');
+  await expect(details.getByRole('img', { name: 'Cash collected' })).toBeVisible();
+  await expect(details.getByRole('img', { name: 'PlayStation collected' })).toBeVisible();
+  await expect(details.getByRole('img', { name: 'Card: not in the till' })).toHaveText('Not in the till');
+  await expect(details.getByRole('button', { name: 'Collect Card' })).toHaveCount(0);
+  await expect(details.getByRole('button', { name: 'Collect money', exact: true })).toBeDisabled();
 
-  const rows = await (await restAs(accounts.owner, 'GET', `owner_reserve_entries?select=payment_method,amount,entry_date&club_id=eq.${clubs.arcade.id}&order=amount.desc`)).json();
+  const rows = await (await restAs(accounts.owner, 'GET', `money_collections?select=payment_method,amount,date&club_id=eq.${clubs.arcade.id}&order=amount.desc`)).json();
   expect(rows).toEqual([
-    { payment_method: 'cash', amount: dailyCash.arcade.cash_income, entry_date: today },
-    { payment_method: 'terminal', amount: dailyCash.arcade.terminal_income, entry_date: today },
+    { payment_method: 'cash', amount: dailyCash.arcade.cash_income, date: today },
+    { payment_method: 'terminal', amount: dailyCash.arcade.terminal_income, date: today },
+    { payment_method: 'card', amount: 270_000, date: today },
+    { payment_method: 'playstation', amount: dailyCash.arcade.playstation_income, date: today },
   ]);
+  // Nothing went into the reserve.
+  expect(await (await restAs(accounts.owner, 'GET', `owner_reserve_entries?select=id&club_id=eq.${clubs.arcade.id}`)).json()).toEqual([]);
+
+  // What was collected that day opens the Collected page on that day.
+  await details.getByRole('link', { name: /Collected on this day/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/collected\\?from=${today}&to=${today}$`));
 });
 
 test('SYS-001 the owner opens System sanity checks from the command palette and all seven pass', async ({ page }) => {

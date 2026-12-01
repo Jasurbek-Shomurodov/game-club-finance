@@ -69,7 +69,7 @@ Where the shift records the Game Club's takings for one business day, by payment
 | CASH-R34 | Picking a calendar day or a missing-day chip opens that date; with unsaved input it first asks to discard; future days are ignored; the page scrolls to the top. | `DailyCashPage.tsx` | gap |
 | CASH-R35 | Register expense opens the shared `ExpenseModal`; on save a toast shows and the day summary reloads without touching unsaved cash input. | `DailyCashPage.tsx` | gap |
 | CASH-R36 | Record shortage (owner) loads employees with `fetchCashShortages`, hides hidden employees, opens `CashShortageModal` defaulted to the picked date's month; a database without the migration shows a toast; save reloads the summary. | `DailyCashPage.tsx` | gap |
-| CASH-R37 | The one-tap move of an entry's money to the reserve does not live here: it is in the Reports Entry details sheet (see `reports.md`, `docs/plans/one-tap-entry-reserve.md`). | n/a | `e2e: RES-006` |
+| CASH-R37 | The one-tap collect of an entry's money (until 2026-12-01 a move to the reserve) does not live here: it is in the Reports Entry details sheet (see `reports.md` REP-R52, `docs/plans/entry-one-tap-collect.md`). | n/a | `e2e: REP-011` |
 
 ### Links (what each tap opens)
 

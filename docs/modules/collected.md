@@ -62,6 +62,7 @@ on, over a picked period.
 | COL-R25 | Owner undoes a collection (trash on a collection row or a collect ledger row) after a confirm naming amount and date; `delete_money_collection` RPC; money already spent refuses with "undoSpent". | `CollectedPage.tsx`, `CollectedTab.tsx` | `src/lib/supabase/moneyCollections.test.ts` / gap (UI) |
 | COL-R26 | After a move to the reserve or an undo, `announceActivity(clubId)` asks the server to send the club's pending activity notices (Telegram, migration 183); a toast confirms and the page reloads silently. | `CollectedPage.tsx`, `src/lib/activityNotices.ts` | gap |
 | COL-R27 | Export writes both lists as filtered on screen, one sheet each, the open view first and empty sheets left out; file named `collected_<first>_<last>` from the dates shown. Disabled while loading or when the open view is empty. | `CollectedTab.tsx` (`exportLists`) | gap |
+| COL-R45 | A one-tap collect from a Reports income entry (REP-R52) is an ordinary collection here: one per method, dated the entry's day, under the request id `entry-collect:<entry>:<method>` (or `…:<current part>` for a remainder, `entryCollectIds`), at most what the till can give from that day on, saved by `collect_money` through `POST /api/money-collections` with `parts`, listed, counted, undone and notified like any other. | `src/app/api/money-collections/route.ts`, `../reports/ReportsPage.tsx` | `src/app/api/money-collections/route.test.ts`, `e2e: REP-011` |
 
 ### Links (what each tap opens)
 
@@ -98,6 +99,7 @@ on, over a picked period.
 ## Links into this page
 
 - Reports "Where the money is" → "Collected" tile: `collectedHref(range)`.
+- Reports Entry details "Collected on this day" → `collectedHref({ from: date, to: date })` (REP-R75).
 - Reports section tab "Collected" from Reports, Day and Month: `reportsTabHref('/collected', range)`.
 - `/reports?view=collected` (old links and bookmarks).
 - Command palette entry `/collected` ("collected", "collector", "handover").
