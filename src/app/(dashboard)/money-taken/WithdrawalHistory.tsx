@@ -1,11 +1,13 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CalendarArrowUp, CalendarDays, ChevronDown, ChevronRight, Clock, History, Layers, MessageSquareText, PiggyBank, Sprout, Trash2 } from 'lucide-react';
+import { CalendarArrowUp, CalendarDays, ChevronDown, ChevronRight, Clock, History, Layers, MessageSquareText, PiggyBank, Sprout, Trash2, TriangleAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { Badge, Button, EmptyState, IconButton, IconChip, Modal, SectionHeading, SegmentedControl, TappableSurface, toneClasses } from '@/components/PresentationFoundation';
 import { reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
+import { cashShortageTotalsForMonth, type CashShortageSummary } from '@/lib/calculations/cashShortages';
+import { SHORTAGE_METHOD_ICONS } from '@/components/cash-shortages/CashShortageForm';
 import { investedBySourceForMonth, withdrawnBySourceForMonth, type InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
 import { capitalizeFirst, formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { dayRange, reportsHref, reserveHistoryHref } from '@/lib/detailLinks';
@@ -26,22 +28,24 @@ export type HistoryRow =
   | { kind: 'carryover'; id: string; month: string; carryover: OwnerProfitCarryover };
 
 /**
- * Investments and reserve entries listed beside withdrawals, so every month the
- * month cards count has its entries. Their home is Reports and the Reserve
- * page: here they only link there, with no delete.
+ * Investments, reserve entries and cash shortages listed beside withdrawals, so
+ * every month the month cards count has its entries. Their home is Reports, the
+ * Reserve page and the shortages card: here they only link, with no delete.
  */
 export type LinkedHistoryRow =
   | { kind: 'investment'; id: string; month: string; date: string; source: OwnerWithdrawalSource; amount: number }
-  | { kind: 'reserve'; id: string; month: string; entry: OwnerReserveEntry };
+  | { kind: 'reserve'; id: string; month: string; entry: OwnerReserveEntry }
+  | { kind: 'shortage'; id: string; month: string; summary: CashShortageSummary };
 
 type ListRow = HistoryRow | LinkedHistoryRow;
 
 type SourceFilter = OwnerWithdrawalSource | 'all';
 
-/** Investment and reserve rows in the months the cards count them: investments by date, reserve entries by profit month. */
+/** Rows in the months the cards count them: investments and shortages by date, reserve entries by profit month. */
 export function linkedHistoryRows(
   investments: readonly InvestmentRow[],
   reserveEntries: readonly OwnerReserveEntry[],
+  shortages: readonly CashShortageSummary[] = [],
 ): LinkedHistoryRow[] {
   return [
     ...investments.map((row, index): LinkedHistoryRow => ({
@@ -55,6 +59,9 @@ export function linkedHistoryRows(
     ...reserveEntries.map((entry): LinkedHistoryRow => ({
       kind: 'reserve', id: entry.id, month: entry.period_month.slice(0, 7), entry,
     })),
+    ...shortages.map((summary): LinkedHistoryRow => ({
+      kind: 'shortage', id: summary.shortage.id, month: summary.shortage.date.slice(0, 7), summary,
+    })),
   ];
 }
 
@@ -62,12 +69,14 @@ export function linkedHistoryRows(
 function rowSortKey(row: ListRow): string {
   if (row.kind === 'investment') return row.date;
   if (row.kind === 'reserve') return row.entry.entry_date ?? row.entry.created_at;
+  if (row.kind === 'shortage') return row.summary.shortage.date;
   return historyCreatedAt(row);
 }
 
 const rowSource = (row: ListRow): OwnerWithdrawalSource => {
   if (row.kind === 'investment') return row.source;
   if (row.kind === 'reserve') return row.entry.source;
+  if (row.kind === 'shortage') return row.summary.shortage.payment_source;
   return row.kind === 'withdrawal' ? row.withdrawal.source : row.carryover.source;
 };
 
@@ -86,6 +95,8 @@ interface WithdrawalHistoryProps {
   investments: readonly InvestmentRow[];
   /** Reserve deposits and returns, shown per month as what that month's profit put aside (net). */
   reserveEntries: readonly OwnerReserveEntry[];
+  /** Cash shortages, owner-only: undefined when not loaded, and then no shortage figure is shown. */
+  shortages?: readonly CashShortageSummary[];
   isOwner: boolean;
   deletingId: string | null;
   deleteDisabled: boolean;
@@ -102,6 +113,7 @@ export function WithdrawalHistory({
   withdrawals,
   investments,
   reserveEntries,
+  shortages,
   isOwner,
   deletingId,
   deleteDisabled,
@@ -112,6 +124,7 @@ export function WithdrawalHistory({
   const t = useTranslations('moneyTaken');
   const tc = useTranslations('common');
   const tr = useTranslations('ownerReserve');
+  const tsh = useTranslations('cashShortages');
   const { locale } = useAppLocale();
   const baseId = useId();
   const [filter, setFilter] = useState<SourceFilter>('all');
@@ -119,7 +132,7 @@ export function WithdrawalHistory({
   const [selected, setSelected] = useState<HistoryRow | null>(null);
 
   const entry = (row: HistoryRow) => (row.kind === 'withdrawal' ? row.withdrawal : row.carryover);
-  const allRows: ListRow[] = [...rows, ...linkedHistoryRows(investments, reserveEntries)]
+  const allRows: ListRow[] = [...rows, ...linkedHistoryRows(investments, reserveEntries, shortages)]
     .sort((a, b) => b.month.localeCompare(a.month) || rowSortKey(b).localeCompare(rowSortKey(a)));
   const visibleRows = filter === 'all' ? allRows : allRows.filter((row) => rowSource(row) === filter);
   const months: Array<{ month: string; rows: ListRow[] }> = [];
@@ -138,6 +151,10 @@ export function WithdrawalHistory({
     const { bySource } = reserveForMonth(reserveEntries, [], month);
     return { game_club: reservedNet(bySource.game_club), bar: reservedNet(bySource.bar) };
   };
+  const shortageBySource = (month: string): Record<OwnerWithdrawalSource, number> => {
+    const totals = cashShortageTotalsForMonth(shortages ?? [], month);
+    return { game_club: totals.game_club.amount, bar: totals.bar.amount };
+  };
   // Withdrawn, invested and reserved per month for the chosen source: this and last month always, then every month with history.
   const monthTotals = [...new Set([currentMonth, lastMonth, ...allRows.map((row) => row.month)])]
     .sort((a, b) => b.localeCompare(a))
@@ -146,6 +163,7 @@ export function WithdrawalHistory({
       amount: withdrawnForFilter(withdrawnBySourceForMonth(withdrawals, month)),
       invested: investedBySourceForMonth(investments, month),
       reserved: reservedBySource(month),
+      shortage: shortageBySource(month),
     }));
   /** One figure per shown side; under "All" each is marked with its side's dot and named for screen readers. */
   const sideFigures = (totals: Record<OwnerWithdrawalSource, number>) => filterSides.map((source) => (
@@ -188,7 +206,7 @@ export function WithdrawalHistory({
         <div>
           <p className="text-xs font-medium text-gray-500">{t('withdrawnByMonth')}</p>
           <ul className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1">
-            {monthTotals.map(({ month, amount, invested, reserved }) => {
+            {monthTotals.map(({ month, amount, invested, reserved, shortage }) => {
               const hasRows = months.some((group) => group.month === month);
               return (
                 <li key={month} className="shrink-0">
@@ -217,6 +235,13 @@ export function WithdrawalHistory({
                       {t('historyMonthReserved')}
                       {sideFigures(reserved)}
                     </span>
+                    {shortages ? (
+                      <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-gray-500">
+                        <TriangleAlert size={11} aria-hidden="true" />
+                        {t('historyMonthShortage')}
+                        {sideFigures(shortage)}
+                      </span>
+                    ) : null}
                   </TappableSurface>
                 </li>
               );
@@ -239,6 +264,7 @@ export function WithdrawalHistory({
             const total = sides.reduce((sum, source) => sum + totals[source], 0);
             const investedTotals = investedBySourceForMonth(investments, month);
             const reservedTotals = reservedBySource(month);
+            const shortageTotals = shortageBySource(month);
             // One side: its invested and reserved figures beside the total. Under "All" they are
             // never added across sides; the legend below gives each side's own.
             const single = filter === 'all' ? null : filter;
@@ -331,6 +357,13 @@ export function WithdrawalHistory({
                             {t('historyMonthReserved')}
                             <span className="font-semibold tabular-nums text-gray-700">{formatCurrency(reservedTotals[source])}</span>
                           </span>
+                          {shortages ? (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap text-gray-500">
+                              <TriangleAlert size={11} aria-hidden="true" />
+                              {t('historyMonthShortage')}
+                              <span className="font-semibold tabular-nums text-gray-700">{formatCurrency(shortageTotals[source])}</span>
+                            </span>
+                          ) : null}
                         </span>
                       ))}
                     </span>
@@ -341,40 +374,46 @@ export function WithdrawalHistory({
                 {open ? (
                   <ul id={panelId} className="divide-y divide-gray-100">
                     {monthRows.map((row) => {
-                      if (row.kind === 'investment' || row.kind === 'reserve') {
+                      if (row.kind === 'investment' || row.kind === 'reserve' || row.kind === 'shortage') {
                         const reserve = row.kind === 'reserve' ? row.entry : null;
+                        const shortage = row.kind === 'shortage' ? row.summary.shortage : null;
                         const source = rowSource(row);
-                        const amount = reserve ? Number(reserve.amount) : (row.kind === 'investment' ? row.amount : 0);
+                        const amount = reserve ? Number(reserve.amount) : shortage ? Number(shortage.amount) : (row.kind === 'investment' ? row.amount : 0);
                         const isReturn = reserve?.kind === 'return';
-                        const ReserveMethodIcon = reserve?.payment_method ? METHOD_ICONS[reserve.payment_method] : null;
-                        const title = reserve ? tr(`kinds.${reserve.kind}`) : t('historyMonthInvested');
-                        const day = row.kind === 'investment' ? row.date : reserve?.entry_date;
+                        const ReserveMethodIcon = reserve?.payment_method
+                          ? METHOD_ICONS[reserve.payment_method]
+                          : shortage ? SHORTAGE_METHOD_ICONS[shortage.payment_method] : null;
+                        const method = reserve?.payment_method ?? shortage?.payment_method ?? null;
+                        const title = reserve ? tr(`kinds.${reserve.kind}`) : shortage ? t('historyMonthShortage') : t('historyMonthInvested');
+                        const day = row.kind === 'investment' ? row.date : shortage ? shortage.date : reserve?.entry_date;
+                        const comment = reserve?.comment ?? shortage?.comment ?? null;
                         return (
                           <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
                             <TappableSurface
-                              href={row.kind === 'investment'
-                                ? reportsHref(dayRange(row.date), { category: 'investments', source })
-                                : reserveHistoryHref()}
+                              href={reserve
+                                ? reserveHistoryHref()
+                                : reportsHref(dayRange(day ?? ''), { category: `expense:${shortage ? 'shortage' : 'investments'}`, source })}
                               chevron={false}
                               label={`${title}: ${t(`sources.${source}`)} · ${formatCurrency(amount)} ${tc('currency')}`}
                               className="min-w-0 flex-1 rounded-lg"
                             >
                               <span className="flex items-start gap-3">
-                                <IconChip icon={reserve ? PiggyBank : Sprout} tone={SOURCE_TONES[source]} />
+                                <IconChip icon={reserve ? PiggyBank : shortage ? TriangleAlert : Sprout} tone={shortage ? 'danger' : SOURCE_TONES[source]} />
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-semibold text-gray-900">{title}</span>
                                     <Badge size="sm" variant="outline">{t(`sources.${source}`)}</Badge>
-                                    {reserve?.payment_method && ReserveMethodIcon ? (
+                                    {method && ReserveMethodIcon ? (
                                       <Badge size="sm" variant="outline" icon={<ReserveMethodIcon size={12} aria-hidden="true" />}>
-                                        {reserve.payment_method === 'usd' ? t('dollars') : methodLabel(reserve.payment_method)}
+                                        {method === 'usd' ? t('dollars') : methodLabel(method)}
                                       </Badge>
                                     ) : null}
+                                    {shortage ? <Badge size="sm" variant="outline">{tsh(`reasons.${shortage.reason}`)}</Badge> : null}
                                   </div>
-                                  {reserve?.comment ? (
+                                  {comment ? (
                                     <p className="mt-1 flex gap-1.5 text-sm leading-5 text-gray-600">
                                       <MessageSquareText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
-                                      <span className="min-w-0 break-words">{reserve.comment}</span>
+                                      <span className="min-w-0 break-words">{comment}</span>
                                     </p>
                                   ) : null}
                                   <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
@@ -389,7 +428,7 @@ export function WithdrawalHistory({
                                 <ChevronRight size={15} aria-hidden="true" className="mt-2 shrink-0 text-gray-400" />
                               </span>
                             </TappableSurface>
-                            {/* No delete here: these entries are changed on Reports and the Reserve page. */}
+                            {/* No delete here: these entries are changed on Reports, the Reserve page and the shortages card. */}
                             <span aria-hidden="true" className="w-8 shrink-0" />
                           </li>
                         );

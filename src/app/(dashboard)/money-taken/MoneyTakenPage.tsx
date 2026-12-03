@@ -1515,6 +1515,7 @@ export default function MoneyTakenPage() {
                     withdrawals={withdrawals}
                     investments={investments}
                     reserveEntries={reserveEntries}
+                    shortages={isOwner && !shortageQuery.loading && !shortageQuery.error ? shortageSummaries : undefined}
                     isOwner={isOwner}
                     deletingId={deletingId}
                     deleteDisabled={loading || !!error || saving !== null || deletingId !== null}
