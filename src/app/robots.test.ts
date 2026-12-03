@@ -11,11 +11,15 @@ describe('/robots.txt', () => {
     vi.unstubAllEnvs();
   });
 
-  it('opens the public host, with the price cards and the price feed the only open paths under /api/', async () => {
+  it('opens the public host, with the site icon, the price cards and the price feed the only open paths under /api/', async () => {
     vi.stubEnv('PUBLIC_SITE_HOSTS', 'pixelgaming.uz,www.pixelgaming.uz');
     requestHeaders.set('host', 'www.pixelgaming.uz');
     expect(await robots()).toEqual({
-      rules: { userAgent: '*', allow: ['/', '/api/showcase/price-card/', '/api/showcase/price-feed/'], disallow: ['/api/'] },
+      rules: {
+        userAgent: '*',
+        allow: ['/', '/api/logo-icon', '/api/showcase/price-card/', '/api/showcase/price-feed/'],
+        disallow: ['/api/'],
+      },
       sitemap: 'https://www.pixelgaming.uz/sitemap.xml',
       host: 'https://www.pixelgaming.uz',
     });

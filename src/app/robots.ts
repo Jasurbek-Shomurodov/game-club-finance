@@ -15,9 +15,14 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
     return { rules: { userAgent: '*', disallow: '/' } };
   }
   return {
-    // Map listings fetch the price cards (pictures, Yandex Business) and the price
-    // feed (2GIS) themselves and obey robots.txt, so these are the open paths under /api/.
-    rules: { userAgent: '*', allow: ['/', '/api/showcase/price-card/', '/api/showcase/price-feed/'], disallow: ['/api/'] },
+    // Open paths under /api/: the site icon every public page links to (Google's
+    // favicon crawler obeys robots.txt), and the price cards (pictures, Yandex
+    // Business) and price feed (2GIS) that map listings fetch themselves.
+    rules: {
+      userAgent: '*',
+      allow: ['/', '/api/logo-icon', '/api/showcase/price-card/', '/api/showcase/price-feed/'],
+      disallow: ['/api/'],
+    },
     sitemap: `${origin}/sitemap.xml`,
     host: origin,
   };

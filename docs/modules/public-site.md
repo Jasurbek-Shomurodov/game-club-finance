@@ -87,7 +87,7 @@ Telegram, get directions or call in one tap.
 |---|---|---|---|
 | PUB-R36 | Brand, club and privacy pages are indexable with a canonical on the www origin, hreflang alternates for ru/uz/en and an Open Graph locale; every other page (and unknown slugs) is `noindex`. Titles from `publicShowcase.seo.title`, descriptions from the saved taglines (`snippetText`) | `lib/seoServer.ts`, `lib/seo.ts` | `src/lib/seoServer.test.ts`, `src/lib/seo.test.ts` |
 | PUB-R37 | JSON-LD: brand page has organization, website and every club as a local business; club page has the local business with address, phone, opening hours (`openingHoursSpecification`) and prices; the script tag cannot be broken out of | `BrandJsonLd.tsx`, `JsonLd.tsx`, `lib/seo.ts` | `src/lib/seo.test.ts` |
-| PUB-R38 | `/robots.txt` on a public host allows `/`, `/api/showcase/price-card/` and `/api/showcase/price-feed/`, disallows other `/api/`, and names the sitemap; on any other host it disallows everything | `src/app/robots.ts` | `src/app/robots.test.ts` |
+| PUB-R38 | `/robots.txt` on a public host allows `/`, `/api/logo-icon` (the site icon), `/api/showcase/price-card/` and `/api/showcase/price-feed/`, disallows other `/api/`, and names the sitemap; on any other host it disallows everything | `src/app/robots.ts` | `src/app/robots.test.ts` |
 | PUB-R39 | `/sitemap.xml` on a public host lists `/` (weekly, 1.0), each published club (weekly, 0.8) and `/privacy` (yearly, 0.2) with hreflang alternates and the `/sitemap.xsl` stylesheet; empty elsewhere | `src/app/sitemap.xml/route.ts`, `lib/sitemapXml.ts` | `src/lib/sitemapXml.test.ts` |
 | PUB-R40 | Admin saves ping IndexNow with every language of the home page and each club | `lib/indexNow.ts`, `api/showcase/refresh` | `src/lib/indexNow.test.ts` |
 
