@@ -1,5 +1,4 @@
-import { FormSkeleton, Skeleton } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { FormSkeleton, HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { DailyCashMonthGlanceSkeleton } from './DailyCashMonthGlance';
 
 /**

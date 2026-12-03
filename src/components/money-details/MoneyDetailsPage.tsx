@@ -38,6 +38,7 @@ import {
   DateRangePicker,
   EmptyState,
   IconChip,
+  InOutChartSkeleton,
   LoadErrorAlert,
   MetricCard,
   MetricMoney,
@@ -48,7 +49,6 @@ import {
   StatTile,
   TappableSurface,
 } from '@/components/PresentationFoundation';
-import { InOutChartSkeleton } from '@/components/charts/ChartSkeletons';
 import { ShareBar } from '@/components/charts/ShareBar';
 import { chartColors } from '@/components/dashboard/ChartCard';
 import { MoneyDetailsSkeleton } from './MoneyDetailsSkeleton';

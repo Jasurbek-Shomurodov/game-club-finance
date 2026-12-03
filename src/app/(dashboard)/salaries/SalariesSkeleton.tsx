@@ -1,5 +1,4 @@
-import { EmployeeCardGridSkeleton, FormSkeleton, MetricGridSkeleton, Skeleton, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
-import { CalendarSkeleton, HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { CalendarSkeleton, EmployeeCardGridSkeleton, FormSkeleton, HeadingSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 import { PayrollGlanceSkeleton } from './PayrollGlance';
 import type { SalaryView } from './shared';

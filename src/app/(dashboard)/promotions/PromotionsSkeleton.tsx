@@ -1,5 +1,4 @@
-import { TableSkeleton } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { HeadingSkeleton, SkeletonCard, TableSkeleton } from '@/components/PresentationFoundation';
 
 /**
  * Promotions while they load: the list card with its heading and table. Keep

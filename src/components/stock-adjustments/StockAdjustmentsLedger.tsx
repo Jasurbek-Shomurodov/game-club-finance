@@ -11,6 +11,7 @@ import {
   CardHeader,
   DataTable,
   EmptyState,
+  InOutChartSkeleton,
   LoadErrorAlert,
   MetricCard,
   Money,
@@ -23,7 +24,6 @@ import {
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { DailyInOutChart } from '@/components/charts/DailyInOutChart';
-import { InOutChartSkeleton } from '@/components/charts/ChartSkeletons';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { createClient } from '@/lib/supabase/client';

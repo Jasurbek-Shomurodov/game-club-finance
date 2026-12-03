@@ -1,5 +1,4 @@
-import { MetricGridSkeleton, Skeleton, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, InOutChartSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { HeadingSkeleton, InOutChartSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 
 /**

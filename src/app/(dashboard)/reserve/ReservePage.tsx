@@ -10,7 +10,6 @@ import { ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Banknote, CalendarRan
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ChartCard, ChartEmpty, categoricalColors, chartColors } from '@/components/dashboard/ChartCard';
-import { DonutSkeleton } from '@/components/charts/ChartSkeletons';
 import { rankShares } from '@/lib/calculations/insights';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import {
@@ -18,6 +17,7 @@ import {
   Badge,
   Button,
   Card,
+  DonutSkeleton,
   EmptyState,
   IconButton,
   LoadErrorAlert,

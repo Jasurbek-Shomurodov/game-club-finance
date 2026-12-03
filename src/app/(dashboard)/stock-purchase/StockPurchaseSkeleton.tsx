@@ -1,5 +1,4 @@
-import { Skeleton, TableSkeleton } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Skeleton, SkeletonCard, TableSkeleton } from '@/components/PresentationFoundation';
 
 /**
  * Stock purchase while the route loads: the purchase form with its totals

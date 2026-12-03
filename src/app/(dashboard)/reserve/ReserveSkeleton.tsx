@@ -1,6 +1,5 @@
-import { Skeleton } from '@/components/PresentationFoundation';
+import { BalanceFlowChartSkeleton, DonutCardSkeleton, HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
-import { BalanceFlowChartSkeleton, DonutCardSkeleton, HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 
 /**
  * The reserve overview while it loads: what it holds now (sums, dollars, the

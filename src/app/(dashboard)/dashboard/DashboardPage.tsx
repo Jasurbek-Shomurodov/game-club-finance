@@ -72,11 +72,11 @@ import { FlowCardSkeleton, HEADLINE_GRID_CLASS, HEADLINE_GRID_FOUR_CLASS, TrendC
 
 // Daily sales heads with each side's total; the income trend with each side's average and how it moved.
 function DailySalesLoading() {
-  return <TrendChartSkeleton change={false} />;
+  return <TrendChartSkeleton chart="dailySales" />;
 }
 
 function IncomeTrendLoading() {
-  return <TrendChartSkeleton />;
+  return <TrendChartSkeleton chart="incomeTrend" />;
 }
 
 const IncomeTrendChart = dynamic(
@@ -630,8 +630,8 @@ export default function DashboardPage({
 
           {!renderCharts ? (
             <div ref={chartsAnchorRef} className="space-y-4" role="status" aria-label={t('loading')}>
-              <TrendChartSkeleton change={false} />
-              <TrendChartSkeleton />
+              <TrendChartSkeleton chart="dailySales" />
+              <TrendChartSkeleton chart="incomeTrend" />
             </div>
           ) : (
             // Once rendered, the chart stays mounted across range/club changes and is

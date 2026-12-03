@@ -39,7 +39,25 @@ describe('DashboardSkeleton', () => {
     const changes = (html: string) => (html.match(/h-3 w-40 max-w-full bg-gray-100/g) ?? []).length;
     expect(figures(render(<TrendChartSkeleton />))).toBe(2);
     expect(changes(render(<TrendChartSkeleton />))).toBe(2);
-    expect(changes(render(<TrendChartSkeleton change={false} />))).toBe(0);
+    expect(changes(render(<TrendChartSkeleton chart="dailySales" />))).toBe(0);
+  });
+
+  it('draws each trend chart in its own shape: three legend pills, the value gutter and end labels', () => {
+    const count = (html: string, part: string) => (html.match(new RegExp(`data-skeleton="${part}"`, 'g')) ?? []).length;
+    const sales = render(<TrendChartSkeleton chart="dailySales" />);
+    expect(count(sales, 'legend-pill')).toBe(3);
+    expect(count(sales, 'pill-total')).toBe(3);
+    expect(count(sales, 'bar')).toBe(0);
+    expect(count(sales, 'line')).toBe(3);
+    expect(count(sales, 'end-label')).toBe(3);
+    expect(sales).toContain('h-64 sm:h-72');
+    expect(sales).toContain('width:60px');
+    const trend = render(<TrendChartSkeleton chart="incomeTrend" />);
+    // Paired bars under the two dashed averages; the averages pill has no total.
+    expect(count(trend, 'pill-total')).toBe(2);
+    expect(count(trend, 'bar')).toBe(count(trend, 'slot') * 2);
+    expect(count(trend, 'line')).toBe(2);
+    expect(trend).toContain('stroke-dasharray="5 3"');
   });
 });
 

@@ -1,5 +1,4 @@
-import { FormSkeleton, Skeleton, TableSkeleton } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { FormSkeleton, Skeleton, SkeletonCard, TableSkeleton } from '@/components/PresentationFoundation';
 import { OwnerProfitTrendSkeleton } from './OwnerProfitTrend';
 import { ReserveSectionSkeleton } from './ReserveSection';
 

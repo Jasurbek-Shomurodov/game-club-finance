@@ -19,7 +19,6 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
   ButtonLink,
-  ChartSkeleton,
   DataTable,
   LoadErrorAlert,
   SegmentedControl,
@@ -59,27 +58,30 @@ import { MoneyFlowSankeys } from './MoneyFlowSankeys';
 import { CategoryDonut, LargestPayments } from './AnalysisPanels';
 import { CategoryDrawer } from './CategoryDrawer';
 import { Section } from './AnalysisSections';
-import { OverallBodySkeleton } from './OverallSkeleton';
+import { AnalysisChartBodySkeleton, AnalysisChartCardSkeleton, type AnalysisChartName } from './AnalysisChartCardSkeleton';
+import { CalendarHeatmapSkeleton, OverallBodySkeleton, ProfitStatsSkeleton } from './OverallSkeleton';
 import { OwnerBalanceCard, SectionNav, SideSummaryCard } from './OverallSummary';
 import { categoryColors, formatShare } from './analysisFormat';
 
-function ChartLoading() {
-  return <ChartSkeleton />;
-}
-
-// One recharts chunk for every overall chart, requested once.
+// One recharts chunk for every overall chart, requested once. While it loads,
+// each chart stands in its own shape: a whole card for the charts that draw
+// theirs (with the stats the card carries), only the legend and plot (or the
+// calendar) for the ones that sit in the page's own ChartCard.
 const loadCharts = () => import('./OverallCharts');
-const SideFlowChart = dynamic(() => loadCharts().then((module) => module.SideFlowChart), { ssr: false, loading: ChartLoading });
-const CumulativeProfitChart = dynamic(() => loadCharts().then((module) => module.CumulativeProfitChart), { ssr: false, loading: ChartLoading });
-const IncomeMixChart = dynamic(() => loadCharts().then((module) => module.IncomeMixChart), { ssr: false, loading: ChartLoading });
-const CategoryTrendChart = dynamic(() => loadCharts().then((module) => module.CategoryTrendChart), { ssr: false, loading: ChartLoading });
-const WeeklyAverageChart = dynamic(() => loadCharts().then((module) => module.WeeklyAverageChart), { ssr: false, loading: ChartLoading });
-const WeekdayChart = dynamic(() => loadCharts().then((module) => module.WeekdayChart), { ssr: false, loading: ChartLoading });
-const ProfitMonthsChart = dynamic(() => loadCharts().then((module) => module.ProfitMonthsChart), { ssr: false, loading: ChartLoading });
-const ForecastChart = dynamic(() => loadCharts().then((module) => module.ForecastChart), { ssr: false, loading: ChartLoading });
-const YearOverYearChart = dynamic(() => loadCharts().then((module) => module.YearOverYearChart), { ssr: false, loading: ChartLoading });
-const CalendarHeatmap = dynamic(() => loadCharts().then((module) => module.CalendarHeatmap), { ssr: false, loading: ChartLoading });
-const OwnerMonthsChart = dynamic(() => loadCharts().then((module) => module.OwnerMonthsChart), { ssr: false, loading: ChartLoading });
+const cardLoading = (chart: AnalysisChartName, stats = false) => function AnalysisChartLoading() {
+  return <AnalysisChartCardSkeleton chart={chart}>{stats && <ProfitStatsSkeleton />}</AnalysisChartCardSkeleton>;
+};
+const SideFlowChart = dynamic(() => loadCharts().then((module) => module.SideFlowChart), { ssr: false, loading: cardLoading('sideFlow') });
+const CumulativeProfitChart = dynamic(() => loadCharts().then((module) => module.CumulativeProfitChart), { ssr: false, loading: cardLoading('cumulativeProfit') });
+const IncomeMixChart = dynamic(() => loadCharts().then((module) => module.IncomeMixChart), { ssr: false, loading: cardLoading('incomeMix') });
+const CategoryTrendChart = dynamic(() => loadCharts().then((module) => module.CategoryTrendChart), { ssr: false, loading: cardLoading('categoryTrend') });
+const WeeklyAverageChart = dynamic(() => loadCharts().then((module) => module.WeeklyAverageChart), { ssr: false, loading: cardLoading('weeklyAverage', true) });
+const WeekdayChart = dynamic(() => loadCharts().then((module) => module.WeekdayChart), { ssr: false, loading: () => <AnalysisChartBodySkeleton chart="weekday" flush /> });
+const ProfitMonthsChart = dynamic(() => loadCharts().then((module) => module.ProfitMonthsChart), { ssr: false, loading: cardLoading('profitMonths', true) });
+const ForecastChart = dynamic(() => loadCharts().then((module) => module.ForecastChart), { ssr: false, loading: cardLoading('forecast', true) });
+const YearOverYearChart = dynamic(() => loadCharts().then((module) => module.YearOverYearChart), { ssr: false, loading: () => <AnalysisChartBodySkeleton chart="yearOverYear" flush /> });
+const CalendarHeatmap = dynamic(() => loadCharts().then((module) => module.CalendarHeatmap), { ssr: false, loading: () => <CalendarHeatmapSkeleton /> });
+const OwnerMonthsChart = dynamic(() => loadCharts().then((module) => module.OwnerMonthsChart), { ssr: false, loading: cardLoading('ownerMonths') });
 
 /** Before the first ledger row; the analysis then starts at the club's first entry. */
 const HISTORY_START = '2000-01-01';
@@ -424,7 +426,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
                   help: t('help.ownerMonths'),
                   description: t('ownerChartDesc'),
                   placeholder: ownerLoading
-                    ? <div className="mt-4"><ChartSkeleton /></div>
+                    ? <AnalysisChartBodySkeleton chart="ownerMonths" />
                     : ownerMonths.length > 0 ? undefined : <ChartEmpty title={t('empty')} className="mt-4" />,
                 }}
               />

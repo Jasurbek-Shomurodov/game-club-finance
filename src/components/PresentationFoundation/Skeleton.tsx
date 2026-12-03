@@ -2,8 +2,13 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 
-export function Skeleton({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <div aria-hidden="true" className={cn('skeleton rounded-md bg-gray-200/70', className)} style={style} />;
+export function Skeleton({ className, style, 'data-skeleton': part }: {
+  className?: string;
+  style?: CSSProperties;
+  /** Names the part a chart skeleton draws (a bar, a label), for tests. */
+  'data-skeleton'?: string;
+}) {
+  return <div aria-hidden="true" data-skeleton={part} className={cn('skeleton rounded-md bg-gray-200/70', className)} style={style} />;
 }
 
 /** Announces the placeholder as a translated "Loading…" status. */
@@ -152,11 +157,6 @@ export function DetailListSkeleton({ rows = 5, className }: { rows?: number; cla
 export function SkeletonStatus({ children, className }: { children: ReactNode; className?: string }) {
   const statusProps = useLoadingStatus();
   return <div className={className} {...statusProps}>{children}</div>;
-}
-
-/** Chart placeholder with the same footprint as a chart card. */
-export function ChartSkeleton({ className }: { className?: string }) {
-  return <div aria-hidden="true" className={cn('skeleton h-80 rounded-2xl border border-gray-200 bg-gray-100', className)} />;
 }
 
 /** Generic page-level placeholder used while the shell or a route is loading. */

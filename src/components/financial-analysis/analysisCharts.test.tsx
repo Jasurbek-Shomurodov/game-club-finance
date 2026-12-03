@@ -8,7 +8,7 @@ import type { PeriodSeriesRow } from '@/lib/calculations/analysisSeries';
 import { DailyFlowChart, MonthlyTrendChart, detailRows, shownStacks } from './AnalysisTimeCharts';
 import { CumulativeProfitChart, IncomeMixChart, SideFlowChart } from './OverallCharts';
 import { AnalysisChartCard } from './AnalysisChartCard';
-import { AnalysisChartCardSkeleton } from './AnalysisChartCardSkeleton';
+import { AnalysisChartBodySkeleton, AnalysisChartCardSkeleton } from './AnalysisChartCardSkeleton';
 
 // A static render has no layout to measure: draw the charts at a fixed size instead.
 vi.mock('recharts', async (importOriginal) => {
@@ -142,11 +142,42 @@ describe('detailRows', () => {
 });
 
 describe('AnalysisChartCardSkeleton', () => {
+  const count = (html: string, part: string) => (html.match(new RegExp(`data-skeleton="${part}"`, 'g')) ?? []).length;
+
   it('draws one headline block per figure the card heads with', () => {
-    const none = renderToStaticMarkup(<AnalysisChartCardSkeleton />);
-    const two = renderToStaticMarkup(<AnalysisChartCardSkeleton headlines={2} />);
-    const blocks = (html: string) => html.split('w-44').length - 1;
-    expect(blocks(two) - blocks(none)).toBe(2);
+    const none = renderToStaticMarkup(<AnalysisChartCardSkeleton chart="playstationDaily" />);
+    const two = renderToStaticMarkup(<AnalysisChartCardSkeleton chart="monthlyTrend" />);
+    const blocks = (html: string) => html.split('h-8 w-44').length - 1;
+    expect(blocks(none)).toBe(0);
+    expect(blocks(two)).toBe(2);
+  });
+
+  it('draws each chart in its own shape: its pills, bar grouping, lines and plot height', () => {
+    // Daily flow: five pills, a plain column beside a two-part stack a day, two money-in lines, h-72.
+    const daily = renderToStaticMarkup(<AnalysisChartCardSkeleton chart="dailyFlow" />);
+    expect(count(daily, 'legend-pill')).toBe(5);
+    expect(count(daily, 'pill-total')).toBe(0);
+    expect(count(daily, 'bar')).toBe(count(daily, 'slot') * 2);
+    expect(count(daily, 'line')).toBe(2);
+    expect(daily).toContain('height:288px');
+    // PlayStation: one bar a day under the running total, with its own axis on the right.
+    const playstation = renderToStaticMarkup(<AnalysisChartCardSkeleton chart="playstationDaily" />);
+    expect(count(playstation, 'bar')).toBe(count(playstation, 'slot'));
+    expect(playstation.match(/width:60px/g)).toHaveLength(2);
+    expect(playstation).toContain('height:256px');
+    // The forecast: lines only, each ending on its label.
+    const forecast = renderToStaticMarkup(<AnalysisChartCardSkeleton chart="forecast" />);
+    expect(count(forecast, 'bar')).toBe(0);
+    expect(count(forecast, 'end-label')).toBe(3);
+  });
+
+  it('draws only the legend and plot for a chart whose card is already on the page', () => {
+    const html = renderToStaticMarkup(<AnalysisChartBodySkeleton chart="weekday" flush />);
+    expect(count(html, 'slot')).toBe(7);
+    expect(count(html, 'bar')).toBe(14);
+    // The legend sits right under the page's card heading.
+    expect(html.startsWith('<div aria-hidden="true"><div aria-hidden="true"><div class="flex flex-wrap')).toBe(true);
+    expect(html).not.toContain('h-10 w-10');
   });
 });
 

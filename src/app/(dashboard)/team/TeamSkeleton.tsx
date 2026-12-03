@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 
 /**
  * Team while it loads: the members card (heading, role filter, search, the

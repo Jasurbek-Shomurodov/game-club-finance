@@ -4,14 +4,15 @@ import { History } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   DataTable,
+  HeadingSkeleton,
   IconChip,
   Skeleton,
+  SkeletonCard,
   TappableSurface,
   toneClasses,
   type DataTableColumn,
   type Tone,
 } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { ChartCard } from '@/components/dashboard/ChartCard';
 import { capitalizeFirst, formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';

@@ -1,5 +1,4 @@
-import { MetricGridSkeleton, Skeleton, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
-import { DonutCardSkeleton, HeadingSkeleton, InOutChartCardSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { DonutCardSkeleton, HeadingSkeleton, InOutChartCardSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 import type { ReportsView } from './ReportsTabs';
 
@@ -94,7 +93,8 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
       <MoneyTilesCardSkeleton count={4} description />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <InOutChartCardSkeleton />
-        <DonutCardSkeleton />
+        {/* The spending donut: three categories is the usual month, each row opening its expenses. */}
+        <DonutCardSkeleton rows={3} chevron />
       </div>
       <CloseoutTableSkeleton />
     </div>

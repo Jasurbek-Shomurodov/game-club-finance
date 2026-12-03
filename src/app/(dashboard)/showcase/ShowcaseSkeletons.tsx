@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 
 /**

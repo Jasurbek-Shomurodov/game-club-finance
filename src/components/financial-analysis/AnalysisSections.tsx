@@ -10,6 +10,7 @@ import {
   SectionHeading,
   Skeleton,
   metricToneClassName,
+  SkeletonCard,
   toneForAmount,
   type MetricTone,
   type Tone,
@@ -17,7 +18,6 @@ import {
 } from '@/components/PresentationFoundation';
 import type { SourceIndicators } from '@/lib/calculations/financialAnalysis';
 import { formatCurrency } from '@/lib/formatters';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { chartColors } from '@/components/dashboard/ChartCard';
 import { RadialMeter } from '@/components/charts/RadialMeter';
 import { formatPercentShare } from '@/components/charts/chartFormat';

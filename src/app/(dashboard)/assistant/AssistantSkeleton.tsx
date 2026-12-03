@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 
 const SUGGESTION_WIDTHS = ['w-44', 'w-56', 'w-40', 'w-52', 'w-36', 'w-48', 'w-56', 'w-44', 'w-48'];
 

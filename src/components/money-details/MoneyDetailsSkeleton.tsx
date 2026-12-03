@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, InOutChartSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { HeadingSkeleton, InOutChartSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 
 /**
  * Money details while the period loads (game club and bar share it): the

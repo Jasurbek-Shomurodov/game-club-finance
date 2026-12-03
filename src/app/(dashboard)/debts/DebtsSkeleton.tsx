@@ -1,5 +1,4 @@
-import { MetricGridSkeleton, Skeleton, metricGridClassName } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { HeadingSkeleton, MetricGridSkeleton, Skeleton, metricGridClassName, SkeletonCard } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 
 /** One debt row: avatar, name over its date line, the amount and the pay button. */

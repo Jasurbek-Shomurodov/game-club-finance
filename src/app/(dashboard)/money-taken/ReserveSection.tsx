@@ -2,8 +2,7 @@
 
 import { ArrowDownToLine, Banknote, ChartColumn, DollarSign, PiggyBank } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Button, ButtonLink, IconChip, SectionHeading, Skeleton, StatTile } from '@/components/PresentationFoundation';
-import { HeadingSkeleton } from '@/components/charts/ChartSkeletons';
+import { Button, ButtonLink, HeadingSkeleton, IconChip, SectionHeading, Skeleton, StatTile } from '@/components/PresentationFoundation';
 import { reserveSumsHeld, type ReserveBalance } from '@/lib/calculations/ownerReserve';
 import { reserveHistoryHref, reserveHref } from '@/lib/detailLinks';
 import { formatCurrency, formatDollars } from '@/lib/formatters';

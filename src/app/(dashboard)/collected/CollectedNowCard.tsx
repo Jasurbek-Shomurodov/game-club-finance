@@ -2,8 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { HandCoins } from 'lucide-react';
-import { Card, Money, SectionHeading, SkeletonStatus, StatTile, toneForAmount } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Card, HeadingSkeleton, Money, SectionHeading, SkeletonCard, SkeletonStatus, StatTile, toneForAmount } from '@/components/PresentationFoundation';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import type { ByCollectedMethod, CollectedMethod } from '@/lib/calculations/collectedMoney';

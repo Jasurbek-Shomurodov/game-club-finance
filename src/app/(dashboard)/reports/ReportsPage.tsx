@@ -30,10 +30,12 @@ import {
   CategoryIcon,
   DataTable,
   DateRangePicker,
+  DonutSkeleton,
   EmptyState,
   FilterMenu,
   IconButton,
   InlineAlert,
+  InOutChartSkeleton,
   LoadErrorAlert,
   MetricCard,
   Money,
@@ -89,7 +91,6 @@ import { expensePaymentMethods } from '@/lib/paymentMethods';
 import ExpenseRegistrationForm from '@/components/expenses/ExpenseRegistrationForm';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { ExchangeModal } from './ExchangeForm';
-import { DonutSkeleton, InOutChartSkeleton } from '@/components/charts/ChartSkeletons';
 import { MoneyWhereabouts, PaymentMethodTiles } from './PaymentMethodSection';
 import { EntryDetailsSheet, activityKindVariant, type EntryCollecting, type ExpenseCorrection } from './EntryDetailsSheet';
 import WriteOffsTab from './WriteOffsTab';
@@ -166,7 +167,7 @@ import { scrollBehavior } from '@/lib/scroll';
 // The recharts chunk loads only on the closeout view, beside the report data.
 const DonutBreakdown = dynamic(
   () => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown),
-  { ssr: false, loading: () => <DonutSkeleton /> },
+  { ssr: false, loading: () => <DonutSkeleton rows={3} chevron /> },
 );
 const DailyInOutChart = dynamic(
   () => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart),
@@ -1838,7 +1839,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               {(loading || spendingSlices.length > 0) && (
                 <ChartCard title={tg('reports.spendingTitle')} description={tg('reports.spendingDescription')}>
                   <div className="mt-4">
-                    {loading ? <DonutSkeleton /> : (
+                    {loading ? <DonutSkeleton rows={3} chevron /> : (
                       <DonutBreakdown
                         size="sm"
                         slices={spendingSlices}

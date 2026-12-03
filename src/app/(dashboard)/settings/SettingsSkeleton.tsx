@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { Skeleton } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { OWNER_BOT_USERNAME } from '@/lib/ownerTelegramLink';
 import { cn } from '@/lib/utils';
 import { OwnerTelegramCardSkeleton } from './OwnerTelegramCard';

@@ -1,5 +1,12 @@
-import { MetricGridSkeleton, Skeleton } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import {
+  ChartCardHeadingSkeleton,
+  HeadingSkeleton,
+  LegendPillsSkeleton,
+  MetricGridSkeleton,
+  PlotSkeleton,
+  Skeleton,
+  SkeletonCard,
+} from '@/components/PresentationFoundation';
 import { ChartHeadlineSkeleton } from '@/components/charts/ChartHeadline';
 import { SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 
@@ -28,8 +35,8 @@ export function DashboardSkeleton({ withReserve = true }: { withReserve?: boolea
         <FlowCardSkeleton />
       </div>
       <div className="space-y-4" aria-hidden="true">
-        <TrendChartSkeleton change={false} />
-        <TrendChartSkeleton />
+        <TrendChartSkeleton chart="dailySales" />
+        <TrendChartSkeleton chart="incomeTrend" />
       </div>
     </div>
   );
@@ -70,18 +77,40 @@ export function FlowCardSkeleton() {
 }
 
 /**
- * A trend chart card (daily sales, income trend): heading, legend pills, each
- * side's headline figure (with its change line where the chart has one), the plot.
+ * A trend chart card in its chart's shape: the title, each side's headline
+ * figure under it (with its change line on the income trend), the legend
+ * pills (series icon, swatch, name, total) and the full-screen button on the
+ * right (the income trend also has its link to the analysis there), then the
+ * plot, h-64 and h-72 from `sm`, with the lines' end labels on the right.
+ * Daily sales: an area and two lines. Income trend: paired bars under the
+ * two dashed daily averages.
  */
-export function TrendChartSkeleton({ change = true }: { change?: boolean }) {
+export function TrendChartSkeleton({ chart = 'incomeTrend' }: { chart?: 'dailySales' | 'incomeTrend' }) {
+  const trend = chart === 'incomeTrend';
   return (
     <SkeletonCard>
-      <HeadingSkeleton description={false} action />
-      <div className="mt-2 flex flex-wrap gap-x-8 gap-y-3">
-        <ChartHeadlineSkeleton change={change} />
-        <ChartHeadlineSkeleton change={change} />
-      </div>
-      <Skeleton className="mt-3 h-64 w-full rounded-xl bg-gray-100 sm:h-72" />
+      <ChartCardHeadingSkeleton
+        descriptionLines={0}
+        action={(
+          <div className="flex flex-wrap items-center gap-2">
+            <LegendPillsSkeleton count={3} icons totals={trend ? 2 : true} />
+            {trend && <Skeleton className="h-9 w-32 rounded-xl bg-gray-100" />}
+          </div>
+        )}
+      >
+        <div className="mt-2 flex flex-wrap gap-x-8 gap-y-3">
+          <ChartHeadlineSkeleton change={trend} />
+          <ChartHeadlineSkeleton change={trend} />
+        </div>
+      </ChartCardHeadingSkeleton>
+      <PlotSkeleton
+        className="mt-3 h-64 sm:h-72"
+        xLabels={5}
+        endLabels
+        {...(trend
+          ? { kind: 'barsLine', paired: true, lines: 2, dashedLines: true, categoryGap: 25, maxBarSize: 28, columns: 14 } as const
+          : { kind: 'area', lines: 3 } as const)}
+      />
     </SkeletonCard>
   );
 }

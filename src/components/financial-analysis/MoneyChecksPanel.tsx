@@ -3,8 +3,7 @@
 import { useId } from 'react';
 import { CheckCircle2, Copy, TrendingDown, TrendingUp, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Badge, Card, IconChip, SectionHeading, Skeleton, TappableSurface } from '@/components/PresentationFoundation';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Badge, Card, HeadingSkeleton, IconChip, SectionHeading, Skeleton, SkeletonCard, TappableSurface } from '@/components/PresentationFoundation';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
 import { moneyCheckHref } from '@/lib/detailLinks';
 import { moneyCheckKey, type MoneyCheck, type MoneyCheckKind } from '@/lib/calculations/moneyChecks';

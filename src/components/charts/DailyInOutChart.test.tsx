@@ -4,7 +4,7 @@ import { cloneElement, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import messages from '@/messages/en.json';
 import { DailyInOutChart } from './DailyInOutChart';
-import { InOutChartSkeleton } from './ChartSkeletons';
+import { InOutChartSkeleton } from '@/components/PresentationFoundation';
 
 // A static render has no layout to measure: draw the chart at a fixed size instead.
 vi.mock('recharts', async (importOriginal) => {
@@ -51,9 +51,14 @@ describe('DailyInOutChart', () => {
     expect(monthly).not.toContain('cursor-pointer');
   });
 
-  it('keeps the shape its skeleton draws: legend pills, the full-screen button, then the bars', () => {
+  it('keeps the shape its skeleton draws: legend pills, the full-screen button, then paired bars over the value gutter', () => {
     const html = render(<InOutChartSkeleton bars={6} />);
-    expect(html.match(/rounded-full/g)).toHaveLength(2);
+    expect(html.match(/data-skeleton="legend-pill"/g)).toHaveLength(2);
     expect(html).toContain('h-10 w-10');
+    // Two slim bars (at most 18px, like the chart's) in each of the six slots, beside the 60px value axis.
+    expect(html.match(/data-skeleton="slot"/g)).toHaveLength(6);
+    expect(html.match(/data-skeleton="bar"/g)).toHaveLength(12);
+    expect(html).toContain('max-width:18px');
+    expect(html).toContain('width:60px');
   });
 });

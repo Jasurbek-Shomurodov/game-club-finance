@@ -10,7 +10,7 @@
  *                    SegmentedControl, ChoiceList, DatePicker, DateRangePicker, MonthPicker, MonthScrubber
  * Progress:          NumberedSteps
  * Feedback:          InlineAlert, LoadErrorAlert, Toast/useToast, Modal, Drawer, ConfirmDialog/useConfirm, EmptyState, Disclosure, HelpButton,
- *                    Badge, Spinner, skeletons
+ *                    Badge, Spinner, skeletons (page, table and chart shapes)
  * Data display:      MetricCard, AmountCard, StatTile, DataTable, DetailList, DetailHero, Sparkline
  * Misc:              LanguageSwitcher, ThemeToggle
  */
@@ -63,7 +63,6 @@ export { TopBarSlotProvider, useTopBarSlot } from './TopBarSlot';
 export { SearchInput } from './SearchInput';
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl';
 export {
-  ChartSkeleton,
   DetailListSkeleton,
   EmployeeCardGridSkeleton,
   FormSkeleton,
@@ -73,6 +72,22 @@ export {
   SkeletonStatus,
   TableSkeleton,
 } from './Skeleton';
+export {
+  BalanceFlowChartSkeleton,
+  CalendarSkeleton,
+  ChartCardHeadingSkeleton,
+  DonutCardSkeleton,
+  DonutSkeleton,
+  GlanceStatSkeleton,
+  HeadingSkeleton,
+  InOutChartCardSkeleton,
+  InOutChartSkeleton,
+  LegendPillsSkeleton,
+  PlotSkeleton,
+  SkeletonCard,
+  type PlotSkeletonKind,
+  type PlotSkeletonProps,
+} from './ChartSkeletons';
 export { Spinner } from './Spinner';
 export { Stepper } from './Stepper';
 export { Toast, useToast, type ToastType } from './Toast';

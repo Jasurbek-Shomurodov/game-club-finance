@@ -1,6 +1,5 @@
-import { MetricGridSkeleton, Skeleton, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
+import { HeadingSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
-import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 
 /**
  * Products while they load: the recent-sales heading over four figures, then the

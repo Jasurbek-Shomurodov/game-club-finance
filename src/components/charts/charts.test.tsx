@@ -8,7 +8,7 @@ import { averageByWeekday } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 import { SideScorecard, SideScorecardSkeleton } from '@/components/financial-analysis/AnalysisSections';
 import { BalanceFlowChart, formatFlowAxis, nextSelectionKey, visibleBarHeight, type BalanceFlowRow } from './BalanceFlowChart';
-import { BalanceFlowChartSkeleton } from './ChartSkeletons';
+import { BalanceFlowChartSkeleton } from '@/components/PresentationFoundation';
 import { CalendarHeatmap } from './CalendarHeatmap';
 import { DonutBreakdown } from './DonutBreakdown';
 import { RadialMeter } from './RadialMeter';
@@ -338,8 +338,10 @@ describe('skeletons follow the new layouts', () => {
   it('draws the balance flow skeleton with bars above and below a zero line at the flow plot height', () => {
     const html = render(<BalanceFlowChartSkeleton bars={6} />);
     expect(html).toContain('height:112px');
-    expect(html.match(/flex-1 rounded-b-none rounded-t/g)).toHaveLength(6);
-    expect(html.match(/flex-1 rounded-t-none rounded-b/g)).toHaveLength(6);
+    expect(html.match(/max-w-\[28px\] rounded-b-none rounded-t/g)).toHaveLength(6);
+    expect(html.match(/max-w-\[28px\] rounded-t-none rounded-b/g)).toHaveLength(6);
     expect(html).toContain('h-px w-full');
+    // Both plots keep the 60px value gutter.
+    expect(html.match(/width:60px/g)).toHaveLength(2);
   });
 });

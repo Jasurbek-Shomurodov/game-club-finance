@@ -3,9 +3,8 @@
 import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
-import { Card, SectionHeading, Skeleton } from '@/components/PresentationFoundation';
+import { Card, DonutCardSkeleton, DonutSkeleton, InOutChartCardSkeleton, InOutChartSkeleton, SectionHeading, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { ChartCard, chartColors } from '@/components/dashboard/ChartCard';
-import { DonutCardSkeleton, DonutSkeleton, InOutChartCardSkeleton, InOutChartSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { toDonutSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import type { CollectedMethod, CollectedMoneyMove, CollectedMoneySummary } from '@/lib/calculations/collectedMoney';

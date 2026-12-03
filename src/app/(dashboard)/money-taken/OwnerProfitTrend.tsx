@@ -3,10 +3,9 @@
 import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
-import { SegmentedControl, Skeleton } from '@/components/PresentationFoundation';
+import { GlanceStatSkeleton, HeadingSkeleton, InOutChartSkeleton, SegmentedControl, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { ChartCard, chartColors } from '@/components/dashboard/ChartCard';
 import { ChangeHint, GlanceStat } from '@/components/charts/GlanceStat';
-import { GlanceStatSkeleton, HeadingSkeleton, InOutChartSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { changeRatio, monthlyPairs, recentYearMonths } from '@/lib/calculations/pageGlance';
 import { formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';

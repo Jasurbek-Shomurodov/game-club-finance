@@ -20,7 +20,6 @@ import { useClub } from '@/components/layout/DashboardShell';
 import { cn, monthRange } from '@/lib/utils';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
 import {
-  ChartSkeleton,
   LoadErrorAlert,
   MonthPicker,
   PageHeader,
@@ -78,27 +77,25 @@ import { Section, SideScorecard } from '@/components/financial-analysis/Analysis
 import { OverallAnalysis } from '@/components/financial-analysis/OverallAnalysis';
 import { categoryColors, formatShare } from '@/components/financial-analysis/analysisFormat';
 import { moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
-import { AnalysisBodySkeleton } from './FinancialAnalysisSkeleton';
+import { AnalysisChartBodySkeleton, AnalysisChartCardSkeleton } from '@/components/financial-analysis/AnalysisChartCardSkeleton';
+import { AnalysisBodySkeleton, PlaystationFiguresSkeleton } from './FinancialAnalysisSkeleton';
 import { scrollBehavior } from '@/lib/scroll';
-
-function ChartLoading() {
-  return <ChartSkeleton />;
-}
 
 // Charts render only after the ledgers arrive; the page starts this download on
 // mount so the recharts chunk loads alongside the data instead of after it.
+// While it loads, each card stands in its own shape (PlayStation's with its three figures).
 const loadTimeCharts = () => import('@/components/financial-analysis/AnalysisTimeCharts');
 const DailyFlowChart = dynamic(
   () => loadTimeCharts().then((module) => module.DailyFlowChart),
-  { ssr: false, loading: ChartLoading },
+  { ssr: false, loading: () => <AnalysisChartCardSkeleton chart="dailyFlow" /> },
 );
 const PlaystationDailyChart = dynamic(
   () => loadTimeCharts().then((module) => module.PlaystationDailyChart),
-  { ssr: false, loading: ChartLoading },
+  { ssr: false, loading: () => <AnalysisChartCardSkeleton chart="playstationDaily"><PlaystationFiguresSkeleton /></AnalysisChartCardSkeleton> },
 );
 const MonthlyTrendChart = dynamic(
   () => loadTimeCharts().then((module) => module.MonthlyTrendChart),
-  { ssr: false, loading: ChartLoading },
+  { ssr: false, loading: () => <AnalysisChartCardSkeleton chart="monthlyTrend" /> },
 );
 
 type Range = { from: string; to: string };
@@ -654,7 +651,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
                       <LoadErrorAlert className="mt-4" retrying={monthlyQuery.loading} onRetry={() => void monthlyQuery.reload()}>
                         {t('monthlyLoadError')}
                       </LoadErrorAlert>
-                    ) : monthly ? undefined : <div className="mt-4"><ChartSkeleton /></div>,
+                    ) : monthly ? undefined : <AnalysisChartBodySkeleton chart="monthlyTrend" />,
                   }}
                 />
               </Section>

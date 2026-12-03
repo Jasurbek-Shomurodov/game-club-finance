@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 
 /** The change log itself: one card per edit or deletion. */
 export function EntryHistoryListSkeleton({ rows = 4 }: { rows?: number }) {

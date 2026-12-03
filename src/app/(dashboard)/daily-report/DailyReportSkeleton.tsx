@@ -1,6 +1,5 @@
-import { Skeleton, TableSkeleton } from '@/components/PresentationFoundation';
+import { Skeleton, SkeletonCard, TableSkeleton } from '@/components/PresentationFoundation';
 import { ReportTotalsSkeleton } from '@/components/reports/ReportTotals';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
 
 /**
  * The daily report while it loads: the game club's four and the bar's six

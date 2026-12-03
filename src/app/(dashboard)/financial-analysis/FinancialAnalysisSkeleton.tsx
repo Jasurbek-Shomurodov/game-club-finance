@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { DonutCardSkeleton, HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { DonutCardSkeleton, HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { AnalysisChartCardSkeleton } from '@/components/financial-analysis/AnalysisChartCardSkeleton';
 import { SideScorecardSkeleton } from '@/components/financial-analysis/AnalysisSections';
 import { OverallAnalysisSkeleton } from '@/components/financial-analysis/OverallSkeleton';
@@ -20,6 +19,20 @@ export function FinancialAnalysisSkeleton({ view = 'monthly' }: { view?: 'monthl
         <SideScorecardSkeleton />
       </div>
       <AnalysisBodySkeleton />
+    </div>
+  );
+}
+
+/** The PlayStation card's three figures above its chart: a label over a figure each. */
+export function PlaystationFiguresSkeleton() {
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-3" aria-hidden="true">
+      {Array.from({ length: 3 }, (_, index) => (
+        <div key={index} className="space-y-1.5">
+          <Skeleton className="h-3 w-24 bg-gray-100" />
+          <Skeleton className="h-5 w-28" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -75,18 +88,9 @@ export function AnalysisBodySkeleton() {
       </div>
       <div className="space-y-3">
         <HeadingSkeleton />
-        <AnalysisChartCardSkeleton headlines={2} pills={5} height={288} />
-        <AnalysisChartCardSkeleton height={256}>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            {Array.from({ length: 3 }, (_, index) => (
-              <div key={index} className="space-y-1.5">
-                <Skeleton className="h-3 w-24 bg-gray-100" />
-                <Skeleton className="h-5 w-28" />
-              </div>
-            ))}
-          </div>
-        </AnalysisChartCardSkeleton>
-        <AnalysisChartCardSkeleton headlines={2} pills={4} height={288} />
+        <AnalysisChartCardSkeleton chart="dailyFlow" />
+        <AnalysisChartCardSkeleton chart="playstationDaily"><PlaystationFiguresSkeleton /></AnalysisChartCardSkeleton>
+        <AnalysisChartCardSkeleton chart="monthlyTrend" />
       </div>
       <div className="space-y-3">
         <HeadingSkeleton description={false} />

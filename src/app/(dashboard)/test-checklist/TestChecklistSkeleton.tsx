@@ -1,5 +1,4 @@
-import { Skeleton } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
+import { Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 
 /**
  * System checks while the server runs them: the club line, the summary banner

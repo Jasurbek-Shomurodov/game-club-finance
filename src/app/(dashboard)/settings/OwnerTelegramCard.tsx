@@ -10,8 +10,8 @@ import {
   InlineAlert,
   LoadErrorAlert,
   Skeleton,
+  SkeletonCard,
 } from '@/components/PresentationFoundation';
-import { SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatDateOnly, formatTime } from '@/lib/formatters';
 import { ownerBotLinkCommand, ownerBotUrl, telegramAccountName } from '@/lib/ownerTelegramLink';
