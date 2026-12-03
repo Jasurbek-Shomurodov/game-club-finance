@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs CI's slower checks before a push, on the commit being pushed rather than
-# the working tree: the dependency audit every time, and the browser P0 suite
-# (a production build plus Playwright, about two minutes) when the push changes
-# app code, migrations, the suite or the build setup. A docs- or scripts-only
-# push skips the suite. Skip everything with `git push --no-verify`.
+# Runs before a push, on the commit being pushed rather than the working tree:
+# the dependency audit (a few seconds) and the pending migrations. The browser
+# P0 suite runs in GitHub CI ("Project checks") on every push; run it here too
+# with `CHECK_E2E=1 git push` (about three minutes). Warns when the last
+# Project checks run on main is red, because that is fixed before anything else.
 set -e
 . "$(dirname "$0")/snapshot.sh"
 
@@ -29,6 +29,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 done
 [ -z "$tip" ] && exit 0
 
+# Best effort: needs gh and the network, never blocks the push.
+if command -v gh >/dev/null 2>&1; then
+  last=$(gh run list --workflow checks.yml --branch main --limit 1 --json conclusion,headSha -q '.[0] | "\(.conclusion) \(.headSha)"' 2>/dev/null || true)
+  case "$last" in
+    failure*) echo "pre-push: WARNING: the last Project checks run on main (${last#failure }) FAILED. Fix it first (npm run ci:watch -- <sha> shows the failed steps)." >&2 ;;
+  esac
+fi
+
 echo "pre-push: dependency audit"
 npm run --silent audit:prod
 
@@ -50,6 +58,10 @@ if [ -n "$run_migrations" ]; then
   rm -rf "$migdir"
 fi
 
+if [ -z "${CHECK_E2E:-}" ]; then
+  echo "pre-push: the browser suite runs in GitHub CI (npm run ci:watch); CHECK_E2E=1 runs it here too"
+  exit 0
+fi
 if [ -z "$run_e2e" ]; then
   echo "pre-push: no app change, skipping the browser suite"
   exit 0

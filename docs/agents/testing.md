@@ -30,29 +30,37 @@ every file loads a copy in about a tenth of a second, instead of each file
 replaying the migration chain itself. The snapshots live in a directory that
 `vitest.globalSetup.ts` creates for the run and deletes after it.
 
-`npm install` sets `core.hooksPath` to `.githooks`. Both hooks check a temporary
-copy of exactly what is committed or pushed (`.githooks/snapshot.sh`), so other
-uncommitted work in the tree neither fails nor passes them:
+`npm install` sets `core.hooksPath` to `.githooks`. Both hooks check a copy of
+exactly what is committed or pushed (`.githooks/snapshot.sh`), so other
+uncommitted work in the tree neither fails nor passes them. The hooks check only
+what the change touches; CI checks everything.
 
-- `pre-commit`: typecheck, lint, and `npm run test:coverage` with the coverage
-  floor (about 40 seconds).
-- `pre-push`: `npm run audit:prod` (the dependency audit below), then
-  `npm run test:e2e:full` on the pushed commit when the push changes `src/`,
-  `migrations/`, `e2e/` or the build setup (about two minutes; docs- and
-  scripts-only pushes skip it).
+- `pre-commit` (about 10 seconds; 25 when every test runs): incremental `tsc`,
+  ESLint with a content cache, and `vitest related` on the staged `src` files.
+  A staged migration, `package.json`, the vitest or tsconfig setup, the PGlite
+  test helpers or the coverage floor runs every unit test instead. A commit with
+  no code (docs, Markdown) skips the checks. The pre-commit copy lives at a fixed
+  path, `.git/hook-cache/tree`, so the TypeScript build info and the ESLint cache
+  carry over between commits; sessions sharing the checkout take a lock, and a
+  commit that finds it taken checks in a fresh temporary copy instead.
+- `pre-push` (about 5 seconds): warns when the last "Project checks" run on
+  `main` failed, runs `npm run audit:prod` (the dependency audit below) and
+  applies pending migrations. `CHECK_E2E=1 git push` also runs
+  `npm run test:e2e:full` on the pushed commit (about three minutes).
 
-Together they cover every CI step. `--no-verify` bypasses them only in an
-emergency. After a push, `npm run ci:watch` waits for that commit's
-"Project checks" run and prints the failed steps if it goes red; fix a red run
-before anything else.
+Coverage, the full unit suite, the build and the browser suite run in CI on
+every push. `--no-verify` bypasses the hooks only in an emergency. After a push,
+`npm run ci:watch` waits for that commit's "Project checks" run (about three
+minutes; run it in the background) and prints the failed steps if it goes red;
+fix a red run before anything else.
 
 ## CI and the coverage floor
 
-`.github/workflows/checks.yml` runs on every push and pull request: `npm ci`,
-`npm run audit:prod`, typecheck, lint, `npm run
-test:coverage`, and the production build with placeholder Supabase values; a
-second job, `e2e`, runs the browser P0 suite described below, split by test into
-three parallel shards (`--shard=N/3`).
+`.github/workflows/checks.yml` runs on every push and pull request, as parallel
+jobs: `static` (`npm run audit:prod`, typecheck, lint), `unit` (`npm run
+test:coverage`), `build` (the production build with placeholder Supabase
+values), and `e2e`, the browser P0 suite described below, split by test into
+four parallel shards (`--shard=N/4`).
 `test:coverage` runs the whole suite under v8 coverage (the PGlite tests need no
 system package) and then `scripts/check-coverage-floor.mjs` compares
 `coverage/lcov.info` with `scripts/coverage-floor.json`: the job fails when line,

@@ -31,15 +31,16 @@ You are the builder for Game Club Finance (Next.js App Router + Supabase + Verce
 
 ## Before handing back
 
-Run the narrowest relevant test first, then all four, and make sure they pass:
+Run the narrowest relevant test first, then the rest, and make sure they pass:
 
 ```
-npx vitest run path/to/relevant.test.ts
+npx vitest related --run <changed src files>
 npm run typecheck
 npm run lint
 npm test
-npm run build
 ```
+
+Run `npm run build` too only when the slice touches `next.config`, `src/proxy.ts`, a layout, a route's server/client boundary or a dependency; CI builds every push and runs the browser suite.
 
 Fix failures. Then report back briefly:
 - Files changed (paths)

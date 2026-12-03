@@ -17,7 +17,7 @@ The main session runs **Fable 5.2 (medium effort)** and acts as the **orchestrat
 Decide the size of the request before doing anything:
 
 - **Question / explanation / read-only** → answer directly. No subagents.
-- **Trivial change** (copy fix, one-line bug, config tweak, ≤ ~20 lines in 1–2 files, no schema change) → make it yourself, then hand to `shipper`.
+- **Trivial change** (copy fix, one-line bug, config tweak, ≤ ~20 lines in 1–2 files, no schema change) → make it yourself, then hand to `shipper` (no reviewer); the orchestrator watches CI in the background instead of the shipper waiting.
 - **Feature or multi-file change** → full pipeline below.
 - **Club data change** (prices, offers, zones) → a migration written by `builder`, shipped by `shipper`. Never by clicking through the admin UI.
 - **Setup or a check outside the repo** (Vercel, Supabase dashboard, DNS, Telegram, Google, "is production up?") → `operator`. A single lookup you can do in one or two tool calls, do yourself.
@@ -42,7 +42,7 @@ Don't run the full pipeline for something a few tool calls settle.
    - Risks and open questions (ask the user about anything that changes the design before building)
 5. **Per slice:**
    1. `builder` — prompt it with the plan path and the slice number. Don't retype the plan.
-   2. `reviewer` — always for slices touching financial formulas, club scoping/RLS, migrations, auth, owner money, salaries, debts or the Telegram report. Otherwise use judgment. Give it the slice description only, not your reasoning.
+   2. `reviewer` — always for slices touching financial formulas, club scoping/RLS, migrations, auth, owner money, salaries, debts or the Telegram report. Skip it for UI-only, copy or docs slices under ~150 changed lines; otherwise use judgment. Give it the slice description only, not your reasoning.
    3. If the reviewer finds real issues → back to `builder` with the findings.
    4. `shipper` — tell it which slice, whether there is a migration, and the commit message summary.
    5. `operator` — only when the slice needs something outside the repo (an environment variable, a cron, a dashboard setting) or a check of production after the push.
@@ -55,7 +55,7 @@ One writer at a time: never run two `builder`s on overlapping files, and never s
 - `AGENTS.md` is the law for code: the non-negotiable invariants, the implementation conventions and the verification section apply to every agent.
 - **Page requirements survive redesigns.** Every page has a requirements file in `docs/modules/`. A UI/UX change, a redesign (`/ui-upgrade`) or a trivial change to a page keeps every requirement in its file unless the user asked to change it; a behaviour change edits the file in the same commit. Check the module file before calling any page change done.
 - Everything lands on `main`. No feature branches, no worktrees. Pushing to `main` deploys to **production** (`admin.pixelgaming.uz` and the public site).
-- **Gate.** The builder runs `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` before handing back. The git hooks then run it again on exactly what is committed and pushed (`pre-commit`: typecheck, lint, coverage; `pre-push`: dependency audit, pending migrations, the browser suite). Never skip them with `--no-verify`. After every push `npm run ci:watch` must end green; a red "Project checks" run on `main` is fixed before anything else.
+- **Gate (fast locally, everything in CI).** The builder runs the related tests, `npm run typecheck`, `npm run lint` and `npm test` before handing back (`npm run build` only for config, layout, proxy, route-boundary or dependency changes). The git hooks check only what the commit touches (`pre-commit`: incremental typecheck, cached lint, related unit tests, about 10 s; `pre-push`: dependency audit and pending migrations, about 5 s). GitHub CI runs everything on every push: coverage floor, full unit suite, build and the browser suite (about 3 min). Never skip the hooks with `--no-verify`. After every push run `npm run ci:watch` in the background and check it before the next push; a red "Project checks" run on `main` is fixed before anything else. For a risky change to sign-in, routing or money flows, `CHECK_E2E=1 git push` runs the browser suite before production gets it.
 - **Migrations** are `migrations/NNN_snake_name.sql`, next number in sequence, written by `builder` together with the regenerated manifest (`npm run migrations:manifest`). They are applied only by `shipper`, and only through the push: the `pre-push` hook runs `scripts/db-migrate.sh` against production before the code goes out.
   - Non-destructive (new tables/columns/indexes/policies/functions, additive changes, inserts of new rows): ship.
   - Destructive (`DROP`, `TRUNCATE`, `DELETE`/`UPDATE` of existing rows, column type changes, renames, `NOT NULL` on existing columns, disabling RLS, replacing a financial RPC): **stop and ask the user** before the push. Because the hook applies migrations automatically, this check happens before `git push`, not after.

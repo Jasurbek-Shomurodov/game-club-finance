@@ -41,14 +41,14 @@ Never print the database URL. If the dry run lists anything other than this slic
   ```
   Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
   ```
-- The `pre-commit` hook runs typecheck, lint and the coverage check. If it fails, report the failing command and the relevant output. Do not retry with `--no-verify`.
+- The `pre-commit` hook runs an incremental typecheck, a cached lint and the unit tests related to the staged files (about 10 seconds). If it fails, report the failing command and the relevant output. Do not retry with `--no-verify`.
 
 ## 4. Push and watch
 
-- `git pull --rebase origin main`, then `git push origin main`. The `pre-push` hook runs the dependency audit, applies pending migrations and runs the browser suite (about two minutes); let it finish.
+- `git pull --rebase origin main`, then `git push origin main`. The `pre-push` hook runs the dependency audit and applies pending migrations (a few seconds); the browser suite and coverage run in GitHub CI. If the hook warns that the last run on `main` is red, say so in the report.
 - Never force-push. Never rewrite published history. Never use `--no-verify`. On a rebase conflict, abort and report.
 - If the hook applied a migration and then the push failed, say so clearly: the database is ahead of the code.
-- After the push, run `npm run ci:watch` and wait for the result. A red run is reported with its failed steps; it is not left for later.
+- After the push, run `npm run ci:watch` (about three minutes) and wait for the result, unless the orchestrator said it watches CI itself. A red run is reported with its failed steps; it is not left for later.
 
 ## 5. Report
 

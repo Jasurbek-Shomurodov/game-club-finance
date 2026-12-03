@@ -173,16 +173,25 @@ npm run build
 ```
 
 Financial, authorization, migration, configuration, or cross-route changes
-normally require the full four quality checks. See `docs/agents/testing.md` for
+normally require the full quality checks; `npm run build` is needed only when
+the change touches `next.config`, `src/proxy.ts`, a layout, a route's
+server/client boundary or a dependency (CI builds every push). See `docs/agents/testing.md` for
 the change-to-test matrix and manual checks.
 
-The git hooks run CI's checks locally on exactly what is committed or pushed:
-`pre-commit` runs typecheck, lint and `test:coverage`; `pre-push` runs the
-dependency audit and, when app code changes, `test:e2e:full`. Do not skip them
-with `--no-verify` unless the user agrees. Changing a route, redirect, sign-in
-flow or a page the browser suite visits means updating `e2e/` in the same
-commit.
+The git hooks check only what a commit touches, so shipping stays fast
+(about 10 seconds to commit, 5 to push): `pre-commit` runs an incremental
+typecheck, a cached lint and the unit tests related to the staged files (every
+unit test when a migration or the test setup changes; nothing for a docs-only
+commit); `pre-push` runs the dependency audit and applies pending migrations.
+GitHub CI ("Project checks") runs everything on every push: audit, typecheck,
+lint, every test under the coverage floor, the build and the browser suite.
+Do not skip the hooks with `--no-verify` unless the user agrees.
+`CHECK_E2E=1 git push` also runs the browser suite before the push (about
+three minutes), worth it for a risky change to sign-in, routing or money
+flows. Changing a route, redirect, sign-in flow or a page the browser suite
+visits means updating `e2e/` in the same commit.
 
-After every push, run `npm run ci:watch` and wait for the result. A red
+After every push, run `npm run ci:watch` (in the background; it takes about
+three minutes) and check its result before the next push. A red
 "Project checks" run on `main` is fixed before any other work, never left for
-later pushes to pile onto.
+later pushes to pile onto; `pre-push` warns when the last run on `main` is red.

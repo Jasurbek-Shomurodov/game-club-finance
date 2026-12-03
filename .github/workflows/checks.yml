@@ -5,14 +5,12 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  # The fast checks run as parallel jobs, so the run takes as long as the
+  # slowest one (the browser suite) rather than their sum. Locally the hooks
+  # only check what a commit touches; this workflow checks everything.
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # Placeholders so `next build` can render its pages. No request reaches
-      # Supabase during the build, and no real key belongs in this file.
-      NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -25,23 +23,50 @@ jobs:
       - run: npm run audit:prod
       - run: npm run typecheck
       - run: npm run lint
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       # Every test, including the PGlite (embedded PostgreSQL in WebAssembly)
       # migration and RLS tests under src/lib/supabase, which need no system
       # package; then the coverage floor in scripts/coverage-floor.json.
       - run: npm run test:coverage
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Placeholders so `next build` can render its pages. No request reaches
+      # Supabase during the build, and no real key belongs in this file.
+      NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npm run build
 
   # The P0 flows in a real browser: a production build against e2e/fake-supabase.mjs (the app's migration chain
   # in PGlite), on the fixed clubs and accounts in e2e/fixture.mjs. No real account or service is reached. The tests
-  # run one at a time against one database, so they are split across three jobs, each with its own build and database.
+  # run one at a time against one database, so they are split across four jobs, each with its own build and database.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-    name: e2e (${{ matrix.shard }}/3)
+        shard: [1, 2, 3, 4]
+    name: e2e (${{ matrix.shard }}/4)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -52,7 +77,7 @@ jobs:
       # When apt cannot reach the Ubuntu mirrors, install Chromium alone: the runner image already has its
       # libraries, and only optional fonts are missing.
       - run: npx playwright install --with-deps chromium || npx playwright install chromium
-      - run: npm run test:e2e:full -- --shard=${{ matrix.shard }}/3
+      - run: npm run test:e2e:full -- --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

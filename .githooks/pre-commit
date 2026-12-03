@@ -1,21 +1,46 @@
 #!/bin/sh
-# Runs CI's fast checks on exactly what is being committed: typecheck, lint,
-# and the tests under coverage with the floor in scripts/coverage-floor.json
-# (about a minute). The staged files are checked in a temporary copy, so other
-# uncommitted work in the tree does not affect the result. The audit and the
-# browser suite run in pre-push. Skip in an emergency with
-# `git commit --no-verify`.
+# Fast checks on exactly what is being committed, in a copy of the staged
+# files (other uncommitted work in the tree does not affect the result):
+#   - typecheck, incremental (only what changed since the last commit is
+#     checked again);
+#   - lint, with a content cache (only changed files are linted again);
+#   - the unit tests that import a staged file (`vitest related`), or every
+#     unit test when a migration, the test setup or the dependencies changed.
+# Commits that change no code skip the checks. Coverage, the full test run and
+# the browser suite run in GitHub CI on every push ("Project checks").
 set -e
-. "$(dirname "$0")/snapshot.sh"
 
+staged=$(git diff --cached --name-only --diff-filter=ACMRD)
+code=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|json|sql)$|^package(-lock)?\.json$' || true)
+if [ -z "$code" ]; then
+  echo "pre-commit: no code staged, skipping checks"
+  exit 0
+fi
+
+. "$(dirname "$0")/snapshot.sh"
 snapshot_index
 cd "$SNAPSHOT"
+bin=./node_modules/.bin
 
 echo "pre-commit: typecheck"
-npm run --silent typecheck
+"$bin/tsc" --noEmit
 
 echo "pre-commit: lint"
-npm run --silent lint
+"$bin/eslint" . --max-warnings=0 --cache --cache-strategy content --cache-location "$cache_dir/eslintcache"
 
-echo "pre-commit: tests and coverage floor"
-npm run --silent test:coverage
+# Tests that read files from disk rather than importing them (the migration
+# chain in the PGlite tests) or that depend on the whole setup need every test.
+all_tests='^(migrations/|package(-lock)?\.json$|vitest\.|tsconfig\.json$|src/lib/supabase/__tests__/|scripts/coverage-floor\.json$)'
+if printf '%s\n' "$staged" | grep -Eq "$all_tests"; then
+  echo "pre-commit: unit tests (all: a migration or the test setup changed)"
+  "$bin/vitest" run
+else
+  src=$(git diff --cached --name-only --diff-filter=ACMR -- 'src/*' | grep -E '\.(ts|tsx|json)$' || true)
+  if [ -n "$src" ]; then
+    echo "pre-commit: unit tests related to the staged files"
+    # shellcheck disable=SC2086
+    "$bin/vitest" related --run --passWithNoTests $src
+  else
+    echo "pre-commit: no src change, skipping unit tests"
+  fi
+fi
