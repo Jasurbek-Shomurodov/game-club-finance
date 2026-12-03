@@ -20,7 +20,7 @@ records a withdrawal, a carryover, a reserve deposit or a cash shortage.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| OWN-R01 | Page order: header with the month picker; the "left to take" headline card (total, Earned and Withdrawn tiles, side split bar, Game Club and Bar cards); the six-month trend card; then the withdrawal form (first on phones, sticky right column from `xl`) beside the breakdown table, reserve card, shortages card, bar write-offs card and withdrawal history. | `MoneyTakenPage.tsx` | gap |
+| OWN-R01 | Page order: header with the month picker; the "left to take" headline card (total, Earned and Withdrawn tiles, side split bar, Game Club and Bar cards); the six-month trend card; then the withdrawal form (first on phones; from `xl` a sticky right column capped at the viewport height that scrolls on its own) beside the breakdown table, reserve card, shortages card, bar write-offs card and withdrawal history. | `MoneyTakenPage.tsx` | gap |
 | OWN-R02 | The game club and the bar are never added together, except the owner-approved headline (left to take, earned, withdrawn of both sides) and the history month total. Each side card, the breakdown, shortages and the trend show one side at a time. | `MoneyTakenPage.tsx`, `WithdrawalHistory.tsx` | `src/app/(dashboard)/money-taken/WithdrawalHistory.test.tsx` |
 | OWN-R03 | The trend card is hidden when the six months have no earned or withdrawn figure. | `OwnerProfitTrend.tsx` | gap |
 | OWN-R04 | The withdrawal form, reserve card, shortages card and write-offs card render only for owners. | `MoneyTakenPage.tsx` | gap |

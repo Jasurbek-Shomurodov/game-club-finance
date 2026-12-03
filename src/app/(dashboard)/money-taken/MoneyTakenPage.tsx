@@ -1260,7 +1260,7 @@ export default function MoneyTakenPage() {
               loading ? (
                 <FormSkeleton className="xl:col-start-2 xl:row-start-1" />
               ) : (
-                <Card as="form" onSubmit={handleSubmit} className="h-fit xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1">
+                <Card as="form" onSubmit={handleSubmit} className="h-fit xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain">
                   <SectionHeading
                     title={t('recordTitle')}
                     description={t('notAnExpense')}
