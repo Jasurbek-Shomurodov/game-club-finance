@@ -12,6 +12,7 @@ import { fetchPromotions } from '@/lib/supabase/promotions';
 import { promotionsForProduct } from '@/lib/promotions';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useClub } from '@/components/layout/DashboardShell';
+import { useTypingInField } from '@/components/layout/BottomNav';
 import {
   ActionMenu,
   Avatar,
@@ -804,6 +805,9 @@ export default function ClosingStockPage() {
   ];
   const categoryChipOptions = [{ value: '', label: tc('all') }, ...categoryOptions.map((category) => ({ value: category, label: category }))];
   const hasFilters = Boolean(query.trim() || selectedCategory);
+  // The phone Save bar steps aside while a count is being typed: with the
+  // keyboard up, iOS floats it mid-screen over the fields being edited.
+  const typingInField = useTypingInField();
   const saveDisabled = loading || refreshing || isReadOnly || Boolean(loadError) || rows.length === 0;
   const draftDisabled = saving || loading || refreshing || isReadOnly || Boolean(loadError) || hasSavedCounts;
   // The header shows Submit, Write-off and Save draft; bulk update sits behind "more".
@@ -1326,7 +1330,7 @@ export default function ClosingStockPage() {
             )}
           </Card>
 
-          {canSave && rows.length > 0 && (
+          {canSave && rows.length > 0 && !typingInField && (
             <div className="sticky bottom-[var(--bottom-nav,0px)] z-30 -mx-4 border-t border-gray-200 bg-surface/95 px-4 py-3 backdrop-blur sm:hidden">
               <Button
                 fullWidth

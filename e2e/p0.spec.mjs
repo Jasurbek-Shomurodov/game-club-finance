@@ -1269,6 +1269,12 @@ test.describe('on a phone', () => {
     const [saveBox, barBox] = [await save.boundingBox(), await bar.boundingBox()];
     expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(barBox.y + 1);
     expect(Math.round(barBox.y + barBox.height)).toBe(812);
+    // While a count is typed in, the Save bar steps aside so it never floats over the fields above the keyboard.
+    const countField = page.locator('#main-content input:not([type="hidden"]):visible').first();
+    await countField.focus();
+    await expect(save).toBeHidden();
+    await countField.blur();
+    await expect(save).toBeVisible();
 
     // Everything else is in the menu; while it is open there is one set of links.
     await bar.getByRole('button', { name: 'More' }).click();

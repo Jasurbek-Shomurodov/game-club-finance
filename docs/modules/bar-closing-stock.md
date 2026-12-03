@@ -30,7 +30,7 @@ What is left in the bar at the end of a business day, and therefore what sold, w
 | CLS-R10 | Product cell shows: name, "Made to order" badge, a Gift badge with the names of promotions active for that product, for owners a write-off or correction badge (`Shortage −N`, `Expired −N`, `Correction +N`, note as tooltip), and the unit cost. | `ClosingStockPage.tsx` | `e2e: STOCK-009` (admin sees no badge) |
 | CLS-R11 | On a past date, a saved row whose `added_today` differs from that date's purchase receipts shows a warning badge "Purchases: N" under Added today; the saved snapshot is not changed. | `buildEditableClosingStockRows` (`hasPurchaseMismatch`) in `src/lib/closingStock.ts` | `src/lib/closingStock.test.ts` |
 | CLS-R12 | A footer total row for the filtered rows: product count, stock value, opening, added, giveaways, sold, income, profit (`summarizeStockRows` over the filtered rows). | `ClosingStockPage.tsx` `filteredTotals` | `src/lib/calculations/stock.test.ts` (function); UI gap |
-| CLS-R13 | On phones the table becomes stacked cards (`.stack-table`), each cell labelled with its unit; the steppers take a full line while the day is editable; a sticky bottom Save bar sits above the bottom nav. | `ClosingStockPage.tsx` | `e2e: UI-001`, `e2e: UI-002` |
+| CLS-R13 | On phones the table becomes stacked cards (`.stack-table`), each cell labelled with its unit; the steppers take a full line while the day is editable; a sticky bottom Save bar sits above the bottom nav and steps aside while a field is being typed in, so it never floats over the fields above the keyboard. | `ClosingStockPage.tsx` | `e2e: UI-001`, `e2e: UI-002` |
 
 ### Figures and formulas
 
