@@ -53,7 +53,7 @@ describe('yandexDigestCaption', () => {
 
   it('names the club, date, replies and price-list changes', () => {
     expect(yandexDigestCaption(digest, { total: 14, added: 2, removed: 1, changed: 3, renamed: 4 }))
-      .toBe('🤖 ИИ-бот Pixel Gaming (Матбуотчилар 17): отзывы Яндекс Карт за 26.11.2026. Ответов отправлено: 1. Прайс-лист: 14 позиций, новых 2, убрано 1, цена изменена 3, переименовано 4.');
+      .toBe('🤖 ИИ-бот Pixel Gaming (Матбуотчилар 17): отзывы Яндекс Карт за 26 ноября 2026. Ответов отправлено: 1. Прайс-лист: 14 позиций, новых 2, убрано 1, цена изменена 3, переименовано 4.');
   });
 
   it('writes only the non-zero parts of the price line', () => {
@@ -66,7 +66,7 @@ describe('yandexDigestCaption', () => {
 
   it('leaves out what it does not know', () => {
     expect(yandexDigestCaption({ ...digest, address: null }, null))
-      .toBe('🤖 ИИ-бот Pixel Gaming: отзывы Яндекс Карт за 26.11.2026. Ответов отправлено: 1.');
+      .toBe('🤖 ИИ-бот Pixel Gaming: отзывы Яндекс Карт за 26 ноября 2026. Ответов отправлено: 1.');
   });
 
   it('counts a diff, price changes only', () => {

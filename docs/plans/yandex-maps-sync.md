@@ -66,7 +66,7 @@ migration 140). New branches need nothing else.
   existing `reviewReplyPrompt`/`cleanReply` are reused unchanged.
 - `src/lib/yandexMaps/digest.ts`: builds a `ReviewDigest` per club from the run
   results (`{ rating, reviewCount, results: ReviewReplyResult[] }`) and a
-  caption `🤖 ИИ-бот <club> (<address>): отзывы Яндекс Карт за DD.MM.YYYY.
+  caption `🤖 ИИ-бот <club> (<address>): отзывы Яндекс Карт за 26 ноября 2026.
   Ответов отправлено: N. Прайс-лист: +A / −R / ~C.`. Make the digest image's
   source label a parameter of `renderReviewDigestPng` (default "Google Maps")
   instead of copying the renderer.

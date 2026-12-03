@@ -1,5 +1,8 @@
 import { intlLocaleFor } from '@/lib/formatters';
 
+// Weekday names live with every other date formatter in `@/lib/formatters`.
+export { weekdayShortNames } from '@/lib/formatters';
+
 const percentFormatters = new Map<string, Intl.NumberFormat>();
 
 /** A 0-1 share as a whole percent in the app language ("42%", "42 %"). */
@@ -15,16 +18,4 @@ export function formatPercentShare(share: number, locale: string, digits = 0): s
     percentFormatters.set(key, formatter);
   }
   return formatter.format(Number.isFinite(share) ? share : 0);
-}
-
-/** Short Monday-first weekday names ("Mon", "Пн", "Du") in the app language. */
-export function weekdayShortNames(locale: string): string[] {
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat(intlLocaleFor(locale), { weekday: 'short', timeZone: 'UTC' });
-  } catch {
-    formatter = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
-  }
-  // 2024-01-01 was a Monday.
-  return Array.from({ length: 7 }, (_, index) => formatter.format(new Date(Date.UTC(2024, 0, 1 + index))));
 }

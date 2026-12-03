@@ -52,6 +52,23 @@ const UZBEK_MONTHS_SHORT = [
   'dek',
 ] as const;
 
+// Short Russian month names in the genitive ("2 мая", "2 дек") for a day
+// label; ICU's own short forms ("февр.", "нояб.") are longer and dotted.
+const RUSSIAN_MONTHS_GENITIVE_SHORT = [
+  'янв',
+  'фев',
+  'мар',
+  'апр',
+  'мая',
+  'июн',
+  'июл',
+  'авг',
+  'сен',
+  'окт',
+  'ноя',
+  'дек',
+] as const;
+
 let currentFormatterLocale: FormatterLocale = 'ru';
 
 // Building an Intl formatter costs far more than using one, and a report page
@@ -269,6 +286,40 @@ export function formatMonthShort(value: string | null | undefined, locale?: stri
     .formatToParts(new Date(year, month - 1, 1))
     .find((part) => part.type === 'month')?.value;
   return formattedMonth ?? '-';
+}
+
+/**
+ * Format a date as its day and short month, no year.
+ * Output: "2 Dec", "2 дек", "2 dek"
+ * Use for: dense day axes (the Telegram report charts) where "2 December" does not fit.
+ */
+export function formatDayMonthShort(value: string | Date | null | undefined, locale?: string): string {
+  const date = parseDateValue(value);
+  if (!date) return '-';
+  const appLocale = resolveFormatterLocale(locale);
+  if (appLocale === 'ru') return `${date.getDate()} ${RUSSIAN_MONTHS_GENITIVE_SHORT[date.getMonth()]}`;
+  if (appLocale === 'uz') return `${date.getDate()} ${UZBEK_MONTHS_SHORT[date.getMonth()]}`;
+  // en-GB writes "Sept"; keep every short month three letters.
+  const month = dateTimeFormat('en-US', { month: 'short' })
+    .formatToParts(date)
+    .find((part) => part.type === 'month')?.value;
+  return month ? `${date.getDate()} ${month}` : '-';
+}
+
+/**
+ * Short Monday-first weekday names in the app language.
+ * Output: ["Mon", …], ["пн", …], ["Dush", …]
+ * Use for: weekday bars and calendar heatmap columns.
+ */
+export function weekdayShortNames(locale?: string): string[] {
+  let format: Intl.DateTimeFormat;
+  try {
+    format = dateTimeFormat(intlLocaleFor(locale), { weekday: 'short', timeZone: 'UTC' });
+  } catch {
+    format = dateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  }
+  // 2024-01-01 was a Monday.
+  return Array.from({ length: 7 }, (_, index) => format.format(new Date(Date.UTC(2024, 0, 1 + index))));
 }
 
 export function formatDate(value: string | Date | null | undefined, locale?: string): string {

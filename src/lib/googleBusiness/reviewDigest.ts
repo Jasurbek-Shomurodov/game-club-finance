@@ -6,6 +6,7 @@
 // sends it in its album (migration 173); otherwise it is sent on its own.
 // Every outside call is passed in.
 
+import { formatDateOnly } from '@/lib/formatters';
 import type { ClubReplyOutcome } from './reviewReplies';
 import type { ReviewDigest, ReviewDigestPrevious } from './reviewDigestImage';
 
@@ -49,7 +50,7 @@ export function reviewDigestFromOutcome(club: ReviewDigestClub, outcome: ClubRep
 
 export function reviewDigestCaption(digest: ReviewDigest) {
   const where = digest.address ? ` (${digest.address})` : '';
-  return `🤖 ИИ-бот ${digest.clubName}${where}: отзывы Google Maps за ${digest.digestDate.split('-').reverse().join('.')}. Ответов отправлено: ${digest.replied}.`;
+  return `🤖 ИИ-бот ${digest.clubName}${where}: отзывы Google Maps за ${formatDateOnly(digest.digestDate, 'ru')}. Ответов отправлено: ${digest.replied}.`;
 }
 
 export async function sendReviewDigest(club: ReviewDigestClub, digest: ReviewDigest, deps: ReviewDigestDeps): Promise<ReviewDigestStatus> {

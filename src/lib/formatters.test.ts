@@ -18,6 +18,7 @@ import {
   formatDateRange,
   formatDateShort,
   formatDateTime,
+  formatDayMonthShort,
   formatDecimalInput,
   formatMonthShort,
   formatNumber,
@@ -27,6 +28,7 @@ import {
   parseCurrencyInput,
   parseDecimalInput,
   setFormatterLocale,
+  weekdayShortNames,
 } from './formatters';
 
 beforeEach(() => {
@@ -100,6 +102,24 @@ describe('formatDateShort', () => {
     expect(formatDateShort('2026-06-03', 'ru')).toBe('3 июня');
     expect(formatDateShort('2026-06-03', 'uz')).toBe('3 iyun');
     expect(formatDateShort('2026-07-01', 'uz')).toBe('1 iyul');
+  });
+});
+
+describe('formatDayMonthShort', () => {
+  it('writes the day and a short month in each language', () => {
+    expect(formatDayMonthShort('2026-12-02', 'ru')).toBe('2 дек');
+    expect(formatDayMonthShort('2026-05-09', 'ru')).toBe('9 мая');
+    expect(formatDayMonthShort('2026-12-02', 'uz')).toBe('2 dek');
+    expect(formatDayMonthShort('2026-12-02', 'en')).toBe('2 Dec');
+    expect(formatDayMonthShort('2026-09-02', 'en')).toBe('2 Sep');
+    expect(formatDayMonthShort('', 'ru')).toBe('-');
+  });
+});
+
+describe('weekdayShortNames', () => {
+  it('starts on Monday in the app language', () => {
+    expect(weekdayShortNames('en')).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    expect(weekdayShortNames('ru')).toHaveLength(7);
   });
 });
 

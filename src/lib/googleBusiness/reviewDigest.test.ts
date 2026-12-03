@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { reviewDigestCaption, reviewDigestFromOutcome, sendReviewDigest, type ReviewDigestDeps } from './reviewDigest';
-import { buildReviewDigestBlocks, buildReviewDigestSvg, drawableText, renderReviewDigestPng, russianLongDate, YANDEX_MAPS_DIGEST_SOURCE, type ReviewDigest } from './reviewDigestImage';
+import { buildReviewDigestBlocks, buildReviewDigestSvg, drawableText, renderReviewDigestPng, YANDEX_MAPS_DIGEST_SOURCE, type ReviewDigest } from './reviewDigestImage';
 import type { ClubReplyOutcome } from './reviewReplies';
 
 const CLUB = { clubId: 'club-1', clubName: 'Pixel Gaming', address: 'Matbuotchilar 17' };
@@ -105,8 +105,7 @@ describe('buildReviewDigestSvg', () => {
 });
 
 describe('text helpers', () => {
-  it('formats the date in Russian and drops emoji', () => {
-    expect(russianLongDate('2026-11-18')).toBe('18 ноября 2026');
+  it('drops emoji', () => {
     expect(drawableText('Super 🔥 joy')).toBe('Super joy');
   });
 });

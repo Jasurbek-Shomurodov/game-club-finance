@@ -2,6 +2,7 @@
 // Google digest layout (reviewDigestImage.ts, drawn with the Yandex source),
 // filled from `replies-<orgId>.json` and the price-list diff. Pure.
 
+import { formatDateOnly } from '@/lib/formatters';
 import type { ReviewDigest } from '@/lib/googleBusiness/reviewDigestImage';
 import type { YandexPriceDiff } from './priceList';
 import { yandexReviewDateIso, type YandexReplyFile } from './reviews';
@@ -87,10 +88,10 @@ export function priceCaptionLine(price: YandexPriceDiffCounts): string {
   return `Прайс-лист: ${parts.length ? parts.join(', ') : 'без изменений'}.`;
 }
 
-/** `🤖 ИИ-бот <club> (<address>): отзывы Яндекс Карт за DD.MM.YYYY. Ответов отправлено: N. Прайс-лист: …` */
+/** `🤖 ИИ-бот <club> (<address>): отзывы Яндекс Карт за 2 декабря 2026. Ответов отправлено: N. Прайс-лист: …` */
 export function yandexDigestCaption(digest: ReviewDigest, price: YandexPriceDiffCounts | null): string {
   const where = digest.address ? ` (${digest.address})` : '';
-  const date = digest.digestDate.split('-').reverse().join('.');
+  const date = formatDateOnly(digest.digestDate, 'ru');
   const priceLine = price ? ` ${priceCaptionLine(price)}` : '';
   return `🤖 ИИ-бот ${digest.clubName}${where}: отзывы Яндекс Карт за ${date}. Ответов отправлено: ${digest.replied}.${priceLine}`;
 }

@@ -177,7 +177,7 @@ skips that club for the rest of the business date unless `--resend` is given.
    "Яндекс Карты", with the card's rating, review count, replies sent and
    each review with its reply (newest first, up to 12, then "…и ещё N"),
    captioned
-   `🤖 ИИ-бот <club> (<address>): отзывы Яндекс Карт за DD.MM.YYYY. Ответов отправлено: N. Прайс-лист: 14 позиций, новых 2, убрано 1, цена изменена 3, переименовано 4.`
+   `🤖 ИИ-бот <club> (<address>): отзывы Яндекс Карт за 26 ноября 2026. Ответов отправлено: N. Прайс-лист: 14 позиций, новых 2, убрано 1, цена изменена 3, переименовано 4.`
    with only the non-zero parts of the price line (the price part only when
    the plan is marked `"uploaded": true` and had a saved current list to diff
    against). The image does not promise a daily time: this run is manual. The date is the club's business

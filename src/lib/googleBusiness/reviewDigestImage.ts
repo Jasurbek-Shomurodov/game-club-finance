@@ -5,6 +5,7 @@
 
 import '@/lib/telegram/reportFontConfig';
 import sharp from 'sharp';
+import { formatDateOnly } from '@/lib/formatters';
 import type { ReviewReplyResult } from './reviewReplies';
 
 /** What one club's day looks like, saved in `google_review_digests`. */
@@ -95,14 +96,6 @@ function plural(n: number, one: string, few: string, many: string) {
 function signed(value: number, digits = 0) {
   const fixed = Math.abs(value).toFixed(digits).replace('.', ',');
   return `${value > 0 ? '+' : value < 0 ? '−' : ''}${fixed}`;
-}
-
-/** `18 ноября 2026` for an ISO date, without the trailing "г.". */
-export function russianLongDate(iso: string) {
-  const date = new Date(`${iso}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(date).replace(/\s*г\.$/, '');
 }
 
 /**
@@ -290,7 +283,7 @@ export function buildReviewDigestSvg(
   const cardHeight = footerTop + 70 - CARD_X;
   const height = cardHeight + CARD_X * 2;
   const cardWidth = WIDTH - CARD_X * 2;
-  const subtitle = [russianLongDate(digest.digestDate), drawableText(digest.address) || null].filter(Boolean).join(' · ');
+  const subtitle = [formatDateOnly(digest.digestDate, 'ru'), drawableText(digest.address) || null].filter(Boolean).join(' · ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}">
   <rect width="${WIDTH}" height="${height}" fill="${COLORS.page}"/>
   <g font-family="Noto Sans">

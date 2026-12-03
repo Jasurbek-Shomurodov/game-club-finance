@@ -2,7 +2,7 @@ import './reportFontConfig';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { formatCurrency } from '../formatters';
+import { formatCurrency, formatDayMonthShort } from '../formatters';
 import type { LowStockProduct } from '../calculations/stock';
 import { BAR_COST_TARGET, OTHER_CATEGORY } from '../calculations/financialAnalysis';
 import { BAR_LEFT, GAME_CLUB_LEFT, type DrillSankey } from '../calculations/sankeyDrill';
@@ -35,10 +35,6 @@ const ORANGE = '#F2A878';
 const PURPLE = '#B09FFA';
 const SLATE = '#C1CDC4';
 const AMBER = '#DFB883';
-
-const RUSSIAN_MONTHS_GENITIVE_SHORT = [
-  'янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
-];
 
 function escapeXml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
@@ -352,8 +348,7 @@ function niceAxisMax(value: number): number {
 }
 
 function dayLabel(date: string): string {
-  const month = Number(date.slice(5, 7));
-  return `${Number(date.slice(8, 10))} ${RUSSIAN_MONTHS_GENITIVE_SHORT[month - 1] ?? ''}`;
+  return formatDayMonthShort(date, 'ru');
 }
 
 function incomeChart(
