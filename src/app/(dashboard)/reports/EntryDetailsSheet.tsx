@@ -5,6 +5,7 @@ import { Check, HandCoins, PiggyBank } from 'lucide-react';
 import {
   Badge,
   Button,
+  ButtonLink,
   Card,
   DatePicker,
   DetailHero,
@@ -106,6 +107,11 @@ export interface EntryDetailsProps {
   onCollect: (amounts: EntryCollectAmounts, which: NonNullable<EntryCollecting>) => void;
   /** Which money paid an expense (`expenseMoneySource`), shown read-only; null for any other entry. */
   moneySource?: ExpenseMoneySource | null;
+  /**
+   * Where a salary payment's expense is deleted: the employee's salary page
+   * (the history needs a reason). Null until it is known; Salaries then.
+   */
+  salaryHref?: string | null;
 }
 
 /** The collect in flight from the sheet. */
@@ -207,12 +213,15 @@ export function EntryDetailsBody({
   collecting,
   onCollect,
   moneySource = null,
+  salaryHref = null,
 }: Omit<EntryDetailsProps, 'entry' | 'onClose'> & { entry: NonNullable<EntryDetailsProps['entry']> }) {
   const t = useTranslations('reports');
   const tc = useTranslations('common');
   const te = useTranslations('expenses');
+  const tn = useTranslations('nav');
   const { locale } = useAppLocale();
   const { activity } = entry;
+  const isSalaryPayment = activity.source === 'expense' && activity.category === 'salary';
   const actions = collectActionsOf(entry, { canCollect, collectedMethods, reservedMethods, collectedAmounts, till, day });
   const methodRows = entryMethodRows(activity.paymentBreakdown);
   const showCollected = canCollect && isGameClubIncomeEntry(activity) && collectedThatDay > 0;
@@ -220,6 +229,19 @@ export function EntryDetailsBody({
   return (
     <div className="space-y-5">
       {error && <InlineAlert variant="danger">{error}</InlineAlert>}
+      {/* A salary payment is deleted with its salary entry, never here: say where. */}
+      {isSalaryPayment && (
+        <InlineAlert
+          variant="info"
+          action={(
+            <ButtonLink variant="outline" size="sm" href={salaryHref ?? '/salaries'}>
+              {tn('salaries')}
+            </ButtonLink>
+          )}
+        >
+          {t('salaryPaymentProtected')}
+        </InlineAlert>
+      )}
       {closedBy !== null && (
         <InlineAlert variant="danger" title={t('dayClosed')}>
           {t('dayClosedDetails', { name: closedBy })}

@@ -158,7 +158,7 @@ import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
-import { collectedHref, moneyDetailsHref } from '@/lib/detailLinks';
+import { collectedHref, employeeSalaryHref, moneyDetailsHref } from '@/lib/detailLinks';
 import dynamic from 'next/dynamic';
 import { ChartCard } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
@@ -301,6 +301,11 @@ function requestedCategoryFilters(category: string | undefined): MoneyReportCate
 /** Every payment method in the order the cards show them, dollars last. */
 const REPORT_PAYMENT_METHODS: readonly ReportPaymentMethod[] = ['cash', 'terminal', 'card', 'playstation', 'usd'];
 
+/** An expense Salaries created for a payment; it is deleted there, with its salary entry. */
+function isSalaryPayment(activity: MoneyReportActivity): boolean {
+  return activity.source === 'expense' && activity.category === 'salary';
+}
+
 /** A `?source` filter from a money-flow link: only expenses paid from that side's money. */
 function requestedSourceFilter(source: string | undefined): ExpenseSourceFilter {
   return source === 'game_club' || source === 'bar' ? source : null;
@@ -408,6 +413,33 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const { confirm, confirmDialog } = useConfirm();
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<{ activity: MoneyReportActivity; date: string } | null>(null);
+  /** The employee salary page that deletes the open salary payment, once read. */
+  const [salaryLink, setSalaryLink] = useState<{ expenseId: string; href: string } | null>(null);
+  const salaryExpenseId = selectedEntry && isSalaryPayment(selectedEntry.activity) ? selectedEntry.activity.id : null;
+  useEffect(() => {
+    if (!salaryExpenseId || !selectedClubId) return;
+    let cancelled = false;
+    void (async () => {
+      const supabase = createClient();
+      const { data: expense } = await supabase
+        .from('expenses')
+        .select('salary_entry_id')
+        .eq('club_id', selectedClubId)
+        .eq('id', salaryExpenseId)
+        .maybeSingle();
+      const salaryEntryId = (expense as { salary_entry_id?: string | null } | null)?.salary_entry_id;
+      if (!salaryEntryId || cancelled) return;
+      const { data: entry } = await supabase
+        .from('salary_entries')
+        .select('employee_id')
+        .eq('club_id', selectedClubId)
+        .eq('id', salaryEntryId)
+        .maybeSingle();
+      const employeeId = (entry as { employee_id?: string | null } | null)?.employee_id;
+      if (employeeId && !cancelled) setSalaryLink({ expenseId: salaryExpenseId, href: employeeSalaryHref(employeeId) });
+    })().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [salaryExpenseId, selectedClubId]);
   /** The day figure the owner tapped, to see its entries and leave some out. */
   const [dayBreakdown, setDayBreakdown] = useState<{ date: string; figure: DayFigure } | null>(null);
   /** The payment method card the owner tapped, to list the days that moved it. */
@@ -927,6 +959,13 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   async function handleDeleteActivity(activity: MoneyReportActivity, date: string) {
     if (!isOwner || !selectedClubId || !activity.id || activity.source === 'debt_payment') return;
     if (deletePending.current) return;
+    // A salary payment is deleted from the employee's salary history, with a
+    // reason (the API refuses it here): open the entry, which says so and links there.
+    if (isSalaryPayment(activity)) {
+      setActionError('');
+      setSelectedEntry({ activity, date });
+      return;
+    }
     const clubId = selectedClubId;
     const confirmed = await confirm({
       title: tc('delete'),
@@ -998,6 +1037,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       if (currentClubId.current !== clubId) return;
       if (deleteError) {
         setActionError(deleteError);
+        // The page alert sits above the table, often off screen: say it where the owner looks.
+        if (!selectedEntry) showToast(deleteError, 'error');
         return;
       }
 
@@ -1005,7 +1046,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       showToast(t('entryDeleted'));
       await reloadReport({ silent: true });
     } catch {
-      if (currentClubId.current === clubId) setActionError(t('deleteError'));
+      if (currentClubId.current === clubId) {
+        setActionError(t('deleteError'));
+        if (!selectedEntry) showToast(t('deleteError'), 'error');
+      }
     } finally {
       deletePending.current = false;
       setDeletingKey(null);
@@ -2055,6 +2099,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         collectedThatDay={selectedEntry ? collectedOn(reportRows.collectedMoves, selectedEntry.date) : 0}
         collecting={entryCollecting}
         onCollect={(amounts, which) => void handleEntryCollect(amounts, which)}
+        salaryHref={salaryLink && salaryLink.expenseId === selectedEntry?.activity.id ? salaryLink.href : null}
         moneySource={selectedEntry?.activity.kind === 'expense' ? expenseMoneySource({
           paidFromReserve: selectedEntry.activity.paidFromReserve,
           paymentMethod: selectedEntry.activity.paymentMethod,

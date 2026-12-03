@@ -104,6 +104,17 @@ describe('EntryDetailsBody', () => {
     }
   });
 
+  it('says a salary payment is deleted from the employee\'s salary history, and links there', () => {
+    const salary: MoneyReportActivity = { ...expense, id: 's1', category: 'salary', comment: 'Izzat' };
+    const html = render({ activity: salary, salaryHref: '/salaries/employees/emp-1' });
+    expect(html).toContain(messages.reports.salaryPaymentProtected.replace(/'/g, '&#x27;'));
+    expect(html).toContain('href="/salaries/employees/emp-1"');
+    // Before the employee is known, it links to Salaries.
+    expect(render({ activity: salary })).toContain('href="/salaries"');
+    // An ordinary expense has no such note.
+    expect(render({ activity: expense })).not.toContain('href="/salaries');
+  });
+
   it('shows no paid-from row without a money source', () => {
     expect(render({ activity: expense, moneySource: null })).not.toContain(messages.expenses.paymentSource);
     expect(render()).not.toContain(messages.expenses.paymentSource);
