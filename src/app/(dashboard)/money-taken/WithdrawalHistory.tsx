@@ -7,7 +7,8 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { Badge, Button, EmptyState, IconButton, IconChip, Modal, SectionHeading, SegmentedControl, TappableSurface, toneClasses } from '@/components/PresentationFoundation';
 import { reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
 import { investedBySourceForMonth, withdrawnBySourceForMonth, type InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
-import { capitalizeFirst, formatCurrency, formatDateTime, formatYearMonth } from '@/lib/formatters';
+import { capitalizeFirst, formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
+import { dayRange, reportsHref, reserveHistoryHref } from '@/lib/detailLinks';
 import { cn, previousYearMonth } from '@/lib/utils';
 import {
   OWNER_WITHDRAWAL_SOURCES,
@@ -24,7 +25,51 @@ export type HistoryRow =
   | { kind: 'withdrawal'; id: string; month: string; withdrawal: OwnerWithdrawal }
   | { kind: 'carryover'; id: string; month: string; carryover: OwnerProfitCarryover };
 
+/**
+ * Investments and reserve entries listed beside withdrawals, so every month the
+ * month cards count has its entries. Their home is Reports and the Reserve
+ * page: here they only link there, with no delete.
+ */
+export type LinkedHistoryRow =
+  | { kind: 'investment'; id: string; month: string; date: string; source: OwnerWithdrawalSource; amount: number }
+  | { kind: 'reserve'; id: string; month: string; entry: OwnerReserveEntry };
+
+type ListRow = HistoryRow | LinkedHistoryRow;
+
 type SourceFilter = OwnerWithdrawalSource | 'all';
+
+/** Investment and reserve rows in the months the cards count them: investments by date, reserve entries by profit month. */
+export function linkedHistoryRows(
+  investments: readonly InvestmentRow[],
+  reserveEntries: readonly OwnerReserveEntry[],
+): LinkedHistoryRow[] {
+  return [
+    ...investments.map((row, index): LinkedHistoryRow => ({
+      kind: 'investment',
+      id: `investment:${index}`,
+      month: row.date.slice(0, 7),
+      date: row.date,
+      source: row.payment_source === 'bar' ? 'bar' : 'game_club',
+      amount: Number(row.amount ?? 0),
+    })),
+    ...reserveEntries.map((entry): LinkedHistoryRow => ({
+      kind: 'reserve', id: entry.id, month: entry.period_month.slice(0, 7), entry,
+    })),
+  ];
+}
+
+/** Newest first within a month: a dated entry sorts by its day, the rest by when they were made. */
+function rowSortKey(row: ListRow): string {
+  if (row.kind === 'investment') return row.date;
+  if (row.kind === 'reserve') return row.entry.entry_date ?? row.entry.created_at;
+  return historyCreatedAt(row);
+}
+
+const rowSource = (row: ListRow): OwnerWithdrawalSource => {
+  if (row.kind === 'investment') return row.source;
+  if (row.kind === 'reserve') return row.entry.source;
+  return row.kind === 'withdrawal' ? row.withdrawal.source : row.carryover.source;
+};
 
 
 export function historyCreatedAt(row: HistoryRow): string {
@@ -66,6 +111,7 @@ export function WithdrawalHistory({
 }: WithdrawalHistoryProps) {
   const t = useTranslations('moneyTaken');
   const tc = useTranslations('common');
+  const tr = useTranslations('ownerReserve');
   const { locale } = useAppLocale();
   const baseId = useId();
   const [filter, setFilter] = useState<SourceFilter>('all');
@@ -73,8 +119,10 @@ export function WithdrawalHistory({
   const [selected, setSelected] = useState<HistoryRow | null>(null);
 
   const entry = (row: HistoryRow) => (row.kind === 'withdrawal' ? row.withdrawal : row.carryover);
-  const visibleRows = filter === 'all' ? rows : rows.filter((row) => entry(row).source === filter);
-  const months: Array<{ month: string; rows: HistoryRow[] }> = [];
+  const allRows: ListRow[] = [...rows, ...linkedHistoryRows(investments, reserveEntries)]
+    .sort((a, b) => b.month.localeCompare(a.month) || rowSortKey(b).localeCompare(rowSortKey(a)));
+  const visibleRows = filter === 'all' ? allRows : allRows.filter((row) => rowSource(row) === filter);
+  const months: Array<{ month: string; rows: ListRow[] }> = [];
   for (const row of visibleRows) {
     const last = months.at(-1);
     if (last?.month === row.month) last.rows.push(row);
@@ -91,7 +139,7 @@ export function WithdrawalHistory({
     return { game_club: reservedNet(bySource.game_club), bar: reservedNet(bySource.bar) };
   };
   // Withdrawn, invested and reserved per month for the chosen source: this and last month always, then every month with history.
-  const monthTotals = [...new Set([currentMonth, lastMonth, ...rows.map((row) => row.month)])]
+  const monthTotals = [...new Set([currentMonth, lastMonth, ...allRows.map((row) => row.month)])]
     .sort((a, b) => b.localeCompare(a))
     .map((month) => ({
       month,
@@ -127,7 +175,7 @@ export function WithdrawalHistory({
           <IconChip icon={History} />
           <SectionHeading title={t('historyTitle')} description={t('historyDescription')} />
         </div>
-        {rows.length > 0 ? (
+        {allRows.length > 0 ? (
           <SegmentedControl
             label={t('historyFilter')}
             variant="chips"
@@ -179,7 +227,7 @@ export function WithdrawalHistory({
 
       {months.length === 0 ? (
         <div className="p-4 sm:p-5">
-          <EmptyState compact title={rows.length === 0 ? t('noHistory') : t('noHistoryForSource')} />
+          <EmptyState compact title={allRows.length === 0 ? t('noHistory') : t('noHistoryForSource')} />
         </div>
       ) : (
         <div className="divide-y divide-gray-100">
@@ -293,6 +341,59 @@ export function WithdrawalHistory({
                 {open ? (
                   <ul id={panelId} className="divide-y divide-gray-100">
                     {monthRows.map((row) => {
+                      if (row.kind === 'investment' || row.kind === 'reserve') {
+                        const reserve = row.kind === 'reserve' ? row.entry : null;
+                        const source = rowSource(row);
+                        const amount = reserve ? Number(reserve.amount) : (row.kind === 'investment' ? row.amount : 0);
+                        const isReturn = reserve?.kind === 'return';
+                        const ReserveMethodIcon = reserve?.payment_method ? METHOD_ICONS[reserve.payment_method] : null;
+                        const title = reserve ? tr(`kinds.${reserve.kind}`) : t('historyMonthInvested');
+                        const day = row.kind === 'investment' ? row.date : reserve?.entry_date;
+                        return (
+                          <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+                            <TappableSurface
+                              href={row.kind === 'investment'
+                                ? reportsHref(dayRange(row.date), { category: 'investments', source })
+                                : reserveHistoryHref()}
+                              chevron={false}
+                              label={`${title}: ${t(`sources.${source}`)} · ${formatCurrency(amount)} ${tc('currency')}`}
+                              className="min-w-0 flex-1 rounded-lg"
+                            >
+                              <span className="flex items-start gap-3">
+                                <IconChip icon={reserve ? PiggyBank : Sprout} tone={SOURCE_TONES[source]} />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-gray-900">{title}</span>
+                                    <Badge size="sm" variant="outline">{t(`sources.${source}`)}</Badge>
+                                    {reserve?.payment_method && ReserveMethodIcon ? (
+                                      <Badge size="sm" variant="outline" icon={<ReserveMethodIcon size={12} aria-hidden="true" />}>
+                                        {reserve.payment_method === 'usd' ? t('dollars') : methodLabel(reserve.payment_method)}
+                                      </Badge>
+                                    ) : null}
+                                  </div>
+                                  {reserve?.comment ? (
+                                    <p className="mt-1 flex gap-1.5 text-sm leading-5 text-gray-600">
+                                      <MessageSquareText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
+                                      <span className="min-w-0 break-words">{reserve.comment}</span>
+                                    </p>
+                                  ) : null}
+                                  <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+                                    <Clock size={12} aria-hidden="true" />
+                                    {day ? formatDateOnly(day, locale) : formatDateTime(reserve?.created_at, locale)}
+                                  </p>
+                                </div>
+                                <p className="shrink-0 whitespace-nowrap pt-1 text-right text-base font-bold tabular-nums text-gray-600 sm:text-lg">
+                                  {isReturn ? '−' : ''}{formatCurrency(amount)}
+                                  <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
+                                </p>
+                                <ChevronRight size={15} aria-hidden="true" className="mt-2 shrink-0 text-gray-400" />
+                              </span>
+                            </TappableSurface>
+                            {/* No delete here: these entries are changed on Reports and the Reserve page. */}
+                            <span aria-hidden="true" className="w-8 shrink-0" />
+                          </li>
+                        );
+                      }
                       const item = entry(row);
                       const SourceIcon = row.kind === 'carryover' ? CalendarArrowUp : SOURCE_ICONS[item.source];
                       const MethodIcon = item.payment_method ? METHOD_ICONS[item.payment_method] : null;

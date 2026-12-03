@@ -5,7 +5,7 @@ import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
 import type { OwnerReserveEntry, OwnerWithdrawal } from '@/types';
 import type { InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
-import { WithdrawalHistory, type HistoryRow } from './WithdrawalHistory';
+import { WithdrawalHistory, linkedHistoryRows, type HistoryRow } from './WithdrawalHistory';
 
 const withdrawal = (id: string, source: OwnerWithdrawal['source'], amount: number): OwnerWithdrawal => ({
   id, club_id: 'club', period_month: '2026-11-01', source, payment_method: source === 'game_club' ? 'cash' : null,
@@ -25,12 +25,12 @@ const investments: InvestmentRow[] = [
 const reserveEntries = [deposit('r1', 'game_club', 250_000), deposit('r2', 'bar', 40_000)];
 const rows: HistoryRow[] = withdrawals.map((item) => ({ kind: 'withdrawal', id: item.id, month: '2026-11', withdrawal: item }));
 
-function render() {
+function render(historyRows: HistoryRow[] = rows) {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages}>
         <WithdrawalHistory
-          rows={rows}
+          rows={historyRows}
           currentMonth="2026-11"
           withdrawals={withdrawals}
           investments={investments}
@@ -57,5 +57,26 @@ describe('WithdrawalHistory under "All"', () => {
     // Never the two sides added together.
     expect(html).not.toContain('370 000');
     expect(html).not.toContain('290 000');
+  });
+});
+
+describe('WithdrawalHistory months', () => {
+  it('lists a month that has only investments and reserve entries, with those entries', () => {
+    // No withdrawals or carryovers at all: November still gets its month group.
+    const html = render([]);
+    expect(html).not.toContain('No profit has been withdrawn yet.');
+    expect(html).toContain('aria-label="November 2026"');
+    expect(html).toContain('4 entries');
+  });
+
+  it('puts investments in their date month and reserve entries in their profit month', () => {
+    const linked = linkedHistoryRows(
+      [{ date: '2026-10-31', amount: '5000', payment_source: null }],
+      [{ ...deposit('r9', 'bar', 10), period_month: '2026-09-01', entry_date: '2026-10-02' }],
+    );
+    expect(linked).toEqual([
+      { kind: 'investment', id: 'investment:0', month: '2026-10', date: '2026-10-31', source: 'game_club', amount: 5000 },
+      expect.objectContaining({ kind: 'reserve', id: 'r9', month: '2026-09' }),
+    ]);
   });
 });

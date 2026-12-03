@@ -1741,7 +1741,7 @@
     "deleted": "Foyda olish yozuvi o'chirildi.",
     "deleteConfirm": "Ushbu yozuv o'chirilsinmi? Miqdor shu oyning mavjud qoldig'iga qaytadi.",
     "historyTitle": "Olingan foyda tarixi",
-    "historyDescription": "Oylar bo‘yicha yechib olingan va keyingi oyga o‘tkazilgan summalar. Operatsion xarajatlardan alohida hisoblanadi.",
+    "historyDescription": "Oylar bo‘yicha yechib olingan, keyingi oyga o‘tkazilgan, investitsiya qilingan va jamg‘armaga qo‘yilgan summalar. Operatsion xarajatlardan alohida hisoblanadi.",
     "noHistory": "Hali foyda olinmagan.",
     "loadError": "Egasi foydasi qoldiqlarini yuklab bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.",
     "saveError": "Pul olishni qayd etib bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.",

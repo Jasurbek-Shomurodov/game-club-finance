@@ -1741,7 +1741,7 @@
     "deleted": "Profit withdrawal deleted.",
     "deleteConfirm": "Delete this withdrawal record? The amount will return to that month's available balance.",
     "historyTitle": "Profit withdrawal history",
-    "historyDescription": "Withdrawals and amounts moved to the next month, by month. Kept separate from operating expenses.",
+    "historyDescription": "Withdrawals, amounts moved to the next month, investments and reserve entries, by month. Kept separate from operating expenses.",
     "noHistory": "No profit has been withdrawn yet.",
     "loadError": "Could not load owner profit balances. Check your connection and try again.",
     "saveError": "Could not record the withdrawal. Check your connection and try again.",
