@@ -71,6 +71,24 @@ describe('/api/money-collections', () => {
     }));
   });
 
+  it('collects the bar\'s cash on a line of its own, never in the Game Club sum', async () => {
+    const { rpc } = mockSupabase();
+    expect((await call({ ...body, amounts: { cash: 3_000_000, bar: 700_000 } })).status).toBe(201);
+    expect(rpc).toHaveBeenCalledWith('collect_money', expect.objectContaining({ p_amounts: { cash: 3_000_000, bar: 700_000 } }));
+    const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
+    expect(text).toContain('Деньги собраны: 3 000 000 сум');
+    expect(text).toContain('🍺 Бар: 700 000 сум');
+    expect(text).not.toContain('3 700 000');
+  });
+
+  it('collects the bar alone without a Game Club sum', async () => {
+    mockSupabase();
+    expect((await call({ ...body, amounts: { bar: 450_000 } })).status).toBe(201);
+    const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
+    expect(text.split('\n')[0]).toBe('💼 Деньги собраны');
+    expect(text).toContain('🍺 Бар: 450 000 сум');
+  });
+
   it('does not notify twice for a retried request', async () => {
     mockSupabase({ rpcResult: { data: false, error: null } });
     expect((await call(body)).status).toBe(200);
@@ -195,6 +213,8 @@ describe('/api/money-collections', () => {
         [],
         [{ ...part, requestId: 'x' }],
         [{ ...part, method: 'usd' }],
+        // A one-tap collect is a Game Club income entry's; the bar is collected through the form.
+        [{ ...part, method: 'bar' }],
         [{ ...part, amount: 0 }],
         [{ ...part, amount: 1.5 }],
         [part, { ...part, requestId: CARD }],

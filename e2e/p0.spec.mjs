@@ -1340,6 +1340,9 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   // Every method starts at everything the kassa holds.
   await expect(dialog.locator('#collect-cash')).toHaveValue(uzs(1_280_000));
   await expect(dialog.locator('#collect-terminal')).toHaveValue(uzs(850_000));
+  // The bar's cash is a row of its own, filled with the bar till (sales 156 000 - stock bought 108 000 = 48 000): left for later here.
+  await expect(dialog.locator('#collect-bar')).toHaveValue(uzs(expected.barSales - expected.stockPurchaseCost));
+  await dialog.locator('#collect-bar').fill('');
   await dialog.locator('#collect-cash').fill('1000000');
   await dialog.getByRole('button', { name: 'Mark as collected' }).click();
   await expect(page.getByText('Money collected')).toBeVisible();
@@ -1378,6 +1381,20 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(page.getByRole('table').filter({ hasText: 'Collected by' })).toContainText(uzs(2_370_000));
   // The card first, then the split bar's legend naming the same share.
   await expect(page.getByText('Paid from collected').first()).toBeVisible();
+
+  // The bar's cash is collected on its own line (cash left with the admin): its tile shows it, the Game Club total does not.
+  const barTill = expected.barSales - expected.stockPurchaseCost;
+  await page.getByRole('button', { name: 'Collect money', exact: true }).click();
+  const barDialog = page.getByRole('dialog', { name: 'Collect money from the admin' });
+  await expect(barDialog.locator('#collect-bar')).toHaveValue(uzs(barTill));
+  await barDialog.locator('#collect-cash').fill('');
+  await barDialog.getByRole('button', { name: 'Mark as collected' }).click();
+  await expect(barDialog).toBeHidden();
+  await expect(withCollector).toContainText(uzs(barTill));
+  await expect(withCollector).toContainText(uzs(1_470_000));
+  await expect(withCollector).not.toContainText(uzs(1_470_000 + barTill));
+  const barRows = await (await restAs(accounts.owner, 'GET', `money_collections?select=amount&club_id=eq.${clubs.arcade.id}&payment_method=eq.bar`)).json();
+  expect(barRows).toEqual([{ amount: barTill }]);
 
   // Last month's period shows what the collector held on its last day (nothing), and today's money
   // cannot be moved from there.

@@ -2,7 +2,13 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildMoneyCollectedNotice, sendClubNotice } from '@/lib/telegram/entryChangeNotification';
-import { COLLECTED_METHODS, isCollectedMethod, type CollectedMethod } from '@/lib/calculations/collectedMoney';
+import {
+  COLLECTED_METHODS,
+  isCollectedLine,
+  isCollectedMethod,
+  type CollectedLine,
+  type CollectedMethod,
+} from '@/lib/calculations/collectedMoney';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,12 +25,12 @@ function errorResponse(code: keyof typeof ERRORS) {
   return Response.json({ code }, { status: ERRORS[code] });
 }
 
-/** Whole positive sums per method; null when the body is malformed or takes nothing. */
-function readAmounts(value: unknown): Partial<Record<CollectedMethod, number>> | null {
+/** Whole positive sums per line (a Game Club method, or `bar` for the bar's cash, 201); null when the body is malformed or takes nothing. */
+function readAmounts(value: unknown): Partial<Record<CollectedLine, number>> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const amounts: Partial<Record<CollectedMethod, number>> = {};
+  const amounts: Partial<Record<CollectedLine, number>> = {};
   for (const [method, amount] of Object.entries(value)) {
-    if (!isCollectedMethod(method) || typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0) return null;
+    if (!isCollectedLine(method) || typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0) return null;
     if (amount > 0) amounts[method] = amount;
   }
   return Object.keys(amounts).length > 0 ? amounts : null;
@@ -96,7 +102,8 @@ function refusalOf(error: CollectRpcError, context: { clubId: string; date: stri
  *
  * Two bodies:
  * - `{ clubId, requestId, date, amounts, comment? }`: one collect of several
- *   methods (the Collect money form), saved together or not at all.
+ *   methods (the Collect money form), saved together or not at all. `bar`
+ *   takes the bar's cash (201); the notice keeps it out of the Game Club sum.
  * - `{ clubId, date, parts: [{ requestId, method, amount }], comment? }`: the
  *   one-tap collect of an income entry, one `collect_money` call per method
  *   in order, stopping at the first refusal. The reply names the methods
@@ -120,7 +127,7 @@ export async function POST(request: Request) {
   }
   const { clubId, date } = body;
   const comment = typeof body.comment === 'string' && body.comment.trim() ? body.comment.trim() : null;
-  const notify = (amounts: Partial<Record<CollectedMethod, number>>) => after(async () => sendClubNotice(
+  const notify = (amounts: Partial<Record<CollectedLine, number>>) => after(async () => sendClubNotice(
     clubId,
     buildMoneyCollectedNotice(date, amounts, await actorName(supabase, user), comment),
     { date, action: 'money_collected' },

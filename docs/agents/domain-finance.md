@@ -334,6 +334,26 @@ The 096 day tick no longer stands for money: it only closes the day (097) and
 is labelled "Close the day". Migration 169 recorded, for every month with
 ticked days, the till's balance at the end of the last ticked day as collected.
 
+The bar's cash (migration 201) is a collected line of its own, `bar`, beside
+the four Game Club methods, with the same till/collected split:
+
+```text
+bar till      = bar sales - stock bought (from 2026-07-02) - bar expenses (not from the reserve, not from collected)
+                - bar reserve deposits + returns (not from collected) - bar collections
+bar collected = bar collections - bar expenses paid from collected (cash) - bar deposits from collected
+bar till + bar collected = bar money left
+```
+
+`collect_money` and `move_collected_to_reserve` accept `bar` (a bar reserve
+deposit: `source = 'bar'`, no method); `get_collection_balances` returns a
+`bar` key. Ordinary bar expenses may still take the bar till below zero; only a
+bar collection is refused while a later day of the month reads below zero.
+A bar deposit from Owner Profit goes through `deposit_bar_profit_to_reserve`
+(198's split for the bar): the bar till's part first, the rest from collected
+bar money.
+Bar money is never added into a Game Club total: `ByCollectedMethod.total` is
+Game Club only and the bar sits in `.bar`.
+
 ## Debts
 
 - New debts begin unpaid with `paid_amount = 0` and the full amount remaining.

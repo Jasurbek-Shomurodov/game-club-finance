@@ -588,14 +588,14 @@
     "collectionMarkConfirm": "{date} yopilsinmi? Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi. Pul olish uchun «Pulni olish» tugmasidan foydalaning.",
     "collectionUndo": "Kunni qayta ochish",
     "collectionUndoConfirm": "{date} o‘zgartirish uchun qayta ochilsinmi? O‘sha kuni yig‘ilgan klub puli admin kassasiga qaytadi, allaqachon sarflangan yoki jamg‘armaga o‘tkazilgan puldan tashqari.",
+    "collectedBy": "Yopdi: {name}",
+    "collectionSaved": "Kun yopildi",
+    "collectionUndone": "Kun qayta ochildi",
     "collectionReturnedToast": "Kun qayta ochildi. Kassaga qaytdi: {parts}",
     "collectionKept": "Yig‘ilganligicha qoldi: {parts}. Bu pul allaqachon sarflangan yoki jamg‘armaga o‘tkazilgan, shuning uchun kassaga qaytmadi. Avval uni bekor qiling, so‘ng «Yig‘ilgan pul» sahifasida yig‘ishni bekor qiling.",
     "collectionReopenFailed": "{date} qayta ochildi, lekin {parts} yig‘ilganligicha qoldi: uni kassaga qaytarib bo‘lmadi. Uni «Yig‘ilgan pul» sahifasida bekor qiling.",
     "collectionReopenUnchecked": "{date} qayta ochildi, lekin o‘sha kungi yig‘ilgan pulni tekshirib bo‘lmadi, u yig‘ilganligicha qolgan bo‘lishi mumkin. Uni «Yig‘ilgan pul» sahifasida tekshirib, bekor qiling.",
     "collectionReopenOpenCollected": "Yig‘ilgan pulni ochish",
-    "collectedBy": "Yopdi: {name}",
-    "collectionSaved": "Kun yopildi",
-    "collectionUndone": "Kun qayta ochildi",
     "collectionError": "Kunni yangilab bo‘lmadi. Qayta urinib ko‘ring.",
     "dayClosed": "Yopilgan",
     "dayClosedHint": "Kun yopilgan",
@@ -611,7 +611,8 @@
       "heldOnDescription": "Davrning oxirgi kuni, {date} oxirida yig‘uvchida qolgan pul. Uni sarflash yoki o‘tkazish uchun bugungacha bo‘lgan davrni tanlang.",
       "total": "Jami",
       "payExpense": "Xarajat to‘lash",
-      "payExpenseTitle": "Yig‘ilgan puldan xarajat to‘lash"
+      "payExpenseTitle": "Yig‘ilgan puldan xarajat to‘lash",
+      "bar": "Bar"
     },
     "collectedDescription": "Admindan har safar pul olinganda: kim, qachon va har bir to‘lov usulidan qancha.",
     "collectedByColumn": "Kim olgan",
@@ -689,7 +690,11 @@
       "collectedCard": "Yig‘ilgan",
       "collectedCardHelper": "Yig‘uvchi olgan, hali jamg‘armada emas",
       "reserveCard": "Jamg‘armada",
-      "reserveCardHelper": "Egasi ajratib qo‘ygan"
+      "reserveCardHelper": "Egasi ajratib qo‘ygan",
+      "barLine": "Bar (naqd)",
+      "barAvailable": "Bar kassasida: {amount}",
+      "barInTill": "Hozir bar kassasida",
+      "barTotal": "Bardan"
     },
     "collectedView": {
       "viewLabel": "Yig‘ilgan pul ko‘rinishi",
@@ -717,7 +722,9 @@
       "collectorStats": "{count} ta yig‘im · {share}% · oxirgisi {last}",
       "clearCollector": "Hammasini ko‘rsatish (hozir: {name})",
       "searchPlaceholder": "Ism yoki izoh bo‘yicha qidirish",
-      "noMatches": "Bu filtrlarga mos hech narsa yo‘q."
+      "noMatches": "Bu filtrlarga mos hech narsa yo‘q.",
+      "barHeldAfterColumn": "Bar keyin",
+      "collectorBar": "Bar {amount}"
     },
     "dailyChartTitle": "O‘yin klubi kunlar bo‘yicha",
     "dailyChartDesc": "Davrning har bir kunida yig‘ilgan daromad va klub pulidan to‘langan xarajatlar. Jamg'armadan to'langan xaridlar bunga kirmaydi.",
@@ -1212,7 +1219,8 @@
       "game_club": "Klub puli",
       "bar": "Bar puli",
       "reserve": "Jamg'arma",
-      "collected": "Yig‘ilgan pul"
+      "collected": "Yig‘ilgan pul",
+      "collected_bar": "Yig‘ilgan bar puli"
     },
     "categories": {
       "rent": "Ijara",
@@ -1274,7 +1282,8 @@
       "usd": "Dollar hisobi"
     },
     "collectedHint": "Yig‘uvchi admindan olgan puldan to‘lanadi. Admin kassasi o‘zgarmaydi.",
-    "collectedBalancesHelp": "Har bir usul ostida: unda qancha yig‘ilgan pul bor."
+    "collectedBalancesHelp": "Har bir usul ostida: unda qancha yig‘ilgan pul bor.",
+    "collectedBarHint": "Yig‘uvchi olgan bar pulidan naqd to‘lanadi. Bar kassasi o‘zgarmaydi."
   },
   "debts": {
     "title": "Qarzlar",

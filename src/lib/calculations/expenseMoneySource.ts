@@ -1,7 +1,7 @@
 import { isReservePaidExpense } from './reserveMoves';
 
 /** Which money paid an expense: the sources of the expense form's "Paid from". */
-export type ExpenseMoneySource = 'game_club' | 'bar' | 'collected' | 'reserve';
+export type ExpenseMoneySource = 'game_club' | 'bar' | 'collected' | 'collected_bar' | 'reserve';
 
 export interface ExpenseMoneySourceInput {
   /** `expenses.paid_from_reserve` (136). */
@@ -17,8 +17,8 @@ export interface ExpenseMoneySourceInput {
 /**
  * The money an expense came from, read from what the expense form stored: the
  * reserve first (a reserve-paid row is stored as Game Club cash, which only
- * says where the row lives), then collected money, then the Bar, else the
- * Game Club till.
+ * says where the row lives), then collected money (the bar's own, 201, for
+ * a bar expense), then the Bar, else the Game Club till.
  */
 export function expenseMoneySource({
   paidFromReserve,
@@ -27,7 +27,7 @@ export function expenseMoneySource({
   paidFromCollected,
 }: ExpenseMoneySourceInput): ExpenseMoneySource {
   if (isReservePaidExpense({ paid_from_reserve: paidFromReserve, payment_method: paymentMethod })) return 'reserve';
-  if (paidFromCollected) return 'collected';
+  if (paidFromCollected) return paymentSource === 'bar' ? 'collected_bar' : 'collected';
   if (paymentSource === 'bar') return 'bar';
   return 'game_club';
 }

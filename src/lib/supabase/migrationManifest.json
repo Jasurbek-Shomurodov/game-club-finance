@@ -5140,11 +5140,6 @@
       {
         "kind": "constraint",
         "table": "public.money_collections",
-        "name": "money_collections_method"
-      },
-      {
-        "kind": "constraint",
-        "table": "public.money_collections",
         "name": "money_collections_amount"
       },
       {
@@ -5177,11 +5172,6 @@
         "column": "from_collected"
       },
       {
-        "kind": "constraint",
-        "table": "public.owner_reserve_entries",
-        "name": "owner_reserve_entries_from_collected"
-      },
-      {
         "kind": "trigger",
         "table": "public.expenses",
         "name": "expenses_collected_guard"
@@ -5195,24 +5185,6 @@
         "kind": "functionBody",
         "signature": "public.method_daily_lowest_balance(uuid,text,date)",
         "md5": "4b8a65f6cff02fef45620f43b6c45ce9"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.expenses_never_negative()",
-        "md5": "7a34f2a4dad27924d823de84482a9a8f"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.owner_reserve_never_negative()",
-        "md5": "6b5c06d41c07aa7825756450e7980dbf"
-      },
-      {
-        "kind": "function",
-        "signature": "public.expenses_collected_guard()"
-      },
-      {
-        "kind": "function",
-        "signature": "public.method_daily_balances(uuid,text,date,text)"
       },
       {
         "kind": "function",
@@ -5232,23 +5204,7 @@
       },
       {
         "kind": "function",
-        "signature": "public.get_collection_balances(uuid,date)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.get_collected_money_moves(uuid,date,date)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.collect_money(uuid,uuid,date,jsonb,text)"
-      },
-      {
-        "kind": "function",
         "signature": "public.delete_money_collection(uuid,uuid)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.move_collected_to_reserve(uuid,uuid,date,text,numeric,text)"
       }
     ]
   },
@@ -6270,5 +6226,54 @@
   {
     "file": "200_remove_bunker_club.sql",
     "probes": []
+  },
+  {
+    "file": "201_bar_money_collections.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.expenses_never_negative()",
+        "md5": "e94e401e0c744dbe123bb55e8e87d3ff"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_reserve_never_negative()",
+        "md5": "5ad5220b9882fbff8aa84a4bcd77a194"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.expenses_collected_guard()",
+        "md5": "a80c9d3a3a7dd84ef4562c3774ee0b54"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "61167a81110ea5e457da5d8c4590aea1"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_collection_balances(uuid,date)",
+        "md5": "a4f476f4fa0ca34d8e907235c4c6bf55"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_collected_money_moves(uuid,date,date)",
+        "md5": "14578c833fc94e41b85caa9efb275b95"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.collect_money(uuid,uuid,date,jsonb,text)",
+        "md5": "7f28a0b2cab94292802b3efddf445542"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.move_collected_to_reserve(uuid,uuid,date,text,numeric,text)",
+        "md5": "1d9286dad81a6fc1b58943caac8cee6a"
+      },
+      {
+        "kind": "function",
+        "signature": "public.deposit_bar_profit_to_reserve(uuid,uuid,date,numeric,text,date)"
+      }
+    ]
   }
 ]

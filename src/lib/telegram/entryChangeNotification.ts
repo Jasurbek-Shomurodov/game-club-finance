@@ -147,17 +147,22 @@ export function buildDayCollectedNotice(isoDate: string, collectedBy: string): s
   return `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
 }
 
-/** A collector took money out of the admin's till (169). */
+/**
+ * A collector took money out of the admin's till (169). The bar's cash (`bar`,
+ * 201) is a line of its own and never part of the Game Club sum.
+ */
 export function buildMoneyCollectedNotice(
   isoDate: string,
   amounts: Partial<Record<string, number>>,
   collectedBy: string,
   comment?: string | null,
 ): string {
-  const parts = Object.entries(amounts).filter(([, amount]) => Number(amount) > 0);
+  const parts = Object.entries(amounts).filter(([method, amount]) => method !== 'bar' && Number(amount) > 0);
   const total = parts.reduce((total, [, amount]) => total + Number(amount), 0);
+  const bar = Number(amounts.bar ?? 0);
   return lines(
-    `💼 Деньги собраны: ${sum(total)}`,
+    parts.length > 0 ? `💼 Деньги собраны: ${sum(total)}` : '💼 Деньги собраны',
+    bar > 0 && `🍺 Бар: ${sum(bar)}`,
     details(...parts.map(([method, amount]) => `${methodLabel(method)} ${formatCurrency(Number(amount))}`), noticeDate(isoDate)),
     authorLine(collectedBy, comment),
   );

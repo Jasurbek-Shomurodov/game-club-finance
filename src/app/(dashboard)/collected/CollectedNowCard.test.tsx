@@ -21,6 +21,7 @@ const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({
 const held = collectedHeldNow([
   move({ id: 'r1', method: 'cash', amount: 2_000_000 }),
   move({ id: 'r1', method: 'terminal', amount: 800_000 }),
+  move({ id: 'r1', method: 'bar', amount: 650_000 }),
   move({ kind: 'expense', id: 'e1', date: '2026-11-04', method: 'cash', amount: -500_000 }),
 ], '2026-11-28');
 
@@ -32,6 +33,7 @@ function render(loading = false) {
         title="With the collector now"
         description="Today"
         totalLabel="In total"
+        barLabel="Bar"
         held={held}
         methods={['cash', 'terminal']}
         methodLabel={(method) => (method === 'cash' ? 'Cash' : 'Terminal')}
@@ -51,8 +53,11 @@ describe('CollectedNowCard', () => {
     expect(html).toContain('2 300 000');
     expect(html).toContain('1 500 000');
     expect(html).toContain('800 000');
-    // The total and both methods are buttons.
-    expect(html.match(/<button[^>]*type="button"/g)?.length).toBe(4);
+    // The bar's own tile, never inside the Game Club total.
+    expect(html).toContain('650 000');
+    expect(html).not.toContain('2 950 000');
+    // The total, both methods and the bar are buttons, besides the heading's.
+    expect(html.match(/<button[^>]*type="button"/g)?.length).toBe(5);
   });
 
   it('draws tiles in the same grid while loading', () => {
@@ -67,7 +72,7 @@ describe('CollectedSkeleton', () => {
     const html = renderToStaticMarkup(
       <NextIntlClientProvider locale="en" messages={messages}><CollectedSkeleton /></NextIntlClientProvider>,
     );
-    // Four held-now tiles, then the period's four totals.
-    expect(html.match(/\bh-16\b/g)?.length).toBe(4);
+    // Five held-now tiles (the total, three methods and the bar), then the period's four totals.
+    expect(html.match(/\bh-16\b/g)?.length).toBe(5);
   });
 });

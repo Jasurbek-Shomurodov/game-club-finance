@@ -107,8 +107,11 @@ function isValidBody(body: ExpenseRequestBody): body is ValidExpenseRequestBody 
     && (body.fromReserve === undefined || typeof body.fromReserve === 'boolean')
     && !(body.fromReserve === true && body.paymentMethod === 'usd')
     && (body.fromCollected === undefined || typeof body.fromCollected === 'boolean')
-    && !(body.fromCollected === true && (body.fromReserve === true || body.paymentSource !== 'game_club'
-      || !['cash', 'terminal', 'card', 'playstation'].includes(body.paymentMethod as string)))
+    // Collected money pays a Game Club expense in sums (169) or a bar expense in cash (201).
+    && !(body.fromCollected === true && (body.fromReserve === true
+      || (body.paymentSource === 'bar'
+        ? body.paymentMethod !== 'cash'
+        : body.paymentSource !== 'game_club' || !['cash', 'terminal', 'card', 'playstation'].includes(body.paymentMethod as string))))
     // Dollars come exactly with a USD-account expense; an older client's rate is accepted and ignored.
     && (body.paymentMethod === 'usd'
       ? isCents(body.usdAmount) && (isAbsent(body.usdRate) || isCents(body.usdRate))

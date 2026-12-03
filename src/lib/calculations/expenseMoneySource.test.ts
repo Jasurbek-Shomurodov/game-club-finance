@@ -26,7 +26,7 @@ describe('expenseMoneySource', () => {
     expect(expenseMoneySource({ paymentMethod: 'usd', paymentSource: 'bar' })).toBe('reserve');
   });
 
-  it('lets collected money win over the bar', () => {
-    expect(expenseMoneySource({ paymentSource: 'bar', paidFromCollected: true })).toBe('collected');
+  it('reads collected bar money for a bar expense collected money paid (201)', () => {
+    expect(expenseMoneySource({ paymentMethod: 'cash', paymentSource: 'bar', paidFromCollected: true })).toBe('collected_bar');
   });
 });

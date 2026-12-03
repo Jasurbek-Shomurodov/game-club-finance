@@ -110,7 +110,9 @@ export default function EntryHistoryPage() {
       return labelKey ? tTeam(`features.${labelKey}`) : String(key);
     }).join(', ');
   };
-  const methodLabel = (value: unknown) => (KNOWN_METHODS.has(String(value)) ? t(`methods.${String(value)}`) : String(value));
+  // A collection of bar cash (201) stores 'bar' as its method: it reads as the bar.
+  const methodLabel = (value: unknown) => (KNOWN_METHODS.has(String(value)) ? t(`methods.${String(value)}`)
+    : String(value) === 'bar' ? t('sources.bar') : String(value));
   const adjustmentLabel = (adjustment: RowStockAdjustment) => {
     const amount = `${adjustment.sign > 0 ? '+' : '\u2212'}${formatNumber(adjustment.quantity)}`;
     const kind = adjustment.kind === 'other' ? adjustment.note || tWriteOff('other') : tWriteOff(adjustment.kind);

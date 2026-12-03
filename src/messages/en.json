@@ -588,14 +588,14 @@
     "collectionMarkConfirm": "Close {date}? No income or expense can be added, changed or deleted on it. Only an owner can reopen it. To take money, use “Collect money”.",
     "collectionUndo": "Reopen the day",
     "collectionUndoConfirm": "Reopen {date} for changes? Game Club money collected on that day goes back to the admin’s kassa, except money that already paid for something or went into the reserve.",
+    "collectedBy": "Closed by {name}",
+    "collectionSaved": "Day closed",
+    "collectionUndone": "Day reopened",
     "collectionReturnedToast": "Day reopened. Back in the kassa: {parts}",
     "collectionKept": "Still collected: {parts}. That money already paid for something or went into the reserve, so it cannot go back to the kassa. Undo that first, then undo the collection on the Collected page.",
     "collectionReopenFailed": "{date} is reopened, but {parts} is still collected: it could not be given back to the kassa. Undo it on the Collected page.",
     "collectionReopenUnchecked": "{date} is reopened, but its collected money could not be checked, so it may still be collected. Check and undo it on the Collected page.",
     "collectionReopenOpenCollected": "Open collected money",
-    "collectedBy": "Closed by {name}",
-    "collectionSaved": "Day closed",
-    "collectionUndone": "Day reopened",
     "collectionError": "Could not update the day. Try again.",
     "dayClosed": "Closed",
     "dayClosedHint": "Day closed",
@@ -611,7 +611,8 @@
       "heldOnDescription": "What the collector still held at the end of {date}, the period's last day. Pick a period that reaches today to pay or move it.",
       "total": "In total",
       "payExpense": "Pay an expense",
-      "payExpenseTitle": "Pay an expense from collected money"
+      "payExpenseTitle": "Pay an expense from collected money",
+      "bar": "Bar"
     },
     "collectedDescription": "Every time money was taken from the admin: who took it, when, and how much from each payment method.",
     "collectedByColumn": "Collected by",
@@ -689,7 +690,11 @@
       "collectedCard": "Collected",
       "collectedCardHelper": "Taken by the collector, not yet in the reserve",
       "reserveCard": "In the reserve",
-      "reserveCardHelper": "Set aside by the owner"
+      "reserveCardHelper": "Set aside by the owner",
+      "barLine": "Bar (cash)",
+      "barAvailable": "In the bar till: {amount}",
+      "barInTill": "The bar till holds",
+      "barTotal": "From the bar"
     },
     "collectedView": {
       "viewLabel": "Collected money view",
@@ -717,7 +722,9 @@
       "collectorStats": "{count, plural, one {# collection} other {# collections}} · {share}% · last {last}",
       "clearCollector": "Show everyone (now: {name})",
       "searchPlaceholder": "Search by name or note",
-      "noMatches": "Nothing matches these filters."
+      "noMatches": "Nothing matches these filters.",
+      "barHeldAfterColumn": "Bar held after",
+      "collectorBar": "Bar {amount}"
     },
     "dailyChartTitle": "Game Club day by day",
     "dailyChartDesc": "Income collected and the expenses Game Club money paid each day of the period. Purchases the reserve paid are not in it.",
@@ -1212,7 +1219,8 @@
       "game_club": "Game Club money",
       "bar": "Bar money",
       "reserve": "Reserve",
-      "collected": "Collected money"
+      "collected": "Collected money",
+      "collected_bar": "Collected bar money"
     },
     "categories": {
       "rent": "Rent",
@@ -1274,7 +1282,8 @@
       "usd": "USD account"
     },
     "collectedHint": "Paid from money the collector took from the admin. The admin’s kassa stays as it is.",
-    "collectedBalancesHelp": "Under each method: how much collected money it holds."
+    "collectedBalancesHelp": "Under each method: how much collected money it holds.",
+    "collectedBarHint": "Paid in cash from the bar money the collector took. The bar till stays as it is."
   },
   "debts": {
     "title": "Debts",

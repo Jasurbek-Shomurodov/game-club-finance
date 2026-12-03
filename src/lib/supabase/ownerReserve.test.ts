@@ -9,14 +9,16 @@ const client = (result: { data?: unknown; error?: unknown }) => {
 const move = { id: 'id', month: '2026-11', source: 'game_club' as const, method: 'cash' as const, amount: 500_000, comment: '  For new PCs ' };
 
 describe('reserve RPC wrappers', () => {
-  it('sends a Game Club deposit to 198 with the month as its first day and the note trimmed, and the Bar to the till-only RPC', async () => {
+  it('sends a Game Club deposit to 198 and a Bar deposit to 201, with the month as its first day and the note trimmed', async () => {
     const { supabase, rpc } = client({});
     expect(await depositToReserve(supabase, 'club', move)).toEqual({ failure: null, created: true });
     expect(rpc).toHaveBeenCalledWith('deposit_owner_profit_to_reserve', {
       p_club_id: 'club', p_id: 'id', p_period_month: '2026-11-01', p_payment_method: 'cash', p_amount: 500_000, p_comment: 'For new PCs', p_date: null,
     });
-    await depositToReserve(supabase, 'club', { ...move, source: 'bar', method: null });
-    expect(rpc).toHaveBeenLastCalledWith('move_owner_profit_to_reserve', expect.objectContaining({ p_source: 'bar', p_payment_method: null }));
+    await depositToReserve(supabase, 'club', { ...move, source: 'bar', method: null, date: '2026-11-11' });
+    expect(rpc).toHaveBeenLastCalledWith('deposit_bar_profit_to_reserve', {
+      p_club_id: 'club', p_id: 'id', p_period_month: '2026-11-01', p_amount: 500_000, p_comment: 'For new PCs', p_date: '2026-11-11',
+    });
     await returnFromReserve(supabase, 'club', { ...move, source: 'bar', comment: '' });
     expect(rpc).toHaveBeenLastCalledWith('return_owner_reserve', expect.objectContaining({ p_source: 'bar', p_payment_method: null, p_comment: null }));
   });
@@ -33,6 +35,16 @@ describe('reserve RPC wrappers', () => {
     const result = await depositToReserve({ rpc: old } as unknown as SupabaseClient, 'club', { ...move, date: '2026-11-11' });
     expect(result).toEqual({ failure: null, created: true });
     expect(old).toHaveBeenLastCalledWith('move_owner_profit_to_reserve', expect.objectContaining({ p_source: 'game_club', p_date: '2026-11-11' }));
+  });
+
+  it('falls back to the till-only RPC for the Bar before migration 201', async () => {
+    const missing = { code: 'PGRST202', message: 'Could not find the function public.deposit_bar_profit_to_reserve' };
+    const old = vi.fn()
+      .mockResolvedValueOnce({ data: null, error: missing })
+      .mockResolvedValueOnce({ data: true, error: null });
+    const result = await depositToReserve({ rpc: old } as unknown as SupabaseClient, 'club', { ...move, source: 'bar', method: null });
+    expect(result).toEqual({ failure: null, created: true });
+    expect(old).toHaveBeenLastCalledWith('move_owner_profit_to_reserve', expect.objectContaining({ p_source: 'bar', p_payment_method: null }));
   });
 
   it('maps database refusals to what the page says', async () => {

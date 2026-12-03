@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useModalForm, useReportFormState, type ModalFormProps } from '@/components/expenses/modalForm';
 import { HandCoins } from 'lucide-react';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
+import { SIDE_ICONS } from '@/components/sideIcons';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
   Button,
@@ -17,20 +18,32 @@ import {
   Modal,
 } from '@/components/PresentationFoundation';
 import { formatCurrency, formatCurrencyInput, parseCurrencyInput } from '@/lib/formatters';
-import { COLLECTED_METHODS, type CollectedMethod, type CollectionBalances } from '@/lib/calculations/collectedMoney';
+import {
+  BAR_LINE,
+  COLLECTED_METHODS,
+  barCollectable,
+  type CollectedLine,
+  type CollectionBalances,
+} from '@/lib/calculations/collectedMoney';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 
-type Amounts = Record<CollectedMethod, string>;
+type Amounts = Record<CollectedLine, string>;
 
-const EMPTY_AMOUNTS: Amounts = { cash: '', terminal: '', card: '', playstation: '' };
+const EMPTY_AMOUNTS: Amounts = { cash: '', terminal: '', card: '', playstation: '', bar: '' };
+
+const fill = (amount: number) => (amount > 0 ? formatCurrencyInput(amount) : '');
 
 /**
  * A collector takes money out of the admin's kassa (migration 169). Each
  * method starts filled with everything the kassa can give on the chosen day,
  * so collecting it all is one tap; the collector can lower any amount.
+ *
+ * The bar's cash (201) is its own row, shown once the bar till or collected
+ * bar money holds something or the bar sold something this month, filled
+ * with all the bar till holds. It is never added into the Game Club figures.
  */
 export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onSaved?: () => void | Promise<void> } & ModalFormProps) {
   const t = useTranslations('reports.collectMoney');
@@ -58,30 +71,38 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
     ? (balances?.playstation.till ?? 0) > 0
     : enabledPaymentMethods.includes(method) || (balances?.[method].till ?? 0) > 0);
 
+  const showBar = barCollectable(balances);
+  const lines: CollectedLine[] = showBar ? [...methods, BAR_LINE] : methods;
+
   // Fill every method with what the kassa holds whenever the day's balances arrive.
   useEffect(() => {
     if (!balances) return;
     requestId.current = null;
     setAmounts({
-      cash: balances.cash.till > 0 ? formatCurrencyInput(balances.cash.till) : '',
-      terminal: balances.terminal.till > 0 ? formatCurrencyInput(balances.terminal.till) : '',
-      card: balances.card.till > 0 ? formatCurrencyInput(balances.card.till) : '',
-      playstation: balances.playstation.till > 0 ? formatCurrencyInput(balances.playstation.till) : '',
+      cash: fill(balances.cash.till),
+      terminal: fill(balances.terminal.till),
+      card: fill(balances.card.till),
+      playstation: fill(balances.playstation.till),
+      bar: fill(balances.bar.till),
     });
   }, [balances]);
 
-  const parsed = Object.fromEntries(COLLECTED_METHODS.map((method) => [method, parseCurrencyInput(amounts[method])])) as Record<CollectedMethod, number>;
+  const parsed = Object.fromEntries([...COLLECTED_METHODS, BAR_LINE].map((method) => [method, parseCurrencyInput(amounts[method])])) as Record<CollectedLine, number>;
+  // Game Club figures: the bar is shown on its own and never added in.
   const total = methods.reduce((sum, method) => sum + parsed[method], 0);
+  const barAmount = showBar ? parsed.bar : 0;
+  const nothingEntered = total <= 0 && barAmount <= 0;
   const kassaTotal = balances ? methods.reduce((sum, method) => sum + balances[method].till, 0) : null;
 
-  function setAmount(method: CollectedMethod, value: string) {
+  function setAmount(method: CollectedLine, value: string) {
     requestId.current = null;
     const limit = balances?.[method].till ?? null;
     const typed = parseCurrencyInput(value);
     setAmounts((current) => ({ ...current, [method]: limit !== null && typed > limit ? formatCurrencyInput(limit) : value }));
   }
 
-  function methodLabel(method: CollectedMethod) {
+  function methodLabel(method: CollectedLine) {
+    if (method === BAR_LINE) return t('barLine');
     return method === 'playstation' ? tr('playstation') : tc(`paymentMethods.${method}`);
   }
 
@@ -92,7 +113,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
       setError(tc('error'));
       return;
     }
-    if (total <= 0) {
+    if (nothingEntered) {
       setError(t('nothing'));
       return;
     }
@@ -112,7 +133,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
           clubId: selectedClubId,
           requestId: (requestId.current ??= crypto.randomUUID()),
           date,
-          amounts: Object.fromEntries(methods.filter((method) => parsed[method] > 0).map((method) => [method, parsed[method]])),
+          amounts: Object.fromEntries(lines.filter((method) => parsed[method] > 0).map((method) => [method, parsed[method]])),
           comment: comment.trim() || null,
         }),
       });
@@ -140,7 +161,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
     if (saved) await onSaved?.();
   }
 
-  useReportFormState(onFormState, saving, total <= 0 || balanceQuery.loading);
+  useReportFormState(onFormState, saving, nothingEntered || balanceQuery.loading);
 
   return (
     <form id={formId} onSubmit={handleSubmit} className="space-y-5">
@@ -152,6 +173,17 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
           {kassaTotal === null ? '—' : <Money amount={kassaTotal} currencyClassName="text-sm font-medium text-gray-500" />}
         </p>
         <p className="mt-1 text-xs text-gray-600">{t('inKassaHint')}</p>
+        {showBar && balances && (
+          <p className="mt-2 flex items-center justify-between gap-3 border-t border-primary-200 pt-2 text-sm">
+            <span className="inline-flex items-center gap-1.5 text-primary-700">
+              <SIDE_ICONS.bar size={14} aria-hidden="true" />
+              {t('barInTill')}
+            </span>
+            <span className="font-semibold tabular-nums text-gray-900">
+              <Money amount={balances.bar.till} currencyClassName="text-xs font-medium text-gray-500" />
+            </span>
+          </p>
+        )}
       </div>
 
       <Field label={t('date')}>
@@ -159,8 +191,8 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
       </Field>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {methods.map((method) => {
-          const Icon = PAYMENT_METHOD_ICONS[method];
+        {lines.map((method) => {
+          const Icon = method === BAR_LINE ? SIDE_ICONS.bar : PAYMENT_METHOD_ICONS[method];
           const held = balances?.[method].till ?? null;
           return (
             <Field
@@ -172,7 +204,9 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
                 </span>
               )}
               htmlFor={`collect-${method}`}
-              hint={held !== null ? t('available', { amount: `${formatCurrency(held)} ${tc('currency')}` }) : undefined}
+              hint={held !== null
+                ? t(method === BAR_LINE ? 'barAvailable' : 'available', { amount: `${formatCurrency(held)} ${tc('currency')}` })
+                : undefined}
             >
               <CurrencyInput
                 id={`collect-${method}`}
@@ -198,9 +232,18 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
         />
       </Field>
 
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 px-4 py-3 text-sm">
-        <span className="text-gray-500">{t('total')}</span>
-        <span className="font-semibold tabular-nums text-gray-900"><Money amount={total} /></span>
+      <div className="rounded-xl border border-gray-200 px-4 py-3 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-gray-500">{t('total')}</span>
+          <span className="font-semibold tabular-nums text-gray-900"><Money amount={total} /></span>
+        </div>
+        {/* The bar's cash on a line of its own, never in the Game Club figure above. */}
+        {showBar && (
+          <div className="mt-2 flex items-center justify-between gap-3 border-t border-gray-100 pt-2">
+            <span className="text-gray-500">{t('barTotal')}</span>
+            <span className="font-semibold tabular-nums text-gray-900"><Money amount={barAmount} /></span>
+          </div>
+        )}
       </div>
 
       {/* In a dialog the Save button is in its footer (useModalForm). */}
@@ -209,7 +252,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
           type="submit"
           size="lg"
           fullWidth
-          disabled={total <= 0 || balanceQuery.loading}
+          disabled={nothingEntered || balanceQuery.loading}
           loading={saving}
           loadingLabel={tc('saving')}
           icon={<HandCoins size={18} aria-hidden="true" />}

@@ -31,8 +31,18 @@ describe('fetchCollectionBalances', () => {
   it('reads a day, is null before 169 and throws otherwise', async () => {
     const balances = await fetchCollectionBalances(client({ data: { cash: { till: 10, collected: 2 } }, error: null }).supabase, 'c', 'd');
     expect(balances?.cash).toEqual({ till: 10, collected: 2 });
+    // Before 201 the bar's line reads as nothing.
+    expect(balances?.bar).toEqual({ till: 0, collected: 0, monthSales: 0 });
     expect(await fetchCollectionBalances(client({ data: null, error: missing('get_collection_balances') }).supabase, 'c', 'd')).toBeNull();
     await expect(fetchCollectionBalances(client({ data: null, error: { message: 'boom' } }).supabase, 'c', 'd')).rejects.toThrow('boom');
+  });
+
+  it('reads the bar\'s own line (201)', async () => {
+    const balances = await fetchCollectionBalances(client({
+      data: { cash: { till: 10, collected: 2 }, bar: { till: 700, collected: 300, month_sales: 5_000 } }, error: null,
+    }).supabase, 'c', 'd');
+    expect(balances?.bar).toEqual({ till: 700, collected: 300, monthSales: 5_000 });
+    expect(balances?.cash).toEqual({ till: 10, collected: 2 });
   });
 });
 
@@ -44,6 +54,10 @@ describe('owner actions', () => {
     await moveCollectedToReserve(supabase, { clubId: 'c', id: 'i', date: 'd', method: 'card', amount: 7, comment: null });
     expect(rpc).toHaveBeenCalledWith('move_collected_to_reserve', {
       p_club_id: 'c', p_id: 'i', p_date: 'd', p_payment_method: 'card', p_amount: 7, p_comment: null,
+    });
+    await moveCollectedToReserve(supabase, { clubId: 'c', id: 'j', date: 'd', method: 'bar', amount: 9, comment: null });
+    expect(rpc).toHaveBeenCalledWith('move_collected_to_reserve', {
+      p_club_id: 'c', p_id: 'j', p_date: 'd', p_payment_method: 'bar', p_amount: 9, p_comment: null,
     });
   });
 });

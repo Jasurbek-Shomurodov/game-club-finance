@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  barCollectable,
   collectedHeldNow,
+  gameClubCollectedMoves,
+  isBarMove,
   collectedMovesHeldOn,
   collectedMovesWithin,
   periodIsTillBalance,
@@ -38,10 +41,10 @@ describe('summarizeCollectedMoney', () => {
       move({ kind: 'expense', id: 'e1', date: '2026-11-03', method: 'cash', amount: -3_000_000 }),
       move({ kind: 'reserve', id: 'v1', date: '2026-11-05', method: 'card', amount: -200_000 }),
     ]);
-    expect(summary.collected).toEqual({ cash: 3_000_000, terminal: 0, card: 500_000, playstation: 0, total: 3_500_000 });
+    expect(summary.collected).toEqual({ cash: 3_000_000, terminal: 0, card: 500_000, playstation: 0, bar: 0, total: 3_500_000 });
     expect(summary.spent).toMatchObject({ cash: 3_000_000, total: 3_000_000 });
     expect(summary.toReserve).toMatchObject({ card: 200_000, total: 200_000 });
-    expect(summary.held).toEqual({ cash: 0, terminal: 0, card: 300_000, playstation: 0, total: 300_000 });
+    expect(summary.held).toEqual({ cash: 0, terminal: 0, card: 300_000, playstation: 0, bar: 0, total: 300_000 });
     expect(summary.collections.map((group) => [group.id, group.total])).toEqual([['r2', 1_000_000], ['r1', 2_500_000]]);
     expect(summary.collections[1]).toMatchObject({ cash: 2_000_000, card: 500_000, date: '2026-11-02' });
   });
@@ -107,8 +110,14 @@ describe('parseCollectionBalances', () => {
       terminal: { till: 0, collected: 0 },
       card: { till: 0, collected: 0 },
       playstation: { till: 0, collected: 0 },
+      bar: { till: 0, collected: 0, monthSales: 0 },
     });
     expect(parseCollectionBalances(null)).toBeNull();
+  });
+
+  it('offers whole sums: a bar till with a fraction (a fractional stock cost) is rounded down (201)', () => {
+    const balances = parseCollectionBalances({ bar: { till: '1234567.5', collected: 99.9, month_sales: 2_000_000 } });
+    expect(balances?.bar).toEqual({ till: 1_234_567, collected: 99, monthSales: 2_000_000 });
   });
 });
 
@@ -119,7 +128,7 @@ describe('moneyStillHeldByMethod', () => {
       move({ id: 'r2', method: 'terminal', amount: 400_000 }),
     ]).held;
     expect(moneyStillHeldByMethod({ cash: 2_000_000, terminal: 300_000, card: 700_000, playstation: 50_000 }, held)).toEqual({
-      cash: 500_000, terminal: -100_000, card: 700_000, playstation: 50_000, total: 1_150_000,
+      cash: 500_000, terminal: -100_000, card: 700_000, playstation: 50_000, bar: 0, total: 1_150_000,
     });
   });
 });
@@ -149,7 +158,7 @@ describe('collectedHeldNow', () => {
   ];
 
   it('holds this business month\'s collected money, less what it paid and moved', () => {
-    expect(collectedHeldNow(moves, today)).toEqual({ cash: 1_500_000, terminal: 500_000, card: 0, playstation: 0, total: 2_000_000 });
+    expect(collectedHeldNow(moves, today)).toEqual({ cash: 1_500_000, terminal: 500_000, card: 0, playstation: 0, bar: 0, total: 2_000_000 });
   });
 
   it('is the figure Reports\' "Collected" card shows for the same moves', () => {
@@ -224,7 +233,7 @@ describe('collected money held at a period end', () => {
   it('counts held for a cross-month period from the 1st of its last month only', () => {
     // 12 Oct - 30 Nov: October's 1 100 000 still held on 31 Oct was reset on 1 November.
     const summary = summarizeCollectedMoneyThrough(moves, { from: '2026-10-12', to: '2026-11-30' });
-    expect(summary.held).toEqual({ cash: 500_000, terminal: 0, card: 100_000, playstation: 0, total: 600_000 });
+    expect(summary.held).toEqual({ cash: 500_000, terminal: 0, card: 100_000, playstation: 0, bar: 0, total: 600_000 });
     // What was collected, spent and moved covers the whole period.
     expect(summary.collected.total).toBe(2_300_000);
     expect(summary.spent.total).toBe(400_000);
@@ -246,9 +255,9 @@ describe('collected money held at a period end', () => {
   it('keeps held counted from the 1st when a period starts mid-month', () => {
     // 5 - 30 Nov: only card was collected in the period's own days, yet 3 Nov's cash is still held.
     const summary = summarizeCollectedMoneyThrough(moves, { from: '2026-11-05', to: '2026-11-30' });
-    expect(summary.collected).toEqual({ cash: 0, terminal: 0, card: 100_000, playstation: 0, total: 100_000 });
+    expect(summary.collected).toEqual({ cash: 0, terminal: 0, card: 100_000, playstation: 0, bar: 0, total: 100_000 });
     expect(summary.toReserve.total).toBe(0);
-    expect(summary.held).toEqual({ cash: 500_000, terminal: 0, card: 100_000, playstation: 0, total: 600_000 });
+    expect(summary.held).toEqual({ cash: 500_000, terminal: 0, card: 100_000, playstation: 0, bar: 0, total: 600_000 });
   });
 
   it('is the plain summary for a whole month', () => {
@@ -259,5 +268,52 @@ describe('collected money held at a period end', () => {
   it('keeps the moves dated within a period, both ends included', () => {
     expect(collectedMovesWithin(moves, { from: '2026-10-22', to: '2026-11-04' }).map((entry) => entry.id)).toEqual(['e1', 'r2', 'v1']);
     expect(collectedMovesWithin(moves, { from: '2026-12-01', to: '2026-12-31' })).toEqual([]);
+  });
+});
+
+describe('the bar\'s line (201)', () => {
+  const moves = [
+    move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 2_000_000 }),
+    move({ id: 'r1', date: '2026-11-02', method: 'bar', amount: 800_000 }),
+    move({ kind: 'expense', id: 'e1', date: '2026-11-03', method: 'bar', amount: -300_000 }),
+    move({ kind: 'reserve', id: 'v1', date: '2026-11-04', method: 'bar', amount: -100_000 }),
+  ];
+
+  it('is a figure of its own that never changes a Game Club total', () => {
+    const summary = summarizeCollectedMoney(moves);
+    expect(summary.collected).toEqual({ cash: 2_000_000, terminal: 0, card: 0, playstation: 0, bar: 800_000, total: 2_000_000 });
+    expect(summary.spent).toMatchObject({ bar: 300_000, total: 0 });
+    expect(summary.toReserve).toMatchObject({ bar: 100_000, total: 0 });
+    expect(summary.held).toMatchObject({ cash: 2_000_000, bar: 400_000, total: 2_000_000 });
+    // One save of Game Club and bar money is one collection; its total is Game Club's.
+    expect(summary.collections).toHaveLength(1);
+    expect(summary.collections[0]).toMatchObject({ cash: 2_000_000, bar: 800_000, total: 2_000_000 });
+    expect(collectedHeldNow(moves, '2026-11-28')).toMatchObject({ bar: 400_000, total: 2_000_000 });
+  });
+
+  it('stays out of where the Game Club money is', () => {
+    expect(summarizeMoneyWhereabouts({
+      left: { cash: 3_000_000, terminal: 0, card: 0, playstation: 0 },
+      collectedMoves: moves,
+      reserve: { sums: 0, usd: 0 },
+    })).toMatchObject({ kassa: 1_000_000, collected: 2_000_000, totalSums: 3_000_000 });
+    expect(gameClubCollectedMoves(moves).map((entry) => entry.method)).toEqual(['cash']);
+    expect(isBarMove(moves[1])).toBe(true);
+  });
+
+  it('reads bar moves and drops unknown lines', () => {
+    expect(parseCollectedMoneyMoves([
+      { kind: 'collect', id: 'a', date: '2026-11-02', method: 'bar', amount: 5 },
+      { kind: 'collect', id: 'b', date: '2026-11-02', method: 'usd', amount: 5 },
+    ]).map((entry) => entry.method)).toEqual(['bar']);
+  });
+
+  it('offers the bar row once the bar holds or sold something', () => {
+    const balances = (bar: { till: number; collected: number; month_sales: number }) => parseCollectionBalances({ bar });
+    expect(barCollectable(null)).toBe(false);
+    expect(barCollectable(balances({ till: 0, collected: 0, month_sales: 0 }))).toBe(false);
+    expect(barCollectable(balances({ till: 10, collected: 0, month_sales: 0 }))).toBe(true);
+    expect(barCollectable(balances({ till: 0, collected: 5, month_sales: 0 }))).toBe(true);
+    expect(barCollectable(balances({ till: 0, collected: 0, month_sales: 7 }))).toBe(true);
   });
 });

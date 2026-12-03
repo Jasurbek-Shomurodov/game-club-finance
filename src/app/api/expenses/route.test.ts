@@ -375,6 +375,23 @@ describe('expense creation route', () => {
     expect((await create({ ...body, category: 'repair', paymentSource: 'bar' })).status).toBe(400);
   });
 
+  it('pays a Bar expense from collected bar money in cash only (201)', async () => {
+    const { writeQuery } = mockCreate();
+    expect((await create({ ...body, category: 'cleaning', paymentSource: 'bar', fromCollected: true })).status).toBe(201);
+    expect(writeQuery.upsert.mock.calls.concat(writeQuery.insert.mock.calls)[0]?.[0]).toMatchObject({ payment_source: 'bar', paid_from_collected: true });
+    for (const payload of [
+      { paymentMethod: 'terminal' },
+      { paymentMethod: 'card' },
+      { fromReserve: true },
+    ]) {
+      mockCreate();
+      expect((await create({ ...body, category: 'cleaning', paymentSource: 'bar', fromCollected: true, ...payload })).status).toBe(400);
+    }
+    // Game Club money from collected keeps every method in sums.
+    mockCreate();
+    expect((await create({ ...body, paymentMethod: 'terminal', fromCollected: true })).status).toBe(201);
+  });
+
   it('refuses PlayStation money for a Bar expense', async () => {
     mockCreate();
     const response = await create({ ...body, category: 'cleaning', paymentMethod: 'playstation', paymentSource: 'bar' });

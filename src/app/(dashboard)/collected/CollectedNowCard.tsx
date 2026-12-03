@@ -5,6 +5,7 @@ import { HandCoins } from 'lucide-react';
 import { Card, Money, SectionHeading, SkeletonStatus, StatTile, toneForAmount } from '@/components/PresentationFoundation';
 import { HeadingSkeleton, SkeletonCard } from '@/components/charts/ChartSkeletons';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
+import { SIDE_ICONS } from '@/components/sideIcons';
 import type { ByCollectedMethod, CollectedMethod } from '@/lib/calculations/collectedMoney';
 import { cn } from '@/lib/utils';
 import { MoneyTilesSkeleton, moneyTilesGridClassName } from '../reports/ReportsSkeleton';
@@ -13,15 +14,19 @@ const VALUE_CURRENCY = 'text-xs tracking-normal text-gray-500';
 
 /**
  * What the collector holds today (`collectedHeldNow`), whatever period the page
- * shows: the total, then each method. The figure Reports' "Collected" card
- * shows. The heading carries the ways to move it on (pay an expense, move to
- * the reserve); every tile opens the running ledger behind it.
+ * shows: the Game Club total, then each method, then the bar's own tile (201),
+ * which is never part of the total. The Game Club total is the figure
+ * Reports' "Collected" card shows. The heading carries the ways to move it on
+ * (pay an expense, move to the reserve); every tile opens the running ledger
+ * behind it.
  */
-export function CollectedNowCard({ loading, title, description, totalLabel, held, methods, methodLabel, actions, onOpenLedger }: {
+export function CollectedNowCard({ loading, title, description, totalLabel, barLabel, held, methods, methodLabel, actions, onOpenLedger }: {
   loading: boolean;
   title: string;
   description: string;
   totalLabel: string;
+  /** The bar tile's label; its figure is `held.bar`, apart from the Game Club total. */
+  barLabel: string;
   held: ByCollectedMethod;
   /** Methods with a tile: the club's own, and any other that holds money. */
   methods: readonly CollectedMethod[];
@@ -30,7 +35,7 @@ export function CollectedNowCard({ loading, title, description, totalLabel, held
   actions?: ReactNode;
   onOpenLedger: () => void;
 }) {
-  const count = methods.length + 1;
+  const count = methods.length + 2;
   return (
     <Card as="section">
       <SectionHeading size="sm" title={title} description={description} action={actions} />
@@ -57,13 +62,21 @@ export function CollectedNowCard({ loading, title, description, totalLabel, held
               onClick={held[method] !== 0 ? onOpenLedger : undefined}
             />
           ))}
+          <StatTile
+            variant="soft"
+            icon={SIDE_ICONS.bar}
+            label={barLabel}
+            value={<Money amount={held.bar} currencyClassName={VALUE_CURRENCY} />}
+            tone={held.bar > 0 ? 'warning' : toneForAmount(held.bar, 'default')}
+            onClick={held.bar !== 0 ? onOpenLedger : undefined}
+          />
         </div>
       )}
     </Card>
   );
 }
 
-/** The card while the page loads: heading with its buttons over `count` money tiles. */
+/** The card while the page loads: heading with its buttons over `count` money tiles (the total, the methods and the bar). */
 export function CollectedNowCardSkeleton({ count, action = true }: { count: number; action?: boolean }) {
   return (
     <SkeletonCard>

@@ -9,13 +9,27 @@
  *   collected held              = collected - paid from collected - moved to reserve
  *
  * Money left per method (Reports' cards) is unchanged: it is till + collected.
+ *
+ * The bar (migration 201) has its own line, `bar`: its cash collected from the
+ * bar till. It is never part of a Game Club figure: every `total` here is the
+ * Game Club methods alone, and `bar` stands beside it.
  */
 
+/** The Game Club payment methods collected money holds. */
 export const COLLECTED_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
 export type CollectedMethod = (typeof COLLECTED_METHODS)[number];
 
+/** The bar's line of collected money (201): bar cash, kept apart from every Game Club total. */
+export const BAR_LINE = 'bar' as const;
+/** A line of collected money: a Game Club method, or the bar. */
+export type CollectedLine = CollectedMethod | typeof BAR_LINE;
+
 export function isCollectedMethod(value: unknown): value is CollectedMethod {
   return typeof value === 'string' && (COLLECTED_METHODS as readonly string[]).includes(value);
+}
+
+export function isCollectedLine(value: unknown): value is CollectedLine {
+  return value === BAR_LINE || isCollectedMethod(value);
 }
 
 /** One move of collected money, as get_collected_money_moves returns it. */
@@ -25,16 +39,31 @@ export interface CollectedMoneyMove {
   /** A collection's request id (its rows share it), an expense id, or a reserve entry id. */
   id: string;
   date: string;
-  method: CollectedMethod;
+  /** A Game Club method, or `bar` for the bar's cash (201). */
+  method: CollectedLine;
   amount: number;
   comment: string | null;
   createdBy: string | null;
   createdAt: string;
 }
 
-export type ByCollectedMethod = Record<CollectedMethod, number> & { total: number };
+/**
+ * Amounts per line. `total` is the Game Club methods alone; `bar` is the
+ * bar's own figure and is never added into it.
+ */
+export type ByCollectedMethod = Record<CollectedMethod, number> & { bar: number; total: number };
 
-export const NO_COLLECTED_MONEY: ByCollectedMethod = { cash: 0, terminal: 0, card: 0, playstation: 0, total: 0 };
+export const NO_COLLECTED_MONEY: ByCollectedMethod = { cash: 0, terminal: 0, card: 0, playstation: 0, bar: 0, total: 0 };
+
+/** Whether a move is the bar's (201) rather than Game Club money. */
+export function isBarMove(move: Pick<CollectedMoneyMove, 'method'>): boolean {
+  return move.method === BAR_LINE;
+}
+
+/** The Game Club moves alone, for figures that sum every move (charts, day totals). */
+export function gameClubCollectedMoves<T extends Pick<CollectedMoneyMove, 'method'>>(moves: readonly T[]): T[] {
+  return moves.filter((move) => !isBarMove(move));
+}
 
 /** One collect: every method a collector took in a single save. */
 export interface CollectionGroup extends ByCollectedMethod {
@@ -61,9 +90,14 @@ export interface CollectedMoneySummary {
   collections: CollectionGroup[];
 }
 
-function add(sum: ByCollectedMethod, method: CollectedMethod, amount: number): ByCollectedMethod {
+/** Adds an amount to its line; only a Game Club method counts in `total`. */
+function add(sum: ByCollectedMethod, method: CollectedLine, amount: number): ByCollectedMethod {
+  if (method === BAR_LINE) return { ...sum, bar: sum.bar + amount };
   return { ...sum, [method]: sum[method] + amount, total: sum.total + amount };
 }
+
+/** Every line, the Game Club methods first and the bar last. */
+const LINES: readonly CollectedLine[] = [...COLLECTED_METHODS, BAR_LINE];
 
 export function summarizeCollectedMoney(moves: readonly CollectedMoneyMove[]): CollectedMoneySummary {
   let collected = NO_COLLECTED_MONEY;
@@ -88,7 +122,7 @@ export function summarizeCollectedMoney(moves: readonly CollectedMoneyMove[]): C
       toReserve = add(toReserve, move.method, -move.amount);
     }
   }
-  const held = COLLECTED_METHODS.reduce(
+  const held = LINES.reduce(
     (sum, method) => add(sum, method, collected[method] - spent[method] - toReserve[method]),
     NO_COLLECTED_MONEY,
   );
@@ -144,6 +178,7 @@ export function moneyStillHeldByMethod(
   left: Readonly<Record<CollectedMethod, number>>,
   collectedHeld: ByCollectedMethod,
 ): ByCollectedMethod {
+  // Game Club methods only: the bar's till is not part of "With the admin".
   return COLLECTED_METHODS.reduce(
     (sum, method) => add(sum, method, moneyStillHeld(left[method], collectedHeld[method])),
     NO_COLLECTED_MONEY,
@@ -154,7 +189,7 @@ export function moneyStillHeldByMethod(
 export interface MoneyWhereabouts {
   /** Still in the admin's till (Reports' "With the admin"). */
   kassa: number;
-  /** Taken out by a collector and not yet spent or put into the reserve. */
+  /** Game Club money taken out by a collector and not yet spent or put into the reserve (the bar's is not in it). */
   collected: number;
   /** The owner reserve's sums, both sides, without its dollars (155). */
   reserveSums: number;
@@ -202,7 +237,7 @@ export function parseCollectedMoneyMoves(value: unknown): CollectedMoneyMove[] {
   return value.flatMap((raw): CollectedMoneyMove[] => {
     const row = raw as Record<string, unknown> | null;
     if (!row || (row.kind !== 'collect' && row.kind !== 'expense' && row.kind !== 'reserve')) return [];
-    if (typeof row.id !== 'string' || typeof row.date !== 'string' || !isCollectedMethod(row.method)) return [];
+    if (typeof row.id !== 'string' || typeof row.date !== 'string' || !isCollectedLine(row.method)) return [];
     const amount = Number(row.amount);
     if (!Number.isFinite(amount)) return [];
     return [{
@@ -218,21 +253,34 @@ export function parseCollectedMoneyMoves(value: unknown): CollectedMoneyMove[] {
   });
 }
 
-/** What the till and collected money can give per method on a day, from get_collection_balances. */
-export type CollectionBalances = Record<CollectedMethod, { till: number; collected: number }>;
+/** What the till and collected money can give per line on a day, from get_collection_balances. */
+export type CollectionBalances = Record<CollectedMethod, { till: number; collected: number }> & {
+  /** The bar's till and collected bar money (201), and the month's bar sales through the day; zeros before 201. */
+  bar: { till: number; collected: number; monthSales: number };
+};
 
 export function parseCollectionBalances(value: unknown): CollectionBalances | null {
   if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, { till?: unknown; collected?: unknown } | undefined>;
-  const result = {} as CollectionBalances;
-  for (const method of COLLECTED_METHODS) {
-    const entry = row[method];
-    result[method] = {
-      till: Math.max(0, Number(entry?.till) || 0),
-      collected: Math.max(0, Number(entry?.collected) || 0),
-    };
-  }
+  const row = value as Record<string, { till?: unknown; collected?: unknown; month_sales?: unknown } | undefined>;
+  const read = (entry: { till?: unknown; collected?: unknown } | undefined) => ({
+    till: Math.max(0, Number(entry?.till) || 0),
+    collected: Math.max(0, Number(entry?.collected) || 0),
+  });
+  // The bar in whole sums: its till can hold a fraction (a fractional stock cost) and a collection is whole.
+  const bar = read(row.bar);
+  const result = {
+    bar: { till: Math.floor(bar.till), collected: Math.floor(bar.collected), monthSales: Math.max(0, Number(row.bar?.month_sales) || 0) },
+  } as CollectionBalances;
+  for (const method of COLLECTED_METHODS) result[method] = read(row[method]);
   return result;
+}
+
+/**
+ * Whether the Collect form offers the bar row (201): the bar till or collected
+ * bar money holds something, or the bar sold something this month.
+ */
+export function barCollectable(balances: CollectionBalances | null): boolean {
+  return Boolean(balances && (balances.bar.till > 0 || balances.bar.collected > 0 || balances.bar.monthSales > 0));
 }
 
 /**
@@ -262,8 +310,10 @@ export interface CollectedLedgerEntry extends ByCollectedMethod {
   createdAt: string;
   createdBy: string | null;
   comment: string | null;
-  /** What collected money held, all methods together, once this line was saved. */
+  /** What collected money held, the Game Club methods together, once this line was saved. */
   heldAfter: number;
+  /** What collected bar money held once this line was saved; never part of `heldAfter`. */
+  barHeldAfter: number;
 }
 
 /**
@@ -285,6 +335,7 @@ export function buildCollectedLedger(moves: readonly CollectedMoneyMove[]): Coll
       createdBy: move.createdBy,
       comment: move.comment,
       heldAfter: 0,
+      barHeldAfter: 0,
     };
     lines.set(key, { ...line, ...add(line, move.method, move.amount) });
   }
@@ -292,14 +343,17 @@ export function buildCollectedLedger(moves: readonly CollectedMoneyMove[]): Coll
     a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
   ));
   let held = 0;
+  let barHeld = 0;
   let month = '';
   return oldestFirst.map((line) => {
     if (line.date.slice(0, 7) !== month) {
       month = line.date.slice(0, 7);
       held = 0;
+      barHeld = 0;
     }
     held += line.total;
-    return { ...line, heldAfter: held };
+    barHeld += line.bar;
+    return { ...line, heldAfter: held, barHeldAfter: barHeld };
   }).reverse();
 }
 
@@ -324,7 +378,7 @@ export interface CollectorTotal extends ByCollectedMethod {
   lastDate: string;
 }
 
-/** Collections summed per collector, the largest total first. */
+/** Collections summed per collector, the largest Game Club total first, then the largest bar figure. */
 export function summarizeByCollector(collections: readonly CollectionGroup[]): CollectorTotal[] {
   const byCollector = new Map<string | null, CollectorTotal>();
   for (const group of collections) {
@@ -334,7 +388,7 @@ export function summarizeByCollector(collections: readonly CollectionGroup[]): C
       count: 0,
       lastDate: group.date,
     };
-    const next = COLLECTED_METHODS.reduce((sum, method) => add(sum, method, group[method]), current as ByCollectedMethod);
+    const next = LINES.reduce((sum, method) => add(sum, method, group[method]), current as ByCollectedMethod);
     byCollector.set(group.createdBy, {
       ...current,
       ...next,
@@ -342,13 +396,13 @@ export function summarizeByCollector(collections: readonly CollectionGroup[]): C
       lastDate: group.date > current.lastDate ? group.date : current.lastDate,
     });
   }
-  return [...byCollector.values()].sort((a, b) => b.total - a.total || b.lastDate.localeCompare(a.lastDate));
+  return [...byCollector.values()].sort((a, b) => b.total - a.total || b.bar - a.bar || b.lastDate.localeCompare(a.lastDate));
 }
 
-/** Per-method and total sums of some ledger lines or collections, e.g. the ones a filter leaves. */
+/** Per-line sums of some ledger lines or collections, e.g. the ones a filter leaves; `total` stays Game Club only. */
 export function sumCollectedRows(rows: ReadonlyArray<ByCollectedMethod>): ByCollectedMethod {
   return rows.reduce(
-    (sum, row) => COLLECTED_METHODS.reduce((acc, method) => add(acc, method, row[method]), sum),
+    (sum, row) => LINES.reduce((acc, method) => add(acc, method, row[method]), sum),
     NO_COLLECTED_MONEY,
   );
 }

@@ -100,10 +100,10 @@ describe('collected money (169)', () => {
       .rejects.toMatchObject(collectedShort);
   });
 
-  it('keeps paid-from-collected for Game Club sums only', async () => {
+  it('keeps paid-from-collected for Game Club sums (and, since 201, bar cash) only', async () => {
     await expect(signedIn(() => db.query(
       `insert into expenses (club_id, date, amount, category, payment_method, payment_source, comment, created_by, paid_from_collected)
-       values ($1,'2024-08-03',10,'supplies','cash','bar',$2,$3,true)`,
+       values ($1,'2024-08-03',10,'supplies','terminal','bar',$2,$3,true)`,
       [club, note, owner],
     ))).rejects.toMatchObject({ code: '23514' });
   });

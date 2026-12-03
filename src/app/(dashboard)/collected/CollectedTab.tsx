@@ -32,14 +32,17 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { ShareBar } from '@/components/charts/ShareBar';
 import { chartColors } from '@/components/dashboard/ChartCard';
 import {
+  BAR_LINE,
   COLLECTED_METHODS,
   buildCollectedLedgerWithin,
   collectedMovesWithin,
+  gameClubCollectedMoves,
   summarizeCollectedMoney,
   sumCollectedRows,
   summarizeByCollector,
   type ByCollectedMethod,
   type CollectedLedgerEntry,
+  type CollectedLine,
   type CollectedMethod,
   type CollectedMoneySummary,
   type CollectedMoneyMove,
@@ -63,6 +66,10 @@ const KIND_BADGE: Record<CollectedMoneyMove['kind'], BadgeVariant> = { collect: 
  * the collector still held at the period's end. Two views: the collections
  * themselves (filterable by collector) and a ledger of every move with the
  * running balance. Moving money on is the page's "With the collector now" card.
+ *
+ * The bar's cash (201) is a column of its own: every total, footer, card and
+ * chart figure here is Game Club money alone, and the bar's figure stands
+ * beside it (its own footer, its own held-after column, a "Bar" helper line).
  */
 export default function CollectedTab({
   summary,
@@ -70,6 +77,7 @@ export default function CollectedTab({
   range,
   collectorNames,
   enabledPaymentMethods,
+  showBar = false,
   loading,
   isOwner,
   businessToday,
@@ -88,6 +96,8 @@ export default function CollectedTab({
   /** Names of everyone who saved a move (collectors, and who paid or moved collected money). */
   collectorNames: ReadonlyMap<string, string | null>;
   enabledPaymentMethods: readonly string[];
+  /** Show the bar's line (201): its column, footer and helper figures, apart from the Game Club totals. */
+  showBar?: boolean;
   loading: boolean;
   isOwner: boolean;
   businessToday: string;
@@ -98,6 +108,7 @@ export default function CollectedTab({
   const t = useTranslations('reports');
   const tm = useTranslations('reports.collectMoney');
   const tv = useTranslations('reports.collectedView');
+  const tp = useTranslations('reports.collectedPage');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const [view, setView] = useState<CollectedView>('collections');
@@ -118,9 +129,13 @@ export default function CollectedTab({
   // A method the club turned off still shows while it carries collected money.
   const methods = COLLECTED_METHODS.filter((method) => (method !== 'playstation' && enabledPaymentMethods.includes(method))
     || summary.collected[method] !== 0 || summary.held[method] !== 0);
+  /** The table columns and helper lines: the Game Club methods, then the bar's own line. */
+  const lines: CollectedLine[] = showBar ? [...methods, BAR_LINE] : methods;
 
   const ledger = useMemo(() => buildCollectedLedgerWithin(moves, range), [moves, range]);
   const periodMoves = useMemo(() => collectedMovesWithin(moves, range), [moves, range]);
+  // The chart counts every move it is given, so it gets Game Club money alone.
+  const periodGameClubMoves = useMemo(() => gameClubCollectedMoves(periodMoves), [periodMoves]);
   // The split bar's "still held" is what the period's own moves left, so its parts add up to what
   // the period collected; `summary.held` (the balance on the period's end) stays on the card and actions.
   const periodHeld = useMemo(() => summarizeCollectedMoney(periodMoves).held, [periodMoves]);
@@ -130,6 +145,7 @@ export default function CollectedTab({
     (method: CollectedMethod): string => (method === 'playstation' ? t('playstation') : tc(`paymentMethods.${method}`)),
     [t, tc],
   );
+  const lineLabel = (line: CollectedLine): string => (line === BAR_LINE ? tp('bar') : methodLabel(line));
 
   function personName(id: string | null): string {
     return (id && collectorNames.get(id)) || t('unknownCreator');
@@ -158,7 +174,9 @@ export default function CollectedTab({
     ...counts, [row.kind]: counts[row.kind] + 1, all: counts.all + 1,
   }), { all: 0, collect: 0, expense: 0, reserve: 0 });
 
-  const average = summary.collections.length > 0 ? Math.round(summary.collected.total / summary.collections.length) : 0;
+  // The average Game Club collection: a save of bar cash alone takes no part in it.
+  const gameClubCollections = summary.collections.filter((group) => group.total !== 0).length;
+  const average = gameClubCollections > 0 ? Math.round(summary.collected.total / gameClubCollections) : 0;
   const lastCollection = summary.collections[0];
 
   function amountCell(amount: number, strong = false, signed = false) {
@@ -176,14 +194,14 @@ export default function CollectedTab({
     );
   }
 
-  function byMethodHelper(values: Record<CollectedMethod, number>) {
-    const shown = methods.filter((method) => values[method] !== 0);
+  function byMethodHelper(values: Record<CollectedLine, number>) {
+    const shown = lines.filter((method) => values[method] !== 0);
     if (shown.length === 0) return undefined;
     return (
       <span className="flex flex-wrap gap-x-3 gap-y-0.5">
         {shown.map((method) => (
           <span key={method} className="whitespace-nowrap">
-            {methodLabel(method)}{' '}
+            {lineLabel(method)}{' '}
             <Money amount={values[method]} currency={null} className="font-medium text-gray-700" />
           </span>
         ))}
@@ -216,9 +234,9 @@ export default function CollectedTab({
     );
   }
 
-  const methodColumns = <R extends ByCollectedMethod>(signed: boolean) => methods.map((method): DataTableColumn<R> => ({
+  const methodColumns = <R extends ByCollectedMethod>(signed: boolean) => lines.map((method): DataTableColumn<R> => ({
     key: method,
-    header: methodLabel(method),
+    header: lineLabel(method),
     align: 'right',
     className: 'w-32 whitespace-nowrap',
     render: (row) => amountCell(row[method], false, signed),
@@ -291,6 +309,14 @@ export default function CollectedTab({
       className: 'w-36 whitespace-nowrap',
       render: (row) => amountCell(row.heldAfter),
     },
+    // The bar's own running balance, never part of the Game Club one.
+    ...(showBar ? [{
+      key: 'barHeldAfter',
+      header: tv('barHeldAfterColumn'),
+      align: 'right' as const,
+      className: 'w-36 whitespace-nowrap',
+      render: (row: CollectedLedgerEntry) => amountCell(row.barHeldAfter),
+    }] : []),
     ...(isOwner ? [{
       key: 'actions',
       header: <span className="sr-only">{tc('actions')}</span>,
@@ -308,15 +334,16 @@ export default function CollectedTab({
     date: <span className="font-semibold text-gray-900">{filtered ? tv('shownTotal', { count: shownCollections.length }) : t('collectedFooterTotal')}</span>,
     total: amountCell(collectionTotals.total, true),
   };
-  for (const method of methods) collectionFooter[method] = amountCell(collectionTotals[method], true);
+  for (const method of lines) collectionFooter[method] = amountCell(collectionTotals[method], true);
 
   const ledgerTotals = sumCollectedRows(shownLedger);
   const ledgerFooter: Partial<Record<string, ReactNode>> = {
     date: <span className="font-semibold text-gray-900">{filtered ? tv('shownTotal', { count: shownLedger.length }) : tv('netChange')}</span>,
     total: amountCell(ledgerTotals.total, true, true),
     heldAfter: filtered ? undefined : amountCell(summary.held.total, true),
+    barHeldAfter: filtered || !showBar ? undefined : amountCell(summary.held.bar, true),
   };
-  for (const method of methods) ledgerFooter[method] = amountCell(ledgerTotals[method], true, true);
+  for (const method of lines) ledgerFooter[method] = amountCell(ledgerTotals[method], true, true);
 
   /** Both lists as filtered on screen, one sheet each, the open view first. */
   function exportLists(): ExportFile {
@@ -334,13 +361,13 @@ export default function CollectedTab({
         { header: t('date'), type: 'date' },
         { header: t('collectedByColumn') },
         { header: tv('savedAtColumn') },
-        ...methods.map((method) => ({ header: methodLabel(method), type: 'money', total: true } as const)),
+        ...lines.map((method) => ({ header: lineLabel(method), type: 'money', total: true } as const)),
         { header: t('collectedTotal'), type: 'money', total: true },
         { header: tm('comment'), type: 'longText' },
       ],
       rows: shownCollections.map((row) => [
         row.date, personName(row.createdBy), row.createdAt ? formatDateTime(row.createdAt, locale) : '',
-        ...methods.map((method) => row[method]), row.total, row.comment ?? '',
+        ...lines.map((method) => row[method]), row.total, row.comment ?? '',
       ]),
     };
     const kindTone = { collect: 'success', expense: 'danger', reserve: 'warning' } as const;
@@ -353,14 +380,15 @@ export default function CollectedTab({
         { header: tv('typeColumn') },
         { header: tv('byColumn') },
         { header: tv('savedAtColumn') },
-        ...methods.map((method) => ({ header: methodLabel(method), type: 'money', total: true, signed: true } as const)),
+        ...lines.map((method) => ({ header: lineLabel(method), type: 'money', total: true, signed: true } as const)),
         { header: tv('changeColumn'), type: 'money', total: true, signed: true },
         { header: tv('heldAfterColumn'), type: 'money' },
+        ...(showBar ? [{ header: tv('barHeldAfterColumn'), type: 'money' } as const] : []),
         { header: tm('comment'), type: 'longText' },
       ],
       rows: shownLedger.map((row) => [
         row.date, { value: kindLabel(row.kind), tone: kindTone[row.kind] }, personName(row.createdBy), row.createdAt ? formatDateTime(row.createdAt, locale) : '',
-        ...methods.map((method) => row[method]), row.total, row.heldAfter, row.comment ?? '',
+        ...lines.map((method) => row[method]), row.total, row.heldAfter, ...(showBar ? [row.barHeldAfter] : []), row.comment ?? '',
       ]),
     };
     const sheets = (view === 'collections' ? [collections, ledger] : [ledger, collections]).filter((sheet) => sheet.rows.length > 0);
@@ -388,7 +416,7 @@ export default function CollectedTab({
           helper={byMethodHelper(summary.collected)}
           tone="success"
           icon={WalletCards}
-          onClick={summary.collected.total !== 0 ? () => showList('collections', 'all') : undefined}
+          onClick={summary.collections.length > 0 ? () => showList('collections', 'all') : undefined}
         />
         <MetricCard
           loading={loading}
@@ -414,7 +442,7 @@ export default function CollectedTab({
           label={tv('stillHeld')}
           value={<Money amount={summary.held.total} currencyClassName={valueClass} />}
           helper={byMethodHelper(summary.held) ?? tv('stillHeldHelper')}
-          tone={summary.held.total > 0 ? 'warning' : 'default'}
+          tone={summary.held.total > 0 || summary.held.bar > 0 ? 'warning' : 'default'}
           icon={HandCoins}
           onClick={ledger.length > 0 ? () => showList('ledger', 'all') : undefined}
         />
@@ -441,7 +469,7 @@ export default function CollectedTab({
           <CollectedGlanceSkeleton />
         </>
       )}
-      {!loading && <CollectedGlance moves={periodMoves} summary={summary} methods={methods} methodLabel={methodLabel} />}
+      {!loading && <CollectedGlance moves={periodGameClubMoves} summary={summary} methods={methods} methodLabel={methodLabel} />}
 
       {!loading && summary.collections.length > 0 && (
         <Card as="section" padding="none" className="overflow-hidden">
@@ -477,6 +505,12 @@ export default function CollectedTab({
                         <span className="truncate font-medium text-gray-900">{personName(row.collectorId)}</span>
                         <Money amount={row.total} currency={null} className="shrink-0 font-semibold tabular-nums text-gray-900" />
                       </span>
+                      {/* The bar's cash this collector took, on a line of its own. */}
+                      {showBar && row.bar !== 0 && (
+                        <span className="mt-0.5 block text-xs font-medium tabular-nums text-gray-700">
+                          {tv('collectorBar', { amount: `${formatCurrency(row.bar)} ${tc('currency')}` })}
+                        </span>
+                      )}
                       <span className="mt-0.5 block text-xs text-gray-500">
                         {tv('collectorStats', { count: row.count, share, last: formatDateOnly(row.lastDate, locale) })}
                       </span>
@@ -552,14 +586,14 @@ export default function CollectedTab({
           )}
         </CardHeader>
         {loading ? (
-          <TableSkeleton bare rows={6} columns={methods.length + 3} />
+          <TableSkeleton bare rows={6} columns={lines.length + 3} />
         ) : view === 'collections' ? (
           <DataTable
             key="collections"
             mobileCards
             bare
             label={t('collectedTitle')}
-            minWidth={720}
+            minWidth={showBar ? 840 : 720}
             columns={collectionColumns}
             data={shownCollections}
             keyExtractor={(row) => row.id}
@@ -572,7 +606,7 @@ export default function CollectedTab({
             mobileCards
             bare
             label={tv('ledgerTitle')}
-            minWidth={880}
+            minWidth={showBar ? 1120 : 880}
             columns={ledgerColumns}
             data={shownLedger}
             keyExtractor={(row) => `${row.kind}:${row.id}`}
@@ -585,7 +619,10 @@ export default function CollectedTab({
   );
 }
 
-/** Owner: moves collected money into the reserve, at most what each method holds (`held`). */
+/**
+ * Owner: moves collected money into the reserve, at most what each line holds
+ * (`held`). The bar's line (201) becomes a bar deposit.
+ */
 export function MoveToReserveModal({
   held,
   methods,
@@ -594,17 +631,18 @@ export function MoveToReserveModal({
   onClose,
   onSubmit,
 }: {
-  held: Record<CollectedMethod, number>;
-  methods: readonly CollectedMethod[];
-  methodLabel: (method: CollectedMethod) => string;
+  held: Record<CollectedLine, number>;
+  /** The lines offered (only those holding money are listed): Game Club methods and the bar. */
+  methods: readonly CollectedLine[];
+  methodLabel: (method: CollectedLine) => string;
   businessToday: string;
   onClose: () => void;
-  onSubmit: (input: { method: CollectedMethod; amount: number; date: string }) => Promise<string | null>;
+  onSubmit: (input: { method: CollectedLine; amount: number; date: string }) => Promise<string | null>;
 }) {
   const tm = useTranslations('reports.collectMoney');
   const tc = useTranslations('common');
   const withMoney = methods.filter((method) => held[method] > 0);
-  const [method, setMethod] = useState<CollectedMethod>(withMoney[0] ?? 'cash');
+  const [method, setMethod] = useState<CollectedLine>(withMoney[0] ?? 'cash');
   const [amount, setAmount] = useState(() => formatCurrencyInput(Math.max(0, held[withMoney[0] ?? 'cash'])));
   const [date, setDate] = useState(businessToday);
   const [saving, setSaving] = useState(false);
@@ -649,7 +687,7 @@ export function MoveToReserveModal({
             id="to-reserve-method"
             value={method}
             onChange={(event) => {
-              const next = event.target.value as CollectedMethod;
+              const next = event.target.value as CollectedLine;
               setMethod(next);
               setAmount(formatCurrencyInput(Math.max(0, held[next])));
             }}

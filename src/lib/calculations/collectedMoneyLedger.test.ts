@@ -76,7 +76,7 @@ describe('summarizeByCollector', () => {
 describe('sumCollectedRows', () => {
   it('adds per method and in total', () => {
     const ledger = buildCollectedLedger(moves);
-    expect(sumCollectedRows(ledger)).toEqual({ cash: 800_000, terminal: 1_000_000, card: 300_000, playstation: 0, total: 2_100_000 });
+    expect(sumCollectedRows(ledger)).toEqual({ cash: 800_000, terminal: 1_000_000, card: 300_000, playstation: 0, bar: 0, total: 2_100_000 });
     expect(sumCollectedRows([]).total).toBe(0);
   });
 });
@@ -102,5 +102,35 @@ describe('collected ledger within a period', () => {
     ], { from: '2026-11-12', to: '2026-11-20' });
     // 2 Nov's collect is before the period: not listed, but still in the balance.
     expect(ledger.map((line) => [line.id, line.heldAfter])).toEqual([['r2', 1_100_000], ['e1', 700_000]]);
+  });
+});
+
+describe('the bar\'s line in the ledger (201)', () => {
+  const withBar = [
+    move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 1_000_000, createdAt: '2026-11-02T10:00:00Z' }),
+    move({ id: 'r1', date: '2026-11-02', method: 'bar', amount: 600_000, createdAt: '2026-11-02T10:00:00Z' }),
+    move({ kind: 'expense', id: 'e1', date: '2026-11-03', method: 'bar', amount: -200_000, createdAt: '2026-11-03T10:00:00Z' }),
+    move({ id: 'r2', date: '2026-11-04', method: 'bar', amount: 50_000, createdBy: 'u2', createdAt: '2026-11-04T10:00:00Z' }),
+  ];
+
+  it('keeps its own running balance, never inside the Game Club one', () => {
+    const ledger = buildCollectedLedger(withBar);
+    expect(ledger.map((line) => [line.id, line.total, line.bar, line.heldAfter, line.barHeldAfter])).toEqual([
+      ['r2', 0, 50_000, 1_000_000, 450_000],
+      ['e1', 0, -200_000, 1_000_000, 400_000],
+      ['r1', 1_000_000, 600_000, 1_000_000, 600_000],
+    ]);
+  });
+
+  it('sums its own column and leaves the Game Club total alone', () => {
+    expect(sumCollectedRows(buildCollectedLedger(withBar))).toMatchObject({ cash: 1_000_000, bar: 450_000, total: 1_000_000 });
+  });
+
+  it('counts a bar-only collector after the Game Club ones, with the bar on its own', () => {
+    const totals = summarizeByCollector(summarizeCollectedMoney(withBar).collections);
+    expect(totals.map((row) => [row.collectorId, row.total, row.bar, row.count])).toEqual([
+      ['u1', 1_000_000, 600_000, 1],
+      ['u2', 0, 50_000, 1],
+    ]);
   });
 });

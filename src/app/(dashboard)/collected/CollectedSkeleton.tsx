@@ -4,13 +4,14 @@ import { CollectedGlanceSkeleton, CollectedSplitSkeleton } from './CollectedGlan
 import { CollectedNowCardSkeleton } from './CollectedNowCard';
 
 /**
- * The Collected page while it loads: what the collector holds now (the total
- * and three methods, with the heading's buttons), the period's four totals,
- * the split bar, its two charts and the list. Keep it in step with
- * CollectedPage and CollectedTab.
+ * The Collected page while it loads: what the collector holds now (the total,
+ * three methods and the bar, with the heading's buttons), the period's four
+ * totals, the split bar, its two charts and the list (date, person, three
+ * methods, the bar and the total). Keep it in step with CollectedPage and
+ * CollectedTab.
  */
-export function CollectedSkeleton({ nowTiles = 4 }: {
-  /** Tiles in "With the collector now": the total and each method shown. */
+export function CollectedSkeleton({ nowTiles = 5 }: {
+  /** Tiles in "With the collector now": the total, each method shown and the bar. */
   nowTiles?: number;
 }) {
   return (
@@ -19,7 +20,7 @@ export function CollectedSkeleton({ nowTiles = 4 }: {
       <MetricGridSkeleton count={4} className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')} />
       <CollectedSplitSkeleton />
       <CollectedGlanceSkeleton />
-      <TableSkeleton rows={6} columns={6} />
+      <TableSkeleton rows={6} columns={7} />
     </div>
   );
 }

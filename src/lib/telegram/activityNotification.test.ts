@@ -451,12 +451,30 @@ describe('purchases, debts, collected money', () => {
     expect(text(log('money_collections', 'update', { amount: 1 }, { amount: 2 }))).toEqual([]);
   });
 
+  it('keeps a removed collection\'s bar cash out of the Game Club sum (201)', () => {
+    expect(text(
+      log('money_collections', 'delete', { id: 'm1', request_id: 'req-2', date: '2026-11-23', payment_method: 'cash', amount: 300_000, comment: null }, null),
+      log('money_collections', 'delete', { id: 'm2', request_id: 'req-2', date: '2026-11-23', payment_method: 'bar', amount: 900_000, comment: null }, null),
+    )).toEqual([
+      '↩️ Сбор денег отменён: 300 000 сум\n🍺 Бар: 900 000 сум\nНаличные 300 000 · 23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
+    ]);
+    expect(text(
+      log('money_collections', 'delete', { id: 'm3', request_id: 'req-3', date: '2026-11-23', payment_method: 'bar', amount: 400_000, comment: null }, null),
+    )).toEqual([
+      '↩️ Сбор денег отменён\n🍺 Бар: 400 000 сум\n23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
+    ]);
+  });
+
   it('announces collected money moved into the reserve, not other reserve moves', () => {
     const move = { id: 'r1', kind: 'deposit', from_collected: true, payment_method: 'cash', amount: 100_000, entry_date: '2026-11-24', period_month: '2026-11-01', comment: null };
     expect(text(log('owner_reserve_entries', 'insert', null, move))).toEqual([
       '🏦 Собранные деньги в резерв: 100 000 сум\nНаличные · 24 ноября\nJasur',
     ]);
     expect(text(log('owner_reserve_entries', 'insert', null, { ...move, from_collected: false }))).toEqual([]);
+    // Collected bar money (201) is a bar deposit with no method.
+    expect(text(log('owner_reserve_entries', 'insert', null, { ...move, source: 'bar', payment_method: null }))).toEqual([
+      '🏦 Собранные деньги в резерв: 100 000 сум\nБар · 24 ноября\nJasur',
+    ]);
   });
 });
 

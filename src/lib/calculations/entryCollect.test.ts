@@ -271,13 +271,15 @@ describe('entryCollectStatus', () => {
 });
 
 describe('collectedOn', () => {
-  it('sums the day\'s collections of every method, and nothing else', () => {
+  it('sums the day\'s collections of every Game Club method, and nothing else', () => {
     expect(collectedOn([
-      { kind: 'collect', date: '2026-11-20', amount: 300_000 },
-      { kind: 'collect', date: '2026-11-20', amount: 200_000 },
-      { kind: 'expense', date: '2026-11-20', amount: -50_000 },
-      { kind: 'reserve', date: '2026-11-20', amount: -100_000 },
-      { kind: 'collect', date: '2026-11-21', amount: 70_000 },
+      { kind: 'collect', date: '2026-11-20', method: 'cash', amount: 300_000 },
+      { kind: 'collect', date: '2026-11-20', method: 'card', amount: 200_000 },
+      { kind: 'expense', date: '2026-11-20', method: 'cash', amount: -50_000 },
+      { kind: 'reserve', date: '2026-11-20', method: 'cash', amount: -100_000 },
+      { kind: 'collect', date: '2026-11-21', method: 'cash', amount: 70_000 },
+      // The bar's cash (201) is never Game Club money.
+      { kind: 'collect', date: '2026-11-20', method: 'bar', amount: 900_000 },
     ], '2026-11-20')).toBe(500_000);
     expect(collectedOn([], '2026-11-20')).toBe(0);
   });

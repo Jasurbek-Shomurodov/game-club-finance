@@ -548,15 +548,21 @@ function debtPaymentNotice(change: ActivityChange, lookups: ActivityLookups, by:
   );
 }
 
-/** A collection given back to the till (169): one message for all its methods. */
+/**
+ * A collection given back to the till (169): one message for all its methods.
+ * The bar's cash (201) is its own line, never in the Game Club sum.
+ */
 function collectionNotice(change: ActivityChange, _lookups: ActivityLookups, by: string): string | null {
   if (change.action !== 'delete') return null;
-  const parts = change.rows
+  const rows = change.rows
     .map((row) => row.old_row ?? {})
     .map((row) => [str(row.payment_method), num(row.amount)] as const);
+  const parts = rows.filter(([kind]) => kind !== 'bar');
+  const bar = rows.reduce((total, [kind, amount]) => (kind === 'bar' ? total + amount : total), 0);
   const first = change.before!;
   return lines(
-    `↩️ Сбор денег отменён: ${sum(parts.reduce((total, [, amount]) => total + amount, 0))}`,
+    parts.length > 0 ? `↩️ Сбор денег отменён: ${sum(parts.reduce((total, [, amount]) => total + amount, 0))}` : '↩️ Сбор денег отменён',
+    bar > 0 && `🍺 Бар: ${sum(bar)}`,
     details(...parts.map(([kind, amount]) => `${method(kind)} ${formatCurrency(amount)}`), noticeDate(str(first.date))),
     'Деньги вернулись в кассу',
     commentLine(str(first.comment) || null),
@@ -570,7 +576,8 @@ function reserveNotice(change: ActivityChange, _lookups: ActivityLookups, by: st
   const row = change.after!;
   return lines(
     `🏦 Собранные деньги в резерв: ${sum(num(row.amount))}`,
-    details(method(str(row.payment_method)), noticeDate(str(row.entry_date || row.period_month))),
+    // Collected bar money (201) is a bar deposit: it names the bar, not a method.
+    details(str(row.source) === 'bar' ? source('bar') : method(str(row.payment_method)), noticeDate(str(row.entry_date || row.period_month))),
     authorLine(by, str(row.comment) || null),
   );
 }

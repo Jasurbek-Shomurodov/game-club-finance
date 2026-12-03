@@ -228,12 +228,12 @@ export function entryCollectStatus(
   return actions.collected.length + actions.reserved.length === actions.methods.length ? 'all' : 'partial';
 }
 
-/** Game Club money collected from the till on a day: that day's `collect` moves, every method. */
+/** Game Club money collected from the till on a day: that day's `collect` moves, every Game Club method (never the bar's, 201). */
 export function collectedOn(
-  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'amount'>[],
+  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'amount' | 'method'>[],
   date: string,
 ): number {
   return collectedMoves.reduce((sum, move) => (
-    move.kind === 'collect' && move.date === date ? sum + Math.abs(Number(move.amount)) : sum
+    move.kind === 'collect' && move.date === date && move.method !== 'bar' ? sum + Math.abs(Number(move.amount)) : sum
   ), 0);
 }

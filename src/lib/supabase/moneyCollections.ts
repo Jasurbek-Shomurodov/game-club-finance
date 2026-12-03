@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   parseCollectedMoneyMoves,
   parseCollectionBalances,
-  type CollectedMethod,
+  type CollectedLine,
   type CollectedMoneyMove,
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
@@ -26,7 +26,7 @@ export async function fetchCollectedMoneyMoves(
   return parseCollectedMoneyMoves(data);
 }
 
-/** What the till and collected money can give per method on a day; null before migration 169. */
+/** What the till and collected money can give per method, and the bar's line (201), on a day; null before migration 169. */
 export async function fetchCollectionBalances(
   supabase: SupabaseClient,
   clubId: string,
@@ -45,10 +45,10 @@ export async function deleteMoneyCollection(supabase: SupabaseClient, clubId: st
   return supabase.rpc('delete_money_collection', { p_club_id: clubId, p_request_id: requestId });
 }
 
-/** Owner: move collected money into the reserve on a day. */
+/** Owner: move collected money into the reserve on a day; `bar` moves collected bar money as a bar deposit (201). */
 export async function moveCollectedToReserve(
   supabase: SupabaseClient,
-  input: { clubId: string; id: string; date: string; method: CollectedMethod; amount: number; comment: string | null },
+  input: { clubId: string; id: string; date: string; method: CollectedLine; amount: number; comment: string | null },
 ) {
   return supabase.rpc('move_collected_to_reserve', {
     p_club_id: input.clubId,

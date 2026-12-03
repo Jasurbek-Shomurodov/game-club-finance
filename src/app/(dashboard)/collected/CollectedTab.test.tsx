@@ -28,7 +28,7 @@ const moves = [
 
 const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
 
-function render(props: { moves?: CollectedMoneyMove[]; isOwner?: boolean; loading?: boolean; range?: { from: string; to: string } } = {}) {
+function render(props: { moves?: CollectedMoneyMove[]; isOwner?: boolean; loading?: boolean; range?: { from: string; to: string }; showBar?: boolean } = {}) {
   const list = props.moves ?? moves;
   const range = props.range ?? NOVEMBER;
   return renderToStaticMarkup(
@@ -40,6 +40,7 @@ function render(props: { moves?: CollectedMoneyMove[]; isOwner?: boolean; loadin
           range={range}
           collectorNames={new Map([['u1', 'Dilya'], ['u2', 'Aziz']])}
           enabledPaymentMethods={['cash', 'terminal']}
+          showBar={props.showBar}
           loading={props.loading ?? false}
           isOwner={props.isOwner ?? true}
           businessToday="2026-11-19"
@@ -100,5 +101,24 @@ describe('CollectedTab', () => {
     const html = render({ loading: true });
     expect(html).not.toContain('By collector');
     expect(html).not.toContain('for 3 days');
+  });
+
+  it('shows the bar on a line of its own, never inside a Game Club total (201)', () => {
+    const withBar = [
+      move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 2_000_000 }),
+      move({ id: 'r1', date: '2026-11-02', method: 'bar', amount: 700_000 }),
+      move({ kind: 'expense', id: 'e1', date: '2026-11-03', method: 'bar', amount: -300_000 }),
+    ];
+    const html = render({ moves: withBar, showBar: true });
+    // The bar's column and its own figures (collected, and still held in the card's helper).
+    expect(html).toContain('>Bar<');
+    expect(html).toContain('700 000');
+    expect(html).toContain('400 000');
+    // Game Club totals stay Game Club money alone: never 2 700 000 or 2 400 000.
+    expect(html).toContain('2 000 000');
+    expect(html).not.toContain('2 700 000');
+    expect(html).not.toContain('2 400 000');
+    // Without the bar line nothing of it shows.
+    expect(render({ moves: withBar.slice(0, 1) })).not.toContain('>Bar<');
   });
 });

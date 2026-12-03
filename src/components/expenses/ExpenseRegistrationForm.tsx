@@ -42,7 +42,8 @@ import type { ExpensePaymentMethod } from '@/types';
 
 // The reserve is the owner's own money, apart from Game Club and Bar: it holds sums and dollars only (155).
 // Collected is Game Club money a collector took out of the till (169): offered to collectors and owners.
-const PAYMENT_SOURCES = ['game_club', 'collected', 'bar', 'reserve'] as const;
+// Collected bar money is the bar's cash a collector took (201): offered to them while it holds money.
+const PAYMENT_SOURCES = ['game_club', 'collected', 'bar', 'collected_bar', 'reserve'] as const;
 type PaymentSource = (typeof PAYMENT_SOURCES)[number];
 /** The reserve's sums in the method picker; the API stores them in cash, since the reserve has no methods. */
 const RESERVE_SUMS: ExpensePaymentMethod = 'cash';
@@ -53,10 +54,15 @@ const SOURCE_ICONS: Record<PaymentSource, React.ReactNode> = {
   bar: <SIDE_ICONS.bar size={16} aria-hidden="true" />,
   reserve: <PiggyBank size={16} aria-hidden="true" />,
   collected: <HandCoins size={16} aria-hidden="true" />,
+  collected_bar: <HandCoins size={16} aria-hidden="true" />,
 };
 
-/** The side a source's money belongs to, for categories: collected money is Game Club's. */
-const categorySource = (source: PaymentSource): 'game_club' | 'bar' | 'reserve' => (source === 'collected' ? 'game_club' : source);
+/** The side a source's money belongs to, for categories: collected money is its side's (Game Club's, or the bar's). */
+const categorySource = (source: PaymentSource): 'game_club' | 'bar' | 'reserve' => (
+  source === 'collected' ? 'game_club' : source === 'collected_bar' ? 'bar' : source
+);
+/** Whether a source pays from collected money (169, 201). */
+const isCollectedSource = (source: PaymentSource) => source === 'collected' || source === 'collected_bar';
 
 interface ExpenseRegistrationFormProps extends ModalFormProps {
   onSaved?: () => void | Promise<void>;
@@ -64,6 +70,8 @@ interface ExpenseRegistrationFormProps extends ModalFormProps {
   defaultFromReserve?: boolean;
   /** Start on "Paid From: Collected" (169). Only for whoever may pay from it: owners and the `collection` feature. */
   defaultFromCollected?: boolean;
+  /** With `defaultFromCollected`: start on collected bar money (201) instead of Game Club's. */
+  defaultCollectedSide?: 'game_club' | 'bar';
 }
 
 const EXPENSE_ERROR_KEYS: Record<string, string> = {
@@ -84,14 +92,20 @@ const EXPENSE_ERROR_KEYS: Record<string, string> = {
   SERVER_ERROR: 'serverError',
 };
 
-export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = false, defaultFromCollected = false, formId, onFormState }: ExpenseRegistrationFormProps) {
+export default function ExpenseRegistrationForm({
+  onSaved,
+  defaultFromReserve = false,
+  defaultFromCollected = false,
+  defaultCollectedSide = 'game_club',
+  formId,
+  onFormState,
+}: ExpenseRegistrationFormProps) {
   const t = useTranslations('expenses');
   const tc = useTranslations('common');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role, featureAccess } = useClub();
   const isOwner = role === 'owner';
   // Whoever collects money can also pay from it (169).
   const canPayFromCollected = isOwner || canAccessFeature(role, featureAccess, 'collection');
-  const sources = PAYMENT_SOURCES.filter((source) => source !== 'collected' || canPayFromCollected);
   const businessToday = useBusinessToday(businessDayStartHour);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -106,14 +120,16 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
     amount: '',
     category: '',
     payment_method: defaultPaymentMethod(enabledPaymentMethods) as ExpensePaymentMethod,
-    payment_source: (defaultFromReserve ? 'reserve' : defaultFromCollected ? 'collected' : 'game_club') as PaymentSource,
+    payment_source: (defaultFromReserve ? 'reserve'
+      : defaultFromCollected ? (defaultCollectedSide === 'bar' ? 'collected_bar' : 'collected')
+      : 'game_club') as PaymentSource,
     comment: '',
     preset_id: '',
     // The UZS account's "Price in dollars" converter: it only fills the sums, nothing about dollars is saved.
     price_in_dollars: false,
     price_dollars: '',
     price_rate: '',
-  }), [businessToday, defaultFromCollected, defaultFromReserve, enabledPaymentMethods]);
+  }), [businessToday, defaultCollectedSide, defaultFromCollected, defaultFromReserve, enabledPaymentMethods]);
   const [form, setForm] = useState(emptyForm);
   // A date whose money was collected is closed (097); say so before saving.
   const collectedDay = useCollectedDay(selectedClubId, form.date);
@@ -143,7 +159,7 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
   const reserveQuery = useClubQuery<ReserveHoldings | null>(loadReserve, null);
   const reserve = reserveQuery.data;
   const onReserve = form.payment_source === 'reserve';
-  const onCollected = form.payment_source === 'collected';
+  const onCollected = isCollectedSource(form.payment_source);
   // The reserve is not the day's money: a reserve expense may go on a closed day (199).
   const dayClosed = collectedDay && !onReserve;
   // What the till and collected money can pay per method on the expense's day (169); null before the migration.
@@ -151,13 +167,22 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
     selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null
   ), [form.date, selectedClubId]);
   const collectedQuery = useClubQuery<CollectionBalances | null>(loadCollected, null);
+  // Collected bar money (201) is offered while it holds something on the day, or once chosen.
+  const sources = PAYMENT_SOURCES.filter((source) => {
+    if (isCollectedSource(source) && !canPayFromCollected) return false;
+    if (source === 'collected_bar') return form.payment_source === source || (collectedQuery.data?.bar.collected ?? 0) > 0;
+    return true;
+  });
   // Dollars are shown wherever the club has them, but always as the reserve's.
   const dollarsHeld = balanceQuery.data?.balances.usd ?? null;
 
   /** What the source offers: the reserve holds sums (owners) and dollars; PlayStation money is Game Club's. */
+  /** What the source offers: the reserve holds sums (owners) and dollars; collected bar money is cash (201). */
   const methodsFor = useCallback((source: PaymentSource): ExpensePaymentMethod[] => (source === 'reserve'
     ? [...(isOwner ? [RESERVE_SUMS] : []), 'usd']
-    : expensePaymentMethods(enabledPaymentMethods, categorySource(source) as 'game_club' | 'bar').filter((method) => method !== 'usd')
+    : source === 'collected_bar'
+      ? ['cash']
+      : expensePaymentMethods(enabledPaymentMethods, categorySource(source) as 'game_club' | 'bar').filter((method) => method !== 'usd')
   ), [enabledPaymentMethods, isOwner]);
   const paymentMethods = methodsFor(form.payment_source);
 
@@ -169,6 +194,7 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
    */
   function heldBy(method: ExpensePaymentMethod): number | null {
     if (onReserve) return method === 'usd' ? dollarsHeld : reserve?.sums ?? null;
+    if (form.payment_source === 'collected_bar') return method === 'cash' ? collectedQuery.data?.bar.collected ?? null : null;
     if (onCollected) return method === 'usd' ? null : collectedQuery.data?.[method].collected ?? null;
     if (form.payment_source !== 'game_club') return null;
     return tillSpendableAmount(balanceQuery.data?.balances[method] ?? null, collectedQuery.data, method);
@@ -290,6 +316,7 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
         // A plan paid from the reserve stays on the reserve; its side is still the plan's.
         payment_source: current.payment_source === 'reserve' ? 'reserve'
           : current.payment_source === 'collected' && preset.payment_source === 'game_club' ? 'collected'
+          : current.payment_source === 'collected_bar' && preset.payment_source === 'bar' ? 'collected_bar'
           : preset.payment_source,
         // The plan's usual method is a default the person can still change.
         ...(preset.payment_method && enabledPaymentMethods.includes(preset.payment_method)
@@ -496,7 +523,9 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
       {/* Where the money comes from decides what can be spent, so it is chosen before the amount. */}
       <Field
         label={t('paymentSource')}
-        hint={onReserve ? (isOwner && reserve && reserve.sums <= 0 ? t('reserveEmptyHint') : t('reserveHint')) : onCollected ? t('collectedHint') : undefined}
+        hint={onReserve ? (isOwner && reserve && reserve.sums <= 0 ? t('reserveEmptyHint') : t('reserveHint'))
+          : form.payment_source === 'collected_bar' ? t('collectedBarHint')
+          : onCollected ? t('collectedHint') : undefined}
       >
         <SegmentedControl
           variant="soft"
@@ -516,7 +545,7 @@ export default function ExpenseRegistrationForm({ onSaved, defaultFromReserve = 
 
       {/* The reserve holds two accounts, a UZS one and a USD one, rather than payment methods. */}
       <Field label={onReserve ? t('reserveAccount') : t('paymentMethod')} hint={form.payment_source === 'game_club' && showsBalances ? t('balancesHelp') : onCollected ? t('collectedBalancesHelp') : undefined}>
-        {balanceQuery.error && form.payment_source !== 'bar' && (
+        {balanceQuery.error && categorySource(form.payment_source) !== 'bar' && (
           <LoadErrorAlert className="mb-2" retrying={balanceQuery.loading} onRetry={() => void balanceQuery.reload()}>
             {t('balancesLoadError')}
           </LoadErrorAlert>

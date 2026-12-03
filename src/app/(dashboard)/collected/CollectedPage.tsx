@@ -20,10 +20,12 @@ import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { announceActivity } from '@/lib/activityNotices';
 import { getDashboardRange } from '@/lib/calculations/dashboardMetrics';
 import {
+  BAR_LINE,
   COLLECTED_METHODS,
   collectedHeldNow,
+  isBarMove,
   summarizeCollectedMoneyThrough,
-  type CollectedMethod,
+  type CollectedLine,
   type CollectedMoneyMove,
   type CollectionGroup,
 } from '@/lib/calculations/collectedMoney';
@@ -132,10 +134,23 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   // A method the club turned off still shows while the collector holds its money.
   const nowMethods = COLLECTED_METHODS.filter((method) => (method !== 'playstation' && enabledPaymentMethods.includes(method))
     || heldNow[method] !== 0);
+  // The bar's line (201) gets its own column once any of the fetched moves is the bar's.
+  const showBar = useMemo(() => rows.moves.some(isBarMove), [rows.moves]);
   const methodLabel = useCallback(
-    (method: CollectedMethod): string => (method === 'playstation' ? t('playstation') : tc(`paymentMethods.${method}`)),
-    [t, tc],
+    (method: CollectedLine): string => {
+      if (method === BAR_LINE) return tp('bar');
+      return method === 'playstation' ? t('playstation') : tc(`paymentMethods.${method}`);
+    },
+    [t, tc, tp],
   );
+
+  /** A collection's amounts for a sentence: the Game Club total and the bar's, side by side, never added. */
+  function collectionAmount(group: CollectionGroup): string {
+    const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
+    if (group.bar <= 0) return money(group.total);
+    const bar = `${tp('bar')} ${money(group.bar)}`;
+    return group.total > 0 ? `${money(group.total)} · ${bar}` : bar;
+  }
 
   // Dialogs belong to the club they were opened for: close them on a club switch.
   useEffect(() => {
@@ -158,7 +173,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     const confirmed = await confirm({
       title: tm('undo'),
       description: tm('undoConfirm', {
-        amount: `${formatCurrency(group.total)} ${tc('currency')}`,
+        amount: collectionAmount(group),
         date: formatDateOnly(group.date, locale),
       }),
       confirmLabel: tm('undo'),
@@ -177,7 +192,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   }
 
   /** Owner: move collected money into the reserve. Resolves to an error message, or null when saved. */
-  async function handleMoveToReserve(input: { method: CollectedMethod; amount: number; date: string }): Promise<string | null> {
+  async function handleMoveToReserve(input: { method: CollectedLine; amount: number; date: string }): Promise<string | null> {
     if (!isOwner || !selectedClubId) return tc('accessDeniedDescription');
     const clubId = selectedClubId;
     const { error } = await moveCollectedToReserve(createClient(), {
@@ -204,7 +219,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     return null;
   }
 
-  const nothingHeld = loading || loadFailed || !endsToday || heldNow.total <= 0;
+  const nothingHeld = loading || loadFailed || !endsToday || (heldNow.total <= 0 && heldNow.bar <= 0);
   const nowActions = (canPayExpense || isOwner) ? (
     <>
       {canPayExpense && (
@@ -261,6 +276,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
             title={endsToday ? tp('nowTitle') : tp('heldOnTitle', { date: formatDateOnly(heldOn, locale) })}
             description={tp(endsToday ? 'nowDescription' : 'heldOnDescription', { date: formatDateOnly(heldOn, locale) })}
             totalLabel={tp('total')}
+            barLabel={tp('bar')}
             held={heldNow}
             methods={nowMethods}
             methodLabel={methodLabel}
@@ -273,6 +289,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
             range={range}
             collectorNames={rows.names}
             enabledPaymentMethods={enabledPaymentMethods}
+            showBar={showBar}
             loading={loading}
             isOwner={isOwner}
             businessToday={businessToday}
@@ -299,6 +316,8 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
           open={expenseOpen}
           title={tp('payExpenseTitle')}
           defaultFromCollected
+          // Only the bar holds collected money: open on its side.
+          defaultCollectedSide={heldNow.total <= 0 && heldNow.bar > 0 ? 'bar' : 'game_club'}
           onClose={() => setExpenseOpen(false)}
           onSaved={async () => {
             setExpenseOpen(false);
@@ -311,7 +330,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
       {isOwner && moveOpen && (
         <MoveToReserveModal
           held={heldNow}
-          methods={nowMethods}
+          methods={[...nowMethods, BAR_LINE]}
           methodLabel={methodLabel}
           businessToday={businessToday}
           onClose={() => setMoveOpen(false)}
