@@ -20,7 +20,7 @@ Note: `docs/plans/daily-report-payment-methods.md` is about the Telegram daily r
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| DR-R01 | `PageHeader` titled "Daily Report", the Reports tab row (Day active) and a date picker as the action. | `DailyReportPage.tsx` | `e2e: NAV-001`, `e2e: DEBT-007` |
+| DR-R01 | `ReportsHeader` (as on Reports, REP-R01) titled "Daily Report", the Reports tab row (Day active), the Reports actions Collect money, Register Expense and Exchange (`ReportsActions`, for who may use them; toast and silent reload after a save) and a date picker as the period. | `DailyReportPage.tsx`, `../reports/ReportsHeader.tsx` | `e2e: NAV-001`, `e2e: DEBT-007` |
 | DR-R02 | Totals as two labelled groups via `ReportTotals`: "Game Club" with 4 cards (Game Club Income, which is the daily cash entry only; Debt Income; Game club expenses; Game club profit) and "Bar" with 6 cards (Bar sales, Cost of goods sold, Bar expenses, Bar profit, Inventory purchases, Bar cash left) and a note on how bar cash left is counted. | `ReportTotals.tsx` | gap |
 | DR-R03 | Cash entry card (only when the day has an entry): one tile per method with money above zero (cash, terminal, card, PlayStation) and the entry's comment under them. | `DailyReportPage.tsx` | gap |
 | DR-R04 | Stock summary table (only when the day has stock counts): product (sticky), sold, bar sales, cost of goods sold, gross profit; a totals footer; cards on phones. | `DailyReportPage.tsx` | gap |

@@ -471,6 +471,7 @@
   "reports": {
     "title": "Отчёты",
     "registerExpense": "Зарегистрировать расход",
+    "registerExpenseShort": "Расход",
     "expenseRegistered": "Расход успешно зарегистрирован.",
     "today": "Сегодня",
     "yesterday": "Вчера",

@@ -22,7 +22,7 @@ Club money starts each month at zero; the bar's never does (migration 204).
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| COL-R01 | Header: title "Collected money", the Reports section tabs with "Collected" active, the "Collect money" button (collector or owner) and the period picker. | `CollectedPage.tsx` | `e2e: NAV-001`, `e2e: REP-010` |
+| COL-R01 | Header (`ReportsHeader`, laid out as on Reports, REP-R01): title "Collected money", the Reports section tabs with "Collected" active, the actions Collect money (collector or owner), Register Expense and Exchange (`expenses` feature), all with Reports access, through `ReportsActions` (toast and silent reload after a save; a club switch closes the dialog), and the period picker. | `CollectedPage.tsx`, `../reports/ReportsHeader.tsx` | `e2e: NAV-001`, `e2e: REP-010` |
 | COL-R02 | Top to bottom: the held card, four period metric cards, the split bar, the glance (chart and method donut), the collectors card, then the list card (`#collected-list`). | `CollectedPage.tsx`, `CollectedTab.tsx` | `CollectedNowCard.test.tsx`, `CollectedTab.test.tsx` |
 | COL-R03 | The held card shows a "In total" tile and one tile per method: the club's enabled methods (PlayStation not by default) plus any method with a non-zero amount. | `CollectedNowCard.tsx`, `CollectedPage.tsx` (`nowMethods`) | `CollectedNowCard.test.tsx` |
 | COL-R04 | The split bar ("paid out / moved to the reserve / still held") shows only when the period collected more than zero. | `CollectedTab.tsx` | `CollectedTab.test.tsx` |

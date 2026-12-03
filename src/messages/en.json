@@ -471,6 +471,7 @@
   "reports": {
     "title": "Reports",
     "registerExpense": "Register Expense",
+    "registerExpenseShort": "Expense",
     "expenseRegistered": "Expense registered successfully.",
     "today": "Today",
     "yesterday": "Yesterday",

@@ -18,7 +18,7 @@ What the business month earned, day by day: the Game Club and the bar side by si
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| MR-R01 | `PageHeader` titled "Monthly Report", the Reports tab row (Month active), and two actions: Export and a month picker. | `MonthlyReportPage.tsx` | `e2e: NAV-001` |
+| MR-R01 | `ReportsHeader` (as on Reports, REP-R01) titled "Monthly Report", the Reports tab row (Month active), the Reports actions Collect money, Register Expense and Exchange (`ReportsActions`, for who may use them; toast and silent reload after a save), then Export and a month picker on the right. | `MonthlyReportPage.tsx`, `../reports/ReportsHeader.tsx` | `e2e: NAV-001` |
 | MR-R02 | Month totals as two groups via `ReportTotals`: "Game Club" with 4 cards (Game club collections, Debt Income, Game club expenses, Game club profit) and "Bar" with 6 cards (Bar Sales, Cost of Goods Sold, Bar Expenses, Bar profit, Inventory Purchases, Bar Cash Left) with the bar cash note. | `ReportTotals.tsx` | gap |
 | MR-R03 | A day-by-day table (sticky header, sticky date column, min width 1460 px, scrolls sideways on phones): Date, Game club collections, Debt Income, Game club expenses, Game club profit, Bar Sales, Cost of Goods Sold, Bar Expenses, Bar profit, Inventory Purchases, Bar Cash Left; then a Totals footer row. | `MonthlyReportPage.tsx` | gap |
 | MR-R04 | One row per date with any cash entry, stock total, purchase, expense, new debt or bar reserve move; newest date first. Days with nothing get no row. | `buildDayRows` in `MonthlyReportPage.tsx` | gap |

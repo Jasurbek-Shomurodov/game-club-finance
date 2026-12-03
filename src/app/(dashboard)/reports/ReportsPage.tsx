@@ -5,14 +5,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  ArrowRightLeft,
   Banknote,
   Check,
   CircleCheck,
   CircleDollarSign,
   CreditCard,
   Gamepad2,
-  HandCoins,
   Landmark,
   Lock,
   PiggyBank,
@@ -39,7 +37,6 @@ import {
   LoadErrorAlert,
   MetricCard,
   Money,
-  PageHeader,
   SectionHeading,
   SearchInput,
   SegmentedControl,
@@ -145,6 +142,7 @@ import { entryReserveRequestId } from '@/lib/entryReserveRequestId';
 import { entryCollectIds } from '@/lib/entryCollectRequestId';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } from '@/types';
 import { ReportsTabs, type ReportsView } from './ReportsTabs';
+import { ReportsActionButtons, ReportsHeader, reportsPeriodClassName } from './ReportsHeader';
 import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
 import type { DayFigure } from '@/lib/calculations/dayExclusion';
@@ -1692,38 +1690,26 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
   return (
     <div className="space-y-5">
-      <PageHeader
+      <ReportsHeader
         title={t('title')}
         tabs={hasReportsAccess ? <ReportsTabs value={view} range={range} onSelectView={setView} /> : undefined}
-        action={hasReportsAccess || canRegisterExpenses ? (
-          <>
-            {/* Without Reports access the expense form is inline, below. */}
-            {hasReportsAccess && canRegisterExpenses && (
-              <Button variant="outline" onClick={() => setExpenseDialogOpen(true)} icon={<ReceiptText size={18} aria-hidden="true" />}>
-                {t('registerExpense')}
-              </Button>
-            )}
-            {hasReportsAccess && (canCollect || isOwner) && (
-              <Button onClick={() => setCollectDialogOpen(true)} icon={<HandCoins size={18} aria-hidden="true" />}>
-                {t('collectMoney.button')}
-              </Button>
-            )}
-            {canRegisterExpenses && (
-              <Button variant="outline" onClick={() => setExchangeDialogOpen(true)} icon={<ArrowRightLeft size={18} aria-hidden="true" />}>
-                {t('exchangeMoney')}
-              </Button>
-            )}
-            {hasReportsAccess && (
-              <DateRangePicker
-                from={range.from}
-                to={range.to}
-                fromLabel={t('from')}
-                toLabel={t('to')}
-                className="sm:w-80"
-                onChange={setRange}
-              />
-            )}
-          </>
+        actions={(
+          // Without Reports access the expense form is inline, below.
+          <ReportsActionButtons
+            onCollect={hasReportsAccess && (canCollect || isOwner) ? () => setCollectDialogOpen(true) : undefined}
+            onExpense={hasReportsAccess && canRegisterExpenses ? () => setExpenseDialogOpen(true) : undefined}
+            onExchange={canRegisterExpenses ? () => setExchangeDialogOpen(true) : undefined}
+          />
+        )}
+        period={hasReportsAccess ? (
+          <DateRangePicker
+            from={range.from}
+            to={range.to}
+            fromLabel={t('from')}
+            toLabel={t('to')}
+            className={reportsPeriodClassName}
+            onChange={setRange}
+          />
         ) : undefined}
       />
 

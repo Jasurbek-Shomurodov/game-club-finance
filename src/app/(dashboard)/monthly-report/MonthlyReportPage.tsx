@@ -8,13 +8,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ReportsTabs } from '../reports/ReportsTabs';
+import { ReportsActions, ReportsHeader } from '../reports/ReportsHeader';
 import {
   Card,
   DataTable,
   EmptyState,
   LoadErrorAlert,
   MonthPicker,
-  PageHeader,
+  useToast,
   SkeletonStatus,
 } from '@/components/PresentationFoundation';
 import { ReportTotals } from '@/components/reports/ReportTotals';
@@ -162,6 +163,7 @@ export default function MonthlyReportPage() {
     return buildDayRows(result.data, reserveMoves);
   }, [month, selectedClubId]);
   const report = useClubQuery<DayRow[]>(loadRows, []);
+  const { showToast, toastElement } = useToast();
   const rows = report.data;
   const loading = report.loading;
   const loadError = report.error;
@@ -246,16 +248,26 @@ export default function MonthlyReportPage() {
 
   return (
     <div>
-      <PageHeader
-        title={t('title')}
-        tabs={<ReportsTabs value="month" range={rangeThrough(monthBounds, businessToday)} />}
-        action={(
+      <div className="mb-5">
+        <ReportsHeader
+          title={t('title')}
+          tabs={<ReportsTabs value="month" range={rangeThrough(monthBounds, businessToday)} />}
+          actions={(
+            <ReportsActions
+              onSaved={async (message) => {
+                showToast(message);
+                await report.reload({ silent: true });
+              }}
+            />
+          )}
+          period={(
           <>
             <ExportButton build={exportMonth} disabled={loading || rows.length === 0} />
-            <MonthPicker value={month} max={businessYearMonth} onChange={setMonth} className="sm:w-64" />
+            <MonthPicker value={month} max={businessYearMonth} onChange={setMonth} className="w-full sm:w-64" />
           </>
         )}
-      />
+        />
+      </div>
 
       {loadError && (
         <LoadErrorAlert className="mb-4" retrying={loading} onRetry={() => void report.reload()}>
@@ -308,6 +320,7 @@ export default function MonthlyReportPage() {
           />
         </div>
       )}
+      {toastElement}
     </div>
   );
 }

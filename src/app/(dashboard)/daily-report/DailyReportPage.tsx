@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ReportsTabs } from '../reports/ReportsTabs';
+import { ReportsActions, ReportsHeader } from '../reports/ReportsHeader';
 import {
   Card,
   DataTable,
@@ -17,7 +18,7 @@ import {
   LoadErrorAlert,
   Modal,
   Money,
-  PageHeader,
+  useToast,
   SectionHeading,
   SkeletonStatus,
   StatTile,
@@ -93,6 +94,7 @@ export default function DailyReportPage() {
     };
   }, [date, selectedClubId]);
   const report = useClubQuery<DailyReportData>(loadReport, EMPTY_REPORT);
+  const { showToast, toastElement } = useToast();
   const { cashEntry, stockCounts, stockPurchases, expenses, debtIncome, reserveMoves } = report.data;
   const loading = report.loading;
   const loadError = report.error;
@@ -148,11 +150,21 @@ export default function DailyReportPage() {
 
   return (
     <div>
-      <PageHeader
-        title={t('title')}
-        tabs={<ReportsTabs value="day" range={dayRange(date)} />}
-        action={<DatePicker ariaLabel={t('date')} value={date} max={businessToday} onChange={setDate} className="sm:w-64" />}
-      />
+      <div className="mb-5">
+        <ReportsHeader
+          title={t('title')}
+          tabs={<ReportsTabs value="day" range={dayRange(date)} />}
+          actions={(
+            <ReportsActions
+              onSaved={async (message) => {
+                showToast(message);
+                await report.reload({ silent: true });
+              }}
+            />
+          )}
+          period={<DatePicker ariaLabel={t('date')} value={date} max={businessToday} onChange={setDate} className="w-full sm:w-64" />}
+        />
+      </div>
 
       {loadError && (
         <LoadErrorAlert className="mb-4" retrying={loading} onRetry={() => void report.reload()}>
@@ -252,6 +264,7 @@ export default function DailyReportPage() {
           <PaymentDetails row={selectedExpense} labelFor={expenseLabel} locale={locale} currency={currency} />
         )}
       </Modal>
+      {toastElement}
     </div>
   );
 }

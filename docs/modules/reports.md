@@ -21,7 +21,7 @@ and close the days.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| REP-R01 | Page header: title "Reports", the Reports section tabs (with Reports access), and the actions Register Expense, Collect money, Exchange and the period picker, each shown only to who may use it (see Permissions). | `ReportsPage.tsx` (`PageHeader`) | `e2e: NAV-001` |
+| REP-R01 | Page header (`ReportsHeader`, the same on every Reports tab): title "Reports" in the top bar, the Reports section tabs (with Reports access) on the left and, on the right of the same row (below them when there is no room), the actions Register Expense, Collect money and Exchange in that order, each shown only to who may use it (see Permissions), then the period picker, its dates never cut. On phones Collect money fills a row, Register Expense (short label "Expense") and Exchange share the next, the period below. | `ReportsPage.tsx`, `ReportsHeader.tsx` | `e2e: NAV-001` |
 | REP-R02 | Closeout view, top to bottom: four summary cards, "Where the money is", "Money left by payment method", the day-by-day chart beside the spending donut, then the "Daily closeout" table card (`#report-closeout`). | `ReportsPage.tsx` | `e2e: EXP-001` / `ReportsSkeleton.test.tsx` |
 | REP-R03 | The summary cards always describe the whole period: category, method, source, search and Open/Closed filters narrow only the closeout table, never the cards, "Where the money is" or the method tiles. | `ReportsPage.tsx` (`report` built with `'all'`) | gap |
 | REP-R04 | The day-by-day chart shows only when the period has more than one day with entries; the donut only when there is Game Club spending; both show skeletons while loading. | `ReportsPage.tsx` | gap |

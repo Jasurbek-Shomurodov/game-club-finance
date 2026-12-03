@@ -3,7 +3,7 @@
 // Route: /collected
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HandCoins, PiggyBank, ReceiptText } from 'lucide-react';
+import { PiggyBank, ReceiptText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
@@ -11,7 +11,6 @@ import {
   DateRangePicker,
   InlineAlert,
   LoadErrorAlert,
-  PageHeader,
   useConfirm,
   useToast,
 } from '@/components/PresentationFoundation';
@@ -43,8 +42,8 @@ import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
-import { CollectMoneyModal } from '../reports/CollectMoneyForm';
 import { ReportsTabs } from '../reports/ReportsTabs';
+import { ReportsActions, ReportsHeader, reportsPeriodClassName } from '../reports/ReportsHeader';
 import CollectedTab, { MoveToReserveModal } from './CollectedTab';
 import { CollectedNowCard } from './CollectedNowCard';
 
@@ -103,7 +102,6 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
   const [actionError, setActionError] = useState('');
-  const [collectOpen, setCollectOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   /** Raised to open the running ledger below. */
@@ -157,7 +155,6 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   // Dialogs belong to the club they were opened for: close them on a club switch.
   useEffect(() => {
     currentClubId.current = selectedClubId;
-    setCollectOpen(false);
     setExpenseOpen(false);
     setMoveOpen(false);
     setActionError('');
@@ -240,25 +237,26 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
 
   return (
     <div className="space-y-5">
-      <PageHeader
+      <ReportsHeader
         title={tp('title')}
         tabs={<ReportsTabs value="collected" range={range} />}
-        action={hasReportsAccess ? (
-          <>
-            {(canCollect || isOwner) && (
-              <Button onClick={() => setCollectOpen(true)} icon={<HandCoins size={18} aria-hidden="true" />}>
-                {tm('button')}
-              </Button>
-            )}
-            <DateRangePicker
-              from={range.from}
-              to={range.to}
-              fromLabel={t('from')}
-              toLabel={t('to')}
-              className="sm:w-80"
-              onChange={setRange}
-            />
-          </>
+        actions={(
+          <ReportsActions
+            onSaved={async (message) => {
+              showToast(message);
+              await reload({ silent: true });
+            }}
+          />
+        )}
+        period={hasReportsAccess ? (
+          <DateRangePicker
+            from={range.from}
+            to={range.to}
+            fromLabel={t('from')}
+            toLabel={t('to')}
+            className={reportsPeriodClassName}
+            onChange={setRange}
+          />
         ) : undefined}
       />
 
@@ -299,18 +297,6 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
             ledgerRequest={ledgerRequest}
           />
         </>
-      )}
-
-      {hasReportsAccess && (canCollect || isOwner) && (
-        <CollectMoneyModal
-          open={collectOpen}
-          onClose={() => setCollectOpen(false)}
-          onSaved={async () => {
-            setCollectOpen(false);
-            showToast(tm('saved'));
-            await reload({ silent: true });
-          }}
-        />
       )}
 
       {hasReportsAccess && canPayExpense && (

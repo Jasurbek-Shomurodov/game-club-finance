@@ -471,6 +471,7 @@
   "reports": {
     "title": "Hisobotlar",
     "registerExpense": "Xarajat kiritish",
+    "registerExpenseShort": "Xarajat",
     "expenseRegistered": "Xarajat muvaffaqiyatli kiritildi.",
     "today": "Bugun",
     "yesterday": "Kecha",
