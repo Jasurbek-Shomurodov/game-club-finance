@@ -1687,7 +1687,7 @@ test('REP-011 an owner collects an income entry\'s money from its Entry details 
   ]);
   await expect(details.getByRole('img', { name: 'Cash collected' })).toBeVisible();
   await expect(details.getByRole('img', { name: 'PlayStation collected' })).toBeVisible();
-  await expect(details.getByRole('img', { name: 'Card: not in the till' })).toHaveText('Not in the till');
+  await expect(details.getByRole('img', { name: 'Card: money collected' })).toHaveText('Money collected');
   await expect(details.getByRole('button', { name: 'Collect Card' })).toHaveCount(0);
   await expect(details.getByRole('button', { name: 'Collect money', exact: true })).toBeDisabled();
 

@@ -156,16 +156,16 @@ describe('EntryDetailsBody', () => {
     expect(html).toContain('aria-label="Collect Terminal"');
   });
 
-  it('gives a method the till holds nothing more of a muted "Not in the till" badge and no action', () => {
+  it('gives a method the till holds nothing more of a muted "Money collected" badge and no action', () => {
     const html = render({ till: { cash: 0, terminal: 500_000 } });
     expect(html).not.toContain('aria-label="Collect Cash"');
-    expect(html).toMatch(/<span[^>]*role="img"[^>]*aria-label="Cash: not in the till"[^>]*>Not in the till<\/span>/);
+    expect(html).toMatch(/<span[^>]*role="img"[^>]*aria-label="Cash: money collected"[^>]*>Money collected<\/span>/);
     expect(html).toContain('aria-label="Collect Terminal"');
     // A collected method keeps its own badge, whatever the till holds.
     const collected = render({ till: { cash: 0, terminal: 0 }, collectedMethods: ['cash'] });
     expect(collected).toContain('aria-label="Cash collected"');
-    expect(collected).not.toContain('aria-label="Cash: not in the till"');
-    expect(collected).toContain('aria-label="Terminal: not in the till"');
+    expect(collected).not.toContain('aria-label="Cash: money collected"');
+    expect(collected).toContain('aria-label="Terminal: money collected"');
   });
 
   it('holds every collect action while the till is read', () => {
