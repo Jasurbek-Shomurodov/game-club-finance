@@ -87,9 +87,10 @@ export default function CollectedTab({
 }: {
   summary: CollectedMoneySummary;
   /**
-   * Every move fetched, from the 1st of the period's first month through its
-   * end: the ledger's running balance counts them all, but the ledger and the
-   * chart show only those dated within `range`, as `summary` counts them.
+   * Every move fetched, from `collectedMovesFetchStart` through the period's
+   * end: the ledger's running balances count them all (the bar's carries
+   * across months, 204), but the ledger and the chart show only those dated
+   * within `range`, as `summary` counts them.
    */
   moves: readonly CollectedMoneyMove[];
   /** The period picked on the page. */

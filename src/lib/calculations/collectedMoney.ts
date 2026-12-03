@@ -12,10 +12,13 @@
  *
  * The bar (migration 201) has its own line, `bar`: its cash collected from the
  * bar till. It is never part of a Game Club figure: every `total` here is the
- * Game Club methods alone, and `bar` stands beside it.
+ * Game Club methods alone, and `bar` stands beside it. Unlike Game Club money,
+ * the bar till and collected bar money never start again on the 1st (204):
+ * they are one running balance from `BAR_BALANCE_START`.
  */
 
 import { wholeSumLimit } from '@/lib/withdrawalInput';
+import { STOCK_PURCHASE_DEDUCTION_START_DATE } from './barMoney';
 
 /** The Game Club payment methods collected money holds. */
 export const COLLECTED_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
@@ -25,6 +28,13 @@ export type CollectedMethod = (typeof COLLECTED_METHODS)[number];
 export const BAR_LINE = 'bar' as const;
 /** A line of collected money: a Game Club method, or the bar. */
 export type CollectedLine = CollectedMethod | typeof BAR_LINE;
+
+/**
+ * The day the bar till and collected bar money start counting (204), the day
+ * the bar till starts counting stock purchases. From it they are one running
+ * balance, never reset on the 1st; Game Club money still starts each month at zero.
+ */
+export const BAR_BALANCE_START = STOCK_PURCHASE_DEDUCTION_START_DATE;
 
 export function isCollectedMethod(value: unknown): value is CollectedMethod {
   return typeof value === 'string' && (COLLECTED_METHODS as readonly string[]).includes(value);
@@ -133,13 +143,25 @@ export function summarizeCollectedMoney(moves: readonly CollectedMoneyMove[]): C
 }
 
 /**
- * The moves behind what collected money holds on `day`: from the 1st of its
- * month through it. Collected money starts each month at zero (169), so a
- * move of an earlier month holds nothing any more.
+ * The moves behind what collected money holds on `day`. Game Club money:
+ * from the 1st of its month through it (it starts each month at zero, 169, so
+ * a move of an earlier month holds nothing any more). The bar: every move from
+ * `BAR_BALANCE_START` through it (204, never reset).
  */
 export function collectedMovesHeldOn(moves: readonly CollectedMoneyMove[], day: string): CollectedMoneyMove[] {
   const monthStart = `${day.slice(0, 7)}-01`;
-  return moves.filter((move) => move.date >= monthStart && move.date <= day);
+  return moves.filter((move) => move.date <= day && move.date >= (isBarMove(move) ? BAR_BALANCE_START : monthStart));
+}
+
+/**
+ * The first day to fetch collected money's moves from for a period starting
+ * on `from`: the 1st of its month for Game Club money, and `BAR_BALANCE_START`
+ * for the bar, whose balance carries across months (204), whichever is earlier.
+ * One request then holds every move both running balances need.
+ */
+export function collectedMovesFetchStart(from: string): string {
+  const monthStart = `${from.slice(0, 7)}-01`;
+  return monthStart < BAR_BALANCE_START ? monthStart : BAR_BALANCE_START;
 }
 
 /** The moves dated within a period, first and last day included. */
@@ -155,7 +177,8 @@ export function collectedMovesWithin(
  * and moved to the reserve, and the collections, count only moves dated
  * within the period, but `held` is what is left on its last day
  * (`collectedMovesHeldOn`), the same span as the method cards' money left.
- * `moves` may reach back before the period (to the 1st of its first month).
+ * `moves` may reach back before the period (to `collectedMovesFetchStart`);
+ * the bar's `held` is right only when they reach `BAR_BALANCE_START`.
  */
 export function summarizeCollectedMoneyThrough(
   moves: readonly CollectedMoneyMove[],
@@ -208,9 +231,10 @@ export function collectedMoneyHeld(moves: readonly CollectedMoneyMove[]): ByColl
 
 /**
  * What the collector holds today, per method: the business month's moves
- * through `today` (collected money starts each month at zero). `moves` may
- * reach further back. The figure Reports' "Collected" card shows and the
- * Collected page's "With the collector now" card, so both always agree.
+ * through `today` (Game Club money starts each month at zero), and the bar's
+ * from `BAR_BALANCE_START` (204). `moves` may reach further back. The figure
+ * Reports' "Collected" card shows (its Game Club total) and the Collected
+ * page's "With the collector now" card, so both always agree.
  */
 export function collectedHeldNow(moves: readonly CollectedMoneyMove[], today: string): ByCollectedMethod {
   return collectedMoneyHeld(collectedMovesHeldOn(moves, today));
@@ -345,8 +369,9 @@ export interface CollectedLedgerEntry extends ByCollectedMethod {
 /**
  * Every move of collected money as ledger lines, newest first. Amounts are
  * signed (a collect adds, an expense or a reserve move takes away) and each
- * line carries the running balance, which starts again at zero each month
- * (collected money resets on the 1st) and ends at the summary's held total.
+ * line carries the running balances: Game Club's starts again at zero each
+ * month (it resets on the 1st), the bar's never does (204). Both end at the
+ * summary's held figures.
  */
 export function buildCollectedLedger(moves: readonly CollectedMoneyMove[]): CollectedLedgerEntry[] {
   const lines = new Map<string, CollectedLedgerEntry>();
@@ -369,25 +394,26 @@ export function buildCollectedLedger(moves: readonly CollectedMoneyMove[]): Coll
     a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
   ));
   let held = 0;
+  // The bar's balance carries across months (204): only Game Club's restarts on the 1st.
   let barHeld = 0;
   let month = '';
   return oldestFirst.map((line) => {
     if (line.date.slice(0, 7) !== month) {
       month = line.date.slice(0, 7);
       held = 0;
-      barHeld = 0;
     }
     held += line.total;
-    barHeld += line.bar;
+    if (line.date >= BAR_BALANCE_START) barHeld += line.bar;
     return { ...line, heldAfter: held, barHeldAfter: barHeld };
   }).reverse();
 }
 
 /**
- * The ledger lines dated within a period. The running balance is still
- * counted from every move given (restarting each month), so a line's
- * `heldAfter` is what collected money really held then, and the last line on
- * the period's end is its `held`.
+ * The ledger lines dated within a period. The running balances are still
+ * counted from every move given (Game Club's restarting each month, the
+ * bar's from `BAR_BALANCE_START`), so a line's `heldAfter` and `barHeldAfter`
+ * are what collected money really held then, given moves from
+ * `collectedMovesFetchStart`.
  */
 export function buildCollectedLedgerWithin(
   moves: readonly CollectedMoneyMove[],
@@ -444,8 +470,9 @@ export function whereaboutsDay(range: { from: string; to: string }, today: strin
 }
 
 /**
- * The days the till's balance on `day` counts: from the 1st of its month
- * through it (the till and collected money start each month at zero).
+ * The days a Game Club till's balance on `day` counts: from the 1st of its
+ * month through it (Game Club's till and collected money start each month at
+ * zero; the bar's carry on, 204, and are not counted from this span).
  */
 export function tillBalanceSpan(day: string): { from: string; to: string } {
   return { from: `${day.slice(0, 7)}-01`, to: day };

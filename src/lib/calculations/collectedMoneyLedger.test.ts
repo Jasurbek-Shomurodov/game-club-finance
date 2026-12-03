@@ -134,3 +134,29 @@ describe('the bar\'s line in the ledger (201)', () => {
     ]);
   });
 });
+
+describe('the bar\'s running balance across months (204)', () => {
+  const moves = [
+    move({ id: 'r1', date: '2026-11-20', method: 'cash', amount: 1_000_000, createdAt: '2026-11-20T10:00:00Z' }),
+    move({ id: 'r1', date: '2026-11-20', method: 'bar', amount: 700_000, createdAt: '2026-11-20T10:00:00Z' }),
+    move({ id: 'r2', date: '2026-12-02', method: 'cash', amount: 300_000, createdAt: '2026-12-02T10:00:00Z' }),
+    move({ id: 'r2', date: '2026-12-02', method: 'bar', amount: 50_000, createdAt: '2026-12-02T10:00:00Z' }),
+    move({ kind: 'expense', id: 'e1', date: '2026-12-03', method: 'bar', amount: -100_000, createdAt: '2026-12-03T10:00:00Z' }),
+  ];
+
+  it('never starts the bar again on the 1st, while Game Club does', () => {
+    expect(buildCollectedLedger(moves).map((line) => [line.id, line.heldAfter, line.barHeldAfter])).toEqual([
+      ['e1', 300_000, 650_000],
+      ['r2', 300_000, 750_000],
+      ['r1', 1_000_000, 700_000],
+    ]);
+  });
+
+  it('carries the bar\'s balance into a period that starts in a later month', () => {
+    expect(buildCollectedLedgerWithin(moves, { from: '2026-12-01', to: '2026-12-31' })
+      .map((line) => [line.id, line.heldAfter, line.barHeldAfter])).toEqual([
+      ['e1', 300_000, 650_000],
+      ['r2', 300_000, 750_000],
+    ]);
+  });
+});

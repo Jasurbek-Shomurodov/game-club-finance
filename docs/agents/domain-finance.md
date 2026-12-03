@@ -348,16 +348,39 @@ the day gives those collections back (REP-R76, COL-R46). Migration 169 recorded,
 ticked days, the till's balance at the end of the last ticked day as collected.
 
 The bar's cash (migration 201) is a collected line of its own, `bar`, beside
-the four Game Club methods, with the same till/collected split:
+the four Game Club methods, with the same till/collected split. Unlike Game
+Club money, the bar till and bar collected never start again on the 1st
+(migration 204): each is one running balance from 2026-07-02
+(`BAR_BALANCE_START` in `collectedMoney.ts`, the day the bar till starts
+counting stock purchases):
 
 ```text
-bar till      = bar sales - stock bought (from 2026-07-02, not paid from collected)
-                - bar expenses (not from the reserve, not from collected)
-                - bar reserve deposits + returns (not from collected) - bar collections
-bar collected = bar collections - bar expenses paid from collected (cash)
-                - stock purchases paid from collected (cash, 203) - bar deposits from collected
-bar till + bar collected = bar money left
+bar till(day)      = sum from 2026-07-02 through day of
+                       bar sales - stock bought (not paid from collected)
+                       - bar expenses (not from the reserve, not from collected)
+                       - bar reserve deposits + returns (not from collected, by entry_date)
+                       - owner bar withdrawals dated before 2026-12-04 (by the club business date of created_at)
+                       - bar collections
+bar collected(day) = sum from 2026-07-02 through day of
+                       bar collections - bar expenses paid from collected (cash)
+                       - stock purchases paid from collected (cash, 203) - bar deposits from collected
 ```
+
+Owner bar withdrawals count only when their business date
+(`club_business_date(club, created_at)`, the club's start hour, the rule
+`todayIso` / `serverTodayIso` apply) is before 2026-12-04
+(`bar_withdrawals_from_till_before` in 204): before collecting existed the
+owner took bar cash straight out of the bar. From 2026-12-04 a bar withdrawal
+is only an accounting record of profit, as on the Game Club side (withdrawals
+never touch a Game Club till): the cash leaves through a collection, and
+counting the withdrawal too would take it out twice.
+Carryovers move no cash and are ignored. The till is therefore no longer one
+month's bar money left: bar money left (Reports, monthly), owner profit, KPI
+and withdrawal limits are unchanged and read none of this. Collected bar money
+is never dated before 2026-07-02 (check constraints, 204). On the client,
+`collectedMovesHeldOn` and `buildCollectedLedger` count the bar's moves from
+`BAR_BALANCE_START` and Game Club's from the 1st, and the Collected page
+fetches moves from `collectedMovesFetchStart` (one request).
 
 `collect_money` and `move_collected_to_reserve` accept `bar` (a bar reserve
 deposit: `source = 'bar'`, no method); `get_collection_balances` returns a
@@ -365,7 +388,8 @@ deposit: `source = 'bar'`, no method); `get_collection_balances` returns a
 (`stock_purchases.paid_from_collected`, migration 203) may not leave bar
 collected below zero. Ordinary bar expenses and stock purchases may still take
 the bar till below zero; only a
-bar collection is refused while a later day of the month reads below zero.
+bar collection is refused while any later day reads below zero (204: not only
+the days of its month).
 A bar deposit from Owner Profit goes through `deposit_bar_profit_to_reserve`
 (198's split for the bar): the bar till's part first, the rest from collected
 bar money.

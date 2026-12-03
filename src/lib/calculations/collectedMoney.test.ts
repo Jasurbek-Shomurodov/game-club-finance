@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BAR_BALANCE_START,
   barCollectable,
   collectedHeldNow,
+  collectedMovesFetchStart,
   exceedsCollectedBar,
   gameClubCollectedMoves,
   isBarMove,
@@ -337,5 +339,39 @@ describe('the bar\'s line (201)', () => {
     expect(exceedsCollectedBar(100_000, holding)).toBe(false);
     expect(exceedsCollectedBar(100_000.5, holding)).toBe(true);
     expect(exceedsCollectedBar(10_000_000, null)).toBe(false);
+  });
+});
+
+describe('the bar\'s line carries across months (204)', () => {
+  const moves = [
+    move({ id: 'r1', date: '2026-11-20', method: 'cash', amount: 1_000_000 }),
+    move({ id: 'r1', date: '2026-11-20', method: 'bar', amount: 700_000 }),
+    move({ kind: 'expense', id: 'e1', date: '2026-11-25', method: 'bar', amount: -200_000 }),
+    move({ id: 'r2', date: '2026-12-02', method: 'cash', amount: 300_000 }),
+    move({ id: 'r2', date: '2026-12-02', method: 'bar', amount: 50_000 }),
+  ];
+
+  it('keeps every bar move from the bar\'s start, but only the month\'s Game Club moves', () => {
+    expect(collectedMovesHeldOn(moves, '2026-12-03').map((entry) => [entry.id, entry.method])).toEqual([
+      ['r1', 'bar'], ['e1', 'bar'], ['r2', 'cash'], ['r2', 'bar'],
+    ]);
+    // November's cash was reset on 1 December; its bar money is still held.
+    expect(collectedHeldNow(moves, '2026-12-03')).toMatchObject({ cash: 300_000, bar: 550_000, total: 300_000 });
+    expect(collectedHeldNow(moves, '2026-11-30')).toMatchObject({ cash: 1_000_000, bar: 500_000, total: 1_000_000 });
+  });
+
+  it('holds the bar\'s balance on a period end in another month than its moves', () => {
+    const summary = summarizeCollectedMoneyThrough(moves, { from: '2026-12-01', to: '2026-12-31' });
+    expect(summary.collected).toMatchObject({ cash: 300_000, bar: 50_000, total: 300_000 });
+    expect(summary.held).toMatchObject({ cash: 300_000, bar: 550_000, total: 300_000 });
+  });
+
+  it('fetches moves from the bar\'s start, or the month\'s 1st when that is earlier', () => {
+    expect(BAR_BALANCE_START).toBe('2026-07-02');
+    expect(collectedMovesFetchStart('2026-12-15')).toBe('2026-07-02');
+    expect(collectedMovesFetchStart('2026-08-20')).toBe('2026-07-02');
+    expect(collectedMovesFetchStart('2026-07-20')).toBe('2026-07-01');
+    expect(collectedMovesFetchStart('2026-07-01')).toBe('2026-07-01');
+    expect(collectedMovesFetchStart('2026-05-10')).toBe('2026-05-01');
   });
 });

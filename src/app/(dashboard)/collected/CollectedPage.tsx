@@ -23,6 +23,7 @@ import {
   BAR_LINE,
   COLLECTED_METHODS,
   collectedHeldNow,
+  collectedMovesFetchStart,
   isBarMove,
   summarizeCollectedMoneyThrough,
   type CollectedLine,
@@ -63,9 +64,10 @@ function sameRange(a: Range, b: Range): boolean {
 
 const emptyRows = {
   /**
-   * Collected money moves (169) from the 1st of the period's first month
-   * through its end, so the ledger's running balance is right; the lists and
-   * totals show only the period's own days.
+   * Collected money moves (169) through the period's end, from the 1st of its
+   * first month (Game Club) or the bar's start (204, the bar carries across
+   * months), whichever is earlier (`collectedMovesFetchStart`), so both
+   * running balances are right; the lists and totals show only the period's own days.
    */
   moves: [] as CollectedMoneyMove[],
   /** Everyone who moved collected money in the period: collectors, and who paid from it or moved it. */
@@ -111,7 +113,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   const load = useCallback(async (isCurrent: () => boolean): Promise<typeof emptyRows> => {
     if (!selectedClubId || !hasReportsAccess) return emptyRows;
     const supabase = createClient();
-    const moves = await fetchCollectedMoneyMoves(supabase, selectedClubId, `${range.from.slice(0, 7)}-01`, range.to);
+    const moves = await fetchCollectedMoneyMoves(supabase, selectedClubId, collectedMovesFetchStart(range.from), range.to);
     if (!isCurrent()) return emptyRows;
     const names = await fetchProfileNames(supabase, moves.flatMap((move) => (move.createdBy ? [move.createdBy] : [])));
     return { moves, names };

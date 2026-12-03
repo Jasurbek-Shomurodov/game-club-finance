@@ -6300,11 +6300,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "23560daf375a01c20718a453e0e21418"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.get_collected_money_moves(uuid,date,date)",
         "md5": "1fde64ac5d4d197aa147d6ba6fdef9d1"
       },
@@ -6319,6 +6314,31 @@
       {
         "kind": "function",
         "signature": "public.record_stock_purchase(uuid,uuid,date,uuid,numeric,numeric,numeric,text,text,boolean)"
+      }
+    ]
+  },
+  {
+    "file": "204_bar_till_carries_across_months.sql",
+    "probes": [
+      {
+        "kind": "constraint",
+        "table": "public.money_collections",
+        "name": "money_collections_bar_from_start"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.expenses",
+        "name": "expenses_collected_bar_from_start"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.owner_reserve_entries",
+        "name": "owner_reserve_entries_collected_bar_from_start"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "d91386c39ff7c5c86210ef73a6a164d4"
       }
     ]
   }

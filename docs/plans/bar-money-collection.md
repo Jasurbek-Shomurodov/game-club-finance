@@ -175,3 +175,44 @@ bar till. Slice 3 switches `owner_bot_confirm_any` to
 `owner_bot_mark_lock(…,'bar')`) and makes `owner_bot_undo_any` also delete the
 derived `md5(request_id || ':collected')` entry. The bot has had no presses so
 far.
+
+## Slice 4: the bar till carries across months (owner OK 3 Dec 2026)
+
+Problem: the bar till restarted at 0 each month (169's Game Club rule), so in
+early December, when stock bought outweighed sales, the till read below zero and
+Collect offered 0, although November's unspent bar cash was still in the bar.
+
+Rule: the bar till (and collected bar money) is one running balance from
+2026-07-02 (`STOCK_PURCHASE_DEDUCTION_START_DATE`), never reset monthly:
+
+```text
+bar till(day) = Σ from 2026-07-02 to day of
+    bar sales − stock purchases (not from collected) − bar expenses (not reserve, not collected)
+    − bar reserve deposits + returns (not from collected, by entry_date)
+    − owner bar withdrawals with a business date before 2026-12-04 (club_business_date(club_id, created_at))
+    − bar collections
+bar collected(day) = Σ collections − bar expenses, purchases and deposits paid from collected
+```
+
+Owner bar withdrawals dated before 2026-12-04 count because the owner took that
+cash out of the bar (before collecting existed, that was how bar money left).
+From 2026-12-04 on a bar withdrawal is only an accounting record of profit, as
+on the Game Club side: the cash leaves through a collection, and counting the
+withdrawal too would take it out twice, leave the till negative and block bar
+collections. The cutoff is `bar_withdrawals_from_till_before` in migration 204.
+Carryovers between
+months move no cash and are ignored. With real data on 3 Dec the bar till is
+Pixel 8 092 106 and Algoritm 10 428 979 (Algoritm equals its unwithdrawn bar
+profit; Pixel includes July, August and November profit never withdrawn).
+
+Owner profit, KPI, Reports bar money left (monthly) and withdrawal limits are
+unchanged. The till is no longer equal to one month's bar money left; that is
+intended.
+
+Changes: `method_daily_balances` bar branch bounds `[2026-07-02, ∞)` for both
+holders, plus the withdrawals flow before the cutoff; `method_spendable_from` then caps by every
+later day overall. Client: `collectedHeldNow` / summaries and the ledger's
+running balance must not reset the bar line monthly (Game Club still does).
+A withdrawal paid out of collected bar money (rather than the till) is a
+follow-up (the owner bot's "Себе" gap); until then the owner withdraws bar
+profit from the till.
