@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  recollect: vi.fn(async () => []),
   afterTasks: [] as Promise<unknown>[],
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 vi.mock('@/lib/telegram/sendDailyFinanceReport', async (importOriginal) => ({ ...await importOriginal<object>(), sendTelegramMessage: mocks.sendTelegramMessage }));
@@ -157,5 +159,35 @@ describe('PATCH /api/daily-cash', () => {
     expect((await patch({ ...edit, date: '24.10.2026' })).status).toBe(400);
     expect((await patch({ ...edit, date: '2999-01-01' })).status).toBe(400);
     expect(updateSpy).not.toHaveBeenCalled();
+    expect(mocks.recollect).not.toHaveBeenCalled();
+  });
+
+  describe('money freed for an earlier closed day', () => {
+    it('collects it after raised income, with the same reply', async () => {
+      const { updateSpy } = mockUpdate();
+      const response = await patch(edit);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ updated: true });
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'u1' }), CLUB, [entry.date, entry.date]);
+      expect(updateSpy.mock.invocationCallOrder[0]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+    });
+
+    it('collects for the old and new day when the income moves, even when it goes down', async () => {
+      mockUpdate();
+      expect((await patch({ ...edit, date: '2026-10-20', cashIncome: 1_000_000 })).status).toBe(200);
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.anything(), CLUB, [entry.date, '2026-10-20']);
+    });
+
+    it('collects nothing when the income only goes down or stays, or the edit is refused', async () => {
+      mockUpdate();
+      expect((await patch({ ...edit, cashIncome: 2_000_000 })).status).toBe(200);
+      expect((await patch({ ...edit, cashIncome: entry.cash_income, comment: 'note' })).status).toBe(200);
+      mockUpdate({ updated: [] });
+      expect((await patch(edit)).status).toBe(404);
+      mockUpdate({ updateError: { message: 'this day is closed.', hint: 'day_collected' } });
+      expect((await patch(edit)).status).toBe(409);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ createClient: vi.fn(), createServiceClient: vi.fn(), sendTelegramMessage: vi.fn(), afterTasks: [] as Promise<unknown>[] }));
+const mocks = vi.hoisted(() => ({ createClient: vi.fn(), createServiceClient: vi.fn(), sendTelegramMessage: vi.fn(), recollect: vi.fn(async () => []), afterTasks: [] as Promise<unknown>[] }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: mocks.createServiceClient }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
@@ -13,7 +14,7 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const EMPLOYEE = '40c05af5-5a59-45ae-a891-19a18228a721';
 const REQUEST = '50c05af5-5a59-45ae-a891-19a18228a722';
 
-function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, isAdvance = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }] } = {}) {
+function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, isAdvance = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null } = {}) {
   let rateRead = 0;
   const rpc = vi.fn((name: string) => {
     if (name === 'record_salary_advance_with_status') {
@@ -27,7 +28,8 @@ function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadat
   const from = vi.fn((table: string) => {
     const result = table === 'profiles' ? { full_name: 'Owner Name' }
       : table === 'salary_employees' ? { id: EMPLOYEE, name: 'Izzat' }
-      : table === 'salary_rates' ? rateVersions[Math.min(rateRead++, rateVersions.length - 1)] : null;
+      : table === 'salary_rates' ? rateVersions[Math.min(rateRead++, rateVersions.length - 1)]
+      : table === 'expenses' ? paymentExpense : null;
     const builder: Record<string, unknown> = {};
     let columns = '';
     builder.select = (selected: string) => { columns = selected; return builder; };
@@ -348,6 +350,42 @@ describe('POST /api/salaries', () => {
     await post(body);
     expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
     expect(mocks.sendTelegramMessage.mock.calls[0][0]).not.toHaveProperty('replyToMessageId');
+  });
+
+  describe('a deleted payment gives its money back to the till', () => {
+    const body = { action: 'delete_record', clubId: CLUB, employeeId: EMPLOYEE, recordId: REQUEST, kind: 'entry', reason: 'Paid twice' };
+    const tillExpense = { date: '2026-12-03', payment_method: 'cash', payment_source: 'game_club', paid_from_reserve: false, paid_from_collected: false };
+
+    it('collects it into its closed day after the delete, with the same reply', async () => {
+      const { rpc } = mockSupabase({ existingEntry: true, entryKind: 'payment', paymentExpense: tillExpense });
+      const response = await post(body);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, notificationQueued: true });
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'u1' }), CLUB, ['2026-12-03']);
+      const deleted = rpc.mock.calls.findIndex(([name]) => name === 'delete_salary_record');
+      expect(rpc.mock.invocationCallOrder[deleted]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['a bar payment', { existingEntry: true, entryKind: 'payment', paymentExpense: { ...tillExpense, payment_source: 'bar' } }],
+      ['a payment from collected money', { existingEntry: true, entryKind: 'payment', paymentExpense: { ...tillExpense, paid_from_collected: true } }],
+      ['a payment without an expense', { existingEntry: true, entryKind: 'payment', paymentExpense: null }],
+      ['a bonus', { existingEntry: true, entryKind: 'bonus', paymentExpense: tillExpense }],
+    ])('collects nothing for %s', async (_label, options) => {
+      mockSupabase(options);
+      expect((await post(body)).status).toBe(200);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
+
+    it('collects nothing for a deleted rate or a refused delete', async () => {
+      mockSupabase({ paymentExpense: tillExpense });
+      expect((await post({ ...body, kind: 'rate' })).status).toBe(200);
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockSupabase({ existingEntry: true, entryKind: 'payment', paymentExpense: tillExpense, rpcError: { message: 'denied', code: '42501' } });
+      expect((await post(body)).status).toBe(403);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
   });
 
   it('sends nothing when the record could not be deleted', async () => {

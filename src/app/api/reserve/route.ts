@@ -1,5 +1,7 @@
 import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { isGameClubTillMethod } from '@/lib/calculations/closedDayRecollect';
+import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { createClient } from '@/lib/supabase/server';
 import {
   deleteReserveEntry,
@@ -130,6 +132,29 @@ export async function POST(request: Request) {
     : Response.json({ recorded: recorded.length, saved, failed });
 }
 
+/**
+ * The day a Game Club deposit took its money out of the till (`entry_date`,
+ * 162), or null for anything else: a return, a bar deposit, or a deposit from
+ * collected money (`from_collected`, 169). Read apart from the entry, so a
+ * database without those columns still deletes; an unreadable row is null.
+ */
+async function tillDepositDate(
+  supabase: SupabaseClient,
+  clubId: string,
+  entryId: string,
+  entry: { kind?: unknown; source?: unknown; payment_method?: unknown },
+): Promise<string | null> {
+  if (entry.kind !== 'deposit' || entry.source !== 'game_club' || !isGameClubTillMethod(entry.payment_method)) return null;
+  const { data, error } = await supabase
+    .from('owner_reserve_entries')
+    .select('entry_date, from_collected')
+    .eq('club_id', clubId)
+    .eq('id', entryId)
+    .maybeSingle();
+  if (error || !data || data.from_collected === true || typeof data.entry_date !== 'string') return null;
+  return data.entry_date;
+}
+
 /** Deletes a deposit or return; the database refuses money that was already used. */
 export async function DELETE(request: Request) {
   const supabase = await createClient();
@@ -153,9 +178,12 @@ export async function DELETE(request: Request) {
   }
   if (!entry) return refuse('failed');
 
+  const tillDate = await tillDepositDate(supabase, clubId, entryId, entry);
   const failure = await deleteReserveEntry(supabase, clubId, entryId);
   if (failure) return refuse(failure);
 
   notify(supabase, user, clubId, (by) => buildReserveEntryDeletedNotice(entry as ReserveEntryNoticeRow, by), { entryId });
+  // Its money went back to the till: a closed day it belongs to collects it right away.
+  if (tillDate) await recollectClosedDaysAndNotify(supabase, user, clubId, [tillDate]);
   return Response.json({ deleted: true });
 }

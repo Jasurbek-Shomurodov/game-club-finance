@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  recollect: vi.fn(async () => []),
   afterTasks: [] as Promise<unknown>[],
 }));
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 vi.mock('@/lib/telegram/sendDailyFinanceReport', () => ({ sendTelegramMessage: mocks.sendTelegramMessage }));
@@ -164,5 +166,35 @@ describe('/api/reserve', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ failure: 'already_used' });
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(mocks.recollect).not.toHaveBeenCalled();
+  });
+
+  describe('money back to the till of a closed day', () => {
+    const tillDeposit = {
+      kind: 'deposit', period_month: '2026-12-01', source: 'game_club', payment_method: 'cash', amount: '330000', comment: null,
+      entry_date: '2026-12-03', from_collected: false,
+    };
+
+    it('collects a deleted Game Club deposit from the till into its closed day, after the delete, with the same reply', async () => {
+      const { rpc, from } = mockSupabase({ entry: tillDeposit });
+      const response = await flush(DELETE(request('DELETE', { clubId: CLUB_ID, entryId: ID_1 })));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ deleted: true });
+      expect(from).toHaveBeenCalledWith('owner_reserve_entries');
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'user-1' }), CLUB_ID, ['2026-12-03']);
+      expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['a deposit from collected money', { from_collected: true }],
+      ['a bar deposit', { source: 'bar', payment_method: null }],
+      ['a return', { kind: 'return' }],
+      ['a deposit whose day cannot be read', { entry_date: null }],
+    ])('collects nothing for %s', async (_label, change) => {
+      mockSupabase({ entry: { ...tillDeposit, ...change } });
+      expect((await flush(DELETE(request('DELETE', { clubId: CLUB_ID, entryId: ID_1 })))).status).toBe(200);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
   });
 });

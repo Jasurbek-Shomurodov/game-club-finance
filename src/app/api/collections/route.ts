@@ -2,10 +2,10 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
 import { isMissingDatabaseTable } from '@/lib/supabase/errors';
-import { deleteMoneyCollection, fetchCollectionBalances, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import { deleteMoneyCollection, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import { collectClosedDay } from '@/lib/closedDayCollect';
 import {
   addMethodSums,
-  dayCloseCollectAmounts,
   groupCollectionsByRequest,
   hasMethodSums,
   type DayCollectionRow,
@@ -52,59 +52,6 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
   if (error.code === '22007') return errorResponse('INVALID_REQUEST');
   console.error('[collections] rpc failed', { ...context, code: error.code, error: error.message });
   return errorResponse('SERVER_ERROR');
-}
-
-/** What closing a day collected, whole sums by method, and whether the collect was refused or failed. */
-interface DayCloseCollectResult {
-  taken: MethodSums;
-  collectFailed: boolean;
-}
-
-/**
- * Collects a closed day's Game Club money (169): what the till can still give
- * from that day on (`get_collection_balances`), cash, terminal, card and
- * PlayStation only, floored to whole sums, in one `collect_money` call with a
- * fresh request id dated that day. The bar's cash (201) is never taken.
- * Nothing in the till, or no balances (before 169), collects nothing.
- *
- * A balance refusal (`INSUFFICIENT_BALANCE`: another collect or an expense
- * took some of the money first) reads the till again: if nothing is left
- * there is nothing to collect and nothing failed; otherwise it tries once
- * more with the fresh sums and a new request id. A second refusal, 42501, any
- * other error, or an unreadable till leaves the day closed and reports
- * `collectFailed`; an unexpected error is logged.
- */
-async function collectClosedDay(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  clubId: string,
-  date: string,
-): Promise<DayCloseCollectResult> {
-  const failed = { taken: {}, collectFailed: true };
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    let amounts: MethodSums;
-    try {
-      amounts = dayCloseCollectAmounts(await fetchCollectionBalances(supabase, clubId, date));
-    } catch (lookupError) {
-      console.error('[collections] till lookup failed', { clubId, date, error: lookupError instanceof Error ? lookupError.message : String(lookupError) });
-      return failed;
-    }
-    if (!hasMethodSums(amounts)) return { taken: {}, collectFailed: false };
-
-    const { error } = await supabase.rpc('collect_money', {
-      p_club_id: clubId,
-      p_request_id: crypto.randomUUID(),
-      p_date: date,
-      p_amounts: amounts,
-      p_comment: null,
-    });
-    if (!error) return { taken: amounts, collectFailed: false };
-    if (error.hint === 'INSUFFICIENT_BALANCE') continue;
-    if (error.code !== '42501') {
-      console.error('[collections] collecting the closed day failed', { clubId, date, code: error.code, error: error.message });
-    }
-    return failed;
-  }
-  return failed;
 }
 
 /**

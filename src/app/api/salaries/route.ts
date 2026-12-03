@@ -1,6 +1,8 @@
 import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { expenseTookGameClubTill } from '@/lib/calculations/closedDayRecollect';
 import { KPI_BASES, type KpiBasis } from '@/lib/calculations/salaries';
+import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { pickLocalized } from '@/lib/showcase';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { createClient } from '@/lib/supabase/server';
@@ -28,6 +30,18 @@ const isSalaryType = (value: unknown): value is 'daily' | 'monthly' => value ===
 const text = (value: unknown, max: number) => (typeof value === 'string' && value.length <= max ? value.trim() : null);
 
 class BadRequest extends Error {}
+
+/**
+ * The day a salary payment's expense took its money out of the Game Club till,
+ * or null when it has none or was paid otherwise (bar, reserve, collected).
+ * Read before the payment is deleted; best-effort, so an unreadable expense
+ * never stops the delete.
+ */
+async function tillPaymentDate(supabase: SupabaseClient, clubId: string, entryId: string): Promise<string | null> {
+  const { data, error } = await supabase.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();
+  if (error || !data || typeof data.date !== 'string') return null;
+  return expenseTookGameClubTill(data) ? data.date : null;
+}
 
 /** Whether a `*_with_status` payroll RPC inserted its row (false for a retried request id). */
 function createdFlag(data: unknown): boolean {
@@ -167,6 +181,8 @@ export async function POST(request: Request) {
     let announced: AnnouncedRecord | null = null;
     // A deleted record's announcement, which the deletion notice replies to.
     let replyToMessageId: number | null = null;
+    // Days whose Game Club till gets money back from this change.
+    const tillDates: string[] = [];
     let rpcResult: { error: DatabaseError | null };
 
     switch (body.action) {
@@ -306,6 +322,11 @@ export async function POST(request: Request) {
             noticeChat(clubId, notification).chatId, coordinates.error ? null : coordinates.data as TelegramMessageCoordinates | null,
           );
         }
+        // A deleted payment's expense goes with it (113), and its money back to the till.
+        if (body.kind === 'entry' && record?.kind === 'payment') {
+          const tillDate = await tillPaymentDate(supabase, clubId, body.recordId);
+          if (tillDate) tillDates.push(tillDate);
+        }
         // Same audited RPC as before; it checks the record belongs to the club and the caller's access.
         const deleteParams = { p_club_id: clubId, p_id: body.recordId, p_kind: body.kind };
         rpcResult = await supabase.rpc('delete_salary_record', { ...deleteParams, p_reason: reason });
@@ -327,6 +348,8 @@ export async function POST(request: Request) {
     }
 
     if (rpcResult.error) return fail('rpc', rpcResult.error);
+    // A closed day the returned money belongs to collects it right away.
+    if (tillDates.length > 0) await recollectClosedDaysAndNotify(supabase, user, clubId, tillDates);
 
     if (notification) {
       const pending = notification;

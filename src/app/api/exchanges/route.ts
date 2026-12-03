@@ -1,5 +1,7 @@
 import { after } from 'next/server';
+import { isGameClubTillMethod } from '@/lib/calculations/closedDayRecollect';
 import { isExchangeMethod } from '@/lib/calculations/moneyExchanges';
+import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { validateEntryNote } from '@/lib/entryNote';
 import { createClient } from '@/lib/supabase/server';
 import { actorName } from '@/lib/telegram/actorName';
@@ -99,5 +101,7 @@ export async function DELETE(request: Request) {
     context,
     replyTo,
   ));
+  // The money it took went back to the till: a closed day it belongs to collects it right away.
+  if (isGameClubTillMethod(exchange.from_method)) await recollectClosedDaysAndNotify(supabase, user, clubId, [exchange.date]);
   return Response.json({ deleted: true });
 }

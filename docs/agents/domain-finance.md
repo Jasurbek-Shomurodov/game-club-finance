@@ -338,7 +338,12 @@ away (REP-R77, COL-R57): what the till can still give from that day on
 (`get_collection_balances`), cash, terminal, card and PlayStation floored to
 whole sums, never the bar's cash, in one `collect_money` call dated that day
 with a fresh request id. A balance refusal reads the till again and retries
-once; a failed collect leaves the day closed and the page says so. Reopening
+once; a failed collect leaves the day closed and the page says so. Money that
+later comes back to the till (a deleted or corrected Game Club till expense,
+salary payment, exchange or till reserve deposit, or income raised or moved on
+an open day) is collected the same way into every closed day on or before its
+date in that month, earliest first, each capped by its own running balance and
+re-checked as still closed (COL-R61, `src/lib/closedDayCollect.ts`). Reopening
 the day gives those collections back (REP-R76, COL-R46). Migration 169 recorded, for every month with
 ticked days, the till's balance at the end of the last ticked day as collected.
 

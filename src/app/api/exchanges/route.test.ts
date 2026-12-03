@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  recollect: vi.fn(async () => []),
   afterTasks: [] as Promise<unknown>[],
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 vi.mock('@/lib/telegram/sendDailyFinanceReport', async (importOriginal) => ({
@@ -159,5 +161,25 @@ describe('DELETE /api/exchanges', () => {
   it('returns 404 for an exchange outside the club', async () => {
     mockSupabase({ exchange: null });
     expect((await call(DELETE, body)).status).toBe(404);
+    expect(mocks.recollect).not.toHaveBeenCalled();
+  });
+
+  it('collects the till money it gave back into its closed day, after the delete, with the same reply', async () => {
+    const { rpc } = mockSupabase();
+    const response = await call(DELETE, body);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: true });
+    expect(mocks.recollect).toHaveBeenCalledOnce();
+    expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'u1' }), CLUB, ['2026-10-24']);
+    expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+  });
+
+  it('collects nothing when dollars were exchanged or the delete was refused', async () => {
+    mockSupabase({ exchange: { ...saved, from_method: 'usd', to_method: 'cash' } });
+    expect((await call(DELETE, body)).status).toBe(200);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockSupabase({ rpcError: { message: 'Only a club owner can delete an exchange.', code: '42501' } });
+    expect((await call(DELETE, body)).status).toBe(403);
+    expect(mocks.recollect).not.toHaveBeenCalled();
   });
 });

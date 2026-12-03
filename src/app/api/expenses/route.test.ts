@@ -4,10 +4,12 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   editTelegramMessage: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  recollect: vi.fn(async () => []),
   afterTasks: [] as Promise<unknown>[],
 }));
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 vi.mock('@/lib/telegram/editTelegramMessage', () => ({
@@ -185,6 +187,41 @@ describe('expense deletion route', () => {
     expect(await response.json()).toMatchObject({ code: 'SALARY_PAYMENT_IMMUTABLE' });
     expect(rpc).not.toHaveBeenCalled();
     expect(deleteQuery.delete).not.toHaveBeenCalled();
+  });
+
+  describe('money back to the till of a closed day', () => {
+    const tillExpense = {
+      id: EXPENSE_ID, telegram_chat_id: null, telegram_message_id: null,
+      amount: 330000, category: 'repair', payment_method: 'cash', payment_source: 'game_club', date: '2026-12-03', comment: 'x',
+      paid_from_reserve: false, paid_from_collected: false,
+    };
+
+    it('collects a deleted Game Club till expense into its closed day, after the delete, with the same reply', async () => {
+      const { deleteQuery } = mockSupabase(tillExpense);
+      const response = await DELETE_AND_FLUSH(deleteRequest());
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ deleted: true });
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), { id: 'user-1' }, CLUB_ID, ['2026-12-03']);
+      expect(deleteQuery.delete.mock.invocationCallOrder[0]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['bar', { payment_source: 'bar' }],
+      ['reserve', { paid_from_reserve: true }],
+      ['collected', { paid_from_collected: true }],
+      ['USD account', { payment_method: 'usd', usd_amount: 25 }],
+    ])('leaves the till alone for a %s expense', async (_label, change) => {
+      mockSupabase({ ...tillExpense, ...change });
+      expect((await DELETE_AND_FLUSH(deleteRequest())).status).toBe(200);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
+
+    it('collects nothing when nothing was deleted', async () => {
+      mockSupabase(tillExpense, []);
+      expect((await DELETE_AND_FLUSH(deleteRequest())).status).toBe(404);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
   });
 
   it('deletes legacy expenses that have no stored Telegram coordinates', async () => {
@@ -652,6 +689,51 @@ describe('expense payment method route', () => {
       const { rpc } = mockPatchSupabase({ ...baseExpense, salary_entry_id: 'salary-entry' });
       expect((await (await patchBody({ date: '2026-10-20' })).json()).code).toBe('SALARY_PAYMENT_IMMUTABLE');
       expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it('collects the money a Game Club till expense gave back into its closed day, old and new date', async () => {
+      const gameClub = { ...baseExpense, payment_source: 'game_club' };
+      const { rpc } = mockPatchSupabase(gameClub);
+      const response = await patchBody({ date: '2026-10-20' });
+      expect(response.status).toBe(200);
+      expect((await response.json()).expense).toMatchObject({ date: '2026-10-20' });
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), { id: 'user-1' }, CLUB_ID, ['2026-10-24', '2026-10-20']);
+      expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+
+      mocks.recollect.mockClear();
+      mockPatchSupabase(gameClub);
+      expect((await patchBody({ paymentMethod: 'terminal' })).status).toBe(200);
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), { id: 'user-1' }, CLUB_ID, ['2026-10-24']);
+    });
+
+    it('still collects what the method step gave back when the date step is refused', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { rpc } = mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' });
+      rpc.mockImplementation((name: string) => Promise.resolve({
+        error: name === 'update_expense_date' ? { message: 'The money for 2026-10-20 has been collected; this day is closed.', code: '55000' } : null,
+      }));
+      expect((await patchBody({ paymentMethod: 'terminal', date: '2026-10-20' })).status).not.toBe(200);
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), { id: 'user-1' }, CLUB_ID, ['2026-10-24']);
+    });
+
+    it('collects nothing when the first step is refused', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' }, { message: 'denied', code: '42501' });
+      expect((await patchBody({ paymentMethod: 'terminal', date: '2026-10-20' })).status).toBe(403);
+      expect(mocks.recollect).not.toHaveBeenCalled();
+    });
+
+    it('leaves the till alone for a bar, reserve or collected expense, or no change', async () => {
+      for (const expense of [baseExpense, { ...baseExpense, payment_source: 'game_club', paid_from_reserve: true }]) {
+        mockPatchSupabase(expense);
+        expect((await patchBody({ date: '2026-10-20' })).status).toBe(200);
+      }
+      mockPatchSupabase({ ...baseExpense, payment_source: 'game_club', paid_from_collected: true } as typeof baseExpense);
+      expect((await patchBody({ date: '2026-10-20' })).status).toBe(200);
+      mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' });
+      expect((await patchBody({ date: baseExpense.date })).status).toBe(200);
+      expect(mocks.recollect).not.toHaveBeenCalled();
     });
   });
 

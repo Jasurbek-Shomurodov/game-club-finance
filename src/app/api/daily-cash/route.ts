@@ -1,4 +1,5 @@
 import { after } from 'next/server';
+import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { createClient } from '@/lib/supabase/server';
 import { deleteDailyCashEntry } from '@/lib/supabase/dailyCashEntries';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
@@ -150,6 +151,16 @@ export async function PATCH(request: Request) {
       buildIncomeChangedNotice(previous, changes, await actorName(supabase, user)),
       { ...context, action: 'changed' },
     ));
+  }
+  // A closed day's income is locked (097), but more income on a later open day,
+  // or income moved off a day, can free money an earlier closed day could not
+  // collect: a closed day it belongs to collects it right away.
+  const incomeUp = changes.cash_income > Number(previous.cash_income ?? 0)
+    || changes.terminal_income > Number(previous.terminal_income ?? 0)
+    || changes.card_income > Number(previous.card_income ?? 0)
+    || changes.playstation_income > Number(previous.playstation_income ?? 0);
+  if (incomeUp || previous.date !== changes.date) {
+    await recollectClosedDaysAndNotify(supabase, user, clubId, [previous.date, changes.date]);
   }
   return Response.json({ updated: true });
 }

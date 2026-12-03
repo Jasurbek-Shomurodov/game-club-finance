@@ -1,5 +1,7 @@
 import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { expenseTookGameClubTill } from '@/lib/calculations/closedDayRecollect';
+import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { validateEntryNote } from '@/lib/entryNote';
 import { isExpenseCategoryAllowedForSource, isManualExpenseCategory } from '@/lib/expenseCategories';
 import { expensePaymentMethods, normalizePaymentMethods } from '@/lib/paymentMethods';
@@ -325,6 +327,8 @@ export async function DELETE(request: Request) {
   // club's own configured group is replied to.
   const replyTo = clubMessageToReplyTo(clubId, expense);
   after(async () => sendClubNotice(clubId, buildExpenseDeletedNotice(expense, await actorName(supabase, user)), context, replyTo));
+  // Its money went back to the till: a closed day it belongs to collects it right away.
+  if (expenseTookGameClubTill(expense)) await recollectClosedDaysAndNotify(supabase, user, clubId, [expense.date]);
   return Response.json({ deleted: true });
 }
 
@@ -408,6 +412,15 @@ export async function PATCH(request: Request) {
   }
   if (!changeMethod && !changeDate && !changeCategory) return Response.json({ expense });
 
+  // Days whose till got money back from a step that succeeded: a new method or
+  // day gives the old one's money back, and a closed day it belongs to collects
+  // it right away, also when a later step is refused.
+  const tookTill = expenseTookGameClubTill(expense);
+  const returnedDates: string[] = [];
+  const recollectReturned = async () => {
+    if (tookTill && returnedDates.length > 0) await recollectClosedDaysAndNotify(supabase, user, clubId, returnedDates);
+  };
+
   // Owner check, the method/date/category rules and each write happen atomically in their RPC.
   if (changeMethod) {
     // A salary payment's entry and expense change together (migration 127).
@@ -417,6 +430,7 @@ export async function PATCH(request: Request) {
       p_payment_method: paymentMethod,
     });
     if (error) return failure('payment method change', context, error);
+    returnedDates.push(expense.date);
   }
   if (changeDate) {
     const { error } = await supabase.rpc('update_expense_date', {
@@ -424,7 +438,11 @@ export async function PATCH(request: Request) {
       p_expense_id: expenseId,
       p_date: date,
     });
-    if (error) return failure('date change', context, error);
+    if (error) {
+      await recollectReturned();
+      return failure('date change', context, error);
+    }
+    returnedDates.push(expense.date, date as string);
   }
   if (changeCategory) {
     // The RPC also takes the expense out of a preset of another category.
@@ -433,7 +451,10 @@ export async function PATCH(request: Request) {
       p_expense_id: expenseId,
       p_category: category,
     });
-    if (error) return failure('category change', context, error);
+    if (error) {
+      await recollectReturned();
+      return failure('category change', context, error);
+    }
   }
   const updated = {
     ...expense,
@@ -444,6 +465,7 @@ export async function PATCH(request: Request) {
 
   // Editing the original message is silent in Telegram, so the change is also announced.
   after(async () => sendClubNotice(clubId, buildExpenseChangedNotice(expense, updated, await actorName(supabase, user)), context));
+  await recollectReturned();
 
   // Best-effort: only the club's own group, and an edit
   // Telegram refuses (old message, lost access) never undoes the change.
