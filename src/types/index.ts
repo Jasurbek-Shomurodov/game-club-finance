@@ -101,6 +101,8 @@ export interface StockPurchase {
   comment: string | null;
   created_by: string | null;
   created_at: string;
+  /** Paid in cash from collected bar money, not the bar till (migration 203); absent before it. */
+  paid_from_collected?: boolean;
 }
 
 export interface DailyStockCount {

@@ -36,6 +36,7 @@ import {
   PageHeader,
   SearchInput,
   SectionHeading,
+  SegmentedControl,
   Select,
   StatTile,
   TableSkeleton,
@@ -46,7 +47,7 @@ import {
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
-import { canReadStockCounts } from '@/lib/permissions';
+import { canAccessFeature, canReadStockCounts } from '@/lib/permissions';
 import { fetchBarProductSales } from '@/lib/supabase/barProductSales';
 import {
   buildProductSalesSummary,
@@ -57,6 +58,12 @@ import {
 } from '@/lib/calculations/productSales';
 import { fetchActiveProductsOrdered, fetchProductIdsByName } from '@/lib/supabase/products';
 import { recordStockPurchase } from '@/lib/supabase/stockPurchases';
+import { fetchCollectionBalances, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import {
+  exceedsCollectedBar,
+  offersCollectedBarPurchase,
+  type CollectionBalances,
+} from '@/lib/calculations/collectedMoney';
 import {
   isInvalidPurchaseSalePrice,
   isPrefilledAmountEdited,
@@ -85,6 +92,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  HandCoins,
   Package,
   ShoppingCart,
   Trash2,
@@ -109,6 +117,7 @@ import { PurchaseHistoryFilterBar } from '@/components/stock-purchase/PurchaseHi
 import { PurchaseSpendingSummary } from '@/components/stock-purchase/PurchaseSpendingSummary';
 import { PAYMENT_METHODS, type EntryPaymentMethod, type Product, type StockPurchase } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
+import { SIDE_ICONS } from '@/components/sideIcons';
 
 const PURCHASES_PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -175,6 +184,9 @@ function narrowPurchases<R extends FilterablePurchaseRequest<R>>(request: R, sco
   return next;
 }
 
+/** Where a purchase's money came from: the bar till, or collected bar money (203). */
+type PurchasePaidFrom = 'till' | 'collected';
+
 interface PurchaseForm {
   date: string;
   product_id: string;
@@ -182,6 +194,7 @@ interface PurchaseForm {
   cost_price: string;
   sale_price: string;
   payment_method: EntryPaymentMethod;
+  paid_from: PurchasePaidFrom;
   comment: string;
   /** Catalog prices copied in on product selection; untouched means "keep". */
   cost_prefill: PrefilledAmount | null;
@@ -201,6 +214,7 @@ const emptyItemFields = {
 /** Suggestions are sized from the sales of this many days ending today, to cover the next week. */
 const SUGGESTION_SALES_DAYS = 30;
 const NO_SALES: ProductSalesRow[] = [];
+const BarIcon = SIDE_ICONS.bar;
 
 export default function StockPurchasePage() {
   const sectionTabs = useSectionTabs('bar');
@@ -241,6 +255,7 @@ export default function StockPurchasePage() {
     date: businessToday,
     ...emptyItemFields,
     payment_method: defaultPaymentMethod(enabledPaymentMethods),
+    paid_from: 'till',
   }));
 
   // Edited values are a different purchase, not a retry of the last attempt.
@@ -415,7 +430,7 @@ export default function StockPurchasePage() {
     setPurchasePage(1);
     setFormError('');
     dateTouched.current = false;
-    setForm((prev) => ({ ...prev, ...emptyItemFields }));
+    setForm((prev) => ({ ...prev, ...emptyItemFields, paid_from: 'till' }));
     if (filtersClubId.current !== selectedClubId) {
       if (filtersClubId.current) setHistoryFilters((prev) => ({ ...prev, category: '', product: '' }));
       filtersClubId.current = selectedClubId;
@@ -445,6 +460,19 @@ export default function StockPurchasePage() {
     [products, salesQuery.data, salesQuery.error, salesQuery.loading],
   );
   const suggestions = useMemo(() => buildPurchaseSuggestions(products, salesSummary), [products, salesSummary]);
+
+  // Collected bar money (203): whoever collects money (or the owner) may pay a
+  // purchase with it. The choice is offered while it holds money on the day.
+  const canPayFromCollected = canWrite && (role === 'owner' || canAccessFeature(role, featureAccess, 'collection'));
+  const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
+    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null
+  ), [form.date, selectedClubId]);
+  const collectedQuery = useClubQuery<CollectionBalances | null>(canPayFromCollected ? loadCollected : null, null);
+  const fromCollected = form.paid_from === 'collected';
+  const showPaidFrom = offersCollectedBarPurchase(canPayFromCollected, collectedQuery.data, fromCollected);
+  const collectedBar = collectedQuery.data?.bar.collected ?? 0;
+  // While the day's balance loads, the figure on hand is the previous date's: neither show nor check it.
+  const collectedLoading = collectedQuery.loading;
 
   const selectedProduct = products.find((product) => product.id === form.product_id) ?? null;
   const selectedInsight = selectedProduct ? salesSummary?.byProduct.get(selectedProduct.id) : undefined;
@@ -490,6 +518,12 @@ export default function StockPurchasePage() {
     setFormError('');
   }
 
+  /** Collected bar money is the bar's cash, so paying from it pays in cash. */
+  function choosePaidFrom(paidFrom: PurchasePaidFrom) {
+    setForm((prev) => ({ ...prev, paid_from: paidFrom, ...(paidFrom === 'collected' ? { payment_method: 'cash' as const } : {}) }));
+    setFormError('');
+  }
+
   function writeErrorMessage(writeError: StockWriteErrorLike, fallback: string) {
     switch (classifyStockWriteError(writeError)) {
       case 'permission':
@@ -519,6 +553,7 @@ export default function StockPurchasePage() {
       date: businessToday,
       ...emptyItemFields,
       payment_method: defaultPaymentMethod(enabledPaymentMethods),
+      paid_from: 'till',
     });
     setFormError('');
   }
@@ -566,6 +601,8 @@ export default function StockPurchasePage() {
   async function reloadAfterMutation(nextPage: number) {
     // Independent reads: run them together instead of one after the other.
     const spendingReload = spendingQuery.reload({ silent: true });
+    // A purchase paid from collected bar money, or its deletion, moves what it holds.
+    if (canPayFromCollected) void collectedQuery.reload({ silent: true });
     if (nextPage === purchasePage) {
       await Promise.all([loadProducts({ silent: true }), loadPurchases(), spendingReload]);
     } else {
@@ -592,6 +629,12 @@ export default function StockPurchasePage() {
       return;
     }
 
+    // The database refuses an over-limit purchase too; the client check waits for the day's balance.
+    if (fromCollected && !collectedLoading && exceedsCollectedBar(totalCost, collectedQuery.data)) {
+      setFormError(t('collectedBarInsufficient'));
+      return;
+    }
+
     setSaving(true);
     setFormError('');
 
@@ -606,8 +649,9 @@ export default function StockPurchasePage() {
         quantity,
         costPrice,
         salePrice: requestedSalePrice,
-        paymentMethod: form.payment_method,
+        paymentMethod: fromCollected ? 'cash' : form.payment_method,
         comment: form.comment.trim() || null,
+        paidFromCollected: fromCollected,
       });
       err = result.error;
     } catch {
@@ -617,6 +661,11 @@ export default function StockPurchasePage() {
     setSaving(false);
 
     if (err) {
+      if (isCollectedInsufficientError(err)) {
+        setFormError(t('collectedBarInsufficient'));
+        void collectedQuery.reload({ silent: true });
+        return;
+      }
       setFormError(err.code === '55000' ? t('purchaseBlockedByClosing') : writeErrorMessage(err, t('saveFailed')));
       if (classifyStockWriteError(err) === 'productUnavailable') void loadProducts({ silent: true });
       return;
@@ -767,15 +816,39 @@ export default function StockPurchasePage() {
               <Select
                 id="purchase-payment"
                 className="font-semibold"
-                value={form.payment_method}
-                disabled={formDisabled}
+                value={fromCollected ? 'cash' : form.payment_method}
+                disabled={formDisabled || fromCollected}
                 onChange={(event) => set('payment_method', event.target.value as EntryPaymentMethod)}
               >
-                {enabledPaymentMethods.map((method) => (
+                {(fromCollected ? ['cash' as const] : enabledPaymentMethods).map((method) => (
                   <option key={method} value={method}>{tc(`paymentMethods.${method}`)}</option>
                 ))}
               </Select>
             </Field>
+
+            {showPaidFrom && (
+              <Field
+                label={t('paidFrom')}
+                className="md:col-span-2"
+                hint={!fromCollected
+                  ? t('paidFromTillHint')
+                  : collectedLoading
+                    ? t('paidFromCollectedLoading')
+                    : t('paidFromCollectedHint', { amount: formatCurrency(collectedBar), currency })}
+              >
+                <SegmentedControl
+                  variant="soft"
+                  label={t('paidFrom')}
+                  value={form.paid_from}
+                  onChange={choosePaidFrom}
+                  disabled={formDisabled}
+                  options={[
+                    { value: 'till', label: t('paidFromTill'), icon: <BarIcon size={16} aria-hidden="true" /> },
+                    { value: 'collected', label: t('paidFromCollected'), icon: <HandCoins size={16} aria-hidden="true" /> },
+                  ]}
+                />
+              </Field>
+            )}
 
             <Field label={t('comment')} htmlFor="purchase-comment" className="md:col-span-2">
               <Input
@@ -988,9 +1061,14 @@ export default function StockPurchasePage() {
                 header: t('payment'),
                 align: 'center',
                 render: (row) => (
-                  <Badge variant={paymentBadgeVariant(row.payment_method)} icon={<CreditCard size={13} aria-hidden="true" />}>
-                    {tc.has(`paymentMethods.${row.payment_method}`) ? tc(`paymentMethods.${row.payment_method}` as Parameters<typeof tc>[0]) : row.payment_method}
-                  </Badge>
+                  <span className="inline-flex flex-col items-center gap-1">
+                    <Badge variant={paymentBadgeVariant(row.payment_method)} icon={<CreditCard size={13} aria-hidden="true" />}>
+                      {tc.has(`paymentMethods.${row.payment_method}`) ? tc(`paymentMethods.${row.payment_method}` as Parameters<typeof tc>[0]) : row.payment_method}
+                    </Badge>
+                    {row.paid_from_collected && (
+                      <Badge variant="neutral" size="sm" icon={<HandCoins size={12} aria-hidden="true" />}>{t('paidFromCollectedBadge')}</Badge>
+                    )}
+                  </span>
                 ),
               },
               ...(canWrite ? [{
@@ -1083,6 +1161,7 @@ export default function StockPurchasePage() {
                 ? tc(`paymentMethods.${selectedPurchase.payment_method}` as Parameters<typeof tc>[0])
                 : selectedPurchase.payment_method,
             },
+            ...(selectedPurchase.paid_from_collected ? [{ label: t('paidFrom'), value: t('paidFromCollected') }] : []),
             { label: t('purchaseRecordedAt'), value: formatDateTime(selectedPurchase.created_at, locale) },
             ...(selectedPurchase.comment ? [{ label: t('comment'), value: selectedPurchase.comment }] : []),
           ];

@@ -82,6 +82,13 @@ corrects it. Deletion is refused when the row no longer holds the quantity. Any
 earlier date with a saved count, or a date with a later count, stays closed (`55000`). Only
 the request-id overload has this rule; the 034 signature still refuses.
 
+Migration 203 adds `stock_purchases.paid_from_collected` and a 10-argument
+overload `record_stock_purchase(..., p_paid_from_collected boolean)`: a cash
+purchase paid from collected bar money (201) leaves the bar till alone and comes
+out of collected bar money, which may not go below zero. The 120 signature now
+calls it with `false`. `recordStockPurchase` sends the new argument only for such
+a purchase and never retries it through an older signature.
+
 Do not split an RPC into separate inserts/updates. The functions lock and
 validate related rows so concurrent writes cannot leave partial ledger state.
 

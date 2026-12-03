@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   barCollectable,
   collectedHeldNow,
+  exceedsCollectedBar,
   gameClubCollectedMoves,
   isBarMove,
   collectedMovesHeldOn,
@@ -11,6 +12,7 @@ import {
   whereaboutsDay,
   moneyStillHeld,
   moneyStillHeldByMethod,
+  offersCollectedBarPurchase,
   parseCollectedMoneyMoves,
   parseCollectionBalances,
   summarizeCollectedMoney,
@@ -315,5 +317,25 @@ describe('the bar\'s line (201)', () => {
     expect(barCollectable(balances({ till: 10, collected: 0, month_sales: 0 }))).toBe(true);
     expect(barCollectable(balances({ till: 0, collected: 5, month_sales: 0 }))).toBe(true);
     expect(barCollectable(balances({ till: 0, collected: 0, month_sales: 7 }))).toBe(true);
+  });
+
+  it('offers paying a stock purchase from collected bar money to collectors while it holds money (203)', () => {
+    const holding = parseCollectionBalances({ bar: { till: 0, collected: 100_000 } });
+    const empty = parseCollectionBalances({ bar: { till: 50_000, collected: 0 } });
+    expect(offersCollectedBarPurchase(true, holding, false)).toBe(true);
+    expect(offersCollectedBarPurchase(false, holding, false)).toBe(false);
+    expect(offersCollectedBarPurchase(true, empty, false)).toBe(false);
+    expect(offersCollectedBarPurchase(true, null, false)).toBe(false);
+    // Once chosen it stays on screen, even on a day collected bar money holds nothing.
+    expect(offersCollectedBarPurchase(true, empty, true)).toBe(true);
+    expect(offersCollectedBarPurchase(false, empty, true)).toBe(false);
+  });
+
+  it('flags a purchase that costs more than collected bar money holds, never when unknown (203)', () => {
+    // A fractional balance is offered in whole sums, like the form shows it.
+    const holding = parseCollectionBalances({ bar: { till: 0, collected: 100_000.6 } });
+    expect(exceedsCollectedBar(100_000, holding)).toBe(false);
+    expect(exceedsCollectedBar(100_000.5, holding)).toBe(true);
+    expect(exceedsCollectedBar(10_000_000, null)).toBe(false);
   });
 });

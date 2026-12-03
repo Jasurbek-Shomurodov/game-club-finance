@@ -346,15 +346,20 @@ The bar's cash (migration 201) is a collected line of its own, `bar`, beside
 the four Game Club methods, with the same till/collected split:
 
 ```text
-bar till      = bar sales - stock bought (from 2026-07-02) - bar expenses (not from the reserve, not from collected)
+bar till      = bar sales - stock bought (from 2026-07-02, not paid from collected)
+                - bar expenses (not from the reserve, not from collected)
                 - bar reserve deposits + returns (not from collected) - bar collections
-bar collected = bar collections - bar expenses paid from collected (cash) - bar deposits from collected
+bar collected = bar collections - bar expenses paid from collected (cash)
+                - stock purchases paid from collected (cash, 203) - bar deposits from collected
 bar till + bar collected = bar money left
 ```
 
 `collect_money` and `move_collected_to_reserve` accept `bar` (a bar reserve
 deposit: `source = 'bar'`, no method); `get_collection_balances` returns a
-`bar` key. Ordinary bar expenses may still take the bar till below zero; only a
+`bar` key. A stock purchase paid from collected bar money
+(`stock_purchases.paid_from_collected`, migration 203) may not leave bar
+collected below zero. Ordinary bar expenses and stock purchases may still take
+the bar till below zero; only a
 bar collection is refused while a later day of the month reads below zero.
 A bar deposit from Owner Profit goes through `deposit_bar_profit_to_reserve`
 (198's split for the bar): the bar till's part first, the rest from collected

@@ -12,9 +12,17 @@ export interface RecordStockPurchaseInput {
   salePrice: number | null;
   paymentMethod: string;
   comment: string | null;
+  /** Paid in cash from collected bar money instead of the bar till (migration 203). */
+  paidFromCollected?: boolean;
 }
 
-/** Records a purchase atomically; databases before migration 119 use the signature without a request id. */
+/**
+ * Records a purchase atomically. A purchase paid from collected bar money uses
+ * the migration 203 overload, which has no fallback: recording it the older way
+ * would take it from the bar till instead, so a database without 203 returns
+ * its error. Every other purchase calls the 119 overload with the request id,
+ * and databases before 119 the signature without it.
+ */
 export async function recordStockPurchase(supabase: SupabaseClient, input: RecordStockPurchaseInput) {
   const params = {
     p_club_id: input.clubId,
@@ -26,6 +34,9 @@ export async function recordStockPurchase(supabase: SupabaseClient, input: Recor
     p_payment_method: input.paymentMethod,
     p_comment: input.comment,
   };
+  if (input.paidFromCollected) {
+    return supabase.rpc('record_stock_purchase', { p_request_id: input.requestId, ...params, p_paid_from_collected: true });
+  }
   const result = await supabase.rpc('record_stock_purchase', { p_request_id: input.requestId, ...params });
   return isMissingDatabaseFunction(result.error, 'record_stock_purchase')
     ? supabase.rpc('record_stock_purchase', params)

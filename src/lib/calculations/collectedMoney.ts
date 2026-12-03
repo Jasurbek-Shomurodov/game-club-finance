@@ -286,6 +286,30 @@ export function barCollectable(balances: CollectionBalances | null): boolean {
 }
 
 /**
+ * Whether the stock purchase form offers paying from collected bar money
+ * (203): only to whoever may pay from collected money (the `collection`
+ * feature or the owner), while it holds something on the purchase's day, or
+ * once chosen, so a date change never hides the choice that is in force.
+ */
+export function offersCollectedBarPurchase(
+  canPayFromCollected: boolean,
+  balances: CollectionBalances | null,
+  chosen: boolean,
+): boolean {
+  if (!canPayFromCollected) return false;
+  return chosen || (balances?.bar.collected ?? 0) > 0;
+}
+
+/**
+ * Whether a purchase costs more than collected bar money holds on its day
+ * (the database refuses it, 203). Unknown balances (before 201) never block:
+ * the database decides.
+ */
+export function exceedsCollectedBar(cost: number, balances: CollectionBalances | null): boolean {
+  return balances !== null && cost > balances.bar.collected;
+}
+
+/**
  * What a Game Club method can pay out of the till on a date: the month's money
  * left for the method, capped by what the till holds on that day and every
  * later one (get_collection_balances). The database refuses an expense or an

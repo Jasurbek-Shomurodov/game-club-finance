@@ -4094,11 +4094,6 @@
         "kind": "functionBody",
         "signature": "public.delete_stock_purchase(uuid,uuid)",
         "md5": "87fd60c0e0f68eaa759305e4a1575baf"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.record_stock_purchase(uuid,uuid,date,uuid,numeric,numeric,numeric,text,text)",
-        "md5": "6c6f507529d11844e0b83e6acc4cb24f"
       }
     ]
   },
@@ -6247,18 +6242,8 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "61167a81110ea5e457da5d8c4590aea1"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.get_collection_balances(uuid,date)",
         "md5": "a4f476f4fa0ca34d8e907235c4c6bf55"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_collected_money_moves(uuid,date,date)",
-        "md5": "14578c833fc94e41b85caa9efb275b95"
       },
       {
         "kind": "functionBody",
@@ -6287,6 +6272,53 @@
       {
         "kind": "function",
         "signature": "public.money_collection_undoes_bot_handover()"
+      }
+    ]
+  },
+  {
+    "file": "203_stock_purchases_from_collected_bar.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.stock_purchases",
+        "column": "paid_from_collected"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "stock_purchases_collected_guard"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "stock_purchases_never_negative"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.record_stock_purchase(uuid,uuid,date,uuid,numeric,numeric,numeric,text,text)",
+        "md5": "1aa282a61472b720323b2a428b5a67a7"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "23560daf375a01c20718a453e0e21418"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_collected_money_moves(uuid,date,date)",
+        "md5": "1fde64ac5d4d197aa147d6ba6fdef9d1"
+      },
+      {
+        "kind": "function",
+        "signature": "public.stock_purchases_collected_guard()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.stock_purchases_never_negative()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_stock_purchase(uuid,uuid,date,uuid,numeric,numeric,numeric,text,text,boolean)"
       }
     ]
   }

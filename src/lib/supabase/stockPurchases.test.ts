@@ -25,6 +25,26 @@ describe('recordStockPurchase', () => {
     expect(rpc.mock.calls[1][1]).not.toHaveProperty('p_request_id');
   });
 
+  it('calls the request-id overload without the new argument for a purchase paid the usual way', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: 'request', error: null });
+    await recordStockPurchase(client(rpc), { ...input, paidFromCollected: false });
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_paid_from_collected');
+  });
+
+  it('sends paid from collected bar money through the 203 overload', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: 'request', error: null });
+    await recordStockPurchase(client(rpc), { ...input, paidFromCollected: true });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_request_id: 'request', p_paid_from_collected: true, p_payment_method: 'cash' });
+  });
+
+  it('never records a purchase paid from collected money from the bar till on a database without 203', async () => {
+    const error = { code: 'PGRST202', message: 'Could not find the function public.record_stock_purchase' };
+    const rpc = vi.fn().mockResolvedValue({ data: null, error });
+    await expect(recordStockPurchase(client(rpc), { ...input, paidFromCollected: true })).resolves.toMatchObject({ error });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry a real rejection through the older signature', async () => {
     const error = { code: '55000', message: 'Cannot add a purchase on or before a saved stock closing.' };
     const rpc = vi.fn().mockResolvedValue({ data: null, error });
