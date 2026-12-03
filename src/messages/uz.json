@@ -660,6 +660,9 @@
       "description": "Pul admin kassasidan «Yig‘ilgan»ga o‘tadi va xarajatga sarflanmaguncha yoki jamg‘armaga o‘tkazilmaguncha o‘sha yerda turadi.",
       "inKassa": "Hozir adminda",
       "inKassaHint": "Bu oy hali olinmagan hamma pul, admin to‘lagan xarajatlardan keyin. Quyida har biri to‘liq summa bilan boshlanadi.",
+      "inKassaBothHint": "Bu oy hali olinmagan klub puli va bar kassasidagi naqd pul, to‘langan xarajatlardan keyin. Summa ikkalasi birga.",
+      "inKassaGameClub": "Game Club",
+      "inKassaBar": "Bar kassasi",
       "date": "Sana",
       "available": "Kassada: {amount}",
       "comment": "Izoh",
@@ -697,10 +700,11 @@
       "reserveCardHelper": "Egasi ajratib qo‘ygan",
       "barLine": "Bar (naqd)",
       "barAvailable": "Bar kassasida: {amount}",
-      "barInTill": "Hozir bar kassasida",
       "barTotal": "Bardan",
       "barDayHint": "Kun savdosi: {sales} · kunlik bar puli: {day} · bar kassasida: {till}",
-      "barTakeAll": "Hammasi"
+      "barTakeAll": "Hammasi",
+      "barNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi noma’lum.",
+      "barNotCountedLink": "Ombor yopilishini ochish"
     },
     "collectedView": {
       "viewLabel": "Yig‘ilgan pul ko‘rinishi",

@@ -237,3 +237,25 @@ Collect money form, the Bar row shows that day's bar money and offers it.
   money_collections); otherwise a read-only RPC.
 - Copy in en/ru/uz; collected.md and reports.md (REP-R44) requirement updates;
   skeleton unchanged unless the layout changes.
+
+## Slice 6: one bar figure everywhere (owner OK 3 Dec 2026)
+
+Owner: "still bar is not correct, hozir adminda 0 always but bar was sold". Causes
+found: the page was opened before 205 deployed; Pixel's 2 Dec closing stock was
+never saved (no bar sales known); "Hozir adminda" is Game Club only; Reports'
+"Barda qolgan pul" is the month (−137 382) while the bar till runs from July
+(8 799 488). Owner approved:
+
+- A. Collect form: when the picked date has no counted closing stock for the bar
+  (`get_bar_day_money.counted = false`), the Bar row says so and links to
+  Closing stock for that date (`detailLinks`).
+- B. "Hozir adminda" in the Collect form shows Game Club and Bar as two lines and
+  a total of both (the owner's choice overrides the earlier "never sum" rule for
+  this one card only; Game Club totals elsewhere stay Game Club only). Same for
+  the Reports "Pul qayerda → Adminda" tile if it is the same figure.
+- C. Reports "Barda qolgan pul" shows the bar till now (get_collection_balances
+  bar.till, the same figure as the Collect form), with the selected month's bar
+  money left as a secondary line ("Dekabr: −137 382"). Formulas unchanged.
+
+Copy en/ru/uz; module files (collected.md, reports.md) and skeletons updated;
+no migration expected.

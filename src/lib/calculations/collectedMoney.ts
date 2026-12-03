@@ -309,6 +309,25 @@ export function barCollectable(balances: CollectionBalances | null): boolean {
   return Boolean(balances && (balances.bar.till > 0 || balances.bar.collected > 0 || balances.bar.monthSales > 0));
 }
 
+/** What the admin holds: the Game Club till and the bar till on lines of their own, and both together. */
+export interface AdminHolds {
+  gameClub: number;
+  /** Null when the bar till is not known (before 169/201, or it could not be read): then `total` is Game Club alone. */
+  bar: number | null;
+  total: number;
+}
+
+/**
+ * The one place Game Club and bar money are added together (owner's choice, 3
+ * Dec 2026, slice 6 of docs/plans/bar-money-collection.md): the Collect form's
+ * "The admin holds now" and Reports' "With the admin" show the Game Club till
+ * and the bar till as two lines and their total. Every other Game Club total
+ * stays Game Club only.
+ */
+export function adminHolds(gameClub: number, bar: number | null): AdminHolds {
+  return { gameClub, bar, total: gameClub + (bar ?? 0) };
+}
+
 /**
  * Whether the stock purchase form offers paying from collected bar money
  * (203): only to whoever may pay from collected money (the `collection`

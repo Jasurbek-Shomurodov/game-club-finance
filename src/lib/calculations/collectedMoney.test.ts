@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BAR_BALANCE_START,
+  adminHolds,
   barCollectable,
   collectedHeldNow,
   collectedMovesFetchStart,
@@ -122,6 +123,16 @@ describe('parseCollectionBalances', () => {
   it('offers whole sums: a bar till with a fraction (a fractional stock cost) is rounded down (201)', () => {
     const balances = parseCollectionBalances({ bar: { till: '1234567.5', collected: 99.9, month_sales: 2_000_000 } });
     expect(balances?.bar).toEqual({ till: 1_234_567, collected: 99, monthSales: 2_000_000 });
+  });
+});
+
+describe('adminHolds', () => {
+  it('shows the Game Club till and the bar till apart, with both together (slice 6)', () => {
+    expect(adminHolds(280_000, 48_000)).toEqual({ gameClub: 280_000, bar: 48_000, total: 328_000 });
+  });
+
+  it('is Game Club alone when the bar till is not known', () => {
+    expect(adminHolds(280_000, null)).toEqual({ gameClub: 280_000, bar: null, total: 280_000 });
   });
 });
 

@@ -74,12 +74,12 @@ import {
   getDashboardRange,
   type ExpenseRow,
 } from '@/lib/calculations/dashboardMetrics';
-import { formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatTime } from '@/lib/formatters';
+import { formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatTime, formatYearMonth } from '@/lib/formatters';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { requestDailyCashDeletion } from '@/lib/dailyCashApi';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
-import { cn } from '@/lib/utils';
+import { cn, monthRange } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -102,6 +102,8 @@ import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
 import { announceActivity } from '@/lib/activityNotices';
 import {
   COLLECTED_METHODS,
+  adminHolds,
+  barCollectable,
   collectedHeldNow,
   collectedMovesWithin,
   collectedMoneyHeld,
@@ -206,6 +208,16 @@ const emptyReportRows = {
    * not that (`periodIsTillBalance`). Null when they are, or before 047.
    */
   tillBalance: null as { methods: MoneyReport['paymentMethods']; collectedMoves: CollectedMoneyMove[] } | null,
+  /**
+   * The bar till today (`get_collection_balances(...).bar.till`, 201/204/205,
+   * the Collect form's figure): `now` for "Bar cash left", and `onBalanceDay`
+   * for "With the admin"'s Bar line, set only when the whereabouts day is
+   * today (on an earlier day `bar.till` is what the till can give from then
+   * on, not that day's balance). Null when it cannot be read (before 169, a
+   * failed read) or the club has no bar activity (`barCollectable`, as the
+   * Collect form shows its Bar row).
+   */
+  barTill: { now: null as number | null, onBalanceDay: null as number | null },
   /** Exchanges and dollar expenses dated before the period, for the dollars held at its end. */
   earlierDollars: { exchanges: [] as MoneyExchangeRow[], dollarExpenses: [] as DollarExpense[] },
   /**
@@ -470,7 +482,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const supabase = createClient();
     const collectedFrom = `${range.from.slice(0, 7)}-01`;
     const balanceDay = whereaboutsDay({ from: range.from, to: range.to }, businessToday);
-    const [snapshotResult, exchangeRows, collections, dollarExpenses, reserveMoves, collectedMoves, reserveSums, tillBalance, earlierDollars] = await Promise.all([
+    const [snapshotResult, exchangeRows, collections, dollarExpenses, reserveMoves, collectedMoves, reserveSums, tillBalance, earlierDollars, barTill] = await Promise.all([
       supabase.rpc('get_money_report_snapshot', {
         p_club_id: selectedClubId,
         p_range_from: range.from,
@@ -486,8 +498,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       isOwner ? loadReserveSums(selectedClubId) : Promise.resolve(null),
       periodIsTillBalance({ from: range.from, to: range.to }, businessToday) ? Promise.resolve(null) : loadTillBalance(selectedClubId),
       loadEarlierDollars(selectedClubId),
+      loadBarTill(selectedClubId),
     ]);
-    const collectedRows = { collectedMoves, reserveSums, tillBalance, earlierDollars };
+    const collectedRows = { collectedMoves, reserveSums, tillBalance, earlierDollars, barTill };
 
     if (!snapshotResult.error) {
       const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
@@ -682,6 +695,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       return { methods, collectedMoves: spanCollectedMoves };
     }
 
+    /**
+     * The bar till today. Unknown (null) when the read fails or the club has
+     * no bar activity: the cards then fall back to the period's figures and
+     * "With the admin" to Game Club alone, as it does for an earlier day.
+     */
+    async function loadBarTill(clubId: string): Promise<typeof emptyReportRows['barTill']> {
+      const now = await fetchCollectionBalances(supabase, clubId, businessToday)
+        .then((balances) => (barCollectable(balances) && balances ? balances.bar.till : null))
+        .catch(() => null);
+      return { now, onBalanceDay: balanceDay === businessToday ? now : null };
+    }
+
     /** Every exchange and dollar expense before the period: the dollars it starts with. */
     async function loadEarlierDollars(clubId: string): Promise<typeof emptyReportRows['earlierDollars']> {
       const earlier = earlierDaysRange(range.from);
@@ -852,12 +877,21 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const moneyWhereabouts = useMemo(() => {
     const collected = collectedHeldNow(reportRows.tillBalance?.collectedMoves ?? reportRows.collectedMoves, balanceDay);
     const kassa = moneyStillHeldByMethod(moneyLeftByMethod(reportRows.tillBalance?.methods ?? paymentCardData), collected).total;
-    return { kassa, collected: collected.total };
-  }, [balanceDay, paymentCardData, reportRows.collectedMoves, reportRows.tillBalance]);
+    // "With the admin" shows the Game Club till and the bar till apart and together (owner's choice, slice 6),
+    // only when it stands on today; an earlier day is Game Club alone (onBalanceDay is null then).
+    return { kassa: adminHolds(kassa, reportRows.barTill.onBalanceDay), collected: collected.total };
+  }, [balanceDay, paymentCardData, reportRows.barTill.onBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
   /** The period as one label: a day, or its first and last days. */
   const periodLabel = range.from === range.to
     ? formatDateOnly(range.from, locale)
     : `${formatDateOnly(range.from, locale)} – ${formatDateOnly(range.to, locale)}`;
+  /** The period as "Bar cash left"'s second line names it: the month when it is one whole month ("December 2026"), else its days. */
+  const periodMonth = monthRange(range.from.slice(0, 7));
+  const barPeriodLabel = range.from === periodMonth.from && range.to === periodMonth.to
+    ? formatYearMonth(range.from.slice(0, 7), locale)
+    : periodLabel;
+  /** The bar till today, as the Collect form shows it; null when it could not be read. */
+  const barTillNow = reportRows.barTill.now;
   const [collectDialogOpen, setCollectDialogOpen] = useState(false);
   /** Owner: the reserve deposit form, open with the day and amounts it starts from (none: today, all the till holds). */
   const [reserveDeposit, setReserveDeposit] = useState<{ date?: string; amounts?: ReserveDepositAmounts } | null>(null);
@@ -1676,6 +1710,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       reserve={reportRows.reserveSums}
       kassaLabel={t('collectMoney.inKassaCard')}
       kassaHelper={t('collectMoney.inKassaCardHelper')}
+      gameClubLabel={t('collectMoney.inKassaGameClub')}
+      barLabel={t('collectMoney.inKassaBar')}
       collectedLabel={t('collectMoney.collectedCard')}
       collectedHelper={t('collectMoney.collectedCardHelper')}
       reserveLabel={t('collectMoney.reserveCard')}
@@ -1796,7 +1832,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               icon={CircleDollarSign}
               tone={toneForAmount(report.gameClubLeft, 'default')}
             />
-            <SummaryCard loading={loading} href={moneyDetailsHref('bar', range)} label={t('barCashLeft')} value={report.barLeft} icon={Banknote} tone={toneForAmount(report.barLeft, 'default')} />
+            {/* The bar till now (the Collect form's figure, never below zero), the period's own bar money left under it; the period's figure alone when the till is unknown. */}
+            <SummaryCard
+              loading={loading}
+              href={moneyDetailsHref('bar', range)}
+              label={t('barCashLeft')}
+              value={barTillNow ?? report.barLeft}
+              icon={Banknote}
+              tone={barTillNow !== null ? 'default' : toneForAmount(report.barLeft, 'default')}
+              helper={barTillNow !== null ? <>{barPeriodLabel}: <Money amount={report.barLeft} /></> : undefined}
+            />
           </section>
 
           {whereabouts}

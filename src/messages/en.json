@@ -660,6 +660,9 @@
       "description": "Take money out of the admin’s kassa. It stays in Collected until it pays for something or goes into the reserve.",
       "inKassa": "The admin holds now",
       "inKassaHint": "Everything not yet collected this month, after the bills the admin paid. Each amount below starts at all of it.",
+      "inKassaBothHint": "Game Club money not yet collected this month and the cash in the bar till, after the bills paid. The figure adds both.",
+      "inKassaGameClub": "Game Club",
+      "inKassaBar": "Bar till",
       "date": "Date",
       "available": "In the kassa: {amount}",
       "comment": "Note",
@@ -697,10 +700,11 @@
       "reserveCardHelper": "Set aside by the owner",
       "barLine": "Bar (cash)",
       "barAvailable": "In the bar till: {amount}",
-      "barInTill": "The bar till holds",
       "barTotal": "From the bar",
       "barDayHint": "Sales that day: {sales} · bar money that day: {day} · in the bar till: {till}",
-      "barTakeAll": "Take all"
+      "barTakeAll": "Take all",
+      "barNotCounted": "Closing stock for {date} isn’t saved, so that day’s bar sales are unknown.",
+      "barNotCountedLink": "Open Closing Stock"
     },
     "collectedView": {
       "viewLabel": "Collected money view",

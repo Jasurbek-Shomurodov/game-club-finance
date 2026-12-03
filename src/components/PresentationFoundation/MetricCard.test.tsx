@@ -22,6 +22,12 @@ describe('tappable cards', () => {
     expect(html).toMatch(/^<button type="button"/);
   });
 
+  it('draws muted detail lines under a tile\'s value', () => {
+    const html = render(<StatTile label="With the admin" value="328 000" detail={<span>Game Club 280 000</span>} onClick={() => undefined} />);
+    expect(html).toContain('Game Club 280 000');
+    expect(html.indexOf('328 000')).toBeLessThan(html.indexOf('Game Club 280 000'));
+  });
+
   it('keeps a figure without a target a plain box', () => {
     const html = render(<MetricCard label="Expired" value="0" />);
     expect(html).toMatch(/^<div /);

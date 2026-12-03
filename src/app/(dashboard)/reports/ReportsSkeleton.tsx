@@ -18,10 +18,15 @@ export function moneyTilesGridClassName(count: number): string {
 }
 
 /** `count` soft stat tiles in the money-tile grid. */
-export function MoneyTilesSkeleton({ count, tall = false, className }: { count: number; /** Tiles whose label has a second line. */ tall?: boolean; className?: string }) {
+export function MoneyTilesSkeleton({ count, tall = false, className }: {
+  count: number;
+  /** The where-the-money tiles: a label with a second line, and "With the admin"'s Game Club and Bar lines under its figure. */
+  tall?: boolean;
+  className?: string;
+}) {
   return (
     <div className={cn(moneyTilesGridClassName(count), className)} aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-20' : 'h-16')} />)}
+      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-32' : 'h-16')} />)}
     </div>
   );
 }
@@ -30,7 +35,7 @@ export function MoneyTilesSkeleton({ count, tall = false, className }: { count: 
 function MoneyTilesCardSkeleton({ count, description = false, tall = false, action = false }: {
   count: number;
   description?: boolean;
-  /** Tiles whose label has a second line. */
+  /** The where-the-money tiles (see `MoneyTilesSkeleton`). */
   tall?: boolean;
   /** The heading has a button (the owner's "Put in"). */
   action?: boolean;

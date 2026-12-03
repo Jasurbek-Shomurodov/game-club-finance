@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useModalForm, useReportFormState, type ModalFormProps } from '@/components/expenses/modalForm';
 import { HandCoins } from 'lucide-react';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
@@ -9,6 +9,7 @@ import { SIDE_ICONS } from '@/components/sideIcons';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
   Button,
+  ButtonLink,
   CurrencyInput,
   DatePicker,
   Field,
@@ -17,10 +18,12 @@ import {
   Textarea,
   Modal,
 } from '@/components/PresentationFoundation';
-import { formatCurrency, formatCurrencyInput, parseCurrencyInput } from '@/lib/formatters';
+import { formatCurrency, formatCurrencyInput, formatDateOnly, parseCurrencyInput } from '@/lib/formatters';
+import { closingStockHref } from '@/lib/detailLinks';
 import {
   BAR_LINE,
   COLLECTED_METHODS,
+  adminHolds,
   barCollectable,
   type CollectedLine,
   type CollectionBalances,
@@ -61,7 +64,11 @@ const fill = (amount: number) => {
  * bar till can give from that day on (slice 5, `barDayOffer`); "Take all"
  * fills the whole till, so older leftovers can still be taken. Before
  * migration 205 it starts with the whole till. It is never added into the
- * Game Club figures.
+ * Game Club total of the amounts taken. The header "The admin holds now" is
+ * the one place both are added (`adminHolds`, slice 6): the Game Club till and
+ * the bar till on lines of their own and both together. A picked day with no
+ * saved closing stock says its bar sales are unknown and links to Closing
+ * Stock for that day.
  *
  * `initialDate` opens it on another day (a closed day whose collect failed,
  * REP-R77); it starts on the business today otherwise, and never after it.
@@ -73,6 +80,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   const t = useTranslations('reports.collectMoney');
   const tc = useTranslations('common');
   const tr = useTranslations('reports');
+  const locale = useLocale();
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods } = useClub();
   const businessToday = useBusinessToday(businessDayStartHour);
   const [date, setDate] = useState(initialDate && initialDate <= businessToday ? initialDate : businessToday);
@@ -129,6 +137,10 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   const barAmount = showBar ? parsed.bar : 0;
   const nothingEntered = total <= 0 && barAmount <= 0;
   const kassaTotal = balances ? methods.reduce((sum, method) => sum + balances[method].till, 0) : null;
+  // The header adds the bar till to the Game Club till (owner's choice); nothing else here does.
+  const holds = balances && kassaTotal !== null ? adminHolds(kassaTotal, showBar ? balances.bar.till : null) : null;
+  // A day with no saved stock count: its bar sales (and so its bar money) are not known yet.
+  const barDayUncounted = showBar && barDay !== null && !barDay.counted;
 
   function setAmount(method: CollectedLine, value: string) {
     requestId.current = null;
@@ -206,19 +218,30 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
       <div className="rounded-2xl border border-primary-200 bg-primary-50 px-4 py-3">
         <p className="text-xs font-medium text-primary-700">{t('inKassa')}</p>
         <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">
-          {kassaTotal === null ? '—' : <Money amount={kassaTotal} currencyClassName="text-sm font-medium text-gray-500" />}
+          {holds === null ? '—' : <Money amount={holds.total} currencyClassName="text-sm font-medium text-gray-500" />}
         </p>
-        <p className="mt-1 text-xs text-gray-600">{t('inKassaHint')}</p>
-        {showBar && balances && (
-          <p className="mt-2 flex items-center justify-between gap-3 border-t border-primary-200 pt-2 text-sm">
-            <span className="inline-flex items-center gap-1.5 text-primary-700">
-              <SIDE_ICONS.bar size={14} aria-hidden="true" />
-              {t('barInTill')}
-            </span>
-            <span className="font-semibold tabular-nums text-gray-900">
-              <Money amount={balances.bar.till} currencyClassName="text-xs font-medium text-gray-500" />
-            </span>
-          </p>
+        <p className="mt-1 text-xs text-gray-600">{t(holds?.bar != null ? 'inKassaBothHint' : 'inKassaHint')}</p>
+        {holds && holds.bar !== null && (
+          <div className="mt-2 space-y-1 border-t border-primary-200 pt-2 text-sm">
+            <p className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-primary-700">
+                <SIDE_ICONS.gameClub size={14} aria-hidden="true" />
+                {t('inKassaGameClub')}
+              </span>
+              <span className="font-semibold tabular-nums text-gray-900">
+                <Money amount={holds.gameClub} currencyClassName="text-xs font-medium text-gray-500" />
+              </span>
+            </p>
+            <p className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-primary-700">
+                <SIDE_ICONS.bar size={14} aria-hidden="true" />
+                {t('inKassaBar')}
+              </span>
+              <span className="font-semibold tabular-nums text-gray-900">
+                <Money amount={holds.bar} currencyClassName="text-xs font-medium text-gray-500" />
+              </span>
+            </p>
+          </div>
         )}
       </div>
 
@@ -282,6 +305,16 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
           );
         })}
       </div>
+
+      {barDayUncounted && (
+        <InlineAlert
+          variant="warning"
+          size="sm"
+          action={<ButtonLink variant="outline" size="sm" href={closingStockHref(date)}>{t('barNotCountedLink')}</ButtonLink>}
+        >
+          {t('barNotCounted', { date: formatDateOnly(date, locale) })}
+        </InlineAlert>
+      )}
 
       <Field label={t('comment')} htmlFor="collect-comment">
         <Textarea

@@ -245,6 +245,8 @@ export interface StatTileProps extends TappableCardProps {
   label: ReactNode;
   value: ReactNode;
   unit?: ReactNode;
+  /** Muted lines under the value (for example the parts a total is made of); phrasing content only, as the tile can be a button. */
+  detail?: ReactNode;
   tone?: MetricTone;
   icon?: LucideIcon;
   iconClassName?: string;
@@ -260,6 +262,7 @@ export function StatTile({
   label,
   value,
   unit,
+  detail,
   tone = 'default',
   icon: Icon,
   iconClassName,
@@ -294,6 +297,7 @@ export function StatTile({
         {typeof value === 'string' ? <RollingText text={value} /> : value}
         {unit && <span className="ml-1 text-xs font-medium tracking-normal text-gray-500">{unit}</span>}
       </p>
+      {detail && <span className="mt-2 block space-y-0.5 text-xs leading-5 text-gray-600">{detail}</span>}
     </CardShell>
   );
 }
