@@ -25,8 +25,10 @@ import { entryMethodRows, isGameClubIncomeEntry } from '@/lib/calculations/entry
 import {
   entryCollectActions,
   entryMethodCollectAmounts,
+  entryMethodOffer,
   type EntryCollectActions,
   type EntryCollectAmounts,
+  type EntryDayMoney,
   type EntryMethodSums,
 } from '@/lib/calculations/entryCollect';
 import type { ExpenseMoneySource } from '@/lib/calculations/expenseMoneySource';
@@ -89,6 +91,13 @@ export interface EntryDetailsProps {
   till: Readonly<EntryMethodSums> | null;
   /** The till is being read: every collect action waits. */
   tillLoading: boolean;
+  /**
+   * The entry's day's net left per method (the day header's figure) and that
+   * day's collections (`entryDayMoney`): a collect takes no more than the
+   * day's net less what was collected that day, and a method whose net is zero
+   * or less gets no action. Null when not known: no day cap.
+   */
+  day?: EntryDayMoney | null;
   /** Game Club money collected from the till on the entry's day; shown to members who may collect when above zero. */
   collectedThatDay: number;
   /** Which collect is being sent: a method's own, or `all`; null when none. Every collect action waits meanwhile. */
@@ -105,7 +114,7 @@ export type EntryCollecting = OwnerWithdrawalPaymentMethod | 'all' | null;
 /** The collect actions the sheet offers on an entry, whether or not its day is closed. */
 function collectActionsOf(
   entry: EntryDetailsProps['entry'],
-  props: Pick<EntryDetailsProps, 'canCollect' | 'collectedMethods' | 'reservedMethods' | 'collectedAmounts' | 'till'>,
+  props: Pick<EntryDetailsProps, 'canCollect' | 'collectedMethods' | 'reservedMethods' | 'collectedAmounts' | 'till' | 'day'>,
 ): EntryCollectActions {
   if (!entry) return { kind: 'none' };
   return entryCollectActions({
@@ -115,6 +124,7 @@ function collectActionsOf(
     reserved: props.reservedMethods,
     stored: props.collectedAmounts,
     till: props.till,
+    day: props.day ?? null,
   });
 }
 
@@ -192,6 +202,7 @@ export function EntryDetailsBody({
   collectedAmounts,
   till,
   tillLoading,
+  day = null,
   collectedThatDay,
   collecting,
   onCollect,
@@ -202,7 +213,7 @@ export function EntryDetailsBody({
   const te = useTranslations('expenses');
   const { locale } = useAppLocale();
   const { activity } = entry;
-  const actions = collectActionsOf(entry, { canCollect, collectedMethods, reservedMethods, collectedAmounts, till });
+  const actions = collectActionsOf(entry, { canCollect, collectedMethods, reservedMethods, collectedAmounts, till, day });
   const methodRows = entryMethodRows(activity.paymentBreakdown);
   const showCollected = canCollect && isGameClubIncomeEntry(activity) && collectedThatDay > 0;
 
@@ -245,6 +256,8 @@ export function EntryDetailsBody({
             {methodRows.map((row) => {
               const Icon = PAYMENT_METHOD_ICONS[row.method];
               const amounts = entryMethodCollectAmounts(actions, row.method);
+              // What the collect takes when the day's net, the till or earlier collects cap the row's part.
+              const offer = entryMethodOffer(actions, row.method, row.amount);
               const reserved = actions.kind === 'open' && actions.reserved.includes(row.method);
               const collected = actions.kind === 'open' && actions.collected.includes(row.method);
               const notInTill = actions.kind === 'open' && actions.notInTill.includes(row.method);
@@ -261,6 +274,11 @@ export function EntryDetailsBody({
                         currencyClassName="text-xs text-gray-500"
                       />
                     </div>
+                    {offer !== null && (
+                      <p className="mt-0.5 text-right text-xs text-gray-500 tabular-nums">
+                        {t('entryCollect.toCollect', { amount: `${formatCurrency(offer)} ${tc('currency')}` })}
+                      </p>
+                    )}
                     {row.share > 0 && (
                       <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
                         <span className={cn('grow-x block h-full rounded-full', toneClasses.primary.solid)} style={{ width: `${row.share * 100}%` }} />

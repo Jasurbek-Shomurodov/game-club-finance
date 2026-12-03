@@ -7,9 +7,10 @@
  * reserve and so get no action. Pure, so the sheet and the closeout only
  * render the answer.
  */
-import type { MoneyReportActivity } from './moneyReport';
+import type { MoneyReportActivity, MoneyReportDay } from './moneyReport';
 import type { CollectedMoneyMove } from './collectedMoney';
 import { entryIncomeParts, isGameClubIncomeEntry } from './entryReserve';
+import { reservedNetBy, type ReserveMove } from './reserveMoves';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } from '@/types';
 
 /** Whole sums to collect, per method. */
@@ -77,16 +78,77 @@ export function entryCollectedAmounts(
 }
 
 /**
+ * A day's money by method, as the one-tap collect caps it (3 December 2026):
+ * the day's net left in the till for each method (`left`) and what that day's
+ * `collect` moves took of each method (`collected`). The net starts from the
+ * day header's figure (`MoneyReportDay`: income less the expenses that method
+ * paid that day), adds back the day's expenses paid out of collected money
+ * (they never left the till), and takes off the day's Game Club reserve
+ * deposits made from the till, net of returns (a deposit out of collected
+ * money is not the till's). A collect takes no more than the day's net less
+ * what was already collected that day, so an earlier day's uncollected money
+ * still in the till is not swept in.
+ */
+export interface EntryDayMoney {
+  left: Readonly<EntryMethodSums>;
+  collected: Readonly<EntryMethodSums>;
+}
+
+type CollectMove = Pick<CollectedMoneyMove, 'kind' | 'date' | 'method' | 'amount'>;
+
+/** What a day's collected money moves of one kind amount to, per Game Club method (never the bar's), as positive sums. */
+function collectedByMethodOn(
+  collectedMoves: readonly CollectMove[],
+  date: string,
+  kind: CollectedMoneyMove['kind'] = 'collect',
+): EntryMethodSums {
+  const sums: EntryMethodSums = {};
+  collectedMoves.forEach((move) => {
+    if (move.kind !== kind || move.date !== date) return;
+    const method = OWNER_WITHDRAWAL_PAYMENT_METHODS.find((candidate) => candidate === move.method);
+    if (method) sums[method] = (sums[method] ?? 0) + Math.abs(Number(move.amount));
+  });
+  return sums;
+}
+
+/**
+ * A report day's money by method for the one-tap collect: its net left in the
+ * till per method and that day's collections. `reserveMoves` are the Game Club
+ * and Bar reserve moves (`get_reserve_moves`), deposits positive and returns
+ * negative; those out of collected money show again as that day's `reserve`
+ * collected moves, so only the rest is taken off the till.
+ */
+export function entryDayMoney(
+  day: Pick<MoneyReportDay, 'date' | OwnerWithdrawalPaymentMethod>,
+  collectedMoves: readonly CollectMove[],
+  reserveMoves: readonly ReserveMove[] = [],
+): EntryDayMoney {
+  const paidFromCollected = collectedByMethodOn(collectedMoves, day.date, 'expense');
+  const reservedFromCollected = collectedByMethodOn(collectedMoves, day.date, 'reserve');
+  const dayReserveMoves = reserveMoves.filter((move) => move.date === day.date);
+  const left: EntryMethodSums = {};
+  OWNER_WITHDRAWAL_PAYMENT_METHODS.forEach((method) => {
+    const reservedFromTill = reservedNetBy(dayReserveMoves, 'game_club', method) - (reservedFromCollected[method] ?? 0);
+    left[method] = Number(day[method] ?? 0) + (paidFromCollected[method] ?? 0) - reservedFromTill;
+  });
+  return { left, collected: collectedByMethodOn(collectedMoves, day.date) };
+}
+
+/**
  * The collect actions an entry sheet offers:
  * - `none`: nothing (may not collect, not a Game Club income entry, or no money came in);
  * - `open`: every method that brought money in (`methods`); those in the
  *   reserve (`reserved`) get no action, only their "In the reserve" badge;
  *   those already collected (`collected`, never a reserved one) are done;
- *   those whose day's till can give nothing more (`notInTill`) get no action;
- *   and `all` is what the others can still take, for one action that collects
- *   them all at once: what is left of the part after earlier one-tap
- *   collects (`stored`), capped by what the till can still give from the
- *   entry's day on (`till`; null when it is not known, pre-169).
+ *   those whose day's net left is zero or less (`nothingToCollect`: the day's
+ *   expenses by that method took it all) get no action and no badge;
+ *   those the day or the till can give nothing more of (`notInTill`) get no
+ *   action; and `all` is what the others can still take, for one action that
+ *   collects them all at once: what is left of the part after earlier one-tap
+ *   collects (`stored`), capped by the day's net left for the method less that
+ *   day's collections of it (`day`; no cap when not known) and by what the
+ *   till can still give from the entry's day on (`till`; null when it is not
+ *   known, pre-169).
  *
  * A ticked (closed) day gets the actions too: since 169 the tick only closes
  * the day, money leaves the till only through Collect, and the database
@@ -99,11 +161,12 @@ export type EntryCollectActions =
     methods: OwnerWithdrawalPaymentMethod[];
     collected: OwnerWithdrawalPaymentMethod[];
     reserved: OwnerWithdrawalPaymentMethod[];
+    nothingToCollect: OwnerWithdrawalPaymentMethod[];
     notInTill: OwnerWithdrawalPaymentMethod[];
     all: EntryCollectAmounts;
   };
 
-export function entryCollectActions({ canCollect, activity, collected = [], reserved = [], stored = {}, till = null }: {
+export function entryCollectActions({ canCollect, activity, collected = [], reserved = [], stored = {}, till = null, day = null }: {
   /** The `collection` feature, or an owner. */
   canCollect: boolean;
   activity: MoneyReportActivity;
@@ -115,24 +178,35 @@ export function entryCollectActions({ canCollect, activity, collected = [], rese
   stored?: Readonly<EntryMethodSums>;
   /** What the till can still give from the entry's day on, per method; null when not known. */
   till?: Readonly<EntryMethodSums> | null;
+  /** The entry's day's net left and collections, per method (`entryDayMoney`); null when not known. */
+  day?: EntryDayMoney | null;
 }): EntryCollectActions {
   if (!canCollect) return { kind: 'none' };
   const parts = entryIncomeParts(activity);
   if (parts.length === 0) return { kind: 'none' };
   const inReserve = new Set(reserved);
   const done = new Set(collected);
-  const open = parts
-    .filter((part) => !inReserve.has(part.method) && !done.has(part.method))
+  const dayLeft = (method: OwnerWithdrawalPaymentMethod) => (day ? Math.floor(day.left[method] ?? 0) : null);
+  const waiting = parts.filter((part) => !inReserve.has(part.method) && !done.has(part.method));
+  const nothingDue = new Set(waiting.filter((part) => {
+    const left = dayLeft(part.method);
+    return left !== null && left <= 0;
+  }).map((part) => part.method));
+  const open = waiting
+    .filter((part) => !nothingDue.has(part.method))
     .map((part) => {
       const left = Math.max(0, part.amount - Math.floor(stored[part.method] ?? 0));
+      const net = dayLeft(part.method);
+      const ofDay = day && net !== null ? Math.max(0, net - Math.floor(day.collected[part.method] ?? 0)) : left;
       const inTill = till ? Math.max(0, Math.floor(till[part.method] ?? 0)) : left;
-      return { method: part.method, amount: Math.min(left, inTill) };
+      return { method: part.method, amount: Math.min(left, ofDay, inTill) };
     });
   return {
     kind: 'open',
     methods: parts.map((part) => part.method),
     collected: parts.filter((part) => !inReserve.has(part.method) && done.has(part.method)).map((part) => part.method),
     reserved: parts.filter((part) => inReserve.has(part.method)).map((part) => part.method),
+    nothingToCollect: parts.filter((part) => nothingDue.has(part.method)).map((part) => part.method),
     notInTill: open.filter((part) => part.amount <= 0).map((part) => part.method),
     all: Object.fromEntries(open.filter((part) => part.amount > 0).map((part) => [part.method, part.amount])) as EntryCollectAmounts,
   };
@@ -149,29 +223,38 @@ export function entryMethodCollectAmounts(
 }
 
 /**
- * The Game Club methods whose money of a day's income entries is all
- * collected, however it was collected (a one-tap collect, the Collect money
- * form, the owner bot): that day's collections of the method reach what that
- * day's entries brought in by it. Payments and reserve moves out of collected
- * money do not undo a collection, so only `collect` moves count.
+ * What a method's own row offers beside its amount: what its collect takes,
+ * when that is above zero and not the row's whole part (the day's net, the
+ * till or earlier collects cap it); null otherwise.
+ */
+export function entryMethodOffer(
+  actions: EntryCollectActions,
+  method: OwnerWithdrawalPaymentMethod,
+  rowAmount: number,
+): number | null {
+  const amounts = entryMethodCollectAmounts(actions, method);
+  const offer = amounts?.[method] ?? 0;
+  return offer > 0 && offer !== Math.floor(rowAmount) ? offer : null;
+}
+
+/**
+ * The Game Club methods whose money of a day is all collected, however it was
+ * collected (a one-tap collect, the Collect money form, the owner bot): that
+ * day's collections of the method reach the day's net left for it (the day
+ * header's figure, adjusted as `entryDayMoney` says), on a day whose income entries brought
+ * money in by it. A method whose day's net is zero or less has nothing to
+ * collect, so it is never covered. Payments and reserve moves out of
+ * collected money do not undo a collection, so only `collect` moves count.
  */
 export function collectCoveredMethods(
   activities: readonly MoneyReportActivity[],
-  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'method' | 'amount'>[],
-  date: string,
+  day: EntryDayMoney,
 ): OwnerWithdrawalPaymentMethod[] {
-  const brought = new Map<OwnerWithdrawalPaymentMethod, number>();
-  activities.forEach((activity) => {
-    entryIncomeParts(activity).forEach((part) => brought.set(part.method, (brought.get(part.method) ?? 0) + part.amount));
-  });
-  if (brought.size === 0) return [];
-  const collectedBy = (method: OwnerWithdrawalPaymentMethod) => collectedMoves.reduce(
-    (sum, move) => (move.kind === 'collect' && move.date === date && move.method === method ? sum + Math.abs(Number(move.amount)) : sum),
-    0,
-  );
+  const brought = new Set<OwnerWithdrawalPaymentMethod>();
+  activities.forEach((activity) => entryIncomeParts(activity).forEach((part) => brought.add(part.method)));
   return OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => {
-    const amount = brought.get(method) ?? 0;
-    return amount > 0 && collectedBy(method) >= amount;
+    const net = Math.floor(day.left[method] ?? 0);
+    return brought.has(method) && net > 0 && (day.collected[method] ?? 0) >= net;
   });
 }
 
@@ -180,20 +263,24 @@ export function collectCoveredMethods(
  * whose one-tap collects (stored, or made from a sheet since the page opened:
  * `stored`, by request id) reach the entry's current part, or whose two
  * one-tap ids are both used (the rest goes through the Collect money form),
- * and methods the day's collections cover in full (`collectCoveredMethods`).
+ * and methods whose day's net left the day's collections cover in full
+ * (`collectCoveredMethods`).
  * Entries with none are left out.
  */
-export function entryCollectDoneByEntry({ days, collectedMoves, ids, stored }: {
-  days: readonly { date: string; activities: readonly MoneyReportActivity[] }[];
+export function entryCollectDoneByEntry({ days, collectedMoves, reserveMoves = [], ids, stored }: {
+  /** The report's days: their entries and each method's net left (`MoneyReportDay`). */
+  days: readonly Pick<MoneyReportDay, 'date' | 'activities' | OwnerWithdrawalPaymentMethod>[];
   /** Collected money moves (169) covering the days. */
-  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'method' | 'amount'>[];
+  collectedMoves: readonly CollectMove[];
+  /** Reserve moves covering the days (`get_reserve_moves`): the till's deposits come off a day's net. */
+  reserveMoves?: readonly ReserveMove[];
   ids: EntryCollectIdsByEntry;
   /** What each stored one-tap request id collected. */
   stored: Readonly<Record<string, number>>;
 }): Record<string, OwnerWithdrawalPaymentMethod[]> {
   const done: Record<string, OwnerWithdrawalPaymentMethod[]> = {};
   days.forEach((day) => {
-    const covered = collectCoveredMethods(day.activities, collectedMoves, day.date);
+    const covered = collectCoveredMethods(day.activities, entryDayMoney(day, collectedMoves, reserveMoves));
     day.activities.forEach((activity) => {
       if (!activity.id || !isGameClubIncomeEntry(activity)) return;
       const entryIds = ids[activity.id] ?? {};
@@ -214,7 +301,8 @@ export function entryCollectDoneByEntry({ days, collectedMoves, ids, stored }: {
 /**
  * How much of an income entry's money is collected, for its closeout row:
  * none, some methods, or every method not in the reserve (a method in the
- * reserve has its own badge).
+ * reserve has its own badge) and with something to collect on its day (a
+ * method whose day's net is zero or less needs no collect).
  */
 export type EntryCollectStatus = 'none' | 'partial' | 'all';
 
@@ -222,15 +310,16 @@ export function entryCollectStatus(
   activity: MoneyReportActivity,
   collected: readonly OwnerWithdrawalPaymentMethod[] = [],
   reserved: readonly OwnerWithdrawalPaymentMethod[] = [],
+  day: EntryDayMoney | null = null,
 ): EntryCollectStatus {
-  const actions = entryCollectActions({ canCollect: true, activity, collected, reserved });
+  const actions = entryCollectActions({ canCollect: true, activity, collected, reserved, day });
   if (actions.kind !== 'open' || actions.collected.length === 0) return 'none';
-  return actions.collected.length + actions.reserved.length === actions.methods.length ? 'all' : 'partial';
+  return actions.collected.length + actions.reserved.length + actions.nothingToCollect.length === actions.methods.length ? 'all' : 'partial';
 }
 
 /** Game Club money collected from the till on a day: that day's `collect` moves, every Game Club method (never the bar's, 201). */
 export function collectedOn(
-  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'amount' | 'method'>[],
+  collectedMoves: readonly CollectMove[],
   date: string,
 ): number {
   return collectedMoves.reduce((sum, move) => (

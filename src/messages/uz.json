@@ -582,7 +582,8 @@
       "partial": "Yig‘ildi: {saved}. Yig‘ilmadi: {failed}.",
       "tooMuch": "O‘sha kuni admin kassasida bu to‘lov usulida kamroq pul bo‘lgan: u allaqachon olingan yoki sarflangan.",
       "notInTill": "Pul yig‘ildi",
-      "methodNotInTill": "{method}: pul yig‘ildi"
+      "methodNotInTill": "{method}: pul yig‘ildi",
+      "toCollect": "Olinadigan: {amount}"
     },
     "collectionMark": "Kunni yopish",
     "collectionMarkConfirm": "{date} yopilsinmi? Admin qo‘lidagi shu kunning puli «Yig‘ilgan pul»ga yig‘iladi. Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi.",

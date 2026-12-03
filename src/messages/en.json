@@ -582,7 +582,8 @@
       "partial": "Collected: {saved}. Not collected: {failed}.",
       "tooMuch": "On that day the admin’s kassa held less in this payment method: it was already collected or spent.",
       "notInTill": "Money collected",
-      "methodNotInTill": "{method}: money collected"
+      "methodNotInTill": "{method}: money collected",
+      "toCollect": "To collect: {amount}"
     },
     "collectionMark": "Close the day",
     "collectionMarkConfirm": "Close {date}? The money the admin holds for this day is collected to Collected money. No income or expense can be added, changed or deleted on it. Only an owner can reopen it.",

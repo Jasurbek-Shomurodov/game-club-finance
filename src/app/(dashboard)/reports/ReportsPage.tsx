@@ -131,9 +131,11 @@ import {
   entryCollectDoneByEntry,
   entryCollectedAmounts,
   entryCollectStatus,
+  entryDayMoney,
   entryMethodCollectState,
   type EntryCollectAmounts,
   type EntryCollectIds,
+  type EntryDayMoney,
   type EntryMethodSums,
 } from '@/lib/calculations/entryCollect';
 import { fetchEntryReserveMarks } from '@/lib/supabase/entryReserveMarks';
@@ -711,9 +713,19 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const entryCollectDone = useMemo(() => (canCollectEntry ? entryCollectDoneByEntry({
     days: report.days,
     collectedMoves: reportRows.collectedMoves,
+    reserveMoves: reportRows.reserveMoves,
     ids: reportRows.entryCollectIds,
     stored: entryCollectStored,
-  }) : {}), [canCollectEntry, entryCollectStored, report.days, reportRows.collectedMoves, reportRows.entryCollectIds]);
+  }) : {}), [canCollectEntry, entryCollectStored, report.days, reportRows.collectedMoves, reportRows.entryCollectIds, reportRows.reserveMoves]);
+  /**
+   * Each day's net left in the till per method (the day header's figures,
+   * with expenses paid from collected money added back and the till's reserve
+   * deposits taken off) and that day's collections, by date: a one-tap collect
+   * takes no more than what is left of its day's net. Members who may collect only.
+   */
+  const entryDays = useMemo(() => new Map<string, EntryDayMoney>(canCollectEntry
+    ? report.days.map((day) => [day.date, entryDayMoney(day, reportRows.collectedMoves, reportRows.reserveMoves)])
+    : []), [canCollectEntry, report.days, reportRows.collectedMoves, reportRows.reserveMoves]);
   /** What one-tap collects stored for each entry's methods, by entry id. */
   const entryCollectedSums = useMemo(
     () => entryCollectedAmounts(reportRows.entryCollectIds, entryCollectStored),
@@ -1498,7 +1510,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         const entryId = canCollectEntry ? row.activity.id : null;
         const reserved = (entryId && entryReserveDone[entryId]) || NO_METHODS;
         const reserveStatus = entryId ? entryReserveStatus(row.activity, reserved) : 'none';
-        const collectStatus = entryId ? entryCollectStatus(row.activity, entryCollectDone[entryId], reserved) : 'none';
+        const collectStatus = entryId ? entryCollectStatus(row.activity, entryCollectDone[entryId], reserved, entryDays.get(row.date) ?? null) : 'none';
         return (
           <span className="flex flex-wrap items-center gap-1">
             <Badge size="sm" variant="neutral">{categoryLabel(row.activity)}</Badge>
@@ -2038,6 +2050,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         collectedAmounts={(selectedEntry?.activity.id && entryCollectedSums[selectedEntry.activity.id]) || NO_SUMS}
         till={entryTillLoading ? null : entryTill?.till ?? null}
         tillLoading={entryTillLoading}
+        day={selectedEntry ? entryDays.get(selectedEntry.date) ?? null : null}
         reservedMethods={(selectedEntry?.activity.id && entryReserveDone[selectedEntry.activity.id]) || NO_METHODS}
         collectedThatDay={selectedEntry ? collectedOn(reportRows.collectedMoves, selectedEntry.date) : 0}
         collecting={entryCollecting}

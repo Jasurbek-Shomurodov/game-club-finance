@@ -168,6 +168,27 @@ describe('EntryDetailsBody', () => {
     expect(collected).toContain('aria-label="Terminal: money collected"');
   });
 
+  it('offers no more of a method than its day\'s net, and says what a collect takes when that is less than the row', () => {
+    // The day's cash salaries took 682 000 of the entry's 1 200 000 cash; the till also holds an earlier day's cash.
+    const day = { left: { cash: 518_000, terminal: 500_000 }, collected: {} };
+    const html = render({ till: { cash: 3_000_000, terminal: 500_000 }, day });
+    expect(html).toContain('aria-label="Collect Cash"');
+    expect(html).toContain('To collect: 518 000 UZS');
+    // The terminal's whole part is due: no extra line.
+    expect(html.match(/To collect:/g)).toHaveLength(1);
+    // What the day's collections already took comes off.
+    expect(render({ day: { left: day.left, collected: { cash: 18_000 } } })).toContain('To collect: 500 000 UZS');
+    expect(render()).not.toContain('To collect:');
+  });
+
+  it('gives a method whose day\'s net is zero or less no action and no badge', () => {
+    const html = render({ day: { left: { cash: -50_000, terminal: 500_000 }, collected: {} } });
+    expect(html).not.toContain('aria-label="Collect Cash"');
+    expect(html).not.toContain('aria-label="Cash collected"');
+    expect(html).not.toContain('aria-label="Cash: money collected"');
+    expect(html).toContain('aria-label="Collect Terminal"');
+  });
+
   it('holds every collect action while the till is read', () => {
     const buttons = [...render({ tillLoading: true }).matchAll(/<button[^>]*aria-label="Collect (\w+)"[^>]*>/g)];
     expect(buttons.map((match) => match[1])).toEqual(['Cash', 'Terminal']);
@@ -218,6 +239,13 @@ describe('EntryDetailsFooter', () => {
     expect(footer(entryCollectActions({ canCollect: true, activity: income, collected: ['terminal'], reserved: ['cash'] }))).toMatch(/ disabled=""/);
     expect(footer(entryCollectActions({ canCollect: true, activity: income, collected: ['cash', 'terminal'] }))).toMatch(/ disabled=""/);
     expect(footer(entryCollectActions({ canCollect: true, activity: income, till: { cash: 0, terminal: 0 } }))).toMatch(/ disabled=""/);
+  });
+
+  it('collects only each method\'s day\'s net left', () => {
+    const actions = entryCollectActions({ canCollect: true, activity: income, day: { left: { cash: 518_000, terminal: 0 }, collected: {} } });
+    if (actions.kind !== 'open') throw new Error('expected actions');
+    expect(actions.all).toEqual({ cash: 518_000 });
+    expect(footer(actions)).not.toMatch(/ disabled=""/);
   });
 
   it('collects only what the till can still give, and the rest of a part an earlier collect took some of', () => {

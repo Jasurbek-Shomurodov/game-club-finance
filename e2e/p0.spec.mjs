@@ -1690,9 +1690,10 @@ test('REP-011 an owner collects an income entry\'s money from its Entry details 
   await expect(details.getByRole('button', { name: 'Collect Cash' })).toBeEnabled();
   expect(posts).toHaveLength(1);
 
-  // "Collect money" sends every method not yet collected in one request, collected one by one, each capped by what
-  // the till can still give from that day on. The card paid an 80 000 bill today, so only 270 000 of its 350 000 is
-  // there: that is what is taken, and the card is then shown as not in the till, with nothing left to tap.
+  // "Collect money" sends every method not yet collected in one request, collected one by one, each capped by the
+  // day's net left for the method and by what the till can still give from that day on. The card paid an 80 000 bill
+  // today, so the day's card money is only 270 000 of its 350 000: the card row says so, and that is what is taken.
+  await expect(details.getByText(`To collect: ${uzs(270_000)} UZS`)).toBeVisible();
   posts.length = 0;
   await details.getByRole('button', { name: 'Collect money', exact: true }).click();
   await expect(page.getByRole('status').filter({
@@ -1706,8 +1707,10 @@ test('REP-011 an owner collects an income entry\'s money from its Entry details 
   ]);
   await expect(details.getByRole('img', { name: 'Cash collected' })).toBeVisible();
   await expect(details.getByRole('img', { name: 'PlayStation collected' })).toBeVisible();
-  await expect(details.getByRole('img', { name: 'Card: money collected' })).toHaveText('Money collected');
+  // The day's card net (270 000) is all collected, so the card is collected too, with nothing left to tap.
+  await expect(details.getByRole('img', { name: 'Card collected' })).toBeVisible();
   await expect(details.getByRole('button', { name: 'Collect Card' })).toHaveCount(0);
+  await expect(details.getByText(/^To collect:/)).toHaveCount(0);
   await expect(details.getByRole('button', { name: 'Collect money', exact: true })).toBeDisabled();
 
   const rows = await (await restAs(accounts.owner, 'GET', `money_collections?select=payment_method,amount,date&club_id=eq.${clubs.arcade.id}&order=amount.desc`)).json();
