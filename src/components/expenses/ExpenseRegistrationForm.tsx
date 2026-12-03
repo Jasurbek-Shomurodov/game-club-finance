@@ -36,6 +36,7 @@ import { useCollectedDay } from '@/lib/useCollectedDay';
 import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { tillSpendableAmount, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import type { ExpensePaymentMethod } from '@/types';
@@ -63,6 +64,13 @@ const categorySource = (source: PaymentSource): 'game_club' | 'bar' | 'reserve' 
 );
 /** Whether a source pays from collected money (169, 201). */
 const isCollectedSource = (source: PaymentSource) => source === 'collected' || source === 'collected_bar';
+
+/**
+ * A sums balance as the form offers it: whole sums, rounded down (bar money can
+ * hold a fraction and an amount is whole). A balance below zero keeps its own
+ * figure, so the form still shows how far short it is.
+ */
+const wholeSums = (value: number | null): number | null => (value === null || value <= 0 ? value : wholeSumLimit(value));
 
 interface ExpenseRegistrationFormProps extends ModalFormProps {
   onSaved?: () => void | Promise<void>;
@@ -193,11 +201,11 @@ export default function ExpenseRegistrationForm({
    * expense that would leave the till negative on any day (169).
    */
   function heldBy(method: ExpensePaymentMethod): number | null {
-    if (onReserve) return method === 'usd' ? dollarsHeld : reserve?.sums ?? null;
-    if (form.payment_source === 'collected_bar') return method === 'cash' ? collectedQuery.data?.bar.collected ?? null : null;
-    if (onCollected) return method === 'usd' ? null : collectedQuery.data?.[method].collected ?? null;
+    if (onReserve) return method === 'usd' ? dollarsHeld : wholeSums(reserve?.sums ?? null);
+    if (form.payment_source === 'collected_bar') return method === 'cash' ? wholeSums(collectedQuery.data?.bar.collected ?? null) : null;
+    if (onCollected) return method === 'usd' ? null : wholeSums(collectedQuery.data?.[method].collected ?? null);
     if (form.payment_source !== 'game_club') return null;
-    return tillSpendableAmount(balanceQuery.data?.balances[method] ?? null, collectedQuery.data, method);
+    return wholeSums(tillSpendableAmount(balanceQuery.data?.balances[method] ?? null, collectedQuery.data, method));
   }
   const showsBalances = paymentMethods.some((method) => heldBy(method) !== null);
 

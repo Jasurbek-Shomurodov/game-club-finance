@@ -10,6 +10,7 @@ import { Button, CurrencyInput, Field, InlineAlert, Modal, MonthPicker, Segmente
 import type { ReserveReturnLimits } from '@/lib/calculations/ownerReserve';
 import { formatCurrency, formatCurrencyInput, formatYearMonth, parseCurrencyInput } from '@/lib/formatters';
 import { requestReserveMove } from '@/lib/ownerReserveRequests';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import type { ReserveErrorCode } from '@/lib/supabase/ownerReserve';
 import {
   OWNER_WITHDRAWAL_PAYMENT_METHODS,
@@ -38,7 +39,14 @@ interface ReserveReturnModalProps {
  * the home of this action; the month it returns to is chosen here because the
  * reserve page has no month of its own.
  */
-export function ReserveReturnModal({ limits, currentMonth, methodLabel, currentLoad, onClose, onSaved }: ReserveReturnModalProps) {
+export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodLabel, currentLoad, onClose, onSaved }: ReserveReturnModalProps) {
+  // What the form offers: the whole sums each bucket can give (bar money can hold a fraction).
+  const limits: ReserveReturnLimits = {
+    game_club: Object.fromEntries(OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => (
+      [method, wholeSumLimit(bucketLimits.game_club[method])]
+    ))) as ReserveReturnLimits['game_club'],
+    bar: wholeSumLimit(bucketLimits.bar),
+  };
   const t = useTranslations('moneyTaken');
   const tr = useTranslations('ownerReserve');
   const tc = useTranslations('common');

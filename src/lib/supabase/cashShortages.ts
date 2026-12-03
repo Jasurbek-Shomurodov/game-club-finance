@@ -3,6 +3,7 @@ import { fetchAllRows } from './pagination';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
 import { isDayCollectedError } from './dailyCashCollections';
 import { isNoteRequiredError } from '@/lib/entryNote';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import type { CashShortageRecovery } from '@/lib/calculations/cashShortages';
 import type { CashShortage, CashShortageMethod, CashShortageReason, OwnerWithdrawalSource } from '@/types';
 
@@ -97,11 +98,14 @@ interface ShortageLimitRow {
   shortage_date: string | null;
 }
 
-/** Reads the rows of cash_shortage_limits into per-side limits. */
+/**
+ * Reads the rows of cash_shortage_limits into per-side limits, in whole sums
+ * rounded down: bar money can hold a fraction and an entered amount is whole.
+ */
 export function shortageLimitsFromRows(rows: readonly ShortageLimitRow[]): ShortageLimits {
   const limits: ShortageLimits = { gameClub: { cash: 0, terminal: 0, card: 0, playstation: 0 }, bar: 0, date: null };
   for (const row of rows) {
-    const available = Math.max(0, Number(row.available) || 0);
+    const available = wholeSumLimit(Number(row.available) || 0);
     if (row.source === 'bar') limits.bar = available;
     else if (row.payment_method && row.payment_method in limits.gameClub) limits.gameClub[row.payment_method as CashShortageMethod] = available;
     limits.date ??= row.shortage_date ? row.shortage_date.slice(0, 10) : null;

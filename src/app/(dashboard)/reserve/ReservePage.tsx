@@ -69,6 +69,7 @@ import { ReserveReturnModal } from './ReserveReturnModal';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
 import { scrollBehavior } from '@/lib/scroll';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 
 const ReserveExplorer = dynamic(() => import('./ReserveExplorer').then((module) => module.ReserveExplorer), {
   ssr: false,
@@ -175,8 +176,13 @@ export default function ReservePage() {
   const buyLimits = useMemo(() => reserveBuyLimits(reserveEntries, sumsHeld), [reserveEntries, sumsHeld]);
   // What a return may give back, as return_owner_reserve allows it.
   const returnLimits = useMemo(() => reserveReturnLimits(reserveEntries, sumsHeld), [reserveEntries, sumsHeld]);
+  const wholeReturnLimits = useMemo(() => ({
+    game_club: Object.fromEntries(Object.entries(returnLimits.game_club).map(([method, value]) => [method, wholeSumLimit(value)])),
+    bar: wholeSumLimit(returnLimits.bar),
+  }) as typeof returnLimits, [returnLimits]);
   const rates = useMemo(() => reserveDollarRates(exchangeRows, dollarsHeld, dollarsSumsValue), [exchangeRows, dollarsHeld, dollarsSumsValue]);
-  const canBuy = buyLimits.cash > 0 || buyLimits.terminal > 0 || buyLimits.card > 0;
+  // The modals offer whole sums rounded down (wholeSumLimit), so a bucket holding under one sum offers nothing.
+  const canBuy = (['cash', 'terminal', 'card'] as const).some((method) => wholeSumLimit(buyLimits[method]) > 0);
   const te = useTranslations('expenses');
   const categoryLabel = useCallback((category: string) => {
     const key = `categories.${category}`;
@@ -296,7 +302,7 @@ export default function ReservePage() {
           <Button
             variant="outline"
             size="sm"
-            disabled={actionsDisabled || !canReturnFromReserve(returnLimits)}
+            disabled={actionsDisabled || !canReturnFromReserve(wholeReturnLimits)}
             onClick={() => setReturnOpen(true)}
             icon={<Undo2 size={16} aria-hidden="true" />}
           >

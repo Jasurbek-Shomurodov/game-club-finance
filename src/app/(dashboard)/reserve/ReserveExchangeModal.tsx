@@ -19,6 +19,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { exchangeReceivedAmount } from '@/lib/calculations/moneyExchanges';
 import { formatCurrency, formatCurrencyInput, formatDecimalInput, parseCurrencyInput, parseDecimalInput, formatDollars } from '@/lib/formatters';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { requestReserveExchange } from '@/lib/ownerReserveRequests';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useCollectedDay } from '@/lib/useCollectedDay';
@@ -75,14 +76,15 @@ export function ReserveExchangeModal({ initialDirection, buyLimits, dollarsHeld,
   const requestIds = useRef<{ id: string; entryId: string } | null>(null);
 
   const buying = form.direction === 'buy';
-  const limit = buying ? buyLimits[form.method] : Math.max(0, dollarsHeld);
+  // Sums are offered in whole sums, rounded down; dollars keep their cents.
+  const limit = buying ? wholeSumLimit(buyLimits[form.method]) : Math.max(0, dollarsHeld);
   const amount = buying ? parseCurrencyInput(form.amount) : parseDecimalInput(form.amount);
   const rate = parseDecimalInput(form.rate);
   const received = exchangeReceivedAmount(buying ? form.method : 'usd', buying ? 'usd' : form.method, amount, rate > 0 ? rate : null);
   const sums = (value: number) => `${formatCurrency(value)} ${tc('currency')}`;
   const dollars = (value: number) => formatDollars(value);
   const limitText = buying ? sums(limit) : dollars(limit);
-  const nothing = buying ? methods.every((method) => buyLimits[method] <= 0) : dollarsHeld <= 0;
+  const nothing = buying ? methods.every((method) => wholeSumLimit(buyLimits[method]) <= 0) : dollarsHeld <= 0;
 
   function set<K extends keyof ReturnType<typeof emptyForm>>(field: K, value: ReturnType<typeof emptyForm>[K]) {
     requestIds.current = null;

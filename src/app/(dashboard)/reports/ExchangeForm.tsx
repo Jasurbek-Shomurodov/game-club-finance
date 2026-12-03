@@ -19,6 +19,7 @@ import {
   Modal,
 } from '@/components/PresentationFoundation';
 import { formatCurrency, formatCurrencyInput, formatDecimalInput, formatDollars, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import {
   exchangeNeedsRate,
   exchangeReceivedAmount,
@@ -83,11 +84,14 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
   /**
    * What the "from" method can give: the month's money left, capped by the
    * till on the date. Unknown until both reads land, so the limit never shrinks
-   * under a typed amount.
+   * under a typed amount. Sums are offered in whole sums, rounded down; dollars
+   * keep their cents.
    */
-  const availableFor = (method: ExchangeMethod): number | null => (
-    balances && !tillQuery.loading ? tillSpendableAmount(balances[method], tillQuery.data, method) : null
-  );
+  const availableFor = (method: ExchangeMethod): number | null => {
+    if (!balances || tillQuery.loading) return null;
+    const held = tillSpendableAmount(balances[method], tillQuery.data, method);
+    return held === null || method === 'usd' ? held : wholeSumLimit(held);
+  };
   // A date whose money was collected is closed (097); say so before saving.
   const dayClosed = useCollectedDay(selectedClubId, form.date);
   const [saving, setSaving] = useState(false);

@@ -26,6 +26,7 @@ import { createClient } from '@/lib/supabase/client';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } from '@/types';
 
 type Method = OwnerWithdrawalPaymentMethod;
@@ -38,8 +39,9 @@ const toInputs = (amounts: ReserveDepositAmounts): Inputs => Object.fromEntries(
   return [method, amount > 0 ? formatCurrencyInput(amount) : ''];
 })) as Inputs;
 
+/** What each method's till can give, in whole sums rounded down: the most the form offers. */
 const tillOf = (balances: CollectionBalances): Record<Method, number> => Object.fromEntries(
-  OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => [method, balances[method].till]),
+  OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => [method, wholeSumLimit(balances[method].till)]),
 ) as Record<Method, number>;
 
 export interface ReserveDepositModalProps {
@@ -129,13 +131,14 @@ function ReserveDepositForm({ formId, onFormState, onSaved, onChanged, initialDa
   const balanceQuery = useClubQuery<CollectionBalances | null>(loadBalances, null);
   // After a failed load the till is unknown: the fields are not capped and the database still checks the day.
   const balances = balanceQuery.loading || balanceQuery.error ? null : balanceQuery.data;
+  const tills = balances ? tillOf(balances) : null;
   const ready = !balanceQuery.loading;
 
   // As on the collect form: a method the club turned off still shows while the till holds its money.
   // A method the launcher asked for always shows, so its prefill is never dropped (with an unknown till, or a till of zero that explains it).
   const methods = OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => (wanted?.[method] ?? 0) > 0 || (method === 'playstation'
-    ? (balances?.playstation.till ?? 0) > 0
-    : enabledPaymentMethods.includes(method) || (balances?.[method].till ?? 0) > 0));
+    ? (tills?.playstation ?? 0) > 0
+    : enabledPaymentMethods.includes(method) || (tills?.[method] ?? 0) > 0));
 
   // Fill the fields once the chosen day's balances arrive: what was asked for, capped at the till.
   useEffect(() => {
@@ -158,7 +161,7 @@ function ReserveDepositForm({ formId, onFormState, onSaved, onChanged, initialDa
 
   function setAmount(method: Method, value: string) {
     delete requestIds.current[method];
-    const limit = balances?.[method].till ?? null;
+    const limit = tills?.[method] ?? null;
     const typed = parseCurrencyInput(value);
     setInputs((current) => ({ ...current, [method]: limit !== null && typed > limit ? formatCurrencyInput(limit) : value }));
   }
@@ -248,7 +251,7 @@ function ReserveDepositForm({ formId, onFormState, onSaved, onChanged, initialDa
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {methods.map((method) => {
             const Icon = PAYMENT_METHOD_ICONS[method];
-            const held = balances?.[method].till ?? null;
+            const held = tills?.[method] ?? null;
             return (
               <Field
                 key={method}

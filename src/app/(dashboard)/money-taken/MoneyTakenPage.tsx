@@ -49,7 +49,7 @@ import {
   ownerLeftToTake,
 } from '@/lib/calculations/ownerProfitSnapshot';
 import { isNoteRequiredError } from '@/lib/entryNote';
-import { clampWithdrawalInput } from '@/lib/withdrawalInput';
+import { clampWithdrawalInput, wholeSumLimit } from '@/lib/withdrawalInput';
 import { isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { emptyMoneyLeftByPaymentMethod } from '@/lib/calculations/dashboardMetrics';
 import { dollarsForMonth } from '@/lib/calculations/moneyExchanges';
@@ -312,13 +312,17 @@ export default function MoneyTakenPage() {
   ));
   const usesPaymentMethod = methodsSupported && form.source === 'game_club';
   /** Per method: its own balance, capped by what is left of Game Club profit this month. */
-  const methodWithdrawable = useMemo(() => {
+  const methodAvailable = useMemo(() => {
     const gameClubAvailable = Math.max(0, monthlyBalance?.gameClub.available ?? 0);
     return Object.fromEntries(methodBreakdown.methods.map((row) => [
       row.method,
       availableForPaymentMethod(row.available, gameClubAvailable),
     ])) as Record<OwnerWithdrawalPaymentMethod, number>;
   }, [methodBreakdown, monthlyBalance]);
+  /** What the form offers per method: the whole sums each can give (a balance can hold a fraction). */
+  const methodWithdrawable = useMemo(() => Object.fromEntries(
+    Object.entries(methodAvailable).map(([method, amount]) => [method, wholeSumLimit(amount)]),
+  ) as Record<OwnerWithdrawalPaymentMethod, number>, [methodAvailable]);
   // Methods switched off for the club stay selectable only while they still hold money.
   const pickerMethods = OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => (
     method === 'playstation'
@@ -328,15 +332,18 @@ export default function MoneyTakenPage() {
   // With methods, "All" takes Game Club money method by method (142), so money
   // held in dollars or in no method is not part of its limit.
   const allByMethod = methodsSupported && form.source === 'all';
-  const withdrawable = usesPaymentMethod
-    ? (form.paymentMethod ? methodWithdrawable[form.paymentMethod] : 0)
+  // The form's one limit: the whole sums the choice can give, rounded down, because the
+  // bar can hold a fraction and the database refuses anything above it. Every hint,
+  // "All" prefill, clamp, check and button below uses this figure.
+  const withdrawable = wholeSumLimit(usesPaymentMethod
+    ? (form.paymentMethod ? methodAvailable[form.paymentMethod] : 0)
     : allByMethod
       ? allSourcesWithdrawable(
-        Object.values(methodWithdrawable),
+        Object.values(methodAvailable),
         monthlyBalance?.gameClub.available ?? 0,
         monthlyBalance?.bar.available ?? 0,
       )
-      : sourceAvailable;
+      : sourceAvailable);
 
   useEffect(() => {
     if (!usesPaymentMethod) return;
@@ -374,7 +381,7 @@ export default function MoneyTakenPage() {
   const leftToTake = ownerLeftToTake({
     gameClub: monthlyBalance?.gameClub.available ?? 0,
     bar: monthlyBalance?.bar.available ?? 0,
-    gameClubMethods: methodsSupported ? Object.values(methodWithdrawable) : null,
+    gameClubMethods: methodsSupported ? Object.values(methodAvailable) : null,
   });
   const overall = headlineSources.reduce(
     (sum, side) => ({ ...sum, earned: sum.earned + side.earned, withdrawn: sum.withdrawn + side.withdrawn }),
@@ -873,7 +880,7 @@ export default function MoneyTakenPage() {
   // Everything still left of the month on each side; Game Club is split over its methods.
   const depositAllPlan = {
     game_club: planGameClubDepositAll(methodBreakdown.methods, monthlyBalance?.gameClub.available ?? 0),
-    bar: Math.max(0, monthlyBalance?.bar.available ?? 0),
+    bar: wholeSumLimit(monthlyBalance?.bar.available ?? 0),
   };
   const depositAllAmounts: Record<OwnerWithdrawalSource, number> = {
     game_club: depositAllPlan.game_club.reduce((sum, row) => sum + row.amount, 0),

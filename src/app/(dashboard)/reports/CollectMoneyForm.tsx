@@ -29,12 +29,17 @@ import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 
 type Amounts = Record<CollectedLine, string>;
 
 const EMPTY_AMOUNTS: Amounts = { cash: '', terminal: '', card: '', playstation: '', bar: '' };
 
-const fill = (amount: number) => (amount > 0 ? formatCurrencyInput(amount) : '');
+/** A line starts with all its till can give, in whole sums rounded down. */
+const fill = (amount: number) => {
+  const whole = wholeSumLimit(amount);
+  return whole > 0 ? formatCurrencyInput(whole) : '';
+};
 
 /**
  * A collector takes money out of the admin's kassa (migration 169). Each
@@ -102,7 +107,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
 
   function setAmount(method: CollectedLine, value: string) {
     requestId.current = null;
-    const limit = balances?.[method].till ?? null;
+    const limit = balances ? wholeSumLimit(balances[method].till) : null;
     const typed = parseCurrencyInput(value);
     setAmounts((current) => ({ ...current, [method]: limit !== null && typed > limit ? formatCurrencyInput(limit) : value }));
   }
@@ -199,7 +204,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {lines.map((method) => {
           const Icon = method === BAR_LINE ? SIDE_ICONS.bar : PAYMENT_METHOD_ICONS[method];
-          const held = balances?.[method].till ?? null;
+          const held = balances ? wholeSumLimit(balances[method].till) : null;
           return (
             <Field
               key={method}

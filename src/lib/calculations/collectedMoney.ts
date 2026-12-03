@@ -15,6 +15,8 @@
  * Game Club methods alone, and `bar` stands beside it.
  */
 
+import { wholeSumLimit } from '@/lib/withdrawalInput';
+
 /** The Game Club payment methods collected money holds. */
 export const COLLECTED_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
 export type CollectedMethod = (typeof COLLECTED_METHODS)[number];
@@ -269,7 +271,7 @@ export function parseCollectionBalances(value: unknown): CollectionBalances | nu
   // The bar in whole sums: its till can hold a fraction (a fractional stock cost) and a collection is whole.
   const bar = read(row.bar);
   const result = {
-    bar: { till: Math.floor(bar.till), collected: Math.floor(bar.collected), monthSales: Math.max(0, Number(row.bar?.month_sales) || 0) },
+    bar: { till: wholeSumLimit(bar.till), collected: wholeSumLimit(bar.collected), monthSales: Math.max(0, Number(row.bar?.month_sales) || 0) },
   } as CollectionBalances;
   for (const method of COLLECTED_METHODS) result[method] = read(row[method]);
   return result;

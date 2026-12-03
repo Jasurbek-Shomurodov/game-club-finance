@@ -51,6 +51,7 @@ import {
 import { ExportButton, type ExportFile, type ExportSheet } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDateTime, parseCurrencyInput } from '@/lib/formatters';
+import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { cn } from '@/lib/utils';
 import { CollectedGlance, CollectedGlanceSkeleton, CollectedSplitSkeleton } from './CollectedGlance';
 import { scrollBehavior } from '@/lib/scroll';
@@ -641,13 +642,15 @@ export function MoveToReserveModal({
 }) {
   const tm = useTranslations('reports.collectMoney');
   const tc = useTranslations('common');
-  const withMoney = methods.filter((method) => held[method] > 0);
+  // What a line offers: the whole sums it can give, rounded down (collected bar money can hold a fraction).
+  const limitOf = (line: CollectedLine) => wholeSumLimit(held[line]);
+  const withMoney = methods.filter((method) => limitOf(method) > 0);
   const [method, setMethod] = useState<CollectedLine>(withMoney[0] ?? 'cash');
-  const [amount, setAmount] = useState(() => formatCurrencyInput(Math.max(0, held[withMoney[0] ?? 'cash'])));
+  const [amount, setAmount] = useState(() => formatCurrencyInput(limitOf(withMoney[0] ?? 'cash')));
   const [date, setDate] = useState(businessToday);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const limit = Math.max(0, held[method]);
+  const limit = limitOf(method);
   const value = parseCurrencyInput(amount);
 
   async function submit(event: React.FormEvent) {
@@ -689,7 +692,7 @@ export function MoveToReserveModal({
             onChange={(event) => {
               const next = event.target.value as CollectedLine;
               setMethod(next);
-              setAmount(formatCurrencyInput(Math.max(0, held[next])));
+              setAmount(formatCurrencyInput(limitOf(next)));
             }}
           >
             {withMoney.map((option) => (

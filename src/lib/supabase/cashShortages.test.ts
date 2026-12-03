@@ -176,6 +176,15 @@ describe('shortage limits', () => {
     expect(shortageLimitFor(limits, 'bar', 'cash')).toBe(450000);
   });
 
+  it('offers a fractional balance in whole sums, rounded down', () => {
+    const limits = shortageLimitsFromRows([
+      { source: 'bar', payment_method: null, available: '10437478.947', shortage_date: '2026-11-30' },
+      { source: 'game_club', payment_method: 'cash', available: 0.6, shortage_date: '2026-11-30' },
+    ]);
+    expect(shortageLimitFor(limits, 'bar', 'cash')).toBe(10437478);
+    expect(shortageLimitFor(limits, 'game_club', 'cash')).toBe(0);
+  });
+
   it('has no day when every day of the month is collected', () => {
     expect(shortageLimitsFromRows(rows.map((row) => ({ ...row, shortage_date: null }))).date).toBeNull();
   });
