@@ -5,6 +5,7 @@ import { Minus, Plus } from 'lucide-react';
 import { MAX_QUANTITY, cleanQuantityInput } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { IconButton } from './IconButton';
+import { textEntryProps } from './textEntry';
 
 export interface StepperProps {
   value: string;
@@ -55,6 +56,7 @@ export function Stepper({
         onClick={() => onStep(-1)}
       />
       <input
+        {...textEntryProps}
         id={id}
         type="text"
         inputMode="numeric"

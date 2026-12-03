@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Gamepad2, Search } from 'lucide-react';
 import type { PublicShowcaseGame } from '@/lib/showcase';
+import { textEntryProps } from '@/components/PresentationFoundation/textEntry';
 import { ShimmerImage } from './ShimmerImage';
 
 /** Covers shown before "Show all": two rows on a wide screen. */
@@ -34,6 +35,7 @@ export function GameBrowser({ games }: { games: PublicShowcaseGame[] }) {
           <span className="sr-only">{t('gamesSearch')}</span>
           <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/60" />
           <input
+            {...textEntryProps}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}

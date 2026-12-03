@@ -20,6 +20,7 @@ import {
   formatCurrencyInput,
   formatDecimalInput,
 } from '@/lib/formatters';
+import { textEntryProps } from './textEntry';
 
 /**
  * Shared text-control styling; exported so bespoke controls can match it.
@@ -83,6 +84,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 ) {
   const control = (
     <input
+      {...textEntryProps}
       ref={ref}
       aria-invalid={invalid || undefined}
       className={cn(controlClassName, controlHeight[controlSize], leadingIcon && 'pl-10', trailingAddon && 'pr-16', className)}
@@ -198,7 +200,6 @@ export const CurrencyInput = forwardRef<HTMLInputElement, CurrencyInputProps>(fu
       ref={inputRef}
       type="text"
       inputMode="numeric"
-      autoComplete="off"
       placeholder={placeholder}
       value={value}
       onChange={(event) => {
@@ -239,7 +240,6 @@ export const DecimalInput = forwardRef<HTMLInputElement, DecimalInputProps>(func
       ref={inputRef}
       type="text"
       inputMode="decimal"
-      autoComplete="off"
       placeholder={placeholder}
       value={value}
       onChange={(event) => {
@@ -274,6 +274,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   return (
     <>
       <textarea
+        {...textEntryProps}
         ref={ref}
         aria-invalid={invalid || undefined}
         maxLength={maxLength}

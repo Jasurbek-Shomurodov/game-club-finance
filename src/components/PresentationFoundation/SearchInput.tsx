@@ -5,6 +5,7 @@ import { Search, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { controlClassName } from './Field';
+import { textEntryProps } from './textEntry';
 
 /** What the box passes straight to its `<input>`, so it can be a combobox over a list of results. */
 type SearchInputPassThrough = Pick<
@@ -74,6 +75,7 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
   const bare = variant === 'bare';
   const input = (
     <input
+      {...textEntryProps}
       ref={ref}
       type="search"
       value={value}

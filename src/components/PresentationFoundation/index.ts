@@ -57,6 +57,7 @@ export { MonthScrubber, type MonthScrubberProps } from './MonthScrubber';
 export { NumberedSteps, type NumberedStep, type NumberedStepsProps } from './NumberedSteps';
 export { NavTab, type NavTabProps } from './NavTab';
 export { NoteField, useEntryNoteGuard, type EntryNoteGuard, type NoteFieldProps } from './NoteField';
+export { textEntryProps } from './textEntry';
 export { PageHeader } from './PageHeader';
 export { TopBarSlotProvider, useTopBarSlot } from './TopBarSlot';
 export { SearchInput } from './SearchInput';

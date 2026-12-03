@@ -238,9 +238,6 @@ function CommandSearch({ titleId, onClose, role, featureAccess, clubId, onNaviga
         aria-activedescendant={results.length > 0 ? `${listId}-${current}` : undefined}
         label={t('placeholder')}
         placeholder={t('placeholder')}
-        autoComplete="off"
-        autoCorrect="off"
-        spellCheck={false}
         enterKeyHint="go"
         value={query}
         onChange={(value) => { setQuery(value); setActive(0); }}
