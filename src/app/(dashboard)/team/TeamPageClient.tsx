@@ -38,6 +38,7 @@ import {
   Settings2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type { UserRole } from '@/types';
 import {
@@ -248,6 +249,30 @@ export default function TeamPageClient() {
       else if (result === 'error') showError(t('rejectError'));
       // 'gone': someone else already closed the request; the list is refreshed.
       else showToast(t('rejected'));
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function rejectAllPending() {
+    const requests = pendingProfiles;
+    if (requests.length === 0) return;
+    const confirmed = await confirm({
+      title: t('rejectAllTitle', { count: requests.length }),
+      description: t('rejectAllDescription', { count: requests.length }),
+      confirmLabel: t('rejectAll'),
+    });
+    if (!confirmed) return;
+
+    setSavingId('all:reject');
+    try {
+      const results = await team.rejectMany(requests.map((profile) => profile.id));
+      const rejected = results.filter((result) => result === 'rejected').length;
+      const failed = results.filter((result) => result === 'error').length;
+      const kept = results.filter((result) => result === 'has_access').length;
+      if (rejected > 0) showToast(t('rejectedAll', { count: rejected }));
+      if (failed > 0) showError(t('rejectAllError', { count: failed }));
+      else if (kept > 0) showError(t('rejectHasAccess'));
     } finally {
       setSavingId(null);
     }
@@ -466,6 +491,24 @@ export default function TeamPageClient() {
         <div className="space-y-6">
           {pendingProfiles.length > 0 && (
             <section aria-label={t('pendingApproval')} className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-950">
+                  {t('pendingApproval')}
+                  <Badge variant="neutral">{pendingProfiles.length}</Badge>
+                </h2>
+                {pendingProfiles.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<X size={15} aria-hidden="true" />}
+                    loading={savingId === 'all:reject'}
+                    disabled={Boolean(savingId) && savingId !== 'all:reject'}
+                    onClick={() => void rejectAllPending()}
+                  >
+                    {t('rejectAll')}
+                  </Button>
+                )}
+              </div>
               {pendingProfiles.map((profile) => (
                 <PendingRequestCard
                   key={profile.id}

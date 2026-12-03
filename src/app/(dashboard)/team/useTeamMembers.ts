@@ -182,30 +182,24 @@ export function useTeamMembers({ enabled, managedClubs }: { enabled: boolean; ma
 
   /** Rejects an open request server-side (the route re-checks it atomically). */
   const reject = useCallback(async (userId: string): Promise<RejectResult> => {
-    let result: RejectResult;
-    try {
-      const response = await mutateFinanceRequest('/api/team/reject', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
-      });
-      result = response.ok
-        ? 'rejected'
-        : response.status === 409
-          ? 'has_access'
-          : response.status === 404
-            ? 'gone'
-            : 'error';
-      if (result === 'error') console.error('Failed to reject request', response.status);
-    } catch (rejectError) {
-      console.error('Failed to reject request', rejectError);
-      result = 'error';
-    }
+    const result = await postReject(userId);
     if (result !== 'error') {
       notifyTeamChanged();
       await load({ silent: true });
     }
     return result;
+  }, [load]);
+
+  /**
+   * Rejects every listed open request, one route call at a time so each one
+   * gets the same owner check and row lock as a single reject. Reloads once.
+   */
+  const rejectMany = useCallback(async (userIds: string[]): Promise<RejectResult[]> => {
+    const results: RejectResult[] = [];
+    for (const userId of userIds) results.push(await postReject(userId));
+    if (results.some((result) => result !== 'error')) notifyTeamChanged();
+    await load({ silent: true });
+    return results;
   }, [load]);
 
   return {
@@ -219,5 +213,24 @@ export function useTeamMembers({ enabled, managedClubs }: { enabled: boolean; ma
     removeAccess,
     updateFeatureAccess,
     reject,
+    rejectMany,
   };
+}
+
+async function postReject(userId: string): Promise<RejectResult> {
+  try {
+    const response = await mutateFinanceRequest('/api/team/reject', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    });
+    if (response.ok) return 'rejected';
+    if (response.status === 409) return 'has_access';
+    if (response.status === 404) return 'gone';
+    console.error('Failed to reject request', response.status);
+    return 'error';
+  } catch (rejectError) {
+    console.error('Failed to reject request', rejectError);
+    return 'error';
+  }
 }
