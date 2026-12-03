@@ -1,5 +1,6 @@
 /**
- * Reopening a day gives that day's collections back to the till
+ * Closing a day collects that day's Game Club money (`POST /api/collections`)
+ * and reopening it gives that day's collections back to the till
  * (`DELETE /api/collections`). One collection is one request id, which can
  * hold several methods (the Collect money form) and is given back or kept as
  * a whole by `delete_money_collection`.
@@ -20,6 +21,24 @@ export interface DayCollectionRow {
  */
 export const DAY_REOPEN_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
 const isReopenMethod = (method: string) => (DAY_REOPEN_METHODS as readonly string[]).includes(method);
+
+/**
+ * What closing a day collects: what the till can still give from that day on
+ * (`get_collection_balances`), whole sums of the Game Club methods only. The
+ * bar's cash (201) has its own till and is never collected by a close. Null
+ * balances (before migration 169) collect nothing.
+ */
+export function dayCloseCollectAmounts(
+  balances: Partial<Record<string, { till: number } | undefined>> | null | undefined,
+): MethodSums {
+  if (!balances) return {};
+  const amounts: MethodSums = {};
+  for (const method of DAY_REOPEN_METHODS) {
+    const till = Math.floor(Number(balances[method]?.till));
+    if (Number.isFinite(till) && till > 0) amounts[method] = till;
+  }
+  return amounts;
+}
 
 /**
  * The day's collections, one entry per request id in first-seen order, with

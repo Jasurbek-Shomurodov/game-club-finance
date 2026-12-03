@@ -16,6 +16,28 @@ export async function requestCollectionChange(clubId: string, date: string, coll
 }
 
 /**
+ * Closes a day through `POST /api/collections`, which also collects the
+ * day's Game Club money still in the till. Resolves to the HTTP status and,
+ * on success, what was collected (`taken`, whole sums by method) and whether
+ * the collect failed (`collectFailed`: the day is closed but its money is
+ * not collected).
+ */
+export async function requestDayClose(
+  clubId: string,
+  date: string,
+): Promise<{ status: number; taken: MethodSums; collectFailed: boolean }> {
+  const response = await mutateFinanceRequest('/api/collections', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clubId, date }),
+  });
+  const body = response.ok
+    ? await response.json().catch(() => null) as { taken?: unknown; collectFailed?: unknown } | null
+    : null;
+  return { status: response.status, taken: parseMethodSums(body?.taken), collectFailed: body?.collectFailed === true };
+}
+
+/**
  * Owner: reopens a day through `DELETE /api/collections`, which also gives
  * the day's Game Club collections back to the till. Resolves to the HTTP
  * status and, on success, whole sums by method: what went back (`returned`),

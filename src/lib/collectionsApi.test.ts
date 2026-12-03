@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mutateFinanceRequest = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/client', () => ({ mutateFinanceRequest }));
 
-import { requestCollectionChange, requestDayReopen } from './collectionsApi';
+import { requestCollectionChange, requestDayClose, requestDayReopen } from './collectionsApi';
 
 beforeEach(() => mutateFinanceRequest.mockReset());
 
@@ -37,6 +37,31 @@ describe('requestCollectionChange', () => {
     await expect(requestCollectionChange('club-1', '2026-11-11', false)).resolves.toBe(403);
     mutateFinanceRequest.mockResolvedValueOnce(new Response('{}', { status: 409 }));
     await expect(requestCollectionChange('club-1', '2026-11-11', true)).resolves.toBe(409);
+  });
+});
+
+describe('requestDayClose', () => {
+  it('posts the club and date and reads what was collected', async () => {
+    mutateFinanceRequest.mockResolvedValue(new Response(JSON.stringify({
+      collected: true, taken: { cash: 1_128_000, playstation: 45_000 }, collectFailed: false,
+    }), { status: 200 }));
+
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({
+      status: 200, taken: { cash: 1_128_000, playstation: 45_000 }, collectFailed: false,
+    });
+    const [url, init] = mutateFinanceRequest.mock.calls[0];
+    expect(url).toBe('/api/collections');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ clubId: 'club-1', date: '2026-12-01' });
+  });
+
+  it('reads a failed collect, a refusal or an older reply', async () => {
+    mutateFinanceRequest.mockResolvedValueOnce(new Response('{"collected":true,"taken":{},"collectFailed":true}', { status: 200 }));
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: true });
+    mutateFinanceRequest.mockResolvedValueOnce(new Response('{"code":"FORBIDDEN"}', { status: 403 }));
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 403, taken: {}, collectFailed: false });
+    mutateFinanceRequest.mockResolvedValueOnce(new Response('{"collected":true}', { status: 200 }));
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: false });
   });
 });
 

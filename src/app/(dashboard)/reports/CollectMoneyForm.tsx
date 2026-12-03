@@ -44,14 +44,20 @@ const fill = (amount: number) => (amount > 0 ? formatCurrencyInput(amount) : '')
  * The bar's cash (201) is its own row, shown once the bar till or collected
  * bar money holds something or the bar sold something this month, filled
  * with all the bar till holds. It is never added into the Game Club figures.
+ *
+ * `initialDate` opens it on another day (a closed day whose collect failed,
+ * REP-R77); it starts on the business today otherwise, and never after it.
  */
-export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onSaved?: () => void | Promise<void> } & ModalFormProps) {
+export default function CollectMoneyForm({ onSaved, formId, onFormState, initialDate }: {
+  onSaved?: () => void | Promise<void>;
+  initialDate?: string | null;
+} & ModalFormProps) {
   const t = useTranslations('reports.collectMoney');
   const tc = useTranslations('common');
   const tr = useTranslations('reports');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods } = useClub();
   const businessToday = useBusinessToday(businessDayStartHour);
-  const [date, setDate] = useState(businessToday);
+  const [date, setDate] = useState(initialDate && initialDate <= businessToday ? initialDate : businessToday);
   const [amounts, setAmounts] = useState<Amounts>(EMPTY_AMOUNTS);
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
@@ -265,12 +271,18 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState }: { onS
 }
 
 /** The collection form as a dialog: the form in the body, Cancel and Save in the footer. */
-export function CollectMoneyModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void | Promise<void> }) {
+export function CollectMoneyModal({ open, onClose, onSaved, initialDate }: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+  /** The day the form opens on; the business today when left out. */
+  initialDate?: string | null;
+}) {
   const t = useTranslations('reports.collectMoney');
   const { formProps, footer, saving } = useModalForm({ submitLabel: t('submit'), icon: <HandCoins size={18} aria-hidden="true" />, onCancel: onClose });
   return (
     <Modal open={open} onClose={onClose} locked={saving} title={t('title')} description={t('description')} size="lg" footer={footer}>
-      <CollectMoneyForm {...formProps} onSaved={onSaved} />
+      <CollectMoneyForm {...formProps} onSaved={onSaved} initialDate={initialDate} />
     </Modal>
   );
 }

@@ -2,15 +2,22 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
 import { isMissingDatabaseTable } from '@/lib/supabase/errors';
-import { deleteMoneyCollection, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import { deleteMoneyCollection, fetchCollectionBalances, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
 import {
   addMethodSums,
+  dayCloseCollectAmounts,
   groupCollectionsByRequest,
+  hasMethodSums,
   type DayCollectionRow,
   type MethodSums,
 } from '@/lib/calculations/dayReopen';
 import { actorName } from '@/lib/telegram/actorName';
-import { buildDayCollectedNotice, buildDayUncollectedNotice, sendClubNotice } from '@/lib/telegram/entryChangeNotification';
+import {
+  buildDayCollectedNotice,
+  buildDayUncollectedNotice,
+  buildMoneyCollectedNotice,
+  sendClubNotice,
+} from '@/lib/telegram/entryChangeNotification';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -47,11 +54,67 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
   return errorResponse('SERVER_ERROR');
 }
 
+/** What closing a day collected, whole sums by method, and whether the collect was refused or failed. */
+interface DayCloseCollectResult {
+  taken: MethodSums;
+  collectFailed: boolean;
+}
+
 /**
- * Ticks a business date as collected and tells the club group. The RPC runs
- * as the signed-in user and decides access (migration 096), and puts the day's
- * Game Club money into the owner reserve (137); a date that was already ticked
- * succeeds without a second notice.
+ * Collects a closed day's Game Club money (169): what the till can still give
+ * from that day on (`get_collection_balances`), cash, terminal, card and
+ * PlayStation only, floored to whole sums, in one `collect_money` call with a
+ * fresh request id dated that day. The bar's cash (201) is never taken.
+ * Nothing in the till, or no balances (before 169), collects nothing.
+ *
+ * A balance refusal (`INSUFFICIENT_BALANCE`: another collect or an expense
+ * took some of the money first) reads the till again: if nothing is left
+ * there is nothing to collect and nothing failed; otherwise it tries once
+ * more with the fresh sums and a new request id. A second refusal, 42501, any
+ * other error, or an unreadable till leaves the day closed and reports
+ * `collectFailed`; an unexpected error is logged.
+ */
+async function collectClosedDay(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  clubId: string,
+  date: string,
+): Promise<DayCloseCollectResult> {
+  const failed = { taken: {}, collectFailed: true };
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    let amounts: MethodSums;
+    try {
+      amounts = dayCloseCollectAmounts(await fetchCollectionBalances(supabase, clubId, date));
+    } catch (lookupError) {
+      console.error('[collections] till lookup failed', { clubId, date, error: lookupError instanceof Error ? lookupError.message : String(lookupError) });
+      return failed;
+    }
+    if (!hasMethodSums(amounts)) return { taken: {}, collectFailed: false };
+
+    const { error } = await supabase.rpc('collect_money', {
+      p_club_id: clubId,
+      p_request_id: crypto.randomUUID(),
+      p_date: date,
+      p_amounts: amounts,
+      p_comment: null,
+    });
+    if (!error) return { taken: amounts, collectFailed: false };
+    if (error.hint === 'INSUFFICIENT_BALANCE') continue;
+    if (error.code !== '42501') {
+      console.error('[collections] collecting the closed day failed', { clubId, date, code: error.code, error: error.message });
+    }
+    return failed;
+  }
+  return failed;
+}
+
+/**
+ * Closes a business date and tells the club group. The RPC runs as the
+ * signed-in user and decides access (migration 096); a date that was already
+ * ticked succeeds without a second "day closed" notice. Either way the day's
+ * Game Club money still in the till is then collected (`collectClosedDay`),
+ * with its own "money collected" notice when anything was taken. The reply
+ * names what was collected (`taken`) and whether the collect failed
+ * (`collectFailed`, the day stays closed).
  */
 export async function POST(request: Request) {
   const parsed = await readRequest(request);
@@ -61,10 +124,18 @@ export async function POST(request: Request) {
   const { data: ticked, error } = await supabase.rpc('mark_daily_cash_collected', { p_club_id: clubId, p_date: date });
   if (error) return rpcFailure(error, { clubId, date, action: 'mark' });
 
-  if (ticked) {
-    after(async () => sendClubNotice(clubId, buildDayCollectedNotice(date, await actorName(supabase, user)), { date, action: 'collected' }));
+  const { taken, collectFailed } = await collectClosedDay(supabase, clubId, date);
+
+  if (ticked || hasMethodSums(taken)) {
+    after(async () => {
+      const actor = await actorName(supabase, user);
+      if (ticked) await sendClubNotice(clubId, buildDayCollectedNotice(date, actor), { date, action: 'collected' });
+      if (hasMethodSums(taken)) {
+        await sendClubNotice(clubId, buildMoneyCollectedNotice(date, taken, actor, null), { date, action: 'money_collected' });
+      }
+    });
   }
-  return Response.json({ collected: true });
+  return Response.json({ collected: true, taken, collectFailed });
 }
 
 /** What reopening a day did with its collections, whole sums by method. */

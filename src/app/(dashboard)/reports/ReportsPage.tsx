@@ -99,7 +99,7 @@ import WriteOffsTab from './WriteOffsTab';
 import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts, type DollarExpense } from '@/lib/supabase/moneyExchanges';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
-import { requestCollectionChange, requestDayReopen } from '@/lib/collectionsApi';
+import { requestDayClose, requestDayReopen } from '@/lib/collectionsApi';
 import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
 import { announceActivity } from '@/lib/activityNotices';
 import {
@@ -416,6 +416,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const [collectingDate, setCollectingDate] = useState<string | null>(null);
   /** A reopened day whose collected money could not all be given back (an undo failed, or the list could not be read). */
   const [reopenFailure, setReopenFailure] = useState<{ date: string; parts: string | null } | null>(null);
+  /** A day that closed but whose money could not be collected (REP-R77). */
+  const [closeCollectFailedDate, setCloseCollectFailedDate] = useState<string | null>(null);
+  /** The day the Collect money form opens on when the failed-close alert opens it; the business today otherwise. */
+  const [collectDialogDate, setCollectDialogDate] = useState<string | null>(null);
   /** The entry sheet's collect in flight; the ref guards a double tap before the state lands. */
   const [entryCollecting, setEntryCollecting] = useState<EntryCollecting>(null);
   const entryCollectPending = useRef(false);
@@ -828,6 +832,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setEntryCollected({});
     setActionError('');
     setReopenFailure(null);
+    setCloseCollectFailedDate(null);
+    setCollectDialogDate(null);
   }, [selectedClubId]);
 
   /**
@@ -1056,9 +1062,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }
 
   /**
-   * A collector ticks a date as collected; an owner can also reopen it, which
-   * gives the day's collections back to the till except money already spent
-   * or moved into the reserve (named in an alert).
+   * A collector closes a date, which also collects the day's Game Club money
+   * still in the till (REP-R77); an owner can also reopen it, which gives the
+   * day's collections back to the till except money already spent or moved
+   * into the reserve (named in an alert).
    */
   async function handleToggleCollected(date: string) {
     if (!selectedClubId || collectingDate) return;
@@ -1079,6 +1086,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setCollectingDate(date);
     setActionError('');
     setReopenFailure(null);
+    setCloseCollectFailedDate(null);
     try {
       if (collected) {
         const { status, returned, kept, failed, lookupFailed } = await requestDayReopen(clubId, date);
@@ -1104,14 +1112,22 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         }
         return;
       }
-      const status = await requestCollectionChange(clubId, date, true);
+      const { status, taken, collectFailed } = await requestDayClose(clubId, date);
       if (currentClubId.current !== clubId) return;
       if (status !== 200) {
         setActionError(status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
         return;
       }
-      showToast(t('collectionSaved'));
+      showToast(hasMethodSums(taken)
+        ? t('collectionClosedCollectedToast', { parts: methodSumsLabel(taken) })
+        : t('collectionSaved'));
+      if (collectFailed) setCloseCollectFailedDate(date);
       await reloadReport({ silent: true });
+      if (hasMethodSums(taken) && currentClubId.current === clubId) {
+        // The day's money left the till: drop this visit's one-tap marks (the reload holds what is stored) and read the till again.
+        setEntryCollected({});
+        setEntryTillVersion((version) => version + 1);
+      }
     } catch {
       if (currentClubId.current === clubId) setActionError(t('collectionError'));
     } finally {
@@ -1683,6 +1699,25 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             : t('collectionReopenUnchecked', { date: formatDateOnly(reopenFailure.date, locale) })}
         </InlineAlert>
       )}
+      {closeCollectFailedDate && !selectedEntry && (
+        <InlineAlert
+          variant="danger"
+          action={hasReportsAccess && (canCollect || isOwner) ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCollectDialogDate(closeCollectFailedDate);
+                setCollectDialogOpen(true);
+              }}
+            >
+              {t('collectMoney.button')}
+            </Button>
+          ) : undefined}
+        >
+          {t('collectionCloseCollectFailed', { date: formatDateOnly(closeCollectFailedDate, locale) })}
+        </InlineAlert>
+      )}
       {hasReportsAccess && view === 'closeout' && sourceFilter && (
         <InlineAlert
           variant="info"
@@ -1924,9 +1959,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       {hasReportsAccess && (canCollect || isOwner) && (
         <CollectMoneyModal
           open={collectDialogOpen}
-          onClose={() => setCollectDialogOpen(false)}
+          initialDate={collectDialogDate}
+          onClose={() => {
+            setCollectDialogOpen(false);
+            setCollectDialogDate(null);
+          }}
           onSaved={async () => {
             setCollectDialogOpen(false);
+            setCollectDialogDate(null);
+            setCloseCollectFailedDate(null);
             showToast(t('collectMoney.saved'));
             await reloadReport({ silent: true });
           }}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMethodSums, groupCollectionsByRequest, hasMethodSums, parseMethodSums } from './dayReopen';
+import { addMethodSums, dayCloseCollectAmounts, groupCollectionsByRequest, hasMethodSums, parseMethodSums } from './dayReopen';
 
 describe('groupCollectionsByRequest', () => {
   it('groups a day\'s rows by request id with whole sums by method', () => {
@@ -55,5 +55,23 @@ describe('parseMethodSums', () => {
     });
     expect(parseMethodSums(null)).toEqual({});
     expect(parseMethodSums([1])).toEqual({});
+  });
+});
+
+describe('dayCloseCollectAmounts', () => {
+  it('takes the floored till of the four Game Club methods, never the bar', () => {
+    expect(dayCloseCollectAmounts({
+      cash: { till: 1_128_000.9 },
+      terminal: { till: 180_000 },
+      card: { till: 0 },
+      playstation: { till: 45_000.4 },
+      bar: { till: 300_000 },
+    })).toEqual({ cash: 1_128_000, terminal: 180_000, playstation: 45_000 });
+  });
+
+  it('collects nothing from an empty till, a fraction below one or no balances', () => {
+    expect(dayCloseCollectAmounts({ cash: { till: 0.6 }, terminal: { till: -5 }, card: { till: Number.NaN } })).toEqual({});
+    expect(dayCloseCollectAmounts(null)).toEqual({});
+    expect(dayCloseCollectAmounts(undefined)).toEqual({});
   });
 });

@@ -295,7 +295,9 @@ Collecting does not touch the reserve (migration 148); collected money moves
 into it only through `move_collected_to_reserve` (169, see Collected money). The reserve changes only
 when the owner moves owner profit in or out of it (136), when money is exchanged
 into or out of dollars (143), or when it pays for a purchase. Ticking a date as
-collected (`mark_daily_cash_collected`) only closes the day (096, 097).
+collected (`mark_daily_cash_collected`) only closes the day (096, 097); closing
+it through `POST /api/collections` then collects the day's Game Club money into
+collected money (REP-R77, COL-R57), which leaves the reserve alone too.
 Migrations 137 and 139 used to deposit a collected day's Game Club money into
 the reserve (`owner_reserve_entries.collection_date`); 148 removed every such
 deposit, so that money is owner profit of its month again.
@@ -330,8 +332,14 @@ is unchanged: it is till + collected. Reports shows With the admin, Collected
 and In the reserve as three separate figures, never as one total; the
 calculations are in `collectedMoney.ts`.
 
-The 096 day tick no longer stands for money: it only closes the day (097) and
-is labelled "Close the day". Migration 169 recorded, for every month with
+The 096 day tick itself only closes the day (097) and is labelled "Close the
+day", but closing a day through `POST /api/collections` also collects it right
+away (REP-R77, COL-R57): what the till can still give from that day on
+(`get_collection_balances`), cash, terminal, card and PlayStation floored to
+whole sums, never the bar's cash, in one `collect_money` call dated that day
+with a fresh request id. A balance refusal reads the till again and retries
+once; a failed collect leaves the day closed and the page says so. Reopening
+the day gives those collections back (REP-R76, COL-R46). Migration 169 recorded, for every month with
 ticked days, the till's balance at the end of the last ticked day as collected.
 
 The bar's cash (migration 201) is a collected line of its own, `bar`, beside
