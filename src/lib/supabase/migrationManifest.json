@@ -6266,5 +6266,9 @@
         "signature": "public.prevent_collected_day_expense_changes()"
       }
     ]
+  },
+  {
+    "file": "200_remove_bunker_club.sql",
+    "probes": []
   }
 ]
