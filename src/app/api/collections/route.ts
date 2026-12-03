@@ -1,6 +1,14 @@
 import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
+import { isMissingDatabaseTable } from '@/lib/supabase/errors';
+import { deleteMoneyCollection, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import {
+  addMethodSums,
+  groupCollectionsByRequest,
+  type DayCollectionRow,
+  type MethodSums,
+} from '@/lib/calculations/dayReopen';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildDayCollectedNotice, buildDayUncollectedNotice, sendClubNotice } from '@/lib/telegram/entryChangeNotification';
 
@@ -59,9 +67,81 @@ export async function POST(request: Request) {
   return Response.json({ collected: true });
 }
 
+/** What reopening a day did with its collections, whole sums by method. */
+interface DayCollectionsResult {
+  /** Given back to the till. */
+  returned: MethodSums;
+  /** Refused by the never-negative check: that money already paid an expense or went into the reserve. */
+  kept: MethodSums;
+  /** Still collected for another reason: the undo failed, or the collection also holds the bar's cash. */
+  failed: MethodSums;
+  /** The day's collections could not be read; nothing was given back. */
+  lookupFailed: boolean;
+}
+
 /**
- * Removes a collected tick (owner only, enforced by the RPC) and tells the
- * club group. A date that was not ticked succeeds without a notice.
+ * Gives a reopened day's Game Club collections (169) back to the till: each
+ * request id dated that day goes through the owner-only
+ * `delete_money_collection`, and only one it reports as removed counts as
+ * returned. One the database refuses because its money already paid an
+ * expense or went into the reserve stays collected (`kept`); any other error
+ * is `failed`, and the rest still go back. The bar's cash (201) stays
+ * collected, and so does a collection that also holds it, since undoing it
+ * would take the bar's money too (`failed`). Reads and deletes are scoped to
+ * the club and the day.
+ */
+async function returnDayCollections(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  clubId: string,
+  date: string,
+): Promise<DayCollectionsResult> {
+  const { data, error } = await supabase
+    .from('money_collections')
+    .select('request_id, payment_method, amount')
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .order('created_at', { ascending: true });
+  if (error) {
+    // Before migration 169 nothing has been collected.
+    if (isMissingDatabaseTable(error, 'money_collections')) return { returned: {}, kept: {}, failed: {}, lookupFailed: false };
+    console.error('[collections] day collections lookup failed', { clubId, date, code: error.code, error: error.message });
+    return { returned: {}, kept: {}, failed: {}, lookupFailed: true };
+  }
+
+  const returned: MethodSums[] = [];
+  const kept: MethodSums[] = [];
+  const failed: MethodSums[] = [];
+  for (const { requestId, amounts, withOther } of groupCollectionsByRequest((data ?? []) as DayCollectionRow[])) {
+    if (withOther) {
+      failed.push(amounts);
+      continue;
+    }
+    const { data: removed, error: deleteError } = await deleteMoneyCollection(supabase, clubId, requestId);
+    if (!deleteError) {
+      // False: someone else already undid it; nothing went back now.
+      if (removed === true) returned.push(amounts);
+      continue;
+    }
+    if (isCollectedInsufficientError(deleteError)) {
+      kept.push(amounts);
+      continue;
+    }
+    console.error('[collections] giving a collection back failed', {
+      clubId, date, requestId, code: deleteError.code, error: deleteError.message,
+    });
+    failed.push(amounts);
+  }
+  return { returned: addMethodSums(returned), kept: addMethodSums(kept), failed: addMethodSums(failed), lookupFailed: false };
+}
+
+/**
+ * Reopens a day (owner only, enforced by the RPCs): removes its collected
+ * tick, then gives the day's collections back to the till, whether or not the
+ * day was ticked. The reply names what went back (`returned`), what stayed
+ * collected because it was already spent (`kept`) and what stayed for another
+ * reason (`failed`), whole sums by method, and whether the day's collections
+ * could not be read (`lookupFailed`). The "day reopened" notice goes only
+ * when the day was ticked.
  */
 export async function DELETE(request: Request) {
   const parsed = await readRequest(request);
@@ -79,8 +159,12 @@ export async function DELETE(request: Request) {
   const { error } = await supabase.rpc('unmark_daily_cash_collected', { p_club_id: clubId, p_date: date });
   if (error) return rpcFailure(error, { clubId, date, action: 'unmark' });
 
+  const result = await returnDayCollections(supabase, clubId, date);
+
+  // Each collection given back is told by its own activity notice (183, "Сбор денег отменён"),
+  // which the page asks for right away; this notice only says the day reopened.
   if (wasCollected) {
     after(async () => sendClubNotice(clubId, buildDayUncollectedNotice(date, await actorName(supabase, user)), { date, action: 'uncollected' }));
   }
-  return Response.json({ collected: false });
+  return Response.json({ collected: false, ...result });
 }

@@ -26,6 +26,7 @@ import { useClub } from '@/components/layout/DashboardShell';
 import {
   Badge,
   Button,
+  ButtonLink,
   Card,
   CardHeader,
   CategoryIcon,
@@ -98,7 +99,9 @@ import WriteOffsTab from './WriteOffsTab';
 import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts, type DollarExpense } from '@/lib/supabase/moneyExchanges';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
-import { requestCollectionChange } from '@/lib/collectionsApi';
+import { requestCollectionChange, requestDayReopen } from '@/lib/collectionsApi';
+import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
+import { announceActivity } from '@/lib/activityNotices';
 import {
   COLLECTED_METHODS,
   collectedHeldNow,
@@ -411,6 +414,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const deletePending = useRef(false);
   const [methodSaving, setMethodSaving] = useState(false);
   const [collectingDate, setCollectingDate] = useState<string | null>(null);
+  /** A reopened day whose collected money could not all be given back (an undo failed, or the list could not be read). */
+  const [reopenFailure, setReopenFailure] = useState<{ date: string; parts: string | null } | null>(null);
   /** The entry sheet's collect in flight; the ref guards a double tap before the state lands. */
   const [entryCollecting, setEntryCollecting] = useState<EntryCollecting>(null);
   const entryCollectPending = useRef(false);
@@ -822,6 +827,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setReserveDeposit(null);
     setEntryCollected({});
     setActionError('');
+    setReopenFailure(null);
   }, [selectedClubId]);
 
   /**
@@ -1042,7 +1048,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     [reportRows.collections],
   );
 
-  /** A collector ticks a date as collected; an owner can also undo a tick. */
+  /** "Cash 1 128 000 UZS, Terminal 180 000 UZS": sums by method (or the bar's cash) as one label. */
+  function methodSumsLabel(sums: MethodSums): string {
+    return Object.entries(sums)
+      .map(([method, amount]) => `${method === 'bar' ? t('bar') : paymentLabel(method)} ${formatCurrency(amount)} ${tc('currency')}`)
+      .join(', ');
+  }
+
+  /**
+   * A collector ticks a date as collected; an owner can also reopen it, which
+   * gives the day's collections back to the till except money already spent
+   * or moved into the reserve (named in an alert).
+   */
   async function handleToggleCollected(date: string) {
     if (!selectedClubId || collectingDate) return;
     const collected = collectionsByDate.has(date);
@@ -1061,14 +1078,39 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     if (!confirmed || currentClubId.current !== clubId) return;
     setCollectingDate(date);
     setActionError('');
+    setReopenFailure(null);
     try {
-      const status = await requestCollectionChange(clubId, date, !collected);
+      if (collected) {
+        const { status, returned, kept, failed, lookupFailed } = await requestDayReopen(clubId, date);
+        if (currentClubId.current !== clubId) return;
+        if (status !== 200) {
+          setActionError(status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
+          return;
+        }
+        // Each collection given back has its own Telegram notice ("Сбор денег отменён", 183): send them now.
+        if (hasMethodSums(returned)) announceActivity(clubId);
+        showToast(hasMethodSums(returned)
+          ? t('collectionReturnedToast', { parts: methodSumsLabel(returned) })
+          : t('collectionUndone'));
+        if (hasMethodSums(kept)) setActionError(t('collectionKept', { parts: methodSumsLabel(kept) }));
+        if (lookupFailed || hasMethodSums(failed)) {
+          setReopenFailure({ date, parts: hasMethodSums(failed) ? methodSumsLabel(failed) : null });
+        }
+        await reloadReport({ silent: true });
+        if (hasMethodSums(returned) && currentClubId.current === clubId) {
+          // The day's collections are gone: drop this visit's one-tap marks (the reload holds what is stored) and read the till again.
+          setEntryCollected({});
+          setEntryTillVersion((version) => version + 1);
+        }
+        return;
+      }
+      const status = await requestCollectionChange(clubId, date, true);
       if (currentClubId.current !== clubId) return;
       if (status !== 200) {
         setActionError(status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
         return;
       }
-      showToast(collected ? t('collectionUndone') : t('collectionSaved'));
+      showToast(t('collectionSaved'));
       await reloadReport({ silent: true });
     } catch {
       if (currentClubId.current === clubId) setActionError(t('collectionError'));
@@ -1627,6 +1669,20 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       )}
       {/* While the entry sheet is open it shows the error itself. */}
       {actionError && !selectedEntry && <InlineAlert variant="danger">{actionError}</InlineAlert>}
+      {reopenFailure && !selectedEntry && (
+        <InlineAlert
+          variant="danger"
+          action={(
+            <ButtonLink variant="outline" size="sm" href={collectedHref({ from: reopenFailure.date, to: reopenFailure.date })}>
+              {t('collectionReopenOpenCollected')}
+            </ButtonLink>
+          )}
+        >
+          {reopenFailure.parts
+            ? t('collectionReopenFailed', { date: formatDateOnly(reopenFailure.date, locale), parts: reopenFailure.parts })
+            : t('collectionReopenUnchecked', { date: formatDateOnly(reopenFailure.date, locale) })}
+        </InlineAlert>
+      )}
       {hasReportsAccess && view === 'closeout' && sourceFilter && (
         <InlineAlert
           variant="info"
