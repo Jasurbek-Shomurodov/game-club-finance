@@ -177,7 +177,6 @@ export interface ShowcaseSettingsForm {
   headline: LocalizedText;
   tagline: LocalizedText;
   hero_image_url: string;
-  address: string;
   phone: string;
   email: string;
   opening_hours: string;
@@ -189,7 +188,7 @@ export interface ShowcaseSettingsForm {
   /** A short name that tells the owner's clubs apart on the brand page. */
   branch: LocalizedText;
   landmark: LocalizedText;
-  /** The address per language; `address` stays the single-language fallback. */
+  /** The address per language; its first filled language is saved as the single-language `address` column. */
   address_localized: LocalizedText;
   amenities: ShowcaseAmenity[];
   gallery: string[];
@@ -224,7 +223,6 @@ export function showcaseSettingsForm(showcase: ClubShowcase | null, clubName: st
     headline: localizedFromRow(showcase?.translations, 'headline', showcase?.headline),
     tagline: localizedFromRow(showcase?.translations, 'tagline', showcase?.tagline),
     hero_image_url: showcase?.hero_image_url ?? '',
-    address: showcase?.address ?? '',
     phone: formatPhone(showcase?.phone),
     email: showcase?.email ?? '',
     opening_hours: showcase?.opening_hours ?? '',
@@ -235,7 +233,8 @@ export function showcaseSettingsForm(showcase: ClubShowcase | null, clubName: st
     google_maps_url: showcase?.google_maps_url ?? '',
     branch: localizedFromRow(showcase?.translations, 'branch', null),
     landmark: localizedFromRow(showcase?.translations, 'landmark', null),
-    address_localized: localizedFromRow(showcase?.translations, 'address', null),
+    // A page saved with only the plain address shows it under Russian, like the other legacy texts.
+    address_localized: localizedFromRow(showcase?.translations, 'address', showcase?.address),
     amenities: normalizeAmenities(showcase?.amenities),
     gallery: normalizeGallery(showcase?.gallery),
     sort_order: String(showcase?.sort_order ?? 0),
@@ -265,7 +264,7 @@ export function buildShowcaseSettingsPayload(form: ShowcaseSettingsForm) {
       address: localizedPayload(form.address_localized),
     },
     hero_image_url: normalizeExternalUrl(form.hero_image_url),
-    address: optionalText(form.address),
+    address: primaryText(form.address_localized),
     phone: normalizePhone(form.phone),
     email: normalizeEmail(form.email),
     opening_hours: optionalText(form.opening_hours),
@@ -278,6 +277,55 @@ export function buildShowcaseSettingsPayload(form: ShowcaseSettingsForm) {
     gallery: normalizeGallery(form.gallery),
     sort_order: Number(form.sort_order.trim()),
   };
+}
+
+/** Languages a text still lacks; none while it is empty everywhere (there is nothing to translate yet). */
+export function missingLanguages(value: LocalizedText): ShowcaseLanguage[] {
+  const missing = SHOWCASE_LANGUAGES.filter((language) => !value[language].trim());
+  return missing.length === SHOWCASE_LANGUAGES.length ? [] : missing;
+}
+
+/** The translated texts of the page settings form, in the order the form shows them. */
+export const SETTINGS_LOCALIZED_FIELDS = ['headline', 'tagline', 'branch', 'address_localized', 'landmark'] as const satisfies ReadonlyArray<keyof ShowcaseSettingsForm>;
+
+/** Per language: how many started texts of the page settings still lack it. */
+export function settingsTranslationGaps(form: ShowcaseSettingsForm): Record<ShowcaseLanguage, number> {
+  const gaps = Object.fromEntries(SHOWCASE_LANGUAGES.map((language) => [language, 0])) as Record<ShowcaseLanguage, number>;
+  for (const field of SETTINGS_LOCALIZED_FIELDS) {
+    for (const language of missingLanguages(form[field])) gaps[language] += 1;
+  }
+  return gaps;
+}
+
+const STOCK_IMAGE_HOSTS = ['unsplash.com', 'pexels.com', 'pixabay.com', 'shutterstock.com', 'istockphoto.com', 'freepik.com', 'depositphotos.com', 'stock.adobe.com'];
+
+/** True for a picture linked from a stock photo site rather than a photo of the club. */
+export function isStockImageUrl(value: string | null | undefined): boolean {
+  const url = normalizeExternalUrl(value);
+  if (!url) return false;
+  const host = new URL(url).hostname.toLowerCase();
+  return STOCK_IMAGE_HOSTS.some((stock) => host === stock || host.endsWith(`.${stock}`));
+}
+
+/** What the page settings still lack, in the order the form shows it; each is a step toward a complete page. */
+export type ShowcaseSettingsGap = 'translations' | 'hero_image' | 'hero_stock' | 'address' | 'google_maps' | 'yandex_maps' | 'phone' | 'gallery';
+
+export function showcaseSettingsGaps(form: ShowcaseSettingsForm): ShowcaseSettingsGap[] {
+  const gaps: ShowcaseSettingsGap[] = [];
+  if (Object.values(settingsTranslationGaps(form)).some((count) => count > 0)) gaps.push('translations');
+  if (!form.hero_image_url.trim()) gaps.push('hero_image');
+  else if (isStockImageUrl(form.hero_image_url)) gaps.push('hero_stock');
+  if (!primaryText(form.address_localized)) gaps.push('address');
+  if (!form.google_maps_url.trim()) gaps.push('google_maps');
+  if (!form.yandex_maps_url.trim()) gaps.push('yandex_maps');
+  if (!form.phone.trim()) gaps.push('phone');
+  if (form.gallery.length === 0) gaps.push('gallery');
+  return gaps;
+}
+
+/** True when two settings forms would save the same page (the sticky save bar shows only for unsaved edits). */
+export function sameShowcaseSettings(a: ShowcaseSettingsForm, b: ShowcaseSettingsForm): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export interface ShowcaseGameForm {

@@ -38,6 +38,11 @@ import {
   validateShowcasePcZone,
   validateShowcaseSettings,
   applyPlaystationModel,
+  isStockImageUrl,
+  missingLanguages,
+  sameShowcaseSettings,
+  settingsTranslationGaps,
+  showcaseSettingsGaps,
   playstationModel,
   switchZoneKind,
 } from './showcase';
@@ -447,5 +452,63 @@ describe('openStatus', () => {
     expect(openStatus('Every day', evening)).toBeNull();
     expect(openStatus(null, evening)).toBeNull();
     expect(openStatus('25:00 - 99:00', evening)).toBeNull();
+  });
+});
+
+describe('page settings form helpers', () => {
+  const complete = {
+    ...showcaseSettingsForm(null, 'Pixel'),
+    headline: { ru: 'Пиксель', uz: 'Piksel', en: 'Pixel' },
+    address_localized: { ru: 'Заргарлик 30А', uz: 'Zargarlik 30A', en: 'Zargarlik 30A' },
+    hero_image_url: 'https://cdn.example.uz/club/hero.jpg',
+    google_maps_url: 'https://maps.app.goo.gl/abc',
+    yandex_maps_url: 'https://yandex.uz/maps/org/pixel/1/',
+    phone: '+998 91 407 12 28',
+    gallery: ['https://cdn.example.uz/club/1.jpg'],
+  };
+
+  it('lists the languages a started text lacks, and none for an empty text', () => {
+    expect(missingLanguages({ ru: 'Привет', uz: ' ', en: 'Hi' })).toEqual(['uz']);
+    expect(missingLanguages({ ru: '', uz: '', en: '' })).toEqual([]);
+  });
+
+  it('counts the missing texts per language across the form', () => {
+    const form = { ...complete, tagline: { ru: 'Клуб', uz: '', en: '' }, branch: { ru: 'Центр', uz: 'Markaz', en: '' } };
+    expect(settingsTranslationGaps(form)).toEqual({ ru: 0, uz: 1, en: 2 });
+  });
+
+  it('flags stock photo links only', () => {
+    expect(isStockImageUrl('https://images.unsplash.com/photo-1542751371?w=1600')).toBe(true);
+    expect(isStockImageUrl('images.pexels.com/photos/1.jpg')).toBe(true);
+    expect(isStockImageUrl('https://xyz.supabase.co/storage/v1/object/public/showcase/a.jpg')).toBe(false);
+    expect(isStockImageUrl('https://notunsplash.com/a.jpg')).toBe(false);
+    expect(isStockImageUrl('')).toBe(false);
+  });
+
+  it('lists what the page still lacks, in form order', () => {
+    expect(showcaseSettingsGaps(complete)).toEqual([]);
+    expect(showcaseSettingsGaps({
+      ...complete,
+      tagline: { ru: 'Клуб', uz: '', en: '' },
+      hero_image_url: 'https://images.unsplash.com/photo-1',
+      google_maps_url: '',
+      gallery: [],
+    })).toEqual(['translations', 'hero_stock', 'google_maps', 'gallery']);
+    expect(showcaseSettingsGaps(showcaseSettingsForm(null, 'Pixel'))).toEqual(['hero_image', 'address', 'google_maps', 'yandex_maps', 'phone', 'gallery']);
+  });
+
+  it('tells unsaved edits apart from the saved form', () => {
+    const saved = showcaseSettingsForm(null, 'Pixel');
+    expect(sameShowcaseSettings(saved, showcaseSettingsForm(null, 'Pixel'))).toBe(true);
+    expect(sameShowcaseSettings(saved, { ...saved, phone: '+998 90 000 00 00' })).toBe(false);
+  });
+
+  it('saves the first filled address language as the plain address and opens a plain-only address under Russian', () => {
+    const payload = buildShowcaseSettingsPayload({ ...complete, address_localized: { ru: '', uz: ' Zargarlik 30A ', en: 'Zargarlik 30A' } });
+    expect(payload.address).toBe('Zargarlik 30A');
+    expect(payload.translations.address).toEqual({ uz: 'Zargarlik 30A', en: 'Zargarlik 30A' });
+    expect(buildShowcaseSettingsPayload({ ...complete, address_localized: { ru: '', uz: '', en: '' } }).address).toBeNull();
+    const legacy = showcaseSettingsForm({ address: 'Matbuotchilar 17', translations: {} } as unknown as Parameters<typeof showcaseSettingsForm>[0], 'Pixel');
+    expect(legacy.address_localized).toEqual({ ru: 'Matbuotchilar 17', uz: '', en: '' });
   });
 });

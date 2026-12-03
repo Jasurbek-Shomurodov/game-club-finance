@@ -115,13 +115,54 @@ export function ShowcaseFormSkeleton({ fields = 6, extras = false }: { fields?: 
   );
 }
 
+/** A form section: icon and heading, then its fields. */
+function FormSectionSkeleton({ fields, columns = 1, tall = false }: { fields: number; columns?: 1 | 2; tall?: boolean }) {
+  return (
+    <div className="space-y-4 py-5 first:pt-0">
+      <div className="flex items-center gap-2.5">
+        <Skeleton className="h-8 w-8 rounded-lg bg-gray-100" />
+        <div className="space-y-1.5">
+          <Skeleton className="h-3.5 w-28" />
+          <Skeleton className="h-3 w-56 max-w-full bg-gray-100" />
+        </div>
+      </div>
+      <div className={cn('grid grid-cols-1 gap-3', columns === 2 && 'sm:grid-cols-2')}>
+        {Array.from({ length: fields }, (_, index) => <FieldSkeleton key={index} tall={tall && index === 1} />)}
+      </div>
+    </div>
+  );
+}
+
+/** The page settings card: grouped sections beside the preview and checklist, then the save bar. */
+export function ShowcaseSettingsSkeleton() {
+  return (
+    <div className="space-y-5" aria-hidden="true">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="divide-y divide-gray-100">
+          <FormSectionSkeleton fields={3} tall />
+          <FormSectionSkeleton fields={4} columns={2} />
+          <FormSectionSkeleton fields={4} columns={2} />
+        </div>
+        <div className="order-first space-y-3 lg:order-none">
+          <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
+          <Skeleton className="h-32 w-full rounded-2xl bg-gray-100" />
+        </div>
+      </div>
+      <div className="flex flex-col gap-3 rounded-2xl border border-gray-100 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <Skeleton className="h-9 w-full rounded-lg bg-gray-100 sm:w-60" />
+        <Skeleton className="h-11 w-28 self-end rounded-lg" />
+      </div>
+    </div>
+  );
+}
+
 /** /showcase: page settings, then zones, offers and games. */
 export function ShowcaseSkeleton() {
   return (
     <div className="space-y-5" aria-hidden="true">
       <SkeletonCard padded={false}>
         <CardHeadSkeleton />
-        <div className="p-4 sm:p-5"><ShowcaseFormSkeleton fields={9} extras /></div>
+        <div className="p-4 sm:p-5"><ShowcaseSettingsSkeleton /></div>
       </SkeletonCard>
       {[true, false].map((thumbnail, index) => (
         <SkeletonCard key={index} padded={false}>

@@ -18,12 +18,15 @@ interface ShowcaseImageFieldProps {
   onChange: (url: string) => void;
   onUploadingChange?: (uploading: boolean) => void;
   aspect?: 'cover' | 'wide' | 'square';
+  /** A stable id for the link input, so other parts of the form can focus it. */
+  inputId?: string;
 }
 
 /** Image preview with an upload button (to the club's storage folder) or a pasted link. */
-export function ShowcaseImageField({ label, clubId, kind, value, onChange, onUploadingChange, aspect = 'cover' }: ShowcaseImageFieldProps) {
+export function ShowcaseImageField({ label, clubId, kind, value, onChange, onUploadingChange, aspect = 'cover', inputId: givenInputId }: ShowcaseImageFieldProps) {
   const t = useTranslations('showcase');
-  const inputId = useId();
+  const generatedId = useId();
+  const inputId = givenInputId ?? generatedId;
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');

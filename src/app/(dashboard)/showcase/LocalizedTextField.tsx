@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Copy } from 'lucide-react';
-import { Button, Input, SegmentedControl, Textarea, labelClassName } from '@/components/PresentationFoundation';
-import { SHOWCASE_LANGUAGES, type LocalizedText, type ShowcaseLanguage } from '@/lib/showcase';
+import { Badge, Button, Input, SegmentedControl, Textarea, labelClassName } from '@/components/PresentationFoundation';
+import { SHOWCASE_LANGUAGES, missingLanguages, type LocalizedText, type ShowcaseLanguage } from '@/lib/showcase';
 import { cn } from '@/lib/utils';
 
 interface LocalizedTextFieldProps {
@@ -18,19 +18,30 @@ interface LocalizedTextFieldProps {
   maxLength: number;
   placeholder?: string;
   hint?: string;
+  /**
+   * The language a form-wide switch picked. When given, the field has no switch of its own:
+   * it shows that language, a "Not filled in" badge when only that language is empty, and
+   * the text of a filled language as the placeholder to translate from.
+   */
+  language?: ShowcaseLanguage;
 }
 
 /**
  * One text in every app language: a RU / UZ / EN switch (a radio group)
- * above a single control. A language that still has no text shows a warning dot; visitors
- * then see the first filled language instead.
+ * above a single control, or the language of a form-wide switch. A language that
+ * still has no text is marked; visitors then see the first filled language instead.
  */
-export function LocalizedTextField({ id, label, value, onChange, multiline = false, rows = 3, maxLength, placeholder, hint }: LocalizedTextFieldProps) {
+export function LocalizedTextField({ id, label, value, onChange, multiline = false, rows = 3, maxLength, placeholder, hint, language: sharedLanguage }: LocalizedTextFieldProps) {
   const t = useTranslations('showcase');
-  const [language, setLanguage] = useState<ShowcaseLanguage>('ru');
+  const [ownLanguage, setLanguage] = useState<ShowcaseLanguage>('ru');
+  const language = sharedLanguage ?? ownLanguage;
   const controlId = `${id}-${language}`;
-  const missing = SHOWCASE_LANGUAGES.filter((code) => !value[code].trim());
-  const anyFilled = missing.length < SHOWCASE_LANGUAGES.length;
+  const missing = missingLanguages(value);
+  const anyFilled = missing.length > 0 || SHOWCASE_LANGUAGES.some((code) => value[code].trim());
+  const currentMissing = missing.includes(language);
+  // While translating, the text of a filled language shows through as the placeholder.
+  const sourceText = currentMissing ? SHOWCASE_LANGUAGES.map((code) => value[code].trim()).find(Boolean) : undefined;
+  const controlPlaceholder = sourceText ?? placeholder;
   // A name like "VIP" or "PlayStation 5" reads the same everywhere: one tap fills the empty languages with the text on screen.
   const canCopy = Boolean(value[language].trim()) && missing.length > 0;
   const copyToMissing = () => onChange({ ...value, ...Object.fromEntries(missing.map((code) => [code, value[language].trim()])) });
@@ -39,7 +50,10 @@ export function LocalizedTextField({ id, label, value, onChange, multiline = fal
     <div className="min-w-0">
       <div className="mb-1.5 flex items-center justify-between gap-3">
         <label htmlFor={controlId} className={cn(labelClassName, 'mb-0')}>{label}</label>
-        {/* Negative margin keeps this row as tall as a plain field label, so inputs beside it line up. */}
+        {sharedLanguage ? (
+          currentMissing && <Badge variant="warning">{t('languageNotFilledBadge', { language: language.toUpperCase() })}</Badge>
+        ) : (
+        /* Negative margin keeps this row as tall as a plain field label, so inputs beside it line up. */
         <SegmentedControl<ShowcaseLanguage>
           variant="soft"
           size="sm"
@@ -56,6 +70,7 @@ export function LocalizedTextField({ id, label, value, onChange, multiline = fal
               : undefined,
           }))}
         />
+        )}
       </div>
       {multiline ? (
         <Textarea
@@ -63,7 +78,7 @@ export function LocalizedTextField({ id, label, value, onChange, multiline = fal
           lang={language}
           rows={rows}
           maxLength={maxLength}
-          placeholder={placeholder}
+          placeholder={controlPlaceholder}
           value={value[language]}
           onChange={(event) => onChange({ ...value, [language]: event.target.value })}
         />
@@ -72,7 +87,7 @@ export function LocalizedTextField({ id, label, value, onChange, multiline = fal
           id={controlId}
           lang={language}
           maxLength={maxLength}
-          placeholder={placeholder}
+          placeholder={controlPlaceholder}
           value={value[language]}
           onChange={(event) => onChange({ ...value, [language]: event.target.value })}
         />

@@ -811,7 +811,7 @@ test('SET-006 the brand page has its own tab after Google Maps, and the club pag
   await page.goto('/showcase');
   await expect(page.getByRole('heading', { name: 'Page settings' })).toBeVisible();
   await expect(page.getByLabel('Brand name')).toHaveCount(0);
-  // The section's own tabs: each translated field on the page has an RU / UZ / EN group of its own.
+  // The section's own tabs; the page settings have one RU / UZ / EN switch of their own in the save bar.
   const tabs = page.getByRole('radiogroup', { name: 'Public page' });
   await expect(tabs.getByRole('radio')).toHaveText(['Page', 'Game library', 'Google Maps', 'Brand page']);
 
@@ -855,13 +855,15 @@ test('SET-008 saving a zone keeps unsaved page settings', async ({ page, context
   if (!await addPlaystation.isVisible()) await page.getByRole('button', { name: 'Save' }).first().click();
   await expect(addPlaystation).toBeVisible();
 
-  await page.locator('#showcase-address').fill('Unsaved draft address');
+  await page.locator('#showcase-hours').fill('Unsaved draft hours');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
   await addPlaystation.click();
   const dialog = page.getByRole('dialog');
   await page.getByRole('button', { name: 'Save', exact: true }).last().click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('main').getByText('PlayStation 5').first()).toBeVisible();
-  await expect(page.locator('#showcase-address')).toHaveValue('Unsaved draft address');
+  await expect(page.locator('#showcase-hours')).toHaveValue('Unsaved draft hours');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
 });
 
 test('REP-009 the exchange form keeps cents and fractional rates and caps the amount at the available money', async ({ page, context }) => {
