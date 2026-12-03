@@ -1907,7 +1907,7 @@
     "howItWorks": "How salary and KPI are calculated",
     "baseHelp": "Daily salary accrues for each active calendar day, including today. Monthly salary is divided by the days in that month and accrues for active days. Deactivation stops accrual from its effective date. A day marked “Did not come” earns no base salary and no KPI.",
     "kpiHelp": "KPI is a percentage of profit. Each employee uses either Overall profit (earned every day, before owner withdrawals, after all salary costs) or Owner profit (only what the owner withdrew that month), taken from Game Club, Bar or both. A loss earns no KPI. The percentage is weighted by active days and rate changes within each month. Game Club income takes the percentage of each day's Game Club income minus that day's customer discounts and bonuses and repairs, before any other expense. Every basis subtracts customer discounts and bonuses and repairs. A day marked “Did not come” earns no KPI.",
-    "estimateHelp": "Balances are live estimates through the current business date. Changes to income or expenses can change past KPI. Monthly rows show that month’s net movement; the employee balance includes all months. Amounts are in UZS.",
+    "estimateHelp": "Balances are live estimates through the current business date. Changes to income or expenses can change past KPI. For one employee, each month’s balance includes what earlier months left, owed or advanced; for all staff, each row shows that month’s net movement. Amounts are in UZS.",
     "paymentHelp": "A payment reduces the employee balance and creates a salary expense from the selected source. It does not deduct salary twice from KPI. Payments above the balance are advances. Mistaken records can be deleted from employee history with editing access.",
     "emptyTitle": "Add your first employee",
     "emptyDescription": "Set a daily or monthly salary and an optional percentage of owner profit.",
@@ -2086,9 +2086,7 @@
     "monthPaid": "Paid · {month}",
     "monthBalance": "Balance · {month}",
     "monthAdvance": "Advance · {month}",
-    "carriedOverLine": "Earlier months: {carried} · all time: {total}",
-    "breakdownCarried": "Earlier months",
-    "breakdownTotal": "Balance · all time"
+    "breakdownCarried": "Carried over from earlier months"
   },
   "testChecklist": {
     "title": "System sanity checks",

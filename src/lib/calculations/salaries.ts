@@ -279,6 +279,20 @@ export function salaryBalance(months: SalaryMonth[]): number {
   return money(months.reduce((sum, month) => sum + month.balance, 0));
 }
 
+/**
+ * Each month with what carried into it from earlier months (`carriedIn`) and
+ * its closing balance (`closing` = carriedIn + the month's own balance). A
+ * leftover, owed or advanced, always moves into the next month.
+ */
+export function salaryRunningBalances(months: SalaryMonth[]): (SalaryMonth & { carriedIn: number; closing: number })[] {
+  let running = 0;
+  return [...months].sort((a, b) => a.month.localeCompare(b.month)).map((month) => {
+    const carriedIn = money(running);
+    running = money(running + month.balance);
+    return { ...month, carriedIn, closing: running };
+  });
+}
+
 /** The most a new salary payment may be: what the employee is owed now, never below zero. */
 export function maxSalaryPayment(months: SalaryMonth[]): number {
   return Math.max(0, salaryBalance(months));

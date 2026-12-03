@@ -22,7 +22,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { buildSalaryCalendar, shiftYearMonth } from '@/lib/calculations/salaryCalendar';
-import { absentDates, canDeleteSalaryRate, dailyBasePay, rateInForce, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
+import { absentDates, canDeleteSalaryRate, dailyBasePay, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
 import { formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
@@ -243,7 +243,9 @@ export function HistoryView({
               setSelectedDate('');
               document.getElementById('salary-transactions')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
             }}
-            data={[...months].reverse()}
+            // One employee's months carry what earlier months left, owed or advanced;
+            // the club-wide table stays per month, since staff balances do not net off.
+            data={historyEmployee ? salaryRunningBalances(months).reverse() : [...months].reverse().map((month) => ({ ...month, closing: month.balance }))}
             columns={[
               { key: 'month', header: t('month'), render: (month) => formatYearMonth(month.month, locale) },
               { key: 'base', header: t('base'), align: 'right', render: (month) => formatCurrency(month.base) },
@@ -251,7 +253,7 @@ export function HistoryView({
               { key: 'bonus', header: t('bonus'), align: 'right', render: (month) => formatCurrency(month.bonus) },
               { key: 'fine', header: t('fine'), align: 'right', render: (month) => formatCurrency(month.fine) },
               { key: 'payment', header: t('payment'), align: 'right', render: (month) => formatCurrency(month.paid) },
-              { key: 'balance', header: t('balance'), align: 'right', render: (month) => <Money amount={month.balance} currency={null} signed className="font-semibold" /> },
+              { key: 'balance', header: t('balance'), align: 'right', render: (month) => <Money amount={month.closing} currency={null} signed className="font-semibold" /> },
             ]}
           />
         </div>

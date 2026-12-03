@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, dailyBasePay, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, dailyBasePay, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryRunningBalances, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
 const rate: SalaryRate = { id: 'rate', employee_id: 'one', effective_date: '2026-09-01', salary_type: 'daily', amount: 100, kpi_percent: 10, active: true };
@@ -446,5 +446,24 @@ describe('salary advances', () => {
       entry('payment', 900, '2026-09-03'),
     ];
     expect(salaryAdvancesPaid(entries, '2026-09-01', '2026-09-10')).toEqual({ one: 500, two: 25 });
+  });
+});
+
+describe('leftovers carry into the next month', () => {
+  const month = (m: string, balance: number) => ({ month: m, base: 0, bonus: 0, fine: 0, kpi: 0, paid: 0, earned: 0, balance, kpiProfit: 0, effectiveKpiPercent: 0, kpiByDay: {} });
+
+  it('carries an owed remainder and an advance forward, in month order', () => {
+    const rows = salaryRunningBalances([month('2026-12', 36_900), month('2026-10', -201_000), month('2026-11', 1_037_100)]);
+    expect(rows.map((r) => [r.month, r.carriedIn, r.closing])).toEqual([
+      ['2026-10', 0, -201_000],
+      ['2026-11', -201_000, 836_100],
+      ['2026-12', 836_100, 873_000],
+    ]);
+  });
+
+  it('closes the last month at the all-time balance', () => {
+    const months = [month('2026-10', 10.105), month('2026-11', -5.1)];
+    expect(salaryRunningBalances(months).at(-1)?.closing).toBe(salaryBalance(months));
+    expect(salaryRunningBalances([])).toEqual([]);
   });
 });
