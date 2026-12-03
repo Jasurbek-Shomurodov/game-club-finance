@@ -23,6 +23,8 @@ import {
   TIME_OPTIONS,
   WEEK_DAYS,
   changedListingFields,
+  normalizeListingDescription,
+  normalizeListingPhone,
   validateListingInfo,
   type DayHours,
   type ListingInfo,
@@ -58,7 +60,8 @@ export function GoogleListingCard({ clubId, isOwner, onSaved }: GoogleListingCar
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setForm(original ? { description: original.description, phone: original.phone, website: original.website, hours: original.hours } : null);
+    // The phone opens in the club's format (+998 …); when Google holds it another way, the next save sends the formatted one.
+    setForm(original ? { description: original.description, phone: normalizeListingPhone(original.phone) || original.phone, website: original.website, hours: original.hours } : null);
     setError('');
   }, [original]);
 
@@ -114,11 +117,13 @@ export function GoogleListingCard({ clubId, isOwner, onSaved }: GoogleListingCar
               <Field label={t('listingAbout')} htmlFor="google-listing-description" hint={t('listingAboutHint')}>
                 <Textarea
                   id="google-listing-description"
-                  rows={5}
+                  rows={8}
                   showCount
+                  className="min-h-48 max-h-[36rem] leading-6"
                   maxLength={DESCRIPTION_MAX}
                   value={form.description}
                   onChange={(event) => setField('description', event.target.value)}
+                  onBlur={(event) => setField('description', normalizeListingDescription(event.target.value))}
                 />
               </Field>
 
@@ -131,6 +136,7 @@ export function GoogleListingCard({ clubId, isOwner, onSaved }: GoogleListingCar
                     placeholder="+998 90 123 45 67"
                     value={form.phone}
                     onChange={(event) => setField('phone', formatPhone(event.target.value))}
+                    onBlur={(event) => setField('phone', normalizeListingPhone(event.target.value) || event.target.value)}
                   />
                 </Field>
                 <Field label={t('listingWebsite')} htmlFor="google-listing-website">

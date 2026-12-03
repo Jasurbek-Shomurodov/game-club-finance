@@ -6,6 +6,8 @@ import {
   changedListingFields,
   emptyDayHours,
   fromGoogleLocation,
+  normalizeListingDescription,
+  normalizeListingPhone,
   parseListingUpdate,
   validateListingInfo,
   type DayHours,
@@ -108,5 +110,20 @@ describe('parseListingUpdate and changedListingFields', () => {
     const hours = week();
     hours.FRIDAY = { closed: false, allDay: true, open: '00:00', close: '00:00' };
     expect(changedListingFields(form(), form({ website: '', hours }))).toEqual(['website', 'hours']);
+  });
+});
+
+describe('listing text and phone format', () => {
+  it('keeps line breaks in the description and tidies the spacing', () => {
+    expect(normalizeListingDescription('  Pixel Gaming  \r\n\r\n\r\n\r\n55 PCs \t\nPS5\n ')).toBe('Pixel Gaming\n\n55 PCs\nPS5');
+    expect(buildListingPatch(form({ description: 'Line one\nLine two\n' }), ['description']).body.profile).toEqual({ description: 'Line one\nLine two' });
+  });
+
+  it('writes every phone as +998 90 917 66 99', () => {
+    expect(normalizeListingPhone('90 917 66 99')).toBe('+998 90 917 66 99');
+    expect(normalizeListingPhone('090 917 6699')).toBe('+998 90 917 66 99');
+    expect(normalizeListingPhone('+998909176699')).toBe('+998 90 917 66 99');
+    expect(normalizeListingPhone('')).toBe('');
+    expect(buildListingPatch(form({ phone: '90 917 66 99' }), ['phone']).body.phoneNumbers).toEqual({ primaryPhone: '+998 90 917 66 99' });
   });
 });

@@ -2,7 +2,7 @@
 // description, phone, website and opening hours. Shared by the listing form
 // and the /api/google-business/listing route.
 
-import { formatPhone } from '@/lib/formatters';
+import { formatPhone, normalizePhone } from '@/lib/formatters';
 
 export const WEEK_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
@@ -99,6 +99,31 @@ export function fromGoogleLocation(location: GoogleLocationInfo): ListingInfo {
   };
 }
 
+/**
+ * The description as Google stores it: Windows line ends made plain, spaces at
+ * line ends dropped, at most one empty line between paragraphs, no blank edges.
+ * Line breaks are kept: Google shows them on the listing.
+ */
+export function normalizeListingDescription(value: string): string {
+  return value
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * A listing phone in the club's one format, "+998 90 917 66 99": a local
+ * number ("90 917 66 99", or "0909176699" as Google may write it) gets +998.
+ */
+export function normalizeListingPhone(value: string | null | undefined): string {
+  const digits = value?.replace(/\D/g, '') ?? '';
+  const national = !value?.trim().startsWith('+') && digits.length === 10 && digits.startsWith('0') ? digits.slice(1) : value;
+  return normalizePhone(national) ?? '';
+}
+
 export function isWebUrl(value: string): boolean {
   try {
     return ['https:', 'http:'].includes(new URL(value).protocol);
@@ -119,7 +144,7 @@ function validDay(day: DayHours) {
 
 export function validateListingInfo(form: ListingInfoForm, fields: readonly ListingField[]): ListingError | null {
   if (fields.length === 0) return 'nothing_changed';
-  if (fields.includes('description') && form.description.length > DESCRIPTION_MAX) return 'description_too_long';
+  if (fields.includes('description') && normalizeListingDescription(form.description).length > DESCRIPTION_MAX) return 'description_too_long';
   if (fields.includes('phone') && form.phone.trim() && !isPhone(form.phone.trim())) return 'phone_invalid';
   if (fields.includes('website') && form.website.trim() && !isWebUrl(form.website.trim())) return 'website_invalid';
   if (fields.includes('hours') && !WEEK_DAYS.every((day) => validDay(form.hours[day]))) return 'hours_invalid';
@@ -173,11 +198,11 @@ export function buildListingPatch(form: ListingInfoForm, fields: readonly Listin
   const body: GoogleLocationInfo = {};
   const mask: string[] = [];
   if (fields.includes('description')) {
-    body.profile = { description: form.description.trim() };
+    body.profile = { description: normalizeListingDescription(form.description) };
     mask.push('profile.description');
   }
   if (fields.includes('phone')) {
-    body.phoneNumbers = { primaryPhone: form.phone.trim(), ...(additionalPhones.length ? { additionalPhones } : {}) };
+    body.phoneNumbers = { primaryPhone: normalizeListingPhone(form.phone), ...(additionalPhones.length ? { additionalPhones } : {}) };
     mask.push('phoneNumbers');
   }
   if (fields.includes('website')) {

@@ -3070,7 +3070,7 @@
     "listingDescription": "What people see for {title} on Google Maps. Google may review changes before showing them.",
     "listingOwnerOnly": "Only a club owner can change the listing info.",
     "listingAbout": "Description",
-    "listingAboutHint": "Up to 750 characters. Google rejects links and promo text here; use posts for offers.",
+    "listingAboutHint": "Up to 750 characters. Press Enter to start a new line; Google keeps line breaks. No links or promo text here; use posts for offers.",
     "listingPhone": "Phone",
     "listingWebsite": "Website",
     "listingHours": "Opening hours",
