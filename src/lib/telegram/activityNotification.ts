@@ -538,12 +538,21 @@ function debtNotice(change: ActivityChange, _lookups: ActivityLookups, by: strin
   );
 }
 
+/** How a debt was paid, on its own line so nobody has to repeat it in the note. */
+const DEBT_PAYMENT_RECEIVED: Record<string, string> = {
+  cash: '💵 Получено: наличными',
+  terminal: '💳 Получено: через терминал',
+  card: '💳 Получено: картой',
+};
+
 function debtPaymentNotice(change: ActivityChange, lookups: ActivityLookups, by: string): string | null {
   if (change.action !== 'insert') return null;
   const row = change.after!;
+  const paidWith = str(row.payment_method);
   return lines(
     `✅ Оплата долга: ${sum(num(row.amount))}`,
-    details(lookups.debts.get(str(row.debt_id)), method(str(row.payment_method)), noticeDate(str(row.date))),
+    DEBT_PAYMENT_RECEIVED[paidWith] ?? `💰 Получено: ${method(paidWith)}`,
+    details(lookups.debts.get(str(row.debt_id)), noticeDate(str(row.date))),
     authorLine(by, str(row.comment) || null),
   );
 }

@@ -6275,5 +6275,19 @@
         "signature": "public.deposit_bar_profit_to_reserve(uuid,uuid,date,numeric,text,date)"
       }
     ]
+  },
+  {
+    "file": "202_undone_collection_undoes_bot_handover.sql",
+    "probes": [
+      {
+        "kind": "trigger",
+        "table": "public.money_collections",
+        "name": "money_collection_undoes_bot_handover"
+      },
+      {
+        "kind": "function",
+        "signature": "public.money_collection_undoes_bot_handover()"
+      }
+    ]
   }
 ]

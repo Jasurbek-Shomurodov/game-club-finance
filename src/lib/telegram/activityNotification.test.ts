@@ -436,8 +436,12 @@ describe('purchases, debts, collected money', () => {
       '📝 Новый долг: 150 000 сум\nBekzod · 24 ноября\nJasur: взял в долг до пятницы точно',
     ]);
     expect(text(log('debt_payments', 'insert', null, { debt_id: 'debt-1', amount: 50_000, payment_method: 'card', date: '2026-11-24', comment: null }))).toEqual([
-      '✅ Оплата долга: 50 000 сум\nBekzod · Карта · 24 ноября\nJasur',
+      '✅ Оплата долга: 50 000 сум\n💳 Получено: картой\nBekzod · 24 ноября\nJasur',
     ]);
+    expect(text(log('debt_payments', 'insert', null, { debt_id: 'debt-1', amount: 70_000, payment_method: 'cash', date: '2026-11-24', comment: 'Bekzod qolganini kechqurun olib keldi' }))).toEqual([
+      '✅ Оплата долга: 70 000 сум\n💵 Получено: наличными\nBekzod · 24 ноября\nJasur: Bekzod qolganini kechqurun olib keldi',
+    ]);
+    expect(text(log('debt_payments', 'insert', null, { debt_id: 'debt-1', amount: 30_000, payment_method: 'terminal', date: '2026-11-24', comment: null }))[0]).toContain('\n💳 Получено: через терминал\n');
     expect(text(log('new_debts', 'delete', { amount: 1 }, null), log('debt_payments', 'update', { amount: 1 }, { amount: 2 }))).toEqual([]);
   });
 

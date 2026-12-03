@@ -80,6 +80,7 @@ import { ChevronRight, CircleCheck, HandCoins, Plus, Users, Wallet } from 'lucid
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
+import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import type { NewDebt, DebtPayment, EntryPaymentMethod } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
 
@@ -582,10 +583,10 @@ export default function DebtsPage() {
 
   const activePayments = payDebtId ? payments : [];
   const detailDebt = detailDebtId ? debts.find((d) => d.id === detailDebtId) ?? null : null;
-  const paymentMethodOptions = enabledPaymentMethods.map((method) => ({
-    value: method,
-    label: tc(`paymentMethods.${method}`),
-  }));
+  const paymentMethodOptions = enabledPaymentMethods.map((method) => {
+    const Icon = PAYMENT_METHOD_ICONS[method];
+    return { value: method, label: tc(`paymentMethods.${method}`), icon: <Icon size={18} aria-hidden="true" /> };
+  });
 
   return (
     <div className="space-y-5">
@@ -1014,12 +1015,14 @@ export default function DebtsPage() {
                 autoFocus
               />
             </Field>
-            <Field label={t('paymentMethod')}>
+            {/* How the money came in, picked before anything else, so nobody has to spell it out in the note. */}
+            <Field label={t('paymentMethodQuestion')} hint={t('paymentMethodHint')}>
               <SegmentedControl
-                label={t('paymentMethod')}
+                label={t('paymentMethodQuestion')}
                 options={paymentMethodOptions}
                 value={payForm.payment_method}
                 onChange={(method) => setPayForm((p) => ({ ...p, payment_method: method }))}
+                size="lg"
               />
             </Field>
             <Field label={t('date')}>

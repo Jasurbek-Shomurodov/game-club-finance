@@ -60,7 +60,7 @@ record a new debt or a payment against one.
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | DEBT-R21 | Add Debt (header, empty state, a row's "+" prefilled with that person, details footer, quick-add and command palette `useQuickAction('debt')`): person name (required, max 120), amount (required, > 0), date (DatePicker, max business today), required note (3 words). | `DebtsPage.tsx` | `e2e: DEBT-001` |
-| DEBT-R22 | Accept payment (row button, details footer when something remains): amount (> 0, ≤ remaining, `validateDebtPayment`), method (club-enabled methods, default `defaultPaymentMethod`), date (min the debt date, max business today, `getDebtDateIssue`), required note. | `DebtsPage.tsx`, `src/lib/validation/index.ts` | `e2e: DEBT-001`, `qa: DEBT-003`, `src/lib/validation/index.test.ts` |
+| DEBT-R22 | Accept payment (row button, details footer when something remains): amount (> 0, ≤ remaining, `validateDebtPayment`), method ("How did they pay?": a large picker with each method's icon, club-enabled methods, default `defaultPaymentMethod`, with a hint that the payment goes into that method's till money; the note placeholder asks who brought the money, not how), date (min the debt date, max business today, `getDebtDateIssue`), required note. | `DebtsPage.tsx`, `src/lib/validation/index.ts` | `e2e: DEBT-001`, `qa: DEBT-003`, `src/lib/validation/index.test.ts` |
 | DEBT-R23 | Each submit carries a client id reused on retry; a duplicate id (23505) counts as saved. An overpayment refusal on a retry is checked with `debtPaymentIsRecorded` and treated as saved when the row exists. | `DebtsPage.tsx`, `src/lib/supabase/debtPayments.ts` | `src/lib/supabase/debtPayments.test.ts` |
 | DEBT-R24 | Database refusals are shown in the form: closed day, exceeds remaining (then the balance and history reload), before the debt date, future date, short note (reopens the note guard), other save error (`classifyDebtPaymentInsertError`). | `DebtsPage.tsx`, `debt.ts` | `src/lib/calculations/debt.test.ts` |
 | DEBT-R25 | A form opened in one club is refused ("club changed") if the club switches before submit; a club switch closes forms and drops cached payments. | `DebtsPage.tsx` | gap |
@@ -87,7 +87,7 @@ record a new debt or a payment against one.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| DEBT-R34 | A saved debt or payment calls `announceActivity(clubId)` (activity audit notice, 183); the page sends no Telegram message itself. A payment is Game Club money (debt collections in owner profit and Reports). | `DebtsPage.tsx` | gap |
+| DEBT-R34 | A saved debt or payment calls `announceActivity(clubId)` (activity audit notice, 183); the page sends no Telegram message itself. The payment notice puts the method on its own line (`💵 Получено: наличными`, `💳 Получено: картой`, `💳 Получено: через терминал`). A payment is Game Club money (debt collections in owner profit and Reports). | `DebtsPage.tsx`, `src/lib/telegram/activityNotification.ts` | `src/lib/telegram/activityNotification.test.ts` |
 
 ### States (loading, empty, error) and formatting
 
