@@ -389,7 +389,15 @@ deposit: `source = 'bar'`, no method); `get_collection_balances` returns a
 collected below zero. Ordinary bar expenses and stock purchases may still take
 the bar till below zero; only a
 bar collection is refused while any later day reads below zero (204: not only
-the days of its month).
+the days of its month), except that stock purchases dated after the last
+counted day are left out of that cap (205: `bar_till_cap_balances`; the last
+counted day, `bar_counted_through`, is the latest stock count that sold
+something, so a write-off does not count). Every other flow of an open day
+stays in, so cash collected on it cannot be collected again earlier.
+The Collect form prefills the Bar row with the picked day's bar money not yet
+collected that day (`barDayMoney`, `barDayOffer` in
+`src/lib/calculations/barDayMoney.ts`, flows from `get_bar_day_money`, 205),
+at most the bar till; "Take all" fills the whole till.
 A bar deposit from Owner Profit goes through `deposit_bar_profit_to_reserve`
 (198's split for the bar): the bar till's part first, the rest from collected
 bar money.

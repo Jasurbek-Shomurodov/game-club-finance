@@ -216,3 +216,24 @@ running balance must not reset the bar line monthly (Game Club still does).
 A withdrawal paid out of collected bar money (rather than the till) is a
 follow-up (the owner bot's "Себе" gap); until then the owner withdraws bar
 profit from the till.
+
+## Slice 5: the picked day's bar money in Collect money (owner ask 3 Dec 2026)
+
+The owner wants to take bar money day by day: when a date is picked in the
+Collect money form, the Bar row shows that day's bar money and offers it.
+
+- Day's bar money = that day's bar sales − that day's stock purchases (not paid
+  from collected) − that day's bar expenses (not reserve, not collected) −
+  that day's bar reserve deposits from the till, floor 0, whole sums. Same flows
+  as the bar till (201/203/204), one day only. Pure function in
+  `src/lib/calculations/` with tests; data read scoped by `club_id`.
+- Bar row: hint "Sales that day: X · bar money that day: Y · in the bar till: Z";
+  prefilled with min(Y − bar already collected dated that day, till spendable
+  from that day), floor 0. A "Take all" (Hammasi) link fills the whole till
+  spendable, so older leftovers can still be taken. Cap stays the till spendable.
+- Changing the date refreshes both figures. Game Club rows unchanged.
+- No migration if the day's figures can be read with existing RLS-scoped reads
+  (daily_stock_counts, stock_purchases, expenses, owner_reserve_entries,
+  money_collections); otherwise a read-only RPC.
+- Copy in en/ru/uz; collected.md and reports.md (REP-R44) requirement updates;
+  skeleton unchanged unless the layout changes.

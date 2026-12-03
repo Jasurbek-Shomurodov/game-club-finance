@@ -25,8 +25,9 @@ import {
   type CollectedLine,
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
+import { barDayMoney, barDayOffer, type BarDayFlows } from '@/lib/calculations/barDayMoney';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
-import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { fetchBarDayFlows, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { wholeSumLimit } from '@/lib/withdrawalInput';
@@ -34,6 +35,14 @@ import { wholeSumLimit } from '@/lib/withdrawalInput';
 type Amounts = Record<CollectedLine, string>;
 
 const EMPTY_AMOUNTS: Amounts = { cash: '', terminal: '', card: '', playstation: '', bar: '' };
+
+/** The chosen day's balances, and the bar's flows that day (null before migration 205). */
+interface CollectDay {
+  balances: CollectionBalances | null;
+  barDay: BarDayFlows | null;
+}
+
+const NO_DAY: CollectDay = { balances: null, barDay: null };
 
 /** A line starts with all its till can give, in whole sums rounded down. */
 const fill = (amount: number) => {
@@ -47,8 +56,12 @@ const fill = (amount: number) => {
  * so collecting it all is one tap; the collector can lower any amount.
  *
  * The bar's cash (201) is its own row, shown once the bar till or collected
- * bar money holds something or the bar sold something this month, filled
- * with all the bar till holds. It is never added into the Game Club figures.
+ * bar money holds something or the bar sold something this month. It starts
+ * with the chosen day's bar money not yet collected that day, at most what the
+ * bar till can give from that day on (slice 5, `barDayOffer`); "Take all"
+ * fills the whole till, so older leftovers can still be taken. Before
+ * migration 205 it starts with the whole till. It is never added into the
+ * Game Club figures.
  *
  * `initialDate` opens it on another day (a closed day whose collect failed,
  * REP-R77); it starts on the business today otherwise, and never after it.
@@ -71,11 +84,21 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   // One id per collection being entered, so a retried submit is stored once.
   const requestId = useRef<string | null>(null);
 
-  const loadBalances = useCallback(async (): Promise<CollectionBalances | null> => (
-    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, date) : null
-  ), [date, selectedClubId]);
-  const balanceQuery = useClubQuery<CollectionBalances | null>(loadBalances, null);
-  const balances = balanceQuery.loading ? null : balanceQuery.data;
+  // A new date reloads both, so the Bar row always speaks of the chosen day.
+  const loadDay = useCallback(async (): Promise<CollectDay> => {
+    if (!selectedClubId) return NO_DAY;
+    const supabase = createClient();
+    const [balances, barDay] = await Promise.all([
+      fetchCollectionBalances(supabase, selectedClubId, date),
+      // The day's bar figures only help the Bar row: a failed read falls back to the whole till.
+      fetchBarDayFlows(supabase, selectedClubId, date).catch(() => null),
+    ]);
+    return { balances, barDay };
+  }, [date, selectedClubId]);
+  const balanceQuery = useClubQuery<CollectDay>(loadDay, NO_DAY);
+  const balances = balanceQuery.loading ? null : balanceQuery.data.balances;
+  const barDay = balanceQuery.loading ? null : balanceQuery.data.barDay;
+  const barDayAmount = barDay ? barDayMoney(barDay, date) : null;
 
   // A method the club turned off still shows while the kassa holds its money.
   const methods = COLLECTED_METHODS.filter((method) => method === 'playstation'
@@ -85,7 +108,9 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   const showBar = barCollectable(balances);
   const lines: CollectedLine[] = showBar ? [...methods, BAR_LINE] : methods;
 
-  // Fill every method with what the kassa holds whenever the day's balances arrive.
+  // Fill every method with what the kassa holds whenever the day's balances
+  // arrive; the bar with the day's bar money not yet collected (205), or its
+  // whole till before 205.
   useEffect(() => {
     if (!balances) return;
     requestId.current = null;
@@ -94,9 +119,9 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
       terminal: fill(balances.terminal.till),
       card: fill(balances.card.till),
       playstation: fill(balances.playstation.till),
-      bar: fill(balances.bar.till),
+      bar: fill(barDay && barDayAmount !== null ? barDayOffer(barDayAmount, barDay.collected, balances.bar.till) : balances.bar.till),
     });
-  }, [balances]);
+  }, [balances, barDay, barDayAmount]);
 
   const parsed = Object.fromEntries([...COLLECTED_METHODS, BAR_LINE].map((method) => [method, parseCurrencyInput(amounts[method])])) as Record<CollectedLine, number>;
   // Game Club figures: the bar is shown on its own and never added in.
@@ -205,6 +230,34 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
         {lines.map((method) => {
           const Icon = method === BAR_LINE ? SIDE_ICONS.bar : PAYMENT_METHOD_ICONS[method];
           const held = balances ? wholeSumLimit(balances[method].till) : null;
+          const isBar = method === BAR_LINE;
+          const tillHint = held !== null
+            ? t(isBar ? 'barAvailable' : 'available', { amount: `${formatCurrency(held)} ${tc('currency')}` })
+            : undefined;
+          // The bar on a picked day: its sales, its bar money and the till, and "Take all" for older leftovers.
+          const hint = isBar && held !== null && barDay && barDayAmount !== null ? (
+            <span className="flex flex-wrap items-center justify-between gap-x-3">
+              <span>
+                {t('barDayHint', {
+                  sales: `${formatCurrency(wholeSumLimit(barDay.sales))} ${tc('currency')}`,
+                  day: `${formatCurrency(barDayAmount)} ${tc('currency')}`,
+                  till: `${formatCurrency(held)} ${tc('currency')}`,
+                })}
+              </span>
+              {held > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-mr-3"
+                  disabled={parsed.bar === held}
+                  onClick={() => setAmount(BAR_LINE, formatCurrencyInput(held))}
+                >
+                  {t('barTakeAll')}
+                </Button>
+              )}
+            </span>
+          ) : tillHint;
           return (
             <Field
               key={method}
@@ -215,9 +268,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
                 </span>
               )}
               htmlFor={`collect-${method}`}
-              hint={held !== null
-                ? t(method === BAR_LINE ? 'barAvailable' : 'available', { amount: `${formatCurrency(held)} ${tc('currency')}` })
-                : undefined}
+              hint={hint}
             >
               <CurrencyInput
                 id={`collect-${method}`}

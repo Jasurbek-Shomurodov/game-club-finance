@@ -5177,17 +5177,8 @@
         "name": "money_collections_never_negative"
       },
       {
-        "kind": "functionBody",
-        "signature": "public.method_daily_lowest_balance(uuid,text,date)",
-        "md5": "4b8a65f6cff02fef45620f43b6c45ce9"
-      },
-      {
         "kind": "function",
         "signature": "public.collected_daily_lowest_balance(uuid,text,date)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.method_spendable_from(uuid,text,date,text)"
       },
       {
         "kind": "function",
@@ -6339,6 +6330,33 @@
         "kind": "functionBody",
         "signature": "public.method_daily_balances(uuid,text,date,text)",
         "md5": "d91386c39ff7c5c86210ef73a6a164d4"
+      }
+    ]
+  },
+  {
+    "file": "205_bar_collect_open_days_and_day_money.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_lowest_balance(uuid,text,date)",
+        "md5": "9810380973b2970133732b4928ccc1e1"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_spendable_from(uuid,text,date,text)",
+        "md5": "e09ee2610062e6eee9b741b9afc74f27"
+      },
+      {
+        "kind": "function",
+        "signature": "public.bar_counted_through(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.bar_till_cap_balances(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_bar_day_money(uuid,date)"
       }
     ]
   }

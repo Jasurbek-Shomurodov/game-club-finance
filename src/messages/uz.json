@@ -697,7 +697,9 @@
       "barLine": "Bar (naqd)",
       "barAvailable": "Bar kassasida: {amount}",
       "barInTill": "Hozir bar kassasida",
-      "barTotal": "Bardan"
+      "barTotal": "Bardan",
+      "barDayHint": "Kun savdosi: {sales} · kunlik bar puli: {day} · bar kassasida: {till}",
+      "barTakeAll": "Hammasi"
     },
     "collectedView": {
       "viewLabel": "Yig‘ilgan pul ko‘rinishi",

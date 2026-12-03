@@ -697,7 +697,9 @@
       "barLine": "Bar (cash)",
       "barAvailable": "In the bar till: {amount}",
       "barInTill": "The bar till holds",
-      "barTotal": "From the bar"
+      "barTotal": "From the bar",
+      "barDayHint": "Sales that day: {sales} · bar money that day: {day} · in the bar till: {till}",
+      "barTakeAll": "Take all"
     },
     "collectedView": {
       "viewLabel": "Collected money view",

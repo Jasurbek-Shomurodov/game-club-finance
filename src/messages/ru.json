@@ -697,7 +697,9 @@
       "barLine": "Бар (наличные)",
       "barAvailable": "В кассе бара: {amount}",
       "barInTill": "Сейчас в кассе бара",
-      "barTotal": "Из бара"
+      "barTotal": "Из бара",
+      "barDayHint": "Продажи за день: {sales} · деньги бара за день: {day} · в кассе бара: {till}",
+      "barTakeAll": "Забрать всё"
     },
     "collectedView": {
       "viewLabel": "Вид собранных денег",

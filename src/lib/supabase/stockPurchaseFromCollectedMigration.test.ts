@@ -126,7 +126,9 @@ describe('stock purchases paid from collected bar money (203)', () => {
     await buy(admin, { quantity: 1, cost: 1000 });
     await buy(collector, { fromCollected: true, quantity: 1, cost: 1000 });
     expect(await fromCollectedRows()).toBe(2);
-    expect(await balances('2026-10-06')).toMatchObject({ till: 147_000, collected: 99_000 });
+    // The admin's 1 000 is bought on 6 Oct, which has no stock count yet: it waits for that day's sales
+    // before it caps a bar collection (205).
+    expect(await balances('2026-10-06')).toMatchObject({ till: 148_000, collected: 99_000 });
   });
 
   it('never switches a saved purchase between the till and collected money', async () => {
@@ -150,11 +152,12 @@ describe('stock purchases paid from collected bar money (203)', () => {
 
   it('gives the money back to collected bar money when the purchase is deleted', async () => {
     await as(owner, () => db.query('select delete_stock_purchase($1, $2)', [club, paid]));
-    expect(await balances('2026-10-06')).toMatchObject({ till: 147_000, collected: 299_000 });
+    expect(await balances('2026-10-06')).toMatchObject({ till: 148_000, collected: 299_000 });
   });
 
   it('still lets an ordinary purchase take the bar till below zero', async () => {
-    await buy(owner, { quantity: 10, cost: 50_000 });
+    // Bought on 5 Oct, a counted day, so it counts against the bar till at once (205).
+    await buy(owner, { date: '2026-10-05', quantity: 10, cost: 50_000 });
     expect(await balances('2026-10-06')).toMatchObject({ till: 0, collected: 299_000 });
   });
 });

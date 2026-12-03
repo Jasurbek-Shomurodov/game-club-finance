@@ -6,6 +6,7 @@ import {
   type CollectedMoneyMove,
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
+import { parseBarDayFlows, type BarDayFlows } from '@/lib/calculations/barDayMoney';
 import { isMissingDatabaseFunction } from './errors';
 
 /**
@@ -38,6 +39,20 @@ export async function fetchCollectionBalances(
     throw new Error(error.message);
   }
   return parseCollectionBalances(data);
+}
+
+/** The bar's flows on one day (205), for the Collect form's Bar row; null before migration 205. */
+export async function fetchBarDayFlows(
+  supabase: SupabaseClient,
+  clubId: string,
+  date: string,
+): Promise<BarDayFlows | null> {
+  const { data, error } = await supabase.rpc('get_bar_day_money', { p_club_id: clubId, p_date: date });
+  if (error) {
+    if (isMissingDatabaseFunction(error, 'get_bar_day_money')) return null;
+    throw new Error(error.message);
+  }
+  return parseBarDayFlows(data);
 }
 
 /** Owner: give a collection back to the till. */
