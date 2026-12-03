@@ -26,6 +26,7 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | A custom-looking row that picks from a native list (the sidebar's club switcher) | `NativeSelectOverlay` (`display`: what shows; `children`: the `<option>`s; always `aria-label`). The invisible `<select>` covers the row, and the row carries the focus ring |
 | An item of a bottom tab bar | `NavTab` (`icon`, `label`, `active`, `badge`; with `href` a link that sets `aria-current`, without it a button) |
 | Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips, tabs; `size="lg"` for a big payment-method picker). solid and soft are a muted track with a sliding white marker, tabs an ink underline that slides (and grows in when the tabs first appear), chips turn ink when chosen |
+| One-of-many choice where each option carries a figure (a payment method and what it holds) | `ChoiceList`: full-width radio rows with an icon, a label and a detail at the end; same keyboard as `SegmentedControl` |
 | A flow with real steps | `NumberedSteps` (`steps`: `{ label }[]`, `current` zero-based, `onSelect` makes passed steps buttons, `label`): "01 02 03" micro-labels over 2px hairlines, passed steps ink, the current line grows in; an ordered list with `aria-current="step"`. Never invent steps for one form |
 | Recent months on one track | `MonthScrubber` (`value` YYYY-MM, `onChange`, `max`, `min?`, `months` = 12, `label?`): press or drag to pick, ←/→/Home/End, the thumb springs; a `role="slider"` read as the month and year. It sits beside a `MonthPicker` where it fits; the picker stays for older months and on phones |
 | Whole-number quantity | `Stepper` |
@@ -117,7 +118,7 @@ Rules of thumb:
   only fade, in 150ms. `Modal` holds its last open content while closing, so
   callers may clear the state that fed it as soon as it closes.
 - Menus and popovers open through `popoverMotion` (fade and grow from 0.97 out of the control) on the picker layer (`z-[80]`, above `Modal`), and register with the modal stack like `ActionMenu` does.
-- `SegmentedControl` is a radio group: one Tab stop, arrow keys move and select.
+- `SegmentedControl` and `ChoiceList` are radio groups: one Tab stop, arrow keys move and select.
   In the `solid`, `soft` and `tabs` variants one shared marker/underline glides
   to the selected option (250ms, ease-out; the underline moves by transform
   alone).

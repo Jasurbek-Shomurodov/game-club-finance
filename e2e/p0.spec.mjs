@@ -1443,10 +1443,10 @@ test('RES-001 money returned from the reserve leaves it and is back in the month
   await expect(side.getByRole('radio')).toHaveText(['Game Club', 'Bar']);
   await expect(side.getByRole('radio', { name: 'Game Club' })).toBeChecked();
   await side.getByRole('radio', { name: 'Bar' }).click();
-  await expect(dialog.getByText(`In the reserve: ${uzs(48_000)} UZS`)).toBeVisible();
+  await expect(dialog.getByText(`Bar: up to ${uzs(48_000)} UZS`)).toBeVisible();
   await side.getByRole('radio', { name: 'Game Club' }).click();
   await expect(dialog.getByRole('radio', { name: /^Cash/ })).toBeChecked();
-  await expect(dialog.getByText(`In the reserve: ${uzs(500_000)} UZS`)).toBeVisible();
+  await expect(dialog.getByText(`Cash: up to ${uzs(500_000)} UZS`)).toBeVisible();
 
   // More than the method holds is refused before any request.
   const amount = dialog.locator('#reserve-return-amount');

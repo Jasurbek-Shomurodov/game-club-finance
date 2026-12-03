@@ -7,7 +7,7 @@
  * Layout & surfaces: Card, CardHeader, CardBody, CardFooter, SectionHeading, PageHeader, TopBarSlotProvider
  * Actions:           Button, ButtonLink, IconButton, ActionMenu, Stepper, NavTab
  * Forms:             Field, Input, CurrencyInput, DecimalInput, Textarea, Select, NativeSelectOverlay, Checkbox, SearchInput, FilterMenu, NoteField/useEntryNoteGuard,
- *                    SegmentedControl, DatePicker, DateRangePicker, MonthPicker, MonthScrubber
+ *                    SegmentedControl, ChoiceList, DatePicker, DateRangePicker, MonthPicker, MonthScrubber
  * Progress:          NumberedSteps
  * Feedback:          InlineAlert, LoadErrorAlert, Toast/useToast, Modal, Drawer, ConfirmDialog/useConfirm, EmptyState, Disclosure, HelpButton,
  *                    Badge, Spinner, skeletons
@@ -17,6 +17,7 @@
 export { ActionMenu, type ActionMenuItem, type ActionMenuProps } from './ActionMenu';
 export { FilterMenu, type FilterMenuGroup, type FilterMenuOption, type FilterMenuProps } from './FilterMenu';
 export { Avatar, initialsOf } from './Avatar';
+export { ChoiceList, type ChoiceListOption, type ChoiceListProps } from './ChoiceList';
 export { ClubLogo, DEFAULT_CLUB_LOGO } from './ClubLogo';
 export { CategoryIcon, type CategoryIconTone } from './CategoryIcon';
 export { Badge, type BadgeVariant } from './Badge';

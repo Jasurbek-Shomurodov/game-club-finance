@@ -6,7 +6,7 @@ import { Undo2 } from 'lucide-react';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
 import { MONEY_SOURCE_ICONS } from '@/components/sideIcons';
-import { Button, CurrencyInput, Field, InlineAlert, Modal, MonthPicker, SegmentedControl } from '@/components/PresentationFoundation';
+import { Button, ChoiceList, CurrencyInput, Field, InlineAlert, Modal, MonthPicker, SegmentedControl } from '@/components/PresentationFoundation';
 import type { ReserveReturnLimits } from '@/lib/calculations/ownerReserve';
 import { formatCurrency, formatCurrencyInput, formatYearMonth, parseCurrencyInput } from '@/lib/formatters';
 import { requestReserveMove } from '@/lib/ownerReserveRequests';
@@ -25,6 +25,8 @@ import { METHOD_ICONS } from '@/components/owner-money/profitIcons';
 interface ReserveReturnModalProps {
   /** What each bucket can give back, as the database limits a return (reserveReturnLimits). */
   limits: ReserveReturnLimits;
+  /** The sums the reserve holds: every bucket draws on this one pot, so their limits can overlap. */
+  sumsHeld: number;
   /** The club's business month: the month whose profit the money goes back to by default. */
   currentMonth: string;
   methodLabel: (method: OwnerReserveMethod) => string;
@@ -39,7 +41,7 @@ interface ReserveReturnModalProps {
  * the home of this action; the month it returns to is chosen here because the
  * reserve page has no month of its own.
  */
-export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodLabel, currentLoad, onClose, onSaved }: ReserveReturnModalProps) {
+export function ReserveReturnModal({ limits: bucketLimits, sumsHeld, currentMonth, methodLabel, currentLoad, onClose, onSaved }: ReserveReturnModalProps) {
   // What the form offers: the whole sums each bucket can give (bar money can hold a fraction).
   const limits: ReserveReturnLimits = {
     game_club: Object.fromEntries(OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => (
@@ -66,6 +68,10 @@ export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodL
   const currency = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
   const returnMax = returnTarget === 'game_club' ? limits.game_club[returnMethod] : returnTarget === 'bar' ? limits.bar : 0;
   const returnValue = parseCurrencyInput(returnInput);
+  // Each method is capped by the one pot, so two methods can show the same figure; say so when they add up past it.
+  const pot = wholeSumLimit(sumsHeld);
+  const methodsOverlap = OWNER_WITHDRAWAL_PAYMENT_METHODS.reduce((total, method) => total + limits.game_club[method], 0) > pot;
+  const bucketLabel = returnTarget === 'game_club' ? methodLabel(returnMethod) : tr('sources.bar');
   const returnValid = Number.isFinite(returnValue) && returnValue > 0 && returnValue <= returnMax;
 
   async function handleReturn(event: React.FormEvent) {
@@ -114,50 +120,36 @@ export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodL
         </div>
       )}
     >
-      <form id="reserve-return-form" onSubmit={handleReturn} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('month')}>
-            <MonthPicker
-              value={month}
-              max={currentMonth}
-              disabled={reserveBusy !== null}
-              onChange={(value) => {
-                // A different month is a different return: it gets its own request id.
-                reserveRequestId.current = null;
-                setMonth(value);
-              }}
-            />
-          </Field>
-          <Field label={t('source')}>
-            <SegmentedControl
-              label={t('source')}
-              value={returnTarget}
-              disabled={reserveBusy !== null}
-              onChange={(source) => {
-                reserveRequestId.current = null;
-                setReturnTarget(source);
-                setReturnInput('');
-              }}
-              options={OWNER_WITHDRAWAL_SOURCES.map((source) => {
-                const Icon = MONEY_SOURCE_ICONS[source];
-                return {
-                  value: source,
-                  label: tr(`sources.${source}`),
-                  icon: <Icon size={16} aria-hidden="true" />,
-                  disabled: source === 'game_club' ? !gameClubReturnable : limits.bar <= 0,
-                };
-              })}
-            />
-          </Field>
-        </div>
+      <form id="reserve-return-form" onSubmit={handleReturn} className="space-y-5">
+        <Field label={t('source')}>
+          <SegmentedControl
+            label={t('source')}
+            value={returnTarget}
+            disabled={reserveBusy !== null}
+            onChange={(source) => {
+              reserveRequestId.current = null;
+              setReturnTarget(source);
+              setReturnInput('');
+            }}
+            options={OWNER_WITHDRAWAL_SOURCES.map((source) => {
+              const Icon = MONEY_SOURCE_ICONS[source];
+              return {
+                value: source,
+                label: tr(`sources.${source}`),
+                icon: <Icon size={16} aria-hidden="true" />,
+                disabled: source === 'game_club' ? !gameClubReturnable : limits.bar <= 0,
+              };
+            })}
+          />
+        </Field>
         {returnTarget === 'game_club' ? (
-          <Field label={t('paymentMethod')} required>
-            <SegmentedControl
+          <Field label={t('paymentMethod')} required hint={methodsOverlap ? tr('returnSharedPot', { amount: currency(pot) }) : undefined}>
+            <ChoiceList
               label={t('paymentMethod')}
-              columns="auto"
-              className="grid-cols-2"
               value={returnMethod}
+              disabled={reserveBusy !== null}
               onChange={(method) => {
+                reserveRequestId.current = null;
                 setReturnMethod(method);
                 setReturnInput('');
               }}
@@ -166,12 +158,9 @@ export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodL
                 return {
                   value: method,
                   disabled: limits.game_club[method] <= 0,
-                  label: (
-                    <span className="flex flex-col items-center py-1 leading-tight">
-                      <span className="inline-flex items-center gap-1.5"><Icon size={14} aria-hidden="true" />{methodLabel(method)}</span>
-                      <span className="mt-0.5 text-xs font-normal tabular-nums opacity-80">{formatCurrency(limits.game_club[method])}</span>
-                    </span>
-                  ),
+                  icon: <Icon size={16} aria-hidden="true" />,
+                  label: methodLabel(method),
+                  detail: formatCurrency(limits.game_club[method]),
                 };
               })}
             />
@@ -181,7 +170,7 @@ export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodL
           label={`${tr('returnAmount')} (${tc('currency')})`}
           htmlFor="reserve-return-amount"
           required
-          hint={tr('returnLeft', { amount: currency(Math.max(0, returnMax)) })}
+          hint={tr('returnLeft', { bucket: bucketLabel, amount: currency(Math.max(0, returnMax)) })}
           error={returnInput && !returnValid ? tr('returnTooLarge', { amount: formatCurrency(Math.max(0, returnMax)) }) : undefined}
         >
           <div className="flex gap-2">
@@ -197,6 +186,18 @@ export function ReserveReturnModal({ limits: bucketLimits, currentMonth, methodL
               {t('takeAll')}
             </Button>
           </div>
+        </Field>
+        <Field label={tr('details.profitMonth')}>
+          <MonthPicker
+            value={month}
+            max={currentMonth}
+            disabled={reserveBusy !== null}
+            onChange={(value) => {
+              // A different month is a different return: it gets its own request id.
+              reserveRequestId.current = null;
+              setMonth(value);
+            }}
+          />
         </Field>
         {reserveError ? <InlineAlert variant="danger">{tr(`errors.${reserveError}`)}</InlineAlert> : null}
       </form>

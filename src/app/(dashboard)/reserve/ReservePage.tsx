@@ -574,6 +574,7 @@ export default function ReservePage() {
       {returnOpen ? (
         <ReserveReturnModal
           limits={returnLimits}
+          sumsHeld={sumsHeld}
           currentMonth={currentMonth}
           methodLabel={methodLabel}
           currentLoad={currentLoad}
