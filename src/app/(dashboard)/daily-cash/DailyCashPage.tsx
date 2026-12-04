@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ElementType, ty
 import { useTranslations } from 'next-intl';
 import {
   Banknote,
+  ChevronRight,
   Clock3,
   ReceiptText,
   Trash2,
@@ -42,6 +43,7 @@ import {
   SectionHeading,
   SkeletonStatus,
   StatTile,
+  TappableSurface,
   Textarea,
   toneForAmount,
   useConfirm,
@@ -89,12 +91,20 @@ function amountToInput(value: number | null | undefined): string {
   return value && value > 0 ? formatCurrencyInput(value) : '';
 }
 
-// The saved entry sits in the narrow side column from `xl`: two tiles to a row there, one row below it.
-const savedBreakdownGrid: Record<number, string> = {
-  2: 'lg:grid-cols-2',
-  3: 'lg:grid-cols-3 xl:grid-cols-2',
-  4: 'lg:grid-cols-4 xl:grid-cols-2',
-  5: 'lg:grid-cols-5 xl:grid-cols-2',
+// Amount fields share one row on wide screens; the column count follows the
+// fields shown so no cell is left alone on a row. Literal strings so Tailwind sees them.
+const paymentGrid: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-1 sm:grid-cols-2',
+  3: 'grid-cols-1 sm:grid-cols-3',
+  4: 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4',
+};
+
+// Day summary tiles: one row from `sm`, as many columns as tiles shown.
+const summaryGrid: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-1 sm:grid-cols-2',
+  3: 'grid-cols-1 sm:grid-cols-3',
 };
 
 function formatRemaining(ms: number): string {
@@ -528,21 +538,18 @@ export default function DailyCashPage() {
     );
   }
 
+  // A method the club has switched off still shows while the saved entry holds money in it,
+  // so the form adds up to what was saved and a save does not quietly drop it.
+  const holdsMoney = (amount: number | null | undefined) => Boolean(entry && (amount ?? 0) > 0);
   const paymentCards: Array<{ key: 'cash_income' | 'terminal_income' | 'card_income' | 'playstation_income'; label: string; icon: ElementType; visible: boolean }> = [
-    { key: 'cash_income', label: t('cash'), icon: Banknote, visible: enabledPaymentMethods.includes('cash') },
-    { key: 'terminal_income', label: t('terminal'), icon: PAYMENT_METHOD_ICONS.terminal, visible: enabledPaymentMethods.includes('terminal') },
-    { key: 'card_income', label: t('card'), icon: PAYMENT_METHOD_ICONS.card, visible: enabledPaymentMethods.includes('card') },
+    { key: 'cash_income', label: t('cash'), icon: Banknote, visible: enabledPaymentMethods.includes('cash') || holdsMoney(entry?.cash_income) },
+    { key: 'terminal_income', label: t('terminal'), icon: PAYMENT_METHOD_ICONS.terminal, visible: enabledPaymentMethods.includes('terminal') || holdsMoney(entry?.terminal_income) },
+    { key: 'card_income', label: t('card'), icon: PAYMENT_METHOD_ICONS.card, visible: enabledPaymentMethods.includes('card') || holdsMoney(entry?.card_income) },
     { key: 'playstation_income', label: t('playstation'), icon: PAYMENT_METHOD_ICONS.playstation, visible: true },
   ];
-
-  const savedBreakdown = entry
-    ? [
-        { label: t('cash'), amount: entry.cash_income, visible: enabledPaymentMethods.includes('cash') || entry.cash_income > 0 },
-        { label: t('terminal'), amount: entry.terminal_income, visible: enabledPaymentMethods.includes('terminal') || entry.terminal_income > 0 },
-        { label: t('card'), amount: entry.card_income, visible: enabledPaymentMethods.includes('card') || entry.card_income > 0 },
-        { label: t('playstation'), amount: entry.playstation_income ?? 0, visible: true },
-      ].filter((item) => item.visible)
-    : [];
+  const visiblePaymentCards = paymentCards.filter((card) => card.visible);
+  const showGameClubProfit = canSeeNetProfit && Boolean(financeSummary);
+  const summaryTileCount = 1 + (canSeeNetProfit ? 1 : 0) + (showGameClubProfit ? 1 : 0);
 
   return (
     <div className="space-y-4">
@@ -554,10 +561,9 @@ export default function DailyCashPage() {
         </LoadErrorAlert>
       )}
 
-      {/* Wide screens: the form on the left, what the day adds up to beside it. */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:items-start">
+      {/* One column at every width: the form, what the day adds up to, then the month. */}
       <Card as="form" onSubmit={handleSave} aria-busy={saving || undefined}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="micro-label">{t('date')}</span>
             <div className="w-full max-w-56">
@@ -571,15 +577,34 @@ export default function DailyCashPage() {
             </div>
           </div>
 
-          {entry && deadline && editable && (
-            <Badge variant="success" icon={<Clock3 size={15} aria-hidden="true" />} size="lg" className="self-start sm:self-center">
-              {isOwner ? t('ownerAccessEdit') : (
-                <>
+          {/* The saved day's status lives in the form: when and by whom, how long an admin may still edit, the owner's delete. */}
+          {entry && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Badge variant="success">{t('savedBadge')}</Badge>
+              <TappableSurface
+                href={savedEntryHref}
+                fit
+                chevron={false}
+                className={cn('min-w-0 text-sm text-gray-600', savedEntryHref && '-mx-1.5 rounded-lg px-1.5 py-1 hover:bg-gray-50')}
+              >
+                <span className="inline-flex flex-wrap items-center gap-x-1">
+                  <span>{t('createdLabel')} {formatDateTime(entry.created_at, locale)}</span>
+                  {createdByName && <span>{t('byLabel')} {createdByName}</span>}
+                  {savedEntryHref && <ChevronRight size={14} className="text-gray-400" aria-hidden="true" />}
+                </span>
+              </TappableSurface>
+              {!isOwner && editable && deadline && (
+                <Badge variant="success" icon={<Clock3 size={15} aria-hidden="true" />} className="max-w-full whitespace-normal">
                   {t('editUntil', { time: formatDateTime(deadline, locale) })}
                   <span className="ml-1 rounded-full bg-surface/70 px-2 py-0.5 tabular-nums">{formatRemaining(remainingMs)}</span>
-                </>
+                </Badge>
               )}
-            </Badge>
+              {editable && isOwner && !dayClosed && (
+                <Button variant="dangerOutline" size="sm" disabled={saving} onClick={handleDelete} icon={<Trash2 size={15} aria-hidden="true" />}>
+                  {tc('delete')}
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
@@ -589,8 +614,8 @@ export default function DailyCashPage() {
           <InlineAlert variant="warning" className="mt-4">{t('entryLocked')}</InlineAlert>
         )}
 
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {paymentCards.filter((card) => card.visible).map((card) => (
+        <div className={cn('mt-5 grid gap-4', paymentGrid[visiblePaymentCards.length])}>
+          {visiblePaymentCards.map((card) => (
             <PaymentField
               key={card.key}
               id={`daily-cash-${card.key}`}
@@ -604,19 +629,11 @@ export default function DailyCashPage() {
           ))}
         </div>
 
-        {/* After a failed load the figures are unknown, not zero: the alert above is all that shows. */}
-        {!loadFailed && (
-          <div className="mt-6 border-t border-gray-200 pt-5" aria-live="polite">
-            <p className="micro-label">{t('totalGameClubIncome')}</p>
-            <p className="display-tight mt-1.5 break-words text-[length:var(--type-stat)] leading-tight tabular-nums text-gray-950">
-              <Money amount={total} currencyClassName="text-sm font-medium text-gray-500" />
-            </p>
-          </div>
-        )}
-
-        <Field label={t('commentOptional')} htmlFor="daily-cash-comment" className="mt-6">
+        <Field label={t('commentOptional')} htmlFor="daily-cash-comment" className="mt-5">
           <Textarea
             id="daily-cash-comment"
+            rows={1}
+            className="min-h-11"
             maxLength={300}
             showCount
             placeholder={t('commentPlaceholder')}
@@ -628,83 +645,49 @@ export default function DailyCashPage() {
 
         {error && <InlineAlert variant="danger" className="mt-4">{error}</InlineAlert>}
 
-        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Button type="button" variant="ghost" disabled={saving || loadFailed || !isDirty} onClick={handleReset}>
-            {t('reset')}
-          </Button>
-          <Button type="submit" size="lg" arrow disabled={disabled} loading={saving} loadingLabel={tc('saving')}>
-            {t('saveEntry')}
-          </Button>
+        <div className="mt-5 flex flex-col gap-4 border-t border-gray-200 pt-5 sm:flex-row sm:items-end sm:justify-between">
+          {/* After a failed load the figures are unknown, not zero: the alert above is all that shows. */}
+          {!loadFailed && (
+            <div className="min-w-0" aria-live="polite">
+              <p className="micro-label">{t('totalGameClubIncome')}</p>
+              <p className="display-tight mt-1.5 break-words text-[length:var(--type-stat)] leading-tight tabular-nums text-gray-950">
+                <Money amount={total} currencyClassName="text-sm font-medium text-gray-500" />
+              </p>
+            </div>
+          )}
+          {/* Phones: Save first and full width; wider: Reset, then Save at the end. */}
+          <div className="flex flex-col-reverse gap-3 sm:ml-auto sm:flex-row sm:items-center">
+            <Button type="button" variant="ghost" disabled={saving || loadFailed || !isDirty} onClick={handleReset}>
+              {t('reset')}
+            </Button>
+            <Button type="submit" size="lg" arrow className="w-full sm:w-auto" disabled={disabled} loading={saving} loadingLabel={tc('saving')}>
+              {t('saveEntry')}
+            </Button>
+          </div>
         </div>
       </Card>
 
-      <div className="space-y-4 xl:sticky xl:top-16">
-        {summaryFailed || loadFailed ? (
-          !loadFailed && canSeeBarSales && (
-            <LoadErrorAlert retrying={saving} onRetry={() => void refreshSummary(form.date)}>
-              {t('summaryLoadError')}
-            </LoadErrorAlert>
-          )
-        ) : canSeeBarSales && (
-          <Card as="section">
-            <SectionHeading size="sm" title={t('daySummary')} description={formatDateOnly(form.date, locale)} />
-            <div className="mt-4 grid gap-2 sm:grid-cols-3 xl:grid-cols-1">
-              <StatTile variant="soft" size="sm" href={linkIfAllowed(closingStockHref(form.date))} label={t('barSales')} value={formatCurrency(barSummary.sales)} unit={tc('currency')} />
-              {/* Bar and game club profit need the expense and debt ledgers, read only for these members. */}
-              {canSeeNetProfit && (
-                <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('barProfit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
-              )}
-              {canSeeNetProfit && financeSummary && (
-                <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} />
-              )}
-            </div>
-          </Card>
-        )}
-
-      {entry && (
-        <Card as="section" padding="lg">
-          <SectionHeading
-            size="lg"
-            title={t('todayEntry')}
-            badge={<Badge variant="success">{t('savedBadge')}</Badge>}
-            action={editable && isOwner && !dayClosed ? (
-              <Button variant="dangerOutline" size="sm" disabled={saving} onClick={handleDelete} icon={<Trash2 size={15} aria-hidden="true" />}>
-                {tc('delete')}
-              </Button>
-            ) : undefined}
-          />
-
-          <div className={cn('mt-4 grid grid-cols-2 gap-3', savedBreakdownGrid[Math.min(savedBreakdown.length + 1, 5)])}>
-            {savedBreakdown.map((item) => (
-              <StatTile key={item.label} href={savedEntryHref} label={item.label} value={formatCurrency(item.amount)} unit={tc('currency')} variant="soft" size="sm" />
-            ))}
-            <StatTile
-              href={savedEntryHref}
-              label={t('total')}
-              tone="success"
-              variant="soft"
-              size="sm"
-              unit={tc('currency')}
-              value={formatCurrency(calculateManualIncome(entry))}
-            />
+      {summaryFailed || loadFailed ? (
+        !loadFailed && canSeeBarSales && (
+          <LoadErrorAlert retrying={saving} onRetry={() => void refreshSummary(form.date)}>
+            {t('summaryLoadError')}
+          </LoadErrorAlert>
+        )
+      ) : canSeeBarSales && (
+        <Card as="section">
+          <SectionHeading size="sm" title={t('daySummary')} description={formatDateOnly(form.date, locale)} />
+          <div className={cn('mt-4 grid gap-2', summaryGrid[summaryTileCount])}>
+            <StatTile variant="soft" size="sm" href={linkIfAllowed(closingStockHref(form.date))} label={t('barSales')} value={formatCurrency(barSummary.sales)} unit={tc('currency')} />
+            {/* Bar and game club profit need the expense and debt ledgers, read only for these members. */}
+            {canSeeNetProfit && (
+              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('barProfit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
+            )}
+            {showGameClubProfit && (
+              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} />
+            )}
           </div>
-
-          <div className="mt-4 flex flex-col gap-2 rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-600 sm:flex-row sm:items-center sm:justify-between">
-            <span>{t('createdLabel')} {formatDateTime(entry.created_at, locale)}</span>
-            {createdByName && <span>{t('byLabel')} {createdByName}</span>}
-          </div>
-
-          <InlineAlert variant={editable ? 'warning' : 'info'} title={t('editWindowTitle')} className="mt-4">
-            {editable
-              ? isOwner
-                ? t('ownerEditNote')
-                : t('adminEditNote', { remaining: formatRemaining(remainingMs) })
-              : t('entryLocked')}
-          </InlineAlert>
         </Card>
       )}
-      </div>
-      </div>
 
       {/* The month around the selected day: totals, missing days and a calendar to jump with. */}
       {canSeeMonth && !loadFailed && (

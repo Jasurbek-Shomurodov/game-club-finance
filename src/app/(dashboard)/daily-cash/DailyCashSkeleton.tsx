@@ -1,24 +1,48 @@
-import { FormSkeleton, HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
+import { HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { DailyCashMonthGlanceSkeleton } from './DailyCashMonthGlance';
 
 /**
- * Daily cash while the day loads: the entry form beside the day's summary
- * tiles, then the month at a glance. Keep it in step with DailyCashPage.
+ * Daily cash while the day loads, in one column like the page: the entry form
+ * (date line, a row of amount fields, a one-line comment, the total beside
+ * the buttons), the day's summary tiles in a row, then the month at a glance.
+ * Keep it in step with DailyCashPage.
  */
 export function DailyCashSkeleton({ showSummary = true, showMonth = true }: { showSummary?: boolean; showMonth?: boolean }) {
   return (
     <div className="space-y-4" aria-hidden="true">
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:items-start">
-        <FormSkeleton />
-        {showSummary && (
-          <SkeletonCard>
-            <HeadingSkeleton />
-            <div className="mt-4 grid gap-2 sm:grid-cols-3 xl:grid-cols-1">
-              {[0, 1, 2].map((index) => <Skeleton key={index} className="h-16 rounded-xl bg-gray-100" />)}
+      <SkeletonCard>
+        <div className="flex items-center gap-3">
+          <Skeleton className="h-3 w-10 bg-gray-100" />
+          <Skeleton className="h-11 w-full max-w-56 rounded-xl" />
+        </div>
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="space-y-2">
+              <Skeleton className="h-3 w-24 bg-gray-100" />
+              <Skeleton className="h-11 w-full rounded-xl" />
             </div>
-          </SkeletonCard>
-        )}
-      </div>
+          ))}
+        </div>
+        <div className="mt-5 space-y-2">
+          <Skeleton className="h-3 w-32 bg-gray-100" />
+          <Skeleton className="h-11 w-full rounded-xl bg-gray-100" />
+        </div>
+        <div className="mt-5 flex flex-col gap-4 border-t border-gray-200 pt-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-40 bg-gray-100" />
+            <Skeleton className="h-9 w-48 max-w-full rounded-lg" />
+          </div>
+          <Skeleton className="h-12 w-full rounded-xl sm:w-40" />
+        </div>
+      </SkeletonCard>
+      {showSummary && (
+        <SkeletonCard>
+          <HeadingSkeleton />
+          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {[0, 1, 2].map((index) => <Skeleton key={index} className="h-16 rounded-xl bg-gray-100" />)}
+          </div>
+        </SkeletonCard>
+      )}
       {showMonth && <DailyCashMonthGlanceSkeleton />}
     </div>
   );

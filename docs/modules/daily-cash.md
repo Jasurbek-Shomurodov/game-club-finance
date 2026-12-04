@@ -6,7 +6,7 @@
 | Area and nav | Every day. Sidebar item "Daily Cash" (`Sidebar.tsx`, feature `daily_cash`); also in the phone bottom bar (`navigation.ts`) and the command palette (`commands.ts`: page `dailyCash`, action `enterCash`). No section tabs. |
 | Who | Feature `daily_cash` (owners always; admins by default; viewers never). Owners edit any entry and delete; admins edit only within 15 minutes of creating it; shortage button owner-only; expense button needs `expenses`; day summary needs stock-count read; profit tiles need finance-total read; month glance needs owner or `reports`. |
 | Code | `src/app/(dashboard)/daily-cash/` (`DailyCashPage.tsx`, `DailyCashMonthGlance.tsx`, `DailyCashSkeleton.tsx`, `loading.tsx`); `src/app/api/daily-cash/route.ts`; `src/lib/dailyCashApi.ts`; `src/lib/calculations/dailyCash.ts`, `dailyReport.ts`, `pageGlance.ts`, `insights.ts`; `src/lib/supabase/dailyCashSummary.ts`, `dailyCashEntries.ts`, `dailyCashCollections.ts`; `src/lib/time/editWindow.ts`; `src/lib/useCollectedDay.ts`; `src/components/expenses/ExpenseModal`, `src/components/cash-shortages/CashShortageForm` |
-| Verified against | Commit `4ed28ef`, 2026-11-30 |
+| Verified against | 2026-12-04 |
 
 ## Purpose
 
@@ -19,10 +19,10 @@ Where the shift records the Game Club's takings for one business day, by payment
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | CASH-R01 | `PageHeader` titled "Daily Cash Entry" with up to three actions: Record shortage (owner), Register expense (`expenses` feature), and a Reports link to `/reports`. | `DailyCashPage.tsx` | `e2e: INC-001` (heading) / gap (actions) |
-| CASH-R02 | Wide screens: the entry form card on the left, a side column (day summary, saved entry) beside it, sticky from `xl`; one column below `xl`. | `DailyCashPage.tsx` | `e2e: UI-001` |
-| CASH-R03 | Entry form card: date picker, edit-window badge, lock alerts, one amount field per payment method, live Game Club total, comment, Reset and Save Entry buttons. | `DailyCashPage.tsx` | `e2e: INC-001` |
-| CASH-R04 | Day summary card ("Day summary", subtitle = picked date) with Bar sales, Bar profit and Game Club profit tiles; shown only to members who can read stock counts. | `DailyCashPage.tsx` | gap |
-| CASH-R05 | Saved entry card (only when the day has an entry): "Saved" badge, one tile per method, a Total tile, "Created <time> by <name>", and an edit-window note. | `DailyCashPage.tsx` | gap |
+| CASH-R02 | One column at every width: the entry form card, the day summary strip under it, then the month glance. No side column. | `DailyCashPage.tsx` | `e2e: UI-001` |
+| CASH-R03 | Entry form card: a header with the date picker and, when the day has a saved entry, its status (Saved badge, "Created <time> by <name>", the admin edit-window badge, the owner's Delete); lock alerts; one amount field per payment method, in one row on wide screens (columns follow the fields shown: 2 → two, 3 → three, 4 → two from `sm` and four from `xl`; one on phones); a compact comment that grows with its text; a footer with the live Game Club total on the left and Reset and Save Entry on the right (Save first and full width on phones). | `DailyCashPage.tsx` | `e2e: INC-001` |
+| CASH-R04 | Day summary card ("Day summary", subtitle = picked date), a full-width strip under the form, with Bar sales, Bar profit and Game Club profit tiles in one row from `sm` (as many columns as tiles shown); shown only to members who can read stock counts. | `DailyCashPage.tsx` | gap |
+| CASH-R05 | No separate saved-entry card: a saved day shows its "Saved" badge, "Created <time> by <name>", the admin edit-window badge and the owner's Delete in the form header (CASH-R03). The form's fields and total show the saved amounts, so there are no per-method or Total tiles. | `DailyCashPage.tsx` | gap |
 | CASH-R06 | Month glance card under the form: four figures, missing-days chips, a calendar heatmap, a payment-method donut and weekday bars. | `DailyCashMonthGlance.tsx` | gap |
 
 ### Figures and formulas
@@ -32,7 +32,7 @@ Where the shift records the Game Club's takings for one business day, by payment
 | CASH-R07 | The live total under the fields is `calculateGameClubIncome` of the four parsed fields (cash + terminal + card + PlayStation); it updates as the user types and is hidden after a failed load. | `calculations/dailyCash.ts` | `src/lib/calculations/dailyCash.test.ts` |
 | CASH-R08 | Bar sales, Bar profit and Game Club profit come from `calculateFinancialReportTotals` over `loadDailyCashSummary` (the day's stock totals, expenses and new debt principal) with the form's unsaved total as manual income; game club and bar are never added together. | `calculations/dailyReport.ts`, `supabase/dailyCashSummary.ts` | `src/lib/calculations/dailyReport.test.ts`, `src/lib/supabase/dailyCashSummary.test.ts` |
 | CASH-R09 | Bar profit and Game Club profit tiles show only to members with `canReadFinancialTotals` (dashboard, reports or owner_profit); others load no expense or debt rows at all. Game Club profit also needs the summary to have loaded. | `permissions.ts`, `dailyCashSummary.ts` | `src/lib/supabase/dailyCashSummary.test.ts` |
-| CASH-R10 | Saved entry Total is `calculateManualIncome(entry)`; the saved tiles show each method's stored amount. | `calculations/dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts` |
+| CASH-R10 | Removed 2026-12-04 (balanced layout): there is no saved Total tile any more. The delete confirm still names the total with `calculateManualIncome(entry)` (CASH-R30). | n/a | n/a |
 | CASH-R11 | Month to date = `dailyCashMonthGlance(...).total`, the month's entries summed over all four methods; its hint compares with the previous month over the same number of days (`monthToDateTotal`, `changeRatio`). | `calculations/pageGlance.ts` | `src/lib/calculations/pageGlance.test.ts` |
 | CASH-R12 | Average per entered day = `averagePerEnteredDay` (entered days only), hint shows the entered-day count. | `pageGlance.ts` | `src/lib/calculations/pageGlance.test.ts` |
 | CASH-R13 | Projected = `projectedTotal` (average x days in month; the actual total once the month is over; a dash before the month starts); hint shows last month's full total when above zero. | `pageGlance.ts` | `src/lib/calculations/pageGlance.test.ts` |
@@ -49,7 +49,7 @@ Where the shift records the Game Club's takings for one business day, by payment
 | CASH-R19 | Changing the date loads that day's entry into the form, or an empty form when there is none. | `DailyCashPage.tsx` | gap |
 | CASH-R20 | When the business day rolls over with the page open, an untouched form on the old today moves to the new today; a form with unsaved input stays (`useBusinessRollover`). | `useBusinessPeriod.ts` | gap |
 | CASH-R21 | Switching club empties the form to that club's business today, clears errors and closes the expense dialog; an in-flight save never paints over the new club. | `DailyCashPage.tsx` | gap |
-| CASH-R22 | Payment fields: cash, terminal and card show only when enabled for the club (`enabledPaymentMethods`); PlayStation always shows. Saved tiles also show a disabled method that holds money. | `DailyCashPage.tsx` | `qa: CASH-004`, `qa: INC-005` |
+| CASH-R22 | Payment fields: cash, terminal and card show when enabled for the club (`enabledPaymentMethods`), or when the saved entry holds money in that method (so the form total equals the saved total and a save does not drop it); PlayStation always shows. | `DailyCashPage.tsx` | `qa: CASH-004`, `qa: INC-005` |
 | CASH-R23 | The month glance shows the picked date's month (and loads the previous month for comparison); it reloads after every save or delete. | `DailyCashMonthGlance.tsx` | gap |
 
 ### Actions and forms
@@ -77,7 +77,7 @@ Where the shift records the Game Club's takings for one business day, by payment
 |---|---|---|---|
 | CASH-R38 | Bar sales tile opens `closingStockHref(date)` (`/closing-stock?date=`). | `detailLinks.ts` | gap |
 | CASH-R39 | Bar profit and Game Club profit tiles open `financialAnalysisHref(<date's month>)`. | `detailLinks.ts` | gap |
-| CASH-R40 | Every saved-entry tile (methods and Total) opens `reportsHref(dayRange(date), { category: 'income' })`. | `detailLinks.ts` | gap |
+| CASH-R40 | The "Created <time> by <name>" line in the form header opens `reportsHref(dayRange(date), { category: 'income' })`. | `detailLinks.ts` | gap |
 | CASH-R41 | Month to date opens `reportsHref(rangeThrough(monthRange, businessToday), { category: 'income' })`, the month's income cut at today. | `DailyCashPage.tsx` | gap |
 | CASH-R42 | Each link is set only when `canAccessPath` allows the target page; otherwise the figure is plain. Average, projected and days entered stay plain. | `DailyCashPage.tsx` | gap |
 
@@ -87,16 +87,16 @@ Where the shift records the Game Club's takings for one business day, by payment
 |---|---|---|---|
 | CASH-R43 | Only members with `daily_cash` reach `/daily-cash` or `/income`; the shell sends others to an allowed page. | `permissions.ts` | `src/lib/permissions.test.ts`, `e2e: AUTH-003` |
 | CASH-R44 | Every read and write is scoped to the selected `club_id`; RLS is the boundary (owner delete only, 032/036; author integrity, 084). | `DailyCashPage.tsx`, `route.ts` | `e2e: AUTH-002` (shell) / gap (this page) |
-| CASH-R45 | Admin edit window: 15 minutes from `created_at` (`canEditEntryForRole`); a live badge shows the deadline and an m:ss countdown; after it the fields lock with "entry locked". Owners see "owner access" and can always edit. Viewers cannot edit. | `time/editWindow.ts` | `src/lib/time/editWindow.test.ts` |
+| CASH-R45 | Admin edit window: 15 minutes from `created_at` (`canEditEntryForRole`); admins see a live badge with the deadline and an m:ss countdown; after it the fields lock with "entry locked". Owners see no edit-window badge or note and can always edit. Viewers cannot edit. | `time/editWindow.ts` | `src/lib/time/editWindow.test.ts` |
 | CASH-R46 | A date whose money was collected (`useCollectedDay`, migration 097) is closed to everyone: danger alert "day closed", fields and delete disabled; the database refuses it too. | `useCollectedDay.ts` | `src/lib/supabase/collectedDayLockMigration.test.ts` |
 
 ### States (loading, empty, error) and formatting
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| CASH-R47 | Loading: header stays, body is `DailyCashSkeleton` (form, summary card if allowed, month glance if allowed); `loading.tsx` uses the same skeleton. The month glance has its own body skeleton. | `DailyCashSkeleton.tsx` | gap |
+| CASH-R47 | Loading: header stays, body is `DailyCashSkeleton` in one column: the form card (date line, a row of field blocks, a one-line comment block, a footer with a total block and a button block), the summary card with three tiles in a row (`sm:grid-cols-3`) if allowed, then the month glance if allowed; `loading.tsx` uses the same skeleton. The month glance has its own body skeleton. | `DailyCashSkeleton.tsx` | gap |
 | CASH-R48 | Failed day load: `LoadErrorAlert` with retry; no saved entry, total or month glance is shown (unknown, not zero); fields disabled. | `DailyCashPage.tsx` | gap |
-| CASH-R49 | Failed summary load alone: a retryable alert in the side column; the cash form stays usable. | `DailyCashPage.tsx` | `src/lib/supabase/dailyCashSummary.test.ts` (loader) / gap (UI) |
+| CASH-R49 | Failed summary load alone: a retryable alert where the day summary would be (under the form); the cash form stays usable. | `DailyCashPage.tsx` | `src/lib/supabase/dailyCashSummary.test.ts` (loader) / gap (UI) |
 | CASH-R50 | Month glance load error shows its own retry; no entries shows "no entries"; all days entered shows "all entered". At most 10 missing chips, then "+N more". | `DailyCashMonthGlance.tsx` | gap |
 | CASH-R51 | Money uses `formatCurrency` / `Money` with "UZS"; dates use `formatDateOnly`, `formatDateTime`, `formatDateShort`, `formatYearMonth` in the app locale; all copy in en, ru, uz. | `DailyCashPage.tsx` | `e2e: I18N-003` (format, other pages) / gap |
 
