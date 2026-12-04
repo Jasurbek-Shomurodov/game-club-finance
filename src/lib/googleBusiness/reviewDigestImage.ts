@@ -3,7 +3,7 @@
 // the bot posted. Russian, like the other Telegram reports. The block and SVG
 // builders are pure; only the PNG render touches Sharp and the bundled fonts.
 
-import '@/lib/telegram/reportFontConfig';
+import { drawableReportSvg } from '@/lib/telegram/reportFontConfig';
 import sharp from 'sharp';
 import { formatDateOnly } from '@/lib/formatters';
 import type { ReviewReplyResult } from './reviewReplies';
@@ -284,7 +284,7 @@ export function buildReviewDigestSvg(
   const height = cardHeight + CARD_X * 2;
   const cardWidth = WIDTH - CARD_X * 2;
   const subtitle = [formatDateOnly(digest.digestDate, 'ru'), drawableText(digest.address) || null].filter(Boolean).join(' · ');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}">
+  return drawableReportSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}">
   <rect width="${WIDTH}" height="${height}" fill="${COLORS.page}"/>
   <g font-family="Noto Sans">
   <rect x="${CARD_X}" y="${CARD_X}" width="${cardWidth}" height="${cardHeight}" rx="28" fill="${COLORS.card}"/>
@@ -295,7 +295,7 @@ export function buildReviewDigestSvg(
   <g transform="translate(0 ${bodyTop})">${body}</g>
   <rect x="${x}" y="${footerTop}" width="${INNER}" height="1.5" fill="${COLORS.rule}"/>
   <text x="${x}" y="${footerTop + 44}" font-size="21" fill="${COLORS.faint}">${escapeXml(source.footer)}</text>
-  </g></svg>`;
+  </g></svg>`);
 }
 
 export async function renderReviewDigestPng(

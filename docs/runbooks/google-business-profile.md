@@ -77,12 +77,18 @@ cron -> /api/cron/google-review-replies (CRON_SECRET)
   is judged at the 08:00 report time (`nextDailyReportBusinessDateIso`), not
   at 07:50: both Pixel clubs start their day at 08:00, so at 07:50 they are
   still on the previous business day, and judging then sent the image on its
-  own every morning until 22 Nov 2026. The report run adds the
-  newest `awaiting_report` digest as the album's last photo, adds an
-  `🤖 ИИ-бот` line to the caption, and then records the digest as sent
-  (`reviewDigestSent` in its JSON). After a text-only report the image follows
-  on its own. If the report fails, the digest keeps waiting and goes out with
-  the report's recovery run.
+  own every morning until 22 Nov 2026. The image goes with the day's report
+  when that report is sent: the report waits for the day's daily cash and the
+  hourly runs send it once the day is closed (`telegram-report.md`), so the
+  image is held with it, and it never rides a catch-up report of an earlier
+  day. The day's report adds the newest `awaiting_report` digest as the
+  album's last photo, adds an `🤖 ИИ-бот` line to the caption, and then
+  records the digest as sent (`reviewDigestSent` in its JSON); any older
+  digest of the club still waiting stops waiting
+  (`releaseOlderAwaitingReviewDigests`), so a stale image never rides a later
+  report. After a text-only report the image follows on its own. If the
+  report fails, the digest keeps waiting and goes out with the next hourly
+  run that sends the report.
 
 - Replies are written by the assistant's model chain (`ASSISTANT_PROVIDER`,
   `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, optional `ASSISTANT_MODEL`). Without

@@ -29,7 +29,7 @@ import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../c
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { LowStockProduct, LowStockProductInput } from '../calculations/stock';
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
-import { summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
+import { summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -122,6 +122,21 @@ export interface DailyFinanceReportInput {
    * when any of it could not be read; the caption then leaves the lines out.
    */
   moneyWhereabouts?: MoneyWhereabouts;
+  /**
+   * What happened to collected money this month, Game Club money only (the
+   * bar's line is not in it, as in `moneyWhereabouts.collected`): taken from
+   * the till, paid out of it and moved into the reserve, all positive.
+   * `collected - spent - toReserve` is `moneyWhereabouts.collected`. Absent
+   * when the moves could not be read.
+   */
+  collectedMoney?: DailyFinanceCollectedMoney;
+}
+
+/** The month's collected money in three totals (`summarizeCollectedMoney`'s Game Club totals). */
+export interface DailyFinanceCollectedMoney {
+  collected: number;
+  spent: number;
+  toReserve: number;
 }
 
 /** A Game Club payment method on the report day. */
@@ -989,7 +1004,17 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     moneyWhereabouts: rows.collectedMoves && rows.reserveHoldings
       ? summarizeMoneyWhereabouts({ left: monthMoney.byMethod, collectedMoves: rows.collectedMoves, reserve: rows.reserveHoldings })
       : undefined,
+    collectedMoney: rows.collectedMoves ? reportCollectedMoney(rows.collectedMoves) : undefined,
   };
+}
+
+/**
+ * The month's collected money for the month image: the Game Club totals of the
+ * same moves `moneyWhereabouts.collected` is what is left of.
+ */
+function reportCollectedMoney(moves: readonly CollectedMoneyMove[]): DailyFinanceCollectedMoney {
+  const { collected, spent, toReserve } = summarizeCollectedMoney(moves);
+  return { collected: collected.total, spent: spent.total, toReserve: toReserve.total };
 }
 
 export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput): string {

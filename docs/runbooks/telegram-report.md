@@ -14,16 +14,58 @@ Supabase data -> calculations -> SVG -> PNG -> Telegram sendPhoto
   -> delivery status saved
 ```
 
-Supabase Cron owns the production schedule. It runs daily at `03:00 UTC`, which
-is `08:00 Asia/Tashkent`, and invokes the production endpoint without a date.
-Each target then reports its own club's most recently closed business day: the
-day before `serverTodayIso(now, clubs.business_day_start_hour)`. A club whose
-business day starts after 08:00 is still in yesterday's business day when the
-cron runs, so it receives the report for the day before yesterday; move the
-cron later if such a club needs yesterday's report. Migration
-`041_supabase_daily_report_cron_and_delivery_audit.sql` creates the named job and
-reads its bearer credential from Supabase Vault; migration
-`073_daily_report_cron_0800_tashkent.sql` idempotently reschedules it to 08:00.
+Supabase Cron owns the production schedule. It runs every hour on the hour
+(`0 * * * *`) and invokes the production endpoint without a date. Each target
+then reports its own club's most recently closed business day: the day before
+`serverTodayIso(now, clubs.business_day_start_hour)`. That report is first due
+at `03:00 UTC`, which is `08:00 Asia/Tashkent`, of the day after it
+(`scheduledReportDueAt` in `src/lib/telegram/reportSchedule.ts`); an earlier
+hourly run never sends it, even for a club whose day starts before 08:00. A
+club whose business day starts after 08:00 is still in yesterday's business
+day at 08:00, so it receives the report for the day before yesterday.
+
+The report waits for the day to be closed. A scheduled run sends a business
+date only once the club has a `daily_cash_entries` row for it (an all-zero row
+counts; the bar's closing count is not needed, since clubs skip it on some
+days). Until then the run claims, builds and sends nothing for that club,
+returns `status: "waiting_day_close"` and logs
+`telegram_report_delivery_skipped` with reason `day_not_closed`; the next hour
+tries again. Example: on 4 Dec 2026 Algoritm's daily cash for 3 Dec was saved
+at 09:52, so its report goes out at 10:00, with the waiting "AI bot" image in
+its album, and the owner bot's morning messages for 3 Dec follow it (they go
+for the run's primary date itself, whatever the club's start hour). Each run
+also looks back over the two business dates before its own
+(`scheduledReportCandidates`, `REPORT_CATCH_UP_DAYS = 3`). The primary date
+goes first; then a date that was closed late and whose `scheduled` delivery
+is neither `sent` nor `manual_review` is caught up, newest to oldest, without
+the owner-bot message and without the AI bot image. A delivery is only
+started with at least 20 seconds left before the run's deadline
+(`DELIVERY_START_RESERVE_MS`): otherwise nothing is claimed, the primary
+answers `status: "deferred_no_time"` (logged as `telegram_report_delivery_skipped`
+with that reason), a catch-up is left out silently, and the next hourly run
+takes them. A day closed more than three business days late gets no
+scheduled report; send it with a forced resend. If the closed-day or ledger
+read fails, that target fails closed (`stage: "day_closed"`, HTTP 500, log
+`telegram_report_day_closed_check_failed`) and the next hour retries. Since
+delivery stays once per business date and target, the other hourly runs of
+the day find the report `already_sent`.
+
+A failed scheduled send (a retryable Telegram or build failure, ledger status
+`failed`) is retried by the next hourly runs, after any `retry_after`, for as
+long as its date is within the three business days looked back over. Do not
+force a resend for it unless a duplicate is acceptable: the hourly retry may
+send it too. Only `manual_review` needs a person (see "Delivery safety
+model").
+
+The internet payment reminder still keys off the send day, so a report held
+past midnight (the day closed after 00:00) does not carry the reminder meant
+for that day. This is accepted.
+
+Migration `041_supabase_daily_report_cron_and_delivery_audit.sql` creates the
+named job and reads its bearer credential from Supabase Vault; migration
+`073_daily_report_cron_0800_tashkent.sql` moved it to 08:00 and
+`206_daily_report_cron_hourly.sql` idempotently reschedules it to every hour.
+`scripts/restore-cron-jobs.sql` recreates the hourly job after a restore.
 
 The retry route files are recovery entry points, not independent production
 schedules. They are separate Vercel functions, so `vercel.json` lists the same
@@ -167,6 +209,15 @@ it would overstate the reserve. If any of it cannot be read, or the database has
 no reserve (136), the four lines are left out and the report is still sent. The flags (internet, promo bonuses,
 write-offs, corrections, money checks) follow unchanged.
 
+The month image ("ИТОГИ МЕСЯЦА") opens with the same four figures as a card,
+"ГДЕ ДЕНЬГИ" (`moneyWhereaboutsSection`): У АДМИНИСТРАТОРА, СОБРАНО,
+В РЕЗЕРВЕ (the dollars as `+ $N` under it) and ВСЕГО ДЕНЕГ, with a line under
+them for the month's collected money: Собрано, Потрачено, В резерв and
+Осталось (`collectedMoney`, the Game Club totals of `summarizeCollectedMoney`
+over the same moves; collected − spent − moved to reserve is the СОБРАНО
+figure). No extra database read. When the four caption lines are left out the
+card is too, and the month image is exactly as it was without it.
+
 ## "Оплаты за день" (payments of the day) section
 
 The day image has a card under the Club / Bar breakdown, above "Стоит
@@ -266,10 +317,12 @@ database trigger -> entry_audit_logs row, notice_pending = true (183)
 - A page call sends one round of up to 10 notices, every send finished within
   45 s of the request (the route's `maxDuration` is 60 s); the rest waits. One
   "withdraw all" (142) of several methods and the bar is one message.
-- Safety net: after every report is sent, the cron unmarks all clubs' pending
-  rows older than 3 days (`expire_activity_notices`, also for clubs with no
-  group), then sends one round of up to 10 per configured club, every send
-  bounded by the run's deadline. The rest waits for the next page call or night.
+- Safety net: at the end of every scheduled or forced run (hourly, after any
+  report it sends, and also when every report is held or already sent), the
+  cron unmarks all clubs' pending rows older than 3 days
+  (`expire_activity_notices`, also for clubs with no group), then sends one
+  round of up to 10 per configured club, every send bounded by the run's
+  deadline. The rest waits for the next page call or the next hourly run.
 - Without a bot token or any group for the club nothing is claimed. Nothing
   before migration 183 is announced.
 
@@ -338,7 +391,12 @@ delivery. Dry runs cannot be combined with forced delivery.
 non-dry-run) request with an explicit `date` must name a day strictly before
 the target club's current business date; otherwise it returns HTTP 400 without
 claiming the once-per-day `scheduled` slot, which a partial report would
-otherwise burn. Use `dryRun=1` to preview an open day.
+otherwise burn. Use `dryRun=1` to preview an open day. Such a request is also
+held as `waiting_day_close` while that date has no daily cash entry, and it
+never catches up other dates.
+
+Dry runs and forced resends never check whether the day is closed: a dry run
+previews whatever is saved, and a forced resend sends it as it is.
 
 An intentional resend must specify exactly one date, one target, `force=1`, and
 a caller-generated UUID:

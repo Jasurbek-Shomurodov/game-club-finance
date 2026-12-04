@@ -42,3 +42,12 @@ writeFileSync(configPath, `<?xml version="1.0"?>
 process.env.FONTCONFIG_FILE = configPath;
 process.env.FONTCONFIG_PATH = configDirectory;
 
+
+/**
+ * The bundled Noto Sans files have no minus sign (U+2212), which amounts and
+ * deltas carry for negative values; Pango then draws a missing-glyph box. An
+ * image uses the en dash the fonts do have. Text reports keep the real minus.
+ */
+export function drawableReportSvg(svg: string): string {
+  return svg.replaceAll('\u2212', '\u2013');
+}

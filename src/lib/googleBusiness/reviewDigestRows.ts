@@ -131,3 +131,23 @@ export async function recordReviewDigestResend(
     .eq('digest_date', digestDate);
   if (error) throw error;
 }
+
+/**
+ * Stops every digest of the club older than `digestDate` waiting for the
+ * report. The report carries only the newest waiting digest, so an older one
+ * still waiting is stale and must never ride a later report. Changes only the
+ * waiting flag.
+ */
+export async function releaseOlderAwaitingReviewDigests(
+  supabase: SupabaseClient,
+  clubId: string,
+  digestDate: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('google_review_digests')
+    .update({ awaiting_report: false })
+    .eq('club_id', clubId)
+    .eq('awaiting_report', true)
+    .lt('digest_date', digestDate);
+  if (error) throw error;
+}

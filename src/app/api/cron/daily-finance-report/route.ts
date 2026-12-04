@@ -27,7 +27,16 @@ import {
 } from '@/lib/googleBusiness/reviewDigestPhoto';
 import { deliverActivityNotices, expireActivityNotices } from '@/lib/telegram/activityDelivery';
 import { sendOwnerBotMorningMessages } from '@/lib/telegram/ownerBot/morning';
-import { completeReviewDigest, recordReviewDigestResend } from '@/lib/googleBusiness/reviewDigestRows';
+import {
+  closedBusinessDates,
+  scheduledReportCandidates,
+  settledScheduledDates,
+} from '@/lib/telegram/reportSchedule';
+import {
+  completeReviewDigest,
+  recordReviewDigestResend,
+  releaseOlderAwaitingReviewDigests,
+} from '@/lib/googleBusiness/reviewDigestRows';
 import {
   beginReportDispatch,
   claimReportDelivery,
@@ -47,6 +56,10 @@ export const maxDuration = 60;
 // Stop starting new build/Telegram attempts once less than this much of
 // maxDuration remains, leaving time to record the outcome in the ledger.
 const FINALIZE_RESERVE_MS = 15_000;
+// A scheduled delivery is only started (claimed) with at least this much time
+// left before the deadline, so a claim is never left half done; otherwise the
+// next hourly run takes it.
+const DELIVERY_START_RESERVE_MS = 20_000;
 // Activity notices a page's call left pending go out after the report, one
 // round this size per club, so the report never competes with them for the
 // group's Telegram rate limit or this run's time. The rest waits for the
@@ -223,11 +236,21 @@ export async function GET(request: NextRequest) {
     // last closed business day. A scheduled (non-forced) send for an explicit
     // date must also be for a closed day: a still-open day would burn the
     // one-per-day `scheduled` ledger slot on a partial report.
+    // The cron runs hourly. A scheduled run without a date takes the newest
+    // business date whose report is due (primary) and the ones before it
+    // (catch-up, `scheduledReportCandidates`); a date is only delivered once
+    // the admin has saved its daily cash.
     const now = new Date(requestStartedAt);
     const scheduledDelivery = !dryRun && force !== '1';
     const resolvedTargets = await Promise.all(targets.map(async (target) => {
       if (requestedDate !== null && !scheduledDelivery) {
-        return { target, businessDate: requestedDate, currentBusinessDate: null, lastClosedBusinessDate: null };
+        return {
+          target,
+          businessDate: requestedDate,
+          catchUpDates: [] as string[],
+          currentBusinessDate: null,
+          lastClosedBusinessDate: null,
+        };
       }
       try {
         const startHour = await retryReportBuild(
@@ -235,9 +258,14 @@ export async function GET(request: NextRequest) {
           { attempts: 3, delayMs: 200, deadlineAt },
         );
         const lastClosedBusinessDate = previousClubBusinessDateIso(now, startHour);
+        const candidates = requestedDate === null && scheduledDelivery
+          ? scheduledReportCandidates(now, startHour)
+          : null;
         return {
           target,
-          businessDate: requestedDate ?? lastClosedBusinessDate,
+          businessDate: requestedDate
+            ?? (candidates ? candidates[candidates.length - 1] ?? null : lastClosedBusinessDate),
+          catchUpDates: candidates ? candidates.slice(0, -1) : [],
           currentBusinessDate: serverTodayIso(now, startHour),
           lastClosedBusinessDate,
         };
@@ -337,18 +365,19 @@ export async function GET(request: NextRequest) {
     const botToken = requireEnv('TELEGRAM_BOT_TOKEN');
     // The owner bot's morning message for a club whose scheduled report is
     // delivered (docs/runbooks/owner-money-bot.md). Once per club, date and
-    // owner, recorded in the database, so the retry runs complete a missed
+    // owner, recorded in the database, so the hourly runs complete a missed
     // one and never send it twice. It never throws and never fails the report;
-    // a forced resend, or a run for any day but the club's last closed one,
-    // does not send it.
+    // a forced resend, a catch-up, or a run for any day but the one that earns
+    // it does not send it.
     const sendOwnerMessages = async (
       clubId: string,
       businessDate: string,
-      lastClosedBusinessDate: string | null | undefined,
+      ownerBotDate: string | null | undefined,
     ) => {
-      // Only for the day the morning report covers: a scheduled run for an
-      // older date (?date=…) must not give owners live buttons for that day.
-      if (!scheduledDelivery || !lastClosedBusinessDate || businessDate !== lastClosedBusinessDate) return null;
+      // Only for the day the morning report covers (a scheduled run's primary
+      // date): an older date (?date=… or a catch-up) must not give owners live
+      // buttons for that day.
+      if (!scheduledDelivery || !ownerBotDate || businessDate !== ownerBotDate) return null;
       try {
         const sent = await sendOwnerBotMorningMessages(supabase, { clubId, businessDate, now, deadlineAt });
         return sent.skipped ? null : { sent: sent.sent, alreadySent: sent.alreadySent, failed: sent.failed };
@@ -357,11 +386,19 @@ export async function GET(request: NextRequest) {
         return null;
       }
     };
-    const results = await Promise.all(resolvedTargets.map(async (resolved) => {
-      if ('error' in resolved || resolved.businessDate === null) {
-        return businessDateFailure(resolved);
-      }
-      const { target, businessDate } = resolved;
+    // One scheduled or forced delivery of one business date to one target:
+    // claim, build, dispatch, send, finalize, then the owner bot.
+    // `ownerBotDate` is the date whose delivery earns the owner bot's morning
+    // message; `carriesReviewDigest` lets a scheduled delivery take the waiting
+    // AI bot image (a catch-up never does).
+    const deliver = async (
+      target: TelegramReportTarget,
+      businessDate: string,
+      { ownerBotDate, carriesReviewDigest }: {
+        ownerBotDate: string | null | undefined;
+        carriesReviewDigest: boolean;
+      },
+    ) => {
       let claim: ReportDeliveryClaim;
       let claimAttempts = 0;
 
@@ -397,7 +434,7 @@ export async function GET(request: NextRequest) {
           deliveryId: claim.deliveryId,
           reason: 'already_sent',
         });
-        const ownerBotMessages = await sendOwnerMessages(target.clubId, businessDate, resolved.lastClosedBusinessDate);
+        const ownerBotMessages = await sendOwnerMessages(target.clubId, businessDate, ownerBotDate);
         return {
           ok: true,
           target: target.key,
@@ -596,7 +633,7 @@ export async function GET(request: NextRequest) {
           const dated = await loadReviewDigestPhotoForReport(supabase, target.clubId, businessDate, startHour);
           reviewDigest = dated;
           reviewDigestResent = dated !== null && !dated.awaitingReport;
-        } else {
+        } else if (carriesReviewDigest) {
           reviewDigest = await loadAwaitingReviewDigestPhoto(supabase, target.clubId);
         }
       } catch (error) {
@@ -786,6 +823,9 @@ export async function GET(request: NextRequest) {
           try {
             if (!reviewDigestResent) {
               await completeReviewDigest(supabase, target.clubId, reviewDigest.digestDate, digestResult);
+              // Only the newest waiting digest rides; an older one still
+              // waiting is stale and must never ride a later report.
+              await releaseOlderAwaitingReviewDigests(supabase, target.clubId, reviewDigest.digestDate);
             } else if ('error' in digestResult) {
               logDeliveryEvent('error', 'telegram_report_review_digest_failed', {
                 businessDate,
@@ -807,7 +847,7 @@ export async function GET(request: NextRequest) {
             });
           }
         }
-        const ownerBotMessages = await sendOwnerMessages(target.clubId, businessDate, resolved.lastClosedBusinessDate);
+        const ownerBotMessages = await sendOwnerMessages(target.clubId, businessDate, ownerBotDate);
         return {
           ok: true,
           target: target.key,
@@ -880,7 +920,114 @@ export async function GET(request: NextRequest) {
           ...failure,
         };
       }
-    }));
+    };
+
+    // A scheduled date whose daily cash is not saved yet is held: nothing is
+    // claimed, built or sent, and a later hourly run sends it once it is.
+    const waitingForDayClose = (target: TelegramReportTarget, businessDate: string) => {
+      logDeliveryEvent('info', 'telegram_report_delivery_skipped', {
+        businessDate,
+        target: target.key,
+        reason: 'day_not_closed',
+      });
+      return {
+        ok: true,
+        target: target.key,
+        businessDate,
+        status: 'waiting_day_close',
+        skipped: true,
+      };
+    };
+
+    // Too little of the run is left to start a delivery safely: nothing is
+    // claimed, and the next hourly run sends it.
+    const deferredNoTime = (target: TelegramReportTarget, businessDate: string) => {
+      logDeliveryEvent('warn', 'telegram_report_delivery_skipped', {
+        businessDate,
+        target: target.key,
+        reason: 'deferred_no_time',
+        msLeft: deadlineAt - Date.now(),
+      });
+      return {
+        ok: true,
+        target: target.key,
+        businessDate,
+        status: 'deferred_no_time',
+        skipped: true,
+      };
+    };
+    const hasTimeToDeliver = () => deadlineAt - Date.now() >= DELIVERY_START_RESERVE_MS;
+
+    type TargetResult =
+      | Awaited<ReturnType<typeof deliver>>
+      | ReturnType<typeof waitingForDayClose>
+      | ReturnType<typeof deferredNoTime>
+      | ReturnType<typeof businessDateFailure>;
+
+    const deliverTarget = async (resolved: (typeof resolvedTargets)[number]): Promise<TargetResult[]> => {
+      if ('error' in resolved) return [businessDateFailure(resolved)];
+      const { target, businessDate, catchUpDates, lastClosedBusinessDate } = resolved;
+      // Nothing is due yet for this club.
+      if (businessDate === null) return [];
+      if (!scheduledDelivery) {
+        return [await deliver(target, businessDate, {
+          ownerBotDate: lastClosedBusinessDate,
+          carriesReviewDigest: true,
+        })];
+      }
+
+      let closed: Set<string>;
+      let settled: Set<string>;
+      try {
+        [closed, settled] = await Promise.all([
+          retryReportBuild(
+            () => closedBusinessDates(supabase, target.clubId, [...catchUpDates, businessDate]),
+            { attempts: 3, delayMs: 200, deadlineAt },
+          ),
+          retryReportBuild(
+            () => settledScheduledDates(supabase, target.key, target.clubId, catchUpDates),
+            { attempts: 3, delayMs: 200, deadlineAt },
+          ),
+        ]);
+      } catch (error) {
+        // Fail closed: send nothing for this target; the next hour retries.
+        const failure = failurePayload('day_closed', error);
+        logDeliveryEvent('error', 'telegram_report_day_closed_check_failed', {
+          businessDate,
+          target: target.key,
+          error: failure.message,
+        });
+        return [{ ok: false, target: target.key, businessDate, ...failure }];
+      }
+
+      // The primary date first: the day's report, with the waiting AI bot
+      // image and the owner bot's morning message. Without a date that is the
+      // run's primary date itself; a scheduled run for an explicit date only
+      // earns the morning message when it is the club's last closed day.
+      const delivered: TargetResult[] = [];
+      if (!closed.has(businessDate)) {
+        delivered.push(waitingForDayClose(target, businessDate));
+      } else if (!hasTimeToDeliver()) {
+        delivered.push(deferredNoTime(target, businessDate));
+      } else {
+        delivered.push(await deliver(target, businessDate, {
+          ownerBotDate: requestedDate === null ? businessDate : lastClosedBusinessDate,
+          carriesReviewDigest: true,
+        }));
+      }
+      // Then catch-up dates, newest to oldest: only a closed day whose
+      // scheduled report never went out, with no AI bot image and no morning
+      // message. Left out of the results otherwise (also when time runs
+      // short), so the hourly runs stay quiet.
+      for (const catchUpDate of [...catchUpDates].reverse()) {
+        if (!closed.has(catchUpDate) || settled.has(catchUpDate)) continue;
+        if (!hasTimeToDeliver()) break;
+        delivered.push(await deliver(target, catchUpDate, { ownerBotDate: null, carriesReviewDigest: false }));
+      }
+      return delivered;
+    };
+
+    const results = (await Promise.all(resolvedTargets.map(deliverTarget))).flat();
     // Safety net for activity notices (183), after every report is out: drop
     // what is too old for any club, then one small round per club. Every send
     // must end by the run's deadline; unsent rows go back to pending.
@@ -893,6 +1040,11 @@ export async function GET(request: NextRequest) {
     })));
 
     const hasFailure = results.some((result) => !result.ok);
+    // Catch-up deliveries can give one target several results; the top-level
+    // date is then the one they share, or null.
+    const resultDates = new Set(results.map((result) => result.businessDate));
+    const batchBusinessDate = requestedDate
+      ?? (results.length === 0 ? responseBusinessDate : resultDates.size === 1 ? [...resultDates][0] : null);
     const singleResult = results.length === 1 ? results[0] : null;
     const singleStatus = singleResult && 'status' in singleResult
       ? singleResult.status
@@ -903,7 +1055,7 @@ export async function GET(request: NextRequest) {
       : null;
 
     logDeliveryEvent(hasFailure ? 'error' : 'info', 'telegram_report_delivery_batch_completed', {
-      businessDate: responseBusinessDate,
+      businessDate: batchBusinessDate,
       force: force === '1',
       targets: results.map((result) => ({
         target: result.target,
@@ -914,7 +1066,7 @@ export async function GET(request: NextRequest) {
 
     return jsonNoStore({
       ok: !hasFailure,
-      businessDate: responseBusinessDate,
+      businessDate: batchBusinessDate,
       forced: force === '1',
       status: singleStatus,
       format: singleFormat,

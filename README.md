@@ -124,8 +124,9 @@ PNG, with a safe text fallback when rendering fails before dispatch:
 Supabase data → calculations → SVG → PNG → Telegram sendPhoto → delivery status saved
 ```
 
-Supabase Cron runs it at `03:00 UTC` (`08:00 Asia/Tashkent`) for the previous
-Tashkent business date. Delivery is idempotent, and uncertain post-dispatch
+Supabase Cron runs it every hour on the hour. Each club's report for the
+previous Tashkent business date is due from `08:00 Asia/Tashkent` (`03:00 UTC`)
+and goes out once that day's daily cash is saved. Delivery is idempotent, and uncertain post-dispatch
 outcomes are held for manual review rather than automatically resent. See the
 [Telegram report runbook](docs/runbooks/telegram-report.md) for configuration,
 deployment order, previewing, recovery, and intentional resend procedures.

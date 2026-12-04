@@ -227,8 +227,17 @@ that business date, with its buttons, from the owner bot
   ledger row is final, catches every error and only logs it (events
   `owner_bot_morning_*`, without the token or Telegram ids). The cron's answer
   shows `ownerBotMessages: { sent, alreadySent, failed }` per club.
-- A forced resend (`force=1`), a dry run and a scheduled run for an older
-  `?date=` do not send it, so owners never get live buttons for an old day. Without
+- The report cron runs hourly and holds a report until its day's daily cash
+  is saved (`docs/runbooks/telegram-report.md`), so the morning message for
+  the run's primary date (the day the report covers, whatever the club's
+  start hour) goes out right after the held report, at the first hour the day
+  is closed. Each
+  later hourly run that finds the report already sent completes what is still
+  missing (a released claim is tried again every hour) until the club moves to
+  its next business date.
+- A forced resend (`force=1`), a dry run, a scheduled run for an older
+  `?date=` and a catch-up of an earlier day do not send it, so owners never get
+  live buttons for an old day. Without
   `TELEGRAM_OWNER_BOT_TOKEN` it is skipped silently (`ownerBotMessages: null`).
 - No evening reminder for unmarked lines yet.
 
@@ -255,7 +264,7 @@ unthrottled 190 function: without 191, `/link` fails instead.
 - 🍺 Бар → 🏦 В резерв → ✅ Да: Reserve shows a bar deposit for the business
   date with the comment `Telegram`. ✏️ Другая сумма: answer the question with
   `500 000`; the confirmation arrives below.
-- After 08:00 the cron's response lists `ownerBotMessages` per club, and each
+- Once the day is closed (from 08:00) the cron's response lists `ownerBotMessages` per club, and each
   linked owner has one morning message per club; running the retry alias again
   sends nothing new.
 - Vercel function logs for `/api/telegram/owner-bot` show

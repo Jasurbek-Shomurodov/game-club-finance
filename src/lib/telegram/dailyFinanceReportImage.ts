@@ -2,15 +2,16 @@ import './reportFontConfig';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { formatCurrency, formatDayMonthShort } from '../formatters';
+import { formatCurrency, formatDayMonthShort, formatDollars } from '../formatters';
 import type { LowStockProduct } from '../calculations/stock';
 import { BAR_COST_TARGET, OTHER_CATEGORY } from '../calculations/financialAnalysis';
 import { BAR_LEFT, GAME_CLUB_LEFT, type DrillSankey } from '../calculations/sankeyDrill';
 import { layoutSankey } from '../sankeyLayout';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { MoneyCheck } from '../calculations/moneyChecks';
-import { hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
-import { REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
+import type { MoneyWhereabouts } from '../calculations/collectedMoney';
+import { hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
+import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
 const WIDTH = 1600;
 const PAGE_X = 40;
@@ -170,6 +171,118 @@ function monthMoneyTile(
 const MONTH_MONEY_TILE_HEIGHT = 152;
 
 /**
+ * A rounded bar split into each part's share of their positive sum, in the
+ * order given. A part at or below zero takes no room; with nothing positive
+ * the bar is empty. `id` names its clip path and must be unique in the image.
+ */
+function shareBar(
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  parts: readonly { amount: number; color: string }[],
+): string {
+  const positiveTotal = parts.reduce((sum, part) => sum + Math.max(0, part.amount), 0);
+  let partX = x;
+  const segments = positiveTotal > 0
+    ? parts.filter((part) => part.amount > 0).map((part) => {
+      const partWidth = (part.amount / positiveTotal) * width;
+      const segment = `<rect x="${partX}" y="${y}" width="${Math.max(0, partWidth - 3)}" height="14" fill="${part.color}"/>`;
+      partX += partWidth;
+      return segment;
+    }).join('')
+    : '';
+  return `<rect x="${x}" y="${y}" width="${width}" height="14" rx="7" fill="${BORDER}"/>
+    <clipPath id="${id}"><rect x="${x}" y="${y}" width="${width}" height="14" rx="7"/></clipPath>
+    <g clip-path="url(#${id})">${segments}</g>`;
+}
+
+const COLLECTED_MONEY_LINE_HEIGHT = 84;
+
+/**
+ * What happened to collected money this month, on one inset line: taken from
+ * the till, paid out of it, moved into the reserve, and what is left of it
+ * (the "СОБРАНО" tile's figure).
+ */
+function collectedMoneyLine(
+  x: number,
+  y: number,
+  width: number,
+  month: DailyFinanceCollectedMoney,
+  left: number,
+  leftColor: string,
+): string {
+  const titleWidth = 324;
+  const figures = [
+    { label: 'Собрано', amount: month.collected, color: INK },
+    { label: 'Потрачено', amount: month.spent, color: RED },
+    { label: 'В резерв', amount: month.toReserve, color: TEAL },
+    { label: 'Осталось', amount: left, color: leftColor },
+  ];
+  const columnWidth = (width - titleWidth) / figures.length;
+  const columns = figures.map((figure, index) => {
+    const columnX = x + titleWidth + index * columnWidth;
+    // Nothing moved reads muted; a figure below zero is always red.
+    const color = figure.amount === 0 ? MUTED : figure.amount < 0 ? RED : figure.color;
+    return `<line x1="${columnX}" y1="${y + 18}" x2="${columnX}" y2="${y + COLLECTED_MONEY_LINE_HEIGHT - 18}" stroke="${BORDER}" stroke-width="2"/>
+    <text x="${columnX + 20}" y="${y + 33}" font-size="15" fill="${MUTED}">${escapeXml(figure.label)}</text>
+    ${moneyText(columnX + 20, y + 63, figure.amount, 22, color)}`;
+  }).join('\n    ');
+
+  return `${card(x, y, width, COLLECTED_MONEY_LINE_HEIGHT, INSET)}
+    <text x="${x + 24}" y="${y + 48}" font-size="16" font-weight="800" fill="${MUTED}">СОБРАННЫЕ ДЕНЬГИ ЗА МЕСЯЦ</text>
+    ${columns}`;
+}
+
+/**
+ * "Where the money is" at the end of the report date, as Reports' cards and
+ * the album caption: with the admin, collected, in the reserve (its dollars
+ * beside it, never converted) and the three together; under them, what
+ * happened to collected money this month when the moves are known.
+ */
+function moneyWhereaboutsSection(
+  value: MoneyWhereabouts,
+  collectedMoney: DailyFinanceCollectedMoney | undefined,
+  y: number,
+): { svg: string; height: number } {
+  const innerX = PAGE_X + 28;
+  const innerWidth = PAGE_WIDTH - 56;
+  const gap = 16;
+  const hasDollars = value.reserveUsd !== 0;
+  const places = [
+    { label: 'У АДМИНИСТРАТОРА', color: GREEN, fill: '#142A20', glyph: GLYPH_USER, amount: value.kassa, footer: 'в кассе' },
+    { label: 'СОБРАНО', color: AMBER, fill: '#2D2518', glyph: GLYPH_WALLET, amount: value.collected, footer: 'у инкассатора' },
+    { label: 'В РЕЗЕРВЕ', color: TEAL, fill: '#132A2E', glyph: GLYPH_SAFE, amount: value.reserveSums,
+      footer: hasDollars ? `+ ${formatDollars(value.reserveUsd)}` : 'резерв владельцев' },
+  ];
+  const tiles = [
+    ...places,
+    { label: 'ВСЕГО ДЕНЕГ', color: SLATE, fill: INSET, glyph: GLYPH_BARS, amount: value.totalSums,
+      footer: hasDollars ? 'без долларов' : 'в трёх местах' },
+  ];
+  const barY = y + 68;
+  const tilesY = barY + 36;
+  const tileWidth = (innerWidth - gap * (tiles.length - 1)) / tiles.length;
+  const tilesSvg = tiles.map((tile, index) => monthMoneyTile(
+    innerX + index * (tileWidth + gap), tilesY, tileWidth, tile.color, tile.fill, tile.glyph,
+    tile.label, tile.amount, tile.footer,
+  )).join('\n    ');
+  const lineY = tilesY + MONTH_MONEY_TILE_HEIGHT + gap;
+  const contentBottom = collectedMoney ? lineY + COLLECTED_MONEY_LINE_HEIGHT : tilesY + MONTH_MONEY_TILE_HEIGHT;
+  const height = contentBottom + 28 - y;
+
+  return {
+    height,
+    svg: `${card(PAGE_X, y, PAGE_WIDTH, height)}
+    <text x="${innerX}" y="${y + 44}" font-size="19" font-weight="800" fill="${INK}">ГДЕ ДЕНЬГИ</text>
+    <text x="${PAGE_X + PAGE_WIDTH - 28}" y="${y + 44}" text-anchor="end" font-size="16" fill="${MUTED}">на конец дня</text>
+    ${shareBar('whereaboutsShare', innerX, barY, innerWidth, places)}
+    ${tilesSvg}${collectedMoney ? `
+    ${collectedMoneyLine(innerX, lineY, innerWidth, collectedMoney, value.collected, places[1].color)}` : ''}`,
+  };
+}
+
+/**
  * Where the month's money is (Game Club money per payment method) and what was
  * deliberately moved out of the businesses (investments, the owner reserve,
  * owner withdrawals, salaries).
@@ -186,15 +299,6 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
 
   // Share bar: each method's part of the money the club holds.
   const barY = y + 108;
-  let barX = innerX;
-  const segments = positiveTotal > 0
-    ? methods.filter((method) => method.amount > 0).map((method) => {
-      const width = (method.amount / positiveTotal) * innerWidth;
-      const segment = `<rect x="${barX}" y="${barY}" width="${Math.max(0, width - 3)}" height="14" fill="${method.color}"/>`;
-      barX += width;
-      return segment;
-    }).join('')
-    : '';
   const share = (amount: number) => (positiveTotal > 0 && amount > 0
     ? `${Math.round((amount / positiveTotal) * 100)}% денег клуба`
     : 'за месяц');
@@ -235,9 +339,7 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
     <text x="${PAGE_X + PAGE_WIDTH - 28}" y="${y + 44}" text-anchor="end" font-size="16" fill="${MUTED}">с 1-го числа</text>
     <text x="${innerX}" y="${y + 90}" font-size="16" font-weight="800" fill="${MUTED}">ГДЕ ДЕНЬГИ КЛУБА</text>
     <text x="${PAGE_X + PAGE_WIDTH - 28}" y="${y + 90}" text-anchor="end" font-size="18" font-weight="800" fill="${total < 0 ? RED : INK}">Всего: ${escapeXml(money(total))}</text>
-    <rect x="${innerX}" y="${barY}" width="${innerWidth}" height="14" rx="7" fill="${BORDER}"/>
-    <clipPath id="methodShare"><rect x="${innerX}" y="${barY}" width="${innerWidth}" height="14" rx="7"/></clipPath>
-    <g clip-path="url(#methodShare)">${segments}</g>
+    ${shareBar('methodShare', innerX, barY, innerWidth, methods)}
     ${methodTiles}
     <text x="${innerX}" y="${flowHeadingY}" font-size="16" font-weight="800" fill="${MUTED}">КУДА НАПРАВЛЕНЫ ДЕНЬГИ</text>
     ${flowTiles}`,
@@ -689,7 +791,7 @@ export function buildStockAdjustmentsReportSvg(input: DailyFinanceReportInput): 
   const footerY = y;
   const height = footerY + 60;
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return drawableReportSvg(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}">
   <rect width="${WIDTH}" height="${height}" fill="${PAGE}"/>
   <g font-family="Noto Sans">
@@ -710,7 +812,7 @@ export function buildStockAdjustmentsReportSvg(input: DailyFinanceReportInput): 
     <text x="${PAGE_X + 18}" y="${footerY + 24}" text-anchor="middle" font-size="16" font-weight="800" fill="${ON_ACCENT}">i</text>
     <text x="${PAGE_X + 40}" y="${footerY + 24}" font-size="17" fill="${MUTED}">Списания вычтены из прибыли бара по себестоимости; корректировки добавлены к остатку и прибыль не меняют.</text>
   </g>
-</svg>`;
+</svg>`);
 }
 
 const SANKEY_SOURCE_LABELS: Record<string, string> = {
@@ -846,7 +948,7 @@ function sankeySection(
 }
 
 function svgDocument(height: number, body: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return drawableReportSvg(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}">
   <defs>
     <linearGradient id="incomeArea" x1="0" y1="0" x2="0" y2="1">
@@ -858,7 +960,7 @@ function svgDocument(height: number, body: string): string {
   <g font-family="Noto Sans">
     ${body}
   </g>
-</svg>`;
+</svg>`);
 }
 
 const HEADER_Y = 40;
@@ -1180,7 +1282,7 @@ export function buildForecastReportSvg(input: DailyFinanceReportInput): string |
     ${reportFooter(footerY, 'Прогноз — если остаток месяца пройдёт в текущем среднем темпе в день. Суммы в UZS.')}`);
 }
 
-/** The month so far: where its money is, the forecast, money flows, trends and key indicators. */
+/** The month so far: where the money is now, the month's money, money flows, trends and key indicators. */
 export function buildMonthlyFinanceReportSvg(input: DailyFinanceReportInput): string {
   const dailyPoints = input.monthDailyGameClubIncome ?? [];
   let y = CONTENT_Y;
@@ -1190,6 +1292,11 @@ export function buildMonthlyFinanceReportSvg(input: DailyFinanceReportInput): st
     return top;
   };
 
+  // Drawn only when the whereabouts could be read; without them the image is as it was.
+  const whereabouts = input.moneyWhereabouts
+    ? moneyWhereaboutsSection(input.moneyWhereabouts, input.collectedMoney, y)
+    : null;
+  if (whereabouts) next(whereabouts.height);
   const monthMoney = input.monthMoney ? monthMoneySection(input.monthMoney, y) : null;
   if (monthMoney) next(monthMoney.height);
   const clubFlow = sankeySection(input.monthGameClubSankey, 'КУДА УХОДЯТ ДЕНЬГИ КЛУБА', 'Клуб', y);
@@ -1212,7 +1319,9 @@ export function buildMonthlyFinanceReportSvg(input: DailyFinanceReportInput): st
 
   return svgDocument(height, `${reportHeader('ИТОГИ МЕСЯЦА', `${input.clubName} · с 1-го числа по ${input.businessDateLabel}`, GLYPH_BARS)}
 
-    ${monthMoney?.svg ?? ''}
+    ${whereabouts ? `${whereabouts.svg}
+
+    ` : ''}${monthMoney?.svg ?? ''}
 
     ${clubFlow.svg}
 

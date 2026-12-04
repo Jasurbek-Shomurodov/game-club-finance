@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 vi.mock('./reviewDigestImage', () => ({ renderReviewDigestPng: vi.fn(async () => Buffer.from('png')) }));
 
-const { completeReviewDigest, fetchAwaitingReviewDigest, fetchPreviousReviewDigest, fetchReviewDigestOfDate, recordReviewDigestResend } = await import('./reviewDigestRows');
+const { completeReviewDigest, fetchAwaitingReviewDigest, fetchPreviousReviewDigest, fetchReviewDigestOfDate, recordReviewDigestResend, releaseOlderAwaitingReviewDigests } = await import('./reviewDigestRows');
 const { loadAwaitingReviewDigestPhoto, loadReviewDigestPhotoForReport } = await import('./reviewDigestPhoto');
 
 const ROW = {
@@ -78,6 +78,19 @@ describe('review digest rows', () => {
     await completeReviewDigest(failed.supabase, 'club-1', '2026-11-21', { error: 'boom' });
     expect(failed.calls).toContainEqual(['update', [{ send_error: 'boom', awaiting_report: false }]]);
     await expect(completeReviewDigest(client([{ data: null, error: new Error('no') }]).supabase, 'club-1', '2026-11-21', { messageId: 1 })).rejects.toThrow('no');
+  });
+
+  it('stops only the club\'s older waiting digests waiting, touching nothing else', async () => {
+    const { supabase, calls } = client([{ data: null, error: null }]);
+    await releaseOlderAwaitingReviewDigests(supabase, 'club-1', '2026-11-21');
+    expect(calls).toEqual([
+      ['from', ['google_review_digests']],
+      ['update', [{ awaiting_report: false }]],
+      ['eq', ['club_id', 'club-1']],
+      ['eq', ['awaiting_report', true]],
+      ['lt', ['digest_date', '2026-11-21']],
+    ]);
+    await expect(releaseOlderAwaitingReviewDigests(client([{ data: null, error: new Error('no') }]).supabase, 'club-1', '2026-11-21')).rejects.toThrow('no');
   });
 });
 

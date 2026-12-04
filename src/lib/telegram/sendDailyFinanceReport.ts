@@ -82,7 +82,8 @@ export function isIsoDate(value: string): boolean {
     && date.getUTCDate() === day;
 }
 
-function addDaysIso(date: string, days: number): string {
+/** `date` (YYYY-MM-DD) moved by whole calendar days. */
+export function addDaysIso(date: string, days: number): string {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
@@ -96,7 +97,11 @@ export function previousClubBusinessDateIso(now: Date, businessDayStartHour: num
   return addDaysIso(serverTodayIso(now, businessDayStartHour), -1);
 }
 
-/** UTC hour the scheduled daily report runs (08:00 Tashkent, migration 073). */
+/**
+ * UTC hour a business date's scheduled report is first due (08:00 Tashkent,
+ * migration 073). Since migration 206 the cron runs hourly and holds a report
+ * until its day is closed, but never sends it before this hour.
+ */
 export const DAILY_REPORT_UTC_HOUR = 3;
 
 /**

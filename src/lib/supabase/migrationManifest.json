@@ -6359,5 +6359,9 @@
         "signature": "public.get_bar_day_money(uuid,date)"
       }
     ]
+  },
+  {
+    "file": "206_daily_report_cron_hourly.sql",
+    "probes": []
   }
 ]

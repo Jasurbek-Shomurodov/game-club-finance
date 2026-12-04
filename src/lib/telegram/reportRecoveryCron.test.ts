@@ -15,6 +15,12 @@ describe('Telegram report recovery crons', () => {
     );
     expect(migration).toContain("'game-club-daily-finance-report'");
     expect(migration).toContain("'0 3 * * *'");
+    const hourly = readFileSync(
+      resolve(process.cwd(), 'migrations/206_daily_report_cron_hourly.sql'),
+      'utf8',
+    );
+    expect(hourly).toContain("'game-club-daily-finance-report'");
+    expect(hourly).toContain("'0 * * * *'");
   });
 
   it('keeps both recovery aliases routed through the primary ledger-backed handler', () => {

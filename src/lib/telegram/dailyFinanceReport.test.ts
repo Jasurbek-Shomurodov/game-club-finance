@@ -1051,4 +1051,38 @@ describe('where the money is, in the caption', () => {
       expect(formatRussianDailyFinanceReportCaption(input)).toBe('📈 Инвестировано за месяц: 0 UZS');
     }
   });
+
+  it('totals the month\'s collected money for the month image: collected, spent and moved to the reserve, without the bar', () => {
+    const move = (kind: 'collect' | 'expense' | 'reserve', id: string, date: string, method: 'cash' | 'terminal' | 'bar', amount: number) => (
+      { kind, id, date, method, amount, comment: null, createdBy: 'u', createdAt: `${date}T10:00:00Z` }
+    );
+    const moves = [
+      move('collect', 'c1', '2026-11-05', 'cash', 2_500_000),
+      move('collect', 'c1', '2026-11-05', 'terminal', 1_000_000),
+      move('collect', 'c2', '2026-11-20', 'cash', 400_000),
+      move('expense', 'e1', '2026-11-21', 'cash', -500_000),
+      move('expense', 'e2', '2026-11-22', 'terminal', -250_000),
+      move('reserve', 'r1', '2026-11-23', 'cash', -1_200_000),
+      // The bar's line (201) is never part of a Game Club figure.
+      move('collect', 'b1', '2026-11-10', 'bar', 900_000),
+      move('expense', 'b2', '2026-11-11', 'bar', -300_000),
+    ];
+    const input = buildDailyFinanceReportInput({ ...baseRows, collectedMoves: moves, reserveHoldings: { sums: 0, usd: 0 } });
+
+    expect(input.collectedMoney).toEqual({ collected: 3_900_000, spent: 750_000, toReserve: 1_200_000 });
+    // What is left of it is the "Собрано" figure of where the money is.
+    const { collected, spent, toReserve } = input.collectedMoney!;
+    expect(collected - spent - toReserve).toBe(input.moneyWhereabouts!.collected);
+    expect(input.moneyWhereabouts!.collected).toBe(1_950_000);
+  });
+
+  it('gives the month\'s collected money as zeros when nothing was collected, and leaves it out when the moves could not be read', () => {
+    const none = buildDailyFinanceReportInput({ ...baseRows, collectedMoves: [], reserveHoldings: { sums: 0, usd: 0 } });
+    expect(none.collectedMoney).toEqual({ collected: 0, spent: 0, toReserve: 0 });
+    expect(none.moneyWhereabouts!.collected).toBe(0);
+
+    for (const rows of [{ reserveHoldings: { sums: 1, usd: 0 } }, {}]) {
+      expect(buildDailyFinanceReportInput({ ...baseRows, ...rows }).collectedMoney).toBeUndefined();
+    }
+  });
 });

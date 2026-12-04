@@ -45,8 +45,23 @@ describe('Supabase daily finance report cron', () => {
     expect(reschedule).toContain('03:00 UTC is 08:00 in Asia/Tashkent');
     expect(reschedule).toContain("where jobname = 'game-club-daily-finance-report'");
     expect(reschedule).toContain('perform cron.unschedule(existing_job_id)');
-    expect(readFileSync(resolve(process.cwd(), 'scripts/restore-cron-jobs.sql'), 'utf8'))
-      .toContain("'0 3 * * *'");
+  });
+
+  it('runs hourly on the hour since migration 206, replacing the same named job', () => {
+    const hourly = readFileSync(
+      resolve(process.cwd(), 'migrations/206_daily_report_cron_hourly.sql'),
+      'utf8',
+    );
+    expect(hourly).toContain("where jobname = 'game-club-daily-finance-report'");
+    expect(hourly).toContain('perform cron.unschedule(existing_job_id)');
+    expect(hourly).toMatch(
+      /perform cron\.schedule\(\s*'game-club-daily-finance-report',\s*'0 \* \* \* \*',\s*'select public\.invoke_game_club_daily_finance_report\(\);'\s*\);/,
+    );
+    expect(hourly).not.toMatch(/^\s*(drop|truncate|delete|update|alter)\b/im);
+
+    const restore = readFileSync(resolve(process.cwd(), 'scripts/restore-cron-jobs.sql'), 'utf8');
+    expect(restore).toContain("'0 * * * *'");
+    expect(restore).not.toContain("'0 3 * * *'");
   });
 
   it.each([

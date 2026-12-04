@@ -341,19 +341,28 @@ describe('daily finance report image', () => {
     const input: DailyFinanceReportInput = {
       ...reportInput(),
       debtPaymentsReceived: 100_000,
-      dayByMethod: [{ method: 'cash', moneyIn: 100_000, moneyOut: 0, net: 100_000 }],
+      // A losing day: negative amounts must not need the minus sign the fonts lack.
+      barSales: 0,
+      barCost: 0,
+      dayByMethod: [{ method: 'cash', moneyIn: 0, moneyOut: 100_000, net: -100_000 }],
       stockWriteOffs: Array.from({ length: 12 }, (_, index) => ({
         productName: `Item ${index}`, kind: 'shortage' as const, note: '', quantity: 1, cost: 1_000,
       })),
       stockCorrections: [{ productName: 'Snickers', note: 'в коробке', quantity: 4, value: 16_000 }],
+      // The month image's "where the money is": a till below zero and dollars in the reserve.
+      moneyWhereabouts: { kassa: -1_481_000, collected: 21_300_000, reserveSums: 152_750_000, reserveUsd: 546.92, totalSums: 172_569_000 },
+      collectedMoney: { collected: 40_000_000, spent: 11_500_000, toReserve: 7_200_000 },
     };
-    const svgs = [buildDailyFinanceReportSvg(input), buildStockAdjustmentsReportSvg(input)];
+    const svgs = [buildDailyFinanceReportSvg(input), buildMonthlyFinanceReportSvg(input), buildStockAdjustmentsReportSvg(input)];
     const drawn = svgs
       .flatMap((svg) => [...svg.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map((match) => match[1].replace(/<[^>]+>/g, '')))
       .join('');
     const missing = [...new Set(drawn)].filter((character) => !fontHasCodePoint(font, character.codePointAt(0)!));
 
     expect(missing).toEqual([]);
+    expect(drawn).toContain('\u2013100 000');
+    expect(drawn).toContain('\u20131 481 000');
+    expect(drawn).toContain('+ $546,92');
   });
 
   it('draws write-offs and corrections on their own image, not on the report', async () => {
@@ -461,7 +470,8 @@ describe('payments of the day section', () => {
     expect(svg).toContain('850 000<tspan');
     expect(svg).toContain('>950 000 UZS<');
     expect(svg).toContain('>100 000 UZS<');
-    expect(svg).toContain('−200 000<tspan');
+    // An en dash: the bundled fonts have no minus sign (drawableReportSvg).
+    expect(svg).toContain('\u2013200 000<tspan');
     expect(svg).toContain('>63%<');
     expect(svg).toContain('>30%<');
     expect(svg).toContain('>7%<');
@@ -514,6 +524,98 @@ describe('month money section', () => {
   it('is absent when the report has no month money', () => {
     expect(buildMonthlyFinanceReportSvg(reportInput())).not.toContain('ДЕНЬГИ ЗА МЕСЯЦ');
     expect(buildDailyFinanceReportSvg(reportInput())).not.toContain('ДЕНЬГИ ЗА МЕСЯЦ');
+  });
+});
+
+describe('where the money is, on the month image', () => {
+  const moneyWhereabouts = { kassa: 2_234_000, collected: 2_000_000, reserveSums: 15_000_000, reserveUsd: 1_200, totalSums: 19_234_000 };
+  const collectedMoney = { collected: 4_500_000, spent: 1_300_000, toReserve: 1_200_000 };
+  const height = (svg: string) => Number(/height="(\d+)"/.exec(svg)?.[1]);
+
+  it('opens the month image with the three places, their total and what happened to collected money this month', () => {
+    const svg = buildMonthlyFinanceReportSvg({ ...reportInput(), moneyWhereabouts, collectedMoney });
+
+    expect(svg).toContain('>ГДЕ ДЕНЬГИ</text>');
+    expect(svg).toContain('>на конец дня</text>');
+    for (const label of ['У АДМИНИСТРАТОРА', 'СОБРАНО', 'В РЕЗЕРВЕ', 'ВСЕГО ДЕНЕГ']) expect(svg).toContain(`>${label}</text>`);
+    for (const figure of ['2 234 000', '2 000 000', '15 000 000', '19 234 000']) expect(svg).toContain(`>${figure}<tspan`);
+    expect(svg).toContain('>в кассе</text>');
+    expect(svg).toContain('>у инкассатора</text>');
+    // The month's collected money: collected, spent, moved to the reserve, and what is left (the "СОБРАНО" tile).
+    expect(svg).toContain('>СОБРАННЫЕ ДЕНЬГИ ЗА МЕСЯЦ</text>');
+    for (const label of ['Собрано', 'Потрачено', 'В резерв', 'Осталось']) expect(svg).toContain(`>${label}</text>`);
+    for (const figure of ['4 500 000', '1 300 000', '1 200 000']) expect(svg).toContain(`>${figure}<tspan`);
+    expect(svg.match(/>2 000 000<tspan/g)).toHaveLength(2);
+    // The card is the first one, above the rest of the month; a share bar of its own.
+    expect(svg.indexOf('ГДЕ ДЕНЬГИ')).toBeLessThan(svg.indexOf('КУДА УХОДЯТ ДЕНЬГИ КЛУБА'));
+    expect(svg).toContain('<clipPath id="whereaboutsShare">');
+    expect(height(svg)).toBe(1948 + 384 + 24);
+    // The day image never carries it.
+    expect(buildDailyFinanceReportSvg({ ...reportInput(), moneyWhereabouts, collectedMoney })).not.toContain('ГДЕ ДЕНЬГИ');
+  });
+
+  it('sits above the month\'s money, whose own bar and tiles are unchanged', () => {
+    const monthMoney = {
+      byMethod: { cash: 5_226_000, terminal: 32_013_000, card: 0, playstation: 1_690_000 },
+      invested: { gameClub: 9_950_000, bar: 0 },
+      reserve: { deposited: 7_200_000, returned: 0, net: 7_200_000 },
+      withdrawn: { gameClub: 0, bar: 0 },
+      salaries: 9_120_000,
+    };
+    const without = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney });
+    const svg = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney, moneyWhereabouts, collectedMoney });
+
+    expect(svg.indexOf('>ГДЕ ДЕНЬГИ</text>')).toBeLessThan(svg.indexOf('ДЕНЬГИ ЗА МЕСЯЦ'));
+    expect(svg).toContain('<clipPath id="methodShare">');
+    expect(svg).toContain('>ГДЕ ДЕНЬГИ КЛУБА</text>');
+    expect(height(svg)).toBe(height(without) + 384 + 24);
+  });
+
+  it('shows the reserve\'s dollars beside its sums only when there are any', () => {
+    const withDollars = buildMonthlyFinanceReportSvg({ ...reportInput(), moneyWhereabouts });
+    expect(withDollars).toContain('>+ $1 200</text>');
+    expect(withDollars).toContain('>без долларов</text>');
+    expect(withDollars).not.toContain('резерв владельцев');
+    expect(withDollars).not.toContain('в трёх местах');
+
+    const sumsOnly = buildMonthlyFinanceReportSvg({ ...reportInput(), moneyWhereabouts: { ...moneyWhereabouts, reserveUsd: 0 } });
+    expect(sumsOnly).not.toContain('$');
+    expect(sumsOnly).toContain('>резерв владельцев</text>');
+    expect(sumsOnly).toContain('>в трёх местах</text>');
+    expect(sumsOnly).not.toContain('без долларов');
+  });
+
+  it('leaves the collected line out when the month\'s moves are not given', () => {
+    const svg = buildMonthlyFinanceReportSvg({ ...reportInput(), moneyWhereabouts });
+    expect(svg).toContain('>ГДЕ ДЕНЬГИ</text>');
+    expect(svg).not.toContain('СОБРАННЫЕ ДЕНЬГИ ЗА МЕСЯЦ');
+    expect(height(svg)).toBe(1948 + 284 + 24);
+  });
+
+  it('draws amounts below zero in red with a dash the fonts have, and gives them no part of the share bar', () => {
+    const svg = buildMonthlyFinanceReportSvg({
+      ...reportInput(),
+      moneyWhereabouts: { kassa: -1_481_000, collected: 21_300_000, reserveSums: 0, reserveUsd: 0, totalSums: 19_819_000 },
+      collectedMoney: { collected: 40_000_000, spent: 18_700_000, toReserve: 0 },
+    });
+    expect(svg).toContain('fill="#F0A096">\u20131 481 000<tspan');
+    expect(svg).not.toContain('\u2212');
+    // Only collected money is above zero, so the bar is one segment, all of it.
+    const bar = /<g clip-path="url\(#whereaboutsShare\)">(.*?)<\/g>/.exec(svg)?.[1] ?? '';
+    expect(bar.match(/<rect /g)).toHaveLength(1);
+    expect(bar).toContain('width="1461"');
+    // Nothing moved to the reserve reads muted, not as a coloured zero.
+    expect(svg).toContain('fill="#8C9B91">0<tspan');
+  });
+
+  it('is byte-identical to the image without the card when the whereabouts are absent', () => {
+    const plain = buildMonthlyFinanceReportSvg(reportInput());
+    // Collected money alone draws nothing: the card needs the three places.
+    expect(buildMonthlyFinanceReportSvg({ ...reportInput(), collectedMoney })).toBe(plain);
+    expect(buildMonthlyFinanceReportSvg({ ...reportInput(), moneyWhereabouts: undefined, collectedMoney: undefined })).toBe(plain);
+    expect(plain).not.toContain('ГДЕ ДЕНЬГИ');
+    expect(plain).not.toContain('whereaboutsShare');
+    expect(height(plain)).toBe(1948);
   });
 });
 

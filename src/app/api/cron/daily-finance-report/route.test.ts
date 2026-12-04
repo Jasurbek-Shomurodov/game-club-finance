@@ -15,10 +15,26 @@ const mocks = vi.hoisted(() => ({
   loadReviewDigestForReport: vi.fn(),
   completeReviewDigest: vi.fn(),
   recordReviewDigestResend: vi.fn(),
+  releaseOlderDigests: vi.fn(),
   deliverActivity: vi.fn(),
   expireActivity: vi.fn(),
   ownerMorning: vi.fn(),
+  closedDates: vi.fn(),
+  settledDates: vi.fn(),
 }));
+
+vi.mock('@/lib/telegram/reportSchedule', async () => {
+  const actual = await vi.importActual<
+    typeof import('../../../../lib/telegram/reportSchedule')
+  >(
+    '../../../../lib/telegram/reportSchedule',
+  );
+  return {
+    ...actual,
+    closedBusinessDates: mocks.closedDates,
+    settledScheduledDates: mocks.settledDates,
+  };
+});
 
 vi.mock('@/lib/telegram/ownerBot/morning', () => ({
   sendOwnerBotMorningMessages: mocks.ownerMorning,
@@ -37,6 +53,7 @@ vi.mock('@/lib/googleBusiness/reviewDigestPhoto', () => ({
 vi.mock('@/lib/googleBusiness/reviewDigestRows', () => ({
   completeReviewDigest: mocks.completeReviewDigest,
   recordReviewDigestResend: mocks.recordReviewDigestResend,
+  releaseOlderAwaitingReviewDigests: mocks.releaseOlderDigests,
 }));
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -128,9 +145,13 @@ describe('daily finance report cron route', () => {
     mocks.loadReviewDigestForReport.mockResolvedValue(null);
     mocks.completeReviewDigest.mockResolvedValue(undefined);
     mocks.recordReviewDigestResend.mockResolvedValue(undefined);
+    mocks.releaseOlderDigests.mockResolvedValue(undefined);
     mocks.deliverActivity.mockResolvedValue({ claimed: 0, sent: 0, failed: 0, unrouted: 0, released: 0 });
     mocks.expireActivity.mockResolvedValue(0);
     mocks.ownerMorning.mockResolvedValue({ skipped: false, sent: 1, alreadySent: 0, failed: 0 });
+    // Every day is closed and every earlier scheduled report already went out.
+    mocks.closedDates.mockImplementation(async (_supabase: unknown, _clubId: string, dates: string[]) => new Set(dates));
+    mocks.settledDates.mockImplementation(async (_supabase: unknown, _targetKey: string, _clubId: string, dates: string[]) => new Set(dates));
     mocks.buildReport.mockResolvedValue({
       clubId: CLUB_ID,
       chatId: '-1001',
@@ -536,6 +557,10 @@ describe('daily finance report cron route', () => {
       telegramResult: expect.objectContaining({ photoCount: 3 }),
     }));
     expect(mocks.completeReviewDigest).toHaveBeenCalledWith(expect.anything(), CLUB_ID, '2026-08-27', { messageId: 51 });
+    // An older digest still waiting is stale: it stops waiting, after the newest is recorded.
+    expect(mocks.releaseOlderDigests).toHaveBeenCalledWith(expect.anything(), CLUB_ID, '2026-08-27');
+    expect(mocks.completeReviewDigest.mock.invocationCallOrder[0])
+      .toBeLessThan(mocks.releaseOlderDigests.mock.invocationCallOrder[0]);
   });
 
   it('makes a two-photo album of the report and the AI bot image', async () => {
@@ -596,6 +621,7 @@ describe('daily finance report cron route', () => {
       }));
       expect(mocks.recordReviewDigestResend).toHaveBeenCalledWith(expect.anything(), CLUB_ID, '2026-08-27', 51);
       expect(mocks.completeReviewDigest).not.toHaveBeenCalled();
+      expect(mocks.releaseOlderDigests).not.toHaveBeenCalled();
       expect(mocks.loadReviewDigest).not.toHaveBeenCalled();
     });
 
@@ -978,6 +1004,292 @@ describe('daily finance report cron route', () => {
       expect(payload.sent[0]).toMatchObject({ ok: true, status: 'sent', ownerBotMessages: null });
       expect(mocks.completeDelivery).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ outcome: 'sent' }));
       expect(mocks.completeDelivery).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe('holding a scheduled report until its day is closed', () => {
+    const MAIN_CLUB_ID = '7b1f0f6e-3c1a-4d57-9a43-2f0c1d7e9b10';
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      // 08:00 in Tashkent on 4 December; both clubs start their day at 08:00.
+      vi.setSystemTime(new Date('2026-12-04T03:00:00.000Z'));
+      mocks.getStartHour.mockResolvedValue(8);
+      mocks.buildReport.mockImplementation(async (_supabase: unknown, input: { businessDate: string; chatId: string }) => ({
+        clubId: CLUB_ID,
+        chatId: input.chatId,
+        businessDate: input.businessDate,
+        message: 'report',
+        caption: 'caption',
+        imagePng: Buffer.from('png'),
+        imageFileName: 'report.png',
+      }));
+    });
+
+    it('holds the report while yesterday has no daily cash: nothing claimed, built, sent or told to owners', async () => {
+      mocks.closedDates.mockResolvedValue(new Set(['2026-12-01', '2026-12-02']));
+
+      const response = await GET(cronRequest());
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({ ok: true, businessDate: '2026-12-03', status: 'waiting_day_close' });
+      expect(payload.sent).toEqual([{
+        ok: true, target: 'pixel', businessDate: '2026-12-03', status: 'waiting_day_close', skipped: true,
+      }]);
+      expect(mocks.closedDates).toHaveBeenCalledWith(expect.anything(), CLUB_ID, ['2026-12-01', '2026-12-02', '2026-12-03']);
+      expect(console.info).toHaveBeenCalledWith(expect.stringContaining('"reason":"day_not_closed"'));
+      expect(mocks.claimDelivery).not.toHaveBeenCalled();
+      expect(mocks.buildReport).not.toHaveBeenCalled();
+      expect(mocks.sendTelegramPhoto).not.toHaveBeenCalled();
+      expect(mocks.sendTelegramPhotoAlbum).not.toHaveBeenCalled();
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+      expect(mocks.ownerMorning).not.toHaveBeenCalled();
+      // The activity-notice safety net still runs every hour.
+      expect(mocks.expireActivity).toHaveBeenCalledOnce();
+    });
+
+    it('sends it as before once the day is closed, then the owner bot follows', async () => {
+      const response = await GET(cronRequest());
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({ businessDate: '2026-12-03', status: 'sent' });
+      expect(mocks.claimDelivery).toHaveBeenCalledOnce();
+      expect(mocks.claimDelivery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ businessDate: '2026-12-03', deliveryKey: 'scheduled' }),
+      );
+      expect(mocks.sendTelegramPhoto).toHaveBeenCalledOnce();
+      expect(mocks.ownerMorning).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ businessDate: '2026-12-03' }),
+      );
+    });
+
+    it('stays skipped on a later hourly run after the report went out', async () => {
+      vi.setSystemTime(new Date('2026-12-04T05:00:00.000Z'));
+      mocks.claimDelivery.mockResolvedValue({
+        outcome: 'already_sent',
+        deliveryId: '40c05af5-5a59-45ae-a891-19a18228a721',
+        status: 'sent',
+        claimCount: 1,
+        sentAt: '2026-12-04T03:00:05.000Z',
+        telegramResult: { messageId: 50, deliveryType: 'photo' },
+      });
+
+      const payload = await (await GET(cronRequest())).json();
+
+      expect(payload).toMatchObject({ ok: true, businessDate: '2026-12-03', status: 'already_sent' });
+      expect(payload.sent).toHaveLength(1);
+      expect(mocks.buildReport).not.toHaveBeenCalled();
+      expect(mocks.sendTelegramPhoto).not.toHaveBeenCalled();
+    });
+
+    it('catches up an earlier closed day whose report never went out, after the primary and without the owner bot', async () => {
+      mocks.settledDates.mockResolvedValue(new Set(['2026-12-01']));
+
+      const response = await GET(cronRequest());
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(mocks.settledDates).toHaveBeenCalledWith(expect.anything(), 'pixel', CLUB_ID, ['2026-12-01', '2026-12-02']);
+      expect(mocks.claimDelivery).toHaveBeenCalledTimes(2);
+      expect(mocks.claimDelivery.mock.calls.map(([, input]) => input.businessDate)).toEqual(['2026-12-03', '2026-12-02']);
+      expect(payload.sent.map((result: { status: string }) => result.status)).toEqual(['sent', 'sent']);
+      expect(payload).toMatchObject({ businessDate: null, status: null });
+      expect(mocks.ownerMorning).toHaveBeenCalledOnce();
+      expect(mocks.ownerMorning).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ businessDate: '2026-12-03' }),
+      );
+    });
+
+    it('leaves an earlier day alone when it is settled or still not closed', async () => {
+      mocks.closedDates.mockResolvedValue(new Set(['2026-12-02', '2026-12-03']));
+      mocks.settledDates.mockResolvedValue(new Set(['2026-12-02']));
+
+      const payload = await (await GET(cronRequest())).json();
+
+      expect(mocks.claimDelivery).toHaveBeenCalledOnce();
+      expect(mocks.claimDelivery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ businessDate: '2026-12-03' }),
+      );
+      expect(payload.sent).toHaveLength(1);
+      expect(payload).toMatchObject({ businessDate: '2026-12-03', status: 'sent' });
+    });
+
+    it('still holds the report for a day that is not closed while catching up an earlier one', async () => {
+      mocks.closedDates.mockResolvedValue(new Set(['2026-12-02']));
+      mocks.settledDates.mockResolvedValue(new Set(['2026-12-01']));
+
+      const payload = await (await GET(cronRequest())).json();
+
+      expect(mocks.claimDelivery).toHaveBeenCalledOnce();
+      expect(mocks.claimDelivery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ businessDate: '2026-12-02' }),
+      );
+      expect(payload.sent).toMatchObject([
+        { businessDate: '2026-12-03', status: 'waiting_day_close' },
+        { businessDate: '2026-12-02', status: 'sent' },
+      ]);
+      expect(mocks.ownerMorning).not.toHaveBeenCalled();
+    });
+
+    it('sends the primary first, then catch-up dates newest to oldest', async () => {
+      mocks.settledDates.mockResolvedValue(new Set());
+
+      const payload = await (await GET(cronRequest())).json();
+
+      expect(mocks.claimDelivery.mock.calls.map(([, input]) => input.businessDate))
+        .toEqual(['2026-12-03', '2026-12-02', '2026-12-01']);
+      expect(payload.sent.map((result: { status: string }) => result.status)).toEqual(['sent', 'sent', 'sent']);
+    });
+
+    it('lets the waiting AI bot image ride only with the primary report, never a catch-up', async () => {
+      mocks.settledDates.mockResolvedValue(new Set(['2026-12-01']));
+      mocks.loadReviewDigest.mockResolvedValue({
+        digestDate: '2026-12-04', png: Buffer.from('reviews'), fileName: 'reviews.png', caption: 'reviews caption', reportLine: 'line',
+      });
+
+      const payload = await (await GET(cronRequest())).json();
+
+      expect(mocks.claimDelivery.mock.calls.map(([, input]) => input.businessDate)).toEqual(['2026-12-03', '2026-12-02']);
+      expect(mocks.loadReviewDigest).toHaveBeenCalledOnce();
+      expect(mocks.sendTelegramPhotoAlbum).toHaveBeenCalledOnce();
+      expect(mocks.sendTelegramPhotoAlbum).toHaveBeenCalledWith(expect.objectContaining({
+        photos: [{ png: Buffer.from('png'), fileName: 'report.png' }, { png: Buffer.from('reviews'), fileName: 'reviews.png' }],
+      }));
+      // The catch-up goes as a single photo with no AI bot image.
+      expect(mocks.sendTelegramPhoto).toHaveBeenCalledOnce();
+      expect(mocks.sendTelegramPhoto).toHaveBeenCalledWith(expect.objectContaining({ imageFileName: 'report.png' }));
+      expect(mocks.completeReviewDigest).toHaveBeenCalledOnce();
+      expect(mocks.completeReviewDigest).toHaveBeenCalledWith(expect.anything(), CLUB_ID, '2026-12-04', { messageId: 51 });
+      expect(mocks.releaseOlderDigests).toHaveBeenCalledOnce();
+      expect(mocks.releaseOlderDigests).toHaveBeenCalledWith(expect.anything(), CLUB_ID, '2026-12-04');
+      expect(payload.sent).toMatchObject([
+        { businessDate: '2026-12-03', reviewDigestSent: true },
+        { businessDate: '2026-12-02', reviewDigestSent: false },
+      ]);
+    });
+
+    it('defers the primary without claiming it when under 20 s of the run are left', async () => {
+      mocks.closedDates.mockImplementation(async (_supabase: unknown, _clubId: string, dates: string[]) => {
+        // The run's deadline is 45 s after it started; 26 s later 19 s are left.
+        vi.setSystemTime(new Date(Date.now() + 26_000));
+        return new Set(dates);
+      });
+
+      const response = await GET(cronRequest());
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({ ok: true, businessDate: '2026-12-03', status: 'deferred_no_time' });
+      expect(payload.sent).toEqual([{
+        ok: true, target: 'pixel', businessDate: '2026-12-03', status: 'deferred_no_time', skipped: true,
+      }]);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"reason":"deferred_no_time"'));
+      expect(mocks.claimDelivery).not.toHaveBeenCalled();
+      expect(mocks.ownerMorning).not.toHaveBeenCalled();
+    });
+
+    it('leaves catch-up dates out silently when the primary used up the time', async () => {
+      mocks.settledDates.mockResolvedValue(new Set());
+      mocks.buildReport.mockImplementation(async (_supabase: unknown, input: { businessDate: string; chatId: string }) => {
+        vi.setSystemTime(new Date(Date.now() + 26_000));
+        return {
+          clubId: CLUB_ID, chatId: input.chatId, businessDate: input.businessDate, message: 'report', caption: 'caption',
+          imagePng: Buffer.from('png'), imageFileName: 'report.png',
+        };
+      });
+
+      const response = await GET(cronRequest());
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(mocks.claimDelivery).toHaveBeenCalledOnce();
+      expect(payload.sent).toEqual([expect.objectContaining({ businessDate: '2026-12-03', status: 'sent' })]);
+    });
+
+    it('gives the morning message to the primary date itself for a club whose day starts at 10:00', async () => {
+      // 11:00 in Tashkent on 5 December: the club is on 5 December, its last
+      // closed day is 4 December, but only 3 December's report is due yet.
+      vi.setSystemTime(new Date('2026-12-05T06:00:00.000Z'));
+      mocks.getStartHour.mockResolvedValue(10);
+      mocks.settledDates.mockResolvedValue(new Set(['2026-12-02']));
+
+      const payload = await (await GET(cronRequest())).json();
+
+      expect(mocks.claimDelivery).toHaveBeenCalledOnce();
+      expect(mocks.claimDelivery).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ businessDate: '2026-12-03' }));
+      expect(mocks.ownerMorning).toHaveBeenCalledOnce();
+      expect(mocks.ownerMorning).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ businessDate: '2026-12-03' }));
+      expect(payload.sent[0]).toMatchObject({ status: 'sent', ownerBotMessages: { sent: 1 } });
+    });
+
+    it('sends no morning message for a catch-up date, even one sent on its own', async () => {
+      mocks.closedDates.mockResolvedValue(new Set(['2026-12-02']));
+      mocks.settledDates.mockResolvedValue(new Set(['2026-12-01']));
+
+      await GET(cronRequest());
+
+      expect(mocks.claimDelivery).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ businessDate: '2026-12-02' }));
+      expect(mocks.ownerMorning).not.toHaveBeenCalled();
+      expect(mocks.loadReviewDigest).not.toHaveBeenCalled();
+    });
+
+    it('fails a target closed when its closed days cannot be read, while the other target is sent', async () => {
+      vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', '-1002');
+      vi.stubEnv('TELEGRAM_MAIN_CLUB_ID', MAIN_CLUB_ID);
+      mocks.closedDates.mockImplementation(async (_supabase: unknown, clubId: string, dates: string[]) => {
+        if (clubId === CLUB_ID) throw new Error('daily cash unavailable');
+        return new Set(dates);
+      });
+
+      const response = await GET(cronRequest());
+      const payload = await response.json();
+
+      expect(response.status).toBe(500);
+      expect(payload.sent).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ok: false, target: 'pixel', businessDate: '2026-12-03', stage: 'day_closed' }),
+        expect.objectContaining({ ok: true, target: 'main', businessDate: '2026-12-03', status: 'sent' }),
+      ]));
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('telegram_report_day_closed_check_failed'));
+      expect(mocks.claimDelivery).toHaveBeenCalledOnce();
+      expect(mocks.claimDelivery).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ targetKey: 'main' }));
+    });
+
+    it('holds a scheduled run for an explicit past date that is not closed, without catching up', async () => {
+      mocks.closedDates.mockResolvedValue(new Set());
+
+      const response = await GET(cronRequest('?date=2026-12-02&target=pixel'));
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({ businessDate: '2026-12-02', status: 'waiting_day_close' });
+      expect(mocks.closedDates).toHaveBeenCalledWith(expect.anything(), CLUB_ID, ['2026-12-02']);
+      expect(mocks.claimDelivery).not.toHaveBeenCalled();
+    });
+
+    it('never checks for a closed day on a forced resend or a dry run', async () => {
+      mocks.closedDates.mockResolvedValue(new Set());
+
+      const forced = await GET(cronRequest(
+        '?date=2026-12-03&target=pixel&force=1&requestId=40c05af5-5a59-45ae-a891-19a18228a721',
+      ));
+      expect(forced.status).toBe(200);
+      expect(await forced.json()).toMatchObject({ status: 'sent', forced: true });
+
+      const preview = await GET(cronRequest('?target=pixel&dryRun=1'));
+      expect(preview.status).toBe(200);
+      expect(mocks.buildReport).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ businessDate: '2026-12-03' }),
+      );
+
+      expect(mocks.closedDates).not.toHaveBeenCalled();
+      expect(mocks.settledDates).not.toHaveBeenCalled();
     });
   });
 });
