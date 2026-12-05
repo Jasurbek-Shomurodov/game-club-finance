@@ -1,8 +1,6 @@
 import { formatCurrency, formatYearMonth } from '../formatters';
 import { canAccessFeature, TEAM_FEATURES, type FeatureKey } from '../permissions';
-import { rowStockAdjustment, type RowStockAdjustment } from '../stockWriteOffs';
 import type { UserRole } from '@/types';
-import { WRITE_OFF_KIND_LABELS } from './dailyFinanceReport';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import { authorLine, commentLine, details, lines, method, noticeDate, source, sum, unitSum, units } from './messageParts';
 
@@ -154,9 +152,6 @@ function isPurchaseProductRow(row: ActivityAuditRow): boolean {
 /** A log row whose change another notice tells, or that says nothing. */
 function toldElsewhere(row: ActivityAuditRow): boolean {
   if (row.table_name === 'products') return isPurchaseProductRow(row);
-  if (row.table_name === 'daily_stock_counts' && row.action === 'update') {
-    return stockCountMove(row.old_row ?? {}, row.new_row ?? {}, row.changed_on).kind === 'skip';
-  }
   return false;
 }
 
@@ -234,76 +229,6 @@ function productNotice(change: ActivityChange, _lookups: ActivityLookups, by: st
     field('is_deleted', diff('В архиве', yesNo(before.is_deleted === true), yesNo(after.is_deleted === true))),
   );
   return changed && lines(`✏️ Изменён товар бара: ${name}`, ...changed, by);
-}
-
-const stockAdjustment = (row: Row) => rowStockAdjustment({
-  adjustmentQuantity: String(row.adjustment_quantity ?? 0),
-  adjustmentReason: str(row.adjustment_reason),
-});
-
-function adjustmentLabel(adjustment: RowStockAdjustment | null): string {
-  if (!adjustment) return '—';
-  const amount = `${adjustment.sign > 0 ? '+' : '−'}${units(adjustment.quantity)}`;
-  if (adjustment.kind === 'correction') return `${amount} (больше ожидаемого)`;
-  if (adjustment.kind === 'other') return amount;
-  return `${amount} (${WRITE_OFF_KIND_LABELS[adjustment.kind]})`;
-}
-
-interface StockCountMove {
-  /**
-   * skip: told elsewhere or nothing to tell (a write-off alone, a purchase, an
-   * evening's first count over a write-off placeholder); correction: only a
-   * correction is news; recount: a saved count changed.
-   */
-  kind: 'skip' | 'correction' | 'recount';
-  was: RowStockAdjustment | null;
-  now: RowStockAdjustment | null;
-  adjustmentChanged: boolean;
-}
-
-/** What one change of a saved stock count means, `changedOn` being the club's business date then. */
-function stockCountMove(before: Row, after: Row, changedOn: string): StockCountMove {
-  const closingMoved = num(after.closing_stock) - num(before.closing_stock);
-  const adjustmentMoved = num(after.adjustment_quantity) - num(before.adjustment_quantity);
-  const adjustmentChanged = adjustmentMoved !== 0 || str(before.adjustment_reason) !== str(after.adjustment_reason);
-  const addedMoved = num(after.added_today) - num(before.added_today);
-  const was = stockAdjustment(before);
-  const now = stockAdjustment(after);
-  const correction = adjustmentChanged && (was?.kind === 'correction' || now?.kind === 'correction');
-  const move = (kind: StockCountMove['kind']): StockCountMove => ({ kind, was, now, adjustmentChanged });
-
-  // A purchase on the open day adds to the count (120): the purchase is the record.
-  if (!adjustmentChanged && addedMoved !== 0 && closingMoved === addedMoved) return move('skip');
-  // A write-off alone: /api/stock-write-offs tells it.
-  if (adjustmentChanged && !correction && (closingMoved === 0 || closingMoved === adjustmentMoved)) return move('skip');
-  if (closingMoved === 0 && !adjustmentChanged) return move('skip');
-  // A write-off or correction saved before the evening count leaves a row with
-  // nothing sold yet; the evening's first count of the open day replaces it.
-  const placeholder = was !== null && num(before.sold_quantity) === 0 && str(before.date) === changedOn;
-  if (placeholder) return move(correction ? 'correction' : 'skip');
-  return move('recount');
-}
-
-/**
- * A saved stock count changed: a genuine re-count, or a correction set,
- * changed or removed. Write-offs and purchases have notices of their own.
- */
-function stockCountNotice(change: ActivityChange, lookups: ActivityLookups, by: string): string | null {
-  if (change.action !== 'update') return null;
-  const before = change.before!;
-  const after = change.after!;
-  const { kind, was, now, adjustmentChanged } = stockCountMove(before, after, change.rows[0].changed_on);
-  if (kind === 'skip') return null;
-  return lines(
-    `✏️ Изменён остаток бара: ${lookups.products.get(str(after.product_id)) || 'Товар'}`,
-    details(kind === 'recount' && 'сохранённый подсчёт', noticeDate(str(after.date))),
-    kind === 'recount' && diff('Остаток', units(num(before.closing_stock)), units(num(after.closing_stock))),
-    // A lower count is units sold, not written off: say so, so a sale is not read as a shortage.
-    kind === 'recount' && 'sold_quantity' in before && 'sold_quantity' in after
-      && diff('Продано', units(num(before.sold_quantity)), units(num(after.sold_quantity))),
-    adjustmentChanged && `Корректировка: ${adjustmentLabel(was)} → ${adjustmentLabel(now)}`,
-    authorLine(by, now?.note || null),
-  );
 }
 
 function promotionNotice(change: ActivityChange, lookups: ActivityLookups, by: string): string | null {
@@ -604,7 +529,6 @@ function shortageNotice(change: ActivityChange, _lookups: ActivityLookups, by: s
 
 const BUILDERS: Readonly<Record<string, { chat: ActivityChat; build: Builder }>> = {
   products: { chat: 'club', build: productNotice },
-  daily_stock_counts: { chat: 'club', build: stockCountNotice },
   promotions: { chat: 'club', build: promotionNotice },
   club_memberships: { chat: 'club', build: membershipNotice },
   clubs: { chat: 'club', build: clubNotice },
