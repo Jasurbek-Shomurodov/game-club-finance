@@ -6368,5 +6368,9 @@
         "md5": "858088bccba00bfadb22f0881ce4c95b"
       }
     ]
+  },
+  {
+    "file": "208_square_ps5_expense_to_investments.sql",
+    "probes": []
   }
 ]
