@@ -486,8 +486,6 @@
     "barCashLeft": "Barda qolgan pul",
     "takenByCollection": "Yig‘uvchida",
     "stillInKassa": "Admin qo‘lida qolgan",
-    "moneyLeftByPaymentMethod": "To'lov usuli bo'yicha qolgan pul",
-    "moneyLeftDescription": "{period} davrida har bir to‘lov usulida qolgan pul, faqat shu kunlar bo‘yicha: yig‘ilgan pul, shu to‘lov usulidagi klub xarajatlari, almashtirishlar va zaxira hisobga olinadi.",
     "openingBalance": "Oy boshidan qolgan",
     "collected": "Yig'ildi",
     "left": "Qoldi",

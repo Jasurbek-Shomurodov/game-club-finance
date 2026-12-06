@@ -11,7 +11,7 @@
  * Progress:          NumberedSteps
  * Feedback:          InlineAlert, LoadErrorAlert, Toast/useToast, Modal, Drawer, ConfirmDialog/useConfirm, EmptyState, Disclosure, HelpButton,
  *                    Badge, Spinner, skeletons (page, table and chart shapes)
- * Data display:      MetricCard, AmountCard, StatTile, DataTable, DetailList, DetailHero, Sparkline
+ * Data display:      MetricCard, AmountCard, StatTile (+ StatTileRow), DataTable, DetailList, DetailHero, Sparkline
  * Misc:              LanguageSwitcher, ThemeToggle
  */
 export { ActionMenu, type ActionMenuItem, type ActionMenuProps } from './ActionMenu';
@@ -51,7 +51,7 @@ export { InlineAlert, type InlineAlertVariant } from './InlineAlert';
 export { LanguageSwitcher } from './LanguageSwitcher';
 export { LoadErrorAlert, type LoadErrorAlertProps } from './LoadErrorAlert';
 export { ThemeToggle } from './ThemeToggle';
-export { AmountCard, MetricCard, MetricMoney, StatTile, metricGridClassName, metricToneClassName, toneForAmount, type MetricTone } from './MetricCard';
+export { AmountCard, MetricCard, MetricMoney, StatTile, StatTileRow, metricGridClassName, metricToneClassName, toneForAmount, type MetricTone } from './MetricCard';
 export { Modal } from './Modal';
 export { MonthScrubber, type MonthScrubberProps } from './MonthScrubber';
 export { NumberedSteps, type NumberedStep, type NumberedStepsProps } from './NumberedSteps';

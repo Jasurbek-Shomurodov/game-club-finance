@@ -1,11 +1,33 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { Banknote, CreditCard, Gamepad2, Landmark } from 'lucide-react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import messages from '@/messages/en.json';
 import { adminHolds, type AdminHolds } from '@/lib/calculations/collectedMoney';
-import { formatCurrency } from '@/lib/formatters';
+import { formatCurrency, formatDollars } from '@/lib/formatters';
+import type { PaymentMethodFigure } from './MethodDaysModal';
 import { MoneyWhereabouts, type PaymentMethodTile } from './PaymentMethodSection';
+
+/** The props each tile and line was drawn with, so a test can tap one without a DOM. */
+const drawnWith = vi.hoisted(() => ({
+  tiles: [] as Array<Record<string, unknown>>,
+  rows: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock('@/components/PresentationFoundation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/PresentationFoundation')>();
+  return {
+    ...actual,
+    StatTile: (props: Parameters<typeof actual.StatTile>[0]) => {
+      drawnWith.tiles.push(props as unknown as Record<string, unknown>);
+      return actual.StatTile(props);
+    },
+    StatTileRow: (props: Parameters<typeof actual.StatTileRow>[0]) => {
+      drawnWith.rows.push(props as unknown as Record<string, unknown>);
+      return actual.StatTileRow(props);
+    },
+  };
+});
 
 const methods: PaymentMethodTile[] = [
   { method: 'cash', label: 'Cash', icon: Banknote },
@@ -19,7 +41,16 @@ const collectedByMethod = { cash: 1_938_000, terminal: 634_000, card: 295_000, p
 const gameClub = 5_482_100;
 const collected = 2_867_000;
 
-function render(kassa: AdminHolds, shown: readonly PaymentMethodTile[] = methods): string {
+interface Options {
+  shown?: readonly PaymentMethodTile[];
+  usd?: number;
+  usdChange?: number;
+  onKassaClick?: () => void;
+  onSelectMethod?: (method: PaymentMethodFigure) => void;
+  onSelectUsd?: () => void;
+}
+
+function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {} }: Options = {}): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={messages}>
       <MoneyWhereabouts
@@ -39,9 +70,16 @@ function render(kassa: AdminHolds, shown: readonly PaymentMethodTile[] = methods
         collectedHelper="With the collector"
         reserveLabel="In the reserve"
         reserveHelper="Owner reserve"
-        onKassaClick={() => {}}
+        onKassaClick={onKassaClick}
         collectedHref="/collected"
         kassaSelected={false}
+        onSelectMethod={onSelectMethod}
+        usd={usd}
+        usdChange={usdChange}
+        usdLabel="US dollars"
+        usdChangeLabel="This period"
+        usdNote="Held on the period's last day."
+        onSelectUsd={onSelectUsd}
       />
     </NextIntlClientProvider>,
   );
@@ -50,11 +88,30 @@ function render(kassa: AdminHolds, shown: readonly PaymentMethodTile[] = methods
 /** The amount as `Money` draws it, with thousands separators. */
 const drawn = (amount: number) => `>${formatCurrency(amount)}<`;
 
-/** The two tiles' markup: "With the admin" first, then "Collected" (the second tile is the link). */
+/** The two tiles' markup: "With the admin" first, then "Collected" (its head is the link). */
 function tiles(html: string): { admin: string; collected: string } {
   const at = html.indexOf('href="/collected"');
   return { admin: html.slice(0, at), collected: html.slice(at) };
 }
+
+/** The deepest a button or link sits inside another button or link: 1 means none is nested. */
+function deepestTarget(html: string): number {
+  let depth = 0;
+  let deepest = 0;
+  for (const [tag] of html.matchAll(/<\/?(?:button|a)\b[^>]*>/g)) {
+    if (tag.startsWith('</')) depth -= 1;
+    else deepest = Math.max(deepest, ++depth);
+  }
+  return deepest;
+}
+
+/** The line drawn with this accessible name. */
+const row = (name: string) => drawnWith.rows.find((props) => props.ariaLabel === name);
+
+beforeEach(() => {
+  drawnWith.tiles.length = 0;
+  drawnWith.rows.length = 0;
+});
 
 describe('MoneyWhereabouts', () => {
   it('lists each method under "With the admin" and under "Collected", with its amount', () => {
@@ -89,8 +146,56 @@ describe('MoneyWhereabouts', () => {
 
   it('lists only the methods it is given, a zero one included', () => {
     const shown = methods.filter(({ method }) => method !== 'card');
-    const html = render(adminHolds(gameClub, null), shown);
+    const html = render(adminHolds(gameClub, null), { shown });
     expect(html).not.toContain('>Card<');
     expect(tiles(html).collected).toContain('>PlayStation<');
+  });
+
+  it('opens a method\'s breakdown from its line under either tile', () => {
+    const onSelectMethod = vi.fn();
+    const html = render(adminHolds(gameClub, 842_001), { onSelectMethod });
+    const terminalWithAdmin = `Terminal · With the admin: ${formatCurrency(kassaByMethod.terminal)} UZS`;
+    const cardCollected = `Card · Collected: ${formatCurrency(collectedByMethod.card)} UZS`;
+    // Each method line is a button of its own, named by the method, the place and the amount.
+    expect(html).toContain(`<button type="button" aria-label="${terminalWithAdmin}"`);
+    expect(html).toContain(`<button type="button" aria-label="${cardCollected}"`);
+    (row(terminalWithAdmin)?.onClick as () => void)();
+    (row(cardCollected)?.onClick as () => void)();
+    expect(onSelectMethod.mock.calls).toEqual([['terminal'], ['card']]);
+  });
+
+  it('leaves the Game Club and Bar till lines plain, and never puts a button inside another', () => {
+    const html = render(adminHolds(gameClub, 842_001));
+    const plain = drawnWith.rows.filter((props) => props.onClick === undefined && props.href === undefined).map((props) => props.label);
+    expect(plain).toEqual(['Game Club', 'Bar till']);
+    // Two heads (a button and a link) and one button per method under each tile.
+    expect(html.match(/<button\b/g)?.length).toBe(1 + methods.length * 2);
+    expect(html.match(/<a\b/g)?.length).toBe(1);
+    expect(deepestTarget(html)).toBe(1);
+  });
+
+  it('keeps the tile\'s own tap on its head: "With the admin" filters, "Collected" opens its page', () => {
+    const onKassaClick = vi.fn();
+    const html = render(adminHolds(gameClub, null), { onKassaClick });
+    const admin = drawnWith.tiles.find((props) => props.icon === Landmark);
+    expect(admin?.onClick).toBe(onKassaClick);
+    // The head names the place and its figure, as the whole tile did.
+    expect(html).toMatch(/<button type="button" aria-pressed="false"[^>]*>.*With the admin.*Money still in the club’s kassa/);
+    expect(html).toMatch(/<a [^>]*href="\/collected"[^>]*>.*Collected.*With the collector/);
+  });
+
+  it('adds the dollars tile only when the club has dollars, and it opens the dollar entries', () => {
+    render(adminHolds(gameClub, null));
+    expect(drawnWith.tiles.some((props) => props.onClick !== undefined && props.href === undefined && props.icon !== Landmark)).toBe(false);
+
+    const onSelectUsd = vi.fn();
+    const html = render(adminHolds(gameClub, null), { usd: 120, usdChange: -30, onSelectUsd });
+    expect(html).toContain('US dollars');
+    expect(html).toContain(`This period: ${formatDollars(-30)}`);
+    expect(html).toContain('US dollars: Held on the period&#x27;s last day.');
+    const dollars = drawnWith.tiles.find((props) => props.onClick === onSelectUsd);
+    expect(dollars).toBeDefined();
+    // Three tiles in a row of three: no reserve for this viewer, the dollars after the others.
+    expect(html).toContain('sm:grid-cols-3');
   });
 });

@@ -92,7 +92,7 @@ import { expensePaymentMethods } from '@/lib/paymentMethods';
 import ExpenseRegistrationForm from '@/components/expenses/ExpenseRegistrationForm';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { ExchangeModal } from './ExchangeForm';
-import { MoneyWhereabouts, PaymentMethodTiles } from './PaymentMethodSection';
+import { MoneyWhereabouts } from './PaymentMethodSection';
 import { EntryDetailsSheet, activityKindVariant, type EntryCollecting, type ExpenseCorrection } from './EntryDetailsSheet';
 import WriteOffsTab from './WriteOffsTab';
 import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts, type DollarExpense } from '@/lib/supabase/moneyExchanges';
@@ -881,10 +881,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // The side picker shows only when the bar spent something; otherwise the card stays Game Club's.
   const shownSpendingSide = barSpendingSlices.length > 0 ? spendingSide : 'game_club';
   const shownSpendingSlices = shownSpendingSide === 'bar' ? barSpendingSlices : spendingSlices;
-  // Each method's money over the period's own days, from its first day through its last: the cards
-  // add up to Game Club left above.
+  // Each method's money over the period's own days, from its first day through its last (they add
+  // up to Game Club left above); a method's breakdown (MethodDaysModal) shows it.
   const paymentCardData = report.paymentMethods;
-  // Dollars held on the period's last day; the period's own movement is the tile's second line.
+  // Dollars held on the period's last day, the dollars tile of "Where the money is"; the period's own
+  // movement is the tile's second line.
   const usdHeld = useMemo(
     () => dollarsHeldAtPeriodEnd(reportRows.earlierDollars.exchanges, reportRows.earlierDollars.dollarExpenses, report.usd),
     [report.usd, reportRows.earlierDollars],
@@ -1761,8 +1762,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     }] : []),
   ];
 
-  // The methods "Where the money is" lists: the method tiles' own, and any turned-off method that still
-  // has money there on that day, so the lines add up to the tiles' Game Club figures.
+  // The methods "Where the money is" lists: the shown methods (`shownPaymentCards`), and any turned-off
+  // method that still has money there on that day, so the lines add up to the tiles' Game Club figures.
   const whereaboutsMethods = paymentCards.filter((card) => shownPaymentCards.includes(card)
     || moneyWhereabouts.kassaByMethod[card.method] !== 0 || moneyWhereabouts.collectedByMethod[card.method] !== 0);
   // Where the period's money is, under the period totals.
@@ -1791,6 +1792,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       collectedHref={collectedHref(range)}
       onKassaClick={showPendingDays}
       kassaSelected={view === 'closeout' && collectionFilter === 'pending'}
+      // A method line, under "With the admin" or "Collected", opens the method's breakdown over the period.
+      onSelectMethod={setMethodDays}
+      usd={usdHeld}
+      usdChange={report.usd}
+      usdLabel={t('usd')}
+      usdChangeLabel={t('usdPeriodChange')}
+      usdNote={t('usdHeldNote')}
+      // Every entry that moved dollars: exchanges and dollar-paid expenses alike.
+      onSelectUsd={() => showCloseout([], null, ['usd'])}
       reserveDepositLabel={tor('depositForm.button')}
       onReserveDeposit={isOwner ? () => setReserveDeposit({}) : undefined}
     />
@@ -1916,23 +1926,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           </section>
 
           {whereabouts}
-
-          <PaymentMethodTiles
-            loading={loading}
-            skeletonCount={enabledPaymentMethods.length + 1}
-            title={t('moneyLeftByPaymentMethod')}
-            description={t('moneyLeftDescription', { period: periodLabel })}
-            methods={shownPaymentCards}
-            data={paymentCardData}
-            usd={usdHeld}
-            usdChange={report.usd}
-            usdLabel={t('usd')}
-            usdChangeLabel={t('usdPeriodChange')}
-            usdNote={t('usdHeldNote')}
-            onSelectMethod={setMethodDays}
-            // Every entry that moved dollars: exchanges and dollar-paid expenses alike.
-            onSelectUsd={() => showCloseout([], null, ['usd'])}
-          />
 
           {(loading || dailyFlow.length > 1 || spendingSlices.length > 0 || barSpendingSlices.length > 0) && (
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">

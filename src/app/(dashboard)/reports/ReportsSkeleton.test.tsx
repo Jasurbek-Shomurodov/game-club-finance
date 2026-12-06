@@ -14,11 +14,18 @@ function render(): string {
 
 /** Tall tiles (a label with a second line, and up to six lines under the figure: Game Club, each method, Bar till) in the rendered skeleton. */
 function tallTiles(html: string): number {
-  return html.match(/\bh-56\b/g)?.length ?? 0;
+  return html.match(/\bh-80\b/g)?.length ?? 0;
+}
+
+/** Short money tiles: the section "Money left by payment method" drew four, and it is gone. */
+function shortTiles(html: string): number {
+  return html.match(/rounded-xl bg-gray-100 h-16\b/g)?.length ?? 0;
 }
 
 describe('ReportsSkeleton', () => {
-  it('draws the where-the-money tiles tall and the money-left tiles short, as every period has them', () => {
-    expect(tallTiles(render())).toBe(3);
+  it('draws the where-the-money tiles tall, and no row of method tiles under them', () => {
+    const html = render();
+    expect(tallTiles(html)).toBe(3);
+    expect(shortTiles(html)).toBe(0);
   });
 });

@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { PackageMinus } from 'lucide-react';
 import messages from '@/messages/en.json';
-import { AmountCard, MetricCard, StatTile } from './MetricCard';
+import { AmountCard, MetricCard, StatTile, StatTileRow } from './MetricCard';
 
 const render = (element: ReactElement) => renderToStaticMarkup(
   <NextIntlClientProvider locale="en" messages={messages}>{element}</NextIntlClientProvider>,
@@ -26,6 +26,31 @@ describe('tappable cards', () => {
     const html = render(<StatTile label="With the admin" value="328 000" detail={<span>Game Club 280 000</span>} onClick={() => undefined} />);
     expect(html).toContain('Game Club 280 000');
     expect(html.indexOf('328 000')).toBeLessThan(html.indexOf('Game Club 280 000'));
+  });
+
+  it('moves a tile\'s own tap to its head when its rows open things of their own', () => {
+    const html = render(
+      <StatTile
+        label="With the admin"
+        value="328 000"
+        onClick={() => undefined}
+        rows={(
+          <>
+            <StatTileRow label="Game Club" value="280 000" />
+            <StatTileRow label="Cash" value="200 000" ariaLabel="Cash · With the admin" onClick={() => undefined} />
+            <StatTileRow label="Card" value="80 000" href="/collected" nested />
+          </>
+        )}
+      />,
+    );
+    // A plain box holding the head button and the rows side by side: no button inside a button.
+    expect(html).toMatch(/^<div /);
+    expect(html).toMatch(/<button type="button"[^>]*>.*With the admin.*328 000.*<\/button><div/);
+    expect(html).toContain('<button type="button" aria-label="Cash · With the admin"');
+    expect(html).toMatch(/<a [^>]*href="\/collected"/);
+    expect(html.match(/<button\b/g)).toHaveLength(2);
+    expect(html.indexOf('Game Club')).toBeLessThan(html.indexOf('<button type="button" aria-label="Cash'));
+    expect(html).toContain('pl-3');
   });
 
   it('keeps a figure without a target a plain box', () => {

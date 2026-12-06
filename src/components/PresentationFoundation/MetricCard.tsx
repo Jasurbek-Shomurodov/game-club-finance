@@ -1,5 +1,5 @@
 import type { ElementType, ReactNode } from 'react';
-import { ArrowDown, ArrowUp, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/formatters';
@@ -247,6 +247,12 @@ export interface StatTileProps extends TappableCardProps {
   unit?: ReactNode;
   /** Muted lines under the value (for example the parts a total is made of); phrasing content only, as the tile can be a button. */
   detail?: ReactNode;
+  /**
+   * Lines under the tile that open something of their own (`StatTileRow`s). The tile then stays a
+   * plain box and its own `href`/`onClick` moves to its head (icon, label, value, detail), so no
+   * button or link ever holds another.
+   */
+  rows?: ReactNode;
   tone?: MetricTone;
   icon?: LucideIcon;
   iconClassName?: string;
@@ -263,6 +269,7 @@ export function StatTile({
   value,
   unit,
   detail,
+  rows,
   tone = 'default',
   icon: Icon,
   iconClassName,
@@ -274,6 +281,44 @@ export function StatTile({
   onClick,
   selected,
 }: StatTileProps) {
+  const head = (
+    <>
+      <div className={cn('flex items-center gap-1.5', align === 'center' && 'justify-center')}>
+        {Icon && <Icon size={13} className={cn('shrink-0 text-gray-400', iconClassName)} aria-hidden="true" />}
+        <p className="micro-label">{label}</p>
+      </div>
+      <p className={cn('display-tight mt-1 break-words leading-tight tabular-nums', size === 'sm' ? 'text-base' : 'text-lg', metricToneClassName[tone])}>
+        {typeof value === 'string' ? <RollingText text={value} /> : value}
+        {unit && <span className="ml-1 text-xs font-medium tracking-normal text-gray-500">{unit}</span>}
+      </p>
+      {detail && <span className="mt-2 block space-y-0.5 text-xs leading-5 text-gray-600">{detail}</span>}
+    </>
+  );
+  const tappable = Boolean(href || onClick);
+  if (rows) {
+    // The box carries the look; the head is the tile's own target and each row its own.
+    return (
+      <div
+        className={cn(
+          'min-w-0 rounded-2xl',
+          variant === 'card' && 'border border-gray-200 bg-surface',
+          variant === 'soft' && 'bg-gray-100',
+          align === 'center' && 'text-center',
+          className,
+        )}
+      >
+        <CardShell
+          href={href}
+          onClick={onClick}
+          selected={selected}
+          className={cn('min-w-0 rounded-2xl px-4 pb-2 pt-3', tappable && 'pr-8', tappable && variant === 'flat' && 'rounded-lg hover:bg-gray-100')}
+        >
+          {head}
+        </CardShell>
+        <div className="space-y-0.5 px-2 pb-2">{rows}</div>
+      </div>
+    );
+  }
   return (
     <CardShell
       href={href}
@@ -284,20 +329,47 @@ export function StatTile({
         variant === 'card' && 'border border-gray-200 bg-surface px-4 py-3',
         variant === 'soft' && 'bg-gray-100 px-4 py-3',
         align === 'center' && 'text-center',
-        (href || onClick) && 'pr-8',
-        (href || onClick) && variant === 'flat' && 'rounded-lg hover:bg-gray-100',
+        tappable && 'pr-8',
+        tappable && variant === 'flat' && 'rounded-lg hover:bg-gray-100',
         className,
       )}
     >
-      <div className={cn('flex items-center gap-1.5', align === 'center' && 'justify-center')}>
-        {Icon && <Icon size={13} className={cn('shrink-0 text-gray-400', iconClassName)} aria-hidden="true" />}
-        <p className="micro-label">{label}</p>
-      </div>
-      <p className={cn('display-tight mt-1 break-words leading-tight tabular-nums', size === 'sm' ? 'text-base' : 'text-lg', metricToneClassName[tone])}>
-        {typeof value === 'string' ? <RollingText text={value} /> : value}
-        {unit && <span className="ml-1 text-xs font-medium tracking-normal text-gray-500">{unit}</span>}
-      </p>
-      {detail && <span className="mt-2 block space-y-0.5 text-xs leading-5 text-gray-600">{detail}</span>}
+      {head}
+    </CardShell>
+  );
+}
+
+/**
+ * One line under a `StatTile` (its `rows`): an icon and a name that truncates, its figure at the end
+ * never wrapping. With `href` or `onClick` the line is its own link or button (a 36px tall target
+ * with a small chevron); without, a plain line in the same place, so the figures line up.
+ */
+export function StatTileRow({ icon: Icon, label, value, href, onClick, ariaLabel, nested = false }: {
+  icon?: LucideIcon;
+  label: ReactNode;
+  value: ReactNode;
+  href?: string;
+  onClick?: () => void;
+  /** Accessible name of a tappable line, when the name and figure alone do not say what it is part of. */
+  ariaLabel?: string;
+  /** Sits indented under the line above, as one of its parts. */
+  nested?: boolean;
+}) {
+  const tappable = Boolean(href || onClick);
+  return (
+    <CardShell href={href} onClick={onClick} label={tappable ? ariaLabel : undefined} chevron={false} className="min-w-0 rounded-lg px-2 py-2">
+      <span className={cn('flex min-h-5 items-center gap-1 text-xs leading-5 text-gray-600', nested && 'pl-3')}>
+        {Icon && <Icon size={12} aria-hidden="true" className="shrink-0 text-gray-400" />}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="shrink-0 whitespace-nowrap pl-1 font-medium tabular-nums text-gray-800">{value}</span>
+        {tappable ? (
+          <ChevronRight
+            size={12}
+            aria-hidden="true"
+            className="shrink-0 text-gray-400 transition-[color,transform] duration-base ease-out motion-safe:group-hover:translate-x-0.5 group-hover:text-gray-950"
+          />
+        ) : <span className="w-3 shrink-0" aria-hidden="true" />}
+      </span>
     </CardShell>
   );
 }

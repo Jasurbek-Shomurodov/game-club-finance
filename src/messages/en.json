@@ -486,8 +486,6 @@
     "barCashLeft": "Bar cash left",
     "takenByCollection": "With the collector",
     "stillInKassa": "Still with the admin",
-    "moneyLeftByPaymentMethod": "Money left by payment method",
-    "moneyLeftDescription": "Money each method was left with over {period}, counting only those days: collected money, minus game-club expenses paid from it, plus or minus exchanges and reserve moves.",
     "openingBalance": "From earlier this month",
     "collected": "Collected",
     "left": "Left",

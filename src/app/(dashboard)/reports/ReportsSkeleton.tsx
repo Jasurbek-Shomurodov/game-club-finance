@@ -17,24 +17,31 @@ export function moneyTilesGridClassName(count: number): string {
   return cn(metricGridClassName, WIDE_COLUMNS[Math.min(Math.max(count, 1), 5)]);
 }
 
+/**
+ * The where-the-money tiles on a phone: one to a line, since each holds a list of method lines
+ * (name and amount) that two to a line would squeeze to nothing.
+ */
+export const whereaboutsStackClassName = 'max-sm:grid-cols-1 max-sm:[&>*]:!col-span-1';
+
 /** `count` soft stat tiles in the money-tile grid. */
 export function MoneyTilesSkeleton({ count, tall = false, className }: {
   count: number;
   /**
-   * The where-the-money tiles: a label with a second line, and up to six lines under the figure
-   * ("With the admin"'s Game Club line, each payment method's line and its Bar till line).
+   * The where-the-money tiles: a label with a second line over the figure (about 80px), then up to
+   * six 36px lines under it ("With the admin"'s Game Club line, each payment method's tappable line
+   * and its Bar till line): about 315px, so `h-80`.
    */
   tall?: boolean;
   className?: string;
 }) {
   return (
-    <div className={cn(moneyTilesGridClassName(count), className)} aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-56' : 'h-16')} />)}
+    <div className={cn(moneyTilesGridClassName(count), tall && whereaboutsStackClassName, className)} aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-80' : 'h-16')} />)}
     </div>
   );
 }
 
-/** A card with a small heading over a row of money tiles (where the money is, money left by method). */
+/** A card with a small heading over a row of money tiles (where the money is). */
 function MoneyTilesCardSkeleton({ count, description = false, tall = false, action = false }: {
   count: number;
   description?: boolean;
@@ -76,8 +83,9 @@ export function CloseoutTableSkeleton() {
 
 /**
  * Reports while the route loads, in the shape of the view being opened.
- * Closeout: the four period totals, where the money is, money left by method,
- * the day-by-day chart beside the spending donut and the closeout table.
+ * Closeout: the four period totals, where the money is (its method lines open
+ * each method's breakdown), the day-by-day chart beside the spending donut and
+ * the closeout table.
  * Write-offs: the ledger. Keep it in step with ReportsPage and
  * StockAdjustmentsLedger. Collected money is a page of its own (CollectedSkeleton).
  */
@@ -98,7 +106,6 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
     <div className="space-y-5">
       <MetricGridSkeleton count={4} className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')} />
       <MoneyTilesCardSkeleton count={whereabouts} description tall action={whereabouts === 3} />
-      <MoneyTilesCardSkeleton count={4} description />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <InOutChartCardSkeleton />
         {/* The spending donut: three categories is the usual month, each row opening its expenses. */}
