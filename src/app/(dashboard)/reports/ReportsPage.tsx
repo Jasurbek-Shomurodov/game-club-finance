@@ -3,6 +3,7 @@
 // Route: /reports
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import {
   Banknote,
@@ -161,9 +162,9 @@ import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyE
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
 import { collectedHref, employeeSalaryHref, moneyDetailsHref } from '@/lib/detailLinks';
 import dynamic from 'next/dynamic';
-import { ChartCard } from '@/components/dashboard/ChartCard';
+import { ChartCard, ChartEmpty } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
-import { expenseTotalsByCategory } from '@/lib/calculations/insights';
+import { BAR_STOCK_PURCHASES_KEY, barSpendingByCategory, expenseTotalsByCategory } from '@/lib/calculations/insights';
 import { scrollBehavior } from '@/lib/scroll';
 
 // The recharts chunk loads only on the closeout view, beside the report data.
@@ -380,6 +381,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const [search, setSearch] = useState('');
   /** Narrows the closeout to entries that moved money in any of these payment methods (empty: all); day figures follow them. */
   const [methodFilters, setMethodFilters] = useState<ReportPaymentMethod[]>([]);
+  const router = useRouter();
+  /** Whose money the "where it went" donut breaks down. */
+  const [spendingSide, setSpendingSide] = useState<'game_club' | 'bar'>('game_club');
   const [view, setView] = useState<ReportsView>(requestedView === 'writeOffs' && role === 'owner' ? requestedView : 'closeout');
   // Keep the tab shareable without dropping the rest of the link.
   useEffect(() => {
@@ -849,6 +853,22 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // Labels and the click handler only read stable translators and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [reportRows.expenses, tg]);
+  // Bar money the same way: its stock purchases (opening the bar's money details, which list them)
+  // beside its expenses by category (opening their entries).
+  const barSpendingSlices = useMemo(() => toDonutSlices(
+    barSpendingByCategory(reportRows.expenses, reportRows.stockPurchases).map(({ category, value }) => ({
+      key: category,
+      label: category === BAR_STOCK_PURCHASES_KEY ? tg('reports.stockPurchases') : expenseCategoryLabel(category),
+      value,
+    })),
+    { key: 'other', label: tg('other') },
+    (category) => (category === BAR_STOCK_PURCHASES_KEY ? router.push(moneyDetailsHref('bar', range)) : showCloseout([`expense:${category}`], 'bar')),
+  // Labels and the click handler only read stable translators, setters and the period.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [reportRows.expenses, reportRows.stockPurchases, range, tg]);
+  // The side picker shows only when the bar spent something; otherwise the card stays Game Club's.
+  const shownSpendingSide = barSpendingSlices.length > 0 ? spendingSide : 'game_club';
+  const shownSpendingSlices = shownSpendingSide === 'bar' ? barSpendingSlices : spendingSlices;
   // Each method's money over the period's own days, from its first day through its last: the cards
   // add up to Game Club left above.
   const paymentCardData = report.paymentMethods;
@@ -1863,7 +1883,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             onSelectUsd={() => showCloseout([], null, ['usd'])}
           />
 
-          {(loading || dailyFlow.length > 1 || spendingSlices.length > 0) && (
+          {(loading || dailyFlow.length > 1 || spendingSlices.length > 0 || barSpendingSlices.length > 0) && (
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
               {(loading || dailyFlow.length > 1) && (
                 <ChartCard title={t('dailyChartTitle')} description={t('dailyChartDesc')}>
@@ -1881,15 +1901,33 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   </div>
                 </ChartCard>
               )}
-              {(loading || spendingSlices.length > 0) && (
-                <ChartCard title={tg('reports.spendingTitle')} description={tg('reports.spendingDescription')}>
+              {(loading || spendingSlices.length > 0 || barSpendingSlices.length > 0) && (
+                <ChartCard
+                  title={tg(shownSpendingSide === 'bar' ? 'reports.barSpendingTitle' : 'reports.spendingTitle')}
+                  description={tg(shownSpendingSide === 'bar' ? 'reports.barSpendingDescription' : 'reports.spendingDescription')}
+                  action={!loading && barSpendingSlices.length > 0 ? (
+                    <SegmentedControl
+                      variant="soft"
+                      size="sm"
+                      label={tg('reports.spendingSide')}
+                      value={shownSpendingSide}
+                      onChange={setSpendingSide}
+                      options={[
+                        { value: 'game_club', label: tg('reports.sideGameClub') },
+                        { value: 'bar', label: t('bar') },
+                      ]}
+                    />
+                  ) : undefined}
+                >
                   <div className="mt-4">
-                    {loading ? <DonutSkeleton rows={3} chevron /> : (
+                    {loading ? <DonutSkeleton rows={3} chevron /> : shownSpendingSlices.length === 0 ? (
+                      <ChartEmpty title={tg('reports.spendingEmpty')} />
+                    ) : (
                       <DonutBreakdown
                         size="sm"
-                        slices={spendingSlices}
-                        total={spendingSlices.reduce((sum, slice) => sum + slice.value, 0)}
-                        totalLabel={t('gameClubExpenses')}
+                        slices={shownSpendingSlices}
+                        total={shownSpendingSlices.reduce((sum, slice) => sum + slice.value, 0)}
+                        totalLabel={shownSpendingSide === 'bar' ? tg('reports.barSpent') : t('gameClubExpenses')}
                         currency={tc('currency')}
                         locale={locale}
                       />

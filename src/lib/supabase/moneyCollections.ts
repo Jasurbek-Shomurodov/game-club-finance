@@ -79,3 +79,30 @@ export async function moveCollectedToReserve(
 export function isCollectedInsufficientError(error: { hint?: string | null; message?: string | null } | null | undefined): boolean {
   return Boolean(error) && (error?.hint === 'COLLECTED_INSUFFICIENT' || /insufficient collected money/i.test(error?.message ?? ''));
 }
+
+/** Ids per request: an `in` filter rides in the URL. */
+const EXPENSE_CATEGORY_CHUNK = 150;
+
+/**
+ * The category of each of these club expenses, by id (collected money's
+ * "where it went" donut, 169). Ids the club does not own are simply absent.
+ * Throws the Supabase error of a failed read.
+ */
+export async function fetchExpenseCategories(
+  supabase: Pick<SupabaseClient, 'from'>,
+  clubId: string,
+  ids: Iterable<string>,
+): Promise<Map<string, string>> {
+  const wanted = Array.from(new Set(ids));
+  const categories = new Map<string, string>();
+  for (let start = 0; start < wanted.length; start += EXPENSE_CATEGORY_CHUNK) {
+    const { data, error } = await supabase
+      .from('expenses')
+      .select('id,category')
+      .eq('club_id', clubId)
+      .in('id', wanted.slice(start, start + EXPENSE_CATEGORY_CHUNK));
+    if (error) throw error;
+    for (const row of (data ?? []) as Array<{ id: string; category: string }>) categories.set(row.id, row.category);
+  }
+  return categories;
+}

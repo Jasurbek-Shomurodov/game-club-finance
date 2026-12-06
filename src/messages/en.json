@@ -731,6 +731,7 @@
       "collectorsDescription": "{count, plural, one {# collection} other {# collections}}, {average} on average, last on {last}. Tap a collector to see only theirs.",
       "collectorStats": "{count, plural, one {# collection} other {# collections}} · {share}% · last {last}",
       "clearCollector": "Show everyone (now: {name})",
+      "clearCategory": "Show every category (now: {category})",
       "searchPlaceholder": "Search by name or note",
       "noMatches": "Nothing matches these filters.",
       "barHeldAfterColumn": "Bar held after",
@@ -3499,11 +3500,22 @@
       "in": "Collected",
       "out": "Paid out or to reserve",
       "methodTitle": "By payment method",
-      "methodDescription": "How the collected money came in."
+      "methodDescription": "How the collected money came in.",
+      "spendingTitle": "Where collected money went",
+      "spendingDescription": "What it paid for, by category, and what moved to the reserve. Tap one to see its entries.",
+      "spendingEmpty": "Nothing paid or moved to the reserve in this period.",
+      "toReserve": "Moved to the reserve"
     },
     "reports": {
       "spendingTitle": "Where Game Club money went",
-      "spendingDescription": "Expenses by category. Tap one to see its entries."
+      "spendingDescription": "Expenses by category. Tap one to see its entries.",
+      "barSpendingTitle": "Where bar money went",
+      "barSpendingDescription": "Stock purchases and bar expenses by category. Tap one to see its entries.",
+      "spendingSide": "Whose money",
+      "sideGameClub": "Game Club",
+      "barSpent": "Bar spending",
+      "stockPurchases": "Stock purchases",
+      "spendingEmpty": "Nothing spent in this period."
     },
     "ownerProfit": {
       "title": "Owner profit by month",

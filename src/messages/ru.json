@@ -731,6 +731,7 @@
       "collectorsDescription": "{count, plural, one {# сбор} few {# сбора} many {# сборов} other {# сбора}}, в среднем {average}, последний {last}. Нажмите на сборщика, чтобы видеть только его сборы.",
       "collectorStats": "{count, plural, one {# сбор} few {# сбора} many {# сборов} other {# сбора}} · {share}% · последний {last}",
       "clearCollector": "Показать всех (сейчас: {name})",
+      "clearCategory": "Показать все категории (сейчас: {category})",
       "searchPlaceholder": "Поиск по имени или заметке",
       "noMatches": "Ничего не найдено по этим фильтрам.",
       "barHeldAfterColumn": "Бар после",
@@ -3499,11 +3500,22 @@
       "in": "Инкассировано",
       "out": "Выплачено или в резерв",
       "methodTitle": "По способам оплаты",
-      "methodDescription": "Как поступили инкассированные деньги."
+      "methodDescription": "Как поступили инкассированные деньги.",
+      "spendingTitle": "Куда ушли инкассированные деньги",
+      "spendingDescription": "На что потрачены, по категориям, и что переложено в резерв. Нажмите, чтобы увидеть записи.",
+      "spendingEmpty": "За этот период ничего не выплачено и не переложено в резерв.",
+      "toReserve": "Переложено в резерв"
     },
     "reports": {
       "spendingTitle": "Куда ушли деньги Game Club",
-      "spendingDescription": "Расходы по категориям. Нажмите, чтобы увидеть записи."
+      "spendingDescription": "Расходы по категориям. Нажмите, чтобы увидеть записи.",
+      "barSpendingTitle": "Куда ушли деньги бара",
+      "barSpendingDescription": "Закупки склада и расходы бара по категориям. Нажмите, чтобы увидеть записи.",
+      "spendingSide": "Чьи деньги",
+      "sideGameClub": "Game Club",
+      "barSpent": "Расходы бара",
+      "stockPurchases": "Закупки склада",
+      "spendingEmpty": "За этот период ничего не потрачено."
     },
     "ownerProfit": {
       "title": "Прибыль владельца по месяцам",

@@ -34,6 +34,7 @@ import { chartColors } from '@/components/dashboard/ChartCard';
 import {
   BAR_LINE,
   COLLECTED_METHODS,
+  COLLECTED_TO_RESERVE_KEY,
   buildCollectedLedgerWithin,
   collectedMovesWithin,
   gameClubCollectedMoves,
@@ -53,6 +54,7 @@ import { sheetFileName } from '@/lib/sheetExport';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDateTime, parseCurrencyInput } from '@/lib/formatters';
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { cn } from '@/lib/utils';
+import { isKnownExpenseCategory } from '@/lib/expenseCategories';
 import { CollectedGlance, CollectedGlanceSkeleton, CollectedSplitSkeleton } from './CollectedGlance';
 import { scrollBehavior } from '@/lib/scroll';
 
@@ -84,6 +86,7 @@ export default function CollectedTab({
   businessToday,
   onUndo,
   ledgerRequest = 0,
+  expenseCategories = new Map(),
 }: {
   summary: CollectedMoneySummary;
   /**
@@ -106,23 +109,29 @@ export default function CollectedTab({
   onUndo: (group: CollectionGroup) => void;
   /** Raised by the page (a "With the collector now" tile): show the running ledger, unfiltered, and scroll to it. */
   ledgerRequest?: number;
+  /** The category of each expense collected money paid, by expense id: the "where it went" donut and its filter. */
+  expenseCategories?: ReadonlyMap<string, string>;
 }) {
   const t = useTranslations('reports');
   const tm = useTranslations('reports.collectMoney');
   const tv = useTranslations('reports.collectedView');
   const tp = useTranslations('reports.collectedPage');
   const tc = useTranslations('common');
+  const te = useTranslations('expenses.categories');
   const { locale } = useAppLocale();
   const [view, setView] = useState<CollectedView>('collections');
   const [kindFilter, setKindFilter] = useState<LedgerKindFilter>('all');
   /** A collector's user id, '' for an unknown one, or null for everyone. */
   const [collectorFilter, setCollectorFilter] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  /** An expense category from the "where it went" donut: the ledger shows only the Game Club payments of it. */
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
 
   useEffect(() => {
     if (ledgerRequest === 0) return;
     setView('ledger');
     setKindFilter('all');
+    setCategoryFilter(null);
     setCollectorFilter(null);
     setSearch('');
     document.getElementById('collected-list')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
@@ -157,6 +166,15 @@ export default function CollectedTab({
     return tv(`kind.${kind}`);
   }
 
+  const categoryLabel = useCallback(
+    (category: string): string => (isKnownExpenseCategory(category) || category === 'other' ? te(category) : category),
+    [te],
+  );
+  /** The category of an expense line, `other` when its expense is not known; null for any other kind. */
+  function lineCategory(row: Pick<CollectedLedgerEntry, 'kind' | 'id'>): string | null {
+    return row.kind === 'expense' ? expenseCategories.get(row.id) ?? 'other' : null;
+  }
+
   const query = search.trim().toLocaleLowerCase(locale);
   function matchesSearch(row: { createdBy: string | null; comment: string | null }, extra = ''): boolean {
     if (!query) return true;
@@ -166,12 +184,15 @@ export default function CollectedTab({
   const shownCollections = summary.collections.filter((row) => (
     (collectorFilter === null || (row.createdBy ?? '') === collectorFilter) && matchesSearch(row)
   ));
-  const shownLedger = ledger.filter((row) => (
-    (kindFilter === 'all' || row.kind === kindFilter)
-    && (collectorFilter === null || (row.createdBy ?? '') === collectorFilter)
-    && matchesSearch(row, kindLabel(row.kind))
-  ));
-  const filtered = collectorFilter !== null || query !== '' || (view === 'ledger' && kindFilter !== 'all');
+  const shownLedger = ledger.filter((row) => {
+    const category = lineCategory(row);
+    return (kindFilter === 'all' || row.kind === kindFilter)
+      // The donut counts Game Club money alone, so its category shows Game Club payments alone.
+      && (categoryFilter === null || (category === categoryFilter && row.total !== 0))
+      && (collectorFilter === null || (row.createdBy ?? '') === collectorFilter)
+      && matchesSearch(row, `${kindLabel(row.kind)} ${category ? categoryLabel(category) : ''}`);
+  });
+  const filtered = collectorFilter !== null || query !== '' || (view === 'ledger' && (kindFilter !== 'all' || categoryFilter !== null));
   const kindCounts = ledger.reduce<Record<LedgerKindFilter, number>>((counts, row) => ({
     ...counts, [row.kind]: counts[row.kind] + 1, all: counts.all + 1,
   }), { all: 0, collect: 0, expense: 0, reserve: 0 });
@@ -403,8 +424,26 @@ export default function CollectedTab({
   /** A summary card opens the list behind its figure: the collections, or the running ledger narrowed to one kind (a second tap shows every kind). */
   const showList = (next: CollectedView, kind: LedgerKindFilter) => {
     setView(next);
-    setKindFilter(kindSelected(kind) ? 'all' : kind);
+    setKindFilter(kindSelected(kind) && categoryFilter === null ? 'all' : kind);
+    setCategoryFilter(null);
     document.getElementById('collected-list')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+  };
+  /** A "where it went" slice opens the ledger's moves to the reserve, or the payments of one category. */
+  const showSpending = (key: string) => {
+    if (key === COLLECTED_TO_RESERVE_KEY) {
+      setView('ledger');
+      setKindFilter('reserve');
+      setCategoryFilter(null);
+    } else {
+      setView('ledger');
+      setKindFilter('expense');
+      setCategoryFilter(key);
+    }
+    document.getElementById('collected-list')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+  };
+  const changeKindFilter = (kind: LedgerKindFilter) => {
+    setKindFilter(kind);
+    if (kind !== 'expense') setCategoryFilter(null);
   };
   const valueClass = 'text-sm font-medium tracking-normal text-gray-500';
 
@@ -471,7 +510,17 @@ export default function CollectedTab({
           <CollectedGlanceSkeleton />
         </>
       )}
-      {!loading && <CollectedGlance moves={periodGameClubMoves} summary={summary} methods={methods} methodLabel={methodLabel} />}
+      {!loading && (
+        <CollectedGlance
+          moves={periodGameClubMoves}
+          summary={summary}
+          methods={methods}
+          methodLabel={methodLabel}
+          expenseCategories={expenseCategories}
+          categoryLabel={categoryLabel}
+          onSelectSpending={showSpending}
+        />
+      )}
 
       {!loading && summary.collections.length > 0 && (
         <Card as="section" padding="none" className="overflow-hidden">
@@ -571,6 +620,11 @@ export default function CollectedTab({
                 {tv('clearCollector', { name: personName(collectorFilter || null) })}
               </Button>
             )}
+            {view === 'ledger' && categoryFilter !== null && (
+              <Button size="sm" variant="ghost" onClick={() => setCategoryFilter(null)}>
+                {tv('clearCategory', { category: categoryLabel(categoryFilter) })}
+              </Button>
+            )}
           </div>
           {view === 'ledger' && (
             <SegmentedControl
@@ -579,7 +633,7 @@ export default function CollectedTab({
               className="mt-3"
               label={tv('kindFilter')}
               value={kindFilter}
-              onChange={setKindFilter}
+              onChange={changeKindFilter}
               options={(['all', 'collect', 'expense', 'reserve'] as const).map((kind) => ({
                 value: kind,
                 label: `${kind === 'all' ? tc('all') : kindLabel(kind)} (${kindCounts[kind]})`,

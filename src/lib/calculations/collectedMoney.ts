@@ -505,3 +505,29 @@ export function periodIsTillBalance(range: { from: string; to: string }, today: 
   const day = whereaboutsDay(range, today);
   return range.from === tillBalanceSpan(day).from && range.to >= day;
 }
+
+/** The slice of collected money moved into the reserve. Never an expense category. */
+export const COLLECTED_TO_RESERVE_KEY = 'reserve';
+
+/**
+ * Where collected Game Club money went, largest first: each expense category
+ * it paid (by the expense's category in `categoryById`, `other` when unknown)
+ * and one `COLLECTED_TO_RESERVE_KEY` slice for what moved to the reserve.
+ * Counts every move it is given, so pass the period's moves; the bar's (201)
+ * are left out, as in every Game Club figure here.
+ */
+export function collectedSpendingByCategory(
+  moves: readonly CollectedMoneyMove[],
+  categoryById: ReadonlyMap<string, string>,
+): Array<{ category: string; value: number }> {
+  const totals = new Map<string, number>();
+  for (const move of gameClubCollectedMoves(moves)) {
+    if (move.kind === 'collect') continue;
+    const key = move.kind === 'reserve' ? COLLECTED_TO_RESERVE_KEY : categoryById.get(move.id) ?? 'other';
+    totals.set(key, (totals.get(key) ?? 0) - move.amount);
+  }
+  return [...totals.entries()]
+    .filter(([, value]) => value > 0)
+    .map(([category, value]) => ({ category, value }))
+    .sort((a, b) => b.value - a.value);
+}

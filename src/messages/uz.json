@@ -731,6 +731,7 @@
       "collectorsDescription": "{count} ta yig‘im, o‘rtacha {average}, oxirgisi {last}. Faqat uning yig‘imlarini ko‘rish uchun yig‘uvchini bosing.",
       "collectorStats": "{count} ta yig‘im · {share}% · oxirgisi {last}",
       "clearCollector": "Hammasini ko‘rsatish (hozir: {name})",
+      "clearCategory": "Hamma kategoriyalarni ko‘rsatish (hozir: {category})",
       "searchPlaceholder": "Ism yoki izoh bo‘yicha qidirish",
       "noMatches": "Bu filtrlarga mos hech narsa yo‘q.",
       "barHeldAfterColumn": "Bar keyin",
@@ -3499,11 +3500,22 @@
       "in": "Inkassatsiya qilingan",
       "out": "To‘langan yoki rezervga",
       "methodTitle": "To‘lov usullari bo‘yicha",
-      "methodDescription": "Inkassatsiya puli qanday tushgan."
+      "methodDescription": "Inkassatsiya puli qanday tushgan.",
+      "spendingTitle": "Inkassatsiya puli qayerga ketdi",
+      "spendingDescription": "Kategoriyalar bo‘yicha nimaga to‘langani va jamg‘armaga o‘tkazilgani. Yozuvlarni ko‘rish uchun bosing.",
+      "spendingEmpty": "Bu davrda hech narsa to‘lanmagan va jamg‘armaga o‘tkazilmagan.",
+      "toReserve": "Jamg‘armaga o‘tkazilgan"
     },
     "reports": {
       "spendingTitle": "Game Club puli qayerga ketdi",
-      "spendingDescription": "Kategoriyalar bo‘yicha xarajatlar. Yozuvlarni ko‘rish uchun bosing."
+      "spendingDescription": "Kategoriyalar bo‘yicha xarajatlar. Yozuvlarni ko‘rish uchun bosing.",
+      "barSpendingTitle": "Bar puli qayerga ketdi",
+      "barSpendingDescription": "Ombor xaridlari va bar xarajatlari kategoriyalar bo‘yicha. Yozuvlarni ko‘rish uchun bosing.",
+      "spendingSide": "Kimning puli",
+      "sideGameClub": "Game Club",
+      "barSpent": "Bar xarajatlari",
+      "stockPurchases": "Ombor xaridlari",
+      "spendingEmpty": "Bu davrda hech narsa sarflanmagan."
     },
     "ownerProfit": {
       "title": "Oylar bo‘yicha egasining foydasi",

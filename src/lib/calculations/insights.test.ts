@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   averageByWeekday,
+  barSpendingByCategory,
   bestAndWorstDays,
   buildMonthCalendar,
   mondayWeekday,
@@ -142,5 +143,30 @@ describe('valuesByDate', () => {
   it('sums rows that share a date', () => {
     const values = valuesByDate([{ date: 'a', v: 1 }, { date: 'a', v: 2 }, { date: 'b', v: null }], (row) => row.v);
     expect([...values]).toEqual([['a', 3], ['b', 0]]);
+  });
+});
+
+describe('barSpendingByCategory', () => {
+  it('puts stock purchases beside the bar expenses, largest first, and leaves Game Club expenses out', () => {
+    const expenses = [
+      { category: 'cleaning', amount: 100_000, payment_source: 'bar' as const },
+      { category: 'food_drinks', amount: 400_000, payment_source: 'bar' as const, paid_from_reserve: true },
+      { category: 'rent', amount: 9_000_000, payment_source: 'game_club' as const },
+    ];
+    const purchases = [
+      { date: '2026-11-03', quantity: 10, cost_price: 20_000 },
+      { date: '2026-11-04', quantity: 5, cost_price: 10_000 },
+    ];
+    expect(barSpendingByCategory(expenses, purchases)).toEqual([
+      { category: 'food_drinks', value: 400_000 },
+      { category: 'stock_purchases', value: 250_000 },
+      { category: 'cleaning', value: 100_000 },
+    ]);
+  });
+
+  it('has no stock slice without purchases', () => {
+    expect(barSpendingByCategory([{ category: 'cleaning', amount: 5, payment_source: 'bar' }], [])).toEqual([
+      { category: 'cleaning', value: 5 },
+    ]);
   });
 });

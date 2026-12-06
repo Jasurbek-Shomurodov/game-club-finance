@@ -6,7 +6,7 @@ import { CollectedNowCardSkeleton } from './CollectedNowCard';
 /**
  * The Collected page while it loads: what the collector holds now (the total,
  * three methods and the bar, with the heading's buttons), the period's four
- * totals, the split bar, its two charts and the list (date, person, three
+ * totals, the split bar, its chart and two donuts and the list (date, person, three
  * methods, the bar and the total). Keep it in step with CollectedPage and
  * CollectedTab.
  */

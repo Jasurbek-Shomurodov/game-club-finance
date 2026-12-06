@@ -4,10 +4,16 @@ import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { Card, DonutCardSkeleton, DonutSkeleton, InOutChartCardSkeleton, InOutChartSkeleton, SectionHeading, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
-import { ChartCard, chartColors } from '@/components/dashboard/ChartCard';
+import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import type { CollectedMethod, CollectedMoneyMove, CollectedMoneySummary } from '@/lib/calculations/collectedMoney';
+import {
+  COLLECTED_TO_RESERVE_KEY,
+  collectedSpendingByCategory,
+  type CollectedMethod,
+  type CollectedMoneyMove,
+  type CollectedMoneySummary,
+} from '@/lib/calculations/collectedMoney';
 import { collectedFlowByDay } from '@/lib/calculations/pageGlance';
 import { formatDateShort } from '@/lib/formatters';
 
@@ -22,13 +28,20 @@ const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown'
 
 /**
  * Collected money over time (taken in against paid out or moved to the
- * reserve, per day) beside how it came in by payment method.
+ * reserve, per day), then how it came in by payment method beside where it
+ * went: the expense categories it paid and what moved to the reserve.
  */
-export function CollectedGlance({ moves, summary, methods, methodLabel }: {
+export function CollectedGlance({ moves, summary, methods, methodLabel, expenseCategories, categoryLabel, onSelectSpending }: {
+  /** The period's Game Club moves. */
   moves: readonly CollectedMoneyMove[];
   summary: CollectedMoneySummary;
   methods: readonly CollectedMethod[];
   methodLabel: (method: CollectedMethod) => string;
+  /** Each paid expense's category, by expense id. */
+  expenseCategories: ReadonlyMap<string, string>;
+  categoryLabel: (category: string) => string;
+  /** A "where it went" slice: an expense category, or `COLLECTED_TO_RESERVE_KEY`. */
+  onSelectSpending: (key: string) => void;
 }) {
   const t = useTranslations('glance.collected');
   const tg = useTranslations('glance');
@@ -43,10 +56,22 @@ export function CollectedGlance({ moves, summary, methods, methodLabel }: {
     () => toDonutSlices(methods.map((method) => ({ key: method, label: methodLabel(method), value: summary.collected[method] })), { key: 'other', label: tg('other') }),
     [methodLabel, methods, summary.collected, tg],
   );
+  const spendingSlices = useMemo(
+    () => toDonutSlices(
+      collectedSpendingByCategory(moves, expenseCategories).map(({ category, value }) => ({
+        key: category,
+        label: category === COLLECTED_TO_RESERVE_KEY ? t('toReserve') : categoryLabel(category),
+        value,
+      })),
+      { key: 'other', label: tg('other') },
+      onSelectSpending,
+    ),
+    [categoryLabel, expenseCategories, moves, onSelectSpending, t, tg],
+  );
   if (!summary.collected.total) return null;
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div className="space-y-4">
       <ChartCard title={t('chartTitle')} description={t('chartDescription')}>
         <div className="mt-4">
           <DailyInOutChart
@@ -62,22 +87,41 @@ export function CollectedGlance({ moves, summary, methods, methodLabel }: {
           />
         </div>
       </ChartCard>
-      <Card as="section">
-        <SectionHeading size="sm" title={t('methodTitle')} description={t('methodDescription')} />
-        <div className="mt-4">
-          <DonutBreakdown size="sm" slices={slices} total={summary.collected.total} totalLabel={t('in')} currency={currency} locale={locale} />
-        </div>
-      </Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card as="section">
+          <SectionHeading size="sm" title={t('methodTitle')} description={t('methodDescription')} />
+          <div className="mt-4">
+            <DonutBreakdown size="sm" slices={slices} total={summary.collected.total} totalLabel={t('in')} currency={currency} locale={locale} />
+          </div>
+        </Card>
+        <ChartCard title={t('spendingTitle')} description={t('spendingDescription')}>
+          {spendingSlices.length === 0 ? <ChartEmpty className="mt-4" title={t('spendingEmpty')} /> : (
+            <div className="mt-4">
+              <DonutBreakdown
+                size="sm"
+                slices={spendingSlices}
+                total={spendingSlices.reduce((sum, slice) => sum + slice.value, 0)}
+                totalLabel={t('out')}
+                currency={currency}
+                locale={locale}
+              />
+            </div>
+          )}
+        </ChartCard>
+      </div>
     </div>
   );
 }
 
-/** The collected chart and the payment-method donut while the period loads. */
+/** The collected chart, then the payment-method and "where it went" donuts, while the period loads. */
 export function CollectedGlanceSkeleton() {
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" aria-hidden="true">
+    <div className="space-y-4" aria-hidden="true">
       <InOutChartCardSkeleton height={200} />
-      <DonutCardSkeleton />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <DonutCardSkeleton />
+        <DonutCardSkeleton rows={3} chevron />
+      </div>
     </div>
   );
 }

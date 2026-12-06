@@ -35,6 +35,7 @@ import { createClient } from '@/lib/supabase/client';
 import {
   deleteMoneyCollection,
   fetchCollectedMoneyMoves,
+  fetchExpenseCategories,
   isCollectedInsufficientError,
   moveCollectedToReserve,
 } from '@/lib/supabase/moneyCollections';
@@ -71,6 +72,8 @@ const emptyRows = {
   moves: [] as CollectedMoneyMove[],
   /** Everyone who moved collected money in the period: collectors, and who paid from it or moved it. */
   names: new Map<string, string | null>() as ReadonlyMap<string, string | null>,
+  /** The category of each Game Club expense the period's collected money paid, by expense id. */
+  categories: new Map<string, string>() as ReadonlyMap<string, string>,
 };
 
 /**
@@ -113,8 +116,12 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     const supabase = createClient();
     const moves = await fetchCollectedMoneyMoves(supabase, selectedClubId, collectedMovesFetchStart(range.from), range.to);
     if (!isCurrent()) return emptyRows;
-    const names = await fetchProfileNames(supabase, moves.flatMap((move) => (move.createdBy ? [move.createdBy] : [])));
-    return { moves, names };
+    const paidIds = moves.flatMap((move) => (move.kind === 'expense' && !isBarMove(move) && move.date >= range.from ? [move.id] : []));
+    const [names, categories] = await Promise.all([
+      fetchProfileNames(supabase, moves.flatMap((move) => (move.createdBy ? [move.createdBy] : []))),
+      fetchExpenseCategories(supabase, selectedClubId, paidIds),
+    ]);
+    return { moves, names, categories };
   }, [hasReportsAccess, range.from, range.to, selectedClubId]);
   const query = useClubQuery<typeof emptyRows>(load, emptyRows);
   const { loading, reload } = query;
@@ -295,6 +302,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
             businessToday={businessToday}
             onUndo={(group) => void handleUndoCollection(group)}
             ledgerRequest={ledgerRequest}
+            expenseCategories={rows.categories}
           />
         </>
       )}

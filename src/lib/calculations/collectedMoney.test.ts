@@ -4,6 +4,7 @@ import {
   adminHolds,
   barCollectable,
   collectedHeldNow,
+  collectedSpendingByCategory,
   collectedMovesFetchStart,
   exceedsCollectedBar,
   gameClubCollectedMoves,
@@ -384,5 +385,32 @@ describe('the bar\'s line carries across months (204)', () => {
     expect(collectedMovesFetchStart('2026-07-20')).toBe('2026-07-01');
     expect(collectedMovesFetchStart('2026-07-01')).toBe('2026-07-01');
     expect(collectedMovesFetchStart('2026-05-10')).toBe('2026-05-01');
+  });
+});
+
+describe('collectedSpendingByCategory', () => {
+  it('sums Game Club payments by category and the reserve as its own slice, largest first', () => {
+    const moves = [
+      move({ id: 'r1', method: 'cash', amount: 5_000_000 }),
+      move({ kind: 'expense', id: 'e1', method: 'cash', amount: -300_000 }),
+      move({ kind: 'expense', id: 'e2', method: 'card', amount: -200_000 }),
+      move({ kind: 'expense', id: 'e3', method: 'cash', amount: -1_000_000 }),
+      move({ kind: 'expense', id: 'e4', method: 'cash', amount: -50_000 }),
+      move({ kind: 'reserve', id: 'res1', method: 'cash', amount: -700_000 }),
+      // The bar's line never joins a Game Club figure.
+      move({ kind: 'expense', id: 'b1', method: 'bar', amount: -900_000 }),
+      move({ kind: 'reserve', id: 'b2', method: 'bar', amount: -400_000 }),
+    ];
+    const categories = new Map([['e1', 'repair'], ['e2', 'repair'], ['e3', 'rent'], ['b1', 'cleaning']]);
+    expect(collectedSpendingByCategory(moves, categories)).toEqual([
+      { category: 'rent', value: 1_000_000 },
+      { category: 'reserve', value: 700_000 },
+      { category: 'repair', value: 500_000 },
+      { category: 'other', value: 50_000 },
+    ]);
+  });
+
+  it('is empty when nothing was paid or moved', () => {
+    expect(collectedSpendingByCategory([move({ amount: 1_000 })], new Map())).toEqual([]);
   });
 });
