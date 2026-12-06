@@ -1393,6 +1393,22 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       || (data.reserved ?? 0) !== 0 || collectedByMethod[card.method] !== 0;
   });
 
+  /** Which money paid an expense (`expenseMoneySource`): Game Club, the Bar, collected money or the reserve; null for any other entry. */
+  function activityMoneySource(activity: MoneyReportActivity) {
+    if (activity.kind !== 'expense') return null;
+    return expenseMoneySource({
+      paidFromReserve: activity.paidFromReserve,
+      paymentMethod: activity.paymentMethod,
+      paymentSource: activity.paymentSource,
+      paidFromCollected: activity.id !== null && collectedPaidExpenseIds.has(activity.id),
+    });
+  }
+  /** The name of that money, as the expense form and the entry's sheet call it. */
+  function moneySourceLabel(activity: MoneyReportActivity): string | null {
+    const source = activityMoneySource(activity);
+    return source ? tex(`paymentSources.${source}`) : null;
+  }
+
   /** A payment method's icon and name, as on the payment method cards above the table. */
   function paymentMethodChip(method: string) {
     const Icon = paymentCards.find((card) => card.method === method)?.icon;
@@ -1420,6 +1436,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       activityTypeLabel(activity),
       categoryLabel(activity),
       ...methods.map((method) => paymentLabel(method ?? null)),
+      moneySourceLabel(activity) ?? '',
       ...amounts.map((amount) => String(amount)),
     ].join(' ')).includes(searchQuery);
   }
@@ -1494,7 +1511,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       { value: activityTypeLabel(row.activity), tone: typeTone[row.activity.kind] },
       categoryLabel(row.activity),
       row.activity.exchange ? row.activity.exchange.fromAmount : row.shown.amount,
-      row.activity.exchange ? exchangeMethodLabel(row.activity.exchange.from) : paymentLabel(row.activity.paymentMethod),
+      row.activity.exchange
+        ? exchangeMethodLabel(row.activity.exchange.from)
+        : [paymentLabel(row.activity.paymentMethod), moneySourceLabel(row.activity)].filter(Boolean).join(' · '),
       row.activity.comment ?? '',
       row.activity.createdByName ?? '',
     ]);
@@ -1683,9 +1702,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             .filter((method) => paymentBreakdown[method] !== 0);
           return used.length ? <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">{used.map(paymentMethodChip)}</span> : null;
         }
-        return paymentMethod
-          ? <span className="text-xs">{paymentMethodChip(paymentMethod)}</span>
-          : <span className="text-gray-500">—</span>;
+        // An expense also names the money that paid it (REP-R83), under its method.
+        const sourceLabel = moneySourceLabel(row.activity);
+        if (!paymentMethod && !sourceLabel) return <span className="text-gray-500">—</span>;
+        return (
+          <span className="block text-xs leading-tight">
+            {paymentMethod && paymentMethodChip(paymentMethod)}
+            {sourceLabel && <span className="mt-0.5 block text-gray-500">{sourceLabel}</span>}
+          </span>
+        );
       },
     },
     {
@@ -2196,12 +2221,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         collecting={entryCollecting}
         onCollect={(amounts, which) => void handleEntryCollect(amounts, which)}
         salaryHref={salaryLink && salaryLink.expenseId === selectedEntry?.activity.id ? salaryLink.href : null}
-        moneySource={selectedEntry?.activity.kind === 'expense' ? expenseMoneySource({
-          paidFromReserve: selectedEntry.activity.paidFromReserve,
-          paymentMethod: selectedEntry.activity.paymentMethod,
-          paymentSource: selectedEntry.activity.paymentSource,
-          paidFromCollected: selectedEntry.activity.id !== null && collectedPaidExpenseIds.has(selectedEntry.activity.id),
-        }) : null}
+        moneySource={selectedEntry ? activityMoneySource(selectedEntry.activity) : null}
       />
 
       {toastElement}
