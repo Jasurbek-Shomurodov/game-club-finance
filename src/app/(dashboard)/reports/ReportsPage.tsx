@@ -151,6 +151,7 @@ import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
 import type { DayFigure } from '@/lib/calculations/dayExclusion';
 import {
+  activityForPaymentMethods,
   activityUsesPaymentMethod,
   paymentMethodDayFigures,
   rowsForPaymentMethods,
@@ -257,7 +258,11 @@ function amountToneClassName(amount: number): string {
 }
 
 /** One entry of the closeout table; entries are grouped under a one-line header per day. */
-type CloseoutRow = { key: string; date: string; activity: MoneyReportActivity };
+/**
+ * A closeout row: `activity` is the entry itself (its sheet and actions use it), `shown` the entry as the
+ * table and the export show it, a daily income narrowed to the chosen payment methods (REP-R82).
+ */
+type CloseoutRow = { key: string; date: string; activity: MoneyReportActivity; shown: MoneyReportActivity };
 
 function SummaryCard({
   label,
@@ -1475,6 +1480,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         key: activity.id ? `${activity.source}:${activity.id}` : `${day.date}-${activity.source}-${index}`,
         date: day.date,
         activity,
+        shown: activityForPaymentMethods(activity, methodFilters),
       })),
     }))
     .filter(({ rows }) => rows.length > 0);
@@ -1487,7 +1493,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       row.date,
       { value: activityTypeLabel(row.activity), tone: typeTone[row.activity.kind] },
       categoryLabel(row.activity),
-      row.activity.exchange ? row.activity.exchange.fromAmount : row.activity.amount,
+      row.activity.exchange ? row.activity.exchange.fromAmount : row.shown.amount,
       row.activity.exchange ? exchangeMethodLabel(row.activity.exchange.from) : paymentLabel(row.activity.paymentMethod),
       row.activity.comment ?? '',
       row.activity.createdByName ?? '',
@@ -1660,8 +1666,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           </span>
         </span>
       ) : (
-        <span className={cn('font-semibold', amountToneClassName(row.activity.amount))}>
-          <Money amount={row.activity.amount} showPlus currency={null} />
+        <span className={cn('font-semibold', amountToneClassName(row.shown.amount))}>
+          <Money amount={row.shown.amount} showPlus currency={null} />
         </span>
       )),
     },
@@ -1671,7 +1677,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       className: 'w-48',
       render: (row) => {
         if (row.activity.exchange) return null;
-        const { paymentBreakdown, paymentMethod } = row.activity;
+        const { paymentBreakdown, paymentMethod } = row.shown;
         if (paymentBreakdown) {
           const used = (Object.keys(paymentBreakdown) as Array<keyof typeof paymentBreakdown>)
             .filter((method) => paymentBreakdown[method] !== 0);

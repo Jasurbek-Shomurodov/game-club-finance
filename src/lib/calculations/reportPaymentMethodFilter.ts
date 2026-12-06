@@ -42,6 +42,29 @@ export function activityUsesPaymentMethod(activity: MoneyReportActivity, methods
   return recordedMethodMatches(activity.paymentMethod, chosen);
 }
 
+/**
+ * An entry as the table shows it with methods chosen: a daily income keeps only
+ * the chosen methods' shares, and its amount is their sum, so the row agrees
+ * with its day's header. Every other entry, and any entry with no method
+ * chosen, is returned as it is.
+ */
+export function activityForPaymentMethods(activity: MoneyReportActivity, methods: readonly ReportPaymentMethod[]): MoneyReportActivity {
+  const breakdown = activity.paymentBreakdown;
+  if (!breakdown || methods.length === 0) return activity;
+  const chosen = new Set(methods);
+  const paymentBreakdown = {
+    cash: chosen.has('cash') ? breakdown.cash : 0,
+    terminal: chosen.has('terminal') ? breakdown.terminal : 0,
+    card: chosen.has('card') ? breakdown.card : 0,
+    playstation: chosen.has('playstation') ? breakdown.playstation : 0,
+  };
+  return {
+    ...activity,
+    paymentBreakdown,
+    amount: paymentBreakdown.cash + paymentBreakdown.terminal + paymentBreakdown.card + paymentBreakdown.playstation,
+  };
+}
+
 export interface PaymentMethodRows {
   cash: MoneyReportCashRow[];
   expenses: ExpenseRow[];

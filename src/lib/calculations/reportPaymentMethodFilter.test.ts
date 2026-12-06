@@ -3,6 +3,7 @@ import type { ExpenseRow } from './dashboardMetrics';
 import type { MoneyExchangeRow } from './moneyExchanges';
 import { buildMoneyReport, type MoneyReportCashRow, type MoneyReportDebtPaymentRow } from './moneyReport';
 import {
+  activityForPaymentMethods,
   activityUsesPaymentMethod,
   paymentMethodDayFigures,
   rowsForPaymentMethods,
@@ -88,6 +89,22 @@ describe('report payment method filter', () => {
     ).get(date)?.total).toBe(0);
     // With dollars beside a UZS method, the day counts the UZS side: buying dollars is the cash leaving.
     expect(narrow('cash', 'usd')?.total).toBe(500 - 120 - 100 - 1000);
+  });
+
+  it('shows a daily income as the chosen methods’ share, and leaves other entries alone', () => {
+    const income = {
+      id: 'income', source: 'daily_cash', kind: 'income', category: null, amount: 2_947_000, paymentMethod: null,
+      comment: null, createdAt: null, paymentBreakdown: { cash: 1_566_000, terminal: 1_116_000, card: 265_000, playstation: 0 },
+    } as const;
+    expect(activityForPaymentMethods(income, ['cash'])).toMatchObject({
+      amount: 1_566_000,
+      paymentBreakdown: { cash: 1_566_000, terminal: 0, card: 0, playstation: 0 },
+    });
+    expect(activityForPaymentMethods(income, ['cash', 'card']).amount).toBe(1_831_000);
+    // No method chosen, or an entry with one method of its own: unchanged.
+    expect(activityForPaymentMethods(income, [])).toBe(income);
+    const expense = { ...income, id: 'e1', source: 'expense', kind: 'expense', amount: -1_000_000, paymentMethod: 'cash', paymentBreakdown: undefined } as const;
+    expect(activityForPaymentMethods(expense, ['cash'])).toBe(expense);
   });
 
   it('keeps every chosen column of a daily income and zeroes the rest', () => {
