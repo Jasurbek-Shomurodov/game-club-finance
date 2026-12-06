@@ -20,13 +20,16 @@ export function moneyTilesGridClassName(count: number): string {
 /** `count` soft stat tiles in the money-tile grid. */
 export function MoneyTilesSkeleton({ count, tall = false, className }: {
   count: number;
-  /** The where-the-money tiles: a label with a second line, and "With the admin"'s Game Club and Bar lines under its figure. */
+  /**
+   * The where-the-money tiles: a label with a second line, and up to six lines under the figure
+   * ("With the admin"'s Game Club line, each payment method's line and its Bar till line).
+   */
   tall?: boolean;
   className?: string;
 }) {
   return (
     <div className={cn(moneyTilesGridClassName(count), className)} aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-32' : 'h-16')} />)}
+      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-56' : 'h-16')} />)}
     </div>
   );
 }

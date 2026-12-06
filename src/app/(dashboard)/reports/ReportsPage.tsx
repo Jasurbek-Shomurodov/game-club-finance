@@ -896,10 +896,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const balanceDay = whereaboutsDay(range, businessToday);
   const moneyWhereabouts = useMemo(() => {
     const collected = collectedHeldNow(reportRows.tillBalance?.collectedMoves ?? reportRows.collectedMoves, balanceDay);
-    const kassa = moneyStillHeldByMethod(moneyLeftByMethod(reportRows.tillBalance?.methods ?? paymentCardData), collected).total;
+    const kassa = moneyStillHeldByMethod(moneyLeftByMethod(reportRows.tillBalance?.methods ?? paymentCardData), collected);
     // "With the admin" shows the Game Club till and the bar till apart and together (owner's choice, slice 6),
     // only when it stands on today; an earlier day is Game Club alone (onBalanceDay is null then).
-    return { kassa: adminHolds(kassa, reportRows.barTill.onBalanceDay), collected: collected.total };
+    // Each method's part of the till and of collected money is listed under its tile (REP-R81).
+    return {
+      kassa: adminHolds(kassa.total, reportRows.barTill.onBalanceDay),
+      kassaByMethod: kassa,
+      collected: collected.total,
+      collectedByMethod: collected,
+    };
   }, [balanceDay, paymentCardData, reportRows.barTill.onBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
   /** The period as one label: a day, or its first and last days. */
   const periodLabel = range.from === range.to
@@ -1717,6 +1723,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     }] : []),
   ];
 
+  // The methods "Where the money is" lists: the method tiles' own, and any turned-off method that still
+  // has money there on that day, so the lines add up to the tiles' Game Club figures.
+  const whereaboutsMethods = paymentCards.filter((card) => shownPaymentCards.includes(card)
+    || moneyWhereabouts.kassaByMethod[card.method] !== 0 || moneyWhereabouts.collectedByMethod[card.method] !== 0);
   // Where the period's money is, under the period totals.
   const whereabouts = (
     <MoneyWhereabouts
@@ -1727,6 +1737,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       })}
       kassa={moneyWhereabouts.kassa}
       collected={moneyWhereabouts.collected}
+      methods={whereaboutsMethods}
+      kassaByMethod={moneyWhereabouts.kassaByMethod}
+      collectedByMethod={moneyWhereabouts.collectedByMethod}
       reserve={reportRows.reserveSums}
       kassaLabel={t('collectMoney.inKassaCard')}
       kassaHelper={t('collectMoney.inKassaCardHelper')}

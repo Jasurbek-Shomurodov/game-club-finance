@@ -12,9 +12,9 @@ function render(): string {
   );
 }
 
-/** Tall tiles (a label with a second line, and the admin's Game Club and Bar lines) in the rendered skeleton. */
+/** Tall tiles (a label with a second line, and up to six lines under the figure: Game Club, each method, Bar till) in the rendered skeleton. */
 function tallTiles(html: string): number {
-  return html.match(/\bh-32\b/g)?.length ?? 0;
+  return html.match(/\bh-56\b/g)?.length ?? 0;
 }
 
 describe('ReportsSkeleton', () => {
