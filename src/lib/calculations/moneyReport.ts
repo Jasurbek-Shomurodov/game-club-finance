@@ -130,6 +130,9 @@ export interface MoneyReportDebtPaymentRow extends DebtPaymentValueRow {
   id?: string;
   comment?: string | null;
   created_at?: string;
+  created_by?: string | null;
+  /** The recording member's name; absent when the author was not looked up. */
+  creator_name?: string | null;
 }
 
 export interface MoneyReportBarSalesRow extends BarSalesRow {
@@ -282,6 +285,7 @@ function buildDailyActivities(
       paymentMethod: row.payment_method,
       comment: row.comment ?? null,
       createdAt: row.created_at ?? null,
+      ...(row.creator_name !== undefined ? { createdByName: row.creator_name } : {}),
     });
   });
 

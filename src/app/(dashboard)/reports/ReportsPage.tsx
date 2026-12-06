@@ -158,6 +158,7 @@ import {
   type ReportPaymentMethod,
 } from '@/lib/calculations/reportPaymentMethodFilter';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
+import { withDebtPaymentCreators } from '@/lib/supabase/debtPaymentCreators';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
@@ -514,14 +515,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     if (!snapshotResult.error) {
       const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
       const cash = snapshot.cash ?? [];
-      const [exchanges, entryMarks] = await Promise.all([
+      const [exchanges, entryMarks, debtPayments] = await Promise.all([
         withExchangeCreators(exchangeRows),
         loadEntryMarks(selectedClubId, cash),
+        withDebtPaymentCreators(supabase, selectedClubId, range.from, range.to, snapshot.debtPayments ?? []),
       ]);
       return {
         cash,
         expenses: withDollarAmounts(snapshot.expenses ?? [], dollarExpenses),
-        debtPayments: snapshot.debtPayments ?? [],
+        debtPayments,
         barSales: snapshot.barSales ?? [],
         stockPurchases: snapshot.stockPurchases ?? [],
         exchanges,
@@ -591,9 +593,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     ].filter((creatorId): creatorId is string => Boolean(creatorId))));
     // A superseded load skips the creator lookup.
     if (!isCurrent()) return emptyReportRows;
-    const [creatorNames, entryMarks] = await Promise.all([
+    const [creatorNames, entryMarks, debtPayments] = await Promise.all([
       fetchProfileNames(supabase, creatorIds),
       loadEntryMarks(selectedClubId, cashRows),
+      withDebtPaymentCreators(supabase, selectedClubId, range.from, range.to, (debtPaymentResult.data ?? []) as MoneyReportDebtPaymentRow[]),
     ]);
 
     return {
@@ -605,7 +608,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         ...row,
         creator_name: row.created_by ? creatorNames.get(row.created_by) ?? null : null,
       })),
-      debtPayments: (debtPaymentResult.data ?? []) as MoneyReportDebtPaymentRow[],
+      debtPayments,
       barSales: (barSalesResult.data ?? []) as MoneyReportBarSalesRow[],
       stockPurchases: (stockPurchaseResult.data ?? []) as StockPurchaseCostRow[],
       exchanges: exchangeRows.map((row) => ({
