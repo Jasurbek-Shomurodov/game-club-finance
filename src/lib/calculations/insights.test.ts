@@ -65,7 +65,7 @@ describe('rankShares', () => {
       { key: 'z', label: 'Z', value: -5 },
     ], 3, other);
     expect(result.map((item) => item.key)).toEqual(['b', 'c', 'other']);
-    expect(result[2]).toMatchObject({ value: 30, other: true });
+    expect(result[2]).toMatchObject({ value: 30, other: true, keys: ['d', 'a'] });
     expect(result.reduce((sum, item) => sum + item.share, 0)).toBeCloseTo(1);
   });
 

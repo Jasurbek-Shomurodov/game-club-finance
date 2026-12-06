@@ -850,6 +850,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     expenseTotalsByCategory(reportRows.expenses, 'game_club', { includeReservePaid: true }).map(({ category, value }) => ({ key: category, label: expenseCategoryLabel(category), value })),
     { key: 'other', label: tg('other') },
     (category) => showCloseout([`expense:${category}`], 'game_club'),
+    // "Other" opens every category folded into it.
+    (categories) => showCloseout(categories.map((category): MoneyReportCategoryFilter => `expense:${category}`), 'game_club'),
   // Labels and the click handler only read stable translators and setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [reportRows.expenses, tg]);
@@ -863,6 +865,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     })),
     { key: 'other', label: tg('other') },
     (category) => (category === BAR_STOCK_PURCHASES_KEY ? router.push(moneyDetailsHref('bar', range)) : showCloseout([`expense:${category}`], 'bar')),
+    // "Other" opens the bar expense categories folded into it (stock purchases have their own page).
+    (categories) => showCloseout(
+      categories.filter((category) => category !== BAR_STOCK_PURCHASES_KEY).map((category): MoneyReportCategoryFilter => `expense:${category}`),
+      'bar',
+    ),
   // Labels and the click handler only read stable translators, setters and the period.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [reportRows.expenses, reportRows.stockPurchases, range, tg]);

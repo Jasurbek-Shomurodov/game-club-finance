@@ -113,6 +113,8 @@ export interface RankedShare extends ShareItem {
   share: number;
   /** True for the folded "other" slice. */
   other?: boolean;
+  /** The keys of the items folded into the "other" slice, largest first. */
+  keys?: string[];
 }
 
 /**
@@ -127,8 +129,9 @@ export function rankShares(items: readonly ShareItem[], maxSlices: number, other
   const withShare = (item: ShareItem): RankedShare => ({ ...item, share: item.value / total });
   if (positive.length <= maxSlices) return positive.map(withShare);
   const head = positive.slice(0, Math.max(1, maxSlices - 1)).map(withShare);
-  const rest = positive.slice(head.length).reduce((sum, item) => sum + item.value, 0);
-  return [...head, { ...other, value: rest, share: rest / total, other: true }];
+  const folded = positive.slice(head.length);
+  const rest = folded.reduce((sum, item) => sum + item.value, 0);
+  return [...head, { ...other, value: rest, share: rest / total, other: true, keys: folded.map((item) => item.key) }];
 }
 
 export interface PeriodProgress {
