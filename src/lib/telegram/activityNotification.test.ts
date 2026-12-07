@@ -162,14 +162,51 @@ describe('products', () => {
 });
 
 describe('closing stock', () => {
-  it('never announces a saved stock count: re-counts and corrections stay out of the groups', () => {
-    const count = {
-      id: 'count-1', product_id: 'prod-1', date: '2026-11-23', closing_stock: 10, added_today: 0,
-      adjustment_quantity: 0, adjustment_reason: null,
-    };
+  const count = {
+    id: 'count-1', product_id: 'prod-1', date: '2026-11-23', closing_stock: 10, added_today: 0,
+    adjustment_quantity: 0, adjustment_reason: null,
+  };
+
+  it('keeps a plain re-count out of the groups, sold or not', () => {
     expect(text(log('daily_stock_counts', 'update', count, { ...count, closing_stock: 8 }))).toEqual([]);
+    const sold = { ...count, date: '2026-12-05', closing_stock: 8, sold_quantity: 2 };
+    expect(text(log('daily_stock_counts', 'update', sold, { ...sold, closing_stock: 7, sold_quantity: 3 }))).toEqual([]);
+  });
+
+  it('announces a correction set, changed or removed, with its note', () => {
+    const corrected = { ...count, closing_stock: 12, adjustment_quantity: 2, adjustment_reason: 'correction: found a box' };
+    expect(text(log('daily_stock_counts', 'update', count, corrected))).toEqual([[
+      '✏️ Изменён остаток бара: Cola',
+      'сохранённый подсчёт · 23 ноября',
+      'Остаток: 10 шт. → 12 шт.',
+      'Корректировка: — → +2 шт. (больше ожидаемого)',
+      'Jasur: found a box',
+    ].join('\n')]);
+    expect(text(log('daily_stock_counts', 'update', corrected, count))[0]).toContain('Корректировка: +2 шт. (больше ожидаемого) → —');
+  });
+
+  it('leaves a write-off alone to /api/stock-write-offs, and a purchase to its own notice', () => {
+    const writtenOff = { ...count, closing_stock: 9, adjustment_quantity: -1, adjustment_reason: 'shortage' };
+    expect(text(log('daily_stock_counts', 'update', count, writtenOff))).toEqual([]);
+    expect(text(log('daily_stock_counts', 'update', count, { ...writtenOff, closing_stock: 10 }))).toEqual([]);
+    expect(text(log('daily_stock_counts', 'update', count, { ...count, closing_stock: 15, added_today: 5 }))).toEqual([]);
+    expect(text(log('daily_stock_counts', 'update', count, { ...count }))).toEqual([]);
+  });
+
+  it('does not take the evening\u2019s first count over a write-off placeholder for a change', () => {
+    // A write-off saved on the open day before the count leaves nothing sold yet.
+    const placeholder = { ...count, date: '2026-11-24', closing_stock: 9, sold_quantity: 0, adjustment_quantity: -1, adjustment_reason: 'shortage' };
+    expect(text(log('daily_stock_counts', 'update', placeholder, { ...placeholder, closing_stock: 4, sold_quantity: 5 }))).toEqual([]);
+    // A correction changed with that first count is still news, without the count itself.
+    const correctionPlaceholder = { ...placeholder, closing_stock: 11, adjustment_quantity: 1, adjustment_reason: 'correction' };
+    expect(text(log('daily_stock_counts', 'update', correctionPlaceholder, { ...correctionPlaceholder, closing_stock: 7, sold_quantity: 5, adjustment_quantity: 2 }))).toEqual([
+      '✏️ Изменён остаток бара: Cola\n24 ноября\nКорректировка: +1 шт. (больше ожидаемого) → +2 шт. (больше ожидаемого)\nJasur',
+    ]);
+  });
+
+  it('keeps a re-count saved together with a write-off out (the write-off has its own notice)', () => {
     expect(text(log('daily_stock_counts', 'update', count, {
-      ...count, closing_stock: 12, adjustment_quantity: 2, adjustment_reason: 'correction: found a box',
+      ...count, closing_stock: 6, adjustment_quantity: -1, adjustment_reason: 'expired: old',
     }))).toEqual([]);
   });
 });
