@@ -28,8 +28,9 @@ export interface SalaryEmployee {
  * `overall_profit`: profit earned every day (Owner Profit "earned" cash, before withdrawals).
  * `owner_profit`: only money the owner has actually withdrawn.
  * `game_club_income`: each day's Game Club income less that day's Game Club
- *   customer discounts and corrections / mistakes (`discount`, `correction`
- *   expenses), before any other expense (134, 147, 207; repairs counted 154-206).
+ *   customer discounts, repairs and corrections / mistakes (`discount`,
+ *   `repair`, `correction` expenses), before any other expense (134, 147, 154,
+ *   210).
  */
 export type KpiBasis = 'owner_profit' | 'overall_profit' | 'game_club_income';
 
@@ -37,8 +38,8 @@ export const KPI_BASES: readonly KpiBasis[] = ['overall_profit', 'owner_profit',
 
 /**
  * One business date's Game Club income (cash + terminal + card + PlayStation)
- * less that date's Game Club `discount` and `correction` expenses (migrations
- * 147, 207). Can be negative.
+ * less that date's Game Club `discount`, `repair` and `correction` expenses
+ * (migrations 147, 154, 210). Can be negative.
  */
 export interface SalaryDailyIncome {
   date: string;
@@ -128,7 +129,7 @@ const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 10
  *  - owner_profit: the amount the owner withdrew from the ticked pools in the
  *    month; KPI is the percentage of that amount.
  *  - game_club_income: the percentage of each active day's Game Club income
- *    less customer discounts and corrections / mistakes, credited on that day. A day below
+ *    less customer discounts, repairs and corrections / mistakes, credited on that day. A day below
  *    zero earns nothing. No other expense is deducted and it forms no group.
  * A day marked absent earns neither base pay nor KPI on any basis.
  * Groups are independent: overlapping pools are not netted against each other.

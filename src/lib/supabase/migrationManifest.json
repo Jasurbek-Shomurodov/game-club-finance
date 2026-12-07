@@ -6356,13 +6356,7 @@
   },
   {
     "file": "207_salary_kpi_income_less_corrections.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.get_salary_profit_snapshot(uuid,date)",
-        "md5": "858088bccba00bfadb22f0881ce4c95b"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "208_square_ps5_expense_to_investments.sql",
@@ -6433,6 +6427,16 @@
       {
         "kind": "function",
         "signature": "public.guard_salary_employee_loan()"
+      }
+    ]
+  },
+  {
+    "file": "210_salary_kpi_income_less_repairs_and_corrections.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.get_salary_profit_snapshot(uuid,date)",
+        "md5": "c0b26be449dfe823c3dd412858c63101"
       }
     ]
   }
