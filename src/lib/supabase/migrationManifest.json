@@ -6432,12 +6432,10 @@
   },
   {
     "file": "210_salary_kpi_income_less_repairs_and_corrections.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.get_salary_profit_snapshot(uuid,date)",
-        "md5": "c0b26be449dfe823c3dd412858c63101"
-      }
-    ]
+    "probes": []
+  },
+  {
+    "file": "211_salary_kpi_income_less_discounts_and_corrections.sql",
+    "probes": []
   }
 ]
