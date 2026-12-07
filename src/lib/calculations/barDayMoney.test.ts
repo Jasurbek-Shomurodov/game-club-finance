@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barDayMoney, barDayOffer, parseBarDayFlows, type BarDayFlows } from './barDayMoney';
+import { barDayMoney, barDayOffer, barDayResult, barDayShortfall, parseBarDayFlows, type BarDayFlows } from './barDayMoney';
 
 const flows = (overrides: Partial<BarDayFlows> = {}): BarDayFlows => ({
   sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, counted: true, ...overrides,
@@ -42,6 +42,31 @@ describe('barDayMoney', () => {
 
   it('never counts collections: collecting moves cash, it does not change the day\'s money', () => {
     expect(barDayMoney(flows({ sales: 200_000, collected: 150_000 }), '2026-11-10')).toBe(200_000);
+  });
+});
+
+describe('barDayResult and barDayShortfall', () => {
+  // Square, 6 Dec 2026: 230 000 sold, 780 200 of stock bought from bar cash.
+  const shortDay = flows({ sales: 230_000, purchases: 780_200 });
+
+  it('keeps the sign of a day that paid out more than it sold', () => {
+    expect(barDayResult(shortDay, '2026-12-06')).toBe(-550_200);
+    expect(barDayShortfall(shortDay, '2026-12-06')).toBe(550_200);
+    expect(barDayMoney(shortDay, '2026-12-06')).toBe(0);
+  });
+
+  it('has no shortfall on a day that covered itself', () => {
+    const day = flows({ sales: 885_000, purchases: 80_000, expenses: 80_000 });
+    expect(barDayResult(day, '2026-12-05')).toBe(725_000);
+    expect(barDayShortfall(day, '2026-12-05')).toBe(0);
+  });
+
+  it('is whole sums either way and nothing before the bar till starts', () => {
+    expect(barDayResult(flows({ sales: 100_000, purchases: 2_500.75 }), '2026-11-10')).toBe(97_499);
+    expect(barDayResult(flows({ purchases: 2_500.75 }), '2026-11-10')).toBe(-2_501);
+    expect(barDayShortfall(flows({ purchases: 2_500.75 }), '2026-11-10')).toBe(2_501);
+    expect(barDayResult(shortDay, '2026-07-01')).toBe(0);
+    expect(barDayShortfall(shortDay, '2026-07-01')).toBe(0);
   });
 });
 

@@ -19,7 +19,7 @@ import {
   Modal,
 } from '@/components/PresentationFoundation';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, parseCurrencyInput } from '@/lib/formatters';
-import { closingStockHref } from '@/lib/detailLinks';
+import { closingStockHref, dayRange, moneyDetailsHref } from '@/lib/detailLinks';
 import {
   BAR_LINE,
   COLLECTED_METHODS,
@@ -28,7 +28,7 @@ import {
   type CollectedLine,
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
-import { barDayMoney, barDayOffer, type BarDayFlows } from '@/lib/calculations/barDayMoney';
+import { barDayMoney, barDayOffer, barDayShortfall, type BarDayFlows } from '@/lib/calculations/barDayMoney';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { fetchBarDayFlows, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -47,6 +47,10 @@ interface CollectDay {
 
 const NO_DAY: CollectDay = { balances: null, barDay: null };
 
+/** One line of the Bar row's day sum: a name and its amount. */
+const sumRow = 'flex justify-between gap-3';
+const sumAmount = 'shrink-0 whitespace-nowrap tabular-nums';
+
 /** A line starts with all its till can give, in whole sums rounded down. */
 const fill = (amount: number) => {
   const whole = wholeSumLimit(amount);
@@ -62,7 +66,11 @@ const fill = (amount: number) => {
  * bar money holds something or the bar sold something this month. It starts
  * with the chosen day's bar money not yet collected that day, at most what the
  * bar till can give from that day on (slice 5, `barDayOffer`); "Take all"
- * fills the whole till, so older leftovers can still be taken. Before
+ * fills the whole till, so older leftovers can still be taken. Under the row
+ * the day is a sum: what the bar sold, what bar cash paid for (stock, bar
+ * expenses, the reserve, the owner), and the bar money left or, when more was
+ * paid than sold, what the day was short by, with a link to that day's bar
+ * details. Before
  * migration 205 it starts with the whole till. It is never added into the
  * Game Club total of the amounts taken. The header "The admin holds now" is
  * the one place both are added (`adminHolds`, slice 6): the Game Club till and
@@ -107,6 +115,15 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   const balances = balanceQuery.loading ? null : balanceQuery.data.balances;
   const barDay = balanceQuery.loading ? null : balanceQuery.data.barDay;
   const barDayAmount = barDay ? barDayMoney(barDay, date) : null;
+  const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
+  // What bar cash paid for that day, each kind on its own line; a reserve return adds back.
+  const barShort = barDay ? barDayShortfall(barDay, date) : 0;
+  const barDayTaken = barDay ? ([
+    { key: 'barDayPurchases', amount: barDay.purchases },
+    { key: 'barDayExpenses', amount: barDay.expenses },
+    { key: barDay.reserve < 0 ? 'barDayReserveReturned' : 'barDayReserve', amount: barDay.reserve },
+    { key: 'barDayWithdrawals', amount: barDay.withdrawals },
+  ] as const).filter((line) => Math.abs(line.amount) >= 1) : [];
 
   // A method the club turned off still shows while the kassa holds its money.
   const methods = COLLECTED_METHODS.filter((method) => method === 'playstation'
@@ -257,27 +274,50 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
           const tillHint = held !== null
             ? t(isBar ? 'barAvailable' : 'available', { amount: `${formatCurrency(held)} ${tc('currency')}` })
             : undefined;
-          // The bar on a picked day: its sales, its bar money and the till, and "Take all" for older leftovers.
+          // The bar on a picked day, as a sum: what it sold, what bar cash paid for, what is left
+          // (or what the day was short by), then the till with "Take all" for older leftovers.
           const hint = isBar && held !== null && barDay && barDayAmount !== null ? (
-            <span className="flex flex-wrap items-center justify-between gap-x-3">
-              <span>
-                {t('barDayHint', {
-                  sales: `${formatCurrency(wholeSumLimit(barDay.sales))} ${tc('currency')}`,
-                  day: `${formatCurrency(barDayAmount)} ${tc('currency')}`,
-                  till: `${formatCurrency(held)} ${tc('currency')}`,
-                })}
+            <span className="block space-y-0.5">
+              <span className={sumRow}>
+                <span>{t('barDaySales')}</span>
+                <span className={sumAmount}>{money(wholeSumLimit(barDay.sales))}</span>
               </span>
-              {held > 0 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="-mr-3"
-                  disabled={parsed.bar === held}
-                  onClick={() => setAmount(BAR_LINE, formatCurrencyInput(held))}
-                >
-                  {t('barTakeAll')}
-                </Button>
+              {barDayTaken.map((line) => (
+                <span key={line.key} className={sumRow}>
+                  <span>{t(line.key)}</span>
+                  <span className={sumAmount}>{line.amount < 0 ? '+ ' : '− '}{money(Math.abs(line.amount))}</span>
+                </span>
+              ))}
+              <span className={`${sumRow} border-t border-gray-200 pt-0.5 font-semibold ${barShort > 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                <span>{t(barShort > 0 ? 'barDayShort' : 'barDayMoney')}</span>
+                <span className={sumAmount}>{barShort > 0 ? `− ${money(barShort)}` : money(barDayAmount)}</span>
+              </span>
+              {barShort > 0 && <span className="block">{t('barDayShortHint', { amount: money(barShort) })}</span>}
+              {barDay.collected > 0 && (
+                <span className={sumRow}>
+                  <span>{t('barDayCollected')}</span>
+                  <span className={sumAmount}>{money(wholeSumLimit(barDay.collected))}</span>
+                </span>
+              )}
+              <span className={`${sumRow} items-center`}>
+                <span>{t('barDayTill')}: <span className={sumAmount}>{money(held)}</span></span>
+                {held > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="-mr-3"
+                    disabled={parsed.bar === held}
+                    onClick={() => setAmount(BAR_LINE, formatCurrencyInput(held))}
+                  >
+                    {t('barTakeAll')}
+                  </Button>
+                )}
+              </span>
+              {barDayTaken.length > 0 && (
+                <ButtonLink variant="outline" size="sm" href={moneyDetailsHref('bar', dayRange(date))}>
+                  {t('barDayDetails')}
+                </ButtonLink>
               )}
             </span>
           ) : tillHint;

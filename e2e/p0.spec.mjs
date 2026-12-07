@@ -1395,6 +1395,11 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await page.getByRole('button', { name: 'Collect money', exact: true }).click();
   const barDialog = page.getByRole('dialog', { name: 'Collect money from the admin' });
   await expect(barDialog.locator('#collect-bar')).toHaveValue(uzs(barTill));
+  // Under the row the day is a sum: what the bar sold, the stock the admin bought from bar cash, what is left.
+  await expect(barDialog).toContainText(`Sold that day${uzs(expected.barSales)}`);
+  await expect(barDialog).toContainText(`Stock bought from bar cash− ${uzs(expected.stockPurchaseCost)}`);
+  await expect(barDialog).toContainText(`Bar money that day${uzs(barTill)}`);
+  await expect(barDialog.getByRole('link', { name: 'What was bought and paid' })).toHaveAttribute('href', `/bar-money-details?from=${today}&to=${today}`);
   await barDialog.locator('#collect-cash').fill('');
   await barDialog.getByRole('button', { name: 'Mark as collected' }).click();
   await expect(barDialog).toBeHidden();

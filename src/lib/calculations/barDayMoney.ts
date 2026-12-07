@@ -54,10 +54,26 @@ export function parseBarDayFlows(value: unknown): BarDayFlows | null {
   };
 }
 
+/**
+ * A day's bar result with its sign, in whole sums: below zero when more was
+ * paid out of bar cash that day (stock, bar expenses, the reserve, the owner)
+ * than the bar sold. Nothing before the bar till starts.
+ */
+export function barDayResult(flows: BarDayFlows, date: string): number {
+  if (date < BAR_BALANCE_START) return 0;
+  const result = flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals;
+  if (!Number.isFinite(result)) return 0;
+  return result >= 0 ? Math.floor(result) : -Math.ceil(-result);
+}
+
 /** The bar money a day brought in, in whole sums and never below zero; nothing before the bar till starts. */
 export function barDayMoney(flows: BarDayFlows, date: string): number {
-  if (date < BAR_BALANCE_START) return 0;
-  return wholeSumLimit(flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals);
+  return wholeSumLimit(barDayResult(flows, date));
+}
+
+/** What a day was short by: paid out of bar cash beyond its own sales, so out of earlier bar cash. Zero on a day that covered itself. */
+export function barDayShortfall(flows: BarDayFlows, date: string): number {
+  return wholeSumLimit(-barDayResult(flows, date));
 }
 
 /**
