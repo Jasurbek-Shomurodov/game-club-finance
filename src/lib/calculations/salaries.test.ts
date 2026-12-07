@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, dailyBasePay, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryRunningBalances, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryRunningBalances, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
 const rate: SalaryRate = { id: 'rate', employee_id: 'one', effective_date: '2026-09-01', salary_type: 'daily', amount: 100, kpi_percent: 10, active: true };
@@ -403,6 +403,61 @@ describe('maxSalaryPayment', () => {
   it('allows nothing once the balance is settled or advanced', () => {
     expect(maxSalaryPayment([])).toBe(0);
     expect(maxSalaryPayment([month(-5000)])).toBe(0);
+  });
+});
+
+describe('employee loans', () => {
+  const noKpi = { ...rate, kpi_percent: 0 };
+  const loan = (amount: number, date = '2026-09-02', id = `loan-${date}`): SalaryEntry => ({ ...entry('payment', amount, date), id, is_loan: true });
+  const repayment = (amount: number, from: 'salary' | 'owner', date = '2026-09-05', id = `repay-${from}-${date}`): SalaryEntry => (
+    { ...entry('payment', amount, date), id, kind: 'loan_repayment', loan_repaid_from: from, payment_method: null }
+  );
+
+  it('keeps a loan out of salary paid: the balance is what was earned', () => {
+    // Base 100 a day, no KPI; 9000 lent on the 2nd.
+    const months = calculate({ rates: [noKpi], entries: [loan(9000)], monthlyProfit: [], throughDate: '2026-09-10' }).one;
+    expect(months[0]).toMatchObject({ earned: 1000, paid: 0, balance: 1000 });
+    expect(maxSalaryPayment(months)).toBe(1000);
+  });
+
+  it('counts a repayment taken from salary as paid, and one handed to the owner not at all', () => {
+    const entries = [loan(9000), repayment(400, 'salary'), repayment(250, 'owner'), entry('payment', 100, '2026-09-06')];
+    const months = calculate({ rates: [noKpi], entries, monthlyProfit: [], throughDate: '2026-09-10' }).one;
+    expect(months[0]).toMatchObject({ earned: 1000, paid: 500, balance: 500 });
+    expect(countsAsSalaryPaid(loan(1))).toBe(false);
+    expect(countsAsSalaryPaid(repayment(1, 'salary'))).toBe(true);
+    expect(countsAsSalaryPaid(repayment(1, 'owner'))).toBe(false);
+    expect(countsAsSalaryPaid(entry('payment', 1))).toBe(true);
+    expect(countsAsSalaryPaid(entry('bonus', 1))).toBe(false);
+  });
+
+  it('sums what was lent, what came back each way and what is left, per employee, through a date', () => {
+    const entries = [
+      loan(9000),
+      loan(1000, '2026-09-03'),
+      repayment(400, 'salary'),
+      repayment(250, 'owner'),
+      repayment(50, 'owner', '2026-09-20', 'later'),
+      { ...loan(700, '2026-09-04', 'deleted'), deleted_at: '2026-09-04' },
+      { ...loan(300, '2026-09-04', 'other'), employee_id: 'two' },
+      entry('payment', 100, '2026-09-06'),
+      { ...entry('bonus', 10), is_loan: true },
+    ];
+    expect(employeeLoans(entries, '2026-09-10')).toEqual({
+      one: { given: 10000, repaidFromSalary: 400, repaidToOwner: 250, outstanding: 9350, since: '2026-09-02' },
+      two: { given: 300, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 300, since: '2026-09-04' },
+    });
+    expect(employeeLoans(entries, '2026-09-30').one.outstanding).toBe(9300);
+    expect(employeeLoans([entry('payment', 100)], '2026-09-30')).toEqual({});
+  });
+
+  it('is told apart from a payment and left out of the payment split and the advances', () => {
+    expect(isEmployeeLoan(loan(10))).toBe(true);
+    expect(isEmployeeLoan(entry('payment', 10))).toBe(false);
+    expect(isEmployeeLoan({ ...entry('bonus', 10), is_loan: true })).toBe(false);
+    const entries = [loan(9000), { ...entry('payment', 100, '2026-09-06'), payment_source: 'bar' }];
+    expect(salaryPaymentsBySource(entries, '2026-09-30')).toEqual({ one: { game_club: 0, bar: 100 } });
+    expect(salaryAdvancesPaid(entries, '2026-09-01', '2026-09-30')).toEqual({});
   });
 });
 

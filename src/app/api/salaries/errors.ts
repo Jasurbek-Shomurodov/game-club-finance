@@ -23,6 +23,10 @@ export const SALARY_ERROR_CODES = [
   'INSUFFICIENT_BALANCE',
   'ALREADY_ABSENT',
   'ADVANCE_UNAVAILABLE',
+  'LOAN_UNAVAILABLE',
+  'LOAN_REPAYMENT_TOO_LARGE',
+  'LOAN_HAS_REPAYMENTS',
+  'EMPLOYEE_HAS_LOAN',
   'SERVER_ERROR',
 ] as const;
 
@@ -46,6 +50,10 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   INSUFFICIENT_BALANCE: 'The payment method does not hold enough money for this payment',
   ALREADY_ABSENT: 'The employee is already marked absent on this day',
   ADVANCE_UNAVAILABLE: 'Salary advances need a database update first',
+  LOAN_UNAVAILABLE: 'Employee loans need a database update first',
+  LOAN_REPAYMENT_TOO_LARGE: 'The repayment is above the loan left',
+  LOAN_HAS_REPAYMENTS: 'This loan has repayments; delete them first',
+  EMPLOYEE_HAS_LOAN: 'This employee still owes on a loan',
   SERVER_ERROR: 'Salary change failed',
 };
 
@@ -67,6 +75,10 @@ const STATUS: Record<SalaryErrorCode, number> = {
   INSUFFICIENT_BALANCE: 409,
   ALREADY_ABSENT: 409,
   ADVANCE_UNAVAILABLE: 409,
+  LOAN_UNAVAILABLE: 409,
+  LOAN_REPAYMENT_TOO_LARGE: 409,
+  LOAN_HAS_REPAYMENTS: 409,
+  EMPLOYEE_HAS_LOAN: 409,
   SERVER_ERROR: 500,
 };
 
@@ -81,6 +93,10 @@ export function salaryErrorCode(error: { code?: string | null; message?: string 
   if (isDayCollectedError(error)) return 'DAY_COLLECTED';
   // The 146 trigger: the payment would leave its method negative on some day.
   if (isInsufficientBalanceError(error)) return 'INSUFFICIENT_BALANCE';
+  // Migration 209: a repayment above the loan left, and a loan whose repayments would outlive it.
+  if (error.hint === 'loan_repayment_too_large') return 'LOAN_REPAYMENT_TOO_LARGE';
+  if (error.hint === 'loan_has_repayments') return 'LOAN_HAS_REPAYMENTS';
+  if (error.hint === 'employee_has_loan') return 'EMPLOYEE_HAS_LOAN';
   if (error.code === '42501') return /club owner/i.test(message) ? 'OWNER_ONLY' : 'FORBIDDEN';
   if (error.code === '23514') return 'CHECK_FAILED';
   // The 153 one-absence-per-day index, reached only by a concurrent duplicate.

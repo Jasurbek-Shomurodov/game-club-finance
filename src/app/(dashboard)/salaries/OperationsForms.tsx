@@ -20,7 +20,7 @@ import {
   StatTile,
   Textarea,
 } from '@/components/PresentationFoundation';
-import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type EmployeeLoanTotals, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
@@ -48,6 +48,8 @@ export interface EntryFormState {
   comment: string;
   payment_method: EntryPaymentMethod;
   payment_source: string;
+  /** How a loan repayment is paid back (migration 209); read only for that kind. */
+  repaid_from: 'salary' | 'owner';
 }
 
 export type FormDialog = 'entry' | 'employee';
@@ -55,6 +57,8 @@ export type FormDialog = 'entry' | 'employee';
 export interface OperationsFormsProps {
   employees: SalaryEmployee[];
   balances: Record<string, SalaryMonth[]>;
+  /** What each employee with a loan still owes (migration 209). */
+  loans: Record<string, EmployeeLoanTotals>;
   today: string;
   isOwner: boolean;
   loading: boolean;
@@ -75,7 +79,7 @@ export interface OperationsFormsProps {
   onSubmit: (event: FormEvent, dialog: FormDialog) => void;
 }
 
-/** Payment/advance/bonus/fine/absence form for salary editors, and the employee setup form for owners. */
+/** Payment/advance/loan/repayment/bonus/fine/absence form for salary editors, and the employee setup form for owners. */
 export function OperationsForms(props: OperationsFormsProps) {
   const { isOwner } = props;
   return (
@@ -87,7 +91,7 @@ export function OperationsForms(props: OperationsFormsProps) {
 }
 
 function OperationForm({
-  dialog, employees, balances, today, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
+  dialog, employees, balances, loans, today, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
   employeeForm, setEmployeeForm, entryForm, setEntryForm, entryError, employeeError,
   onSetupModeChange, onSelectSetupEmployee, onOpenEntry, onSubmit,
 }: OperationsFormsProps & { dialog: FormDialog }) {
@@ -104,7 +108,7 @@ function OperationForm({
     value: mode,
     label: t(mode === 'new' ? 'addEmployee' : mode === 'salary' ? 'changeSalary' : mode === 'kpi' ? 'changeKpi' : 'editEmployee'),
   }));
-  const entryKindOptions = (['payment', 'advance', 'bonus', 'fine', 'absence'] as const).map((kind) => ({ value: kind, label: formKindLabel(kind) }));
+  const entryKindOptions = (['payment', 'advance', 'bonus', 'fine', 'absence', 'loan', 'loan_repayment'] as const).map((kind) => ({ value: kind, label: formKindLabel(kind) }));
   const title = dialog === 'entry'
     ? t('recordOperations')
     : t(setupMode === 'new' ? 'addEmployee' : setupMode === 'salary' ? 'changeSalary' : setupMode === 'kpi' ? 'changeKpi' : 'editEmployee');
@@ -210,11 +214,15 @@ function OperationForm({
     const after = entryForm.kind === 'advance' && selected && Number.isFinite(typedAmount) && typedAmount > 0
       ? salaryBalanceAfterPayment(months, typedAmount)
       : null;
-    const paid = entryForm.kind === 'payment' || entryForm.kind === 'advance';
+    // A loan leaves the till like a payment; it is not salary.
+    const paid = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
+    const loanKind = entryForm.kind === 'loan' || entryForm.kind === 'loan_repayment';
     return (
       <>
-        {/* A negative balance is an advance, named and shown without a sign as on the employee's card. */}
-        <StatTile className="sm:col-span-2" variant="soft" label={t(balance < 0 ? 'advance' : 'balance')} value={formatCurrency(Math.abs(balance))} unit={tc('currency')} tone="primary" />
+        {/* A negative balance is an advance, named and shown without a sign as on the employee's card. A loan form shows what is still owed on loans instead. */}
+        {loanKind
+          ? <StatTile className="sm:col-span-2" variant="soft" label={t('loanOutstanding')} value={formatCurrency(loans[selected?.id ?? '']?.outstanding ?? 0)} unit={tc('currency')} tone="warning" />
+          : <StatTile className="sm:col-span-2" variant="soft" label={t(balance < 0 ? 'advance' : 'balance')} value={formatCurrency(Math.abs(balance))} unit={tc('currency')} tone="primary" />}
         {entryForm.kind !== 'absence' && (
           <Field
             label={t('amount')}
@@ -226,7 +234,7 @@ function OperationForm({
           </Field>
         )}
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
-          <DatePicker ariaLabel={t('date')} min={selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
+          <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && (loans[selected?.id ?? '']?.since ?? '') > (selected?.joined_on ?? '') ? loans[selected!.id].since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
         {paid && (
           <>
@@ -242,6 +250,19 @@ function OperationForm({
               </Select>
             </Field>
           </>
+        )}
+        {entryForm.kind === 'loan_repayment' && (
+          <Field
+            label={t('loanRepaidHow')}
+            htmlFor="salary-entry-repaid-from"
+            className="sm:col-span-2"
+            hint={entryForm.repaid_from === 'salary' ? t('loanRepaidSalaryHint', { amount: currency(Math.max(0, balance)) }) : t('loanRepaidOwnerHint')}
+          >
+            <Select id="salary-entry-repaid-from" value={entryForm.repaid_from} onChange={(e) => setEntryForm({ ...entryForm, repaid_from: e.target.value === 'owner' ? 'owner' : 'salary' })}>
+              <option value="salary">{t('loanRepaidFrom.salary')}</option>
+              <option value="owner">{t('loanRepaidFrom.owner')}</option>
+            </Select>
+          </Field>
         )}
         <Field label={t('comment')} htmlFor="salary-entry-comment" className="sm:col-span-2">
           <Textarea id="salary-entry-comment" maxLength={1000} value={entryForm.comment} onChange={(e) => setEntryForm({ ...entryForm, comment: e.target.value })} />
@@ -282,8 +303,8 @@ function OperationForm({
             <div className="sm:col-span-2">
               <SegmentedControl
                 variant="soft"
-                // Five kinds do not fit one row on a phone.
-                className="grid-cols-3 sm:grid-cols-5"
+                // Seven kinds do not fit one row: two to a row on a phone, four on wider screens.
+                className="grid-cols-2 sm:grid-cols-4"
                 columns="auto"
                 label={t('entryType')}
                 options={entryKindOptions}

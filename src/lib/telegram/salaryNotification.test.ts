@@ -23,6 +23,26 @@ describe('buildSalaryNotification', () => {
       .toBe('🗑 Удалён аванс Izzat: 500 000 сум');
   });
 
+  it('describes a loan like a payment under its own title, and a repayment by how it came back', () => {
+    expect(buildSalaryNotification({ ...base, event: 'loan', amount: 9000000, date: '2026-12-03', comment: 'до января', paymentMethod: 'cash', paymentSource: 'bar' }).split('\n')).toEqual([
+      '🤝 Заём сотруднику Izzat: 9 000 000 сум',
+      'Бар · Наличные · 3 декабря',
+      'Owner: до января',
+    ]);
+    expect(buildSalaryNotification({ ...base, event: 'loan_repayment', amount: 1000000, date: '2026-12-10', comment: null, repaidFrom: 'salary' }).split('\n')).toEqual([
+      '↩️ Возврат займа Izzat: 1 000 000 сум',
+      'удержано из зарплаты · 10 декабря',
+      'Owner',
+    ]);
+    expect(buildSalaryNotification({ ...base, event: 'loan_repayment', amount: 500000, date: '2026-12-10', comment: null, repaidFrom: 'owner' })).toContain('передано владельцу');
+    expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan', amount: 9000000, date: '2026-12-03', reason: 'ошибка' }).split('\n')[0])
+      .toBe('🗑 Удалён заём Izzat: 9 000 000 сум');
+    expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan_repayment', amount: 500000, date: '2026-12-10', reason: 'ошибка' }).split('\n')[0])
+      .toBe('🗑 Удалён возврат займа Izzat: 500 000 сум');
+    expect(isStaffSalaryNotice({ event: 'loan' })).toBe(false);
+    expect(isStaffSalaryNotice({ event: 'loan_repayment' })).toBe(false);
+  });
+
   it('announces a "did not come" day without an amount', () => {
     expect(buildSalaryNotification({ ...base, event: 'absence', amount: 0, date: '2026-10-01', comment: null }).split('\n')[0]).toContain('Не пришёл(а) на работу');
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'absence', amount: 0, date: '2026-10-01', reason: 'ошибка' }).split('\n')[0]).not.toContain(':');

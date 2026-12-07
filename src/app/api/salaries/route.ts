@@ -253,13 +253,17 @@ export async function POST(request: Request) {
       }
       case 'record_entry': {
         if (!isId(body.requestId) || !isDate(body.date) || !isNumber(body.amount)
-          || (body.kind !== 'payment' && body.kind !== 'advance' && body.kind !== 'bonus' && body.kind !== 'fine' && body.kind !== 'absence')
+          || (body.kind !== 'payment' && body.kind !== 'advance' && body.kind !== 'loan' && body.kind !== 'loan_repayment'
+            && body.kind !== 'bonus' && body.kind !== 'fine' && body.kind !== 'absence')
+          // A loan repayment (migration 209) says how it was paid back; nothing else does.
+          || ((body.kind === 'loan_repayment') !== (body.repaidFrom === 'salary' || body.repaidFrom === 'owner'))
           // A "did not come" day carries no amount (migration 153).
           || ((body.kind === 'absence') !== (body.amount === 0))) throw new BadRequest();
         const comment = text(body.comment, 1000);
         if (comment === null) throw new BadRequest();
         // An advance (migration 197) is a payment allowed above the balance: it carries a method and source too.
-        const paid = body.kind === 'payment' || body.kind === 'advance';
+        // A loan (migration 209) is paid out of the till the same way, but is not salary.
+        const paid = body.kind === 'payment' || body.kind === 'advance' || body.kind === 'loan';
         const paymentMethod = paid && typeof body.paymentMethod === 'string' ? body.paymentMethod : null;
         const paymentSource = paid && typeof body.paymentSource === 'string' ? body.paymentSource : null;
         const params = {
@@ -273,6 +277,21 @@ export async function POST(request: Request) {
           if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_advance_with_status')) {
             console.error('[salaries] advance RPC missing', { clubId, code: recorded.error.code });
             return salaryErrorResponse('ADVANCE_UNAVAILABLE');
+          }
+          rpcResult = recorded;
+          created = createdFlag(recorded.data);
+        } else if (body.kind === 'loan' || body.kind === 'loan_repayment') {
+          // No fallback before 209: a loan is never recorded as a plain payment.
+          const rpc = body.kind === 'loan' ? 'record_employee_loan_with_status' : 'record_employee_loan_repayment_with_status';
+          const recorded = body.kind === 'loan'
+            ? await supabase.rpc(rpc, params)
+            : await supabase.rpc(rpc, {
+              p_club_id: clubId, p_employee_id: employeeId, p_request_id: body.requestId, p_date: body.date,
+              p_amount: body.amount, p_comment: comment, p_repaid_from: body.repaidFrom,
+            });
+          if (recorded.error && isMissingDatabaseFunction(recorded.error, rpc)) {
+            console.error('[salaries] loan RPC missing', { clubId, code: recorded.error.code });
+            return salaryErrorResponse('LOAN_UNAVAILABLE');
           }
           rpcResult = recorded;
           created = createdFlag(recorded.data);
@@ -292,7 +311,11 @@ export async function POST(request: Request) {
           }
         }
         announced = { kind: 'entry', id: body.requestId };
-        if (created) notification = { event: body.kind, amount: body.amount, date: body.date, comment: comment || null, paymentMethod, paymentSource };
+        if (created) {
+          notification = body.kind === 'loan_repayment'
+            ? { event: 'loan_repayment', amount: body.amount, date: body.date, comment: comment || null, repaidFrom: body.repaidFrom as 'salary' | 'owner' }
+            : { event: body.kind, amount: body.amount, date: body.date, comment: comment || null, paymentMethod, paymentSource };
+        }
         break;
       }
       case 'delete_record': {
@@ -301,14 +324,17 @@ export async function POST(request: Request) {
         // Read what is being deleted first, only to describe it in the group notification.
         const entryLookup = (columns: string) => supabase.from('salary_entries').select(columns).eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
         let lookup = body.kind === 'entry'
-          ? await entryLookup('kind, amount, date, is_advance')
+          ? await entryLookup('kind, amount, date, is_advance, is_loan')
           : await supabase.from('salary_rates').select('effective_date').eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
         // Before migration 197 there is no is_advance column, and no advance to name.
+        // Before migration 209 there is no is_loan column, and no loan to name.
+        if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_loan')) lookup = await entryLookup('kind, amount, date, is_advance');
         if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_advance')) lookup = await entryLookup('kind, amount, date');
         if (lookup.error) return fail('record_lookup', lookup.error);
-        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence'; is_advance?: boolean; amount?: number | string; date?: string; effective_date?: string } | null;
+        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment'; is_advance?: boolean; is_loan?: boolean; amount?: number | string; date?: string; effective_date?: string } | null;
         if (record?.kind && record.date) {
-          const kind = record.kind === 'payment' && record.is_advance === true ? 'advance' : record.kind;
+          const kind = record.kind === 'payment' && record.is_loan === true ? 'loan'
+            : record.kind === 'payment' && record.is_advance === true ? 'advance' : record.kind;
           notification = { event: 'entry_deleted', kind, amount: Number(record.amount), date: record.date, reason };
         } else if (record?.effective_date) {
           notification = { event: 'rate_deleted', effectiveDate: record.effective_date, reason };

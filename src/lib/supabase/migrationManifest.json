@@ -4825,11 +4825,6 @@
       {
         "kind": "constraint",
         "table": "public.salary_entries",
-        "name": "salary_entries_kind_check"
-      },
-      {
-        "kind": "constraint",
-        "table": "public.salary_entries",
         "name": "salary_entries_amount_check"
       },
       {
@@ -6372,5 +6367,73 @@
   {
     "file": "208_square_ps5_expense_to_investments.sql",
     "probes": []
+  },
+  {
+    "file": "209_employee_loans.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.salary_entries",
+        "column": "is_loan"
+      },
+      {
+        "kind": "column",
+        "table": "public.salary_entries",
+        "column": "loan_repaid_from"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.salary_entries",
+        "name": "salary_entries_loan_is_payment"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.salary_entries",
+        "name": "salary_entries_loan_repaid_from"
+      },
+      {
+        "kind": "relation",
+        "name": "public.salary_entries_loans"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "salary_entries_mark_loan"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "salary_entries_loan_delete_guard"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_employees",
+        "name": "salary_employees_loan_guard"
+      },
+      {
+        "kind": "function",
+        "signature": "public.mark_salary_loan()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.employee_loan_outstanding(uuid,uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_employee_loan_with_status(uuid,uuid,uuid,date,numeric,text,text,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_employee_loan_repayment_with_status(uuid,uuid,uuid,date,numeric,text,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_salary_loan_delete()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_salary_employee_loan()"
+      }
+    ]
   }
 ]

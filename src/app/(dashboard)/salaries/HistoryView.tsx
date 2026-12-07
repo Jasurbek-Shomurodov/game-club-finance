@@ -22,7 +22,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { buildSalaryCalendar, shiftYearMonth } from '@/lib/calculations/salaryCalendar';
-import { absentDates, canDeleteSalaryRate, dailyBasePay, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
+import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isEmployeeLoan, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
 import { formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
@@ -32,7 +32,13 @@ import { SalaryHistoryBodySkeleton } from './SalariesSkeleton';
 import { useSalaryText, type DeletionTarget, type HistoryKindFilter } from './shared';
 import { scrollBehavior } from '@/lib/scroll';
 
-const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'warning', bonus: 'info', fine: 'danger', absence: 'neutral' };
+const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'warning', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success' };
+/** A loan (migration 209) is a payment with its own colour: money lent, not salary. */
+const entryBadge = (entry: Pick<SalaryEntry, 'kind' | 'is_loan'>): BadgeVariant => (isEmployeeLoan(entry) ? 'purple' : ENTRY_BADGE[entry.kind]);
+/** Which entries a switched-on headline card keeps: Paid is everything that counts as salary paid, Loan is loans and their repayments. */
+const matchesKind = (entry: SalaryEntry, kind: HistoryKindFilter) => (kind === 'loan'
+  ? isEmployeeLoan(entry) || entry.kind === 'loan_repayment'
+  : kind === 'payment' ? countsAsSalaryPaid(entry) : entry.kind === kind);
 
 export interface HistoryViewProps {
   /** Requested employee id from the route; without it the history covers the whole club. */
@@ -84,7 +90,7 @@ export function HistoryView({
   if (employeeId && !loadError && !historyEmployee) return <Card><EmptyState icon={Users} title={t('employeeNotFound')} /></Card>;
   if (!historyEmployee && (employeeId || loadError)) return null;
 
-  const visibleEntries = historyEntries.filter((e) => (selectedDate ? e.date === selectedDate : e.date.startsWith(calendarMonth)) && (!kindFilter || e.kind === kindFilter));
+  const visibleEntries = historyEntries.filter((e) => (selectedDate ? e.date === selectedDate : e.date.startsWith(calendarMonth)) && (!kindFilter || matchesKind(e, kindFilter)));
   /** A KPI rate as a percentage, keeping its fraction (2.5%). */
   const percent = (value: number | string) => formatPercentShare(Number(value) / 100, locale, 2);
   // KPI is earned, not recorded: it has no rows once the list is narrowed to a kind of entry.
@@ -105,7 +111,7 @@ export function HistoryView({
     </>
   ));
   const deleterName = (id?: string | null) => (id ? deleterNames[id] : undefined);
-  const entryAmount = (entry: SalaryEntry) => (entry.kind === 'absence' ? t('absenceNoPay') : `${entry.kind === 'bonus' ? '+' : '−'}${currency(Number(entry.amount))}`);
+  const entryAmount = (entry: SalaryEntry) => (entry.kind === 'absence' ? t('absenceNoPay') : `${entry.kind === 'bonus' || entry.kind === 'loan_repayment' ? '+' : '−'}${currency(Number(entry.amount))}`);
   const deleteEntry = (entry: SalaryEntry) => onDelete({ id: entry.id, employeeId: entry.employee_id, kind: 'entry', label: `${employeePrefix(entry.employee_id)}${entryKindLabel(entry)} · ${formatDateOnly(entry.date, locale)}${entry.kind === 'absence' ? '' : ` · ${currency(Number(entry.amount))}`}` });
   const openEntry = historyEntries.find((entry) => entry.id === openEntryId) ?? null;
 
@@ -172,7 +178,7 @@ export function HistoryView({
             size="sm"
             title={t('transactions')}
             description={selectedDate ? formatDateOnly(selectedDate, locale) : formatYearMonth(calendarMonth, locale)}
-            badge={kindFilter ? <Badge variant={ENTRY_BADGE[kindFilter]} size="sm">{t(kindFilter)}</Badge> : undefined}
+            badge={kindFilter ? <Badge variant={kindFilter === 'loan' ? 'purple' : ENTRY_BADGE[kindFilter]} size="sm">{t(kindFilter === 'loan' ? 'loanKind' : kindFilter)}</Badge> : undefined}
             action={selectedDate ? <Button variant="secondary" size="sm" onClick={() => setSelectedDate('')}>{t('calendarWholeMonth')}</Button> : undefined}
             className="mb-3"
           />
@@ -196,7 +202,7 @@ export function HistoryView({
                   <span className="flex items-start gap-3">
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <Badge variant={ENTRY_BADGE[entry.kind]} size="sm">{entryKindLabel(entry)}</Badge>
+                        <Badge variant={entryBadge(entry)} size="sm">{entryKindLabel(entry)}</Badge>
                         <span className="font-semibold text-gray-900">{employeePrefix(entry.employee_id)}{formatDateOnly(entry.date, locale)}</span>
                       </span>
                       {entry.payment_method && (
@@ -204,6 +210,7 @@ export function HistoryView({
                           {tc(`paymentMethods.${entry.payment_method}`)} · {tp(`paymentSources.${entry.payment_source}`)}
                         </span>
                       )}
+                      {entry.loan_repaid_from && <span className="mt-1 block text-xs text-gray-500">{t(`loanRepaidFrom.${entry.loan_repaid_from}`)}</span>}
                       {entry.comment && <span className="mt-1.5 block hyphens-auto whitespace-pre-line break-words text-gray-600">{entry.comment}</span>}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
@@ -285,7 +292,7 @@ export function HistoryView({
           )}
         >
           <DetailHero
-            badge={<Badge variant={ENTRY_BADGE[openEntry.kind]} size="sm">{entryKindLabel(openEntry)}</Badge>}
+            badge={<Badge variant={entryBadge(openEntry)} size="sm">{entryKindLabel(openEntry)}</Badge>}
             title={employees.find((e) => e.id === openEntry.employee_id)?.name ?? t('employee')}
             subtitle={formatDateOnly(openEntry.date, locale)}
             amount={entryAmount(openEntry)}
@@ -299,6 +306,7 @@ export function HistoryView({
               { label: t('date'), value: formatDateOnly(openEntry.date, locale) },
               openEntry.payment_method ? { label: tp('paymentMethod'), value: tc(`paymentMethods.${openEntry.payment_method}`) } : null,
               openEntry.payment_source ? { label: tp('paymentSource'), value: tp(`paymentSources.${openEntry.payment_source}`) } : null,
+              openEntry.loan_repaid_from ? { label: t('loanRepaidHow'), value: t(`loanRepaidFrom.${openEntry.loan_repaid_from}`) } : null,
               openEntry.comment ? { label: t('comment'), value: <span className="whitespace-pre-line">{openEntry.comment}</span> } : null,
               { label: t('recordedAt'), value: formatDateTime(openEntry.created_at, locale) },
               openEntry.deleted_at ? { label: t('deleted'), value: formatDateTime(openEntry.deleted_at, locale) } : null,

@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { DEFAULT_KPI_BASIS, isSalaryAdvance, type KpiBasis, type SalaryEmployeeStatus, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
+import { DEFAULT_KPI_BASIS, isEmployeeLoan, isSalaryAdvance, type KpiBasis, type SalaryEmployeeStatus, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
 import { formatCurrency } from '@/lib/formatters';
 import { isSalaryErrorCode, type SalaryErrorCode } from '@/app/api/salaries/errors';
 import { mutateFinanceRequest } from '@/lib/supabase/client';
@@ -26,14 +26,17 @@ export function knownEmployeeRole(value: string) {
 
 export type SetupMode = 'new' | 'salary' | 'kpi' | 'profile';
 /** A kind of recorded entry the history list can be narrowed to. */
-export type HistoryKindFilter = 'payment' | 'bonus' | 'fine';
+/** `loan` covers loans given and their repayments (migration 209). */
+export type HistoryKindFilter = 'payment' | 'bonus' | 'fine' | 'loan';
 
 export type SalaryView = 'operations' | 'employees' | 'history';
 /**
  * A kind the record form offers. `advance` is a form kind only: it is stored
  * as a payment marked `is_advance` (migration 197), allowed above the balance.
+ * `loan` is a form kind too: a payment marked `is_loan` (migration 209), money
+ * lent to the employee that is not salary.
  */
-export type EntryKind = SalaryEntry['kind'] | 'advance';
+export type EntryKind = SalaryEntry['kind'] | 'advance' | 'loan';
 export type SavingTarget = 'entry' | 'employee' | 'deactivate' | 'delete';
 export type DeletionTarget = { id: string; employeeId: string; kind: 'entry' | 'rate' | 'employee'; label: string; unpaid?: number; advance?: number };
 
@@ -85,6 +88,10 @@ const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' |
   INSUFFICIENT_BALANCE: 'errors.insufficientBalance',
   ALREADY_ABSENT: 'errors.alreadyAbsent',
   ADVANCE_UNAVAILABLE: 'errors.advanceUnavailable',
+  LOAN_UNAVAILABLE: 'errors.loanUnavailable',
+  LOAN_REPAYMENT_TOO_LARGE: 'errors.loanRepaymentTooLarge',
+  LOAN_HAS_REPAYMENTS: 'errors.loanHasRepayments',
+  EMPLOYEE_HAS_LOAN: 'errors.employeeHasLoan',
 };
 
 /** Delete reasons the database writes itself, mapped to their translated text. */
@@ -111,9 +118,9 @@ export function useSalaryText() {
     /** A delete reason as shown: one the database wrote is translated, one a person typed stays as typed. */
     deleteReasonText: (reason: string) => (SYSTEM_DELETE_REASONS[reason] ? t(SYSTEM_DELETE_REASONS[reason]) : reason),
     /** What a recorded entry is called: an advance is a payment, named Advance. */
-    entryKindLabel: (entry: Pick<SalaryEntry, 'kind' | 'is_advance'>) => t(isSalaryAdvance(entry) ? 'advanceKind' : entry.kind),
+    entryKindLabel: (entry: Pick<SalaryEntry, 'kind' | 'is_advance' | 'is_loan'>) => t(isEmployeeLoan(entry) ? 'loanKind' : isSalaryAdvance(entry) ? 'advanceKind' : entry.kind),
     /** A record-form kind's label. */
-    formKindLabel: (kind: EntryKind) => t(kind === 'advance' ? 'advanceKind' : kind),
+    formKindLabel: (kind: EntryKind) => t(kind === 'advance' ? 'advanceKind' : kind === 'loan' ? 'loanKind' : kind),
     /** Maps a stable API error code to a translated message; database text is never shown. */
     writeErrorMessage: (error: unknown) => {
       console.error('Salary write failed', error);

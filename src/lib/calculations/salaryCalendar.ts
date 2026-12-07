@@ -1,4 +1,4 @@
-import type { SalaryEntry } from './salaries';
+import { isEmployeeLoan, type SalaryEntry } from './salaries';
 
 export type SalaryEntryKind = SalaryEntry['kind'];
 
@@ -48,7 +48,8 @@ export function buildSalaryCalendar(
     const dayEntries = byDate.get(date) ?? [];
     const totals: SalaryCalendarDay['totals'] = {};
     for (const entry of dayEntries) {
-      if (!entry.deleted_at) totals[entry.kind] = (totals[entry.kind] ?? 0) + Number(entry.amount);
+      // Loans and their repayments are not salary: they stay out of the day's figures (the day still opens them).
+      if (!entry.deleted_at && !isEmployeeLoan(entry) && entry.kind !== 'loan_repayment') totals[entry.kind] = (totals[entry.kind] ?? 0) + Number(entry.amount);
     }
     const earned = earnedOn && date <= today ? earnedOn(date) : undefined;
     const kpi = kpiByDay[date];

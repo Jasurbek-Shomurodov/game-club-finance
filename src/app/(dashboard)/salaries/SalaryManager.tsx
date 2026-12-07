@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { Banknote, Building2, CalendarCheck, Gift, ShieldAlert, Users, Wallet } from 'lucide-react';
+import { Banknote, Building2, CalendarCheck, Gift, HandCoins, ShieldAlert, Users, Wallet } from 'lucide-react';
 import { useClub } from '@/components/layout/DashboardShell';
 import { SectionTabs } from '@/components/layout/SectionTabs';
 import {
@@ -34,6 +34,7 @@ import {
   displayedRate,
   earliestActivationDate,
   earliestDeactivationDate,
+  employeeLoans,
   employeeStatus,
   maxSalaryPayment,
   rateInForce,
@@ -49,6 +50,7 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
 import { canAccessFeature } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -125,7 +127,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const [entrySelected, setEntrySelected] = useState<SalaryEmployee | null>(null);
   const [selectedEmployee, setSelected] = useState<SalaryEmployee | null>(null);
   const [employeeForm, setEmployeeForm] = useState<EmployeeFormState>(() => ({ id: crypto.randomUUID(), name: '', job_title: '', date: today, salary_type: 'daily', amount: '0', kpi: '0', kpi_basis: 'overall_profit', kpi_game_club: true, kpi_bar: true, active: true }));
-  const [entryForm, setEntryForm] = useState<EntryFormState>(() => ({ id: crypto.randomUUID(), kind: 'payment', amount: '', date: today, comment: '', payment_method: defaultPaymentMethod(enabledPaymentMethods), payment_source: 'game_club' }));
+  const [entryForm, setEntryForm] = useState<EntryFormState>(() => ({ id: crypto.randomUUID(), kind: 'payment', amount: '', date: today, comment: '', payment_method: defaultPaymentMethod(enabledPaymentMethods), payment_source: 'game_club', repaid_from: 'salary' }));
   const mutating = useRef(false);
   // Unsaved "new employee" draft, kept while the user looks at another setup mode.
   const newEmployeeDraft = useRef<EmployeeFormState | null>(null);
@@ -178,6 +180,11 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const paidBySource = useMemo(() => salaryPaymentsBySource(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today), [data.entries, today]);
   // The part of this month's payments made as advances, shown under Paid in the balance modal.
   const advancesPaid = useMemo(() => salaryAdvancesPaid(data.entries, `${today.slice(0, 7)}-01`, today), [data.entries, today]);
+  // What each employee still owes on loans (migration 209), through today.
+  const loans = useMemo(() => employeeLoans(data.entries, today), [data.entries, today]);
+  // The part of this month's Paid that was taken from salary to repay a loan: no cash left a till for it.
+  const loanRepaidFromSalary = useMemo(() => Object.fromEntries(Object.entries(employeeLoans(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today))
+    .map(([id, totals]) => [id, totals.repaidFromSalary])), [data.entries, today]);
   // This business month's salary cost across the club, history view aside.
   const thisMonth = historyMonths.find((month) => month.month === today.slice(0, 7));
 
@@ -286,6 +293,23 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
         return;
       }
     }
+    if (dialog === 'entry' && entryForm.kind === 'loan_repayment' && entryForm.date < (loans[targetEmployee!.id]?.since ?? '')) {
+      setError(t('loanRepaymentBeforeLoan'));
+      return;
+    }
+    // A repayment is capped at the loan left; taken from salary, also at the salary owed.
+    if (dialog === 'entry' && entryForm.kind === 'loan_repayment') {
+      const outstanding = loans[targetEmployee!.id]?.outstanding ?? 0;
+      if (amount > outstanding) {
+        setError(t('loanRepaymentExceeds', { max: formatCurrency(outstanding), currency: tc('currency') }));
+        return;
+      }
+      const max = maxSalaryPayment(balances[targetEmployee!.id] ?? []);
+      if (entryForm.repaid_from === 'salary' && amount > max) {
+        setError(t('loanRepaymentExceedsSalary', { max: formatCurrency(max), currency: tc('currency') }));
+        return;
+      }
+    }
     // The KPI field is free text ("12,5"), so its 0-100 range is checked here, not by the browser.
     if (dialog === 'employee' && setupMode !== 'salary' && parseDecimalInput(employeeForm.kpi) > 100) {
       setError(tc('invalidAmount'));
@@ -300,11 +324,13 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
     setError('');
     try {
       if (dialog === 'entry') {
+        const fromTill = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
         await postSalary(clubId, {
           action: 'record_entry', employeeId: targetEmployee!.id, requestId: entryForm.id, date: entryForm.date,
           kind: entryForm.kind, amount, comment: entryForm.comment.trim(),
-          paymentMethod: entryForm.kind === 'payment' || entryForm.kind === 'advance' ? entryForm.payment_method : null,
-          paymentSource: entryForm.kind === 'payment' || entryForm.kind === 'advance' ? entryForm.payment_source : null,
+          paymentMethod: fromTill ? entryForm.payment_method : null,
+          paymentSource: fromTill ? entryForm.payment_source : null,
+          ...(entryForm.kind === 'loan_repayment' ? { repaidFrom: entryForm.repaid_from } : {}),
         });
       } else if (setupMode === 'salary' || setupMode === 'kpi') {
         await postSalary(clubId, {
@@ -481,6 +507,10 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const dueValue = view === 'history' && employeeId ? salaryBalance(historyMonths) : due;
   const isAdvance = dueValue < 0;
   const historyTotals = salaryEarnings(historyMonths);
+  // One employee's loan, or every shown employee's on the club-wide history; the card appears once anything was lent.
+  const historyLoan = (employeeId ? (historyEmployee ? [historyEmployee] : []) : employees).reduce((sum, employee) => ({
+    given: sum.given + (loans[employee.id]?.given ?? 0), outstanding: sum.outstanding + (loans[employee.id]?.outstanding ?? 0),
+  }), { given: 0, outstanding: 0 });
 
   return (
     <div className="space-y-5">
@@ -519,7 +549,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       {/* After a failed load the totals are unknown, not zero. */}
       {!loadError && view === 'history' && (
         // One card per part of the balance; the recorded kinds narrow the transactions below to themselves.
-        <div className={salaryHistoryMetricGridClassName}>
+        <div className={cn(salaryHistoryMetricGridClassName, historyLoan.given > 0 && 'xl:grid-cols-6')}>
           <MetricCard
             label={t(isAdvance ? 'advance' : 'totalDue')}
             value={<MetricMoney amount={Math.abs(dueValue)} />}
@@ -539,6 +569,18 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           <MetricCard onClick={() => showTransactions('payment')} selected={historyKind === 'payment'} label={t('totalPaid')} value={<MetricMoney amount={historyTotals.paid} />} icon={Banknote} tone="primary" loading={loading} />
           <MetricCard onClick={() => showTransactions('bonus')} selected={historyKind === 'bonus'} label={t('bonusTotal')} value={<MetricMoney amount={historyTotals.bonus} />} icon={Gift} accent="reserve" loading={loading} />
           <MetricCard onClick={() => showTransactions('fine')} selected={historyKind === 'fine'} label={t('fineTotal')} value={<MetricMoney amount={historyTotals.fine} />} icon={ShieldAlert} tone="danger" loading={loading} />
+          {historyLoan.given > 0 && (
+            <MetricCard
+              onClick={() => showTransactions('loan')}
+              selected={historyKind === 'loan'}
+              label={t('loanOutstanding')}
+              value={<MetricMoney amount={historyLoan.outstanding} />}
+              trendLabel={t('loanGivenTotal', { amount: `${formatCurrency(historyLoan.given)} ${tc('currency')}` })}
+              icon={HandCoins}
+              tone={historyLoan.outstanding > 0 ? 'warning' : 'default'}
+              loading={loading}
+            />
+          )}
         </div>
       )}
 
@@ -587,6 +629,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
         <OperationsForms
           employees={employees}
           balances={balances}
+          loans={loans}
           today={today}
           isOwner={isOwner}
           loading={loading}
@@ -622,6 +665,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           balances={balances}
           paidBySource={paidBySource}
           advancesPaid={advancesPaid}
+          loans={loans}
+          loanRepaidFromSalary={loanRepaidFromSalary}
           loading={loading}
           loadError={loadError}
           isOwner={isOwner}

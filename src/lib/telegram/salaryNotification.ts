@@ -16,8 +16,10 @@ export type SalaryNotificationInput = {
   | { event: 'role_changed'; role: string; previousRole: string | null }
   | { event: 'deactivated'; date?: string }
   | { event: 'activated'; date?: string }
-  | { event: 'payment' | 'advance' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null }
-  | { event: 'entry_deleted'; kind: 'payment' | 'advance' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
+  | { event: 'payment' | 'advance' | 'loan' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null }
+  /** What an employee paid back on a loan (migration 209): taken from salary or handed to the owner. */
+  | { event: 'loan_repayment'; amount: number; date: string; comment: string | null; repaidFrom: 'salary' | 'owner' }
+  | { event: 'entry_deleted'; kind: 'payment' | 'advance' | 'loan' | 'loan_repayment' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
   | { event: 'rate_deleted'; effectiveDate: string; reason: string }
   | { event: 'employee_deleted'; reason: string }
 );
@@ -30,9 +32,11 @@ const BASES = {
   game_club_income: 'от дохода игрового клуба (ежедневно)',
 } as const;
 // An advance (migration 197) is a salary payment made before it is earned.
-const ENTRY_TITLES = { payment: 'Зарплата', advance: 'Аванс', bonus: 'Премия', fine: 'Штраф' } as const;
-const ENTRY_ICONS = { payment: '💵', advance: '💸', bonus: '🎁', fine: '⚠️' } as const;
-const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
+// A loan (migration 209) is money lent from the till; it is not salary.
+const ENTRY_TITLES = { payment: 'Зарплата', advance: 'Аванс', loan: 'Заём сотруднику', bonus: 'Премия', fine: 'Штраф' } as const;
+const ENTRY_ICONS = { payment: '💵', advance: '💸', loan: '🤝', bonus: '🎁', fine: '⚠️' } as const;
+const REPAID_FROM = { salary: 'удержано из зарплаты', owner: 'передано владельцу' } as const;
+const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', loan: 'Удалён заём', loan_repayment: 'Удалён возврат займа', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
 
 type StaffKind = 'bonus' | 'fine';
 const isStaffKind = (kind: string): kind is StaffKind => kind === 'bonus' || kind === 'fine';
@@ -91,6 +95,8 @@ export function buildSalaryNotification(input: SalaryNotificationInput, today = 
       return lines(`▶️ Сотрудник активирован: ${input.employee}`, `С ${noticeDate(input.date ?? today)}`, by);
     case 'absence':
       return lines(`🚫 Не пришёл(а) на работу: ${input.employee}`, `${noticeDate(input.date)} · без оплаты за день`, authorLine(by, input.comment));
+    case 'loan_repayment':
+      return lines(`↩️ Возврат займа ${input.employee}: ${sum(input.amount)}`, details(REPAID_FROM[input.repaidFrom], noticeDate(input.date)), authorLine(by, input.comment));
     case 'entry_deleted':
       return lines(
         `🗑 ${isStaffKind(input.kind) ? inBranch(DELETED_TITLES[input.kind]) : DELETED_TITLES[input.kind]} ${input.employee}${input.kind === 'absence' ? '' : `: ${sum(input.amount)}`}`,
@@ -112,7 +118,7 @@ export function buildSalaryNotification(input: SalaryNotificationInput, today = 
     default:
       return lines(
         `${ENTRY_ICONS[input.event]} ${isStaffKind(input.event) ? inBranch(ENTRY_TITLES[input.event]) : ENTRY_TITLES[input.event]} ${input.employee}: ${sum(input.amount)}`,
-        input.event === 'payment' || input.event === 'advance'
+        input.event === 'payment' || input.event === 'advance' || input.event === 'loan'
           ? details(input.paymentSource && source(input.paymentSource), input.paymentMethod && method(input.paymentMethod), noticeDate(input.date))
           : noticeDate(input.date),
         authorLine(by, input.comment),

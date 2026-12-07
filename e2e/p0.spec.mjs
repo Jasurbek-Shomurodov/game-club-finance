@@ -1849,6 +1849,43 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   const advanceRow = page.locator('#main-content').getByRole('button', { name: /^Advance E2E Izzat/ });
   await expect(advanceRow).toContainText(`−${uzs(300_000)} UZS`);
 
+  // A loan is money lent, not salary: it leaves the salary balance alone and stays on the employee until paid back.
+  await page.goto('/salaries/operations');
+  await entryForm.getByRole('radio', { name: 'Loan', exact: true }).click();
+  await page.locator('#salary-entry-employee').selectOption(employee);
+  await expect(entryForm).toContainText('Loan left');
+  await page.locator('#salary-entry-amount').fill('200000');
+  await entryForm.getByRole('button', { name: 'Record loan' }).click();
+  const loanRows = async () => (await (await restAs(accounts.owner, 'GET', `salary_entries?select=kind,amount,is_loan,loan_repaid_from&employee_id=eq.${employee}&or=(is_loan.is.true,kind.eq.loan_repayment)&order=created_at`)).json())
+    .map(row => [row.kind, Number(row.amount), row.loan_repaid_from]);
+  await expect.poll(loanRows).toEqual([['payment', 200000, null]]);
+  // A repayment cannot be above the loan left, nor taken from salary that is not owed (the balance is an advance here).
+  await entryForm.getByRole('radio', { name: 'Loan repayment', exact: true }).click();
+  await expect(entryForm).toContainText(`${uzs(200_000)}`);
+  await page.locator('#salary-entry-amount').fill('250000');
+  await entryForm.getByRole('button', { name: 'Record repayment' }).click();
+  await expect(entryForm).toContainText(`The repayment cannot be more than the loan left: ${uzs(200_000)} UZS.`);
+  await page.locator('#salary-entry-amount').fill('50000');
+  await entryForm.getByRole('button', { name: 'Record repayment' }).click();
+  await expect(entryForm).toContainText('of salary is owed');
+  await page.locator('#salary-entry-repaid-from').selectOption('owner');
+  await entryForm.getByRole('button', { name: 'Record repayment' }).click();
+  await expect.poll(loanRows).toEqual([['payment', 200000, null], ['loan_repayment', 50000, 'owner']]);
+  // The employee's card and page show what is still owed; the card's salary figures do not count the loan.
+  await page.goto('/salaries/employees');
+  const loanCard = page.locator('article').filter({ hasText: 'E2E Izzat' });
+  await expect(loanCard).toContainText('Loan left');
+  await expect(loanCard).toContainText(`${uzs(150_000)} UZS`);
+  await page.goto(`/salaries/employees/${employee}`);
+  const loanTile = page.locator('#main-content').getByRole('button', { name: /Loan left/ });
+  await expect(loanTile).toContainText(uzs(150_000));
+  await expect(loanTile).toContainText(`Lent in total: ${uzs(200_000)} UZS`);
+  await loanTile.click();
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Loan E2E|^Loan \d/ })).toContainText(`−${uzs(200_000)} UZS`);
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Loan repayment/ })).toContainText(`+${uzs(50_000)} UZS`);
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Loan repayment/ })).toContainText('Handed to the owner');
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Advance/ })).toHaveCount(0);
+
   // Daily operations: the KPI percent is typed the way it is written here, with a comma.
   await page.goto('/salaries/operations');
   await expect(page.getByRole('heading', { name: 'Daily operations', level: 1 })).toBeVisible();

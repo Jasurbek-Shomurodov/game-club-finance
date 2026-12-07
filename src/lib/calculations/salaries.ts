@@ -72,7 +72,11 @@ export interface SalaryEntry {
   employee_id: string;
   date: string;
   /** `absence` (migration 153): a "did not come" day with amount 0; that day earns no base pay. */
-  kind: 'payment' | 'bonus' | 'fine' | 'absence';
+  /**
+   * `loan_repayment` (migration 209): what an employee paid back on a loan, with no
+   * cash moving in the till; `loan_repaid_from` says how.
+   */
+  kind: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment';
   amount: number;
   comment: string;
   payment_method: string | null;
@@ -83,6 +87,18 @@ export interface SalaryEntry {
    * exactly like any payment; absent on databases before 197.
    */
   is_advance?: boolean;
+  /**
+   * A loan given to the employee (migration 209): a payment whose cash left the
+   * till like any payment, but which is not salary and does not count as paid.
+   * Absent on databases before 209.
+   */
+  is_loan?: boolean;
+  /**
+   * How a `loan_repayment` was paid back: `salary` (taken from the employee's
+   * salary, so it counts as salary paid) or `owner` (handed to the owner, so it
+   * only lowers the loan). Null on every other kind.
+   */
+  loan_repaid_from?: 'salary' | 'owner' | null;
 }
 
 export interface SalaryMonth {
@@ -199,7 +215,9 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
       const fine = sum('fine');
       // Income-basis days count in activeDays, so their share of fixed pay is
       // deducted from no profit group.
-      return { employee, base: money(base), bonus, fine, paid: sum('payment'), weightedPercent, activeDays, configs, spans, lastGroup, income, fixed: money(base) + bonus - fine };
+      // A loan is cash out but not salary; a repayment taken from salary is salary paid without cash.
+      const paid = money(employeeEntries.filter(countsAsSalaryPaid).reduce((s, e) => s + Number(e.amount), 0));
+      return { employee, base: money(base), bonus, fine, paid, weightedPercent, activeDays, configs, spans, lastGroup, income, fixed: money(base) + bonus - fine };
     });
 
     const profitRow = profits.get(month);
@@ -298,6 +316,50 @@ export function maxSalaryPayment(months: SalaryMonth[]): number {
   return Math.max(0, salaryBalance(months));
 }
 
+/** A live or deleted payment recorded as a loan to the employee (migration 209): cash out, not salary. */
+export function isEmployeeLoan(entry: Pick<SalaryEntry, 'kind' | 'is_loan'>): boolean {
+  return entry.kind === 'payment' && entry.is_loan === true;
+}
+
+/**
+ * Whether an entry lowers the salary balance as "paid": every payment that is
+ * not a loan, and a loan repayment taken from the employee's salary.
+ */
+export function countsAsSalaryPaid(entry: Pick<SalaryEntry, 'kind' | 'is_loan' | 'loan_repaid_from'>): boolean {
+  if (entry.kind === 'payment') return !isEmployeeLoan(entry);
+  return entry.kind === 'loan_repayment' && entry.loan_repaid_from === 'salary';
+}
+
+/** One employee's loans: everything lent, what came back each way, and what is still owed. */
+export interface EmployeeLoanTotals {
+  given: number;
+  repaidFromSalary: number;
+  repaidToOwner: number;
+  /** given - both repayments; the database keeps it at zero or above. */
+  outstanding: number;
+  /** The date of the first live loan: a repayment is never dated before it. */
+  since: string;
+}
+
+/** Loan totals per employee from the live entries dated through `throughDate`; employees without a loan are absent. */
+export function employeeLoans(entries: SalaryEntry[], throughDate: string): Record<string, EmployeeLoanTotals> {
+  const result: Record<string, EmployeeLoanTotals> = {};
+  for (const entry of entries) {
+    if (entry.deleted_at || entry.date > throughDate) continue;
+    const loan = isEmployeeLoan(entry);
+    if (!loan && entry.kind !== 'loan_repayment') continue;
+    const totals = result[entry.employee_id] ?? { given: 0, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 0, since: '' };
+    const amount = Number(entry.amount);
+    if (loan && (!totals.since || entry.date < totals.since)) totals.since = entry.date;
+    if (loan) totals.given = money(totals.given + amount);
+    else if (entry.loan_repaid_from === 'salary') totals.repaidFromSalary = money(totals.repaidFromSalary + amount);
+    else totals.repaidToOwner = money(totals.repaidToOwner + amount);
+    totals.outstanding = money(totals.given - totals.repaidFromSalary - totals.repaidToOwner);
+    result[entry.employee_id] = totals;
+  }
+  return result;
+}
+
 /** A live or deleted payment recorded as an advance (paid before it was earned). */
 export function isSalaryAdvance(entry: Pick<SalaryEntry, 'kind' | 'is_advance'>): boolean {
   return entry.kind === 'payment' && entry.is_advance === true;
@@ -337,7 +399,7 @@ export function salaryEarnings(months: SalaryMonth[]): { base: number; kpi: numb
 export function salaryPaymentsBySource(entries: SalaryEntry[], throughDate: string): Record<string, { game_club: number; bar: number }> {
   const result: Record<string, { game_club: number; bar: number }> = {};
   for (const entry of entries) {
-    if (entry.deleted_at || entry.kind !== 'payment' || entry.date > throughDate) continue;
+    if (entry.deleted_at || entry.kind !== 'payment' || isEmployeeLoan(entry) || entry.date > throughDate) continue;
     const totals = result[entry.employee_id] ??= { game_club: 0, bar: 0 };
     const source = entry.payment_source === 'bar' ? 'bar' : 'game_club';
     totals[source] = money(totals[source] + Number(entry.amount));

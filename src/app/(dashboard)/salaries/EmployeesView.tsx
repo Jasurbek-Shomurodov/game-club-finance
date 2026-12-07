@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { ChevronRight, History, Pencil, Power, Trash2, UserPlus, Users } from 'lucide-react';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { employeeSalaryHref } from '@/lib/detailLinks';
@@ -24,7 +25,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatPercentShare } from '@/components/charts/chartFormat';
-import { salaryBalance, salaryEarnings, salaryRunningBalances, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { salaryBalance, salaryEarnings, salaryRunningBalances, type EmployeeLoanTotals, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
 import { formatCurrency, formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { useSalaryText, type EmployeeRateSummary, type SavingTarget } from './shared';
@@ -45,6 +46,10 @@ export interface EmployeesViewProps {
   paidBySource: Record<string, { game_club: number; bar: number }>;
   /** This month's live advances through today per employee (part of what was paid). */
   advancesPaid: Record<string, number>;
+  /** What each employee with a loan still owes (migration 209); not part of the salary balance. */
+  loans: Record<string, EmployeeLoanTotals>;
+  /** This month's loan repayments taken from salary per employee: part of Paid with no cash from a till. */
+  loanRepaidFromSalary: Record<string, number>;
   loading: boolean;
   loadError: boolean;
   isOwner: boolean;
@@ -104,7 +109,7 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
 }
 
 function EmployeeCard({
-  employee, summary, month, balances, paidBySource, advancesPaid, isOwner, savingTarget, onEdit, onSetActive, onDelete,
+  employee, summary, month, balances, paidBySource, advancesPaid, loans, loanRepaidFromSalary, isOwner, savingTarget, onEdit, onSetActive, onDelete,
 }: Omit<EmployeesViewProps, 'employees' | 'summaries' | 'loading' | 'loadError'> & { employee: SalaryEmployee; summary: EmployeeRateSummary | undefined }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
@@ -129,6 +134,7 @@ function EmployeeCard({
   const paidPercent = earnings.earned > 0 ? Math.round((earnings.paid / earnings.earned) * 100) : 0;
   const paidPercentText = formatPercentShare(paidPercent / 100, locale);
   const [showBalance, setShowBalance] = useState(false);
+  const loanLeft = loans[employee.id]?.outstanding ?? 0;
   const advanced = advancesPaid[employee.id] ?? 0;
   const paidSources = (['game_club', 'bar'] as const).map((source) => ({ source, amount: paidBySource[employee.id]?.[source] ?? 0 }));
   const breakdown: [string, string, string?][] = [
@@ -176,6 +182,17 @@ function EmployeeCard({
             <dd className="text-right font-semibold tabular-nums text-gray-900">{value}</dd>
           </div>
         ))}
+        {/* A loan still owed sits beside the salary figures, never inside the balance; it opens the employee's page, where the Loan card lists it. */}
+        {loanLeft > 0 && (
+          <div className="flex items-center justify-between gap-4 py-2">
+            <dt className="text-gray-500">{t('loanOutstanding')}</dt>
+            <dd className="text-right font-semibold tabular-nums">
+              <Link href={employeeSalaryHref(employee.id)} className="inline-flex items-center gap-1 rounded text-warning-600 hover:underline">
+                {currency(loanLeft)}<ChevronRight size={14} aria-hidden="true" />
+              </Link>
+            </dd>
+          </div>
+        )}
       </dl>
       {earnings.earned > 0 && (
         <div className="border-t border-gray-100 py-3">
@@ -259,6 +276,12 @@ function EmployeeCard({
             <div className="flex items-center justify-between gap-4 py-2 pl-3 text-xs">
               <dt className="text-gray-500">{t('advancesPaidMonth')}</dt>
               <dd className="text-right font-medium tabular-nums text-gray-700">{currency(advanced)}</dd>
+            </div>
+          )}
+          {(loanRepaidFromSalary[employee.id] ?? 0) > 0 && (
+            <div className="flex items-center justify-between gap-4 py-2 pl-3 text-xs">
+              <dt className="text-gray-500">{t('loanRepaidSalaryMonth')}</dt>
+              <dd className="text-right font-medium tabular-nums text-gray-700">{currency(loanRepaidFromSalary[employee.id])}</dd>
             </div>
           )}
           <div className="flex items-center justify-between gap-4 pt-3">
