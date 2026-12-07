@@ -104,6 +104,7 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
         <>
           <div className={cn(moneyTilesGridClassName(count), whereaboutsStackClassName, 'mt-3')}>
             <StatTile
+              lineUp
               variant="soft"
               icon={Landmark}
               label={place(kassaLabel, kassaHelper)}
@@ -120,6 +121,7 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
               selected={kassaSelected}
             />
             <StatTile
+              lineUp
               variant="soft"
               icon={HandCoins}
               label={place(collectedLabel, collectedHelper)}
@@ -129,10 +131,11 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
               href={collectedHref}
             />
             {reserve !== null && (
-              <StatTile variant="soft" icon={PiggyBank} label={place(reserveLabel, reserveHelper)} value={<Money amount={reserve} currencyClassName="text-xs tracking-normal text-gray-500" />} href="/reserve" />
+              <StatTile lineUp variant="soft" icon={PiggyBank} label={place(reserveLabel, reserveHelper)} value={<Money amount={reserve} currencyClassName="text-xs tracking-normal text-gray-500" />} href="/reserve" />
             )}
             {showUsd && (
               <StatTile
+                lineUp
                 variant="soft"
                 icon={CircleDollarSign}
                 label={<>{usdLabel}<span className="block font-normal">{usdChangeLabel}: {usdChangeText}</span></>}

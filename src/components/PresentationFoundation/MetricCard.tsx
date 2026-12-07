@@ -260,8 +260,17 @@ export interface StatTileProps extends TappableCardProps {
   variant?: 'card' | 'flat' | 'soft';
   size?: 'sm' | 'md';
   align?: 'left' | 'center';
+  /**
+   * Lines the tile up with its neighbours in a grid row: the label, the figure and the rows each sit
+   * on a row track shared by every tile in the row (CSS subgrid), so a label that wraps to one more
+   * line in one tile moves every tile's figure down with it. Every tile of the row must set it.
+   */
+  lineUp?: boolean;
   className?: string;
 }
+
+/** Spans the three row tracks (label, figure, rows) a `lineUp` tile shares with its neighbours. */
+const lineUpClassName = 'row-span-3 grid grid-rows-subgrid gap-y-0';
 
 /** Small label/value tile for summaries inside cards and forms. */
 export function StatTile({
@@ -276,6 +285,7 @@ export function StatTile({
   variant = 'card',
   size = 'md',
   align = 'left',
+  lineUp = false,
   className,
   href,
   onClick,
@@ -304,6 +314,7 @@ export function StatTile({
           variant === 'card' && 'border border-gray-200 bg-surface',
           variant === 'soft' && 'bg-gray-100',
           align === 'center' && 'text-center',
+          lineUp && lineUpClassName,
           className,
         )}
       >
@@ -311,11 +322,16 @@ export function StatTile({
           href={href}
           onClick={onClick}
           selected={selected}
-          className={cn('min-w-0 rounded-2xl px-4 pb-2 pt-3', tappable && 'pr-8', tappable && variant === 'flat' && 'rounded-lg hover:bg-gray-100')}
+          className={cn(
+            'min-w-0 rounded-2xl px-4 pb-2 pt-3',
+            lineUp && 'row-span-2 grid grid-rows-subgrid gap-y-0',
+            tappable && 'pr-8',
+            tappable && variant === 'flat' && 'rounded-lg hover:bg-gray-100',
+          )}
         >
           {head}
         </CardShell>
-        <div className="space-y-0.5 px-2 pb-2">{rows}</div>
+        <div className="space-y-0.5 self-start px-2 pb-2">{rows}</div>
       </div>
     );
   }
@@ -325,7 +341,9 @@ export function StatTile({
       onClick={onClick}
       selected={selected}
       className={cn(
+        // Content starts at the top even when a grid stretches the tile (a button centres it otherwise).
         'min-w-0 rounded-2xl',
+        lineUp ? lineUpClassName : 'flex flex-col justify-start',
         variant === 'card' && 'border border-gray-200 bg-surface px-4 py-3',
         variant === 'soft' && 'bg-gray-100 px-4 py-3',
         align === 'center' && 'text-center',
@@ -361,14 +379,16 @@ export function StatTileRow({ icon: Icon, label, value, href, onClick, ariaLabel
       <span className={cn('flex min-h-5 items-center gap-1 text-xs leading-5 text-gray-600', nested && 'pl-3')}>
         {Icon && <Icon size={12} aria-hidden="true" className="shrink-0 text-gray-400" />}
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="shrink-0 whitespace-nowrap pl-1 font-medium tabular-nums text-gray-800">{value}</span>
-        {tappable ? (
-          <ChevronRight
-            size={12}
-            aria-hidden="true"
-            className="shrink-0 text-gray-400 transition-[color,transform] duration-base ease-out motion-safe:group-hover:translate-x-0.5 group-hover:text-gray-950"
-          />
-        ) : <span className="w-3 shrink-0" aria-hidden="true" />}
+        <span className="shrink-0 whitespace-nowrap pl-1 text-right font-medium tabular-nums text-gray-800">{value}</span>
+        {/* The chevron's column is there on every line, tappable or not, so the figures end on one edge. */}
+        <span className="flex w-3 shrink-0 justify-end" aria-hidden="true">
+          {tappable && (
+            <ChevronRight
+              size={12}
+              className="shrink-0 text-gray-400 transition-[color,transform] duration-base ease-out motion-safe:group-hover:translate-x-0.5 group-hover:text-gray-950"
+            />
+          )}
+        </span>
       </span>
     </CardShell>
   );

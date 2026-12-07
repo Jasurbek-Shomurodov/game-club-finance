@@ -53,10 +53,10 @@ export function TappableSurface({ href, onClick, selected, className, chevron = 
     />
   ) : null;
   if (href) {
-    return <Link href={href} aria-label={label} aria-current={selected || undefined} className={cn(className, tappableClassName, fit && 'w-fit', selected && selectedClassName)}>{children}{mark}</Link>;
+    return <Link href={href} aria-label={label} aria-current={selected || undefined} className={cn(tappableClassName, className, fit && 'w-fit', selected && selectedClassName)}>{children}{mark}</Link>;
   }
   if (onClick) {
-    return <button type="button" onClick={onClick} aria-label={label} aria-pressed={selected} aria-expanded={expanded} aria-controls={controls} className={cn(className, tappableClassName, fit && 'w-fit', selected && selectedClassName)}>{children}{mark}</button>;
+    return <button type="button" onClick={onClick} aria-label={label} aria-pressed={selected} aria-expanded={expanded} aria-controls={controls} className={cn(tappableClassName, className, fit && 'w-fit', selected && selectedClassName)}>{children}{mark}</button>;
   }
   return <div className={cn(className, selected && selectedClassName)}>{children}</div>;
 }
