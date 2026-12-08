@@ -6464,5 +6464,9 @@
         "signature": "public.record_salary_payment_paid_from_with_status(uuid,uuid,uuid,date,text,numeric,text,text,text,text)"
       }
     ]
+  },
+  {
+    "file": "213_algoritm_terminal_shortage_to_reserve.sql",
+    "probes": []
   }
 ]
