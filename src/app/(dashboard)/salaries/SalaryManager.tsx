@@ -49,6 +49,7 @@ import {
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
+import { salaryPaymentRequest } from '@/lib/salaryPaidFrom';
 import { canAccessFeature } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -324,12 +325,15 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
     setError('');
     try {
       if (dialog === 'entry') {
-        const fromTill = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
+        const paysOut = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
+        // The till, collected money or the reserve (212): the side the row lives on, its method, and where it was paid from.
+        const paidWith = paysOut ? salaryPaymentRequest(entryForm.payment_source, entryForm.payment_method) : null;
         await postSalary(clubId, {
           action: 'record_entry', employeeId: targetEmployee!.id, requestId: entryForm.id, date: entryForm.date,
           kind: entryForm.kind, amount, comment: entryForm.comment.trim(),
-          paymentMethod: fromTill ? entryForm.payment_method : null,
-          paymentSource: fromTill ? entryForm.payment_source : null,
+          paymentMethod: paidWith?.paymentMethod ?? null,
+          paymentSource: paidWith?.paymentSource ?? null,
+          ...(paidWith?.paidFrom ? { paidFrom: paidWith.paidFrom } : {}),
           ...(entryForm.kind === 'loan_repayment' ? { repaidFrom: entryForm.repaid_from } : {}),
         });
       } else if (setupMode === 'salary' || setupMode === 'kpi') {

@@ -99,6 +99,13 @@ export interface SalaryEntry {
    * only lowers the loan). Null on every other kind.
    */
   loan_repaid_from?: 'salary' | 'owner' | null;
+  /**
+   * Read from the linked salary expense (migration 212), not stored on the
+   * entry: the reserve or collected money paid it instead of the till. Only
+   * where the money came from; it counts as paid exactly like any payment.
+   */
+  paid_from_reserve?: boolean;
+  paid_from_collected?: boolean;
 }
 
 export interface SalaryMonth {

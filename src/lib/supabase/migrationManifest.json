@@ -4847,11 +4847,6 @@
     "probes": [
       {
         "kind": "functionBody",
-        "signature": "public.guard_reserve_expense()",
-        "md5": "355b2fd6845ccae01025398cdf36759a"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.get_owner_reserve_balances(uuid)",
         "md5": "0d4860b5b5683af2817f6ed20eb2edea"
       },
@@ -6218,11 +6213,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.expenses_collected_guard()",
-        "md5": "a80c9d3a3a7dd84ef4562c3774ee0b54"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.get_collection_balances(uuid,date)",
         "md5": "a4f476f4fa0ca34d8e907235c4c6bf55"
       },
@@ -6437,5 +6427,42 @@
   {
     "file": "211_salary_kpi_income_less_discounts_and_corrections.sql",
     "probes": []
+  },
+  {
+    "file": "212_salary_paid_from_reserve_collected.sql",
+    "probes": [
+      {
+        "kind": "trigger",
+        "table": "public.expenses",
+        "name": "expenses_b_salary_paid_from"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_salary_profit_snapshot(uuid,date)",
+        "md5": "737bc510f225abbccbeb89050972390d"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.guard_reserve_expense()",
+        "md5": "5fd21e6dc71c9dfc89cdbc4d05a8ce2f"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.expenses_collected_guard()",
+        "md5": "dd80669645094da86cfbaf37880c3059"
+      },
+      {
+        "kind": "function",
+        "signature": "public.salary_paid_from_requested(uuid,text,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.mark_salary_expense_paid_from()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_salary_payment_paid_from_with_status(uuid,uuid,uuid,date,text,numeric,text,text,text,text)"
+      }
+    ]
   }
 ]

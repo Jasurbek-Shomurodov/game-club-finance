@@ -1,4 +1,5 @@
 import { serverTodayIso } from '../utils';
+import { expenseSourceAndMethod } from './expenseNotification';
 import { authorLine, details, lines, method, noticeDate, source, sum } from './messageParts';
 
 export type KpiSettings = { basis: 'owner_profit' | 'overall_profit' | 'game_club_income'; gameClub: boolean; bar: boolean };
@@ -16,7 +17,8 @@ export type SalaryNotificationInput = {
   | { event: 'role_changed'; role: string; previousRole: string | null }
   | { event: 'deactivated'; date?: string }
   | { event: 'activated'; date?: string }
-  | { event: 'payment' | 'advance' | 'loan' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null }
+  /** `paidFrom` (migration 212): the reserve or collected money paid it instead of the till. */
+  | { event: 'payment' | 'advance' | 'loan' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null; paidFrom?: 'reserve' | 'collected' | null }
   /** What an employee paid back on a loan (migration 209): taken from salary or handed to the owner. */
   | { event: 'loan_repayment'; amount: number; date: string; comment: string | null; repaidFrom: 'salary' | 'owner' }
   | { event: 'entry_deleted'; kind: 'payment' | 'advance' | 'loan' | 'loan_repayment' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
@@ -44,6 +46,23 @@ const isStaffKind = (kind: string): kind is StaffKind => kind === 'bonus' || kin
 /** Bonuses, fines and their deletions go to the staff group when the club has one. */
 export function isStaffSalaryNotice(input: Pick<SalaryNotificationInput, 'event'> & { kind?: string }): boolean {
   return isStaffKind(input.event) || (input.event === 'entry_deleted' && typeof input.kind === 'string' && isStaffKind(input.kind));
+}
+
+/**
+ * "Игровой клуб · Наличные · date" for the till; as the expense notice names
+ * the reserve ("Резерв · Сумы") and collected money ("из собранных денег").
+ */
+function paidDetails(paymentSource: string | null | undefined, paymentMethod: string | null | undefined, paidFrom: 'reserve' | 'collected' | null | undefined, date: string) {
+  if (paidFrom === 'reserve') {
+    const [paidFromLabel, paidWith] = expenseSourceAndMethod(paymentSource, paymentMethod, undefined, true);
+    return details(paidFromLabel, paidWith, noticeDate(date));
+  }
+  return details(
+    paymentSource && source(paymentSource),
+    paidFrom === 'collected' && 'из собранных денег',
+    paymentMethod && method(paymentMethod),
+    noticeDate(date),
+  );
 }
 
 const salary = (amount: number, type: 'daily' | 'monthly') => `${sum(amount)} ${PER[type]}`;
@@ -119,7 +138,7 @@ export function buildSalaryNotification(input: SalaryNotificationInput, today = 
       return lines(
         `${ENTRY_ICONS[input.event]} ${isStaffKind(input.event) ? inBranch(ENTRY_TITLES[input.event]) : ENTRY_TITLES[input.event]} ${input.employee}: ${sum(input.amount)}`,
         input.event === 'payment' || input.event === 'advance' || input.event === 'loan'
-          ? details(input.paymentSource && source(input.paymentSource), input.paymentMethod && method(input.paymentMethod), noticeDate(input.date))
+          ? paidDetails(input.paymentSource, input.paymentMethod, input.paidFrom, input.date)
           : noticeDate(input.date),
         authorLine(by, input.comment),
       );

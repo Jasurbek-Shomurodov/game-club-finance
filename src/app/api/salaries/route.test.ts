@@ -14,11 +14,15 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const EMPLOYEE = '40c05af5-5a59-45ae-a891-19a18228a721';
 const REQUEST = '50c05af5-5a59-45ae-a891-19a18228a722';
 
-function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, withLoan = true, isAdvance = false, isLoan = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null } = {}) {
+function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, withLoan = true, withPaidFrom = true, isAdvance = false, isLoan = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null } = {}) {
   let rateRead = 0;
   const rpc = vi.fn((name: string) => {
     if (name === 'record_salary_advance_with_status') {
       if (!withAdvance) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.record_salary_advance_with_status' } });
+      return Promise.resolve(rpcError ? { data: null, error: rpcError } : { data: [{ entry_id: REQUEST, created: !existingEntry }], error: null });
+    }
+    if (name === 'record_salary_payment_paid_from_with_status') {
+      if (!withPaidFrom) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } });
       return Promise.resolve(rpcError ? { data: null, error: rpcError } : { data: [{ entry_id: REQUEST, created: !existingEntry }], error: null });
     }
     if (name === 'record_employee_loan_with_status' || name === 'record_employee_loan_repayment_with_status') {
@@ -293,6 +297,96 @@ describe('POST /api/salaries', () => {
     });
   });
 
+  describe('paid from the reserve or collected money (212)', () => {
+    const payment = { action: 'record_entry', clubId: CLUB, employeeId: EMPLOYEE, requestId: REQUEST, date: '2026-10-01', kind: 'payment', amount: 500000, comment: '', paymentMethod: 'cash', paymentSource: 'game_club' };
+    const params = { p_club_id: CLUB, p_employee_id: EMPLOYEE, p_request_id: REQUEST, p_date: '2026-10-01', p_amount: 500000, p_comment: '' };
+
+    it('records a payment, an advance and a loan through the paid-from RPC, never a till RPC', async () => {
+      for (const kind of ['payment', 'advance', 'loan'] as const) {
+        const { rpc } = mockSupabase();
+        expect((await post({ ...payment, kind, paidFrom: 'collected', paymentMethod: 'terminal' })).status).toBe(200);
+        expect(rpc).toHaveBeenCalledWith('record_salary_payment_paid_from_with_status', {
+          ...params, p_payment_method: 'terminal', p_payment_source: 'game_club', p_kind: kind, p_paid_from: 'collected',
+        });
+        expect(rpc.mock.calls.map(([name]) => name).filter((name) => name.startsWith('record_'))).toEqual(['record_salary_payment_paid_from_with_status']);
+      }
+    });
+
+    it('refuses a till retry whose request id already holds a payment from the reserve or collected money', async () => {
+      for (const kind of ['payment', 'advance', 'loan'] as const) {
+        for (const paidFrom of ['paid_from_reserve', 'paid_from_collected']) {
+          mockSupabase({ existingEntry: true, entryKind: 'payment', paymentExpense: { date: '2026-10-01', paid_from_reserve: false, paid_from_collected: false, [paidFrom]: true } });
+          const response = await post({ ...payment, kind });
+          expect(response.status).toBe(409);
+          expect((await response.json()).code).toBe('REQUEST_CONFLICT');
+        }
+      }
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+      // The same retry of a till payment is still answered once, with no second notice.
+      mockSupabase({ existingEntry: true, entryKind: 'payment', paymentExpense: { date: '2026-10-01', paid_from_reserve: false, paid_from_collected: false } });
+      expect((await post(payment)).status).toBe(200);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('stores a reserve payment as Game Club cash and announces it as the reserve\'s', async () => {
+      const { rpc } = mockSupabase();
+      expect((await post({ ...payment, kind: 'advance', paidFrom: 'reserve', paymentMethod: 'terminal', paymentSource: 'bar' })).status).toBe(200);
+      expect(rpc).toHaveBeenCalledWith('record_salary_payment_paid_from_with_status', {
+        ...params, p_payment_method: 'cash', p_payment_source: 'game_club', p_kind: 'advance', p_paid_from: 'reserve',
+      });
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['💸 Аванс Izzat: 500 000 сум', 'Резерв · Сумы · 1 октября']);
+    });
+
+    it('announces collected bar money in cash, and not a retried payment', async () => {
+      mockSupabase();
+      expect((await post({ ...payment, kind: 'loan', paidFrom: 'collected', paymentSource: 'bar' })).status).toBe(200);
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n')[1]).toBe('Бар · из собранных денег · Наличные · 1 октября');
+      mocks.sendTelegramMessage.mockClear();
+      mockSupabase({ existingEntry: true });
+      expect((await post({ ...payment, paidFrom: 'reserve' })).status).toBe(200);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('rejects a source on an entry that pays nothing, dollars from the reserve, and collected money in a method it does not hold', async () => {
+      const { rpc } = mockSupabase();
+      for (const body of [
+        { ...payment, paidFrom: 'owner' },
+        { ...payment, kind: 'bonus', paidFrom: 'reserve' },
+        { ...payment, paidFrom: 'reserve', paymentMethod: 'usd' },
+        { ...payment, paidFrom: 'collected', paymentSource: 'bar', paymentMethod: 'terminal' },
+        { ...payment, paidFrom: 'collected', paymentMethod: 'usd' },
+        { ...payment, paidFrom: 'collected', paymentSource: 'reserve' },
+      ]) expect((await post(body)).status, JSON.stringify(body)).toBe(400);
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it('refuses with a stable code before migration 212, never paying from the till', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { rpc } = mockSupabase({ withPaidFrom: false });
+      const response = await post({ ...payment, paidFrom: 'reserve' });
+      expect(response.status).toBe(409);
+      expect((await response.json()).code).toBe('PAID_FROM_UNAVAILABLE');
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['record_salary_payment_paid_from_with_status']);
+    });
+
+    it('maps the reserve and collected-money refusals to stable codes', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      for (const [error, code, status] of [
+        [{ message: 'Only a club owner can spend the reserve.', code: '42501' }, 'RESERVE_OWNER_ONLY', 403],
+        [{ message: 'The reserve holds less than this purchase.', code: '23514', hint: 'reserve_insufficient' }, 'RESERVE_INSUFFICIENT', 409],
+        [{ message: 'Collection access is required to pay from collected money.', code: '42501' }, 'COLLECTION_FORBIDDEN', 403],
+        [{ message: 'Insufficient collected money: cash would be negative by 5', code: 'P0001', hint: 'COLLECTED_INSUFFICIENT' }, 'COLLECTED_INSUFFICIENT', 409],
+        [{ message: 'This request has already been used for a different entry.', code: 'P0001' }, 'REQUEST_CONFLICT', 409],
+      ] as const) {
+        mockSupabase({ rpcError: error as never });
+        const response = await post({ ...payment, paidFrom: 'reserve' });
+        expect(response.status).toBe(status);
+        expect((await response.json()).code).toBe(code);
+      }
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+  });
+
   it('falls back to a lookup and the original RPC before migration 077', async () => {
     const entry = { action: 'record_entry', clubId: CLUB, employeeId: EMPLOYEE, requestId: REQUEST, date: '2026-10-01', kind: 'bonus', amount: 100, comment: '' };
     const { rpc } = mockSupabase({ withStatus: false });
@@ -452,6 +546,7 @@ describe('POST /api/salaries', () => {
     it.each([
       ['a bar payment', { existingEntry: true, entryKind: 'payment', paymentExpense: { ...tillExpense, payment_source: 'bar' } }],
       ['a payment from collected money', { existingEntry: true, entryKind: 'payment', paymentExpense: { ...tillExpense, paid_from_collected: true } }],
+      ['a payment from the reserve (212)', { existingEntry: true, entryKind: 'payment', paymentExpense: { ...tillExpense, paid_from_reserve: true } }],
       ['a payment without an expense', { existingEntry: true, entryKind: 'payment', paymentExpense: null }],
       ['a bonus', { existingEntry: true, entryKind: 'bonus', paymentExpense: tillExpense }],
     ])('collects nothing for %s', async (_label, options) => {

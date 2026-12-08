@@ -1,6 +1,6 @@
 'use client';
 
-import type { Dispatch, FormEvent, SetStateAction } from 'react';
+import { useCallback, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
@@ -21,7 +21,13 @@ import {
   Textarea,
 } from '@/components/PresentationFoundation';
 import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type EmployeeLoanTotals, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import type { CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
+import { canAccessFeature } from '@/lib/permissions';
+import { salaryPaymentMethods, salaryPaymentSources, withSalaryPaymentSource, type SalaryPaymentSource } from '@/lib/salaryPaidFrom';
+import { createClient } from '@/lib/supabase/client';
+import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { useClubQuery } from '@/lib/useClubQuery';
 import { cn } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
 import { employeeRoles, KPI_BASIS_LABELS, kpiBasisChange, knownEmployeeRole, useSalaryText, type EntryKind, type SavingTarget, type SetupMode } from './shared';
@@ -47,7 +53,8 @@ export interface EntryFormState {
   date: string;
   comment: string;
   payment_method: EntryPaymentMethod;
-  payment_source: string;
+  /** "Paid from": the till (Game Club or Bar money), collected money, or the reserve (migration 212). */
+  payment_source: SalaryPaymentSource;
   /** How a loan repayment is paid back (migration 209); read only for that kind. */
   repaid_from: 'salary' | 'owner';
 }
@@ -91,15 +98,31 @@ export function OperationsForms(props: OperationsFormsProps) {
 }
 
 function OperationForm({
-  dialog, employees, balances, loans, today, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
+  dialog, employees, balances, loans, today, isOwner, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
   employeeForm, setEmployeeForm, entryForm, setEntryForm, entryError, employeeError,
   onSetupModeChange, onSelectSetupEmployee, onOpenEntry, onSubmit,
 }: OperationsFormsProps & { dialog: FormDialog }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
   const tp = useTranslations('expenses');
-  const { enabledPaymentMethods } = useClub();
+  const { selectedClubId, enabledPaymentMethods, role, featureAccess } = useClub();
   const { roleLabel, formKindLabel, currency } = useSalaryText();
+  // "Paid from" offers what the expense form offers for a salary (212): collected money to whoever may
+  // collect (169), collected bar money while it holds something on the day (201), the reserve to owners.
+  const canPayFromCollected = isOwner || canAccessFeature(role, featureAccess, 'collection');
+  const paysOut = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
+  const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
+    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, entryForm.date) : null
+  ), [entryForm.date, selectedClubId]);
+  const collectedQuery = useClubQuery<CollectionBalances | null>(
+    dialog === 'entry' && paysOut && canPayFromCollected ? loadCollected : null,
+    null,
+  );
+  const paymentSources = salaryPaymentSources({
+    isOwner, canPayFromCollected, collectedBarHeld: collectedQuery.data?.bar.collected ?? null, current: entryForm.payment_source,
+    enabledMethods: enabledPaymentMethods,
+  });
+  const paymentMethods = salaryPaymentMethods(entryForm.payment_source, enabledPaymentMethods);
   const saving = savingTarget !== null;
   const selected = dialog === 'entry' ? entrySelected : selectedEmployee;
   const formDisabled = savingTarget === dialog || loading || loadError;
@@ -206,6 +229,18 @@ function OperationForm({
     );
   }
 
+  /** A new source keeps the chosen method when it offers it, else starts on its first one. */
+  function changeSource(source: SalaryPaymentSource) {
+    setEntryForm(withSalaryPaymentSource(entryForm, source, enabledPaymentMethods, () => crypto.randomUUID()));
+  }
+
+  function sourceHint(source: SalaryPaymentSource) {
+    if (source === 'reserve') return t('paidFromReserveHint');
+    if (source === 'collected') return tp('collectedHint');
+    if (source === 'collected_bar') return tp('collectedBarHint');
+    return undefined;
+  }
+
   function renderEntryFields() {
     const months = balances[selected?.id ?? ''] ?? [];
     const balance = salaryBalance(months);
@@ -214,8 +249,6 @@ function OperationForm({
     const after = entryForm.kind === 'advance' && selected && Number.isFinite(typedAmount) && typedAmount > 0
       ? salaryBalanceAfterPayment(months, typedAmount)
       : null;
-    // A loan leaves the till like a payment; it is not salary.
-    const paid = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
     const loanKind = entryForm.kind === 'loan' || entryForm.kind === 'loan_repayment';
     return (
       <>
@@ -236,19 +269,27 @@ function OperationForm({
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
           <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && (loans[selected?.id ?? '']?.since ?? '') > (selected?.joined_on ?? '') ? loans[selected!.id].since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
-        {paid && (
+        {/* A loan leaves the money like a payment; it is not salary. */}
+        {paysOut && (
           <>
-            <Field label={tp('paymentMethod')} htmlFor="salary-entry-method">
-              <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => setEntryForm({ ...entryForm, payment_method: e.target.value as EntryPaymentMethod })}>
-                {enabledPaymentMethods.map((method) => <option key={method} value={method}>{tc(`paymentMethods.${method}`)}</option>)}
+            <Field
+              label={tp('paymentSource')}
+              htmlFor="salary-entry-source"
+              // The reserve has no methods: its field takes the whole row.
+              className={entryForm.payment_source === 'reserve' ? 'sm:col-span-2' : undefined}
+              hint={sourceHint(entryForm.payment_source)}
+            >
+              <Select id="salary-entry-source" value={entryForm.payment_source} onChange={(e) => changeSource(e.target.value as SalaryPaymentSource)}>
+                {paymentSources.map((source) => <option key={source} value={source}>{tp(`paymentSources.${source}`)}</option>)}
               </Select>
             </Field>
-            <Field label={tp('paymentSource')} htmlFor="salary-entry-source">
-              <Select id="salary-entry-source" value={entryForm.payment_source} onChange={(e) => setEntryForm({ ...entryForm, payment_source: e.target.value })}>
-                <option value="game_club">{tp('paymentSources.game_club')}</option>
-                <option value="bar">{tp('paymentSources.bar')}</option>
-              </Select>
-            </Field>
+            {paymentMethods.length > 0 && (
+              <Field label={tp('paymentMethod')} htmlFor="salary-entry-method">
+                <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => setEntryForm({ ...entryForm, payment_method: e.target.value as EntryPaymentMethod })}>
+                  {paymentMethods.map((method) => <option key={method} value={method}>{tc(`paymentMethods.${method}`)}</option>)}
+                </Select>
+              </Field>
+            )}
           </>
         )}
         {entryForm.kind === 'loan_repayment' && (

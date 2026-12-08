@@ -5,8 +5,31 @@ import type { SalaryDailyIncome, SalaryEmployee, SalaryEntry, SalaryProfitMonth,
 
 type Db = ReturnType<typeof createClient>;
 
-const entriesQuery = (db: Db, clubId: string, throughDate: string) =>
-  fetchAllRows<SalaryEntry>(() => db.from('salary_entries').select('*').eq('club_id', clubId).lte('date', throughDate).order('id'));
+type PaidFromMark = { id: string; salary_entry_id: string; paid_from_reserve: boolean; paid_from_collected: boolean };
+
+/**
+ * Entries with where each payment's money came from (212): the reserve and
+ * collected money are marked on the linked salary expense, not on the entry.
+ * The marks are best effort: a member who may not read expenses, or a failed
+ * read, sees every payment as paid from its side's till, as before.
+ */
+async function entriesQuery(db: Db, clubId: string, throughDate: string) {
+  const [entries, marks] = await Promise.all([
+    fetchAllRows<SalaryEntry>(() => db.from('salary_entries').select('*').eq('club_id', clubId).lte('date', throughDate).order('id')),
+    fetchAllRows<PaidFromMark>(() => db.from('expenses').select('id, salary_entry_id, paid_from_reserve, paid_from_collected')
+      .eq('club_id', clubId).eq('category', 'salary').lte('date', throughDate)
+      .or('paid_from_reserve.eq.true,paid_from_collected.eq.true').order('id')),
+  ]);
+  if (entries.error || marks.error || !marks.data?.length) return entries;
+  const byEntry = new Map(marks.data.map((mark) => [mark.salary_entry_id, mark]));
+  return {
+    ...entries,
+    data: (entries.data ?? []).map((entry) => {
+      const mark = byEntry.get(entry.id);
+      return mark ? { ...entry, paid_from_reserve: mark.paid_from_reserve === true, paid_from_collected: mark.paid_from_collected === true } : entry;
+    }),
+  };
+}
 
 /**
  * Names of the people who deleted these records, by user id. `deleted_by`

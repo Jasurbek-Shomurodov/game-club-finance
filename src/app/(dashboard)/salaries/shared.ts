@@ -92,6 +92,11 @@ const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' |
   LOAN_REPAYMENT_TOO_LARGE: 'errors.loanRepaymentTooLarge',
   LOAN_HAS_REPAYMENTS: 'errors.loanHasRepayments',
   EMPLOYEE_HAS_LOAN: 'errors.employeeHasLoan',
+  RESERVE_OWNER_ONLY: 'errors.reserveOwnerOnly',
+  RESERVE_INSUFFICIENT: 'errors.reserveInsufficient',
+  COLLECTION_FORBIDDEN: 'errors.collectionForbidden',
+  COLLECTED_INSUFFICIENT: 'errors.collectedInsufficient',
+  PAID_FROM_UNAVAILABLE: 'errors.paidFromUnavailable',
 };
 
 /** Delete reasons the database writes itself, mapped to their translated text. */

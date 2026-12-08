@@ -104,7 +104,7 @@ function readReserveLedgers(supabase: SupabaseClient, clubId: string, businessTo
     // Dollar expenses are reserve purchases too: the reserve holds the club's dollars (143).
     fetchAllRows<ReservePaidExpense>(() => supabase
       .from('expenses')
-      .select('id,date,amount,payment_source,payment_method,category,comment,created_at')
+      .select('id,date,amount,payment_source,payment_method,category,comment,created_at,salary_entry_id')
       .eq('club_id', clubId)
       .or('paid_from_reserve.eq.true,payment_method.eq.usd')
       .order('id')),

@@ -22,6 +22,8 @@ export interface ReservePaidExpense {
   /** A USD-account expense (143): the dollars spent and what each cost (184), joined from the dollar expense read. */
   usd_amount?: number | string | null;
   usd_rate?: number | string | null;
+  /** The salary entry a payroll expense belongs to (127): paid from the reserve through Salaries (212). */
+  salary_entry_id?: string | null;
 }
 
 /**
@@ -225,7 +227,7 @@ export type ReserveActivity =
    * An expense the reserve paid: `amount` is the sums it counts as. One paid
    * from the USD account carries its `dollars` and their cost per dollar (184).
    */
-  | { kind: 'purchase'; id: string; date: string; source: OwnerWithdrawalSource; amount: number; method: OwnerReserveMethod | null; note: string | null; createdAt: string; category: string; dollars?: { amount: number; rate: number } | null }
+  | { kind: 'purchase'; id: string; date: string; source: OwnerWithdrawalSource; amount: number; method: OwnerReserveMethod | null; note: string | null; createdAt: string; category: string; dollars?: { amount: number; rate: number } | null; salaryEntryId?: string | null }
   /**
    * Dollars bought with the reserve's sums or sold for them (170): `id` is the
    * exchange's, `amount` the sums, `method` the method the sums passed through.
@@ -289,6 +291,7 @@ export function reserveActivity(
         kind: 'purchase', id: expense.id, date: expense.date, source: sideOf(expense.payment_source), amount: Number(expense.amount),
         method: reserveExpenseMethod(expense.payment_source, expense.payment_method), note: expense.comment, createdAt: expense.created_at,
         category: expense.category, ...(dollars ? { dollars } : {}),
+        ...(expense.salary_entry_id ? { salaryEntryId: expense.salary_entry_id } : {}),
       };
     }),
   ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));

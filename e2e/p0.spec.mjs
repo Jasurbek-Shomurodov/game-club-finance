@@ -1903,6 +1903,59 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   }).toEqual([[90000, 12.5]]);
 });
 
+test('SAL-011 a salary payment can be paid from collected money and an advance from the reserve, lowering each by the amount', async ({ page }) => {
+  const employee = crypto.randomUUID();
+  expect((await restAs(accounts.owner, 'POST', 'rpc/save_salary_employee', {
+    p_club_id: clubs.arcade.id, p_employee_id: employee, p_name: 'E2E Rustam', p_job_title: 'Admin',
+    p_effective_date: today, p_salary_type: 'daily', p_amount: 100000, p_kpi_percent: 0, p_active: true,
+  })).ok).toBe(true);
+  // 500 000 of today's cash (1 280 000) goes into the reserve, and 700 000 of the rest is collected.
+  await moveReserve(page, 'deposit', 'game_club', 500_000);
+  const collect = await page.request.post('/api/money-collections', { data: {
+    clubId: clubs.arcade.id, date: today, parts: [{ requestId: crypto.randomUUID(), method: 'cash', amount: 700_000 }],
+  } });
+  expect(collect.ok()).toBe(true);
+  const collectedCash = async () => (await (await restAs(accounts.owner, 'POST', 'rpc/get_collection_balances', { p_club_id: clubs.arcade.id, p_date: today })).json()).cash.collected;
+  expect(Number(await collectedCash())).toBe(700_000);
+  const salaryExpenses = async () => (await (await restAs(accounts.owner, 'GET', `expenses?select=amount,payment_method,payment_source,paid_from_reserve,paid_from_collected&club_id=eq.${clubs.arcade.id}&category=eq.salary&order=created_at`)).json())
+    .map(row => [Number(row.amount), row.payment_method, row.payment_source, row.paid_from_reserve, row.paid_from_collected]);
+
+  // A payment of 50 000 (100 000 is owed today) from collected money: the till is left alone.
+  await page.goto('/salaries/operations');
+  const entryForm = page.locator('#salary-entry-form');
+  await entryForm.getByRole('radio', { name: 'Payment', exact: true }).click();
+  await page.locator('#salary-entry-employee').selectOption(employee);
+  await page.locator('#salary-entry-amount').fill('50000');
+  const source = page.locator('#salary-entry-source');
+  await expect(source.locator('option')).toHaveText(['Game Club money', 'Collected money', 'Bar money', 'Reserve']);
+  await source.selectOption('collected');
+  await page.locator('#salary-entry-method').selectOption('cash');
+  await entryForm.getByRole('button', { name: 'Record payment' }).click();
+  await expect.poll(salaryExpenses).toEqual([[50000, 'cash', 'game_club', false, true]]);
+  expect(Number(await collectedCash())).toBe(650_000);
+
+  // An advance of 120 000 from the reserve: the reserve pays in sums, so there is no method to pick.
+  await entryForm.getByRole('radio', { name: 'Advance', exact: true }).click();
+  await page.locator('#salary-entry-employee').selectOption(employee);
+  await page.locator('#salary-entry-amount').fill('120000');
+  await source.selectOption('reserve');
+  await expect(page.locator('#salary-entry-method')).toHaveCount(0);
+  await entryForm.getByRole('button', { name: 'Record advance' }).click();
+  await expect.poll(salaryExpenses).toEqual([[50000, 'cash', 'game_club', false, true], [120000, 'cash', 'game_club', true, false]]);
+  expect(Number(await collectedCash())).toBe(650_000);
+
+  await page.goto('/reserve');
+  const held = page.getByRole('region', { name: 'In the reserve now' });
+  await expect(held.getByRole('button', { name: tileName('UZS account', 380_000) })).toBeVisible();
+
+  // History names where each was paid from.
+  await page.goto('/salaries/history');
+  const advanceRow = page.locator('#main-content').getByRole('button', { name: /^Advance E2E Rustam/ });
+  await expect(advanceRow).toContainText('Reserve');
+  const paymentRow = page.locator('#main-content').getByRole('button', { name: /^Payment E2E Rustam/ });
+  await expect(paymentRow).toContainText('Collected money');
+});
+
 test('NAV-004 the assistant, daily operations, game library and Google Maps pages each open with one title and no error', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

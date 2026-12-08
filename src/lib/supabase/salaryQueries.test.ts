@@ -19,7 +19,7 @@ function fakeDb(tables: Record<string, Result>, rpcResult: Result = { data: null
     const calls: Call[] = [];
     reads.push({ table, calls });
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'lte', 'in', 'order', 'range']) {
+    for (const method of ['select', 'eq', 'lte', 'in', 'or', 'order', 'range']) {
       chain[method] = (...args: unknown[]) => { calls.push([method, args]); return chain; };
     }
     chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(tables[table] ?? { data: [], error: null }).then(resolve);
@@ -46,7 +46,7 @@ describe('loadSalaries', () => {
     await loadSalaries('club-1', '2026-10-25');
 
     const ledgerReads = db.reads.filter((read) => read.table !== 'profiles');
-    expect(ledgerReads.map((read) => read.table).sort()).toEqual(['salary_employees', 'salary_entries', 'salary_rates']);
+    expect(ledgerReads.map((read) => read.table).sort()).toEqual(['expenses', 'salary_employees', 'salary_entries', 'salary_rates']);
     for (const read of ledgerReads) {
       expect(read.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
       // A stable order is what makes fetchAllRows paging safe.
@@ -177,7 +177,7 @@ describe('loadSalaryEntries', () => {
       deleterNames: { 'user-a': 'Aziz' },
     });
 
-    expect(db.reads.map((read) => read.table)).toEqual(['salary_entries', 'profiles']);
+    expect(db.reads.map((read) => read.table)).toEqual(['salary_entries', 'expenses', 'profiles']);
     expect(db.readsOf('salary_entries')[0]).toEqual([
       ['select', ['*']],
       ['eq', ['club_id', 'club-1']],
@@ -187,6 +187,41 @@ describe('loadSalaryEntries', () => {
     ]);
     // Employees, rates and profit are unchanged by an entry, so they are not re-read.
     expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('marks payments the reserve or collected money paid, from their linked salary expenses (212)', async () => {
+    const reserve = { ...liveEntry, id: 'entry-5', kind: 'payment' };
+    const collected = { ...liveEntry, id: 'entry-6', kind: 'payment' };
+    const db = fakeDb({
+      salary_entries: { data: [liveEntry, reserve, collected], error: null },
+      expenses: { data: [
+        { id: 'expense-1', salary_entry_id: 'entry-5', paid_from_reserve: true, paid_from_collected: false },
+        { id: 'expense-2', salary_entry_id: 'entry-6', paid_from_reserve: false, paid_from_collected: true },
+      ], error: null },
+    });
+    const { entries } = await loadSalaryEntries('club-1', '2026-10-25');
+    expect(entries).toEqual([
+      liveEntry,
+      { ...reserve, paid_from_reserve: true, paid_from_collected: false },
+      { ...collected, paid_from_reserve: false, paid_from_collected: true },
+    ]);
+    expect(db.readsOf('expenses')[0]).toEqual([
+      ['select', ['id, salary_entry_id, paid_from_reserve, paid_from_collected']],
+      ['eq', ['club_id', 'club-1']],
+      ['eq', ['category', 'salary']],
+      ['lte', ['date', '2026-10-25']],
+      ['or', ['paid_from_reserve.eq.true,paid_from_collected.eq.true']],
+      ['order', ['id']],
+      ['range', [0, 999]],
+    ]);
+  });
+
+  it('keeps the entries when the marks cannot be read (no expenses access)', async () => {
+    fakeDb({
+      salary_entries: { data: [liveEntry], error: null },
+      expenses: { data: null, error: { code: '42501', message: 'denied' } },
+    });
+    await expect(loadSalaryEntries('club-1', '2026-10-25')).resolves.toEqual({ entries: [liveEntry], deleterNames: {} });
   });
 
   it('reads is_advance with every column, so a database before migration 197 simply has no advances', async () => {
@@ -216,13 +251,18 @@ describe('loadSalaryEntries', () => {
     let reads = 0;
     state.db = {
       rpc: vi.fn(),
-      from: vi.fn(() => {
+      from: vi.fn((table: string) => {
         const mine: Call[] = [];
-        calls.push(mine);
         const chain: Record<string, unknown> = {};
-        for (const method of ['select', 'eq', 'lte', 'order', 'range']) {
+        for (const method of ['select', 'eq', 'lte', 'or', 'order', 'range']) {
           chain[method] = (...args: unknown[]) => { mine.push([method, args]); return chain; };
         }
+        // No payment here was paid from the reserve or collected money.
+        if (table === 'expenses') {
+          chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
+          return chain;
+        }
+        calls.push(mine);
         chain.then = (resolve: (value: unknown) => unknown) => {
           reads += 1;
           return Promise.resolve({ data: reads === 1 ? page : [{ id: 'entry-last' }], error: null }).then(resolve);

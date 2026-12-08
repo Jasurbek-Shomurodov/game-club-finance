@@ -31,6 +31,29 @@ const text = (value: unknown, max: number) => (typeof value === 'string' && valu
 
 class BadRequest extends Error {}
 
+/** The reserve has no payment methods: its sums are stored as Game Club cash (155), as /api/expenses stores them. */
+const RESERVE_SUMS_METHOD = 'cash';
+/** Collected Game Club money is held per sums method (169). */
+const COLLECTED_GAME_CLUB_METHODS: readonly unknown[] = ['cash', 'terminal', 'card', 'playstation'];
+
+/**
+ * Where a payment, advance or loan is paid from when the till does not pay it
+ * (migration 212), validated as /api/expenses validates `fromReserve` and
+ * `fromCollected`: the reserve never in dollars; collected money in sums for
+ * the Game Club, in cash for the bar. Owners only for the reserve and the
+ * collection feature for collected money are the database's checks.
+ */
+function paidFromOf(body: Body, paid: boolean): 'reserve' | 'collected' | null {
+  const value = body.paidFrom ?? null;
+  if (value === null) return null;
+  if (!paid || (value !== 'reserve' && value !== 'collected')) throw new BadRequest();
+  if (value === 'reserve' && body.paymentMethod === 'usd') throw new BadRequest();
+  if (value === 'collected' && (body.paymentSource === 'bar'
+    ? body.paymentMethod !== 'cash'
+    : body.paymentSource !== 'game_club' || !COLLECTED_GAME_CLUB_METHODS.includes(body.paymentMethod))) throw new BadRequest();
+  return value;
+}
+
 /**
  * The day a salary payment's expense took its money out of the Game Club till,
  * or null when it has none or was paid otherwise (bar, reserve, collected).
@@ -41,6 +64,17 @@ async function tillPaymentDate(supabase: SupabaseClient, clubId: string, entryId
   const { data, error } = await supabase.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();
   if (error || !data || typeof data.date !== 'string') return null;
   return expenseTookGameClubTill(data) ? data.date : null;
+}
+
+/**
+ * Whether the payroll expense saved under this entry id was paid from the
+ * reserve or collected money (212), not the till. Best-effort: an unreadable
+ * expense reads as the till, as before 212.
+ */
+async function paidOutsideTill(supabase: SupabaseClient, clubId: string, entryId: string): Promise<boolean> {
+  const { data, error } = await supabase.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();
+  if (error || !data) return false;
+  return data.paid_from_reserve === true || data.paid_from_collected === true;
 }
 
 /** Whether a `*_with_status` payroll RPC inserted its row (false for a retried request id). */
@@ -264,14 +298,26 @@ export async function POST(request: Request) {
         // An advance (migration 197) is a payment allowed above the balance: it carries a method and source too.
         // A loan (migration 209) is paid out of the till the same way, but is not salary.
         const paid = body.kind === 'payment' || body.kind === 'advance' || body.kind === 'loan';
-        const paymentMethod = paid && typeof body.paymentMethod === 'string' ? body.paymentMethod : null;
-        const paymentSource = paid && typeof body.paymentSource === 'string' ? body.paymentSource : null;
+        // Paid from the reserve or from collected money instead of the till (migration 212); absent for the till.
+        const paidFrom = paidFromOf(body, paid);
+        // The reserve has no methods (155): its sums are stored as Game Club cash, as /api/expenses stores them.
+        const paymentMethod = paidFrom === 'reserve' ? RESERVE_SUMS_METHOD : paid && typeof body.paymentMethod === 'string' ? body.paymentMethod : null;
+        const paymentSource = paidFrom === 'reserve' ? 'game_club' : paid && typeof body.paymentSource === 'string' ? body.paymentSource : null;
         const params = {
           p_club_id: clubId, p_employee_id: employeeId, p_request_id: body.requestId, p_date: body.date,
           p_amount: body.amount, p_comment: comment, p_payment_method: paymentMethod, p_payment_source: paymentSource,
         };
         let created: boolean;
-        if (body.kind === 'advance') {
+        if (paidFrom) {
+          // No fallback before 212: money the till did not pay is never recorded as a till payment.
+          const recorded = await supabase.rpc('record_salary_payment_paid_from_with_status', { ...params, p_kind: body.kind, p_paid_from: paidFrom });
+          if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_payment_paid_from_with_status')) {
+            console.error('[salaries] paid-from RPC missing', { clubId, code: recorded.error.code });
+            return salaryErrorResponse('PAID_FROM_UNAVAILABLE');
+          }
+          rpcResult = recorded;
+          created = createdFlag(recorded.data);
+        } else if (body.kind === 'advance') {
           // No fallback to a plain payment: before 197 an advance is refused, never recorded unmarked.
           const recorded = await supabase.rpc('record_salary_advance_with_status', params);
           if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_advance_with_status')) {
@@ -310,11 +356,16 @@ export async function POST(request: Request) {
             created = createdFlag(recorded.data);
           }
         }
+        // A till RPC answers a retry by its request id alone, so an id first used for a payment from
+        // the reserve or collected money (212) would read as this till payment already saved.
+        if (paid && !paidFrom && !created && !rpcResult.error && await paidOutsideTill(supabase, clubId, body.requestId)) {
+          return salaryErrorResponse('REQUEST_CONFLICT');
+        }
         announced = { kind: 'entry', id: body.requestId };
         if (created) {
           notification = body.kind === 'loan_repayment'
             ? { event: 'loan_repayment', amount: body.amount, date: body.date, comment: comment || null, repaidFrom: body.repaidFrom as 'salary' | 'owner' }
-            : { event: body.kind, amount: body.amount, date: body.date, comment: comment || null, paymentMethod, paymentSource };
+            : { event: body.kind, amount: body.amount, date: body.date, comment: comment || null, paymentMethod, paymentSource, paidFrom };
         }
         break;
       }

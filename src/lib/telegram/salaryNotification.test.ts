@@ -23,6 +23,18 @@ describe('buildSalaryNotification', () => {
       .toBe('🗑 Удалён аванс Izzat: 500 000 сум');
   });
 
+  it('names the reserve and collected money the way an expense notice does (212)', () => {
+    expect(buildSalaryNotification({ ...base, event: 'payment', amount: 150000, date: '2026-10-01', comment: null, paymentMethod: 'cash', paymentSource: 'game_club', paidFrom: 'reserve' }).split('\n')).toEqual([
+      '💵 Зарплата Izzat: 150 000 сум',
+      'Резерв · Сумы · 1 октября',
+      'Owner',
+    ]);
+    expect(buildSalaryNotification({ ...base, event: 'advance', amount: 500000, date: '2026-10-03', comment: null, paymentMethod: 'terminal', paymentSource: 'game_club', paidFrom: 'collected' }).split('\n')[1])
+      .toBe('Игровой клуб · из собранных денег · Терминал · 3 октября');
+    expect(buildSalaryNotification({ ...base, event: 'loan', amount: 9000, date: '2026-12-03', comment: null, paymentMethod: 'cash', paymentSource: 'bar', paidFrom: 'collected' }).split('\n')[1])
+      .toBe('Бар · из собранных денег · Наличные · 3 декабря');
+  });
+
   it('describes a loan like a payment under its own title, and a repayment by how it came back', () => {
     expect(buildSalaryNotification({ ...base, event: 'loan', amount: 9000000, date: '2026-12-03', comment: 'до января', paymentMethod: 'cash', paymentSource: 'bar' }).split('\n')).toEqual([
       '🤝 Заём сотруднику Izzat: 9 000 000 сум',

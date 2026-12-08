@@ -79,6 +79,11 @@ export function employeeSalaryHref(employeeId: string): string {
   return `/salaries/employees/${encodeURIComponent(employeeId)}`;
 }
 
+/** The club-wide salary history, where every payment, advance and loan is listed and deleted. */
+export function salaryHistoryHref(): string {
+  return '/salaries/history';
+}
+
 /** The purchase form opened on a product, with the units still missing filled in. */
 export function stockPurchaseHref(product: { id: string; shortfall?: number }): string {
   const params = new URLSearchParams({ product: product.id });

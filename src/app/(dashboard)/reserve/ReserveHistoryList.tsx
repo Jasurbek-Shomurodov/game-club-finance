@@ -4,8 +4,9 @@ import { useState, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, CalendarRange, ChevronRight, ShoppingCart, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { Badge, Button, CategoryIcon, IconButton, IconChip, Modal, TappableSurface, type Tone } from '@/components/PresentationFoundation';
+import { Badge, Button, ButtonLink, CategoryIcon, IconButton, IconChip, Modal, TappableSurface, type Tone } from '@/components/PresentationFoundation';
 import { groupReserveActivityByDay, type ReserveActivity } from '@/lib/calculations/ownerReserve';
+import { salaryHistoryHref } from '@/lib/detailLinks';
 import { isKnownExpenseCategory } from '@/lib/expenseCategories';
 import { formatCurrency, formatDateOnly, formatDateShort, formatDateTime, formatUnitCurrency, formatYearMonth, formatDollars } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -35,7 +36,9 @@ function useDollarsCountedAs() {
 }
 
 /** Why a row cannot be deleted here, or null when it can. */
-function lockReason(row: ReserveActivity): 'exchange' | 'collection' | null {
+export function reserveLockReason(row: ReserveActivity): 'exchange' | 'collection' | 'salary' | null {
+  // A salary paid from the reserve (212) is the payroll entry's own expense: only Salaries deletes it (127).
+  if (row.kind === 'purchase' && row.salaryEntryId) return 'salary';
   // A purchase is an expense the reserve paid: deleting it gives the money back to the reserve.
   // An exchange inside the reserve (170) is undone here, both halves at once.
   if (row.kind === 'purchase' || row.kind === 'exchange') return null;
@@ -104,7 +107,7 @@ export function ReserveHistoryList({ activity, methodLabel, busyId, disabled, on
                 const kindLabel = t(`kinds.${row.kind}`);
                 const title = titleOf(row);
                 const month = monthOf(row);
-                const deletable = !lockReason(row);
+                const deletable = !reserveLockReason(row);
                 const hasMeta = title !== kindLabel || Boolean(month);
                 // The amount sits under the name on a phone and in its own column from `sm`.
                 const amountClassName = cn(
@@ -218,7 +221,7 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
   const Icon = KIND_ICON[row.kind];
   const incoming = row.kind === 'deposit';
   const kindLabel = t(`kinds.${row.kind}`);
-  const locked = lockReason(row);
+  const locked = reserveLockReason(row);
   const purchaseDollars = row.kind === 'purchase' ? row.dollars ?? null : null;
   const collectionDate = row.kind === 'deposit' ? row.entry.collection_date : null;
 
@@ -258,7 +261,9 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
     ? t(incoming ? 'fromExchange' : 'toExchange')
     : locked === 'collection'
       ? t('details.lockedCollection')
-      : null;
+      : locked === 'salary'
+        ? t('details.lockedSalary')
+        : null;
 
   return (
     <Modal
@@ -268,7 +273,9 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
       title={kindLabel}
       footer={(
         <div className="flex w-full items-center justify-between gap-3">
-          {!locked ? (
+          {locked === 'salary' ? (
+            <ButtonLink href={salaryHistoryHref()} variant="secondary">{t('details.openSalaries')}</ButtonLink>
+          ) : !locked ? (
             <Button
               variant="danger"
               icon={<Trash2 size={16} aria-hidden="true" />}

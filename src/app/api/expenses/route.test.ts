@@ -627,6 +627,26 @@ describe('expense payment method route', () => {
     expect(playstation.rpc).not.toHaveBeenCalled();
   });
 
+  it('keeps where a payroll payment was paid from: collected money moves method, the reserve keeps its sums (212)', async () => {
+    const salary = { ...baseExpense, category: 'salary', payment_source: 'game_club', salary_entry_id: 'salary-entry' };
+    const collected = mockPatchSupabase({ ...salary, paid_from_collected: true } as typeof baseExpense);
+    const moved = await patch('terminal');
+    expect(moved.status).toBe(200);
+    expect((await moved.json()).expense).toMatchObject({ payment_method: 'terminal', paid_from_collected: true });
+    expect(collected.rpc).toHaveBeenCalledWith('update_salary_payment_method', expect.objectContaining({ p_payment_method: 'terminal' }));
+
+    mocks.editTelegramMessage.mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reserve = mockPatchSupabase({ ...salary, paid_from_reserve: true }, {
+      message: 'A reserve purchase keeps its amount, side and payment method.', code: '23514',
+    });
+    const refused = await patch('terminal');
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).code).toBe('CHECK_FAILED');
+    expect(reserve.rpc).toHaveBeenCalledWith('update_salary_payment_method', expect.anything());
+    expect(mocks.editTelegramMessage).not.toHaveBeenCalled();
+  });
+
   it('never edits a message outside the club group, nor after a refused write', async () => {
     mockPatchSupabase({ ...baseExpense, telegram_chat_id: '-1009' });
     expect((await patch('terminal')).status).toBe(200);

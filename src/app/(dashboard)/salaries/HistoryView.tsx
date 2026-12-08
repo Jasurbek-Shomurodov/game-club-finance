@@ -26,6 +26,7 @@ import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isE
 import { formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
+import { salaryEntryMoneySource } from '@/lib/salaryPaidFrom';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { SalaryCalendar } from './SalaryCalendar';
 import { SalaryHistoryBodySkeleton } from './SalariesSkeleton';
@@ -70,6 +71,11 @@ export function HistoryView({
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
   const tp = useTranslations('expenses');
+  // Where a payment's money came from (212): the reserve's sums have no method of their own.
+  const paidFromLabel = (entry: SalaryEntry) => tp(`paymentSources.${salaryEntryMoneySource(entry)}`);
+  const paidWithLabel = (entry: SalaryEntry) => (salaryEntryMoneySource(entry) === 'reserve'
+    ? tp('reserveMethods.sums')
+    : tc(`paymentMethods.${entry.payment_method}`));
   const { locale } = useAppLocale();
   const { kpiSummary, currency, entryKindLabel, deleteReasonText } = useSalaryText();
   const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
@@ -207,7 +213,7 @@ export function HistoryView({
                       </span>
                       {entry.payment_method && (
                         <span className="mt-1 block text-xs text-gray-500">
-                          {tc(`paymentMethods.${entry.payment_method}`)} · {tp(`paymentSources.${entry.payment_source}`)}
+                          {paidWithLabel(entry)} · {paidFromLabel(entry)}
                         </span>
                       )}
                       {entry.loan_repaid_from && <span className="mt-1 block text-xs text-gray-500">{t(`loanRepaidFrom.${entry.loan_repaid_from}`)}</span>}
@@ -304,8 +310,8 @@ export function HistoryView({
             items={[
               { label: t('entryType'), value: entryKindLabel(openEntry) },
               { label: t('date'), value: formatDateOnly(openEntry.date, locale) },
-              openEntry.payment_method ? { label: tp('paymentMethod'), value: tc(`paymentMethods.${openEntry.payment_method}`) } : null,
-              openEntry.payment_source ? { label: tp('paymentSource'), value: tp(`paymentSources.${openEntry.payment_source}`) } : null,
+              openEntry.payment_method ? { label: tp('paymentMethod'), value: paidWithLabel(openEntry) } : null,
+              openEntry.payment_source ? { label: tp('paymentSource'), value: paidFromLabel(openEntry) } : null,
               openEntry.loan_repaid_from ? { label: t('loanRepaidHow'), value: t(`loanRepaidFrom.${openEntry.loan_repaid_from}`) } : null,
               openEntry.comment ? { label: t('comment'), value: <span className="whitespace-pre-line">{openEntry.comment}</span> } : null,
               { label: t('recordedAt'), value: formatDateTime(openEntry.created_at, locale) },

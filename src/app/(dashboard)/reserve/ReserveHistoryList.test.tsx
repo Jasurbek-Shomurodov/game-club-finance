@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
 import type { ReserveActivity } from '@/lib/calculations/ownerReserve';
-import { ReserveHistoryList } from './ReserveHistoryList';
+import { ReserveHistoryList, reserveLockReason } from './ReserveHistoryList';
 
 const purchase = (overrides: Partial<Extract<ReserveActivity, { kind: 'purchase' }>>): ReserveActivity => ({
   kind: 'purchase', id: 'p1', date: '2026-11-24', source: 'game_club', amount: 3_000_000, method: 'cash',
@@ -28,6 +28,15 @@ describe('ReserveHistoryList', () => {
     expect(html).toContain('1 082 003 UZS');
     // The sums are what the dollars cost, never a sums amount read as dollars.
     expect(html).not.toContain('$1 082 003');
+  });
+
+  it('offers no delete on a salary the reserve paid: Salaries deletes it (212)', () => {
+    const salary = purchase({ id: 'salary', category: 'salary', note: 'Advance for Izzat', salaryEntryId: 'entry-1' });
+    expect(reserveLockReason(salary)).toBe('salary');
+    expect(reserveLockReason(purchase({}))).toBeNull();
+    const html = render([salary, purchase({ id: 'bill', note: 'New mouse for the hall' })]);
+    expect(html).toContain('aria-label="Delete: New mouse for the hall"');
+    expect(html).not.toContain('aria-label="Delete: Advance for Izzat"');
   });
 
   it('shows a sums purchase in sums', () => {

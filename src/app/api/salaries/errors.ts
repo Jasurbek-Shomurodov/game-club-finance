@@ -27,6 +27,11 @@ export const SALARY_ERROR_CODES = [
   'LOAN_REPAYMENT_TOO_LARGE',
   'LOAN_HAS_REPAYMENTS',
   'EMPLOYEE_HAS_LOAN',
+  'RESERVE_OWNER_ONLY',
+  'RESERVE_INSUFFICIENT',
+  'COLLECTION_FORBIDDEN',
+  'COLLECTED_INSUFFICIENT',
+  'PAID_FROM_UNAVAILABLE',
   'SERVER_ERROR',
 ] as const;
 
@@ -54,6 +59,11 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   LOAN_REPAYMENT_TOO_LARGE: 'The repayment is above the loan left',
   LOAN_HAS_REPAYMENTS: 'This loan has repayments; delete them first',
   EMPLOYEE_HAS_LOAN: 'This employee still owes on a loan',
+  RESERVE_OWNER_ONLY: 'Only a club owner can pay from the reserve',
+  RESERVE_INSUFFICIENT: 'The reserve holds less than this payment',
+  COLLECTION_FORBIDDEN: 'Collection access is required to pay from collected money',
+  COLLECTED_INSUFFICIENT: 'Collected money holds less than this payment',
+  PAID_FROM_UNAVAILABLE: 'Paying from the reserve or collected money needs a database update first',
   SERVER_ERROR: 'Salary change failed',
 };
 
@@ -79,6 +89,11 @@ const STATUS: Record<SalaryErrorCode, number> = {
   LOAN_REPAYMENT_TOO_LARGE: 409,
   LOAN_HAS_REPAYMENTS: 409,
   EMPLOYEE_HAS_LOAN: 409,
+  RESERVE_OWNER_ONLY: 403,
+  RESERVE_INSUFFICIENT: 409,
+  COLLECTION_FORBIDDEN: 403,
+  COLLECTED_INSUFFICIENT: 409,
+  PAID_FROM_UNAVAILABLE: 409,
   SERVER_ERROR: 500,
 };
 
@@ -97,6 +112,11 @@ export function salaryErrorCode(error: { code?: string | null; message?: string 
   if (error.hint === 'loan_repayment_too_large') return 'LOAN_REPAYMENT_TOO_LARGE';
   if (error.hint === 'loan_has_repayments') return 'LOAN_HAS_REPAYMENTS';
   if (error.hint === 'employee_has_loan') return 'EMPLOYEE_HAS_LOAN';
+  // Migration 212 pays from the reserve (136/155) or from collected money (169/201) under their own checks.
+  if (error.hint === 'reserve_insufficient') return 'RESERVE_INSUFFICIENT';
+  if (error.hint === 'COLLECTED_INSUFFICIENT' || /insufficient collected money/i.test(message)) return 'COLLECTED_INSUFFICIENT';
+  if (error.code === '42501' && /spend the reserve/i.test(message)) return 'RESERVE_OWNER_ONLY';
+  if (error.code === '42501' && /collection access/i.test(message)) return 'COLLECTION_FORBIDDEN';
   if (error.code === '42501') return /club owner/i.test(message) ? 'OWNER_ONLY' : 'FORBIDDEN';
   if (error.code === '23514') return 'CHECK_FAILED';
   // The 153 one-absence-per-day index, reached only by a concurrent duplicate.

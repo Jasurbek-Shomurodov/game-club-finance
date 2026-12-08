@@ -70,6 +70,16 @@ describe('reserveActivity', () => {
     expect(reserveActivity(entries, purchases).map((row) => row.id)).toEqual(['pcs', 'back', 'oct', 'sep', 'bar']);
   });
 
+  it('keeps the salary entry of a salary the reserve paid (212), and none on a plain purchase', () => {
+    const activity = reserveActivity([], [purchase('wage', { category: 'salary', salary_entry_id: 'entry-1' }), purchase('pcs')]);
+    const salaryOf = (id: string) => {
+      const row = activity.find((item) => item.id === id);
+      return row?.kind === 'purchase' ? row.salaryEntryId : 'not a purchase';
+    };
+    expect(salaryOf('wage')).toBe('entry-1');
+    expect(salaryOf('pcs')).toBeUndefined();
+  });
+
   it('gives a USD-account purchase its dollars and cost per dollar, and a sums purchase none', () => {
     const rows = withReservePurchaseDollars(
       [
