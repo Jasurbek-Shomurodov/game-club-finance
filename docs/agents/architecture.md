@@ -139,9 +139,12 @@ tab href may carry a query) and switch in place through `SectionTabs`'
 `reports/ReportsTabs.tsx` and `showcase/ShowcaseTabs.tsx` only translate a
 page's own view name into the tab href.
 
-Sidebar routes use intent-based full prefetching. Do not eagerly prefetch every
-dynamic route on mount: that would execute protected server work for pages the
-user may never visit. During an uncached navigation the current page remains
+The sidebar fully prefetches every route the member can open, but only after
+the window's load event, a short settle delay and an idle moment, a few routes
+at a time (`src/components/layout/idlePrefetch.ts`); until then a link
+prefetches on hover, focus or touch. Never prefetch every dynamic route on
+mount: about thirty server renders at once slowed each page's own Supabase
+requests (already a round trip to Sydney) on every load. During an uncached navigation the current page remains
 visible with a slim progress indicator instead of a full-page loading skeleton.
 The dashboard (`/dashboard`) does not prefetch because its server response embeds live
 financial totals that can change while the user edits another screen.

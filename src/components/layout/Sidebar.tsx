@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { prefetchWhenIdle } from './idlePrefetch';
 import { cn } from '@/lib/utils';
 import { useSignOut } from './useSignOut';
 import {
@@ -103,10 +104,11 @@ function NavLink({
   return (
     <Link
       href={href}
-      // Other routes are fully prefetched by the Sidebar effect below. The
-      // dashboard embeds live totals in its server response, so it is only
-      // prefetched on intent to avoid retaining totals from before an edit.
-      prefetch={href === DASHBOARD_PATH ? prefetchOnIntent : true}
+      // Every route is fully prefetched by the Sidebar effect below once the
+      // page has loaded and gone idle; until then a hover, focus or touch
+      // prefetches it. The dashboard embeds live totals in its server
+      // response, so it is only ever prefetched on intent.
+      prefetch={prefetchOnIntent}
       onClick={handleClick}
       onMouseEnter={() => setPrefetchOnIntent(true)}
       onFocus={() => setPrefetchOnIntent(true)}
@@ -216,9 +218,11 @@ export function Sidebar({
   // every tap still waited on a round trip to the Sydney functions before the
   // page switched and its data could start loading. These pages are client
   // components that load their own data, so their full server response holds
-  // nothing stale; prefetch it up front and a tap swaps pages with no request.
-  // The dashboard embeds live totals, so it keeps the skeleton-only
-  // prefetch, and only once the drawer opens.
+  // nothing stale; prefetch it ahead and a tap swaps pages with no request.
+  // They wait until the page has loaded and gone idle, a few at a time: fired
+  // all at once on mount (about thirty server renders) they slowed the page's
+  // own data requests on every load. The dashboard embeds live totals, so it
+  // keeps the skeleton-only prefetch, and only once the drawer opens.
   const router = useRouter();
   // Every tab of a section too (the bar, the reports, salaries, the public page…), so switching tabs is as instant as the sidebar.
   const navHrefs = Array.from(new Set([
@@ -227,14 +231,18 @@ export function Sidebar({
   ]));
   if (allowed('settings')) navHrefs.push('/settings');
   const navHrefKey = navHrefs.join('|');
+  const prefetchedHrefs = useRef(new Set<string>());
   useEffect(() => {
-    for (const href of navHrefKey.split('|')) {
-      if (href === DASHBOARD_PATH) {
-        if (mobileOpen) router.prefetch(href);
-      } else if (href) {
-        router.prefetch(href, { kind: PrefetchKind.FULL });
-      }
-    }
+    const pending = navHrefKey
+      .split('|')
+      .filter((href) => href && href !== DASHBOARD_PATH && !prefetchedHrefs.current.has(href));
+    return prefetchWhenIdle(pending, (href) => {
+      prefetchedHrefs.current.add(href);
+      router.prefetch(href, { kind: PrefetchKind.FULL });
+    });
+  }, [navHrefKey, router]);
+  useEffect(() => {
+    if (mobileOpen && navHrefKey.split('|').includes(DASHBOARD_PATH)) router.prefetch(DASHBOARD_PATH);
   }, [mobileOpen, navHrefKey, router]);
 
   // Highlight the section, not just the exact path: /salaries/employees/…,

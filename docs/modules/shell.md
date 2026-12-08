@@ -139,7 +139,7 @@ an owner ticks it on Team.
 | SHELL-R55 | Route error boundary keeps the shell: a card with "Retry" (`reset`) and "Back to dashboard" | `(dashboard)/error.tsx` | gap |
 | SHELL-R56 | When the browser goes offline a warning alert (`nav.offlineTitle`/`offlineBody`) shows above the page and leaves when the connection returns | `DashboardShell.tsx` (`useOnline`) | `e2e: NET-001` |
 | SHELL-R57 | A client-side membership load failure shows a danger alert with a Retry button that reloads the page | `DashboardShell.tsx` | gap |
-| SHELL-R58 | Sidebar prefetches every allowed route and tab in full up front; `/dashboard` (live totals) is only prefetched on intent or when the drawer opens, and never by the bottom bar | `Sidebar.tsx`, `BottomNav.tsx` | gap |
+| SHELL-R58 | Sidebar prefetches every allowed route and tab in full once the page has loaded and gone idle, a few at a time (`idlePrefetch.ts`; before that a hover, focus or touch prefetches the link); `/dashboard` (live totals) is only prefetched on intent or when the drawer opens, and never by the bottom bar | `Sidebar.tsx`, `idlePrefetch.ts`, `BottomNav.tsx` | partial: `idlePrefetch.test.ts` |
 | SHELL-R59 | Every core page fits 375 px with no horizontal scroll | shell + pages | `e2e: UI-001` |
 
 ## Entry points
