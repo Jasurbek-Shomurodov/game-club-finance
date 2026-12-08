@@ -7,6 +7,7 @@
     "src/lib/supabase/showcase.ts",
     "src/lib/useBusinessPeriod.ts",
     "src/lib/useBusinessToday.ts",
-    "src/lib/useCollectedDay.ts"
+    "src/lib/useCollectedDay.ts",
+    "src/lib/useMoneySourceHoldings.ts"
   ]
 }
