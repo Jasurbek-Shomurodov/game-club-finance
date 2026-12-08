@@ -728,7 +728,8 @@ test('SAL-007 an employee\'s history is its own page, and every salary tab has i
   await expect(page.getByRole('heading', { name: 'E2E Izzat' })).toBeVisible();
   await expect(page.getByText('Activity calendar')).toBeVisible();
   await expect(page.getByRole('radiogroup')).toHaveCount(0);
-  await page.locator('main a[href="/salaries/employees"]').first().click();
+  // The way back leads the title in the top bar.
+  await page.locator('[data-top-bar-title] a[href="/salaries/employees"]').click();
 
   // The club-wide tabs keep the address in step, so reload, Back and Forward land on the same tab.
   await expect(page).toHaveURL(/\/salaries\/employees$/);
