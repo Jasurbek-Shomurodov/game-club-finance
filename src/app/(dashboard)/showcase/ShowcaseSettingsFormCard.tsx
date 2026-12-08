@@ -226,9 +226,11 @@ export function ShowcaseSettingsFormCard({ clubId, clubName, clubAddress, saved,
               </FormSection>
             </div>
 
-            {/* On a phone the preview and checklist come first; on a wide screen they ride beside the form. */}
+            {/* On a phone the preview and checklist come first; on a wide screen they ride beside the form,
+                pinned just below the 3.5rem sticky top bar. On a short screen the column scrolls inside
+                itself rather than running under the top bar or the sticky save bar (about 6rem). */}
             <aside className="order-first space-y-3 lg:order-none">
-              <div className="space-y-3 lg:sticky lg:top-6">
+              <div className="space-y-3 lg:sticky lg:top-[4.5rem] lg:max-h-[calc(100dvh-10.5rem)] lg:overflow-y-auto lg:overscroll-contain lg:[scrollbar-width:thin]">
                 <ShowcasePreview form={settings} language={language} clubName={clubName} />
                 {gaps.length > 0 ? (
                   <Card padding="sm" className="space-y-2">
