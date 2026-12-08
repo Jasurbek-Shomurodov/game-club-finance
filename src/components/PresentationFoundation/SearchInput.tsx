@@ -46,7 +46,7 @@ export interface SearchInputProps extends SearchInputPassThrough {
 }
 
 const clearButtonClassName =
-  "flex h-8 w-8 max-sm:before:absolute max-sm:before:-inset-1 max-sm:before:content-[''] items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500";
+  "flex h-8 w-8 max-sm:before:absolute max-sm:before:-inset-1 max-sm:before:content-[''] items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500";
 
 /**
  * Search box with a leading icon and a clear button once there is text. Pass

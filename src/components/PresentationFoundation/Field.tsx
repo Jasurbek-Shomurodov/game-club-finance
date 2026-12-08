@@ -25,11 +25,11 @@ import { textEntryProps } from './textEntry';
 /**
  * Shared text-control styling; exported so bespoke controls can match it.
  * 10px rounded, the input-role border (`gray-300`), 16px text on phones (no
- * zoom), and on focus an ink border with a soft ink halo.
+ * zoom), and on focus an accent border with a soft accent halo.
  */
 export const controlClassName =
   'w-full rounded-xl border border-gray-300 bg-surface px-3.5 text-base text-gray-950 sm:text-sm outline-none transition duration-fast ease-out ' +
-  'placeholder:text-gray-400 hover:border-gray-400 focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 ' +
+  'placeholder:text-gray-400 hover:border-gray-400 focus:border-accent-500 focus:ring-4 focus:ring-accent-500/15 ' +
   'disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400 aria-[invalid=true]:border-danger-500 aria-[invalid=true]:focus:ring-danger-500/15';
 
 export const labelClassName = 'mb-1.5 block text-[13px] font-medium text-gray-700';
@@ -341,7 +341,7 @@ export const NativeSelectOverlay = forwardRef<HTMLSelectElement, NativeSelectOve
   return (
     <label
       className={cn(
-        'relative flex min-h-12 min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-gray-300 bg-surface px-2.5 transition duration-fast hover:border-gray-400 focus-within:ring-2 focus-within:ring-primary-500 motion-reduce:transition-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
+        'relative flex min-h-12 min-w-0 cursor-pointer items-center gap-2.5 rounded-xl border border-gray-300 bg-surface px-2.5 transition duration-fast hover:border-gray-400 focus-within:ring-2 focus-within:ring-accent-500 motion-reduce:transition-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
         className,
       )}
     >
@@ -369,11 +369,11 @@ export function Checkbox({ label, description, variant = 'plain', className, id,
       className={cn(
         'flex cursor-pointer items-start gap-2.5 text-sm text-gray-700 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70',
         card &&
-          'min-h-11 rounded-xl border border-gray-300 bg-surface px-3.5 py-3 transition duration-fast hover:border-gray-400 has-[:checked]:border-gray-950 has-[:checked]:bg-gray-100/60 has-[:checked]:ring-1 has-[:checked]:ring-gray-950 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-500 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface',
+          'min-h-11 rounded-xl border border-gray-300 bg-surface px-3.5 py-3 transition duration-fast hover:border-gray-400 has-[:checked]:border-accent-600 has-[:checked]:bg-gray-100/60 has-[:checked]:ring-1 has-[:checked]:ring-accent-600 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent-500 has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface',
         className,
       )}
     >
-      <input id={id} type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-primary-600" {...rest} />
+      <input id={id} type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-accent-600" {...rest} />
       <span className="min-w-0">
         <span className="block font-medium text-gray-800">{label}</span>
         {description && <span className="mt-0.5 block text-xs leading-5 text-gray-500">{description}</span>}

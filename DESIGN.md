@@ -78,9 +78,27 @@ the `50` tint.
 `primary-50`/`100` are neutral tints (`244`/`228` light, `35`/`44` dark) and
 `200`..`400` a zinc ramp, so older `primary-*` classes read as ink and grey.
 `primary` is not the accent: the blue for the current thing is `accent`, and
-`text-primary-*` / `ring-primary-*` keep meaning ink. New code says what it
-means: `toneClasses.primary` (ink), `toneClasses.club` (accent blue),
-`bg-gray-100` (muted fill).
+`text-primary-*` keeps meaning ink. New code says what it means:
+`toneClasses.primary` (ink), `toneClasses.club` (accent blue), `bg-gray-100`
+(muted fill).
+
+Where the accent marks the current thing (the foundation and the shell draw
+it; pages do not write `accent-*`):
+
+| Thing | Look |
+|---|---|
+| Open page in the sidebar, highlighted command-palette row, chosen `ChoiceList` row | `accent-50` fill, ink label, `accent-600` icon or radio |
+| Current bottom-bar tab | icon in `accent-600` on an `accent-50` pill, ink label |
+| Current section tab | `accent-600` underline, ink label |
+| Selected card or filter (`selected`, `Checkbox variant="card"`, an active `FilterMenu`) | 1px `accent-600` ring and hairline |
+| Keyboard focus | `ring-accent-500` (4.9:1 on the light canvas, 6.8:1 on the dark one; at least 3:1 on canvas and card, `toneContrast.test.ts`); a field's border and soft halo |
+| Text link | `TextLink`: `accent-600`, underlined |
+| Navigation progress line, selected text | `accent-500` line; `accent-100` fill with `accent-700` text |
+
+Stays ink: buttons, body text and labels, the solid chip of a chosen filter
+(`SegmentedControl variant="chips"`), the chosen day or month in the date
+pickers, the raised marker of a `solid`/`soft` track, `NumberedSteps`
+progress and the phone top bar's club tile.
 
 Measured contrast: muted text is 6.1:1 on the canvas and 6.3:1 on a card in
 light, 7.7:1 and 7.2:1 in dark; ink is 19.8:1 and 17.7:1. Every hue's `600`
@@ -164,7 +182,8 @@ code.
 | A details sheet | `Modal` + `DetailHero` + `DetailList` |
 | Actions | `Button` (md 44px, sm 36px, lg 48px), `IconButton`, `ButtonLink` |
 | Forms | `Field` + `Input` / `CurrencyInput` / `DecimalInput` / `Select` / `Textarea` (grows with text) / `DatePicker` / `MonthPicker` |
-| Choice | `SegmentedControl` (solid, soft, chips, tabs), `Checkbox variant="card"` |
+| Choice | `SegmentedControl` (solid, soft, chips, tabs), `ChoiceList`, `Checkbox variant="card"` |
+| A link in text | `TextLink` (`inline` inside a sentence) |
 | A flow with real steps | `NumberedSteps` ("01 02 03" over hairlines) |
 | Recent months at a glance | `MonthScrubber` beside a `MonthPicker` where it fits |
 | Feedback | `InlineAlert`, `LoadErrorAlert` (with retry), `useToast`, `useConfirm` |
@@ -181,7 +200,7 @@ Rules:
   `shadow-pop` for overlays, `rounded-3xl` dialogs). Pages do not set them.
 - One primary action per header and per dialog footer. Dialog buttons live in
   the `Modal footer`; Cancel is `secondary`.
-- A card that is a filter that is on uses `selected` (one ink ring, `aria-pressed`).
+- A card that is a filter that is on uses `selected` (one accent ring, `aria-pressed`).
 
 ## 5. Layout
 

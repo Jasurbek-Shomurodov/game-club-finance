@@ -17,7 +17,7 @@ export interface DisclosureProps {
 export function Disclosure({ summary, children, defaultOpen, className }: DisclosureProps) {
   return (
     <details className={cn('group', className)} open={defaultOpen}>
-      <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 [&::-webkit-details-marker]:hidden [&>svg]:transition-transform group-open:[&>svg]:rotate-90">
+      <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 [&::-webkit-details-marker]:hidden [&>svg]:transition-transform group-open:[&>svg]:rotate-90">
         <ChevronRight size={16} aria-hidden="true" />
         {summary}
       </summary>

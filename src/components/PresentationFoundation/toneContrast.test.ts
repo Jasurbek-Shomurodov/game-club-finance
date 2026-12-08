@@ -188,6 +188,20 @@ describe('colour tokens', () => {
       }
     });
 
+    // The accent marks the current thing (DESIGN.md section 2): the focus ring,
+    // the open page in the sidebar and bottom bar, and selected text.
+    it('shows the accent focus ring at 3:1 on the canvas and on a card', () => {
+      const ring = rgb(tokens, 'accent-500');
+      expect(contrast(ring, rgb(tokens, 'gray-50')), 'accent-500 on the canvas').toBeGreaterThanOrEqual(3);
+      expect(contrast(ring, surface), 'accent-500 on a card').toBeGreaterThanOrEqual(3);
+    });
+
+    it('reads the current nav item and selected text at 4.5:1', () => {
+      const tint = rgb(tokens, 'accent-50');
+      expect(contrast(rgb(tokens, 'gray-950'), tint), 'ink label on accent-50').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(rgb(tokens, 'accent-700'), rgb(tokens, 'accent-100')), 'accent-700 on accent-100').toBeGreaterThanOrEqual(4.5);
+    });
+
     it('never makes a category the exact info teal', () => {
       for (const slot of VIZ_SLOTS) {
         expect(deltaE2000(rgb(tokens, `viz-${slot}`), rgb(tokens, 'info-500')), `viz-${slot} vs info-500`).toBeGreaterThanOrEqual(3);

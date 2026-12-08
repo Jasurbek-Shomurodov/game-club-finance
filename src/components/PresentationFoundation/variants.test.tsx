@@ -14,6 +14,7 @@ import { NavTab } from './NavTab';
 import { InlineAlert } from './InlineAlert';
 import { SegmentedControl } from './SegmentedControl';
 import { TappableSurface } from './Tappable';
+import { TextLink } from './TextLink';
 import { toneClasses } from './tone';
 
 describe('ActionMenu', () => {
@@ -312,7 +313,7 @@ describe('NativeSelectOverlay', () => {
         <option value="b">Branch B</option>
       </NativeSelectOverlay>,
     );
-    expect(html).toMatch(/^<label class="[^"]*focus-within:ring-2 focus-within:ring-primary-500[^"]*flex-1"><span>Arcade<\/span><select class="absolute inset-0 [^"]*opacity-0[^"]*" aria-label="Club">/);
+    expect(html).toMatch(/^<label class="[^"]*focus-within:ring-2 focus-within:ring-accent-500[^"]*flex-1"><span>Arcade<\/span><select class="absolute inset-0 [^"]*opacity-0[^"]*" aria-label="Club">/);
     expect(html.match(/<option/g)).toHaveLength(2);
     expect(html).toContain('<option value="a" selected="">Arcade</option>');
   });
@@ -323,11 +324,14 @@ describe('NavTab', () => {
     const active = renderToStaticMarkup(<NavTab href="/reports" icon={Trash2} label="Reports" active />);
     expect(active).toMatch(/^<a [^>]*aria-current="page"[^>]*href="\/reports"|^<a [^>]*href="\/reports"[^>]*aria-current="page"/);
     expect(active).toContain('text-gray-950');
+    // The current screen's icon sits on the accent pill; the label stays ink.
+    expect(active).toContain('bg-accent-50 text-accent-600');
     expect(active).toContain('text-xs');
     expect(active).toContain('min-h-14');
     const idle = renderToStaticMarkup(<NavTab href="/reports" icon={Trash2} label="Reports" />);
     expect(idle).not.toContain('aria-current');
     expect(idle).toContain('text-gray-500');
+    expect(idle).not.toContain('bg-accent-50');
   });
 
   it('is a button with a count when it opens something', () => {
@@ -337,5 +341,38 @@ describe('NavTab', () => {
     expect(html).toContain('aria-controls="mobile-nav"');
     expect(html).toMatch(/bg-warning-50[^>]*>3<\/span>/);
     expect(renderToStaticMarkup(<NavTab icon={Trash2} label="More" />)).not.toContain('bg-warning-50');
+  });
+});
+
+describe('the accent marks the current thing', () => {
+  const options = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] as const;
+
+  it('underlines the selected tab in the accent and keeps its label ink', () => {
+    const html = renderToStaticMarkup(<SegmentedControl variant="tabs" label="Tabs" options={options} value="a" onChange={() => undefined} />);
+    expect(html).toMatch(/aria-checked="true"[^>]*class="[^"]*border-accent-600[^"]*text-gray-950/);
+    expect(html).not.toContain('border-gray-950');
+  });
+
+  it('keeps a chosen filter chip a solid ink chip, like a button', () => {
+    const html = renderToStaticMarkup(<SegmentedControl variant="chips" label="Chips" options={options} value="a" onChange={() => undefined} />);
+    expect(html).toContain('border-gray-950 bg-gray-950 text-gray-50');
+    expect(html).not.toContain('bg-accent');
+  });
+
+  it('rings a selected card in the accent and focuses every control with the accent ring', () => {
+    const selected = renderToStaticMarkup(<TappableSurface onClick={() => undefined} selected>Filter</TappableSurface>);
+    expect(selected).toContain('ring-1 ring-accent-600');
+    expect(selected).toContain('focus-visible:ring-accent-500');
+    expect(selected).not.toContain('ring-gray-950');
+    expect(renderToStaticMarkup(<IconButton label="Add" icon={<span />} />)).toContain('focus-visible:ring-accent-500');
+  });
+
+  it('writes text links in the accent, underlined inside a sentence', () => {
+    const standalone = renderToStaticMarkup(<TextLink href="/history">Open the record</TextLink>);
+    expect(standalone).toMatch(/^<a [^>]*href="\/history"/);
+    expect(standalone).toContain('text-accent-600');
+    expect(standalone).toContain('hover:underline');
+    const inline = renderToStaticMarkup(<TextLink href="/debts" variant="inline">debts</TextLink>);
+    expect(inline).toContain('underline decoration-accent-600/40');
   });
 });

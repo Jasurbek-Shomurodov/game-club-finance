@@ -115,14 +115,14 @@ function NavLink({
       onTouchStart={() => setPrefetchOnIntent(true)}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
-        // The open page: ink text on the accent (muted) fill, no hue.
+        'flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500',
+        // The open page: ink label on the accent tint, the icon in the accent.
         active
-          ? 'bg-gray-100 font-semibold text-gray-950'
+          ? 'bg-accent-50 font-semibold text-gray-950'
           : 'font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-950',
       )}
     >
-      <Icon size={17} strokeWidth={active ? 2.25 : 2} className={active ? 'text-gray-950' : 'text-gray-400'} aria-hidden="true" />
+      <Icon size={17} strokeWidth={active ? 2.25 : 2} className={active ? 'text-accent-600' : 'text-gray-400'} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {badge ? (
         <span className="rounded-full bg-warning-50 px-1.5 py-0.5 text-xs font-semibold leading-none text-warning-700">
@@ -348,7 +348,7 @@ export function Sidebar({
               aria-label={`${fullName}, ${t('settings')}`}
               title={t('settings')}
               className={cn(
-                'flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+                'flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500',
                 activeFeature === 'settings' ? 'bg-gray-100' : 'hover:bg-gray-100',
               )}
             >

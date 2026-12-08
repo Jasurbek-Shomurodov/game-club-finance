@@ -49,7 +49,7 @@ export function PageHeader({ title, tabs, action, meta, back, backLabel, classNa
   const inTopBar = Boolean(slot?.title);
   const actionsInTopBar = Boolean(slot?.actions);
   const backClassName =
-    'mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-gray-500 transition hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500';
+    'mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-gray-500 transition hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500';
 
   const topBarTitle = slot?.title && createPortal(
     <>

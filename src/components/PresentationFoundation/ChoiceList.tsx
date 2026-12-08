@@ -26,7 +26,9 @@ export interface ChoiceListProps<T extends string> {
  * A one-of-many choice laid out as full-width rows, each with room for a
  * figure at its end (what a payment method holds, for example). Use it where
  * a SegmentedControl would have to squeeze a label and an amount into a
- * narrow cell. A radio group: one Tab stop, arrow keys move and select.
+ * narrow cell. A radio group: one Tab stop, arrow keys move and select. The
+ * chosen row is the selected thing: an ink label on the accent tint and an
+ * accent radio dot.
  */
 export function ChoiceList<T extends string>({ options, value, onChange, label, disabled = false, className }: ChoiceListProps<T>) {
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([]);
@@ -74,19 +76,19 @@ export function ChoiceList<T extends string>({ options, value, onChange, label, 
             onClick={() => onChange(option.value)}
             className={cn(
               'flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left text-sm transition duration-fast ease-out',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500',
               'disabled:cursor-not-allowed disabled:opacity-50',
-              selected ? 'bg-primary-50 font-semibold text-gray-950' : 'text-gray-700 hover:enabled:bg-gray-50',
+              selected ? 'bg-accent-50 font-semibold text-gray-950' : 'text-gray-700 hover:enabled:bg-gray-50',
             )}
           >
             <span
               aria-hidden="true"
               className={cn(
                 'flex size-[18px] shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-fast',
-                selected ? 'border-primary-600' : 'border-gray-300',
+                selected ? 'border-accent-600' : 'border-gray-300',
               )}
             >
-              {selected ? <span className="size-2 rounded-full bg-primary-600" /> : null}
+              {selected ? <span className="size-2 rounded-full bg-accent-600" /> : null}
             </span>
             {option.icon ? <span className="shrink-0 text-gray-500">{option.icon}</span> : null}
             <span className="min-w-0 flex-1 truncate">{option.label}</span>

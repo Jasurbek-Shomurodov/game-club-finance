@@ -1,10 +1,9 @@
 'use client';
 
 import { cloneElement, Fragment, isValidElement, useMemo, type ReactElement, type ReactNode } from 'react';
-import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { AssistantMarkdown as SafeMarkdown, type MarkdownComponents } from 'hoggish-assistant/react';
-import { Skeleton } from '@/components/PresentationFoundation';
+import { Skeleton, TextLink } from '@/components/PresentationFoundation';
 import { isChartLanguage, parseChartSpec, withoutOpenChartFence } from '@/lib/assistant/chartSpec';
 import { splitMarkdownLinks, type CanOpenPath } from '@/lib/assistant/markdownLinks';
 
@@ -27,9 +26,9 @@ function linkText(text: string, canOpen: CanOpenPath): ReactNode {
   return segments.map((segment, index) => (segment.type === 'text'
     ? <Fragment key={index}>{segment.text}</Fragment>
     : (
-      <Link key={index} href={segment.href} prefetch={false} className="font-medium text-primary-700 underline decoration-primary-300 underline-offset-2 hover:decoration-primary-700">
+      <TextLink key={index} href={segment.href} prefetch={false} variant="inline">
         {segment.label}
-      </Link>
+      </TextLink>
     )));
 }
 

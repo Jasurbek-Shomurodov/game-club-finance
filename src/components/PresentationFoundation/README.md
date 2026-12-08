@@ -25,8 +25,9 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Person or product initials | `Avatar` (`tone`: primary for people, neutral for products) |
 | Search box | `SearchInput` (forwards its ref and `id`, `role`, `aria-controls`, `aria-expanded`, `aria-activedescendant`, `aria-autocomplete`, `onKeyDown`, `autoComplete`, `autoCorrect`, `spellCheck`, `enterKeyHint` to the input, so it can be a combobox over a list of results; `variant="bare"` is the borderless 56 px line that heads a dialog; `clearable={false}` drops the clear button; `trailing` for a keyboard hint) |
 | A custom-looking row that picks from a native list (the sidebar's club switcher) | `NativeSelectOverlay` (`display`: what shows; `children`: the `<option>`s; always `aria-label`). The invisible `<select>` covers the row, and the row carries the focus ring |
-| An item of a bottom tab bar | `NavTab` (`icon`, `label`, `active`, `badge`; with `href` a link that sets `aria-current`, without it a button) |
-| Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips, tabs; `size="lg"` for a big payment-method picker). solid and soft are a muted track with a sliding white marker, tabs an ink underline that slides (and grows in when the tabs first appear), chips turn ink when chosen |
+| An item of a bottom tab bar | `NavTab` (`icon`, `label`, `active`, `badge`; with `href` a link that sets `aria-current`, without it a button; the active one has its icon on an accent pill and an ink label) |
+| A link written as text | `TextLink` (`href`; `variant="inline"` inside a sentence is always underlined, the default is underlined on hover; `prefetch`): accent text. A link that looks like a button is `ButtonLink` |
+| Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips, tabs; `size="lg"` for a big payment-method picker). solid and soft are a muted track with a sliding white marker, tabs an accent underline that slides (and grows in when the tabs first appear) under an ink label, chips turn ink when chosen |
 | One-of-many choice where each option carries a figure (a payment method and what it holds) | `ChoiceList`: full-width radio rows with an icon, a label and a detail at the end; same keyboard as `SegmentedControl` |
 | A flow with real steps | `NumberedSteps` (`steps`: `{ label }[]`, `current` zero-based, `onSelect` makes passed steps buttons, `label`): "01 02 03" micro-labels over 2px hairlines, passed steps ink, the current line grows in; an ordered list with `aria-current="step"`. Never invent steps for one form |
 | Recent months on one track | `MonthScrubber` (`value` YYYY-MM, `onChange`, `max`, `min?`, `months` = 12, `label?`): press or drag to pick, ←/→/Home/End, the thumb springs; a `role="slider"` read as the month and year. It sits beside a `MonthPicker` where it fits; the picker stays for older months and on phones |
@@ -54,11 +55,17 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 Design rules ("quiet surfaces, loud numbers", premium minimal; see `DESIGN.md`):
 
 - Buttons are ink: primary buttons are black (white in dark). The accent
-  (blue, `accent-*`) marks the current thing: the current nav item, the
-  selected card, focus and links. The shell and the selected states adopt it
-  in slice 2 of `docs/plans/admin-color-direction-b.md`; until then the
-  current nav item is ink text on the muted fill and a selected card wears a
-  1px ink ring. Colour is reserved for meaning: `success` money in / profit, `danger`
+  (blue, `accent-*`) marks the current thing: the open page in the sidebar
+  and the command palette's highlighted row (ink label on `accent-50`, icon
+  `accent-600`), the bottom bar's current tab (its icon on an `accent-50`
+  pill), the tab underline, a selected card or `Checkbox variant="card"` (a
+  1px `accent-600` ring), the chosen `ChoiceList` row, the focus ring
+  (`accent-500`, 3:1 or more on the canvas and on a card in both themes),
+  `TextLink`, the navigation progress line and selected text. What stays
+  ink: buttons, body text and labels, the solid chip of a chosen filter
+  (`SegmentedControl variant="chips"`), the chosen day or month in the date
+  pickers, the raised marker of a `solid`/`soft` track, and `NumberedSteps`
+  progress. Colour is reserved for meaning: `success` money in / profit, `danger`
   money out / debts, `warning` needs attention, `info` information, and the
   businesses (`club` blue, `bar` orange, `playstation` pink) and piles
   (`reserve` purple). Never tint a section just to label it; `Card tone` is

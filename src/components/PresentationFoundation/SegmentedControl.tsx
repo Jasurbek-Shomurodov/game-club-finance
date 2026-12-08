@@ -19,8 +19,8 @@ export interface SegmentedControlProps<T extends string> {
   /**
    * solid: a muted track with a raised white marker and a bolder selected label (payment methods, sources).
    * soft: the same track, lighter labels (view switches inside a card).
-   * chips: pill-shaped filter chips that wrap or scroll; the selected one is ink.
-   * tabs: plain text with an ink underline under the selected one (page tabs beside the title).
+   * chips: pill-shaped filter chips that wrap or scroll; the selected one is a solid ink chip, like a button.
+   * tabs: plain text with an accent underline under the selected one, label in ink (page tabs beside the title).
    */
   variant?: 'solid' | 'soft' | 'chips' | 'tabs';
   /** `lg` is 56px tall, for a big payment-method picker. Chips and tabs have one size. */
@@ -140,7 +140,7 @@ export function SegmentedControl<T extends string>({
       style={!isChips && !isTabs && columns !== 'auto' ? { gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` } : undefined}
     >
       {box && (isTabs ? (
-        // The ink line: a 1px-wide bar scaled to the tab's width, so the glide is transform only.
+        // The accent line: a 1px-wide bar scaled to the tab's width, so the glide is transform only.
         // Its inner line grows in when the tabs first appear (a new page's tabs).
         <span
           aria-hidden="true"
@@ -150,7 +150,7 @@ export function SegmentedControl<T extends string>({
           )}
           style={{ transform: `translate(${box.x}px, ${box.y + box.height - 2}px) scaleX(${box.width})` }}
         >
-          <span className="grow-x block h-full w-full bg-gray-950" />
+          <span className="grow-x block h-full w-full bg-accent-600" />
         </span>
       ) : (
         <span
@@ -180,14 +180,14 @@ export function SegmentedControl<T extends string>({
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 font-medium transition duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50',
+              'inline-flex items-center justify-center gap-1.5 font-medium transition duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:opacity-50',
               isChips
                 ? cn('whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] motion-safe:active:enabled:scale-[var(--press)]', selected
                   ? 'border-gray-950 bg-gray-950 text-gray-50'
                   : 'border-gray-200 bg-surface text-gray-600 hover:border-gray-300 hover:text-gray-950')
                 : isTabs
                   // Same weight selected or not, so the row never shifts under the sliding line.
-                  ? cn('relative min-h-10 whitespace-nowrap border-b-2 px-1 py-1 text-sm sm:min-h-0', drawn ? 'border-gray-950' : 'border-transparent', selected
+                  ? cn('relative min-h-10 whitespace-nowrap border-b-2 px-1 py-1 text-sm sm:min-h-0', drawn ? 'border-accent-600' : 'border-transparent', selected
                     ? 'text-gray-950'
                     : 'text-gray-500 hover:text-gray-950')
                   // A track: the selected option is the only one with a surface (the shared marker once measured).

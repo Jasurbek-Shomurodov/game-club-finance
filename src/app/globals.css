@@ -363,8 +363,9 @@
   * {
     hyphenate-limit-chars: 10 4 4;
   }
+  /* Selected text is the accent's tint with its strongest shade on it. */
   ::selection {
-    @apply bg-primary-100 text-primary-900;
+    @apply bg-accent-100 text-accent-700;
   }
 }
 

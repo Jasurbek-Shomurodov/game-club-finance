@@ -21,15 +21,15 @@ export interface TappableCardProps {
  */
 export const tappableClassName =
   'tappable group relative block w-full text-left hover:border-gray-300 [@media(hover:hover)]:hover:shadow-float ' +
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2';
 
 /**
  * The shell of anything a person can tap for more: renders a link, a button
  * or a plain `div` from the same classes, and draws the corner chevron that
  * says "this opens". Cards, metric cards and stat tiles are all built on it.
  */
-/** The ring a tappable surface wears while the filter it stands for is on: a 1px ink ring over an ink hairline. */
-export const selectedClassName = 'border-gray-950 ring-1 ring-gray-950 hover:border-gray-950';
+/** The ring a tappable surface wears while the filter it stands for is on: a 1px accent ring over an accent hairline (the selected thing is blue). */
+export const selectedClassName = 'border-accent-600 ring-1 ring-accent-600 hover:border-accent-600';
 
 export function TappableSurface({ href, onClick, selected, className, chevron = true, label, expanded, controls, fit = false, children }: TappableCardProps & {
   className?: string;

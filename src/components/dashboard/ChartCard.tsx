@@ -185,7 +185,7 @@ export function ChartLegendToggle({ items, hidden, onToggle, onFocus, label }: {
             className={cn(
               // 40px tall on phones, where the pill is the only way to show or hide a series.
               'group/pill inline-flex min-h-10 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-200 motion-reduce:transition-none sm:min-h-9 sm:px-2.5',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500',
               off
                 ? 'border-dashed border-gray-300 text-gray-500 hover:text-gray-600'
                 : 'border-gray-200 bg-gray-50 text-gray-700 hover:border-gray-300 hover:bg-gray-100',

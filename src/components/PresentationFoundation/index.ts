@@ -90,6 +90,7 @@ export {
 } from './ChartSkeletons';
 export { Spinner } from './Spinner';
 export { Stepper } from './Stepper';
+export { TextLink, type TextLinkProps } from './TextLink';
 export { Toast, useToast, type ToastType } from './Toast';
 export { stickyOffsetBelow, useElementHeight } from './useElementHeight';
 export { Money } from './Money';

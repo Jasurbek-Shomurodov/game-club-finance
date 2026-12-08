@@ -1,11 +1,10 @@
 'use client';
 
 import { Suspense, useState } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useTranslations } from 'next-intl';
-import { Button, Field, InlineAlert, Input, Skeleton } from '@/components/PresentationFoundation';
+import { Button, Field, InlineAlert, Input, Skeleton, TextLink } from '@/components/PresentationFoundation';
 import { LOGIN_NEXT_COOKIE, safeRedirectPath } from '@/lib/validation';
 import { AuthLayout } from '../AuthLayout';
 import { DASHBOARD_PATH } from '@/lib/routes';
@@ -127,9 +126,9 @@ function LoginForm() {
           label={t('password')}
           htmlFor="login-password"
           labelAddon={(
-            <Link href="/forgot-password" className="-my-2 ml-auto inline-flex min-h-9 items-center rounded-lg text-sm font-medium text-primary-600 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+            <TextLink href="/forgot-password" className="-my-2 ml-auto inline-flex min-h-9 items-center">
               {t('forgotPassword')}
-            </Link>
+            </TextLink>
           )}
         >
           <Input

@@ -61,12 +61,12 @@ describe('FilterMenu', () => {
     expect(all).toContain('aria-expanded="false"');
     expect(all).toContain('Filter by category: </span>');
     expect(all).toContain('All categories');
-    expect(all).not.toContain('ring-gray-950');
+    expect(all).not.toContain('ring-accent-600');
     expect(all).not.toContain('role="menu"');
 
     const some = renderToStaticMarkup(<FilterMenu label="Filter by category" allLabel="All categories" options={options} groups={groups} value={['exchange', 'rent']} onChange={() => undefined} />);
     expect(some).toContain('Exchanges +1');
-    expect(some).toContain('ring-gray-950');
+    expect(some).toContain('ring-accent-600');
     // The count badge from two choices.
     expect(some).toMatch(/rounded-full[^>]*>2<\/span>/);
 

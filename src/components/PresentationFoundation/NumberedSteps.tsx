@@ -57,7 +57,7 @@ export function NumberedSteps({ steps, current, onSelect, label, className }: Nu
               <button
                 type="button"
                 onClick={() => onSelect(index)}
-                className="grid w-full min-w-0 gap-2 rounded-lg py-1 text-left transition-opacity duration-fast hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+                className="grid w-full min-w-0 gap-2 rounded-lg py-1 text-left transition-opacity duration-fast hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2"
               >
                 {content}
               </button>

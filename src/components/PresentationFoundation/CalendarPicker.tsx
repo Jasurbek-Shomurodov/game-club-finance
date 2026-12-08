@@ -177,7 +177,7 @@ function CalendarMonth({
               disabled={disabled}
               onClick={() => onSelect(iso)}
               className={cn(
-                'relative flex h-10 items-center justify-center rounded-xl text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1',
+                'relative flex h-10 items-center justify-center rounded-xl text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-1',
                 outsideMonth ? 'text-gray-300' : 'text-gray-700 hover:bg-primary-50 hover:text-primary-700',
                 inRange && 'rounded-none bg-primary-50 text-primary-700 hover:bg-primary-100',
                 endpoint && 'bg-primary-600 text-on-accent shadow-sm hover:bg-primary-700 hover:text-on-accent',
@@ -443,7 +443,7 @@ export function DatePicker({
         onClick={() => setOpen(true)}
         aria-label={ariaLabel ?? t('selectDate')}
         className={cn(
-          'flex h-11 w-full items-center gap-3 rounded-xl border border-gray-300 bg-surface px-3 text-left text-sm shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400',
+          'flex h-11 w-full items-center gap-3 rounded-xl border border-gray-300 bg-surface px-3 text-left text-sm shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400',
           buttonClassName,
         )}
       >
@@ -498,7 +498,7 @@ export function DateRangePicker({
         disabled={disabled}
         onClick={() => setOpen(true)}
         data-range-trigger
-        className="grid min-h-14 w-full grid-cols-[1fr_auto_1fr_auto] items-center gap-2 rounded-xl border border-gray-300 bg-surface px-3 py-2 text-left shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+        className="grid min-h-14 w-full grid-cols-[1fr_auto_1fr_auto] items-center gap-2 rounded-xl border border-gray-300 bg-surface px-3 py-2 text-left shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:bg-gray-50"
       >
         <span className="min-w-0">
           <span data-range-label className="block text-xs font-semibold text-gray-500">{fromLabel ?? t('from')}</span>
@@ -555,7 +555,7 @@ export function MonthPicker({ value, onChange, min, max, disabled = false, class
         type="button"
         disabled={disabled}
         onClick={() => setOpen(true)}
-        className="flex h-11 w-full items-center gap-3 rounded-xl border border-gray-300 bg-surface px-3 text-left text-sm shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+        className="flex h-11 w-full items-center gap-3 rounded-xl border border-gray-300 bg-surface px-3 text-left text-sm shadow-sm transition duration-fast hover:border-gray-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed disabled:bg-gray-50"
       >
         <CalendarDays size={17} className="shrink-0 text-primary-600" />
         <span className="min-w-0 flex-1 truncate font-bold capitalize text-gray-950">{formatYearMonth(value, locale)}</span>

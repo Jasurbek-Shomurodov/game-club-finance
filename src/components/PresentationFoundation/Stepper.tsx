@@ -73,7 +73,7 @@ export function Stepper({
           size === 'sm' ? 'h-8 w-14 text-base sm:text-sm' : 'h-10 w-20 text-base sm:text-sm',
           invalid
             ? 'border-danger-400 text-danger-600 focus:ring-danger-500/15'
-            : 'border-gray-300 focus:border-primary-500 focus:ring-primary-500/10',
+            : 'border-gray-300 focus:border-accent-500 focus:ring-accent-500/15',
         )}
       />
       <IconButton

@@ -209,15 +209,16 @@ function CommandSearch({ titleId, onClose, role, featureAccess, clubId, onNaviga
               onMouseMove={() => setActive(start + index)}
               className={cn(
                 'mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2.5 text-sm',
-                selected ? 'bg-primary-50 font-semibold text-primary-700' : 'font-medium text-gray-700',
+                // The highlighted row is the current thing: ink label on the accent tint, like the sidebar's open page.
+                selected ? 'bg-accent-50 font-semibold text-gray-950' : 'font-medium text-gray-700',
               )}
             >
-              <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', item.accent ? 'bg-primary-600 text-on-accent' : selected ? 'text-primary-600' : 'text-gray-500')}>
+              <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', item.accent ? 'bg-primary-600 text-on-accent' : selected ? 'text-accent-600' : 'text-gray-500')}>
                 <Icon size={16} aria-hidden="true" />
               </span>
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               {item.hint && <span className="shrink-0 text-xs font-medium tabular-nums text-gray-500">{item.hint}</span>}
-              {selected && <CornerDownLeft size={14} className="shrink-0 text-primary-500 max-sm:hidden" aria-hidden="true" />}
+              {selected && <CornerDownLeft size={14} className="shrink-0 text-accent-600 max-sm:hidden" aria-hidden="true" />}
             </div>
           );
         })}

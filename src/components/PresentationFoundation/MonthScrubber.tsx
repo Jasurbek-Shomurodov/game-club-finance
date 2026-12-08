@@ -169,7 +169,7 @@ export function MonthScrubber({ value, onChange, max, min, months: count = 12, l
       onKeyDown={key}
       className={cn(
         'relative isolate grid h-10 min-w-0 cursor-grab touch-pan-y select-none items-center rounded-xl border border-gray-200 bg-gray-100 p-1 active:cursor-grabbing',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2',
         className,
       )}
       style={{ gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))` }}

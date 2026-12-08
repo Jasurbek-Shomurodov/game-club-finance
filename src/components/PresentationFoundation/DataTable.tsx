@@ -178,7 +178,7 @@ export function DataTable<T>({
         }
       } : undefined}
       tabIndex={onRowClick ? 0 : undefined}
-      className={cn('transition-colors duration-fast hover:bg-gray-100', stickyColumn && 'group/row', mobileCards && MOBILE_ROW, onRowClick && 'cursor-pointer focus-visible:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-950', rowClassName?.(row, index))}
+      className={cn('transition-colors duration-fast hover:bg-gray-100', stickyColumn && 'group/row', mobileCards && MOBILE_ROW, onRowClick && 'cursor-pointer focus-visible:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-500', rowClassName?.(row, index))}
     >
       {columns.map((column, columnIndex) => {
         const content = column.render ? column.render(row, index) : String((row as Record<string, unknown>)[column.key] ?? '');
@@ -227,7 +227,7 @@ export function DataTable<T>({
         'transition-opacity motion-reduce:transition-none',
         busy && 'opacity-60',
         stickyColumn && 'isolate',
-        'max-w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+        'max-w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500',
         !bare && 'rounded-2xl border border-gray-200 bg-surface shadow-card',
         stickyHeader ? 'max-h-[calc(100dvh-12rem)] overflow-auto' : 'overflow-x-auto',
         // Cards flow with the page: no inner scroll box on phones.

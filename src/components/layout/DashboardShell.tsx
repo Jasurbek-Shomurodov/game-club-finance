@@ -545,7 +545,7 @@ export function DashboardShell({
             role="status"
             aria-label={tc('loading')}
           >
-            <div className="fade-in h-full w-full bg-gray-950" />
+            <div className="fade-in h-full w-full bg-accent-500" />
           </div>
         )}
         <Sidebar

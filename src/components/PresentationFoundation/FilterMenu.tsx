@@ -113,7 +113,7 @@ function FilterMenuRow({ state, label, icon, header = false, onToggle }: {
       className={cn(
         'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors motion-reduce:transition-none',
         'text-gray-700 hover:bg-gray-100 hover:text-gray-950 focus:bg-gray-100 focus:text-gray-950',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500',
         header ? 'font-semibold text-gray-900' : 'font-medium',
       )}
     >

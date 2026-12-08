@@ -103,7 +103,7 @@ export function ActionMenuList({ items, label, id, onSelect, listRef, className 
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40',
             item.tone === 'danger'
               ? 'text-danger-600 hover:enabled:bg-danger-50 focus:bg-danger-50 focus-visible:ring-danger-500'
-              : 'text-gray-700 hover:enabled:bg-gray-100 hover:enabled:text-gray-950 focus:bg-gray-100 focus:text-gray-950 focus-visible:ring-primary-500',
+              : 'text-gray-700 hover:enabled:bg-gray-100 hover:enabled:text-gray-950 focus:bg-gray-100 focus:text-gray-950 focus-visible:ring-accent-500',
           )}
         >
           {item.icon && <span aria-hidden="true" className="flex shrink-0 items-center">{item.icon}</span>}

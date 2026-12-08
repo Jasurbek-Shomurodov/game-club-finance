@@ -4,7 +4,6 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import Link from 'next/link';
 import { ChevronRight, History } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
@@ -22,6 +21,7 @@ import {
   SegmentedControl,
   Select,
   SkeletonStatus,
+  TextLink,
 } from '@/components/PresentationFoundation';
 import { EntryHistoryListSkeleton } from './EntryHistorySkeleton';
 import {
@@ -192,10 +192,10 @@ export default function EntryHistoryPage() {
           {subject ? <span className="min-w-0 break-words text-sm text-gray-700">· {subject}</span> : null}
           {entryDate ? <span className="text-sm text-gray-500">· {formatDateOnly(entryDate, locale)}</span> : null}
           {recordHref ? (
-            <Link href={recordHref} className="ml-auto inline-flex items-center gap-0.5 text-sm font-medium text-primary-700 hover:underline">
+            <TextLink href={recordHref} className="ml-auto inline-flex items-center gap-0.5 text-sm">
               {t('openRecord')}
               <ChevronRight size={14} aria-hidden="true" />
-            </Link>
+            </TextLink>
           ) : null}
         </div>
         <p className="text-sm text-gray-600">

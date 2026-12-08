@@ -21,7 +21,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 // change colour on the fast token; the focus ring is ink.
 const baseClasses =
   'inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-fast ease-out ' +
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 ' +
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 ' +
   'motion-safe:active:enabled:scale-[var(--press)] disabled:cursor-not-allowed';
 
 // Disabled state is a distinct grey, not a faded copy of the enabled style,
