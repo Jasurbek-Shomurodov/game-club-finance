@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { landingBrandSlug, publicSiteOrigin, readPublicSiteConfig } from '@/lib/publicSite';
 import { brandLogoUrl, logoIcons, type PublicBrand, type PublicShowcase } from '@/lib/showcase';
 import { languageAlternates, localizedPath, openGraphLocale, snippetText } from '@/lib/seo';
+import { OG_CARD_HEIGHT, OG_CARD_WIDTH, ogCardPath, type OgCardKind } from '@/lib/ogCard';
 import { isSupportedLocale, DEFAULT_LOCALE, LOCALE_HEADER } from '@/lib/locale';
 
 const publicSite = readPublicSiteConfig(process.env);
@@ -46,11 +47,15 @@ export async function localizedHref(path: string): Promise<string> {
 }
 
 /** What public pages share: indexable, a canonical address and the visitor's Open Graph locale. */
-async function publicMetadata(input: { title: string; description: string | null; path: string; image?: string; icons?: Metadata['icons'] }): Promise<Metadata> {
+async function publicMetadata(input: { title: string; description: string | null; path: string; card?: { kind: OgCardKind; slug: string }; icons?: Metadata['icons'] }): Promise<Metadata> {
   const appLocale = await getLocale();
   const locale = isSupportedLocale(appLocale) ? appLocale : DEFAULT_LOCALE;
   const description = input.description ?? undefined;
   const url = localizedPath(input.path, locale);
+  // The branded 1200×630 card in the page's language (/og/…); JSON-LD keeps the real photos.
+  const images = input.card
+    ? [{ url: ogCardPath(input.card.kind, input.card.slug, locale), width: OG_CARD_WIDTH, height: OG_CARD_HEIGHT, alt: input.title }]
+    : undefined;
   return {
     title: input.title,
     description,
@@ -64,10 +69,10 @@ async function publicMetadata(input: { title: string; description: string | null
       url,
       siteName: 'Pixel Gaming',
       locale: openGraphLocale(locale),
-      images: input.image ? [input.image] : undefined,
+      images,
       type: 'website',
     },
-    twitter: { card: 'summary_large_image', title: input.title, description, images: input.image ? [input.image] : undefined },
+    twitter: { card: 'summary_large_image', title: input.title, description, images },
     icons: input.icons,
   };
 }
@@ -79,7 +84,7 @@ export async function brandMetadata(brand: PublicBrand): Promise<Metadata> {
     title: t('seo.brandTitle', { name: brand.name, count: brand.clubs.length }),
     description: snippetText(brand.tagline ?? t('defaultTagline')),
     path: brandPath(brand.slug),
-    image: brand.hero_image_url ?? brand.clubs.find((club) => club.hero_image_url)?.hero_image_url ?? undefined,
+    card: { kind: 'brand', slug: brand.slug },
     icons: logoIcons(brandLogoUrl(brand)),
   });
 }
@@ -91,7 +96,7 @@ export async function clubMetadata(club: PublicShowcase): Promise<Metadata> {
     title: club.branch_name ? t('seo.clubTitle', { name: club.club_name, branch: club.branch_name }) : t('seo.title', { name: club.club_name }),
     description: snippetText(club.tagline ?? club.headline ?? t('defaultTagline')),
     path: clubPath(club.slug),
-    image: club.hero_image_url ?? club.games.find((game) => game.image_url)?.image_url ?? undefined,
+    card: { kind: 'club', slug: club.slug },
     icons: logoIcons(club.logo_url),
   });
 }

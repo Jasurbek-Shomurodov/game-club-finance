@@ -25,6 +25,14 @@ describe('/robots.txt', () => {
     });
   });
 
+  it('leaves the link-preview cards (/og/) open, so Telegram and search engines can fetch og:image', async () => {
+    vi.stubEnv('PUBLIC_SITE_HOSTS', 'pixelgaming.uz,www.pixelgaming.uz');
+    requestHeaders.set('host', 'www.pixelgaming.uz');
+    const { rules } = await robots();
+    const disallowed = [rules].flat().flatMap((rule) => [rule.disallow ?? []].flat());
+    expect(disallowed.some((path) => '/og/club/square/ru.png'.startsWith(path))).toBe(false);
+  });
+
   it('closes every other host, and every host when no public site is configured', async () => {
     vi.stubEnv('PUBLIC_SITE_HOSTS', 'pixelgaming.uz,www.pixelgaming.uz');
     requestHeaders.set('host', 'admin.pixelgaming.uz');

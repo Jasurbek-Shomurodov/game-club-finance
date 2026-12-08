@@ -53,8 +53,22 @@ describe('public page metadata', () => {
     const brandMeta = await seo.brandMetadata(brand);
     expect(brandMeta).toMatchObject({ title: 'Pixel Gaming — Toshkentdagi kompyuter klubi: narxlar', description: 'Default tagline', robots: { index: true }, alternates: { canonical: '/?lang=uz', languages: { ru: '/', uz: '/?lang=uz', en: '/?lang=en', 'x-default': '/' } }, verification: { google: expect.any(String), yandex: expect.any(String) }, openGraph: { locale: 'uz_UZ' } });
     const clubMeta = await seo.clubMetadata(club);
-    expect(clubMeta).toMatchObject({ description: 'Play', alternates: { canonical: '/club/pixel-game-club?lang=uz' }, openGraph: { images: ['https://cdn.example/game.jpg'] } });
+    expect(clubMeta).toMatchObject({ description: 'Play', alternates: { canonical: '/club/pixel-game-club?lang=uz' } });
     expect(await seo.plainPublicMetadata('Privacy', 'Intro', '/privacy')).toMatchObject({ alternates: { canonical: '/privacy?lang=uz' }, robots: { index: true } });
+  });
+
+  it('previews brand and club pages with the branded card in the page language, never a stock photo', async () => {
+    const seo = await load({ PUBLIC_SITE_BRAND_SLUG: 'pixel-gaming' });
+    const brandMeta = await seo.brandMetadata({ ...brand, hero_image_url: 'https://images.unsplash.com/hero.jpg' } as PublicBrand);
+    const brandCard = { url: '/og/brand/pixel-gaming/uz.png', width: 1200, height: 630, alt: brandMeta.title };
+    expect(brandMeta.openGraph?.images).toEqual([brandCard]);
+    expect(brandMeta.twitter).toMatchObject({ card: 'summary_large_image', images: [brandCard] });
+    const clubMeta = await seo.clubMetadata(club);
+    const clubCard = { url: '/og/club/pixel-game-club/uz.png', width: 1200, height: 630, alt: 'Pixel Gaming — Toshkentdagi kompyuter klubi' };
+    expect(clubMeta.openGraph?.images).toEqual([clubCard]);
+    expect(clubMeta.twitter).toMatchObject({ images: [clubCard] });
+    // A plain page has no card of its own.
+    expect((await seo.plainPublicMetadata('Privacy', 'Intro', '/privacy')).openGraph?.images).toBeUndefined();
   });
 
   it('names the search phrase, the place and the club count in titles', async () => {

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Routes | `/` (landing brand page), `/brand/<slug>`, `/club/<slug>`, `/privacy`, `/robots.txt`, `/sitemap.xml` (+ `/sitemap.xsl`), `/indexnow-key.txt`; every page accepts `?lang=uz` / `?lang=en` (Russian at the plain path); in-page hashes `#club-<slug>`, `#sec-<name>`, `#games`, `#zones`, `#playstation`, `#prices`, `#photos`, `#faq`, `#contacts`, `#locations`, `#top` |
+| Routes | `/` (landing brand page), `/brand/<slug>`, `/club/<slug>`, `/privacy`, `/robots.txt`, `/sitemap.xml` (+ `/sitemap.xsl`), `/indexnow-key.txt`, `/og/<brand|club>/<slug>/<ru|uz|en>.png` (link-preview cards); every page accepts `?lang=uz` / `?lang=en` (Russian at the plain path); in-page hashes `#club-<slug>`, `#sec-<name>`, `#games`, `#zones`, `#playstation`, `#prices`, `#photos`, `#faq`, `#contacts`, `#locations`, `#top` |
 | Area and nav | Public, outside the admin app; no sidebar. Served on `PUBLIC_SITE_HOSTS` (`pixelgaming.uz`, `www.pixelgaming.uz`) and on the admin host at the same paths |
 | Who | Anyone, signed in or not. No sign-in link. Reads only `get_public_showcase` / `get_public_brand` RPCs of published pages |
-| Code | `src/app/(public)/*` (`layout`, `page`, `club/[slug]`, `brand/[slug]`, `privacy`, `error`, `not-found`, `showcase.css`); `src/components/showcase/*` (`BrandView`, `ShowcaseView`, `BookingButton`, `MapChooser`, `MapFrame`, `GameBrowser`, `ClubTabs`, `PhotoGallery`, `ShowcaseNav`, `ShowcaseActionBar`, `ShowcaseFooter`, `ShowcaseInfo`, `ShowcaseFaq`, `ShowcaseParts`, `ShowcaseSections`, `JsonLd`, `BrandJsonLd`); `src/app/robots.ts`, `src/app/sitemap.xml/route.ts`; `src/lib/{showcase,showcaseFaq,seo,seoServer,publicSite,locale,sitemapXml,indexNow}.ts`; `src/lib/supabase/publicShowcase.ts` |
+| Code | `src/app/(public)/*` (`layout`, `page`, `club/[slug]`, `brand/[slug]`, `privacy`, `error`, `not-found`, `showcase.css`); `src/components/showcase/*` (`BrandView`, `ShowcaseView`, `BookingButton`, `MapChooser`, `MapFrame`, `GameBrowser`, `ClubTabs`, `PhotoGallery`, `ShowcaseNav`, `ShowcaseActionBar`, `ShowcaseFooter`, `ShowcaseInfo`, `ShowcaseFaq`, `ShowcaseParts`, `ShowcaseSections`, `JsonLd`, `BrandJsonLd`); `src/app/robots.ts`, `src/app/sitemap.xml/route.ts`, `src/app/og/[kind]/[slug]/[file]/route.ts`; `src/lib/{showcase,showcaseFaq,seo,seoServer,publicSite,locale,sitemapXml,indexNow,ogCard,ogCardImage}.ts`; `src/lib/supabase/publicShowcase.ts` |
 | Verified against | Commit `4ed28ef`, `2026-11-30` (component files modified in the working tree were read from `HEAD`) |
 
 ## Purpose
@@ -90,6 +90,7 @@ Telegram, get directions or call in one tap.
 | PUB-R38 | `/robots.txt` on a public host allows `/`, `/api/logo-icon` (the site icon), `/api/showcase/price-card/` and `/api/showcase/price-feed/`, disallows other `/api/`, and names the sitemap; on any other host it disallows everything | `src/app/robots.ts` | `src/app/robots.test.ts` |
 | PUB-R39 | `/sitemap.xml` on a public host lists `/` (weekly, 1.0), each published club (weekly, 0.8) and `/privacy` (yearly, 0.2) with hreflang alternates and the `/sitemap.xsl` stylesheet; empty elsewhere | `src/app/sitemap.xml/route.ts`, `lib/sitemapXml.ts` | `src/lib/sitemapXml.test.ts` |
 | PUB-R40 | Admin saves ping IndexNow with every language of the home page and each club | `lib/indexNow.ts`, `api/showcase/refresh` | `src/lib/indexNow.test.ts` |
+| PUB-R44 | Link previews: brand and club pages set `og:image` and `twitter:image` (`summary_large_image`) to a 1200×630 card in the page language at `/og/<brand|club>/<slug>/<locale>.png` (alt = the page title); JSON-LD `image` keeps the real photos. The card is drawn from the published page and the publicShowcase messages only: the site's near-black canvas with a violet glow, the logo (only from the showcase bucket, else none), then for a club "<name> · <branch>", `hero.clubKeywordPlain`, address, `openHours`, a lime `fromPrice` pill and PCs and consoles; for a brand its name, `hero.brandKeyword`, PCs · consoles, the lowest `fromPrice` and each club's branch. Noto Sans draws Cyrillic and Uzbek Latin (‘ ʻ). An unknown kind, slug or language or an unpublished page is a 404 (cached 60 s); cards are cached `max-age=3600, s-maxage=86400, stale-while-revalidate=604800`. The `.png` address skips the proxy (no host routing, no sign-in) and is not under `/api/`, so robots.txt leaves it open | `og/[kind]/[slug]/[file]/route.ts`, `lib/ogCard.ts`, `lib/ogCardImage.ts`, `lib/seoServer.ts`, `vercel.json` | `src/lib/ogCard.test.ts`, `src/app/og/[kind]/[slug]/[file]/route.test.ts`, `src/lib/seoServer.test.ts`, `src/app/robots.test.ts` |
 
 ### States and formatting
 
@@ -106,6 +107,7 @@ Telegram, get directions or call in one tap.
 - Footer "All clubs", club panel "Full page", not-found "Back home".
 - Yandex price list images come from `/api/showcase/price-card/<slug>/<itemId>.png` (see `showcase-admin.md`).
 - 2GIS reads each club's price list from `/api/showcase/price-feed/<slug>.yml` (see `showcase-admin.md`).
+- Telegram, WhatsApp, Facebook and search engines fetch the link-preview card `/og/<kind>/<slug>/<locale>.png` named in each page's `og:image` (PUB-R44).
 
 ## Test coverage gaps
 

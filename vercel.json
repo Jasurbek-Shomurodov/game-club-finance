@@ -16,6 +16,9 @@
     },
     "src/app/api/showcase/price-card/**/route.ts": {
       "includeFiles": "{node_modules/@img/sharp-libvips-linux-x64/**,src/assets/fonts/*.ttf,public/playstation/*.svg}"
+    },
+    "src/app/og/**/route.ts": {
+      "includeFiles": "{node_modules/@img/sharp-libvips-linux-x64/**,src/assets/fonts/*.ttf}"
     }
   }
 }

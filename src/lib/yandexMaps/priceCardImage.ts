@@ -109,7 +109,7 @@ export function fitHeadline(headline: string, width = TEXT_WIDTH, maxHeight = HE
  * One line of `text` at the largest size up to `max` that fits `width`, the
  * letter spacing scaled with it; cut with an ellipsis when even `min` is too wide.
  */
-function fitLine(text: string, max: number, min: number, width: number, letterSpacing = 0): { text: string; size: number; spacing: number } {
+export function fitLine(text: string, max: number, min: number, width: number, letterSpacing = 0): { text: string; size: number; spacing: number } {
   for (let size = max; size > min; size -= 2) {
     const spacing = letterSpacing * (size / max);
     if (textWidth(text, size, spacing) <= width) return { text, size, spacing };
