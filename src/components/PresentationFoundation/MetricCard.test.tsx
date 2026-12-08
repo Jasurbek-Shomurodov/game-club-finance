@@ -53,6 +53,15 @@ describe('tappable cards', () => {
     expect(html).toContain('pl-3');
   });
 
+  it('colours a tile\'s or a line\'s icon with its accent and leaves the figure in its own tone', () => {
+    const tile = render(<StatTile label="Collected" value="2 867 000" icon={PackageMinus} accent="success" />);
+    expect(tile).toMatch(/<svg[^>]*class="[^"]*text-success-600/);
+    expect(tile).toContain('text-gray-950');
+    const line = render(<StatTileRow label="Bar till" value="842 001" icon={PackageMinus} accent="bar" />);
+    expect(line).toMatch(/<svg[^>]*class="[^"]*text-orange-600/);
+    expect(render(<StatTileRow label="Cash" value="1" icon={PackageMinus} />)).toMatch(/<svg[^>]*class="[^"]*text-gray-400/);
+  });
+
   it('keeps a figure without a target a plain box', () => {
     const html = render(<MetricCard label="Expired" value="0" />);
     expect(html).toMatch(/^<div /);

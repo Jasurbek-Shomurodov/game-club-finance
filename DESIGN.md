@@ -168,6 +168,28 @@ Rules:
 - Report totals (daily and monthly report): income figures ink, profit and
   cash left green (red below zero), money out red; every card's icon tile
   carries its business (`club` or `bar`).
+- Money piles: each place money sits has one colour, on its icon
+  (`IconChip`, `MetricCard`/`AmountCard`/`StatTile` `accent`) and on a meter
+  where one exists: with the admin `info` (teal), collected `success`
+  (green), the reserve `reserve` (purple). Game Club and bar lines inside a
+  pile carry their business (`StatTileRow accent`: `club`, `bar`); payment
+  methods take `paymentMethodColors` where a swatch is drawn. The figures stay
+  ink (red below zero; money still held by the collector keeps the warning
+  tone). The reserve's split bar: paid from the reserve purple (spending on
+  purpose, not a loss), returned grey, still in the reserve green.
+- Statuses: one `Badge` mapping on every page. Paid, active, done `success`;
+  partly paid, needs attention, pending `warning` (a loan, which is owed
+  back); unpaid, overdue, blocked `danger` (a debt past 30 days, a fine);
+  informational `info` (a bonus or KPI row, upcoming, carry-over, an
+  exchange, a role); inactive, archived, deleted, an absence `neutral`. A
+  count beside a heading is `neutral`; a marker that is not a state ("You",
+  a club's name) is `outline`. `InlineAlert` takes the same tones, `info`
+  on the teal surface.
+- People: an `Avatar` for a person takes `tint`, a soft colour picked from
+  the name by a stable hash (one of accent, info, pink, purple, orange: the
+  50 fill, 700 text, 100 ring), so the same person has the same colour in
+  debts, salaries, team, settings and the sidebar. Products and other objects
+  stay neutral grey.
 - A control a page draws itself takes its focus ring from the foundation
   (`focusRingClassName`, `focusRingInsetClassName`, `highlightRingClassName`
   for a day a link points at), never a ring of its own.

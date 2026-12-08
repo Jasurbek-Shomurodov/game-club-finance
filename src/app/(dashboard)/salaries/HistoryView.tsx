@@ -33,9 +33,14 @@ import { SalaryHistoryBodySkeleton } from './SalariesSkeleton';
 import { useSalaryText, type DeletionTarget, type HistoryKindFilter } from './shared';
 import { scrollBehavior } from '@/lib/scroll';
 
-const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'warning', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success' };
-/** A loan (migration 209) is a payment with its own colour: money lent, not salary. */
-const entryBadge = (entry: Pick<SalaryEntry, 'kind' | 'is_loan'>): BadgeVariant => (isEmployeeLoan(entry) ? 'purple' : ENTRY_BADGE[entry.kind]);
+/**
+ * The shared status mapping (DESIGN.md, statuses): paid and repaid green, a
+ * bonus (like a KPI row) informational teal, a fine red, an absence grey.
+ */
+const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'success', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success' };
+/** A loan (migration 209) is a payment with its own colour: money lent, not salary, and owed back (yellow, as "Loan left" is). */
+const LOAN_BADGE: BadgeVariant = 'warning';
+const entryBadge = (entry: Pick<SalaryEntry, 'kind' | 'is_loan'>): BadgeVariant => (isEmployeeLoan(entry) ? LOAN_BADGE : ENTRY_BADGE[entry.kind]);
 /** Which entries a switched-on headline card keeps: Paid is everything that counts as salary paid, Loan is loans and their repayments. */
 const matchesKind = (entry: SalaryEntry, kind: HistoryKindFilter) => (kind === 'loan'
   ? isEmployeeLoan(entry) || entry.kind === 'loan_repayment'
@@ -184,7 +189,7 @@ export function HistoryView({
             size="sm"
             title={t('transactions')}
             description={selectedDate ? formatDateOnly(selectedDate, locale) : formatYearMonth(calendarMonth, locale)}
-            badge={kindFilter ? <Badge variant={kindFilter === 'loan' ? 'purple' : ENTRY_BADGE[kindFilter]} size="sm">{t(kindFilter === 'loan' ? 'loanKind' : kindFilter)}</Badge> : undefined}
+            badge={kindFilter ? <Badge variant={kindFilter === 'loan' ? LOAN_BADGE : ENTRY_BADGE[kindFilter]} size="sm">{t(kindFilter === 'loan' ? 'loanKind' : kindFilter)}</Badge> : undefined}
             action={selectedDate ? <Button variant="secondary" size="sm" onClick={() => setSelectedDate('')}>{t('calendarWholeMonth')}</Button> : undefined}
             className="mb-3"
           />
@@ -193,7 +198,7 @@ export function HistoryView({
               <div key={`kpi-${id}`} className="flex items-start gap-3 rounded-xl border border-gray-200 p-3 text-sm">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="success" size="sm">{t('kpi')}</Badge>
+                    <Badge variant="info" size="sm">{t('kpi')}</Badge>
                     <span className="font-semibold text-gray-900">{employeeLink(id)}{selectedDate ? formatDateOnly(selectedDate, locale) : formatYearMonth(calendarMonth, locale)}</span>
                   </div>
                   <p className="mt-1 text-xs text-gray-500">{t(selectedDate ? 'calendarKpiDay' : 'calendarKpiMonth')}{rate ? ` · ${percent(rate.kpi_percent)} (${kpiSummary(rate)})` : ''}</p>

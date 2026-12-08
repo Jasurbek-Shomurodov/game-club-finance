@@ -174,6 +174,19 @@ describe('MoneyWhereabouts', () => {
     expect(deepestTarget(html)).toBe(1);
   });
 
+  it('gives each pile one colour on its icon and each business line its own, with ink figures', () => {
+    render(adminHolds(gameClub, 842_001));
+    const admin = drawnWith.tiles.find((props) => props.icon === Landmark);
+    const collectedTile = drawnWith.tiles.find((props) => props.href === '/collected');
+    expect(admin?.accent).toBe('info');
+    expect(collectedTile?.accent).toBe('success');
+    expect(collectedTile?.tone).toBe('primary');
+    expect(drawnWith.rows.find((props) => props.label === 'Game Club')?.accent).toBe('club');
+    expect(drawnWith.rows.find((props) => props.label === 'Bar till')?.accent).toBe('bar');
+    // Method lines stay grey: no swatch, the icon and name say which method.
+    expect(drawnWith.rows.filter((props) => props.onClick !== undefined).every((props) => props.accent === undefined)).toBe(true);
+  });
+
   it('keeps the tile\'s own tap on its head: "With the admin" filters, "Collected" opens its page', () => {
     const onKassaClick = vi.fn();
     const html = render(adminHolds(gameClub, null), { onKassaClick });

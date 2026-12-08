@@ -240,6 +240,14 @@ describe('variants', () => {
     expect(renderToStaticMarkup(<Badge variant="club">Game club</Badge>)).toContain('bg-accent-50 text-accent-700');
   });
 
+  it('draws an info alert on the teal info surface, not grey', () => {
+    const html = renderToStaticMarkup(<InlineAlert variant="info">Only the owner can see this</InlineAlert>);
+    expect(html).toContain('border-info-100 bg-info-50/70 text-info-700');
+    expect(html).toContain('text-info-600');
+    expect(html).not.toContain('bg-gray-100/70');
+    expect(html).toContain('role="status"');
+  });
+
   it('tints a card with the new tones through the shared tone classes', () => {
     expect(renderToStaticMarkup(<Card tone="club">Club</Card>)).toContain(toneClasses.club.surface);
     expect(renderToStaticMarkup(<Card tone="info">With the admin</Card>)).toContain(toneClasses.info.surface);

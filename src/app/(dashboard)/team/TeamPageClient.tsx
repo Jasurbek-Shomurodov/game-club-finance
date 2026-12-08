@@ -65,12 +65,9 @@ import { MemberAccessPanel } from './MemberAccessPanel';
 import { PendingRequestCard } from './PendingRequestCard';
 import { useTeamMembers } from './useTeamMembers';
 
-// One accent for the highest role; the rest stay quiet.
-const ROLE_BADGE_VARIANT: Record<UserRole, BadgeVariant> = {
-  owner: 'primary',
-  admin: 'neutral',
-  viewer: 'outline',
-};
+// A role is a label, not a state: every role badge is informational teal
+// (DESIGN.md, statuses) and its text names the role.
+const ROLE_BADGE_VARIANT: BadgeVariant = 'info';
 
 export default function TeamPageClient() {
   const sectionTabs = useSectionTabs('team');
@@ -395,9 +392,9 @@ export default function TeamPageClient() {
       className: 'sm:w-[34%]',
       // Lets the name truncate instead of widening the table.
       cellClassName: 'sm:max-w-0',
-      render: ({ member: profile, membership }) => (
+      render: ({ member: profile }) => (
         <div className="flex min-w-0 items-center gap-3 max-sm:pr-5">
-          <Avatar name={profile.full_name} tone={membership.role === 'viewer' ? 'neutral' : 'primary'} />
+          <Avatar name={profile.full_name} tint />
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
               <p className="truncate text-sm font-semibold text-gray-950" title={profile.full_name}>{profile.full_name}</p>
@@ -415,7 +412,7 @@ export default function TeamPageClient() {
       header: t('role'),
       className: 'sm:w-28',
       render: ({ membership }) => (
-        <Badge size="sm" variant={ROLE_BADGE_VARIANT[membership.role]}>
+        <Badge size="sm" variant={ROLE_BADGE_VARIANT}>
           {t(`roles.${membership.role}`)}
         </Badge>
       ),
@@ -614,7 +611,7 @@ export default function TeamPageClient() {
                     className="grid items-center gap-3 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:gap-5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <Avatar name={profile.full_name} tone="neutral" />
+                      <Avatar name={profile.full_name} tint />
                       <div className="min-w-0">
                         <p className="break-words text-sm font-semibold text-gray-950">{profile.full_name}</p>
                         {profile.email && <p className="mt-0.5 truncate text-xs text-gray-500" title={profile.email}>{profile.email}</p>}

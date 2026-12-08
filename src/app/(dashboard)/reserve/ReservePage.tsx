@@ -204,11 +204,13 @@ export default function ReservePage() {
     }));
   }, [periodActivity, categoryLabel, te]);
   // Everything put in, as what was spent, sent back to profit and is still held.
+  // Paid from the reserve is the reserve's purple (spending on purpose, not a
+  // loss); what is still in it is green, as money left is everywhere.
   const flowSplit = reserveFlowSplit(totals);
   const flowParts = [
-    { key: 'spent', label: t('spent'), value: flowSplit.spent, className: toneClasses.danger.solid },
+    { key: 'spent', label: t('spent'), value: flowSplit.spent, className: toneClasses.reserve.solid },
     { key: 'returned', label: t('returned'), value: flowSplit.returned, className: toneClasses.neutral.solid },
-    { key: 'held', label: t('stillHeld'), value: flowSplit.held, className: toneClasses.reserve.solid },
+    { key: 'held', label: t('stillHeld'), value: flowSplit.held, className: toneClasses.success.solid },
   ].filter((part) => part.value > 0);
   const flowWhole = flowParts.reduce((sum, part) => sum + part.value, 0);
   const filterOptions = useMemo(() => {

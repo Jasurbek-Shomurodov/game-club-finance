@@ -48,6 +48,11 @@ function luminance([r, g, b]: Rgb): number {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
 
+/** `color` drawn at `alpha` over `backdrop` (a Tailwind `/70` fill, an `opacity-90` line). */
+function over(color: Rgb, alpha: number, backdrop: Rgb): Rgb {
+  return color.map((channel, index) => Math.round(channel * alpha + backdrop[index] * (1 - alpha))) as Rgb;
+}
+
 function contrast(a: Rgb, b: Rgb): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
@@ -109,6 +114,8 @@ function deltaE2000(first: Rgb, second: Rgb): number {
 /** The scales behind the tones and badge variants (tone.ts, Badge.tsx). */
 const HUE_SCALES = ['accent', 'info', 'pink', 'success', 'danger', 'warning', 'orange', 'purple'] as const;
 const VIZ_SLOTS = [1, 2, 3, 4, 5, 6, 7];
+/** The InlineAlert variants (InlineAlert.tsx), each on its own scale. */
+const ALERT_SCALES = ['info', 'success', 'warning', 'danger'] as const;
 /**
  * The solids that share a chart with categories: the businesses, the piles and
  * the states. Info teal is only a badge and icon-chip colour, never a series,
@@ -200,6 +207,18 @@ describe('colour tokens', () => {
       const tint = rgb(tokens, 'accent-50');
       expect(contrast(rgb(tokens, 'gray-950'), tint), 'ink label on accent-50').toBeGreaterThanOrEqual(4.5);
       expect(contrast(rgb(tokens, 'accent-700'), rgb(tokens, 'accent-100')), 'accent-700 on accent-100').toBeGreaterThanOrEqual(4.5);
+    });
+
+    // InlineAlert draws its tone's 50 at 70% over a card or the canvas, its
+    // text in 700 (a detail line under a title at 90% opacity) and its icon in 600.
+    it.each(ALERT_SCALES)('reads a %s alert at 4.5:1 on a card and on the canvas', (scale) => {
+      for (const [where, backdrop] of [['card', surface], ['canvas', rgb(tokens, 'gray-50')]] as const) {
+        const fill = over(rgb(tokens, `${scale}-50`), 0.7, backdrop);
+        const text = rgb(tokens, `${scale}-700`);
+        expect(contrast(text, fill), `${scale}-700 on the alert (${where})`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(over(text, 0.9, fill), fill), `${scale}-700 at 90% on the alert (${where})`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(rgb(tokens, `${scale}-600`), fill), `${scale}-600 icon on the alert (${where})`).toBeGreaterThanOrEqual(4.5);
+      }
     });
 
     it('never makes a category the exact info teal', () => {

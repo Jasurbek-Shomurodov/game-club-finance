@@ -22,7 +22,7 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Required note on a spending entry (5+ words) | `useEntryNoteGuard` + `NoteField`; call `guard.check(note)` before saving and render `guard.dialog` |
 | Multi-select option tiles (payment methods, page access) | `Checkbox variant="card"` |
 | Where an expense went, at the start of its row | `CategoryIcon` (`category`, or `kind` for income / debt payments / exchanges; `tone="bar"` when bar money paid). Every list of expenses starts its rows with one |
-| Person or product initials | `Avatar` (`tone`: primary for people, neutral for products) |
+| Person or product initials | `Avatar`. People take `tint`: a soft colour picked from the name by a stable hash (`avatarTintOf`: one of accent, info, pink, purple, orange, as the scale's 50 fill, 700 text and 100 ring; case and spacing ignored), so the same person has the same colour in every list. Products and objects take `tone="neutral"` and no tint |
 | Search box | `SearchInput` (forwards its ref and `id`, `role`, `aria-controls`, `aria-expanded`, `aria-activedescendant`, `aria-autocomplete`, `onKeyDown`, `autoComplete`, `autoCorrect`, `spellCheck`, `enterKeyHint` to the input, so it can be a combobox over a list of results; `variant="bare"` is the borderless 56 px line that heads a dialog; `clearable={false}` drops the clear button; `trailing` for a keyboard hint) |
 | A custom-looking row that picks from a native list (the sidebar's club switcher) | `NativeSelectOverlay` (`display`: what shows; `children`: the `<option>`s; always `aria-label`). The invisible `<select>` covers the row, and the row carries the focus ring |
 | An item of a bottom tab bar | `NavTab` (`icon`, `label`, `active`, `badge`; with `href` a link that sets `aria-current`, without it a button; the active one has its icon on an accent pill and an ink label) |
@@ -33,15 +33,15 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Recent months on one track | `MonthScrubber` (`value` YYYY-MM, `onChange`, `max`, `min?`, `months` = 12, `label?`): press or drag to pick, ←/→/Home/End, the thumb springs; a `role="slider"` read as the month and year. It sits beside a `MonthPicker` where it fits; the picker stays for older months and on phones |
 | Whole-number quantity | `Stepper` |
 | Dates and months | `DatePicker`, `DateRangePicker`, `MonthPicker` |
-| Save results, errors, notes | `InlineAlert` (inline; `size="sm"` inside a form row) or `useToast` (transient) |
-| Status or kind chip | `Badge` (`variant`: success, warning, danger, `info` (teal), `club` (accent blue), primary (ink), purple, orange, neutral, outline; `size`: sm, md, lg). The label is the scale's 700 on its 50 |
+| Save results, errors, notes | `InlineAlert` (inline; `size="sm"` inside a form row) or `useToast` (transient). Each `variant` is its tone's surface (the 50 at 70%, a 100 hairline, 700 text, a 600 icon): `info` teal, `success` green, `warning` yellow, `danger` red; all read at 4.5:1 over a card and the canvas in both themes (`toneContrast.test.ts`) |
+| Status or kind chip | `Badge` (`variant`: success, warning, danger, `info` (teal), `club` (accent blue), primary (ink), purple, orange, neutral, outline; `size`: sm, md, lg). The label is the scale's 700 on its 50. A state takes one mapping on every page: paid, active, done `success`; partly paid, needs attention, pending `warning`; unpaid, overdue, blocked `danger`; informational (a bonus, upcoming, carry-over, an exchange, a role) `info`; inactive, archived, deleted `neutral`. A count beside a heading is `neutral`; a marker that is not a state ("You", a club's name) `outline` |
 | A load failed | `LoadErrorAlert` (danger alert with the shared Retry button); pair it with `useClubQuery` from `src/lib` |
 | Destructive confirmation | `useConfirm` / `ConfirmDialog` (never `window.confirm`) |
 | Dialogs | `Modal` (`padding="none"` for an edge-to-edge list or table), `Drawer` (animated side panel) |
 | The facts of one record in a details sheet | `DetailHero` (`title`, `subtitle`, `amount`, `amountLabel`, `tone`, `badge`) over `DetailList` (`items`: `{ label, value }`; `stack` puts long values under their labels on phones) |
 | Collapsible help or secondary list | `Disclosure` (native `<details>` with a chevron summary) |
 | "What is this?" beside a heading | `HelpButton` (a `?` that opens a `Modal`; blank lines in `body` start paragraphs) |
-| KPI numbers | `MetricCard` (formatted value), `AmountCard` (money with comparison and an optional `sparkline`), `StatTile` (compact; `detail` adds muted lines under the value, such as the parts of a total; `rows` adds `StatTileRow` lines that each open something of their own, and the tile's own `href`/`onClick` then moves to its head so no button holds another). Pass `href` (the records behind the figure, built with `@/lib/detailLinks`) or `onClick` (a details sheet) to make one tappable; leave both out for a plain figure |
+| KPI numbers | `MetricCard` (formatted value), `AmountCard` (money with comparison and an optional `sparkline`), `StatTile` (compact; `detail` adds muted lines under the value, such as the parts of a total; `rows` adds `StatTileRow` lines that each open something of their own, and the tile's own `href`/`onClick` then moves to its head so no button holds another; `accent` on `StatTile` or `StatTileRow` colours the small icon with a tone, for the money pile a tile is (with the admin `info`, collected `success`, the reserve `reserve`) or the business a line is (`club`, `bar`), while the figure keeps its own `tone`). Pass `href` (the records behind the figure, built with `@/lib/detailLinks`) or `onClick` (a details sheet) to make one tappable; leave both out for a plain figure |
 | A whole panel that opens something | `Card` with `href` or `onClick` (one tap target with the shared lift, press and focus ring; `chevron={false}` when the content already shows where it leads). `TappableSurface` is the shell underneath, for a tappable thing that is not a card (`fit` for content width; `expanded` + `controls` when it shows or hides something in place). `Card tone` also takes `danger`, `club`, `info` and `playstation` (the shared tone surfaces) |
 | What a card, row or section is about | `IconChip` (`icon`, `tone`, `size`): the icon on a tinted tile. `MetricCard`/`AmountCard` draw theirs from `icon`, toned by the figure's `tone` or an explicit `accent` (`club`, `bar`, `playstation`, `reserve`, `info`, …) |
 | A colour that means something | A `Tone` from `tone.ts` (`neutral`, `primary` (ink), `club` (accent blue), `info` (teal), `success`, `danger`, `warning` (yellow), `bar` (orange), `playstation` (pink), `reserve` (purple)) and its `toneClasses[tone]` (`text`, `chip`, `surface`, `solid`, `hover`). Every hue's text shade reads at 4.5:1 in both themes (`toneContrast.test.ts`) |
@@ -69,8 +69,10 @@ Design rules ("quiet surfaces, loud numbers", premium minimal; see `DESIGN.md`):
   progress. Colour is reserved for meaning: `success` money in / profit, `danger`
   money out / debts, `warning` needs attention, `info` information, and the
   businesses (`club` blue, `bar` orange, `playstation` pink) and piles
-  (`reserve` purple). Never tint a section just to label it; `Card tone` is
-  deliberately faint and should be rare.
+  (with the admin `info` teal, collected `success` green, the reserve
+  `reserve` purple, on the pile's icon; its figure stays ink). Never tint a
+  section just to label it; `Card tone` is deliberately faint and should be
+  rare.
 - Cards are 12px rounded (`rounded-2xl`) with a hairline and `shadow-card`;
   controls are 10px (`rounded-xl`); dialogs 20px (`rounded-3xl`).
 - Labels of figures, table headers and nav group headings are micro-labels

@@ -380,11 +380,11 @@ export function SettingsPageClient() {
       <Card as="section" aria-label={t('tabProfile')} className="flex flex-col gap-4 sm:flex-row sm:items-center">
         {/* The shell already loaded the account; no second profile read. */}
         <div className="flex min-w-0 flex-1 items-center gap-4">
-          <Avatar name={account.fullName || account.email || '?'} size="lg" />
+          <Avatar name={account.fullName || account.email || '?'} size="lg" tint />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="truncate text-lg font-semibold tracking-tight text-gray-950">{account.fullName || t('account')}</p>
-              <Badge size="sm" variant="outline">{roleLabel(account.profileRole)}</Badge>
+              <Badge size="sm" variant="info">{roleLabel(account.profileRole)}</Badge>
             </div>
             <p className="truncate text-sm text-gray-500">{account.email || '—'}</p>
           </div>
@@ -540,7 +540,7 @@ export function SettingsPageClient() {
                     <span className="block truncate text-sm font-semibold text-gray-950">{membership.club.name}</span>
                     <span className="block truncate text-xs text-gray-500">{membership.club.address || '\u00a0'}</span>
                     <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Badge size="sm" variant={membership.role === 'owner' ? 'primary' : membership.role === 'admin' ? 'neutral' : 'outline'}>
+                      <Badge size="sm" variant="info">
                         {roleLabel(membership.role)}
                       </Badge>
                       {selected && (

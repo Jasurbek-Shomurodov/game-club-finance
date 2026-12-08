@@ -17,7 +17,8 @@ const VALUE_CURRENCY = 'text-xs tracking-normal text-gray-500';
  * which is never part of the total. The Game Club total is the figure
  * Reports' "Collected" card shows. The heading carries the ways to move it on
  * (pay an expense, move to the reserve); every tile opens the running ledger
- * behind it.
+ * behind it. The total's icon carries the collected pile's green and the bar
+ * tile's the bar's orange; a figure still held stays in the warning tone.
  */
 export function CollectedNowCard({ loading, title, description, totalLabel, barLabel, held, methods, methodLabel, actions, onOpenLedger }: {
   loading: boolean;
@@ -45,6 +46,7 @@ export function CollectedNowCard({ loading, title, description, totalLabel, barL
           <StatTile
             variant="soft"
             icon={HandCoins}
+            accent="success"
             label={totalLabel}
             value={<Money amount={held.total} currencyClassName={VALUE_CURRENCY} />}
             tone={held.total > 0 ? 'warning' : toneForAmount(held.total, 'default')}
@@ -64,6 +66,7 @@ export function CollectedNowCard({ loading, title, description, totalLabel, barL
           <StatTile
             variant="soft"
             icon={SIDE_ICONS.bar}
+            accent="bar"
             label={barLabel}
             value={<Money amount={held.bar} currencyClassName={VALUE_CURRENCY} />}
             tone={held.bar > 0 ? 'warning' : toneForAmount(held.bar, 'default')}

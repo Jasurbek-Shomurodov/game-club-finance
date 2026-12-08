@@ -256,6 +256,8 @@ export interface StatTileProps extends TappableCardProps {
   tone?: MetricTone;
   icon?: LucideIcon;
   iconClassName?: string;
+  /** Colours the icon with a tone when it says which pile or business the figure is (`info` with the admin, `success` collected, `reserve`); the figure keeps `tone`. */
+  accent?: Tone;
   /** flat: no border/shadow (inside another card). soft: tinted background. */
   variant?: 'card' | 'flat' | 'soft';
   size?: 'sm' | 'md';
@@ -282,6 +284,7 @@ export function StatTile({
   tone = 'default',
   icon: Icon,
   iconClassName,
+  accent,
   variant = 'card',
   size = 'md',
   align = 'left',
@@ -294,7 +297,7 @@ export function StatTile({
   const head = (
     <>
       <div className={cn('flex items-center gap-1.5', align === 'center' && 'justify-center')}>
-        {Icon && <Icon size={13} className={cn('shrink-0 text-gray-400', iconClassName)} aria-hidden="true" />}
+        {Icon && <Icon size={13} className={cn('shrink-0', accent ? toneClasses[accent].text : 'text-gray-400', iconClassName)} aria-hidden="true" />}
         <p className="micro-label">{label}</p>
       </div>
       <p className={cn('display-tight mt-1 break-words leading-tight tabular-nums', size === 'sm' ? 'text-base' : 'text-lg', metricToneClassName[tone])}>
@@ -362,8 +365,10 @@ export function StatTile({
  * never wrapping. With `href` or `onClick` the line is its own link or button (a 36px tall target
  * with a small chevron); without, a plain line in the same place, so the figures line up.
  */
-export function StatTileRow({ icon: Icon, label, value, href, onClick, ariaLabel, nested = false }: {
+export function StatTileRow({ icon: Icon, accent, label, value, href, onClick, ariaLabel, nested = false }: {
   icon?: LucideIcon;
+  /** Colours the icon with a tone when the line is one business inside a pile (`club`, `bar`). */
+  accent?: Tone;
   label: ReactNode;
   value: ReactNode;
   href?: string;
@@ -377,7 +382,7 @@ export function StatTileRow({ icon: Icon, label, value, href, onClick, ariaLabel
   return (
     <CardShell href={href} onClick={onClick} label={tappable ? ariaLabel : undefined} chevron={false} className="min-w-0 rounded-lg px-2 py-2">
       <span className={cn('flex min-h-5 items-center gap-1 text-xs leading-5 text-gray-600', nested && 'pl-3')}>
-        {Icon && <Icon size={12} aria-hidden="true" className="shrink-0 text-gray-400" />}
+        {Icon && <Icon size={12} aria-hidden="true" className={cn('shrink-0', accent ? toneClasses[accent].text : 'text-gray-400')} />}
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <span className="shrink-0 whitespace-nowrap pl-1 text-right font-medium tabular-nums text-gray-800">{value}</span>
         {/* The chevron's column is there on every line, tappable or not, so the figures end on one edge. */}

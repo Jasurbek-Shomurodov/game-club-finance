@@ -147,7 +147,7 @@ function EmployeeCard({
   return (
     <Card as="article" padding="lg">
       <div className="mb-5 flex items-start gap-3">
-        <Avatar name={employee.name} size="lg" />
+        <Avatar name={employee.name} size="lg" tint />
         <div className="min-w-0 flex-1">
           <SectionHeading title={employee.name} />
           <div className="mt-0.5 flex items-center gap-1 text-sm text-gray-500">

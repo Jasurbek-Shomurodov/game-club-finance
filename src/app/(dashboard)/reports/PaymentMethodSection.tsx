@@ -24,6 +24,11 @@ import { MoneyTilesSkeleton, moneyTilesGridClassName, whereaboutsStackClassName 
  * tile's own tap. The reserve is one pot. Dollars held, when the club has any,
  * are a fourth tile (REP-R17). An owner can put money into the reserve from
  * here; the form is the reserve's own.
+ *
+ * Each place keeps one colour on its icon (DESIGN.md, money piles): with the
+ * admin teal (`info`), collected green (`success`), the reserve purple
+ * (`reserve`); inside "With the admin" the Game Club and bar lines carry their
+ * business (`club`, `bar`). The figures stay ink, red only below zero.
  */
 export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, methods, kassaByMethod, collectedByMethod, kassaLabel, kassaHelper, gameClubLabel, barLabel, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
   loading: boolean;
@@ -107,13 +112,14 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
               lineUp
               variant="soft"
               icon={Landmark}
+              accent="info"
               label={place(kassaLabel, kassaHelper)}
               value={<Money amount={kassa.total} currencyClassName="text-xs tracking-normal text-gray-500" />}
               rows={kassa.bar !== null ? (
                 <>
-                  <StatTileRow icon={SIDE_ICONS.gameClub} label={gameClubLabel} value={amountOf(kassa.gameClub)} />
+                  <StatTileRow icon={SIDE_ICONS.gameClub} accent="club" label={gameClubLabel} value={amountOf(kassa.gameClub)} />
                   {methodLines(kassaByMethod, kassaLabel, true)}
-                  <StatTileRow icon={SIDE_ICONS.bar} label={barLabel} value={amountOf(kassa.bar)} />
+                  <StatTileRow icon={SIDE_ICONS.bar} accent="bar" label={barLabel} value={amountOf(kassa.bar)} />
                 </>
               ) : methodLines(kassaByMethod, kassaLabel)}
               tone={toneForAmount(kassa.total, 'primary')}
@@ -124,14 +130,15 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
               lineUp
               variant="soft"
               icon={HandCoins}
+              accent="success"
               label={place(collectedLabel, collectedHelper)}
               value={<Money amount={collected} currencyClassName="text-xs tracking-normal text-gray-500" />}
               rows={methodLines(collectedByMethod, collectedLabel)}
-              tone="success"
+              tone={toneForAmount(collected, 'primary')}
               href={collectedHref}
             />
             {reserve !== null && (
-              <StatTile lineUp variant="soft" icon={PiggyBank} label={place(reserveLabel, reserveHelper)} value={<Money amount={reserve} currencyClassName="text-xs tracking-normal text-gray-500" />} href="/reserve" />
+              <StatTile lineUp variant="soft" icon={PiggyBank} accent="reserve" label={place(reserveLabel, reserveHelper)} value={<Money amount={reserve} currencyClassName="text-xs tracking-normal text-gray-500" />} href="/reserve" />
             )}
             {showUsd && (
               <StatTile

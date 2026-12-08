@@ -4,8 +4,13 @@ import { cn } from '@/lib/utils';
 
 export type InlineAlertVariant = 'info' | 'success' | 'warning' | 'danger';
 
+/**
+ * Each variant is its tone's surface: the scale's 50 at 70% over the page, a
+ * 100 hairline, 700 text and a 600 icon. Text and icon read at 4.5:1 on that
+ * fill over a card or the canvas in both themes (toneContrast.test.ts).
+ */
 const variantStyles: Record<InlineAlertVariant, { box: string; icon: string; Icon: typeof Info }> = {
-  info: { box: 'border-gray-200 bg-gray-100/70 text-gray-900', icon: 'text-gray-950', Icon: Info },
+  info: { box: 'border-info-100 bg-info-50/70 text-info-700', icon: 'text-info-600', Icon: Info },
   success: { box: 'border-success-100 bg-success-50/70 text-success-700', icon: 'text-success-600', Icon: CheckCircle2 },
   warning: { box: 'border-warning-100 bg-warning-50/70 text-warning-700', icon: 'text-warning-600', Icon: TriangleAlert },
   danger: { box: 'border-danger-100 bg-danger-50/70 text-danger-700', icon: 'text-danger-600', Icon: AlertCircle },

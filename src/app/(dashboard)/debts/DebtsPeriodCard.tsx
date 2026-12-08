@@ -82,7 +82,7 @@ export function DebtsPeriodCard({ filter, view, loading, error, onRetry, onOpen,
               <li key={debt.id} className="px-4 py-2 sm:px-5">
                 <TappableSurface chevron={false} onClick={() => onOpen(debt.id)} className="rounded-lg py-1">
                   <span className="flex items-center gap-3">
-                    <Avatar name={debt.person_name} size="sm" tone={status === 'paid' ? 'neutral' : 'primary'} />
+                    <Avatar name={debt.person_name} size="sm" tint />
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="break-words font-medium text-gray-900">{debt.person_name}</span>

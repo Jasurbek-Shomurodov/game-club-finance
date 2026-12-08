@@ -16,7 +16,7 @@
  */
 export { ActionMenu, type ActionMenuItem, type ActionMenuProps } from './ActionMenu';
 export { FilterMenu, type FilterMenuGroup, type FilterMenuOption, type FilterMenuProps } from './FilterMenu';
-export { Avatar, initialsOf } from './Avatar';
+export { AVATAR_TINTS, Avatar, avatarTintOf, initialsOf, type AvatarProps, type AvatarTint } from './Avatar';
 export { ChoiceList, type ChoiceListOption, type ChoiceListProps } from './ChoiceList';
 export { ClubLogo, DEFAULT_CLUB_LOGO } from './ClubLogo';
 export { CategoryIcon, type CategoryIconTone } from './CategoryIcon';

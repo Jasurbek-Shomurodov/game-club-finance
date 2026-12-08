@@ -251,7 +251,7 @@ export function Sidebar({
 
   const profile = (
     <>
-      <Avatar name={fullName} size="sm" />
+      <Avatar name={fullName} size="sm" tint />
       <span className="min-w-0 flex-1 text-left leading-tight">
         <span className="block truncate text-[13px] font-semibold text-gray-950">{fullName}</span>
         <span className="block truncate text-xs text-gray-500">{tTeam(`roles.${role}`)}</span>

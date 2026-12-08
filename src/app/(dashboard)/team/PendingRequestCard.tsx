@@ -30,7 +30,7 @@ export function PendingRequestCard({ member, accessControls, rejecting, busy, on
       className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-5"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <Avatar name={member.full_name} tone="neutral" />
+        <Avatar name={member.full_name} tint />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-gray-950">{member.full_name}</p>
           <p className="truncate text-xs text-gray-500">

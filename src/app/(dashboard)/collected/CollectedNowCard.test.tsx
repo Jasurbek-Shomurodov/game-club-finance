@@ -60,6 +60,14 @@ describe('CollectedNowCard', () => {
     expect(html.match(/<button[^>]*type="button"/g)?.length).toBe(5);
   });
 
+  it('marks the total with the collected pile\'s green icon and the bar tile with the bar\'s orange', () => {
+    const html = render();
+    expect(html.match(/<svg[^>]*class="[^"]*text-success-600/g)?.length).toBe(1);
+    expect(html.match(/<svg[^>]*class="[^"]*text-orange-600/g)?.length).toBe(1);
+    // Held figures keep the warning tone.
+    expect(html).toContain('text-warning-600');
+  });
+
   it('draws tiles in the same grid while loading', () => {
     const html = render(true);
     expect(html).not.toContain('2 300 000');

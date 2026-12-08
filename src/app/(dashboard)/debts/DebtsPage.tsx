@@ -708,12 +708,12 @@ export default function DebtsPage() {
                     <PresenceItem key={key} presence={presence} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
                       <TappableSurface chevron={false} onClick={() => openDetail(debt.id)} className="min-w-0 flex-1 rounded-lg">
                         <span className="flex items-center gap-3">
-                        <Avatar name={debt.person_name} />
+                        <Avatar name={debt.person_name} tint />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="break-words font-semibold text-gray-900">{debt.person_name}</p>
                             <Badge variant={statusVariant(status)} size="sm">{t(status)}</Badge>
-                            {age >= OVERDUE_DEBT_DAYS && <Badge variant="warning" size="sm">{t('ageDays', { count: age })}</Badge>}
+                            {age >= OVERDUE_DEBT_DAYS && <Badge variant="danger" size="sm">{t('ageDays', { count: age })}</Badge>}
                           </div>
                           <p className="mt-0.5 truncate text-xs text-gray-500" title={debt.comment ?? undefined}>
                             {formatDate(debt.date, locale)}
@@ -783,7 +783,7 @@ export default function DebtsPage() {
                       {/* The section is titled "Paid", so the row needs no badge: the name keeps the width on phones. */}
                       <TappableSurface chevron={false} onClick={() => openDetail(debt.id)} className="rounded-lg">
                         <span className="flex items-center gap-3">
-                        <Avatar name={debt.person_name} size="sm" tone="neutral" />
+                        <Avatar name={debt.person_name} size="sm" tint />
                         <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-0.5 sm:flex-row sm:items-center sm:justify-between">
                           <span className="min-w-0">
                             <span className="block truncate font-medium text-gray-700">{debt.person_name}</span>
