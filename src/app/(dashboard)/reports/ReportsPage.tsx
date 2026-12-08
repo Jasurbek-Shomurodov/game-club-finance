@@ -144,6 +144,7 @@ import {
   type EntryMethodSums,
 } from '@/lib/calculations/entryCollect';
 import { fetchEntryReserveMarks } from '@/lib/supabase/entryReserveMarks';
+import { fetchSalaryExpenseKinds, type SalaryExpenseKind } from '@/lib/supabase/salaryExpenseKinds';
 import { fetchEntryCollectMarks } from '@/lib/supabase/entryCollectMarks';
 import { requestCollectByMethod, type MoneyCollectionErrorCode } from '@/lib/moneyCollectionRequests';
 import { entryReserveRequestId } from '@/lib/entryReserveRequestId';
@@ -225,6 +226,12 @@ const emptyReportRows = {
    * Collect form shows its Bar row).
    */
   barTill: { now: null as number | null, onBalanceDay: null as number | null },
+  /**
+   * The period's `salary` expenses that paid an advance (197) or a loan to an
+   * employee (209), by expense id, so their rows say so; the rest are salary
+   * payments. Empty when it cannot be read.
+   */
+  salaryExpenseKinds: {} as Record<string, SalaryExpenseKind>,
   /** Exchanges and dollar expenses dated before the period, for the dollars held at its end. */
   earlierDollars: { exchanges: [] as MoneyExchangeRow[], dollarExpenses: [] as DollarExpense[] },
   /**
@@ -512,7 +519,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const supabase = createClient();
     const collectedFrom = `${range.from.slice(0, 7)}-01`;
     const balanceDay = whereaboutsDay({ from: range.from, to: range.to }, businessToday);
-    const [snapshotResult, exchangeRows, collections, dollarExpenses, reserveMoves, collectedMoves, reserveSums, tillBalance, earlierDollars, barTill] = await Promise.all([
+    const [snapshotResult, exchangeRows, collections, dollarExpenses, reserveMoves, collectedMoves, reserveSums, tillBalance, earlierDollars, barTill, salaryExpenseKinds] = await Promise.all([
       supabase.rpc('get_money_report_snapshot', {
         p_club_id: selectedClubId,
         p_range_from: range.from,
@@ -529,8 +536,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       periodIsTillBalance({ from: range.from, to: range.to }, businessToday) ? Promise.resolve(null) : loadTillBalance(selectedClubId),
       loadEarlierDollars(selectedClubId),
       loadBarTill(selectedClubId),
+      fetchSalaryExpenseKinds(supabase, selectedClubId, range.from, range.to),
     ]);
-    const collectedRows = { collectedMoves, reserveSums, tillBalance, earlierDollars, barTill };
+    const collectedRows = { collectedMoves, reserveSums, tillBalance, earlierDollars, barTill, salaryExpenseKinds };
 
     if (!snapshotResult.error) {
       const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
@@ -1383,7 +1391,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     if (activity.kind === 'income') return t('dailyClubIncome');
     if (activity.kind === 'debt_payment') return t('debtPayment');
     const category = activity.category ?? 'other';
-    const label = isKnownExpenseCategory(category) || category === 'other' ? te(category) : category;
+    // A salary expense that paid an advance or a loan to an employee is named as that, not "Salary".
+    const salaryKind = category === 'salary' && activity.id ? reportRows.salaryExpenseKinds[activity.id] : undefined;
+    const label = salaryKind
+      ? t(`salaryKinds.${salaryKind}`)
+      : isKnownExpenseCategory(category) || category === 'other' ? te(category) : category;
     return activity.paymentSource === 'bar' ? `${t('bar')} · ${label}` : label;
   }
 

@@ -571,6 +571,10 @@
       "listAll": "Jamg‘armada",
       "listPartial": "Qisman jamg‘armada"
     },
+    "salaryKinds": {
+      "advance": "Avans",
+      "loan": "Xodimga qarz"
+    },
     "entryCollect": {
       "collectAll": "Pulni olish",
       "collectMethod": "{method}ni olish",

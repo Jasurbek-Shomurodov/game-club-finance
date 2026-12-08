@@ -571,6 +571,10 @@
       "listAll": "В резерве",
       "listPartial": "Частично в резерве"
     },
+    "salaryKinds": {
+      "advance": "Аванс",
+      "loan": "Заём сотруднику"
+    },
     "entryCollect": {
       "collectAll": "Забрать деньги",
       "collectMethod": "Забрать: {method}",
