@@ -6,7 +6,7 @@ import ExcelJS from 'exceljs';
 import { test, expect } from '@playwright/test';
 import { englishCookie, expectDashboardAmount, expectGameClubExpenses, open, openCommandPalette, pageText, resetDatabase, restAs, signIn, uzs, openTab } from './helpers.mjs';
 import { clubs, dailyCash, debts, expected, expenses, products, purchase, today } from './fixture.mjs';
-import { accounts, pendingAccount, serviceKey, storageStatePath, supabaseUrl } from './settings.mjs';
+import { accounts, appUrl, pendingAccount, serviceKey, storageStatePath, supabaseUrl } from './settings.mjs';
 
 test.beforeEach(async () => { await resetDatabase(); });
 
@@ -2030,6 +2030,12 @@ test.describe('as a viewer', () => {
 test.describe('a visitor of the public site', () => {
   test.use({ storageState: { cookies: [{ name: englishCookie.name, value: englishCookie.value, domain: 'localhost', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] } });
 
+  /** Public reads are cached for a minute; an owner's save clears them (POST /api/showcase/refresh). */
+  async function refreshPublicPages(playwright) {
+    const owner = await playwright.request.newContext({ baseURL: appUrl, storageState: storageStatePath('owner') });
+    try { expect((await owner.post('/api/showcase/refresh')).status()).toBe(204); } finally { await owner.dispose(); }
+  }
+
   test('PUB-001 an unknown club page is a 404 in the public site\'s look, with a way home and no admin link', async ({ page }) => {
     const response = await page.goto('/club/no-such-club');
     expect(response.status()).toBe(404);
@@ -2170,6 +2176,86 @@ test.describe('a visitor of the public site', () => {
       await page.keyboard.press('Escape');
       await expect(form).toHaveCount(0);
       expect(errors).toEqual([]);
+    });
+
+    test('PUB-004 the prices page lists each club\'s prices under one heading, and the home and club pages link to it', async ({ page, playwright }) => {
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      const slug = `e2e-list-${Date.now().toString(36)}`;
+      const settings = { slug, is_published: true, address: 'E2E street 1', opening_hours: '24/7', telegram_url: 'https://t.me/e2e_arcade' };
+      const updated = await restAs(accounts.owner, 'PATCH', `club_showcases?club_id=eq.${clubs.arcade.id}`, settings);
+      expect(updated.status).toBe(200);
+      if ((await updated.json()).length === 0) {
+        expect((await restAs(accounts.owner, 'POST', 'club_showcases', { club_id: clubs.arcade.id, ...settings })).status).toBe(201);
+      }
+      expect((await restAs(accounts.owner, 'POST', 'showcase_pc_zones', { club_id: clubs.arcade.id, name: 'Standard', pc_count: 20, price_per_hour: 10000 })).status).toBe(201);
+      expect((await restAs(accounts.owner, 'POST', 'showcase_offers', { club_id: clubs.arcade.id, title: 'Standard · 3 hours', price: 25000, sort_order: 1 })).status).toBe(201);
+      // The landing brand (PUBLIC_SITE_BRAND_SLUG, by default pixel-gaming) lists the owner's published clubs.
+      expect((await restAs(accounts.owner, 'POST', 'showcase_brands', { owner_id: accounts.owner.id, slug: 'pixel-gaming', name: 'E2E Pixel', is_published: true })).status).toBe(201);
+      // Public reads are cached for a minute and earlier visits found no landing brand; an owner's save clears them.
+      await refreshPublicPages(playwright);
+      try {
+        const response = await page.goto('/prices');
+        expect(response.status()).toBe(200);
+        // One heading says what a search asks for; the title adds what is priced.
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Prices at the E2E Pixel gaming club in Tashkent');
+        await expect(page).toHaveTitle('Prices — E2E Pixel gaming club, Tashkent: hourly rates and packages');
+        await expect(page.getByText('An hour of play from 10 000 UZS. Open 24/7.')).toBeVisible();
+        // Each club: its name, then the same price list its own page shows (a small table per zone on a phone).
+        const club = page.locator(`#prices-${slug}`);
+        await expect(club.getByRole('heading', { level: 2 })).toHaveText(clubs.arcade.name);
+        const standard = club.getByRole('table', { name: 'Standard' });
+        await expect(standard.getByRole('row').filter({ hasText: 'One hour' })).toContainText('10 000');
+        await expect(standard.getByRole('row').filter({ hasText: '3 hours' })).toContainText('save 5 000');
+        await expect(club.getByRole('link', { name: `About the club: ${clubs.arcade.name}` })).toHaveAttribute('href', `/club/${slug}`);
+        await expect(club.getByRole('button', { name: `Book a seat: ${clubs.arcade.name}` })).toBeVisible();
+        // The name in the bar goes home; the page fits the phone.
+        await expect(page.getByRole('banner').getByRole('link', { name: 'E2E Pixel' })).toHaveAttribute('href', '/');
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+        // The brand page's and the club page's footers lead here.
+        expect((await page.goto('/')).status()).toBe(200);
+        await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Price list' })).toHaveAttribute('href', '/prices');
+        expect((await page.goto(`/club/${slug}`)).status()).toBe(200);
+        await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Price list' })).toHaveAttribute('href', '/prices');
+        expect(errors).toEqual([]);
+      } finally {
+        // Later tests must not find this landing brand in the minute-long public cache.
+        await restAs(accounts.owner, 'DELETE', `showcase_brands?owner_id=eq.${accounts.owner.id}&slug=eq.pixel-gaming`);
+        await refreshPublicPages(playwright);
+      }
+    });
+
+    test('PUB-005 the prices page is a real 404 when the landing brand is not published or no club has a price list', async ({ page, playwright }) => {
+      // No landing brand at all.
+      await refreshPublicPages(playwright);
+      expect((await page.goto('/prices')).status()).toBe(404);
+      await expect(page.getByRole('heading', { name: 'Page not found', level: 1 })).toBeVisible();
+
+      const slug = `e2e-noprice-${Date.now().toString(36)}`;
+      const settings = { slug, is_published: true, address: 'E2E street 1' };
+      const updated = await restAs(accounts.owner, 'PATCH', `club_showcases?club_id=eq.${clubs.arcade.id}`, settings);
+      expect(updated.status).toBe(200);
+      if ((await updated.json()).length === 0) {
+        expect((await restAs(accounts.owner, 'POST', 'club_showcases', { club_id: clubs.arcade.id, ...settings })).status).toBe(201);
+      }
+      try {
+        // The brand is not published yet.
+        expect((await restAs(accounts.owner, 'POST', 'showcase_brands', { owner_id: accounts.owner.id, slug: 'pixel-gaming', name: 'E2E Pixel', is_published: false })).status).toBe(201);
+        await refreshPublicPages(playwright);
+        expect((await page.goto('/prices')).status()).toBe(404);
+        // Published, with a published club that has no price list.
+        expect((await restAs(accounts.owner, 'PATCH', `showcase_brands?owner_id=eq.${accounts.owner.id}&slug=eq.pixel-gaming`, { is_published: true })).status).toBe(200);
+        await refreshPublicPages(playwright);
+        expect((await page.goto('/')).status()).toBe(200);
+        await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Price list' })).toHaveCount(0);
+        expect((await page.goto('/prices')).status()).toBe(404);
+        await expect(page.getByRole('heading', { name: 'Page not found', level: 1 })).toBeVisible();
+      } finally {
+        await restAs(accounts.owner, 'DELETE', `showcase_brands?owner_id=eq.${accounts.owner.id}&slug=eq.pixel-gaming`);
+        await refreshPublicPages(playwright);
+      }
     });
   });
 });

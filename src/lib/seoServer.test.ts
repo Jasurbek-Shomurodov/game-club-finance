@@ -9,6 +9,11 @@ vi.mock('next-intl/server', () => ({
     if (key === 'seo.title') return `${values?.name} — Toshkentdagi kompyuter klubi`;
     if (key === 'seo.brandTitle') return `${values?.name} — ${values?.count === 1 ? 'Toshkentdagi kompyuter klubi' : 'Toshkentdagi kompyuter klublari'}: narxlar`;
     if (key === 'seo.clubTitle') return `${values?.name} kompyuter klubi · ${values?.branch}, Toshkent`;
+    if (key === 'prices.metaTitle') return `Narxlar — ${values?.brand} (${values?.count}), Toshkent: ${values?.packages === 'yes' ? 'soat va paketlar' : 'soat narxi'}`;
+    if (key === 'prices.metaDescription') return `${values?.brand}, Toshkent: bir soat narxi — ${values?.clubs}.`;
+    if (key === 'prices.metaClub') return `${values?.club} — ${values?.price} dan`;
+    if (key === 'pricesDescription') return 'Zonalar bo‘yicha soatlik tariflar';
+    if (key === 'currency') return "so'm";
     return 'Default tagline';
   },
 }));
@@ -80,5 +85,35 @@ describe('public page metadata', () => {
     const branchMeta = await seo.clubMetadata({ ...club, branch_name: 'Chilonzor' } as PublicShowcase);
     expect(branchMeta.title).toBe('Pixel Gaming kompyuter klubi · Chilonzor, Toshkent');
     expect(branchMeta.openGraph).toMatchObject({ title: 'Pixel Gaming kompyuter klubi · Chilonzor, Toshkent' });
+  });
+
+  it('names the prices page by its clubs and what an hour costs in each, with the brand\'s card', async () => {
+    const seo = await load({ PUBLIC_SITE_BRAND_SLUG: 'pixel-gaming' });
+    const zone = (price: number | null) => ({ id: 'z', kind: 'pc', name: 'Standard', pc_count: 10, price_per_hour: price });
+    const square = { ...club, slug: 'square', branch_name: 'Chilonzor', zones: [zone(15000)], offers: [] } as unknown as PublicShowcase;
+    const algoritm = { ...club, slug: 'algoritm', branch_name: 'Algoritm', zones: [zone(12000)], offers: [{ id: 'o', title: 'Standard · 3 hours', description: null, badge: null, price: 30000, time_window: null }] } as unknown as PublicShowcase;
+    const empty = { ...club, slug: 'empty', zones: [zone(null)], offers: [] } as unknown as PublicShowcase;
+    const meta = await seo.pricesMetadata({ ...brand, clubs: [square, empty, algoritm] } as PublicBrand);
+    expect(meta).toMatchObject({
+      title: 'Narxlar — Pixel Gaming (2), Toshkent: soat va paketlar',
+      description: 'Pixel Gaming, Toshkent: bir soat narxi — Chilonzor — 15 000 so\'m dan; Algoritm — 12 000 so\'m dan.',
+      robots: { index: true },
+      alternates: { canonical: '/prices?lang=uz', languages: { ru: '/prices', uz: '/prices?lang=uz', en: '/prices?lang=en', 'x-default': '/prices' } },
+    });
+    expect(meta.openGraph?.images).toEqual([{ url: '/og/brand/pixel-gaming/uz.png', width: 1200, height: 630, alt: meta.title }]);
+    // Only specials without an hourly rate: the plain description, and no packages promised unless priced.
+    const combo = { ...club, slug: 'combo', zones: [], offers: [{ id: 'c', title: 'Pizza night', description: null, badge: null, price: null, time_window: null }] } as unknown as PublicShowcase;
+    expect(await seo.pricesMetadata({ ...brand, clubs: [combo] } as PublicBrand)).toMatchObject({ title: 'Narxlar — Pixel Gaming (1), Toshkent: soat narxi', description: 'Zonalar bo‘yicha soatlik tariflar' });
+  });
+
+  it('links the prices page only from the landing brand, and only when a club has prices', async () => {
+    const seo = await load({ PUBLIC_SITE_BRAND_SLUG: 'pixel-gaming' });
+    const priced = { ...club, zones: [{ id: 'z', kind: 'pc', name: 'Standard', pc_count: 10, price_per_hour: 15000 }], offers: [] } as unknown as PublicShowcase;
+    expect(await seo.pricesPageHref({ slug: 'pixel-gaming', clubs: [priced] })).toBe('/prices');
+    requestHeaders.set('x-app-locale', 'en');
+    expect(await seo.pricesPageHref({ slug: 'pixel-gaming', clubs: [priced] })).toBe('/prices?lang=en');
+    expect(await seo.pricesPageHref({ slug: 'other-brand', clubs: [priced] })).toBeNull();
+    expect(await seo.pricesPageHref({ slug: 'pixel-gaming', clubs: [{ ...priced, zones: [] } as PublicShowcase] })).toBeNull();
+    expect(await seo.pricesPageHref(null)).toBeNull();
   });
 });

@@ -22,6 +22,8 @@ describe('public site routing', () => {
     expect(routePublicSite('pixelgaming.uz', '/club/chilonzor', '', config)).toEqual({ kind: 'pass' });
     expect(routePublicSite('pixelgaming.uz', '/brand/pixel-gaming', '', config)).toEqual({ kind: 'pass' });
     expect(routePublicSite('pixelgaming.uz', '/privacy', '', config)).toEqual({ kind: 'pass' });
+    expect(routePublicSite('www.pixelgaming.uz', '/prices', '?lang=uz', config)).toEqual({ kind: 'pass' });
+    expect(routePublicSite('pixelgaming.uz', '/prices-old', '', config)).toMatchObject({ kind: 'redirect' });
     expect(routePublicSite('pixelgaming.uz', '/privacy-admin', '', config)).toMatchObject({ kind: 'redirect' });
   });
 

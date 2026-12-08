@@ -2760,6 +2760,7 @@
     "footerContact": "Contact info",
     "footerHome": "Home",
     "footerAllClubs": "All clubs",
+    "footerPrices": "Price list",
     "footerOpen": "Open {hours}.",
     "footerRights": "All rights reserved.",
     "footerPrivacy": "Privacy policy",
@@ -2889,7 +2890,17 @@
     },
     "photoAlt": "{club} — gaming club, {place}",
     "photoAltPlain": "{club} — gaming club",
-    "logoAlt": "{name} logo"
+    "logoAlt": "{name} logo",
+    "prices": {
+      "title": "{count, plural, =1 {Prices at the {brand} gaming club in Tashkent} other {Prices at {brand} gaming clubs in Tashkent}}",
+      "introFrom": "An hour of play from {price}.",
+      "introHours": "{count, plural, =1 {Open {hours}.} other {Every club is open {hours}.}}",
+      "aboutClub": "About the club",
+      "aboutClubLabel": "About the club: {club}",
+      "metaTitle": "Prices — {brand} {count, plural, =1 {gaming club} other {gaming clubs}}, Tashkent{packages, select, yes {: hourly rates and packages} other {: hourly rates}}",
+      "metaDescription": "What an hour costs at {brand} in Tashkent: {clubs}.",
+      "metaClub": "{club} from {price}"
+    }
   },
   "history": {
     "title": "Edit history",

@@ -7,6 +7,27 @@ export interface SitemapEntry {
   alternates?: Record<string, string>;
 }
 
+/** A page of the public site as the sitemap lists it, before the origin and language alternates are added. */
+export interface SitemapPage {
+  path: string;
+  changeFrequency: NonNullable<SitemapEntry['changeFrequency']>;
+  priority: number;
+}
+
+/**
+ * Every page of the public site: the home page, the prices page (only while
+ * some club has a price list, else it is a 404), each published club and the
+ * privacy policy.
+ */
+export function publicSitemapPages(input: { clubSlugs: string[]; hasPrices: boolean }): SitemapPage[] {
+  return [
+    { path: '/', changeFrequency: 'weekly', priority: 1 },
+    ...(input.hasPrices ? [{ path: '/prices', changeFrequency: 'weekly' as const, priority: 0.7 }] : []),
+    ...input.clubSlugs.map((slug) => ({ path: `/club/${slug}`, changeFrequency: 'weekly' as const, priority: 0.8 })),
+    { path: '/privacy', changeFrequency: 'yearly', priority: 0.2 },
+  ];
+}
+
 function escapeXml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }

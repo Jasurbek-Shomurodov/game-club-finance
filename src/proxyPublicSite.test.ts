@@ -23,6 +23,18 @@ describe('public site host in the proxy', () => {
     expect(response.headers.get('location')).toBeNull();
   });
 
+  it('serves the prices page on the public host and to signed-out visitors of the admin host', async () => {
+    const proxy = await loadProxy();
+    const response = await proxy(request('https://pixelgaming.uz/prices?lang=uz'));
+    expect(response.headers.get('location')).toBeNull();
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+    // The page's language reaches src/i18n.ts as a request header, and only the public messages are sent.
+    expect(response.headers.get('x-middleware-request-x-app-locale')).toBe('uz');
+    expect(response.headers.get('x-middleware-request-x-site-section')).toBe('public');
+    const admin = await proxy(request('https://admin.pixelgaming.uz/prices'));
+    expect(admin.headers.get('location')).toBeNull();
+  });
+
   it('sends the dashboard on the public host to the admin host', async () => {
     const proxy = await loadProxy();
     const response = await proxy(request('https://pixelgaming.uz/daily-cash'));

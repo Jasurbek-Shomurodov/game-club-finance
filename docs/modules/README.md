@@ -52,7 +52,7 @@ these files say what each page already promises.
 | Manage | [settings.md](settings.md) | `/settings` | `SET` |
 | Manage | [showcase-admin.md](showcase-admin.md) | `/showcase`, `/showcase/games`, `/showcase/google`, `/showcase/brand` | `SHOW` |
 | Manage | [test-checklist.md](test-checklist.md) | `/test-checklist` | `TCHK` |
-| Public | [public-site.md](public-site.md) | `pixelgaming.uz`: `/`, `/club/*`, `/brand`, `/privacy` | `PUB` |
+| Public | [public-site.md](public-site.md) | `pixelgaming.uz`: `/`, `/club/*`, `/brand`, `/prices`, `/privacy` | `PUB` |
 | Bot | [telegram-report.md](telegram-report.md) | daily PNG report, cron, delivery | `TG` |
 
 Redirect-only routes (`/expense`, `/expenses`, `/balance`, `/income`) are

@@ -184,12 +184,17 @@ update any spec that asserts them.
    repeated here (render the FAQ without its JSON-LD, or omit the FAQ block
    if the component cannot do that).
 4. `PUBLIC_PAGES` + `/prices`; sitemap entry (`weekly`, 0.7) with alternates;
-   IndexNow payload includes `/prices` in every language; footer "Pages"
+   IndexNow payload includes `/prices` in every language (only when the
+   sitemap lists it: some club has a price list); footer "Pages"
    column on brand and club pages gets "Prices" → localized `/prices`
    (`footer.prices` message; reuse an existing "Prices" label if there is
    one).
-5. `loading.tsx` with a page-specific skeleton (`PricesSkeleton`, wrapped in
-   `SkeletonStatus`) matching: heading, intro, two table blocks.
+5. ~~`loading.tsx` with a page-specific skeleton (`PricesSkeleton`, wrapped in
+   `SkeletonStatus`) matching: heading, intro, two table blocks.~~ Dropped in
+   review: a route-level `loading.tsx` starts streaming before `notFound()`
+   runs, so an empty `/prices` answered HTTP 200 instead of 404. Like the club
+   and brand pages, `/prices` has no loading state; e2e PUB-005 checks the
+   404 status.
 6. Tests: `publicSite.test.ts`, `proxyPublicSite.test.ts` (`/prices` passes on
    the public host), `sitemapXml`/route expectations, `indexNow.test.ts`;
    e2e: extend the public-site spec (PUB-00x) to open `/prices`, see the H1

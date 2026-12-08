@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import { getLocale } from 'next-intl/server';
 import { BrandView } from '@/components/showcase/BrandView';
 import { BrandJsonLd } from '@/components/showcase/BrandJsonLd';
-import { brandMetadata } from '@/lib/seoServer';
+import { brandMetadata, pricesPageHref } from '@/lib/seoServer';
 import { fetchPublicBrand } from '@/lib/supabase/publicShowcase';
 
 // The visitor's language picks the headline and description; cached per request.
@@ -28,7 +28,7 @@ export default async function PublicBrandPage({ params }: PageProps) {
   return (
     <>
       <BrandJsonLd brand={brand} />
-      <BrandView brand={brand} />
+      <BrandView brand={brand} pricesHref={await pricesPageHref(brand)} />
     </>
   );
 }

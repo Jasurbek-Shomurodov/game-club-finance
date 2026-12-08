@@ -3,8 +3,10 @@ import 'server-only';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { formatCurrency } from '@/lib/formatters';
 import { landingBrandSlug, publicSiteOrigin, readPublicSiteConfig } from '@/lib/publicSite';
-import { brandLogoUrl, logoIcons, type PublicBrand, type PublicShowcase } from '@/lib/showcase';
+import { PRICES_PATH, pricesPageFacts } from '@/lib/pricesPage';
+import { brandLogoUrl, clubLabel, logoIcons, type PublicBrand, type PublicShowcase } from '@/lib/showcase';
 import { languageAlternates, localizedPath, openGraphLocale, snippetText } from '@/lib/seo';
 import { OG_CARD_HEIGHT, OG_CARD_WIDTH, ogCardPath, type OgCardKind } from '@/lib/ogCard';
 import { isSupportedLocale, DEFAULT_LOCALE, LOCALE_HEADER } from '@/lib/locale';
@@ -99,6 +101,36 @@ export async function clubMetadata(club: PublicShowcase): Promise<Metadata> {
     card: { kind: 'club', slug: club.slug },
     icons: logoIcons(club.logo_url),
   });
+}
+
+/**
+ * The prices page (/prices) for the landing brand: the title names the brand,
+ * the city and what is priced; the snippet says what an hour costs in each
+ * club. The link preview is the brand's card.
+ */
+export async function pricesMetadata(brand: PublicBrand): Promise<Metadata> {
+  const [t, tc] = await Promise.all([getTranslations('publicShowcase'), getTranslations('common')]);
+  const facts = pricesPageFacts(brand);
+  const clubs = facts.clubFrom
+    .map(({ club, from }) => t('prices.metaClub', { club: clubLabel(club), price: `${formatCurrency(from)} ${tc('currency')}` }))
+    .join('; ');
+  return publicMetadata({
+    title: t('prices.metaTitle', { brand: brand.name, count: facts.clubs.length, packages: facts.hasPackages ? 'yes' : 'no' }),
+    description: snippetText(clubs ? t('prices.metaDescription', { brand: brand.name, clubs }) : t('pricesDescription')),
+    path: PRICES_PATH,
+    card: { kind: 'brand', slug: brand.slug },
+    icons: logoIcons(brandLogoUrl(brand)),
+  });
+}
+
+/**
+ * Where a footer's "Price list" link goes: the prices page in the address
+ * language, only when it shows this brand (the landing one) and some club has
+ * a price list; null when there is no such page to link to.
+ */
+export async function pricesPageHref(brand: Pick<PublicBrand, 'slug' | 'clubs'> | null): Promise<string | null> {
+  if (!brand || brandPath(brand.slug) !== '/' || pricesPageFacts(brand).clubs.length === 0) return null;
+  return localizedHref(PRICES_PATH);
 }
 
 /** Indexable metadata for a plain public page such as the privacy policy. */

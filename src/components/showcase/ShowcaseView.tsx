@@ -16,7 +16,11 @@ import { SectionTiles, firstImage } from './ShowcaseSections';
 import { localizedHref } from '@/lib/seoServer';
 
 /** The public page of one club: /club/<slug>. */
-export async function ShowcaseView({ showcase }: { showcase: PublicShowcase }) {
+export async function ShowcaseView({ showcase, pricesHref = null }: {
+  showcase: PublicShowcase;
+  /** The prices page of the brand this club belongs to (pricesPageHref); null when there is none. */
+  pricesHref?: string | null;
+}) {
   const t = await getTranslations('publicShowcase');
   const tc = await getTranslations('common');
   const allClubsHref = await localizedHref('/');
@@ -225,7 +229,12 @@ export async function ShowcaseView({ showcase }: { showcase: PublicShowcase }) {
         phone={showcase.phone}
         email={showcase.email}
         socials={{ telegram: showcase.telegram_url, instagram: showcase.instagram_url, youtube: showcase.youtube_url }}
-        pages={[{ href: '#top', label: t('footerHome') }, ...navLinks.filter((link) => link.href !== '#contacts'), { href: allClubsHref, label: t('footerAllClubs') }]}
+        pages={[
+          { href: '#top', label: t('footerHome') },
+          ...navLinks.filter((link) => link.href !== '#contacts'),
+          ...(pricesHref ? [{ href: pricesHref, label: t('footerPrices') }] : []),
+          { href: allClubsHref, label: t('footerAllClubs') },
+        ]}
         help={[
           { href: '#contacts', label: t('howToFind') },
           ...(showcase.telegram_url ? [{ href: showcase.telegram_url, label: t('bookTelegram'), external: true }] : []),

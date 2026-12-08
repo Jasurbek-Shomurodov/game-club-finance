@@ -13,7 +13,13 @@ import { SectionTitle } from './ShowcaseParts';
  * games. The same text goes into FAQPage structured data, which search
  * engines can show as answers.
  */
-export async function ShowcaseFaq({ club, brand, id }: { club?: PublicShowcase; brand?: PublicBrand; id?: string }) {
+export async function ShowcaseFaq({ club, brand, id, structuredData = true }: {
+  club?: PublicShowcase;
+  brand?: PublicBrand;
+  id?: string;
+  /** False where the same questions are already FAQPage data on another page (the prices page repeats the brand's). */
+  structuredData?: boolean;
+}) {
   const [t, tc, locale] = await Promise.all([getTranslations('publicShowcase'), getTranslations('common'), getLocale()]);
   const money = (amount: number) => `${formatCurrency(amount, locale)} ${tc('currency')}`;
   const name = { club: club?.club_name ?? brand?.name ?? '' };
@@ -74,7 +80,7 @@ export async function ShowcaseFaq({ club, brand, id }: { club?: PublicShowcase; 
 
   return (
     <section id={id} className="relative scroll-mt-16 px-4 py-20 sm:px-6 sm:py-24 lg:px-8">
-      <JsonLd data={faqPageJsonLd(items)} />
+      {structuredData && <JsonLd data={faqPageJsonLd(items)} />}
       <div className="relative mx-auto max-w-3xl">
         <SectionTitle eyebrow={t('faq.eyebrow')} title={t('faq.title')} description={t('faq.description')} />
         <div className="space-y-3">

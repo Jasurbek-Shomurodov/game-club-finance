@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sitemapXml } from './sitemapXml';
+import { publicSitemapPages, sitemapXml } from './sitemapXml';
 
 describe('sitemapXml', () => {
   it('links the browser stylesheet and escapes hreflang URLs', () => {
@@ -15,5 +15,21 @@ describe('sitemapXml', () => {
 
   it('is a valid empty urlset when there are no pages', () => {
     expect(sitemapXml([])).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n</urlset>');
+  });
+});
+
+describe('publicSitemapPages', () => {
+  it('lists the home page, the prices page, each club and the privacy policy', () => {
+    expect(publicSitemapPages({ clubSlugs: ['square', 'algoritm'], hasPrices: true })).toEqual([
+      { path: '/', changeFrequency: 'weekly', priority: 1 },
+      { path: '/prices', changeFrequency: 'weekly', priority: 0.7 },
+      { path: '/club/square', changeFrequency: 'weekly', priority: 0.8 },
+      { path: '/club/algoritm', changeFrequency: 'weekly', priority: 0.8 },
+      { path: '/privacy', changeFrequency: 'yearly', priority: 0.2 },
+    ]);
+  });
+
+  it('leaves the prices page out while no club has a price list', () => {
+    expect(publicSitemapPages({ clubSlugs: [], hasPrices: false }).map((page) => page.path)).toEqual(['/', '/privacy']);
   });
 });

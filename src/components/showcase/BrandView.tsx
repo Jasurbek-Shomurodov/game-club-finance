@@ -25,7 +25,11 @@ const CLUBS_ANCHOR = 'clubs';
  * puts every club within one tap of booking, a route or a call. Below, a club
  * switch decides whose prices, hardware, games, photos and map are shown.
  */
-export async function BrandView({ brand }: { brand: PublicBrand }) {
+export async function BrandView({ brand, pricesHref = null }: {
+  brand: PublicBrand;
+  /** The prices page in the address language (pricesPageHref); null when there is none for this brand. */
+  pricesHref?: string | null;
+}) {
   const t = await getTranslations('publicShowcase');
   const tc = await getTranslations('common');
   const totals = brandInsights(brand);
@@ -127,7 +131,12 @@ export async function BrandView({ brand }: { brand: PublicBrand }) {
           instagram: brand.instagram_url,
           youtube: brand.youtube_url,
         }}
-        pages={[{ href: '#top', label: t('footerHome') }, { href: '#locations', label: t('navLocations') }, ...sections]}
+        pages={[
+          { href: '#top', label: t('footerHome') },
+          { href: '#locations', label: t('navLocations') },
+          ...sections,
+          ...(pricesHref ? [{ href: pricesHref, label: t('footerPrices') }] : []),
+        ]}
         help={[
           ...(hasFaq ? [{ href: '#faq', label: t('faq.nav') }] : []),
           ...brand.clubs.flatMap((club) => (club.telegram_url ? [{ href: club.telegram_url, label: t('bookTelegramClub', { club: clubLabel(club) }), external: true }] : [])),

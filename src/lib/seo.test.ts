@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicBrand, PublicShowcase } from '@/lib/showcase';
-import { brandPageJsonLd, breadcrumbJsonLd, clubCity, clubPageJsonLd, languageAlternates, localizedPath, offerCatalogJsonLd, openGraphLocale, openingHoursSpecification, serializeJsonLd, snippetText, streetAddress } from './seo';
+import { brandPageJsonLd, breadcrumbJsonLd, clubCity, clubPageJsonLd, languageAlternates, localizedPath, offerCatalogJsonLd, openGraphLocale, openingHoursSpecification, pricesPageJsonLd, serializeJsonLd, snippetText, streetAddress } from './seo';
 
 const club: PublicShowcase = {
   club_name: 'Pixel Gaming',
@@ -177,6 +177,36 @@ describe('breadcrumbJsonLd', () => {
         { '@type': 'ListItem', position: 1, name: 'Главная', item: 'https://www.pixelgaming.uz/' },
         { '@type': 'ListItem', position: 2, name: 'Pixel Gaming · Чиланзар', item: 'https://www.pixelgaming.uz/club/algoritm' },
       ],
+    });
+  });
+});
+
+describe('pricesPageJsonLd', () => {
+  it('gathers each listed club\'s price list under the page, named and linked to the club', () => {
+    const bare = { ...club, zones: [{ ...club.zones[0], price_per_hour: null }], offers: [] } as PublicShowcase;
+    const data = pricesPageJsonLd(
+      { name: 'Цены компьютерных клубов Pixel Gaming в Ташкенте', url: 'https://www.pixelgaming.uz/prices' },
+      [
+        { club, name: 'Pixel Gaming · Чиланзар', url: 'https://www.pixelgaming.uz/club/algoritm' },
+        // A club with nothing priced in the catalog adds no empty list.
+        { club: bare, name: 'Empty', url: 'https://www.pixelgaming.uz/club/empty' },
+      ],
+      'ru',
+    );
+    expect(data).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'OfferCatalog',
+      name: 'Цены компьютерных клубов Pixel Gaming в Ташкенте',
+      url: 'https://www.pixelgaming.uz/prices',
+      itemListElement: [{
+        '@type': 'OfferCatalog',
+        name: 'Pixel Gaming · Чиланзар',
+        url: 'https://www.pixelgaming.uz/club/algoritm',
+        itemListElement: [
+          { '@type': 'Offer', name: 'Standard — 1 час', price: 10000, priceCurrency: 'UZS', unitText: 'HOUR' },
+          { '@type': 'Offer', name: 'PS5 — 1 час', price: 50000, priceCurrency: 'UZS', unitText: 'HOUR' },
+        ],
+      }],
     });
   });
 });

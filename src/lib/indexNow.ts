@@ -12,9 +12,12 @@ export const INDEXNOW_KEY = '848e92e7b8d30016abab661e38933d8c';
 export const INDEXNOW_KEY_PATH = '/indexnow-key.txt';
 export const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow';
 
-/** Every language version of the home page and each published club. */
-export function indexNowPayload(origin: string, clubSlugs: string[]) {
-  const paths = ['/', ...clubSlugs.map((slug) => `/club/${slug}`)];
+/**
+ * Every language version of the home page, each published club and, when
+ * `hasPrices` (the sitemap lists it), the prices page.
+ */
+export function indexNowPayload(origin: string, clubSlugs: string[], hasPrices: boolean) {
+  const paths = ['/', ...(hasPrices ? ['/prices'] : []), ...clubSlugs.map((slug) => `/club/${slug}`)];
   return {
     host: new URL(origin).host,
     key: INDEXNOW_KEY,

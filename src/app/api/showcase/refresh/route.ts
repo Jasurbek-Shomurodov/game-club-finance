@@ -3,6 +3,7 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { PUBLIC_SHOWCASE_TAG, fetchPublicBrand } from '@/lib/supabase/publicShowcase';
 import { INDEXNOW_ENDPOINT, indexNowPayload } from '@/lib/indexNow';
+import { pricesPageFacts } from '@/lib/pricesPage';
 import { landingBrandSlug, publicSiteOrigin, readPublicSiteConfig } from '@/lib/publicSite';
 
 /** Asks Bing and Yandex to recrawl the public pages. Best effort: a failure only means they find the change later. */
@@ -14,7 +15,12 @@ async function pingSearchEngines() {
   await fetch(INDEXNOW_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify(indexNowPayload(origin, brand?.clubs.map((club) => club.slug) ?? [])),
+    // /prices only when the sitemap lists it: some club has a price list.
+    body: JSON.stringify(indexNowPayload(
+      origin,
+      brand?.clubs.map((club) => club.slug) ?? [],
+      brand ? pricesPageFacts(brand).clubs.length > 0 : false,
+    )),
   }).catch(() => undefined);
 }
 

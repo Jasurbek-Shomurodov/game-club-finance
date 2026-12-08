@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatPhone, intlLocaleFor } from '@/lib/formatters';
 import {
-  buildPriceMatrix, clubLabel, mapLinks, telHref, yandexMapWidgetUrl,
+  buildPriceMatrix, clubLabel, hasPriceList, mapLinks, telHref, yandexMapWidgetUrl,
   zonePriceCard, type PriceCell, type PublicShowcase, type ShowcaseAmenity,
 } from '@/lib/showcase';
 import { BookingButton, type BookingClub } from './BookingButton';
@@ -179,8 +179,7 @@ export async function PriceTable({ club, heading: Heading = 'h4' }: { club: Publ
 
 /** Whether the club has anything to show in a price list. */
 export function hasPrices(club: PublicShowcase): boolean {
-  const matrix = buildPriceMatrix(club.offers, club.zones);
-  return matrix.rows.length > 0 || matrix.specials.length > 0;
+  return hasPriceList(club);
 }
 
 const AMENITY_ICONS: Record<ShowcaseAmenity, LucideIcon> = {

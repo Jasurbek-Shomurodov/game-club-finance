@@ -1140,6 +1140,12 @@ export function buildPriceMatrix(offers: PublicShowcaseOffer[], zones: Array<Pic
   return { columns, rows, specials };
 }
 
+/** Whether a club has anything to show in a price list: a priced zone, package or special. */
+export function hasPriceList(club: Pick<PublicShowcase, 'offers' | 'zones'>): boolean {
+  const matrix = buildPriceMatrix(club.offers, club.zones);
+  return matrix.rows.length > 0 || matrix.specials.length > 0;
+}
+
 /** One package of a zone on a phone card. */
 export interface ZonePriceLine {
   key: string;

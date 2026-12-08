@@ -9,7 +9,7 @@ import { getLocale } from 'next-intl/server';
 import { BrandView } from '@/components/showcase/BrandView';
 import { BrandJsonLd } from '@/components/showcase/BrandJsonLd';
 import { landingBrandSlug, readPublicSiteConfig } from '@/lib/publicSite';
-import { brandMetadata } from '@/lib/seoServer';
+import { brandMetadata, pricesPageHref } from '@/lib/seoServer';
 import { fetchPublicBrand } from '@/lib/supabase/publicShowcase';
 
 const loadLandingBrand = cache(async () => fetchPublicBrand(landingBrandSlug(readPublicSiteConfig(process.env)), await getLocale()));
@@ -27,7 +27,7 @@ export default async function LandingPage() {
   return (
     <>
       <BrandJsonLd brand={brand} />
-      <BrandView brand={brand} />
+      <BrandView brand={brand} pricesHref={await pricesPageHref(brand)} />
     </>
   );
 }

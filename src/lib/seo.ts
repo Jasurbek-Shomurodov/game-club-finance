@@ -172,6 +172,22 @@ export function breadcrumbJsonLd(items: Array<{ name: string; url: string }>): J
   };
 }
 
+/**
+ * The prices page: the club price lists it shows, each the same OfferCatalog
+ * the club's own page carries, named after the club and linked to its page.
+ */
+export function pricesPageJsonLd(
+  page: { name: string; url: string },
+  clubs: Array<{ club: Pick<PublicShowcase, 'zones' | 'offers'>; name: string; url: string }>,
+  locale: SupportedLocale = DEFAULT_LOCALE,
+): JsonLd {
+  const catalogs = clubs.flatMap(({ club, name, url }) => {
+    const catalog = offerCatalogJsonLd(club, locale);
+    return catalog ? [{ ...catalog, name, url }] : [];
+  });
+  return { '@context': 'https://schema.org', '@type': 'OfferCatalog', name: page.name, url: page.url, itemListElement: catalogs };
+}
+
 /** The brand page: the organization, its website and every published club. */
 export function brandPageJsonLd(brand: PublicBrand, url: string, clubUrl: (slug: string) => string, logoUrl: string | null, locale: SupportedLocale = DEFAULT_LOCALE): JsonLd {
   const organization = compact({

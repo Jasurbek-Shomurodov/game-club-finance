@@ -7,6 +7,8 @@ import { LanguageSwitcher } from '@/components/PresentationFoundation';
 
 interface ShowcaseNavProps {
   clubName: string;
+  /** Where the name in the bar leads: the top of this page, or the home page from a page of its own (/prices). */
+  homeHref?: string;
   links: Array<{ href: string; label: string }>;
   cta?: { href: string; label: string } | null;
   /** A ready-made action (the booking button) shown in place of the `cta` link. */
@@ -21,7 +23,7 @@ interface ShowcaseNavProps {
  * and the heroes start at `pt-24`/`pt-28`. On phones the section links live in
  * a menu that drops over the page, so the bar never grows.
  */
-export function ShowcaseNav({ clubName, links, cta, action }: ShowcaseNavProps) {
+export function ShowcaseNav({ clubName, homeHref = '#top', links, cta, action }: ShowcaseNavProps) {
   const t = useTranslations('publicShowcase');
   const menuId = useId();
   const [scrolled, setScrolled] = useState(false);
@@ -55,7 +57,7 @@ export function ShowcaseNav({ clubName, links, cta, action }: ShowcaseNavProps) 
   return (
     <header data-scrolled={scrolled || menuOpen} className="sc-nav fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)]">
       <nav className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
-        <a href="#top" className="sc-display min-w-0 truncate text-base font-bold tracking-tight text-white sm:text-lg">
+        <a href={homeHref} className="sc-display min-w-0 truncate text-base font-bold tracking-tight text-white sm:text-lg">
           {clubName}
         </a>
         <div className="ml-auto hidden items-center gap-1 md:flex">

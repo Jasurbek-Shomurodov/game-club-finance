@@ -2760,6 +2760,7 @@
     "footerContact": "Kontaktlar",
     "footerHome": "Bosh sahifa",
     "footerAllClubs": "Barcha klublar",
+    "footerPrices": "Narxlar ro‘yxati",
     "footerOpen": "Ish vaqti: {hours}.",
     "footerRights": "Barcha huquqlar himoyalangan.",
     "footerPrivacy": "Maxfiylik siyosati",
@@ -2889,7 +2890,17 @@
     },
     "photoAlt": "{club} — kompyuter klubi, {place}",
     "photoAltPlain": "{club} — kompyuter klubi",
-    "logoAlt": "{name} logotipi"
+    "logoAlt": "{name} logotipi",
+    "prices": {
+      "title": "{count, plural, =1 {Toshkentdagi {brand} kompyuter klubi narxlari} other {Toshkentdagi {brand} kompyuter klublari narxlari}}",
+      "introFrom": "Bir soatlik o‘yin — {price} dan.",
+      "introHours": "{count, plural, =1 {Ish vaqti: {hours}.} other {Barcha klublar ish vaqti: {hours}.}}",
+      "aboutClub": "Klub haqida",
+      "aboutClubLabel": "{club} klubi haqida",
+      "metaTitle": "Narxlar — {brand} {count, plural, =1 {kompyuter klubi} other {kompyuter klublari}}, Toshkent{packages, select, yes {: soat va paketlar} other {: soat narxi}}",
+      "metaDescription": "{brand}, Toshkent: bir soat narxi — {clubs}.",
+      "metaClub": "{club} — {price} dan"
+    }
   },
   "history": {
     "title": "Tahrirlar tarixi",

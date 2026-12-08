@@ -2760,6 +2760,7 @@
     "footerContact": "Контакты",
     "footerHome": "Главная",
     "footerAllClubs": "Все клубы",
+    "footerPrices": "Прайс-лист",
     "footerOpen": "Работаем {hours}.",
     "footerRights": "Все права защищены.",
     "footerPrivacy": "Политика конфиденциальности",
@@ -2889,7 +2890,17 @@
     },
     "photoAlt": "{club} — компьютерный клуб, {place}",
     "photoAltPlain": "{club} — компьютерный клуб",
-    "logoAlt": "Логотип {name}"
+    "logoAlt": "Логотип {name}",
+    "prices": {
+      "title": "{count, plural, =1 {Цены компьютерного клуба {brand} в Ташкенте} other {Цены компьютерных клубов {brand} в Ташкенте}}",
+      "introFrom": "Час игры — от {price}.",
+      "introHours": "{count, plural, =1 {Работаем {hours}.} other {Все клубы работают {hours}.}}",
+      "aboutClub": "О клубе",
+      "aboutClubLabel": "О клубе {club}",
+      "metaTitle": "Цены — {count, plural, =1 {компьютерный клуб} other {компьютерные клубы}} {brand}, Ташкент{packages, select, yes {: час и пакеты} other {: цена часа}}",
+      "metaDescription": "Сколько стоит час в {brand}, Ташкент: {clubs}.",
+      "metaClub": "{club} — от {price}"
+    }
   },
   "history": {
     "title": "История правок",
