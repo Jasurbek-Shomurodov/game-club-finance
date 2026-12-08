@@ -87,7 +87,7 @@ Note: `docs/plans/daily-report-payment-methods.md` is about the Telegram daily r
 
 - Reports tab row (Day) from Reports, Collected and Monthly report: `/daily-report?date=<range end>`.
 - Monthly report rows: `dailyReportHref(row.date)`.
-- Dashboard: day-by-day glance (best day, worst day, calendar day) via `dailyReportHref` (`SideGlanceCard.tsx`, `DashboardPage.tsx`).
+- Dashboard: the "Open day report" button of the day's details dialog (opened from a trend chart day, or a glance card's best day, weakest day or calendar day; DASH-R37, R38, R48) via `dailyReportHref` (`ChartDayDetails.tsx`, `DashboardPage.tsx`).
 - AI assistant answers (`src/lib/assistant/links.ts`).
 - Test checklist and command palette (plain `/daily-report`).
 

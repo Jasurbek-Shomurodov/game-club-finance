@@ -206,7 +206,10 @@
     "glanceIncomeCenter": "Daromad",
     "heatmapLess": "Kam",
     "heatmapMore": "Ko‘p",
-    "byWeekday": "Hafta kunlari bo‘yicha o‘rtacha"
+    "byWeekday": "Hafta kunlari bo‘yicha o‘rtacha",
+    "dayDetails": {
+      "sales": "Savdo"
+    }
   },
   "financialAnalysis": {
     "title": "Moliyaviy tahlil",

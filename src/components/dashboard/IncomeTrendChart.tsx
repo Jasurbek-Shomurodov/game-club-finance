@@ -69,6 +69,13 @@ interface IncomeTrendChartProps {
   link?: ReactNode;
   /** Opens the day behind a tapped bar (its daily report). */
   onSelectDay?: (date: string) => void;
+  /**
+   * More about a day than its bars. With it a tap or a click, on a desktop
+   * too, opens the day's details holding what this returns in place of the two
+   * income rows (the averages stay), and `onSelectDay` is reached from the
+   * details' button.
+   */
+  renderDayDetails?: (iso: string) => ReactNode;
 }
 
 // Legend pills: each side hides its bars and its average line; "averages" hides both averages.
@@ -82,15 +89,16 @@ const plotHeight = (boxHeight: number | undefined, mobile: boolean) => (boxHeigh
  * average over them. The headline is each side's latest average and how it
  * moved over the days shown; the averages' latest values sit at the right end.
  * On a phone a tap opens the day's details; on a desktop a click opens the
- * day. In full screen the bars pan and zoom through the days.
+ * day, or the details too with `renderDayDetails`. In full screen the bars pan
+ * and zoom through the days.
  */
-export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartProps) {
+export function IncomeTrendChart({ data, link, onSelectDay, renderDayDetails }: IncomeTrendChartProps) {
   const t = useTranslations('dashboard');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const currency = tc('currency');
   const { hidden, focused, setFocused, toggle } = useSeriesVisibility();
-  const chart = useDayChart(data, onSelectDay);
+  const chart = useDayChart(data, onSelectDay, { detailsOnClick: !!renderDayDetails });
   const { filling, toggleFullscreen, chartHeight, chartRef, viewportRef, zoomed, mobile } = chart;
   // Bars take one slot per day, so only the days in view are drawn.
   const drawn = pointsWithin(chart.points, zoomed);
@@ -141,8 +149,9 @@ export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartPr
     (row.key.startsWith('gameClub') ? showGameClub : showBar) && (!row.dashed || showAverages)
   ));
   const open = chart.openRow;
+  // The day's own summary already names each side's income; only the averages are left to list.
   const dayRows = open
-    ? shownSeries.map((row) => {
+    ? shownSeries.filter((row) => !renderDayDetails || row.dashed).map((row) => {
       const value = open[row.key as keyof IncomeTrendRow];
       return { ...row, value: typeof value === 'number' ? value : null };
     })
@@ -266,6 +275,8 @@ export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartPr
         open={!!open}
         onClose={chart.closeDay}
         date={chart.openDay}
+        summary={open && renderDayDetails ? renderDayDetails(open.iso) : undefined}
+        size={renderDayDetails ? 'xl' : undefined}
         rows={dayRows}
         currency={currency}
         description={t('incomeTrend')}

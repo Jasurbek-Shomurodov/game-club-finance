@@ -248,20 +248,25 @@ describe('SideGlanceCard', () => {
     expect(html).not.toContain('Profit kept');
   });
 
-  it('links its heading, days and expense slices only to pages the viewer may open', () => {
-    const card = (links?: { moneyDetails?: boolean; dailyReport?: boolean; reports?: boolean }) => render(
+  it('links its heading and expense slices only to pages the viewer may open, and opens its days in place', () => {
+    const card = (links?: { moneyDetails?: boolean; reports?: boolean }, onOpenDay?: (date: string) => void) => render(
       <SideGlanceCard side="bar" title="Bar" icon={Monitor} iconClassName="" color="red" yearMonth="2026-11"
         range={{ from: '2026-11-01', to: '2026-11-30' }} through="2026-11-03" today="2026-11-03"
-        values={new Map([['2026-11-01', 400]])} links={links}
+        values={new Map([['2026-11-01', 400]])} links={links} onOpenDay={onOpenDay}
         income={400} profit={100} spending={[{ key: 'barCost', label: 'Goods', value: 200 }, { key: 'rent', label: 'Rent', value: 100 }]} currency="UZS" locale="en" />,
     );
     const plain = card();
     expect(plain).not.toContain('<a ');
     expect(plain).not.toContain('<button');
-    const linked = card({ moneyDetails: true, dailyReport: true, reports: true });
+    const linked = card({ moneyDetails: true, reports: true });
     expect(linked).toContain('href="/bar-money-details?from=2026-11-01&amp;to=2026-11-30"');
-    // The three days counted so far, and only the expense category (not goods cost or profit) has a list behind it.
-    expect(linked.match(/<button/g)).toHaveLength(4);
+    // Only the expense category (not goods cost or profit) has a list behind it; no day leaves for the daily report.
+    expect(linked.match(/<button/g)).toHaveLength(1);
+    expect(linked).not.toContain('/daily-report');
+    // The day's details need no other page: the three days counted so far, the best day and the weakest day open them.
+    const days = card(undefined, () => undefined);
+    expect(days).not.toContain('<a ');
+    expect(days.match(/<button/g)).toHaveLength(5);
   });
 
   it('says so when nothing was spent or kept', () => {

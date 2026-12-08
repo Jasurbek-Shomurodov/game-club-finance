@@ -22,6 +22,9 @@ export const noTooltip = () => null;
  * app's: the card fills the window and comes back, in full screen it pans and
  * zooms through the days, and a tap or click on a day either opens that day's
  * details (a phone) or the day itself (`onSelectDay`, on a desktop).
+ * `detailsOnClick` is for a chart whose details say more than its tooltip: a
+ * desktop click then opens the details too, and the day itself is opened from
+ * the details' button.
  *
  * `rows` carry their ISO day; `points` are the same rows with the timestamp
  * the gestures and a time axis use. `zoomed` is the stretch shown while the
@@ -35,7 +38,7 @@ export const noTooltip = () => null;
 export function useDayChart<T extends { iso: string }>(
   rows: readonly T[],
   onSelectDay?: (iso: string) => void,
-  { evenlySpaced = false }: { evenlySpaced?: boolean } = {},
+  { evenlySpaced = false, detailsOnClick = false }: { evenlySpaced?: boolean; detailsOnClick?: boolean } = {},
 ) {
   const mobile = useIsMobile();
   const reducedMotion = usePrefersReducedMotion();
@@ -62,16 +65,16 @@ export function useDayChart<T extends { iso: string }>(
 
   /**
    * The chart's `onClick` over the points it draws: a drag never opens a day,
-   * nor does a neighbour drawn just outside a zoomed view; a phone opens the
-   * day's details.
+   * nor does a neighbour drawn just outside a zoomed view; a phone (and a
+   * `detailsOnClick` chart anywhere) opens the day's details.
    */
   const dayClick = useCallback((drawn: ReadonlyArray<{ iso: string; timestamp: number }>) => (state: ChartClickState | null) => {
     if (consumeDrag()) return;
     const iso = pickedDay(drawn, state?.activeTooltipIndex, zoomed)?.iso;
     if (!iso) return;
-    if (mobile) setOpenDay(iso);
+    if (mobile || detailsOnClick) setOpenDay(iso);
     else if (onSelectDay) selectDay(iso);
-  }, [consumeDrag, mobile, onSelectDay, selectDay, zoomed]);
+  }, [consumeDrag, detailsOnClick, mobile, onSelectDay, selectDay, zoomed]);
 
   return {
     mobile,
@@ -92,10 +95,10 @@ export function useDayChart<T extends { iso: string }>(
     reset,
     points,
     zoomed,
-    /** A tap or a click does something here: the details on a phone, the day on a desktop that can open it. */
-    clickable: mobile || !!onSelectDay,
+    /** A tap or a click does something here: the details on a phone or a `detailsOnClick` chart, the day on a desktop that can open it. */
+    clickable: mobile || detailsOnClick || !!onSelectDay,
     dayClick,
-    /** The day whose details are open (a phone), and its row. */
+    /** The day whose details are open (a phone, or a `detailsOnClick` chart), and its row. */
     openDay,
     openRow: openDay ? rows.find((row) => row.iso === openDay) ?? null : null,
     closeDay,

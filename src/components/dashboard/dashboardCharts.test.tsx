@@ -70,3 +70,19 @@ describe('DailySalesLineChart', () => {
     expect(html).toContain('>400k</text>');
   });
 });
+
+describe('day details on the dashboard charts', () => {
+  const renderDayDetails = () => <p>day summary</p>;
+
+  it.each([
+    ['DailySalesLineChart', <DailySalesLineChart key="plain" data={sales} />, <DailySalesLineChart key="details" data={sales} renderDayDetails={renderDayDetails} />],
+    ['IncomeTrendChart', <IncomeTrendChart key="plain" data={trend} />, <IncomeTrendChart key="details" data={trend} renderDayDetails={renderDayDetails} />],
+  ])('%s takes a desktop click once it can show a day\'s details, even without a day report to open', (_name, plain, withDetails) => {
+    // The server renders the desktop chart: with neither a report nor details a click does nothing.
+    expect(render(plain)).not.toContain('cursor-pointer');
+    const html = render(withDetails);
+    expect(html).toContain('cursor-pointer');
+    // The details stay closed until a day is clicked.
+    expect(html).not.toContain('day summary');
+  });
+});

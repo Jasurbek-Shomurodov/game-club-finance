@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import {
   Area,
   CartesianGrid,
@@ -57,6 +57,12 @@ interface DailySalesLineChartProps {
   data: Array<DailySalesLineRow & { iso: string }>;
   /** Opens a tapped day (its daily report). */
   onSelectDay?: (date: string) => void;
+  /**
+   * More about a day than its three points. With it a tap or a click, on a
+   * desktop too, opens the day's details holding what this returns in place of
+   * the series rows, and `onSelectDay` is reached from the details' button.
+   */
+  renderDayDetails?: (iso: string) => ReactNode;
 }
 
 const DAY_MS = 86_400_000;
@@ -77,17 +83,18 @@ const plotHeight = (boxHeight: number | undefined, mobile: boolean) => (boxHeigh
  * Each day's Game Club, PlayStation and bar sales as lines on a time axis;
  * tap a legend pill to hide or show one. The headline is each side's total for
  * the days shown (never summed), each line's latest value sits at its right
- * end, a phone tap opens the day's details, and in full screen the lines pan
- * and zoom through the days.
+ * end, a phone tap opens the day's details (any tap or click with
+ * `renderDayDetails`), and in full screen the lines pan and zoom through the
+ * days.
  */
-export function DailySalesLineChart({ data, onSelectDay }: DailySalesLineChartProps) {
+export function DailySalesLineChart({ data, onSelectDay, renderDayDetails }: DailySalesLineChartProps) {
   const t = useTranslations('dashboard');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const currency = tc('currency');
   const gradientId = useId().replace(/:/g, '');
   const { hidden, focused, setFocused, toggle } = useSeriesVisibility();
-  const chart = useDayChart(data, onSelectDay);
+  const chart = useDayChart(data, onSelectDay, { detailsOnClick: !!renderDayDetails });
   const { filling, toggleFullscreen, chartHeight, chartRef, viewportRef, zoomed, mobile, points } = chart;
   const seriesNames: Record<string, string> = {
     gameClub: t('gameClubIncome'),
@@ -123,7 +130,8 @@ export function DailySalesLineChart({ data, onSelectDay }: DailySalesLineChartPr
     : '');
 
   const open = chart.openRow;
-  const dayRows = open
+  // The day's own summary already names all three figures.
+  const dayRows = open && !renderDayDetails
     ? shown.map((item) => ({ ...item, value: open[item.key] }))
     : [];
 
@@ -248,6 +256,8 @@ export function DailySalesLineChart({ data, onSelectDay }: DailySalesLineChartPr
         open={!!open}
         onClose={chart.closeDay}
         date={chart.openDay}
+        summary={open && renderDayDetails ? renderDayDetails(open.iso) : undefined}
+        size={renderDayDetails ? 'xl' : undefined}
         rows={dayRows}
         currency={currency}
         description={t('dailySales')}

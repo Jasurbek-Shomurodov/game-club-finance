@@ -206,7 +206,10 @@
     "glanceIncomeCenter": "Доход",
     "heatmapLess": "Меньше",
     "heatmapMore": "Больше",
-    "byWeekday": "В среднем по дням недели"
+    "byWeekday": "В среднем по дням недели",
+    "dayDetails": {
+      "sales": "Продажи"
+    }
   },
   "financialAnalysis": {
     "title": "Финансовый анализ",

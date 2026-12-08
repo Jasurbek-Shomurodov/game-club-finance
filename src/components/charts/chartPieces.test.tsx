@@ -6,7 +6,7 @@ import { Monitor, ShoppingBag } from 'lucide-react';
 import messages from '@/messages/en.json';
 import { ChartCard } from '@/components/dashboard/ChartCard';
 import { ChartHeadline, ChartHeadlineSkeleton, headlineChangeParts } from './ChartHeadline';
-import { DayDetailsList } from './ChartDayDetails';
+import { DayDetailsContent, DayDetailsList } from './ChartDayDetails';
 import { ChartViewportTools, FullscreenToggle } from './ChartControls';
 import { EndLabelTick, endLabelWidth, endLabelsFor } from './EndLabels';
 import { distinctMoneyTick, endLabelMoney, formatAxisPrecise } from './chartLook';
@@ -75,6 +75,26 @@ describe('DayDetailsList', () => {
     expect(html).toContain('border-dashed');
     // Never a combined total of the game club and the bar.
     expect(html).not.toContain('3 000 000');
+  });
+});
+
+describe('DayDetailsContent', () => {
+  const rows = [{ key: 'average', label: 'Daily average', color: 'gray', dashed: true, value: 250_000 }];
+
+  it('puts a chart\'s own summary of the day above the series rows', () => {
+    const html = render(<DayDetailsContent summary={<p>day summary</p>} rows={rows} currency="UZS">after</DayDetailsContent>);
+    expect(html.indexOf('day summary')).toBeGreaterThan(-1);
+    expect(html.indexOf('day summary')).toBeLessThan(html.indexOf('Daily average'));
+    expect(html.indexOf('Daily average')).toBeLessThan(html.indexOf('after'));
+    expect(html.match(/<ul/g)).toHaveLength(1);
+  });
+
+  it('draws no list when there are no rows, and only the list without a summary', () => {
+    const summaryOnly = render(<DayDetailsContent summary={<p>day summary</p>} rows={[]} currency="UZS" />);
+    expect(summaryOnly).toBe('<p>day summary</p>');
+    const rowsOnly = render(<DayDetailsContent rows={rows} currency="UZS" />);
+    expect(rowsOnly).toContain('250 000');
+    expect(rowsOnly).not.toContain('border-t ');
   });
 });
 

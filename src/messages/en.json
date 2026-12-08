@@ -206,7 +206,10 @@
     "glanceIncomeCenter": "Income",
     "heatmapLess": "Less",
     "heatmapMore": "More",
-    "byWeekday": "Average by weekday"
+    "byWeekday": "Average by weekday",
+    "dayDetails": {
+      "sales": "Sales"
+    }
   },
   "financialAnalysis": {
     "title": "Financial Analysis",

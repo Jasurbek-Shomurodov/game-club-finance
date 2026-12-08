@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { CalendarDays, type LucideIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, Modal } from '@/components/PresentationFoundation';
@@ -60,22 +60,52 @@ export function DayDetailsList({ rows, currency }: { rows: readonly DayDetailRow
 }
 
 /**
+ * What the details window holds: the chart's own summary of the day first,
+ * then the series rows. No rows, no list: a summary that already covers the
+ * series stands alone.
+ */
+export function DayDetailsContent({ summary, rows, currency, children }: {
+  summary?: ReactNode;
+  rows: readonly DayDetailRow[];
+  currency: string;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {summary}
+      {rows.length > 0 && (
+        <div className={summary ? 'mt-3 border-t border-gray-100' : undefined}>
+          <DayDetailsList rows={rows} currency={currency} />
+        </div>
+      )}
+      {children}
+    </>
+  );
+}
+
+/**
  * The details window a tap on a phone chart opens (a bottom sheet there):
  * the day's value of every series shown, and "Open day report" when the chart
  * can open the day. On desktop the tooltip shows the same, and a click opens
- * the day directly.
+ * the day directly, unless the chart asks for this window there too
+ * (`useDayChart`'s `detailsOnClick`).
  */
-export function ChartDayDetails({ open, onClose, date, dateLabel, rows, currency, description, onOpenDay, children }: {
+export function ChartDayDetails({ open, onClose, date, dateLabel, summary, rows, currency, description, size = 'sm', onOpenDay, children }: {
   open: boolean;
   onClose: () => void;
   /** The tapped day (ISO). */
   date: string | null;
   /** How the tapped point is named when it is more than a day (a week's range, a month); the day's date otherwise. */
   dateLabel?: string;
+  /** More about the day than the series say (a breakdown), above the rows. */
+  summary?: ReactNode;
+  /** The series on the day; none leaves the list out. */
   rows: readonly DayDetailRow[];
   currency: string;
   /** Usually the chart's title, so the sheet says which chart the day is from. */
   description?: string;
+  /** The dialog's width from `sm` up; a summary with two columns needs more than the default. */
+  size?: ComponentProps<typeof Modal>['size'];
   /** Opens the day's report; without it there is no button. */
   onOpenDay?: (date: string) => void;
   /** Anything else about the day, under the rows. */
@@ -87,7 +117,7 @@ export function ChartDayDetails({ open, onClose, date, dateLabel, rows, currency
     <Modal
       open={open && !!date}
       onClose={onClose}
-      size="sm"
+      size={size}
       title={date ? t('dayDetailsTitle', { date: dateLabel ?? formatDateOnly(date, locale) }) : undefined}
       description={description}
       footer={date && onOpenDay ? (
@@ -103,8 +133,7 @@ export function ChartDayDetails({ open, onClose, date, dateLabel, rows, currency
         </Button>
       ) : undefined}
     >
-      <DayDetailsList rows={rows} currency={currency} />
-      {children}
+      <DayDetailsContent summary={summary} rows={rows} currency={currency}>{children}</DayDetailsContent>
     </Modal>
   );
 }

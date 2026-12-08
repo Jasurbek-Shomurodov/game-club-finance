@@ -15,7 +15,7 @@ import { DonutBreakdown, type DonutSlice } from '@/components/charts/DonutBreakd
 import { RadialMeter } from '@/components/charts/RadialMeter';
 import { WeekdayBars } from '@/components/charts/WeekdayBars';
 import { formatPercentShare } from '@/components/charts/chartFormat';
-import { dailyReportHref, financialAnalysisHref, moneyDetailsHref, reportsHref, type MoneySide } from '@/lib/detailLinks';
+import { financialAnalysisHref, moneyDetailsHref, reportsHref, type MoneySide } from '@/lib/detailLinks';
 import { categoricalColors, chartColors } from './ChartCard';
 
 export interface SideGlanceSpending {
@@ -28,7 +28,8 @@ export interface SideGlanceSpending {
  * One business's month in one card: every day shaded on a calendar, which
  * weekdays earn most, its best and weakest day, its margin and where its money
  * went. The game club and the bar each get their own card; nothing here adds
- * the two together.
+ * the two together. A calendar day and the best and weakest day open that
+ * day's details where the page shows them (`onOpenDay`).
  */
 export function SideGlanceCard({
   title,
@@ -47,6 +48,7 @@ export function SideGlanceCard({
   locale,
   side,
   links = {},
+  onOpenDay,
 }: {
   title: string;
   icon: LucideIcon;
@@ -71,7 +73,9 @@ export function SideGlanceCard({
   locale: string;
   side: MoneySide;
   /** Which pages the viewer may open; a part whose page is closed to them stays plain. */
-  links?: { moneyDetails?: boolean; dailyReport?: boolean; reports?: boolean; financialAnalysis?: boolean };
+  links?: { moneyDetails?: boolean; reports?: boolean; financialAnalysis?: boolean };
+  /** Opens a day's details in place (a calendar day, the best and the weakest day); without it they stay plain. */
+  onOpenDay?: (date: string) => void;
 }) {
   const router = useRouter();
   const t = useTranslations('dashboard');
@@ -142,11 +146,11 @@ export function SideGlanceCard({
         <GlanceFact label={t('bestDay')} icon={TrendingUp} tone="success"
           value={extremes ? formatCurrency(extremes.best.value) : '—'}
           note={extremes ? formatDateShort(extremes.best.date, locale) : undefined} currency={currency}
-          href={extremes && links.dailyReport ? dailyReportHref(extremes.best.date) : undefined} />
+          onClick={extremes && onOpenDay ? () => onOpenDay(extremes.best.date) : undefined} />
         <GlanceFact label={t('worstDay')} icon={TrendingDown} tone="muted"
           value={extremes ? formatCurrency(extremes.worst.value) : '—'}
           note={extremes ? formatDateShort(extremes.worst.date, locale) : undefined} currency={currency}
-          href={extremes && links.dailyReport ? dailyReportHref(extremes.worst.date) : undefined} />
+          onClick={extremes && onOpenDay ? () => onOpenDay(extremes.worst.date) : undefined} />
         <GlanceFact label={t('glanceProfit')} tone={profit < 0 ? 'danger' : 'success'}
           value={formatCurrency(profit)} currency={currency} className="max-sm:col-span-2"
           // Accounting profit is on Financial Analysis for the month, not on the cash-left page.
@@ -164,7 +168,7 @@ export function SideGlanceCard({
             color={color}
             currency={currency}
             locale={locale}
-            onSelectDay={links.dailyReport ? (date) => router.push(dailyReportHref(date)) : undefined}
+            onSelectDay={onOpenDay}
             legendLow={t('heatmapLess')}
             legendHigh={t('heatmapMore')}
           />
@@ -187,8 +191,8 @@ export function SideGlanceCard({
   );
 }
 
-/** One fact of the month; with `href` the whole tile opens the day or the records behind it. */
-function GlanceFact({ label, value, note, currency, icon: Icon, tone, className, href }: {
+/** One fact of the month; the whole tile opens the records behind it (`href`) or the day's details in place (`onClick`). */
+function GlanceFact({ label, value, note, currency, icon: Icon, tone, className, href, onClick }: {
   label: string;
   value: string;
   note?: string;
@@ -197,9 +201,10 @@ function GlanceFact({ label, value, note, currency, icon: Icon, tone, className,
   tone: 'success' | 'danger' | 'muted';
   className?: string;
   href?: string;
+  onClick?: () => void;
 }) {
   return (
-    <TappableSurface href={href} chevron={false} className={cn('min-w-0 rounded-xl bg-gray-100 px-3 py-2.5', className)}>
+    <TappableSurface href={href} onClick={onClick} chevron={false} className={cn('min-w-0 rounded-xl bg-gray-100 px-3 py-2.5', className)}>
       <p className="micro-label flex items-center gap-1">
         {Icon && <Icon size={12} aria-hidden="true" className={tone === 'success' ? 'text-success-600' : 'text-gray-400'} />}
         <span className="truncate">{label}</span>

@@ -1,0 +1,137 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import type { ReactElement } from 'react';
+import { describe, expect, it } from 'vitest';
+import messages from '@/messages/en.json';
+import type { DashboardDaySummary } from '@/lib/calculations/dashboardDay';
+import { DashboardDayDetails } from './DashboardDayDetails';
+
+const render = (element: ReactElement) => renderToStaticMarkup(
+  <NextIntlClientProvider locale="en" messages={messages}>{element}</NextIntlClientProvider>,
+);
+
+const day: DashboardDaySummary = {
+  date: '2026-11-02',
+  gameClub: {
+    recorded: true,
+    cash: 600_000,
+    terminal: 300_000,
+    card: 150_000,
+    playstation: 50_000,
+    debtIncome: 80_000,
+    income: 1_180_000,
+    expenses: 150_000,
+    profit: 1_030_000,
+  },
+  bar: { recorded: true, sales: 520_000, cost: 310_000, expenses: 40_000, profit: 170_000 },
+};
+
+const ALL = ['cash', 'terminal', 'card'] as const;
+
+/** The two blocks' markup, the game club's first. */
+const blocks = (html: string) => html.split('<section').slice(1);
+/** The labels of a block's rows, top to bottom. */
+const labels = (block: string) => Array.from(block.matchAll(/<li[^>]*><span[^>]*>([^<]*)<\/span>/g), (match) => match[1]);
+
+describe('DashboardDayDetails', () => {
+  it('shows each business as its own block with its rows in order', () => {
+    const html = render(<DashboardDayDetails summary={day} paymentMethods={ALL} />);
+    const [gameClub, bar] = blocks(html);
+    expect(blocks(html)).toHaveLength(2);
+    expect(gameClub).toContain('Game Club</h3>');
+    expect(labels(gameClub)).toEqual(['Cash', 'Terminal', 'Card', 'PlayStation', 'New debts', 'Income', 'Expenses', 'Profit']);
+    for (const figure of ['600 000', '300 000', '150 000', '50 000', '80 000', '1 180 000', '1 030 000']) {
+      expect(gameClub).toContain(figure);
+    }
+    expect(bar).toContain('Bar</h3>');
+    expect(labels(bar)).toEqual(['Sales', 'Cost of Goods Sold', 'Expenses', 'Profit']);
+    for (const figure of ['520 000', '310 000', '40 000', '170 000']) {
+      expect(bar).toContain(figure);
+    }
+    expect(html).toContain('UZS');
+    expect(html).not.toContain('No entry');
+  });
+
+  it('never adds the game club and the bar together', () => {
+    const html = render(<DashboardDayDetails summary={day} paymentMethods={ALL} />);
+    // Income plus sales, the two profits and the two expenses appear nowhere.
+    expect(html).not.toContain('1 700 000');
+    expect(html).not.toContain('1 200 000');
+    expect(html).not.toContain('190 000');
+    expect(html).not.toContain('Total');
+  });
+
+  it('hides a payment method the club does not use, unless it holds money that day', () => {
+    const cashOnly = { ...day, gameClub: { ...day.gameClub, terminal: 0, card: 70_000 } };
+    const [gameClub] = blocks(render(<DashboardDayDetails summary={cashOnly} paymentMethods={['cash']} />));
+    // Terminal is off and empty: gone. Card is off but took 70 000 that day: shown.
+    expect(labels(gameClub)).toEqual(['Cash', 'Card', 'PlayStation', 'New debts', 'Income', 'Expenses', 'Profit']);
+    expect(gameClub).toContain('70 000');
+    // An enabled method stays listed at zero.
+    const [zeroCash] = blocks(render(
+      <DashboardDayDetails summary={{ ...day, gameClub: { ...day.gameClub, cash: 0 } }} paymentMethods={['cash']} />,
+    ));
+    expect(labels(zeroCash).slice(0, 2)).toEqual(['Cash', 'Terminal']);
+  });
+
+  it('leaves new debts out when the day has none', () => {
+    const [gameClub] = blocks(render(
+      <DashboardDayDetails summary={{ ...day, gameClub: { ...day.gameClub, debtIncome: 0 } }} paymentMethods={ALL} />,
+    ));
+    expect(labels(gameClub)).not.toContain('New debts');
+  });
+
+  it('says "No entry" for a side that recorded nothing, instead of zeros', () => {
+    const noBar = { ...day, bar: { recorded: false, sales: 0, cost: 0, expenses: 0, profit: 0 } };
+    const [gameClub, bar] = blocks(render(<DashboardDayDetails summary={noBar} paymentMethods={ALL} />));
+    expect(labels(bar)).toEqual(['Sales']);
+    expect(bar).toContain('No entry');
+    expect(bar).not.toMatch(/>0<\/span>/);
+    expect(gameClub).not.toContain('No entry');
+
+    const noGameClub = {
+      ...day,
+      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, expenses: 0, profit: 0 },
+    };
+    const [emptyGameClub, fullBar] = blocks(render(<DashboardDayDetails summary={noGameClub} paymentMethods={ALL} />));
+    expect(labels(emptyGameClub)).toEqual(['Income']);
+    expect(emptyGameClub).toContain('No entry');
+    expect(labels(fullBar)).toHaveLength(4);
+  });
+
+  it('still shows the expenses dated on a day a side has no entry', () => {
+    const summary: DashboardDaySummary = {
+      date: '2026-11-04',
+      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, expenses: 75_000, profit: -75_000 },
+      bar: { recorded: false, sales: 0, cost: 0, expenses: 25_000, profit: -25_000 },
+    };
+    const [gameClub, bar] = blocks(render(<DashboardDayDetails summary={summary} paymentMethods={ALL} />));
+    expect(labels(gameClub)).toEqual(['Income', 'Expenses']);
+    expect(gameClub).toContain('75 000');
+    expect(labels(bar)).toEqual(['Sales', 'Expenses']);
+    expect(bar).toContain('25 000');
+  });
+
+  it('prints a loss in red with a real minus, and a profit in green', () => {
+    const loss = {
+      ...day,
+      gameClub: { ...day.gameClub, expenses: 1_300_000, profit: -120_000 },
+    };
+    const [gameClub, bar] = blocks(render(<DashboardDayDetails summary={loss} paymentMethods={ALL} />));
+    expect(gameClub).toContain('−120 000');
+    expect(gameClub).toMatch(/text-danger-600[^>]*><span[^>]*><span[^>]*>−120 000/);
+    expect(gameClub).not.toContain('text-success-600');
+    expect(bar).toMatch(/text-success-600[^>]*><span[^>]*><span[^>]*>170 000/);
+    expect(bar).not.toContain('text-danger-600');
+
+    // A profit of exactly zero is neither.
+    const flat = render(
+      <DashboardDayDetails
+        summary={{ ...day, gameClub: { ...day.gameClub, profit: 0 }, bar: { ...day.bar, profit: 0 } }}
+        paymentMethods={ALL}
+      />,
+    );
+    expect(flat).not.toContain('text-success-600');
+    expect(flat).not.toContain('text-danger-600');
+  });
+});

@@ -67,6 +67,9 @@ import {
 import { closingStockHref, dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 import { expenseTotalsByCategory, periodProgress, valuesByDate } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
+import { DashboardDayDetails } from '@/components/dashboard/DashboardDayDetails';
+import { ChartDayDetails } from '@/components/charts/ChartDayDetails';
+import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
 import { chartColors } from '@/components/dashboard/ChartCard';
 import { FlowCardSkeleton, HEADLINE_GRID_CLASS, HEADLINE_GRID_FOUR_CLASS, TrendChartSkeleton } from './DashboardSkeleton';
 
@@ -138,7 +141,7 @@ export default function DashboardPage({
 }: {
   initialSnapshot?: InitialDashboardSnapshot | null;
 }) {
-  const { selectedClubId, businessDayStartHour, role, featureAccess } = useClub();
+  const { selectedClubId, businessDayStartHour, role, featureAccess, enabledPaymentMethods } = useClub();
   const router = useRouter();
   const { locale } = useAppLocale();
   const businessToday = useBusinessToday(businessDayStartHour);
@@ -321,16 +324,28 @@ export default function DashboardPage({
   const pathIfAllowed = (path: string) => (canAccessPath(role, featureAccess, path) ? path : undefined);
   const productsHref = pathIfAllowed('/products');
   const canOpenDailyReport = Boolean(pathIfAllowed('/daily-report'));
-  // A tapped chart day opens its daily report (on a phone, from the day's details).
+  // A tapped chart day opens its details; their button opens the day's daily report.
   const openDayReport = canOpenDailyReport ? (date: string) => router.push(dailyReportHref(date)) : undefined;
+  // The day's figures come from the rows already on the page, the same ones the cards and charts read.
+  const renderDayDetails = useCallback(
+    (iso: string) => (
+      <DashboardDayDetails summary={buildDashboardDaySummary(data.ledgers, iso)} paymentMethods={enabledPaymentMethods} />
+    ),
+    [data.ledgers, enabledPaymentMethods],
+  );
+  // A day tapped in a glance card (its calendar, its best or weakest day) opens the same details, named for that side.
+  const [glanceDay, setGlanceDay] = useState<{ date: string; side: 'game_club' | 'bar' } | null>(null);
+  const openGameClubDay = useCallback((date: string) => setGlanceDay({ date, side: 'game_club' }), []);
+  const openBarDay = useCallback((date: string) => setGlanceDay({ date, side: 'bar' }), []);
+  const closeGlanceDay = useCallback(() => setGlanceDay(null), []);
   const canOpenReports = Boolean(pathIfAllowed('/reports'));
   const canOpenGameClubDetails = Boolean(pathIfAllowed('/game-club-money-details'));
   const canOpenBarDetails = Boolean(pathIfAllowed('/bar-money-details'));
   const canOpenAnalysis = Boolean(pathIfAllowed('/financial-analysis'));
   const glanceLinks = useMemo(() => ({
-    game_club: { moneyDetails: canOpenGameClubDetails, dailyReport: canOpenDailyReport, reports: canOpenReports, financialAnalysis: canOpenAnalysis },
-    bar: { moneyDetails: canOpenBarDetails, dailyReport: canOpenDailyReport, reports: canOpenReports, financialAnalysis: canOpenAnalysis },
-  }), [canOpenAnalysis, canOpenBarDetails, canOpenDailyReport, canOpenGameClubDetails, canOpenReports]);
+    game_club: { moneyDetails: canOpenGameClubDetails, reports: canOpenReports, financialAnalysis: canOpenAnalysis },
+    bar: { moneyDetails: canOpenBarDetails, reports: canOpenReports, financialAnalysis: canOpenAnalysis },
+  }), [canOpenAnalysis, canOpenBarDetails, canOpenGameClubDetails, canOpenReports]);
   // The month so far, day by day, as the small line beside each income figure.
   const sparkDays = useMemo(
     () => data.trend.filter((row) => row.date <= businessToday),
@@ -552,6 +567,7 @@ export default function DashboardPage({
                   locale={locale}
                   side="game_club"
                   links={glanceLinks.game_club}
+                  onOpenDay={openGameClubDay}
                 />
                 <SideGlanceCard
                   title={t('bar')}
@@ -570,6 +586,7 @@ export default function DashboardPage({
                   locale={locale}
                   side="bar"
                   links={glanceLinks.bar}
+                  onOpenDay={openBarDay}
                 />
               </div>
             )}
@@ -637,10 +654,11 @@ export default function DashboardPage({
               className={cn('space-y-4 transition-opacity motion-reduce:transition-none', loading && 'pointer-events-none opacity-60')}
               aria-busy={loading || undefined}
             >
-              <DailySalesLineChart data={dailySales} onSelectDay={openDayReport} />
+              <DailySalesLineChart data={dailySales} onSelectDay={openDayReport} renderDayDetails={renderDayDetails} />
               <IncomeTrendChart
                 data={trend}
                 onSelectDay={openDayReport}
+                renderDayDetails={renderDayDetails}
                 link={(
                   <ButtonLink
                     href={financialAnalysisHref(month)}
@@ -656,6 +674,19 @@ export default function DashboardPage({
           )}
         </>
       )}
+
+      {/* The one day dialog of the glance cards; the trend charts carry their own. */}
+      <ChartDayDetails
+        open={glanceDay !== null}
+        onClose={closeGlanceDay}
+        date={glanceDay?.date ?? null}
+        summary={glanceDay ? renderDayDetails(glanceDay.date) : undefined}
+        size="xl"
+        rows={[]}
+        currency={currency}
+        description={glanceDay ? t(glanceDay.side === 'bar' ? 'bar' : 'gameClub') : undefined}
+        onOpenDay={openDayReport}
+      />
     </div>
   );
 }
