@@ -65,5 +65,8 @@
     "tsx": "^4.23.12",
     "typescript": "^5",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5"
   }
 }
