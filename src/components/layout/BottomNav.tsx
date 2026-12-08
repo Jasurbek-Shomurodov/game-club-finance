@@ -88,7 +88,7 @@ export function BottomNav({ role, featureAccess, activePathname, menuOpen, onOpe
   return (
     <nav
       aria-label={t('quickNavigation')}
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-gray-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-gray-200 bg-surface/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur lg:hidden"
     >
       {items.map((item, index) => {
         const link = (

@@ -30,8 +30,8 @@ const shapeClasses: Record<IconButtonShape, string> = {
 };
 
 const sizeClasses: Record<IconButtonSize, string> = {
-  // 32px visually; on phones an invisible ring widens the hit area to 40px.
-  sm: "relative h-8 w-8 max-sm:before:absolute max-sm:before:-inset-1 max-sm:before:content-['']",
+  // 32px visually; on a touch screen (a phone upright or on its side, a tablet) an invisible ring widens the hit area to 40px.
+  sm: "relative h-8 w-8 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-1 [@media(pointer:coarse)]:before:content-['']",
   md: 'h-10 w-10',
   // 44px: the height of a `Button` of size `md`, for an icon action beside one.
   lg: 'h-11 w-11',
