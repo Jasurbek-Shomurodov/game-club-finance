@@ -44,6 +44,15 @@ describe('buildSalaryCalendar', () => {
     expect(day('2026-10-22')).toMatchObject({ totals: {}, count: 0 });
   });
 
+  it('counts an advance apart from ordinary payments on the same day', () => {
+    const days = buildSalaryCalendar('2026-10', [
+      entry('a', '2026-10-10', 'payment', 1_000_000),
+      { ...entry('b', '2026-10-10', 'payment', 300_000), is_advance: true },
+      { ...entry('c', '2026-10-10', 'payment', 200_000, true), is_advance: true },
+    ], '2026-10-27');
+    expect(days.find((d) => d.date === '2026-10-10')).toMatchObject({ totals: { payment: 1_000_000, advance: 300_000 }, count: 3 });
+  });
+
   it('keeps a day whose only entry was deleted selectable but empty of totals', () => {
     const days = buildSalaryCalendar('2026-10', [entry('x', '2026-10-05', 'bonus', 10, true)], '2026-10-27');
     expect(days.find((d) => d.date === '2026-10-05')).toMatchObject({ totals: {}, count: 1 });

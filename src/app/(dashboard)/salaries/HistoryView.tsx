@@ -22,7 +22,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { buildSalaryCalendar, shiftYearMonth } from '@/lib/calculations/salaryCalendar';
-import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isEmployeeLoan, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
+import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isEmployeeLoan, isSalaryAdvance, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
 import { formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
@@ -40,7 +40,11 @@ import { scrollBehavior } from '@/lib/scroll';
 const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'success', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success' };
 /** A loan (migration 209) is a payment with its own colour: money lent, not salary, and owed back (yellow, as "Loan left" is). */
 const LOAN_BADGE: BadgeVariant = 'warning';
-const entryBadge = (entry: Pick<SalaryEntry, 'kind' | 'is_loan'>): BadgeVariant => (isEmployeeLoan(entry) ? LOAN_BADGE : ENTRY_BADGE[entry.kind]);
+/** An advance is a payment made before it was earned: purple, as in the calendar, so it never reads as an ordinary payment. */
+const ADVANCE_BADGE: BadgeVariant = 'purple';
+const entryBadge = (entry: Pick<SalaryEntry, 'kind' | 'is_loan' | 'is_advance'>): BadgeVariant => (
+  isEmployeeLoan(entry) ? LOAN_BADGE : isSalaryAdvance(entry) ? ADVANCE_BADGE : ENTRY_BADGE[entry.kind]
+);
 /** Which entries a switched-on headline card keeps: Paid is everything that counts as salary paid, Loan is loans and their repayments. */
 const matchesKind = (entry: SalaryEntry, kind: HistoryKindFilter) => (kind === 'loan'
   ? isEmployeeLoan(entry) || entry.kind === 'loan_repayment'

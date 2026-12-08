@@ -10,12 +10,17 @@ import { cn } from '@/lib/utils';
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 
-/** Chip colours match the entry badges below the calendar (payment warning, bonus info, fine danger). */
-const KINDS: { kind: SalaryEntryKind; sign: string; chip: string; dot: string }[] = [
-  { kind: 'payment', sign: '', chip: 'border-warning-100 bg-warning-50 text-warning-700', dot: 'bg-warning-500' },
-  { kind: 'bonus', sign: '+', chip: 'border-primary-100 bg-primary-50 text-primary-700', dot: 'bg-primary-500' },
-  { kind: 'fine', sign: '−', chip: 'border-danger-100 bg-danger-50 text-danger-700', dot: 'bg-danger-500' },
-  { kind: 'absence', sign: '', chip: 'border-gray-200 bg-gray-50 text-gray-600', dot: 'bg-gray-400' },
+/**
+ * Chip colours match the entry badges below the calendar (payment warning, bonus info, fine danger);
+ * an advance (paid before it was earned) is purple so it never reads as an ordinary payment. Today is
+ * marked in the accent blue, the colour of the current thing.
+ */
+const KINDS: { kind: SalaryEntryKind; label: 'payment' | 'advanceKind' | 'bonus' | 'fine' | 'absence'; sign: string; chip: string; dot: string }[] = [
+  { kind: 'payment', label: 'payment', sign: '', chip: 'border-warning-100 bg-warning-50 text-warning-700', dot: 'bg-warning-500' },
+  { kind: 'advance', label: 'advanceKind', sign: '', chip: 'border-purple-100 bg-purple-50 text-purple-700', dot: 'bg-purple-500' },
+  { kind: 'bonus', label: 'bonus', sign: '+', chip: 'border-primary-100 bg-primary-50 text-primary-700', dot: 'bg-primary-500' },
+  { kind: 'fine', label: 'fine', sign: '−', chip: 'border-danger-100 bg-danger-50 text-danger-700', dot: 'bg-danger-500' },
+  { kind: 'absence', label: 'absence', sign: '', chip: 'border-gray-200 bg-gray-50 text-gray-600', dot: 'bg-gray-400' },
 ];
 
 export interface SalaryCalendarProps {
@@ -72,12 +77,11 @@ export function SalaryCalendar({ month, days, selectedDate, maxMonth, onMonthCha
                     : day.totals.fine !== undefined
                       ? 'border-danger-100 bg-danger-50/60'
                       : 'border-gray-200 bg-surface',
-                  day.isToday && day.inMonth && 'border-warning-500 bg-warning-50/50',
                 )}
               >
               <span className="flex min-h-10 flex-col items-stretch gap-1 md:min-h-24">
                 <span className="flex items-start justify-between gap-1">
-                  <span className={cn('text-sm font-bold', day.inMonth ? 'text-gray-900' : 'text-gray-300', day.totals.fine !== undefined && day.inMonth && 'text-danger-700', day.isToday && 'text-warning-700')}>{day.day}</span>
+                  <span className={cn('text-sm font-bold', day.inMonth ? 'text-gray-900' : 'text-gray-300', day.totals.fine !== undefined && day.inMonth && 'text-danger-700', day.isToday && '-ml-0.5 rounded-full bg-accent-50 px-1.5 text-accent-700')}>{day.day}</span>
                   {day.count > 1 && <span aria-hidden="true" className="hidden rounded-full bg-gray-100 px-1.5 text-xs font-bold leading-4 text-gray-500 md:inline">{day.count}</span>}
                 </span>
                 {day.earned !== undefined && (
@@ -92,9 +96,9 @@ export function SalaryCalendar({ month, days, selectedDate, maxMonth, onMonthCha
                     <span className="min-w-0 break-words tabular-nums">+{formatCurrency(day.kpi)}</span>
                   </span>
                 )}
-                {KINDS.map(({ kind, sign, chip }) => day.totals[kind] !== undefined && (
+                {KINDS.map(({ kind, label, sign, chip }) => day.totals[kind] !== undefined && (
                   <span key={kind} className={cn('hidden rounded-lg border px-1.5 py-1 text-xs leading-tight md:block', chip, !day.inMonth && 'opacity-60')}>
-                    <span className="block font-medium">{t(kind)}</span>
+                    <span className="block font-medium">{t(label)}</span>
                     {kind !== 'absence' && <span className="block break-words font-bold tabular-nums">{sign}{formatCurrency(day.totals[kind]!)}</span>}
                   </span>
                 ))}
@@ -118,8 +122,8 @@ export function SalaryCalendar({ month, days, selectedDate, maxMonth, onMonthCha
           <dd className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
             {selectedDay.earned !== undefined && <span>{t('calendarEarned')}: <strong className="tabular-nums text-success-700">+{formatCurrency(selectedDay.earned)}</strong></span>}
             {selectedDay.kpi !== undefined && <span>{t('kpi')}: <strong className="tabular-nums text-success-700">+{formatCurrency(selectedDay.kpi)}</strong></span>}
-            {KINDS.map(({ kind, sign }) => selectedDay.totals[kind] !== undefined && (
-              <span key={kind}>{kind === 'absence' ? <strong className="text-gray-900">{t(kind)}</strong> : <>{t(kind)}: <strong className="tabular-nums text-gray-900">{sign}{formatCurrency(selectedDay.totals[kind]!)}</strong></>}</span>
+            {KINDS.map(({ kind, label, sign }) => selectedDay.totals[kind] !== undefined && (
+              <span key={kind}>{kind === 'absence' ? <strong className="text-gray-900">{t(label)}</strong> : <>{t(label)}: <strong className="tabular-nums text-gray-900">{sign}{formatCurrency(selectedDay.totals[kind]!)}</strong></>}</span>
             ))}
             {selectedDay.earned === undefined && selectedDay.kpi === undefined && selectedDay.count === 0 && <span>{t('calendarRecords', { count: 0 })}</span>}
           </dd>
@@ -132,9 +136,9 @@ export function SalaryCalendar({ month, days, selectedDate, maxMonth, onMonthCha
         <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
           <Percent size={12} aria-hidden="true" className="text-success-600" />{t('kpi')}
         </span>
-        {KINDS.map(({ kind, dot }) => (
+        {KINDS.map(({ kind, label, dot }) => (
           <span key={kind} className="inline-flex items-center gap-1.5 text-xs text-gray-500">
-            <span className={cn('h-2 w-2 rounded-full', dot)} />{t(kind)}
+            <span className={cn('h-2 w-2 rounded-full', dot)} />{t(label)}
           </span>
         ))}
       </div>

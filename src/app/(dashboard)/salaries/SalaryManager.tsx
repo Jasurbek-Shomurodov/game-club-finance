@@ -567,12 +567,12 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
             value={<MetricMoney amount={historyTotals.earned} />}
             trendLabel={`${t('kpiTotal')}: ${formatCurrency(historyTotals.kpi)} ${tc('currency')}`}
             icon={CalendarCheck}
-            tone="success"
+            accent="success"
             loading={loading}
           />
           <MetricCard onClick={() => showTransactions('payment')} selected={historyKind === 'payment'} label={t('totalPaid')} value={<MetricMoney amount={historyTotals.paid} />} icon={Banknote} tone="primary" loading={loading} />
           <MetricCard onClick={() => showTransactions('bonus')} selected={historyKind === 'bonus'} label={t('bonusTotal')} value={<MetricMoney amount={historyTotals.bonus} />} icon={Gift} accent="info" loading={loading} />
-          <MetricCard onClick={() => showTransactions('fine')} selected={historyKind === 'fine'} label={t('fineTotal')} value={<MetricMoney amount={historyTotals.fine} />} icon={ShieldAlert} tone="danger" loading={loading} />
+          <MetricCard onClick={() => showTransactions('fine')} selected={historyKind === 'fine'} label={t('fineTotal')} value={<MetricMoney amount={historyTotals.fine} />} icon={ShieldAlert} tone={historyTotals.fine > 0 ? 'danger' : 'default'} accent="danger" loading={loading} />
           {historyLoan.given > 0 && (
             <MetricCard
               onClick={() => showTransactions('loan')}
