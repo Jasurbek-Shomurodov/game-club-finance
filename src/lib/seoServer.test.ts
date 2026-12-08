@@ -5,8 +5,12 @@ const requestHeaders = new Map<string, string>();
 vi.mock('next/headers', () => ({ headers: async () => ({ get: (name: string) => requestHeaders.get(name) ?? null }) }));
 vi.mock('next-intl/server', () => ({
   getLocale: async () => 'uz',
-  getTranslations: async () => (key: string, values?: Record<string, string>) =>
-    key === 'seo.title' ? `${values?.name} — Toshkentdagi kompyuter klubi` : 'Default tagline',
+  getTranslations: async () => (key: string, values?: Record<string, string | number>) => {
+    if (key === 'seo.title') return `${values?.name} — Toshkentdagi kompyuter klubi`;
+    if (key === 'seo.brandTitle') return `${values?.name} — ${values?.count === 1 ? 'Toshkentdagi kompyuter klubi' : 'Toshkentdagi kompyuter klublari'}: narxlar`;
+    if (key === 'seo.clubTitle') return `${values?.name} kompyuter klubi · ${values?.branch}, Toshkent`;
+    return 'Default tagline';
+  },
 }));
 
 async function load(env: Record<string, string | undefined>) {
@@ -47,9 +51,20 @@ describe('public page metadata', () => {
   it('makes brand, club and plain pages indexable with a canonical address', async () => {
     const seo = await load({ PUBLIC_SITE_BRAND_SLUG: 'pixel-gaming' });
     const brandMeta = await seo.brandMetadata(brand);
-    expect(brandMeta).toMatchObject({ title: 'Pixel Gaming — Toshkentdagi kompyuter klubi', description: 'Default tagline', robots: { index: true }, alternates: { canonical: '/?lang=uz', languages: { ru: '/', uz: '/?lang=uz', en: '/?lang=en', 'x-default': '/' } }, verification: { google: expect.any(String), yandex: expect.any(String) }, openGraph: { locale: 'uz_UZ' } });
+    expect(brandMeta).toMatchObject({ title: 'Pixel Gaming — Toshkentdagi kompyuter klubi: narxlar', description: 'Default tagline', robots: { index: true }, alternates: { canonical: '/?lang=uz', languages: { ru: '/', uz: '/?lang=uz', en: '/?lang=en', 'x-default': '/' } }, verification: { google: expect.any(String), yandex: expect.any(String) }, openGraph: { locale: 'uz_UZ' } });
     const clubMeta = await seo.clubMetadata(club);
     expect(clubMeta).toMatchObject({ description: 'Play', alternates: { canonical: '/club/pixel-game-club?lang=uz' }, openGraph: { images: ['https://cdn.example/game.jpg'] } });
     expect(await seo.plainPublicMetadata('Privacy', 'Intro', '/privacy')).toMatchObject({ alternates: { canonical: '/privacy?lang=uz' }, robots: { index: true } });
+  });
+
+  it('names the search phrase, the place and the club count in titles', async () => {
+    const seo = await load({ PUBLIC_SITE_BRAND_SLUG: 'pixel-gaming' });
+    // One club or several: the brand title follows the count.
+    expect((await seo.brandMetadata({ ...brand, clubs: [club, club] } as PublicBrand)).title).toBe('Pixel Gaming — Toshkentdagi kompyuter klublari: narxlar');
+    // A club without a branch keeps the plain title; with one, the branch tells the brand's clubs apart.
+    expect((await seo.clubMetadata(club)).title).toBe('Pixel Gaming — Toshkentdagi kompyuter klubi');
+    const branchMeta = await seo.clubMetadata({ ...club, branch_name: 'Chilonzor' } as PublicShowcase);
+    expect(branchMeta.title).toBe('Pixel Gaming kompyuter klubi · Chilonzor, Toshkent');
+    expect(branchMeta.openGraph).toMatchObject({ title: 'Pixel Gaming kompyuter klubi · Chilonzor, Toshkent' });
   });
 });

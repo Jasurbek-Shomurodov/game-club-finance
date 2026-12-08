@@ -2848,7 +2848,9 @@
       "messagePeople": "People: {count}"
     },
     "seo": {
-      "title": "{name} — gaming club in Tashkent"
+      "title": "{name} — gaming club in Tashkent",
+      "brandTitle": "{name} — {count, plural, =1 {gaming club in Tashkent: prices and location} other {gaming clubs in Tashkent: prices and locations}}",
+      "clubTitle": "{name} gaming club · {branch}, Tashkent"
     },
     "faq": {
       "nav": "FAQ",
@@ -2878,7 +2880,16 @@
       "locationsAnswer": "{clubs}. Directions to each are in the Locations section.",
       "bookingClub": "Pick a club and press “{button}”: the admin replies on Telegram.",
       "consolesAnswerBrand": "Yes, the clubs have {consoles} between them: {names}."
-    }
+    },
+    "hero": {
+      "brandKeyword": "{count, plural, =1 {gaming club in Tashkent} other {gaming clubs in Tashkent}}",
+      "clubKeyword": "{name} gaming club",
+      "clubKeywordBranch": "{name} gaming club · {branch}",
+      "clubKeywordPlain": "Gaming club in Tashkent"
+    },
+    "photoAlt": "{club} — gaming club, {place}",
+    "photoAltPlain": "{club} — gaming club",
+    "logoAlt": "{name} logo"
   },
   "history": {
     "title": "Edit history",

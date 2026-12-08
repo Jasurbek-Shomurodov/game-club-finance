@@ -10,8 +10,16 @@ import { isRoundTheClock, lowestHourlyPrice, type PublicBrand, type PublicShowca
 const DESCRIPTION_LIMIT = 160;
 
 /** Every club is in Tashkent (the app's time zone); schema.org wants the city and country apart from the street. */
-const CLUB_LOCALITY = 'Tashkent';
+const CLUB_CITY: Record<SupportedLocale, string> = { ru: 'Ташкент', uz: 'Toshkent', en: 'Tashkent' };
 const CLUB_COUNTRY = 'UZ';
+const SITE_LANGUAGES = [...SUPPORTED_LOCALES];
+/** The city as saved addresses write it, in any of the three languages ("г. Ташкент", "Toshkent sh.", "Tashkent city"). */
+const CITY_NAME = '(?:г\\.\\s*)?(?:Ташкент|Toshkent|Tashkent)(?:\\s+(?:shahri|sh\\.|city))?';
+const LEADING_CITY = new RegExp(`^\\s*${CITY_NAME}\\s*,\\s*`, 'iu');
+const TRAILING_CITY = new RegExp(`\\s*,\\s*${CITY_NAME}\\s*$`, 'iu');
+/** "<zone> — 1 hour" and the price list's name in each language. */
+const ONE_HOUR: Record<SupportedLocale, string> = { ru: '1 час', uz: '1 soat', en: '1 hour' };
+const PRICE_LIST: Record<SupportedLocale, string> = { ru: 'Цены', uz: 'Narxlar', en: 'Prices' };
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS_RANGE = /(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/;
@@ -60,14 +68,66 @@ const compact = (record: JsonLd): JsonLd =>
 
 const links = (...values: Array<string | null | undefined>) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 
+/**
+ * The street part of a saved address. Addresses are written with the city
+ * ("Ташкент, ул. Матбуотчилар, 17", "17 Matbuotchilar St, Tashkent"), but
+ * schema.org has the city in its own field, so it is said once.
+ */
+export function streetAddress(address: string): string {
+  const street = address.replace(LEADING_CITY, '').replace(TRAILING_CITY, '').trim();
+  return street || address.trim();
+}
+
+/** The clubs' city in the page language. */
+export function clubCity(locale: SupportedLocale = DEFAULT_LOCALE): string {
+  return CLUB_CITY[locale];
+}
+
+const positivePrice = (value: number | null): value is number => value !== null && value > 0;
+
+/**
+ * The club's price list as a schema.org OfferCatalog: an hour in each zone
+ * with a price, then each priced package or special as the page shows it.
+ */
+export function offerCatalogJsonLd(club: Pick<PublicShowcase, 'zones' | 'offers'>, locale: SupportedLocale = DEFAULT_LOCALE): JsonLd | undefined {
+  const hourly = club.zones
+    .filter((zone) => positivePrice(zone.price_per_hour))
+    .map((zone) => ({ '@type': 'Offer', name: `${zone.name} — ${ONE_HOUR[locale]}`, price: zone.price_per_hour, priceCurrency: 'UZS', unitText: 'HOUR' }));
+  const packages = club.offers
+    .filter((offer) => positivePrice(offer.price))
+    .map((offer) => compact({
+      '@type': 'Offer',
+      // The same package can be sold at two times of day for two prices; the time tells them apart.
+      name: offer.time_window ? `${offer.title} (${offer.time_window})` : offer.title,
+      description: snippetText(offer.description, 300) ?? undefined,
+      price: offer.price,
+      priceCurrency: 'UZS',
+    }));
+  const items = [...hourly, ...packages];
+  return items.length > 0 ? { '@type': 'OfferCatalog', name: PRICE_LIST[locale], itemListElement: items } : undefined;
+}
+
+interface ClubJsonLdOptions {
+  /** The page language: the city name and offer names follow it. */
+  locale?: SupportedLocale;
+  /** The brand page the club is listed on; ties the club to its organization. */
+  brand?: { name: string; url: string };
+}
+
+/** The `@id` of the brand's organization node on its page. */
+const organizationId = (brandUrl: string) => `${brandUrl}#organization`;
+const clubId = (clubUrl: string) => `${clubUrl}#club`;
+
 /** A club as a schema.org local business: what Google uses for the map pack and rich results. */
-export function clubJsonLd(club: PublicShowcase, url: string, brand?: { name: string; url: string }): JsonLd {
+export function clubJsonLd(club: PublicShowcase, url: string, options: ClubJsonLdOptions = {}): JsonLd {
+  const { locale = DEFAULT_LOCALE, brand } = options;
   const pcs = club.zones.filter((zone) => zone.kind === 'pc').reduce((sum, zone) => sum + zone.pc_count, 0);
   const consoles = club.zones.filter((zone) => zone.kind === 'playstation').reduce((sum, zone) => sum + zone.pc_count, 0);
   const lowest = lowestHourlyPrice(club.zones);
+  const city = clubCity(locale);
   return compact({
     '@type': ['EntertainmentBusiness', 'InternetCafe'],
-    '@id': `${url}#club`,
+    '@id': clubId(url),
     name: club.club_name,
     description: snippetText(club.tagline, 300) ?? undefined,
     url,
@@ -76,9 +136,12 @@ export function clubJsonLd(club: PublicShowcase, url: string, brand?: { name: st
     telephone: club.phone ?? undefined,
     email: club.email ?? undefined,
     address: club.address
-      ? { '@type': 'PostalAddress', streetAddress: club.address, addressLocality: CLUB_LOCALITY, addressCountry: CLUB_COUNTRY }
+      ? { '@type': 'PostalAddress', streetAddress: streetAddress(club.address), addressLocality: city, addressRegion: city, addressCountry: CLUB_COUNTRY }
       : undefined,
-    hasMap: club.yandex_maps_url ?? undefined,
+    // Google's own place first: it is the listing a search result links to.
+    hasMap: club.google_maps_url ?? club.yandex_maps_url ?? undefined,
+    areaServed: { '@type': 'City', name: city },
+    knowsLanguage: SITE_LANGUAGES,
     openingHoursSpecification: openingHoursSpecification(club.opening_hours),
     priceRange: priceRange(club),
     currenciesAccepted: 'UZS',
@@ -89,18 +152,28 @@ export function clubJsonLd(club: PublicShowcase, url: string, brand?: { name: st
     makesOffer: lowest !== null
       ? { '@type': 'Offer', name: 'Gaming per hour', price: lowest, priceCurrency: 'UZS', unitText: 'HOUR' }
       : undefined,
-    sameAs: links(club.instagram_url, club.telegram_url, club.youtube_url, club.yandex_maps_url),
-    parentOrganization: brand ? { '@type': 'Organization', name: brand.name, url: brand.url } : undefined,
+    hasOfferCatalog: offerCatalogJsonLd(club, locale),
+    sameAs: links(club.instagram_url, club.telegram_url, club.youtube_url, club.yandex_maps_url, club.google_maps_url),
+    parentOrganization: brand ? { '@type': 'Organization', '@id': organizationId(brand.url), name: brand.name, url: brand.url } : undefined,
   });
 }
 
 /** The club page's JSON-LD document. */
-export function clubPageJsonLd(club: PublicShowcase, url: string): JsonLd {
-  return { '@context': 'https://schema.org', ...clubJsonLd(club, url) };
+export function clubPageJsonLd(club: PublicShowcase, url: string, locale: SupportedLocale = DEFAULT_LOCALE): JsonLd {
+  return { '@context': 'https://schema.org', ...clubJsonLd(club, url, { locale }) };
+}
+
+/** schema.org BreadcrumbList: the trail from the home page to this page, as absolute addresses. */
+export function breadcrumbJsonLd(items: Array<{ name: string; url: string }>): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, index) => ({ '@type': 'ListItem', position: index + 1, name: item.name, item: item.url })),
+  };
 }
 
 /** The brand page: the organization, its website and every published club. */
-export function brandPageJsonLd(brand: PublicBrand, url: string, clubUrl: (slug: string) => string, logoUrl: string | null): JsonLd {
+export function brandPageJsonLd(brand: PublicBrand, url: string, clubUrl: (slug: string) => string, logoUrl: string | null, locale: SupportedLocale = DEFAULT_LOCALE): JsonLd {
   const organization = compact({
     '@type': 'Organization',
     '@id': `${url}#organization`,
@@ -112,13 +185,14 @@ export function brandPageJsonLd(brand: PublicBrand, url: string, clubUrl: (slug:
     telephone: brand.phone ?? undefined,
     email: brand.email ?? undefined,
     sameAs: links(brand.instagram_url, brand.telegram_url, brand.telegram_channel_url, brand.youtube_url),
+    subOrganization: brand.clubs.map((club) => ({ '@id': clubId(clubUrl(club.slug)) })),
   });
   return {
     '@context': 'https://schema.org',
     '@graph': [
       organization,
-      { '@type': 'WebSite', '@id': `${url}#website`, name: brand.name, url, publisher: { '@id': `${url}#organization` } },
-      ...brand.clubs.map((club) => clubJsonLd(club, clubUrl(club.slug), { name: brand.name, url })),
+      { '@type': 'WebSite', '@id': `${url}#website`, name: brand.name, url, inLanguage: SITE_LANGUAGES, publisher: { '@id': organizationId(url) } },
+      ...brand.clubs.map((club) => clubJsonLd(club, clubUrl(club.slug), { locale, brand: { name: brand.name, url } })),
     ],
   };
 }

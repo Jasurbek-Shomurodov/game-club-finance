@@ -63,6 +63,12 @@ export async function ShowcaseView({ showcase }: { showcase: PublicShowcase }) {
       ? { href: '#playstation', label: t('seeConsoles') }
       : { href: '#contacts', label: t('howToFind') };
   const headline = showcase.headline ?? showcase.club_name;
+  // Under a headline the line names the club; when the club name is the headline it is not repeated.
+  const keywordLine = !showcase.headline
+    ? t('hero.clubKeywordPlain')
+    : showcase.branch_name
+      ? t('hero.clubKeywordBranch', { name: showcase.club_name, branch: showcase.branch_name })
+      : t('hero.clubKeyword', { name: showcase.club_name });
   const sectionTiles = [
     showcase.games.length > 0 ? { href: '#games', label: t('navGames'), image: firstImage(showcase.games, []) } : null,
     pcZones.length > 0 ? { href: '#zones', label: t('navZones'), image: firstImage([], pcZones) } : null,
@@ -91,14 +97,12 @@ export async function ShowcaseView({ showcase }: { showcase: PublicShowcase }) {
           </p>
 
           <h1 className="sc-rise sc-display mx-auto max-w-5xl text-[2.6rem] font-black leading-[1.02] text-white sm:text-7xl lg:text-8xl" style={riseDelay(0.15)}>
-            <span className="sc-gradient-text">{headline}</span>
+            <span className="sc-gradient-text">{headline}</span>{' '}
+            {/* What a search asks for, inside the heading: "Pixel Gaming gaming club · Chilanzar". */}
+            <span className="sc-rise sc-display mt-4 block text-lg font-semibold uppercase tracking-[0.3em] text-white/60 sm:text-xl" style={riseDelay(0.25)}>
+              {keywordLine}
+            </span>
           </h1>
-
-          {showcase.headline && (
-            <p className="sc-rise sc-display mt-4 text-lg font-semibold uppercase tracking-[0.3em] text-white/60 sm:text-xl" style={riseDelay(0.25)}>
-              {showcase.club_name}
-            </p>
-          )}
 
           <p className="sc-rise mx-auto mt-6 max-w-2xl text-base leading-7 text-white/70 sm:text-lg sm:leading-8" style={riseDelay(0.35)}>
             {showcase.tagline ?? t('defaultTagline')}

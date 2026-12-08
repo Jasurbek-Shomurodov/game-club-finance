@@ -71,7 +71,9 @@ export async function BrandView({ brand }: { brand: PublicBrand }) {
             {t('clubsAcrossCity', { count: totals.clubCount })}
           </p>
           <h1 className="sc-rise sc-display sc-display-xl" style={riseDelay(0.04)}>
-            <span className="sc-gradient-text">{brand.name}</span>
+            <span className="sc-gradient-text">{brand.name}</span>{' '}
+            {/* What a search asks for, inside the heading: "gaming clubs in Tashkent". */}
+            <span className="mt-3 block text-lg font-semibold tracking-normal text-white/80 sm:text-2xl">{t('hero.brandKeyword', { count: totals.clubCount })}</span>
           </h1>
           <p className="sc-rise mt-4 max-w-2xl text-base leading-7 text-white/75 sm:text-lg" style={riseDelay(0.08)}>
             {brand.tagline ?? t('defaultTagline')}
@@ -147,6 +149,8 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
   const maps = mapLinks(club);
   const phone = telHref(club.phone);
   const image = club.hero_image_url ?? club.gallery[0] ?? club.zones.find((zone) => zone.image_url)?.image_url ?? null;
+  const place = club.branch_name ?? club.address;
+  const photoAlt = place ? t('photoAlt', { club: club.club_name, place }) : t('photoAltPlain', { club: club.club_name });
   const canBook = booking.some((entry) => entry.slug === club.slug);
   const chip = 'sc-num inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] px-2.5 py-1 text-xs font-semibold text-white/85 ring-1 ring-white/10';
   const priceChip = 'sc-num inline-flex items-center gap-1.5 rounded-full bg-lime-300/10 px-2.5 py-1 text-xs font-semibold text-lime-200 ring-1 ring-lime-300/30';
@@ -157,7 +161,7 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
       <div className="relative h-36 overflow-hidden sm:h-44">
         <span className="sc-location-media absolute inset-0 block">
           {image ? (
-            <ShimmerImage src={image} alt="" priority />
+            <ShimmerImage src={image} alt={photoAlt} priority />
           ) : (
             <span className="absolute inset-0 block bg-[radial-gradient(circle_at_25%_25%,rgba(255,255,255,0.12),transparent_60%),radial-gradient(circle_at_80%_75%,rgba(255,255,255,0.06),transparent_55%)]" />
           )}
@@ -175,7 +179,7 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
         {club.logo_url && (
           // Owner-supplied links may point at any host, so next/image's allow-list does not fit.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={club.logo_url} alt="" className="absolute bottom-3 left-4 h-12 w-12 rounded-full object-cover ring-2 ring-white/20" />
+          <img src={club.logo_url} alt={t('logoAlt', { name: club.club_name })} className="absolute bottom-3 left-4 h-12 w-12 rounded-full object-cover ring-2 ring-white/20" />
         )}
       </div>
 

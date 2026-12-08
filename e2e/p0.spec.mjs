@@ -728,8 +728,7 @@ test('SAL-007 an employee\'s history is its own page, and every salary tab has i
   await expect(page.getByRole('heading', { name: 'E2E Izzat' })).toBeVisible();
   await expect(page.getByText('Activity calendar')).toBeVisible();
   await expect(page.getByRole('radiogroup')).toHaveCount(0);
-  // The way back leads the title in the top bar.
-  await page.locator('[data-top-bar-title] a[href="/salaries/employees"]').click();
+  await page.locator('main a[href="/salaries/employees"]').first().click();
 
   // The club-wide tabs keep the address in step, so reload, Back and Forward land on the same tab.
   await expect(page).toHaveURL(/\/salaries\/employees$/);
@@ -2055,6 +2054,9 @@ test.describe('a visitor of the public site', () => {
       const response = await page.goto(`/club/${slug}`);
       expect(response.status()).toBe(200);
       await expect(page.getByRole('heading', { name: 'E2E Arcade', level: 1 })).toBeVisible();
+      // The heading and the title say what a search asks for: the club name with "gaming club" (and its branch when it has one).
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('E2E Arcade gaming club');
+      await expect(page).toHaveTitle(/^E2E Arcade (— gaming club in Tashkent|gaming club · .+, Tashkent)$/);
 
       // At this width the section links are not in the bar: they are behind the menu button.
       const bar = page.getByRole('banner');

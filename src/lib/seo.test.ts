@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicBrand, PublicShowcase } from '@/lib/showcase';
-import { brandPageJsonLd, languageAlternates, localizedPath, clubPageJsonLd, openGraphLocale, openingHoursSpecification, serializeJsonLd, snippetText } from './seo';
+import { brandPageJsonLd, breadcrumbJsonLd, clubCity, clubPageJsonLd, languageAlternates, localizedPath, offerCatalogJsonLd, openGraphLocale, openingHoursSpecification, serializeJsonLd, snippetText, streetAddress } from './seo';
 
 const club: PublicShowcase = {
   club_name: 'Pixel Gaming',
@@ -60,7 +60,10 @@ describe('club JSON-LD', () => {
       '@type': ['EntertainmentBusiness', 'InternetCafe'],
       name: 'Pixel Gaming',
       telephone: '+998 90 917 66 99',
-      address: { streetAddress: 'Matbuotchilar 17', addressLocality: 'Tashkent', addressCountry: 'UZ' },
+      address: { streetAddress: 'Matbuotchilar 17', addressLocality: 'Ташкент', addressRegion: 'Ташкент', addressCountry: 'UZ' },
+      areaServed: { '@type': 'City', name: 'Ташкент' },
+      knowsLanguage: ['ru', 'uz', 'en'],
+      hasMap: 'https://yandex.uz/maps/org/pixel/1/',
       priceRange: '10 000–50 000 UZS',
       makesOffer: { price: 10000, priceCurrency: 'UZS' },
     });
@@ -74,7 +77,107 @@ describe('club JSON-LD', () => {
     const data = brandPageJsonLd(brand, 'https://www.pixelgaming.uz/', (slug) => `https://www.pixelgaming.uz/club/${slug}`, null);
     const graph = data['@graph'] as Array<Record<string, unknown>>;
     expect(graph.map((node) => node['@type'])).toEqual(['Organization', 'WebSite', ['EntertainmentBusiness', 'InternetCafe']]);
-    expect(graph[2]).toMatchObject({ url: 'https://www.pixelgaming.uz/club/pixel-game-club', parentOrganization: { name: 'Pixel Gaming' } });
+    expect(graph[2]).toMatchObject({
+      url: 'https://www.pixelgaming.uz/club/pixel-game-club',
+      parentOrganization: { '@id': 'https://www.pixelgaming.uz/#organization', name: 'Pixel Gaming' },
+    });
+    // The organization names its clubs by the same @id the club nodes carry.
+    expect(graph[0]).toMatchObject({ '@id': 'https://www.pixelgaming.uz/#organization', subOrganization: [{ '@id': 'https://www.pixelgaming.uz/club/pixel-game-club#club' }] });
+    expect(graph[2]['@id']).toBe('https://www.pixelgaming.uz/club/pixel-game-club#club');
+    expect(graph[1]).toMatchObject({ '@type': 'WebSite', inLanguage: ['ru', 'uz', 'en'], publisher: { '@id': 'https://www.pixelgaming.uz/#organization' } });
+  });
+
+  it('writes the city in the page language', () => {
+    const brand = { slug: 'pixel-gaming', name: 'Pixel Gaming', tagline: null, hero_image_url: null, phone: null, email: null, opening_hours: null, telegram_url: null, telegram_channel_url: null, telegram_group_url: null, instagram_url: null, youtube_url: null, clubs: [{ ...club, address: 'Toshkent, Matbuotchilar ko‘chasi, 17' }] } satisfies PublicBrand;
+    const graph = brandPageJsonLd(brand, 'https://www.pixelgaming.uz/', (slug) => `https://www.pixelgaming.uz/club/${slug}`, null, 'uz')['@graph'] as Array<Record<string, unknown>>;
+    expect(graph[2].address).toEqual({ '@type': 'PostalAddress', streetAddress: 'Matbuotchilar ko‘chasi, 17', addressLocality: 'Toshkent', addressRegion: 'Toshkent', addressCountry: 'UZ' });
+    expect(clubPageJsonLd({ ...club, address: '17 Matbuotchilar St, Tashkent' }, 'https://x/club/a', 'en').address)
+      .toMatchObject({ streetAddress: '17 Matbuotchilar St', addressLocality: 'Tashkent' });
+    expect([clubCity('ru'), clubCity('uz'), clubCity('en'), clubCity()]).toEqual(['Ташкент', 'Toshkent', 'Tashkent', 'Ташкент']);
+  });
+
+  it('points to the Google Maps place first and lists both map places', () => {
+    const data = clubPageJsonLd({ ...club, google_maps_url: 'https://maps.app.goo.gl/pixel' }, 'https://x/club/a');
+    expect(data.hasMap).toBe('https://maps.app.goo.gl/pixel');
+    expect(data.sameAs).toEqual(expect.arrayContaining(['https://yandex.uz/maps/org/pixel/1/', 'https://maps.app.goo.gl/pixel']));
+    expect(clubPageJsonLd({ ...club, yandex_maps_url: null }, 'https://x/club/a')).not.toHaveProperty('hasMap');
+  });
+
+  it('carries the price list as an offer catalog', () => {
+    const data = clubPageJsonLd(club, 'https://x/club/a', 'en');
+    expect(data.hasOfferCatalog).toEqual({
+      '@type': 'OfferCatalog',
+      name: 'Prices',
+      itemListElement: [
+        { '@type': 'Offer', name: 'Standard — 1 hour', price: 10000, priceCurrency: 'UZS', unitText: 'HOUR' },
+        { '@type': 'Offer', name: 'PS5 — 1 hour', price: 50000, priceCurrency: 'UZS', unitText: 'HOUR' },
+      ],
+    });
+    // The single cheapest hour stays as it was.
+    expect(data.makesOffer).toMatchObject({ '@type': 'Offer', price: 10000, unitText: 'HOUR' });
+  });
+});
+
+describe('offerCatalogJsonLd', () => {
+  const offer = (fields: Partial<PublicShowcase['offers'][number]>): PublicShowcase['offers'][number] => ({ id: 'o', title: 'Night', description: null, badge: null, price: 50000, time_window: null, ...fields });
+
+  it('lists each priced zone hour and each priced package', () => {
+    const catalog = offerCatalogJsonLd({
+      zones: [club.zones[0], { ...club.zones[1], price_per_hour: null }],
+      offers: [
+        offer({ title: 'VIP · 3 часа', description: '  Три часа\nв VIP  ' }),
+        offer({ title: 'Standard · 1 час', price: 15000, time_window: '18:00 – 06:00' }),
+        offer({ title: 'Free tea', price: null }),
+        offer({ title: 'Gift', price: 0 }),
+      ],
+    }, 'ru');
+    expect(catalog).toEqual({
+      '@type': 'OfferCatalog',
+      name: 'Цены',
+      itemListElement: [
+        { '@type': 'Offer', name: 'Standard — 1 час', price: 10000, priceCurrency: 'UZS', unitText: 'HOUR' },
+        { '@type': 'Offer', name: 'VIP · 3 часа', description: 'Три часа в VIP', price: 50000, priceCurrency: 'UZS' },
+        { '@type': 'Offer', name: 'Standard · 1 час (18:00 – 06:00)', price: 15000, priceCurrency: 'UZS' },
+      ],
+    });
+  });
+
+  it('is left out when nothing has a price', () => {
+    expect(offerCatalogJsonLd({ zones: [], offers: [offer({ price: null })] })).toBeUndefined();
+    expect(clubPageJsonLd({ ...club, zones: [], offers: [] }, 'https://x/club/a')).not.toHaveProperty('hasOfferCatalog');
+  });
+});
+
+describe('streetAddress', () => {
+  it('drops the city at either end, in every language', () => {
+    expect(streetAddress('Ташкент, ул. Матбуотчилар, 17')).toBe('ул. Матбуотчилар, 17');
+    expect(streetAddress('г. Ташкент, ул. Матбуотчилар, 17')).toBe('ул. Матбуотчилар, 17');
+    expect(streetAddress('Toshkent, Matbuotchilar ko‘chasi, 17')).toBe('Matbuotchilar ko‘chasi, 17');
+    expect(streetAddress('Toshkent sh., Matbuotchilar ko‘chasi, 17')).toBe('Matbuotchilar ko‘chasi, 17');
+    expect(streetAddress('17 Matbuotchilar St, Tashkent')).toBe('17 Matbuotchilar St');
+    expect(streetAddress('17 Matbuotchilar St, tashkent city')).toBe('17 Matbuotchilar St');
+  });
+
+  it('keeps a street that only contains the word and an address that is only the city', () => {
+    expect(streetAddress('Ташкентская ул., 5')).toBe('Ташкентская ул., 5');
+    expect(streetAddress('Tashkent')).toBe('Tashkent');
+    expect(streetAddress('  Matbuotchilar 17 ')).toBe('Matbuotchilar 17');
+  });
+});
+
+describe('breadcrumbJsonLd', () => {
+  it('numbers the trail from the home page', () => {
+    expect(breadcrumbJsonLd([
+      { name: 'Главная', url: 'https://www.pixelgaming.uz/' },
+      { name: 'Pixel Gaming · Чиланзар', url: 'https://www.pixelgaming.uz/club/algoritm' },
+    ])).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Главная', item: 'https://www.pixelgaming.uz/' },
+        { '@type': 'ListItem', position: 2, name: 'Pixel Gaming · Чиланзар', item: 'https://www.pixelgaming.uz/club/algoritm' },
+      ],
+    });
   });
 });
 

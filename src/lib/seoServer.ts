@@ -75,7 +75,8 @@ async function publicMetadata(input: { title: string; description: string | null
 export async function brandMetadata(brand: PublicBrand): Promise<Metadata> {
   const t = await getTranslations('publicShowcase');
   return publicMetadata({
-    title: t('seo.title', { name: brand.name }),
+    // The search phrase and the place: "Pixel Gaming — gaming clubs in Tashkent: prices and locations".
+    title: t('seo.brandTitle', { name: brand.name, count: brand.clubs.length }),
     description: snippetText(brand.tagline ?? t('defaultTagline')),
     path: brandPath(brand.slug),
     image: brand.hero_image_url ?? brand.clubs.find((club) => club.hero_image_url)?.hero_image_url ?? undefined,
@@ -86,7 +87,8 @@ export async function brandMetadata(brand: PublicBrand): Promise<Metadata> {
 export async function clubMetadata(club: PublicShowcase): Promise<Metadata> {
   const t = await getTranslations('publicShowcase');
   return publicMetadata({
-    title: t('seo.title', { name: club.club_name }),
+    // A branch tells the brand's clubs apart in search results; without one the plain title.
+    title: club.branch_name ? t('seo.clubTitle', { name: club.club_name, branch: club.branch_name }) : t('seo.title', { name: club.club_name }),
     description: snippetText(club.tagline ?? club.headline ?? t('defaultTagline')),
     path: clubPath(club.slug),
     image: club.hero_image_url ?? club.games.find((game) => game.image_url)?.image_url ?? undefined,

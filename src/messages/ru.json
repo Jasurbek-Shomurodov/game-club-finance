@@ -2848,7 +2848,9 @@
       "messagePeople": "Человек: {count}"
     },
     "seo": {
-      "title": "{name} — компьютерный клуб в Ташкенте"
+      "title": "{name} — компьютерный клуб в Ташкенте",
+      "brandTitle": "{name} — {count, plural, =1 {компьютерный клуб в Ташкенте: цены и адрес} other {компьютерные клубы в Ташкенте: цены и адреса}}",
+      "clubTitle": "Компьютерный клуб {name} · {branch}, Ташкент"
     },
     "faq": {
       "nav": "Вопросы",
@@ -2878,7 +2880,16 @@
       "locationsAnswer": "{clubs}. Маршрут к каждому — в разделе «Адреса».",
       "bookingClub": "Выберите клуб и нажмите «{button}» — администратор ответит в Telegram.",
       "consolesAnswerBrand": "Да, во всех клубах вместе {consoles}: {names}."
-    }
+    },
+    "hero": {
+      "brandKeyword": "{count, plural, =1 {компьютерный клуб в Ташкенте} other {компьютерные клубы в Ташкенте}}",
+      "clubKeyword": "Компьютерный клуб {name}",
+      "clubKeywordBranch": "Компьютерный клуб {name} · {branch}",
+      "clubKeywordPlain": "Компьютерный клуб в Ташкенте"
+    },
+    "photoAlt": "{club} — компьютерный клуб, {place}",
+    "photoAltPlain": "{club} — компьютерный клуб",
+    "logoAlt": "Логотип {name}"
   },
   "history": {
     "title": "История правок",

@@ -2848,7 +2848,9 @@
       "messagePeople": "Kishi soni: {count}"
     },
     "seo": {
-      "title": "{name} — Toshkentdagi kompyuter klubi"
+      "title": "{name} — Toshkentdagi kompyuter klubi",
+      "brandTitle": "{name} — {count, plural, =1 {Toshkentdagi kompyuter klubi: narxlar va manzil} other {Toshkentdagi kompyuter klublari: narxlar va manzillar}}",
+      "clubTitle": "{name} kompyuter klubi · {branch}, Toshkent"
     },
     "faq": {
       "nav": "Savollar",
@@ -2878,7 +2880,16 @@
       "locationsAnswer": "{clubs}. Har biriga yo‘nalish — «Manzillar» bo‘limida.",
       "bookingClub": "Klubni tanlang va «{button}» tugmasini bosing — administrator Telegram’da javob beradi.",
       "consolesAnswerBrand": "Ha, barcha klublarda jami {consoles} bor: {names}."
-    }
+    },
+    "hero": {
+      "brandKeyword": "{count, plural, =1 {Toshkentdagi kompyuter klubi} other {Toshkentdagi kompyuter klublari}}",
+      "clubKeyword": "{name} kompyuter klubi",
+      "clubKeywordBranch": "{name} kompyuter klubi · {branch}",
+      "clubKeywordPlain": "Toshkentdagi kompyuter klubi"
+    },
+    "photoAlt": "{club} — kompyuter klubi, {place}",
+    "photoAltPlain": "{club} — kompyuter klubi",
+    "logoAlt": "{name} logotipi"
   },
   "history": {
     "title": "Tahrirlar tarixi",

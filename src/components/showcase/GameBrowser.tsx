@@ -63,7 +63,7 @@ export function GameBrowser({ games }: { games: PublicShowcaseGame[] }) {
             <li key={game.id} className="sc-game relative aspect-[3/4] overflow-hidden rounded-xl bg-[#141414] ring-1 ring-white/10 sm:rounded-2xl">
               <span className="sc-game-media absolute inset-0 block">
                 {game.image_url ? (
-                  <ShimmerImage src={game.image_url} alt="" />
+                  <ShimmerImage src={game.image_url} alt={game.title} />
                 ) : (
                   <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-violet-600/30 to-violet-400/10">
                     <Gamepad2 size={32} className="text-white/60" aria-hidden="true" />

@@ -44,14 +44,14 @@ interface ShowcaseFooterProps {
 }
 
 /** "Pixel Gaming" → PIXEL + gradient GAMING, like a wordmark. */
-function Wordmark({ name, logoUrl }: { name: string; logoUrl?: string | null }) {
+function Wordmark({ name, logoUrl, logoAlt }: { name: string; logoUrl?: string | null; logoAlt: string }) {
   const [first, ...rest] = name.trim().split(/\s+/);
   return (
     <span className="sc-display flex items-center gap-3 text-xl font-black uppercase tracking-tight text-white">
       {logoUrl ? (
         // Owner-supplied links may point at any host, so next/image's allow-list does not fit.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={logoUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-white/15" />
+        <img src={logoUrl} alt={logoAlt} className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-white/15" />
       ) : (
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-violet-500 shadow-[0_8px_24px_-8px_rgba(124,58,237,0.8)]">
           <Gamepad2 size={20} aria-hidden="true" />
@@ -144,7 +144,7 @@ export async function ShowcaseFooter({ name, logoUrl, description, hours, phone,
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-violet-500/60 to-transparent" aria-hidden="true" />
       <div className="mx-auto grid max-w-7xl gap-12 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.4fr] lg:px-8">
         <div>
-          <Wordmark name={name} logoUrl={logoUrl} />
+          <Wordmark name={name} logoUrl={logoUrl} logoAlt={t('logoAlt', { name })} />
           {description && <p className="mt-5 max-w-sm text-sm leading-6 text-white/70">{description}</p>}
           {hours && <p className="mt-2 text-sm text-white/70">{t('footerOpen', { hours })}</p>}
           {Object.values(socials).some(Boolean) && (
