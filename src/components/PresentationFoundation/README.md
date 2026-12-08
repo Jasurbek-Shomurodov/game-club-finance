@@ -33,7 +33,7 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Whole-number quantity | `Stepper` |
 | Dates and months | `DatePicker`, `DateRangePicker`, `MonthPicker` |
 | Save results, errors, notes | `InlineAlert` (inline; `size="sm"` inside a form row) or `useToast` (transient) |
-| Status or kind chip | `Badge` (`variant`; `size`: sm, md, lg) |
+| Status or kind chip | `Badge` (`variant`: success, warning, danger, `info` (teal), `club` (accent blue), primary (ink), purple, orange, neutral, outline; `size`: sm, md, lg). The label is the scale's 700 on its 50 |
 | A load failed | `LoadErrorAlert` (danger alert with the shared Retry button); pair it with `useClubQuery` from `src/lib` |
 | Destructive confirmation | `useConfirm` / `ConfirmDialog` (never `window.confirm`) |
 | Dialogs | `Modal` (`padding="none"` for an edge-to-edge list or table), `Drawer` (animated side panel) |
@@ -41,11 +41,11 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | Collapsible help or secondary list | `Disclosure` (native `<details>` with a chevron summary) |
 | "What is this?" beside a heading | `HelpButton` (a `?` that opens a `Modal`; blank lines in `body` start paragraphs) |
 | KPI numbers | `MetricCard` (formatted value), `AmountCard` (money with comparison and an optional `sparkline`), `StatTile` (compact; `detail` adds muted lines under the value, such as the parts of a total; `rows` adds `StatTileRow` lines that each open something of their own, and the tile's own `href`/`onClick` then moves to its head so no button holds another). Pass `href` (the records behind the figure, built with `@/lib/detailLinks`) or `onClick` (a details sheet) to make one tappable; leave both out for a plain figure |
-| A whole panel that opens something | `Card` with `href` or `onClick` (one tap target with the shared lift, press and focus ring; `chevron={false}` when the content already shows where it leads). `TappableSurface` is the shell underneath, for a tappable thing that is not a card (`fit` for content width; `expanded` + `controls` when it shows or hides something in place). `Card tone` also takes `danger` |
-| What a card, row or section is about | `IconChip` (`icon`, `tone`, `size`): the icon on a tinted tile. `MetricCard`/`AmountCard` draw theirs from `icon`, toned by the figure's `tone` or an explicit `accent` (`bar`, `reserve`, …) |
-| A colour that means something | A `Tone` from `tone.ts` (`neutral`, `primary`, `success`, `danger`, `warning`, `bar`, `reserve`) and its `toneClasses[tone]` (`text`, `chip`, `surface`, `solid`, `hover`) |
+| A whole panel that opens something | `Card` with `href` or `onClick` (one tap target with the shared lift, press and focus ring; `chevron={false}` when the content already shows where it leads). `TappableSurface` is the shell underneath, for a tappable thing that is not a card (`fit` for content width; `expanded` + `controls` when it shows or hides something in place). `Card tone` also takes `danger`, `club`, `info` and `playstation` (the shared tone surfaces) |
+| What a card, row or section is about | `IconChip` (`icon`, `tone`, `size`): the icon on a tinted tile. `MetricCard`/`AmountCard` draw theirs from `icon`, toned by the figure's `tone` or an explicit `accent` (`club`, `bar`, `playstation`, `reserve`, `info`, …) |
+| A colour that means something | A `Tone` from `tone.ts` (`neutral`, `primary` (ink), `club` (accent blue), `info` (teal), `success`, `danger`, `warning` (yellow), `bar` (orange), `playstation` (pink), `reserve` (purple)) and its `toneClasses[tone]` (`text`, `chip`, `surface`, `solid`, `hover`). Every hue's text shade reads at 4.5:1 in both themes (`toneContrast.test.ts`) |
 | Tiny trend line | `Sparkline` (shape only, takes the text colour; pass at least two values) |
-| At-a-glance charts | `src/components/charts`: `DonutBreakdown` (ranked donut, each slice named with amount and share), `RadialMeter` (ring around a printed figure), `CalendarHeatmap` (month shaded by day), `WeekdayBars`, `DailyInOutChart`, `ShareBar` (`legend={false}` when the parts are named beside it). A `ChartTooltipBody` series with `format` prints that row itself (a percentage) instead of as money. Category hues come from `categoricalColors` in `dashboard/ChartCard` in fixed order; the figures from `src/lib/calculations/insights.ts`. One business per chart: never add the game club and the bar together |
+| At-a-glance charts | `src/components/charts`: `DonutBreakdown` (ranked donut, each slice named with amount and share), `RadialMeter` (ring around a printed figure), `CalendarHeatmap` (month shaded by day), `WeekdayBars`, `DailyInOutChart`, `ShareBar` (`legend={false}` when the parts are named beside it). A `ChartTooltipBody` series with `format` prints that row itself (a percentage) instead of as money. Category hues come from `categoricalColors` in `dashboard/ChartCard` in fixed order (saturated teal, magenta, lime, cerulean, rose; `extendedCategoricalColors` adds moss and wine for seven), each at least 11.5 CIEDE2000 from the `*-500` colours that share charts with categories (accent, orange, pink, success, danger, warning, purple) and grey "other", and 14 from each other, in both themes (`toneContrast.test.ts`); info teal is badge and icon-chip only, so the teal category may sit near it; name a category beside its colour; businesses use `chartColors.club`, `chartColors.bar` and `chartColors.playstation`; the figures from `src/lib/calculations/insights.ts`. One business per chart: never add the game club and the bar together |
 | Tables | `DataTable` (supports totals row, sticky header, empty state; pass `label` so keyboard users can scroll wide tables; pass `mobileCards` so phones get one card per row instead of a sideways scroll; `busy` dims it during a refetch; `sticky: true` on the first column pins it while the table scrolls sideways; `renderExpanded` + `isExpanded` show a full-width panel directly under a row, under its card on phones, with the caller keeping the state and putting the `aria-expanded` toggle in one of the row's cells) |
 | Nothing to show | `EmptyState` (`as` sets the title's heading level; `tone="warning"` tints the icon tile) |
 | Loading | `Skeleton`, `SkeletonCard` (`padding`: sm, md, like `Card`), `MetricGridSkeleton`, `TableSkeleton`, `FormSkeleton`, `DetailListSkeleton`, `EmployeeCardGridSkeleton`, `PageSkeleton`. Charts (`ChartSkeletons.tsx`) keep the real chart's geometry: `ChartCardHeadingSkeleton` (the `ChartCard` heading, `descriptionLines`, `action`), `LegendPillsSkeleton` (`count`, `totals`, `fullscreen`), `PlotSkeleton` (`height`, `kind`: bars, pairedBars, stackedBars, barsLine, line, area; `columns`, `yTicks`, `xLabels`, `lines`, `rightAxis`: the 60px value gutter, dashed grid and time axis), `DonutSkeleton` (ring and `DonutBreakdown` rows; `rowFrom`, `chevron`), and the composed `InOutChartSkeleton`, `InOutChartCardSkeleton`, `DonutCardSkeleton`, `BalanceFlowChartSkeleton`, `CalendarSkeleton`, `GlanceStatSkeleton`, `HeadingSkeleton`. Never stand a blank box in for a chart |
@@ -53,11 +53,16 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 
 Design rules ("quiet surfaces, loud numbers", premium minimal; see `DESIGN.md`):
 
-- The accent is ink: primary buttons are black (white in dark), the current
-  nav item is ink text on the muted fill, a selected card wears a 1px ink
-  ring. Colour is reserved for meaning: `success` money in / profit, `danger`
-  money out / debts, `warning` needs attention. Never tint a section just to
-  label it; `Card tone` is deliberately faint and should be rare.
+- Buttons are ink: primary buttons are black (white in dark). The accent
+  (blue, `accent-*`) marks the current thing: the current nav item, the
+  selected card, focus and links. The shell and the selected states adopt it
+  in slice 2 of `docs/plans/admin-color-direction-b.md`; until then the
+  current nav item is ink text on the muted fill and a selected card wears a
+  1px ink ring. Colour is reserved for meaning: `success` money in / profit, `danger`
+  money out / debts, `warning` needs attention, `info` information, and the
+  businesses (`club` blue, `bar` orange, `playstation` pink) and piles
+  (`reserve` purple). Never tint a section just to label it; `Card tone` is
+  deliberately faint and should be rare.
 - Cards are 12px rounded (`rounded-2xl`) with a hairline and `shadow-card`;
   controls are 10px (`rounded-xl`); dialogs 20px (`rounded-3xl`).
 - Labels of figures, table headers and nav group headings are micro-labels
@@ -100,8 +105,9 @@ Rules of thumb:
   `src/lib/formatters.ts` at the call site.
 - Every icon-only control needs a `label`; every field needs a `label` or an
   `aria-label`.
-- Use the `danger` / `success` / `primary` / `warning` colour tokens rather
-  than raw Tailwind reds and greens so the palette stays consistent.
+- Use tones (`toneClasses`, `Badge variant`, `chartColors`) rather than raw
+  Tailwind reds and greens, or direct `accent-*` / `info-*` / `pink-*`
+  classes, so the palette stays consistent.
 - Money and prices: `Money` shows the translated currency (сум / so'm / UZS)
   by default; `CurrencyInput` keeps the caret in place while separators move
   and ignores a pasted decimal part ("1 500,50" → 1 500). `DecimalInput` is for

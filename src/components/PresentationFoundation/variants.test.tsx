@@ -14,6 +14,7 @@ import { NavTab } from './NavTab';
 import { InlineAlert } from './InlineAlert';
 import { SegmentedControl } from './SegmentedControl';
 import { TappableSurface } from './Tappable';
+import { toneClasses } from './tone';
 
 describe('ActionMenu', () => {
   it('is a closed menu button until it is opened', () => {
@@ -231,6 +232,17 @@ describe('variants', () => {
     expect(renderToStaticMarkup(<SegmentedControl label="Pay" options={options} value="cash" onChange={() => undefined} size="lg" />).match(/min-h-14/g)).toHaveLength(2);
     expect(renderToStaticMarkup(<InlineAlert size="sm">Saved</InlineAlert>)).toContain('px-3 py-2');
     expect(renderToStaticMarkup(<InlineAlert>Saved</InlineAlert>)).toContain('px-4 py-3');
+  });
+
+  it('gives info badges the teal info scale and the club its accent blue', () => {
+    expect(renderToStaticMarkup(<Badge variant="info">Bonus</Badge>)).toContain('bg-info-50 text-info-700');
+    expect(renderToStaticMarkup(<Badge variant="club">Game club</Badge>)).toContain('bg-accent-50 text-accent-700');
+  });
+
+  it('tints a card with the new tones through the shared tone classes', () => {
+    expect(renderToStaticMarkup(<Card tone="club">Club</Card>)).toContain(toneClasses.club.surface);
+    expect(renderToStaticMarkup(<Card tone="info">With the admin</Card>)).toContain(toneClasses.info.surface);
+    expect(renderToStaticMarkup(<Card tone="playstation">PlayStation</Card>)).toContain(toneClasses.playstation.surface);
   });
 
   it('lets an empty state pick its heading level and warn', () => {

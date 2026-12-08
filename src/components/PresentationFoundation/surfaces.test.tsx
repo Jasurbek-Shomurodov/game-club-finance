@@ -53,7 +53,7 @@ describe('IconChip', () => {
 describe('tones', () => {
   it('gives every tone the same set of roles', () => {
     const tones = Object.keys(toneClasses) as Tone[];
-    expect(tones).toEqual(['neutral', 'primary', 'success', 'danger', 'warning', 'bar', 'reserve']);
+    expect(tones).toEqual(['neutral', 'primary', 'club', 'info', 'success', 'danger', 'warning', 'bar', 'playstation', 'reserve']);
     for (const tone of tones) {
       expect(Object.keys(toneClasses[tone]).sort()).toEqual(['chip', 'hover', 'solid', 'surface', 'text']);
     }

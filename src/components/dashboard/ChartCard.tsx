@@ -15,11 +15,19 @@ import { formatCurrency, intlLocaleFor } from '@/lib/formatters';
 const token = (name: string, alpha?: number) => `rgb(var(--c-${name})${alpha === undefined ? '' : ` / ${alpha}`})`;
 
 export const chartColors = {
+  /** The lead series. */
   primary: token('primary-600'),
+  /** The game club (accent blue). */
+  club: token('accent-500'),
+  /** The bar (orange). */
+  bar: token('orange-500'),
+  /** PlayStation (pink). */
+  playstation: token('pink-500'),
   success: token('success-500'),
   danger: token('danger-500'),
   warning: token('warning-500'),
   purple: token('purple-500'),
+  /** Same as `bar`; prefer `bar` in new code. */
   orange: token('orange-500'),
   gray: token('gray-400'),
   axis: token('gray-500'),
@@ -29,16 +37,22 @@ export const chartColors = {
 
 /**
  * Categorical hues for charts that name several things (expense categories,
- * payment methods), in a fixed order checked for colour-blind separation in
- * both themes; none is the game club's teal, which stays its identity.
- * Assign in this order and never cycle past the end: fold the tail into
- * "other", drawn in `chartColors.gray`.
+ * payment methods), in a fixed order: teal, magenta, lime, cerulean, rose.
+ * Saturated, and the dark value of each is a lighter version of the same hue.
+ * In both themes each is at least 11.5 CIEDE2000 from every colour that
+ * shares a chart with categories (club blue, bar orange, PlayStation pink,
+ * success, danger, warning, reserve purple and grey "other") and at least 14
+ * from each other (toneContrast.test.ts). Info teal is only a badge and
+ * icon-chip colour, never a series, so the teal category may sit near it.
+ * Colour-blind readers see some pairs much closer, so always name a category
+ * beside its colour. Assign in this order and never cycle past the end: fold
+ * the tail into "other", drawn in `chartColors.gray`.
  */
 export const categoricalColors = [1, 2, 3, 4, 5].map((slot) => token(`viz-${slot}`));
 
 /**
- * The same five hues plus two more, for the one view that names seven expense
- * categories at once (Financial Analysis). The first five match
+ * The same five hues plus moss and wine, for the one view that names seven
+ * expense categories at once (Financial Analysis). The first five match
  * `categoricalColors`, so a category ranked the same has the same colour there.
  */
 export const extendedCategoricalColors = [...categoricalColors, token('viz-6'), token('viz-7')];

@@ -3,8 +3,10 @@ import plugin from 'tailwindcss/plugin';
 
 /**
  * Design tokens, premium minimal (DESIGN.md): ink on a near-white canvas,
- * black primary buttons, neutral zinc greys; green/red/amber reserved for
- * meaning (money in, money out, needs attention).
+ * black primary buttons, neutral zinc greys. Hues are reserved for meaning:
+ * accent (blue: the current thing, the game club), info (teal), success /
+ * danger / warning (money in, money out, needs attention), orange (the bar),
+ * pink (PlayStation), purple (the owner reserve).
  *
  * Every colour resolves through a CSS variable declared in globals.css, where
  * the dark set is swapped in under `prefers-color-scheme: dark`. `<alpha-value>`
@@ -43,7 +45,11 @@ const config: Config = {
         "on-accent": "rgb(var(--c-on-accent) / <alpha-value>)",
         // Neutral zinc greys replace Tailwind's palette everywhere; 950 is the ink.
         gray: scale("gray", [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]),
+        // Ink, for primary buttons. The hue for the current thing is `accent`.
         primary: scale("primary", [50, 100, 200, 300, 400, 500, 600, 700, 800, 900]),
+        accent: scale("accent", [50, 100, 500, 600, 700]),
+        info: scale("info", [50, 100, 500, 600, 700]),
+        pink: scale("pink", [50, 100, 500, 600, 700]),
         success: scale("success", [50, 100, 500, 600, 700]),
         danger: scale("danger", [50, 100, 400, 500, 600, 700]),
         warning: scale("warning", [50, 100, 500, 600, 700]),

@@ -66,6 +66,13 @@ describe('tappable cards', () => {
     expect(html).toContain('1');
   });
 
+  it('tints the icon tile with a business accent while the figure stays ink', () => {
+    const club = render(<AmountCard label="Game Club income" amount={1_000_000} icon={PackageMinus} accent="club" />);
+    expect(club).toContain('bg-accent-50 text-accent-600');
+    expect(club).not.toContain('text-success-600');
+    expect(render(<MetricCard label="PlayStation" value="0" icon={PackageMinus} accent="playstation" />)).toContain('bg-pink-50 text-pink-600');
+  });
+
   it('shows an unknown amount as a muted dash, never as 0', () => {
     const html = render(<AmountCard label="In the reserve" amount={null} icon={PackageMinus} sparkline={[1, 2, 3]} />);
     expect(html).toContain('—');

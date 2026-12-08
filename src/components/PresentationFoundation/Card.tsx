@@ -1,9 +1,10 @@
 import type { ElementType, HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { TappableSurface, type TappableCardProps } from './Tappable';
+import { toneClasses as sharedToneClasses } from './tone';
 
 type CardPadding = 'none' | 'sm' | 'md' | 'lg';
-type CardTone = 'default' | 'primary' | 'info' | 'success' | 'warning' | 'danger' | 'orange' | 'muted';
+type CardTone = 'default' | 'primary' | 'club' | 'info' | 'success' | 'warning' | 'danger' | 'orange' | 'playstation' | 'muted';
 
 const paddingClasses: Record<CardPadding, string> = {
   none: '',
@@ -17,11 +18,13 @@ const paddingClasses: Record<CardPadding, string> = {
 const toneClasses: Record<CardTone, string> = {
   default: 'border-gray-200 bg-surface shadow-card',
   primary: 'border-primary-200 bg-surface shadow-card',
-  info: 'border-primary-100 bg-primary-50/50',
-  success: 'border-success-100 bg-success-50/50',
-  warning: 'border-warning-100 bg-warning-50/50',
-  danger: 'border-danger-100 bg-danger-50/50',
-  orange: 'border-orange-100 bg-orange-50/50',
+  club: sharedToneClasses.club.surface,
+  info: sharedToneClasses.info.surface,
+  success: sharedToneClasses.success.surface,
+  warning: sharedToneClasses.warning.surface,
+  danger: sharedToneClasses.danger.surface,
+  orange: sharedToneClasses.bar.surface,
+  playstation: sharedToneClasses.playstation.surface,
   muted: 'border-gray-200 bg-gray-50',
 };
 

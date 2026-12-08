@@ -24,10 +24,12 @@ two themes.
   `#141414` cards), white ink and white primary buttons.
 - **Quiet surfaces, loud numbers.** Cards are plain; the figure is the loudest
   thing on the screen, bold and tight with tabular digits.
-- **Colour means something or it is not used.** Green is money in, red or
-  salmon is money out, amber needs attention, orange is the bar, purple is the
-  owner reserve. The accent is ink, not a hue: actions, the current page and
-  the game club read in black (white in dark).
+- **Colour means something or it is not used.** Colour has four jobs: the
+  accent (where you are: the current page, the selected thing, focus, links),
+  the business (the game club blue, the bar orange, PlayStation pink), the
+  money pile (with the admin teal, collected green, the reserve purple) and the
+  state (green done or money in, yellow needs attention, red money out, teal
+  information, grey nothing). Buttons stay ink (black, white in dark).
 - **Two themes from one set of class names.** Components never branch on the
   theme.
 - The public site (`src/app/(public)`, `src/components/showcase`) is a separate,
@@ -56,34 +58,65 @@ The design-language role is given for each, so the other apps' names map.
 | Body text, ink (`--foreground`) | `text-gray-950` / `900` | `10 10 10` | `250 250 250` |
 | Muted text and micro-labels (`--muted-foreground`) | `text-gray-500` | `95 95 102` | `161 161 170` |
 | Icons, placeholders only | `text-gray-400` | `161 161 170` | `113 113 122` |
-| Accent = ink (`--primary`): actions, current page, game club | `primary-500`..`700` | `10 10 10` / `0 0 0` | `250 250 250` |
-| Text on a filled accent (`--primary-foreground`) | `text-on-accent` | `255 255 255` | `10 10 10` |
+| Primary buttons = ink (`--primary`) | `primary-500`..`700` | `10 10 10` / `0 0 0` | `250 250 250` |
+| Text on a filled button (`--primary-foreground`) | `text-on-accent` | `255 255 255` | `10 10 10` |
+| Accent: current page, selected, focus, links; the game club | `accent-600` (fills `accent-500`) | `29 78 216` | `130 172 252` |
+| Information; money still with the admin | `info-600` | `11 112 126` | `94 210 222` |
 | Money in, profit (`--positive`) | `success-600` | `29 122 82` | `76 195 138` |
-| Money out, loss, debt (`--negative`) | `danger-600` | `196 38 44` | `240 160 150` |
-| Needs attention (`--caution`) | `warning-600` | `154 90 0` | `223 184 131` |
-| The bar | `orange-600` | `190 84 16` | `242 168 120` |
+| Money out, loss, debt (`--negative`) | `danger-600` | `196 38 44` | `250 128 130` |
+| Needs attention (`--caution`), yellow | `warning-600` (fills `warning-500`) | `128 96 0` | `234 200 90` |
+| The bar | `orange-600` | `176 76 12` | `251 153 84` |
+| PlayStation | `pink-600` | `168 40 98` | `236 130 176` |
 | Owner reserve | `purple-600` | `106 72 224` | `176 159 250` |
 | Auth brand panel | `bg-panel` / `text-on-panel` | `10 10 10` / white | same |
 
+Every hue scale has `50`, `100`, `500`, `600`, `700` (`danger` also `400`):
+`50` is the tint behind a chip or badge, `100` its hairline, `500` a solid
+fill (a meter, a dot, a chart series), `600` text on a card, `700` text on
+the `50` tint.
+
 `primary-50`/`100` are neutral tints (`244`/`228` light, `35`/`44` dark) and
 `200`..`400` a zinc ramp, so older `primary-*` classes read as ink and grey.
-New code says what it means: `toneClasses.primary` (ink), `bg-gray-100`
-(accent fill), `border-gray-950` (selected).
+`primary` is not the accent: the blue for the current thing is `accent`, and
+`text-primary-*` / `ring-primary-*` keep meaning ink. New code says what it
+means: `toneClasses.primary` (ink), `toneClasses.club` (accent blue),
+`bg-gray-100` (muted fill).
 
 Measured contrast: muted text is 6.1:1 on the canvas and 6.3:1 on a card in
-light, 7.7:1 and 7.2:1 in dark; ink is 19.8:1 and 17.7:1.
+light, 7.7:1 and 7.2:1 in dark; ink is 19.8:1 and 17.7:1. Every hue's `600`
+reads at 4.5:1 or more on a card and on its own `50`, and its `700` on its
+`50`, in both themes; `src/components/PresentationFoundation/toneContrast.test.ts`
+measures it from `globals.css` and checks the two dark blocks stay identical.
 
 Rules:
 
-- Pick a **tone**, not a colour: `neutral`, `primary`, `success`, `danger`,
-  `warning`, `bar`, `reserve` (`tone.ts`). `IconChip tone`, `MetricCard accent`,
-  `Card tone`, `Badge variant` take it. `primary` is ink.
+- Pick a **tone**, not a colour: `neutral`, `primary` (ink), `club`, `info`,
+  `success`, `danger`, `warning`, `bar`, `playstation`, `reserve`
+  (`tone.ts`). `IconChip tone`, `MetricCard accent`, `Card tone` and `Badge
+  variant` (`info`, `club`, …) take it. Pages do not write `accent-*`,
+  `info-*` or `pink-*` classes; a missing prop becomes a variant.
+- Never colour alone: an info, warning or money-pile colour sits beside an
+  icon and a label.
+- Blue and purple, and orange and yellow, are never two series of one chart
+  (weak pairs for red-green colour blindness).
 - `text-gray-400` is for icons and placeholders. Text a person reads is
   `text-gray-500` or darker (4.5:1 in both themes).
 - Charts use `chartColors` and `categoricalColors` from
-  `src/components/dashboard/ChartCard.tsx`: five hues in a fixed order
-  (`viz-1`..`viz-5`), the tail folds into grey "other". The lead series is
-  ink (`chartColors.primary`). One business per chart.
+  `src/components/dashboard/ChartCard.tsx`. Businesses have fixed colours:
+  `chartColors.club` (accent blue), `chartColors.bar` (orange; `orange` is the
+  same), `chartColors.playstation` (pink). Info teal is a badge and
+  icon-chip colour only, never a chart series. Categories take five
+  saturated hues in a fixed order (`viz-1`..`viz-5`: teal, magenta, lime,
+  cerulean, rose); the tail folds into grey "other". Financial Analysis,
+  which names seven categories, adds `viz-6` moss and `viz-7` wine
+  (`extendedCategoricalColors`). Each dark value is a lighter version of the
+  same hue. In both themes every `viz-*` is at least 11.5 CIEDE2000 from the
+  colours that share charts with categories (`*-500` of accent, orange, pink,
+  success, danger, warning, purple, and grey "other"), at least 14 from each
+  other, and 3:1 on a card; the teal category may sit near info teal. Some
+  pairs come much closer under colour blindness, so a category is always
+  named beside its colour. Every `*-500` a chart draws is 3:1 on a card too. The
+  lead series is `chartColors.primary` (ink for now). One business per chart.
 
 ## 3. Typography
 
@@ -277,4 +310,16 @@ scroll moments, and their ban on purple (here purple means the owner reserve).
 On 29 November 2026 the premium minimal language replaced the blue/teal accent
 with ink and brought in uppercase micro-labels (the one place tracked capitals
 are used) and the 150/250/400ms timings, to match the owner's other apps.
+
+On 8 December 2026 the owner approved colour direction B
+(`docs/plans/admin-color-direction-b.md`), after a review found that the game
+club had no hue, the current page was only ink, every income figure was
+green, and dark red, orange and amber were nearly one colour. Buttons stay
+ink; a blue accent marks the current thing and the game club, PlayStation
+takes pink, information and money with the admin take teal, warning moved
+from amber to yellow so it never reads as the bar's orange, and dark red
+became a coral that separates from both. Categorical chart hues were
+replaced by saturated ones that avoid the colours they share charts with
+(teal, magenta, lime, cerulean, rose, then moss and wine), each dark value a
+lighter version of its light hue.
 

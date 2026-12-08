@@ -3,19 +3,32 @@
  * tappable surfaces, meters and badges, so the same meaning is the same shade
  * on every page:
  *
- *   neutral   no meaning, structure only
- *   primary   the app's accent, which is ink: actions, the current thing, debts repaid
- *   success   money in, profit, done
- *   danger    money out, loss, debt
- *   warning   needs attention
- *   bar       the bar's side of the business (orange)
- *   reserve   the owner's reserve and other set-aside money (purple)
+ *   neutral      no meaning, structure only
+ *   primary      ink: actions, debts repaid (the app's buttons are ink)
+ *   club         the game club, and the current or selected thing (accent blue)
+ *   info         informational, money still with the admin (teal)
+ *   success      money in, profit, done
+ *   danger       money out, loss, debt
+ *   warning      needs attention (yellow)
+ *   bar          the bar's side of the business (orange)
+ *   playstation  PlayStation (pink)
+ *   reserve      the owner's reserve and other set-aside money (purple)
  *
- * The game club's own identity colour is `primary`. Since the premium
- * minimal redesign (DESIGN.md) the accent is ink, not a hue: black on the
- * light canvas, near-white on the dark one.
+ * Info, warning and the money piles never carry meaning by colour alone: they
+ * sit beside an icon and a label. Every hue's text shade reads at 4.5:1 on a
+ * card and on its own tint in both themes (toneContrast.test.ts).
  */
-export type Tone = 'neutral' | 'primary' | 'success' | 'danger' | 'warning' | 'bar' | 'reserve';
+export type Tone =
+  | 'neutral'
+  | 'primary'
+  | 'club'
+  | 'info'
+  | 'success'
+  | 'danger'
+  | 'warning'
+  | 'bar'
+  | 'playstation'
+  | 'reserve';
 
 export interface ToneClasses {
   /** Loud text on a plain surface (a figure, a link). */
@@ -45,6 +58,20 @@ export const toneClasses: Record<Tone, ToneClasses> = {
     solid: 'bg-gray-950',
     hover: 'hover:border-gray-400',
   },
+  club: {
+    text: 'text-accent-600',
+    chip: 'bg-accent-50 text-accent-600',
+    surface: 'border-accent-100 bg-accent-50/50',
+    solid: 'bg-accent-500',
+    hover: 'hover:border-accent-500/50',
+  },
+  info: {
+    text: 'text-info-600',
+    chip: 'bg-info-50 text-info-600',
+    surface: 'border-info-100 bg-info-50/50',
+    solid: 'bg-info-500',
+    hover: 'hover:border-info-500/50',
+  },
   success: {
     text: 'text-success-600',
     chip: 'bg-success-50 text-success-600',
@@ -72,6 +99,13 @@ export const toneClasses: Record<Tone, ToneClasses> = {
     surface: 'border-orange-100 bg-orange-50/50',
     solid: 'bg-orange-500',
     hover: 'hover:border-orange-500/50',
+  },
+  playstation: {
+    text: 'text-pink-600',
+    chip: 'bg-pink-50 text-pink-600',
+    surface: 'border-pink-100 bg-pink-50/50',
+    solid: 'bg-pink-500',
+    hover: 'hover:border-pink-500/50',
   },
   reserve: {
     text: 'text-purple-600',

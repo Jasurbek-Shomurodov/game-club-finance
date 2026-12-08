@@ -11,7 +11,7 @@ import { formatCompactMoney, formatShare } from './analysisFormat';
 
 /**
  * A flow's colour says which way the money moves, as in the finance app:
- * money in and profit kept green (kept the stronger), spending amber, a loss
+ * money in and profit kept green (kept the stronger), spending yellow (warning), a loss
  * red. Nodes keep their own colours.
  */
 const FLOW_TONES: Record<SankeyFlowTone, { color: string; opacity: number }> = {

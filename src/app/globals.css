@@ -17,9 +17,15 @@
  * Roles (design language name → token here):
  *   background (canvas) gray-50 · card surface · muted panel gray-100 ·
  *   border (hairline) gray-200 · input gray-300 · muted-foreground gray-500 ·
- *   foreground (ink) gray-950 · primary (ink) primary-500..700 ·
- *   primary-foreground on-accent · positive success-600 · negative danger-600 ·
- *   caution warning-600. gray-400 is for icons and placeholders only.
+ *   foreground (ink) gray-950 · primary (ink buttons) primary-500..700 ·
+ *   primary-foreground on-accent · accent (the current thing, the game club)
+ *   accent-* (blue) · info (informational, money with the admin) info-* (teal)
+ *   · positive success-600 · negative danger-600 · caution warning-600
+ *   (yellow) · the bar orange-* · PlayStation pink-* · the owner reserve
+ *   purple-*. gray-400 is for icons and placeholders only.
+ *
+ * Every hue scale's 600 reads on a card and on its own 50, and its 700 on its
+ * 50, at 4.5:1 or more in both themes (toneContrast.test.ts measures it).
  */
 :root {
   color-scheme: light;
@@ -38,7 +44,7 @@
   --c-gray-800: 39 39 42;
   --c-gray-900: 24 24 27;
   --c-gray-950: 10 10 10;
-  /* The accent is ink: primary buttons, the current thing, focus. */
+  /* Primary is ink: primary buttons and body ink. The hue for the current thing is `accent`. */
   --c-primary-50: 244 244 245;
   --c-primary-100: 228 228 231;
   --c-primary-200: 212 212 216;
@@ -49,6 +55,24 @@
   --c-primary-700: 0 0 0;
   --c-primary-800: 0 0 0;
   --c-primary-900: 0 0 0;
+  /* The accent (blue): the current page, the selected thing, focus, links and the game club. */
+  --c-accent-50: 238 243 255;
+  --c-accent-100: 219 230 254;
+  --c-accent-500: 37 99 235;
+  --c-accent-600: 29 78 216;
+  --c-accent-700: 30 64 175;
+  /* Informational (teal): info badges, money still with the admin. */
+  --c-info-50: 234 247 248;
+  --c-info-100: 207 238 240;
+  --c-info-500: 14 148 164;
+  --c-info-600: 11 112 126;
+  --c-info-700: 14 90 102;
+  /* PlayStation (pink). */
+  --c-pink-50: 253 240 246;
+  --c-pink-100: 250 220 233;
+  --c-pink-500: 201 58 120;
+  --c-pink-600: 168 40 98;
+  --c-pink-700: 136 30 78;
   --c-success-50: 236 247 241;
   --c-success-100: 210 237 222;
   --c-success-500: 34 154 102;
@@ -60,29 +84,41 @@
   --c-danger-500: 220 60 60;
   --c-danger-600: 196 38 44;
   --c-danger-700: 163 30 36;
-  --c-warning-50: 253 246 232;
-  --c-warning-100: 250 233 200;
-  --c-warning-500: 214 140 20;
-  --c-warning-600: 154 90 0;
-  --c-warning-700: 124 72 0;
+  /* Needs attention: yellow, so it never reads as the bar's orange. */
+  --c-warning-50: 254 249 225;
+  --c-warning-100: 252 240 184;
+  --c-warning-500: 186 138 0;
+  --c-warning-600: 128 96 0;
+  --c-warning-700: 104 78 0;
+  /* The bar. */
   --c-orange-50: 255 244 236;
   --c-orange-100: 255 228 208;
-  --c-orange-500: 240 122 43;
-  --c-orange-600: 190 84 16;
-  --c-orange-700: 156 68 14;
+  --c-orange-500: 232 104 20;
+  --c-orange-600: 176 76 12;
+  --c-orange-700: 146 62 10;
+  /* The owner reserve. */
   --c-purple-50: 243 241 255;
   --c-purple-100: 230 225 255;
   --c-purple-500: 124 92 242;
   --c-purple-600: 106 72 224;
   --c-purple-700: 87 56 187;
-  /* Categorical chart hues in fixed order (validated for colour-blind separation). */
-  --c-viz-1: 124 92 242;
-  --c-viz-2: 217 100 26;
-  --c-viz-3: 61 143 217;
-  --c-viz-4: 176 133 14;
-  --c-viz-5: 201 58 120;
-  --c-viz-6: 14 140 160;
-  --c-viz-7: 104 122 52;
+  /*
+   * Categorical chart hues in fixed order: teal, magenta, lime, cerulean,
+   * rose, then moss and wine for the seven-category view. Each dark value is
+   * a lighter version of the same hue. In both themes each is at least 11.5
+   * CIEDE2000 from every colour that shares a chart with categories (accent,
+   * orange, success, danger, purple, pink and warning 500, and the grey
+   * "other"), at least 14 from each other, and 3:1 on a card
+   * (toneContrast.test.ts). Info teal is only a badge and icon-chip colour,
+   * never a series, so the teal category may sit near it.
+   */
+  --c-viz-1: 16 159 178;
+  --c-viz-2: 196 38 212;
+  --c-viz-3: 128 141 44;
+  --c-viz-4: 11 122 168;
+  --c-viz-5: 245 86 141;
+  --c-viz-6: 67 114 80;
+  --c-viz-7: 136 76 95;
   /* The always-dark brand panel beside the sign-in forms: the same in both themes. */
   --c-panel: 10 10 10;
   --c-on-panel: 255 255 255;
@@ -97,8 +133,10 @@
 
 /*
  * Dark tokens: the same roles on a neutral near-black canvas, white ink and
- * white primary buttons, green for money in and salmon for money out. Accent
- * fills are light here, so text on them uses the dark `on-accent` ink.
+ * white primary buttons, green for money in and a coral red for money out
+ * (redder than the bar's orange and the yellow warning, so the three stay
+ * apart). Filled buttons are light here, so text on them uses the dark
+ * `on-accent` ink. Keep this block and `:root[data-theme="dark"]` identical.
  * Shadows are deeper and tighter so they still read; the hairline carries the
  * edge. "System" (no data-theme) follows the OS setting; the in-app theme
  * switch sets data-theme on <html> to force light or dark.
@@ -130,39 +168,54 @@
     --c-primary-700: 250 250 250;
     --c-primary-800: 250 250 250;
     --c-primary-900: 250 250 250;
+    --c-accent-50: 18 28 48;
+    --c-accent-100: 24 40 72;
+    --c-accent-500: 96 150 250;
+    --c-accent-600: 130 172 252;
+    --c-accent-700: 176 204 255;
+    --c-info-50: 14 34 37;
+    --c-info-100: 18 50 55;
+    --c-info-500: 45 190 205;
+    --c-info-600: 94 210 222;
+    --c-info-700: 153 230 238;
+    --c-pink-50: 44 20 32;
+    --c-pink-100: 64 26 44;
+    --c-pink-500: 217 87 143;
+    --c-pink-600: 236 130 176;
+    --c-pink-700: 246 176 206;
     --c-success-50: 18 36 28;
     --c-success-100: 24 52 40;
     --c-success-500: 76 195 138;
     --c-success-600: 76 195 138;
     --c-success-700: 125 216 172;
-    --c-danger-50: 38 22 21;
-    --c-danger-100: 56 30 28;
-    --c-danger-400: 232 140 129;
-    --c-danger-500: 236 150 139;
-    --c-danger-600: 240 160 150;
-    --c-danger-700: 247 192 184;
-    --c-warning-50: 36 30 20;
-    --c-warning-100: 52 42 26;
-    --c-warning-500: 223 184 131;
-    --c-warning-600: 223 184 131;
-    --c-warning-700: 238 211 172;
-    --c-orange-50: 38 25 17;
-    --c-orange-100: 56 36 23;
-    --c-orange-500: 236 150 96;
-    --c-orange-600: 242 168 120;
-    --c-orange-700: 249 196 158;
+    --c-danger-50: 42 20 22;
+    --c-danger-100: 62 28 30;
+    --c-danger-400: 240 100 104;
+    --c-danger-500: 244 108 112;
+    --c-danger-600: 250 128 130;
+    --c-danger-700: 253 176 176;
+    --c-warning-50: 36 31 12;
+    --c-warning-100: 54 46 16;
+    --c-warning-500: 234 200 90;
+    --c-warning-600: 234 200 90;
+    --c-warning-700: 245 222 150;
+    --c-orange-50: 41 25 15;
+    --c-orange-100: 60 35 19;
+    --c-orange-500: 247 134 56;
+    --c-orange-600: 251 153 84;
+    --c-orange-700: 253 190 142;
     --c-purple-50: 30 26 46;
     --c-purple-100: 42 36 68;
     --c-purple-500: 160 140 245;
     --c-purple-600: 176 159 250;
     --c-purple-700: 200 188 255;
-    --c-viz-1: 139 108 240;
-    --c-viz-2: 208 106 37;
-    --c-viz-3: 79 143 224;
-    --c-viz-4: 179 138 18;
-    --c-viz-5: 217 87 143;
-    --c-viz-6: 48 170 190;
-    --c-viz-7: 148 166 84;
+    --c-viz-1: 110 207 224;
+    --c-viz-2: 226 108 240;
+    --c-viz-3: 148 171 9;
+    --c-viz-4: 24 183 250;
+    --c-viz-5: 254 134 168;
+    --c-viz-6: 114 148 121;
+    --c-viz-7: 173 127 140;
     --c-shimmer: 60 60 66;
     --shadow-card: 0 1px 2px rgb(0 0 0 / 30%), 0 16px 32px -20px rgb(0 0 0 / 70%);
     --shadow-float: 0 2px 4px rgb(0 0 0 / 35%), 0 24px 40px -20px rgb(0 0 0 / 80%);
@@ -197,39 +250,54 @@
   --c-primary-700: 250 250 250;
   --c-primary-800: 250 250 250;
   --c-primary-900: 250 250 250;
+  --c-accent-50: 18 28 48;
+  --c-accent-100: 24 40 72;
+  --c-accent-500: 96 150 250;
+  --c-accent-600: 130 172 252;
+  --c-accent-700: 176 204 255;
+  --c-info-50: 14 34 37;
+  --c-info-100: 18 50 55;
+  --c-info-500: 45 190 205;
+  --c-info-600: 94 210 222;
+  --c-info-700: 153 230 238;
+  --c-pink-50: 44 20 32;
+  --c-pink-100: 64 26 44;
+  --c-pink-500: 217 87 143;
+  --c-pink-600: 236 130 176;
+  --c-pink-700: 246 176 206;
   --c-success-50: 18 36 28;
   --c-success-100: 24 52 40;
   --c-success-500: 76 195 138;
   --c-success-600: 76 195 138;
   --c-success-700: 125 216 172;
-  --c-danger-50: 38 22 21;
-  --c-danger-100: 56 30 28;
-  --c-danger-400: 232 140 129;
-  --c-danger-500: 236 150 139;
-  --c-danger-600: 240 160 150;
-  --c-danger-700: 247 192 184;
-  --c-warning-50: 36 30 20;
-  --c-warning-100: 52 42 26;
-  --c-warning-500: 223 184 131;
-  --c-warning-600: 223 184 131;
-  --c-warning-700: 238 211 172;
-  --c-orange-50: 38 25 17;
-  --c-orange-100: 56 36 23;
-  --c-orange-500: 236 150 96;
-  --c-orange-600: 242 168 120;
-  --c-orange-700: 249 196 158;
+  --c-danger-50: 42 20 22;
+  --c-danger-100: 62 28 30;
+  --c-danger-400: 240 100 104;
+  --c-danger-500: 244 108 112;
+  --c-danger-600: 250 128 130;
+  --c-danger-700: 253 176 176;
+  --c-warning-50: 36 31 12;
+  --c-warning-100: 54 46 16;
+  --c-warning-500: 234 200 90;
+  --c-warning-600: 234 200 90;
+  --c-warning-700: 245 222 150;
+  --c-orange-50: 41 25 15;
+  --c-orange-100: 60 35 19;
+  --c-orange-500: 247 134 56;
+  --c-orange-600: 251 153 84;
+  --c-orange-700: 253 190 142;
   --c-purple-50: 30 26 46;
   --c-purple-100: 42 36 68;
   --c-purple-500: 160 140 245;
   --c-purple-600: 176 159 250;
   --c-purple-700: 200 188 255;
-  --c-viz-1: 139 108 240;
-  --c-viz-2: 208 106 37;
-  --c-viz-3: 79 143 224;
-  --c-viz-4: 179 138 18;
-  --c-viz-5: 217 87 143;
-  --c-viz-6: 48 170 190;
-  --c-viz-7: 148 166 84;
+  --c-viz-1: 110 207 224;
+  --c-viz-2: 226 108 240;
+  --c-viz-3: 148 171 9;
+  --c-viz-4: 24 183 250;
+  --c-viz-5: 254 134 168;
+  --c-viz-6: 114 148 121;
+  --c-viz-7: 173 127 140;
   --c-shimmer: 60 60 66;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 30%), 0 16px 32px -20px rgb(0 0 0 / 70%);
   --shadow-float: 0 2px 4px rgb(0 0 0 / 35%), 0 24px 40px -20px rgb(0 0 0 / 80%);
