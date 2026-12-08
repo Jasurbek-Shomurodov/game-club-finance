@@ -29,10 +29,12 @@ import {
   Card,
   CardHeader,
   CategoryIcon,
+  ConfirmDialog,
   DataTable,
   DateRangePicker,
   DonutSkeleton,
   EmptyState,
+  Field,
   FilterMenu,
   IconButton,
   InlineAlert,
@@ -44,6 +46,7 @@ import {
   SearchInput,
   SegmentedControl,
   TableSkeleton,
+  Textarea,
   toneForAmount,
   useConfirm,
   useToast,
@@ -95,6 +98,7 @@ import { ExchangeModal } from './ExchangeForm';
 import { MoneyWhereabouts } from './PaymentMethodSection';
 import { EntryDetailsSheet, activityKindVariant, type EntryCollecting, type ExpenseCorrection } from './EntryDetailsSheet';
 import WriteOffsTab from './WriteOffsTab';
+import { postSalary, useSalaryText } from '../salaries/shared';
 import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts, type DollarExpense } from '@/lib/supabase/moneyExchanges';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
@@ -319,9 +323,33 @@ function requestedCategoryFilters(category: string | undefined): MoneyReportCate
 /** Every payment method in the order the cards show them, dollars last. */
 const REPORT_PAYMENT_METHODS: readonly ReportPaymentMethod[] = ['cash', 'terminal', 'card', 'playstation', 'usd'];
 
-/** An expense Salaries created for a payment; it is deleted there, with its salary entry. */
+/** An expense Salaries created for a payment; it is deleted with its salary entry, through the salary route. */
 function isSalaryPayment(activity: MoneyReportActivity): boolean {
   return activity.source === 'expense' && activity.category === 'salary';
+}
+
+/** The salary entry and employee behind a salary payment's expense, read within the club. */
+async function salaryPaymentRecord(clubId: string, expenseId: string): Promise<{ entryId: string; employeeId: string } | null> {
+  const supabase = createClient();
+  const { data: expense, error: expenseError } = await supabase
+    .from('expenses')
+    .select('salary_entry_id')
+    .eq('club_id', clubId)
+    .eq('id', expenseId)
+    .maybeSingle();
+  // A failed read is an error, not a payment without an entry.
+  if (expenseError) throw expenseError;
+  const entryId = (expense as { salary_entry_id?: string | null } | null)?.salary_entry_id;
+  if (!entryId) return null;
+  const { data: entry, error: entryError } = await supabase
+    .from('salary_entries')
+    .select('employee_id')
+    .eq('club_id', clubId)
+    .eq('id', entryId)
+    .maybeSingle();
+  if (entryError) throw entryError;
+  const employeeId = (entry as { employee_id?: string | null } | null)?.employee_id;
+  return employeeId ? { entryId, employeeId } : null;
 }
 
 /** A `?source` filter from a money-flow link: only expenses paid from that side's money. */
@@ -434,6 +462,13 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const { confirm, confirmDialog } = useConfirm();
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<{ activity: MoneyReportActivity; date: string } | null>(null);
+  const tSalary = useTranslations('salaries');
+  const { writeErrorMessage: salaryWriteError } = useSalaryText();
+  /** The salary payment whose trash was tapped: deleting it asks for a reason, like on Salaries. */
+  const [salaryDeletion, setSalaryDeletion] = useState<{ activity: MoneyReportActivity; date: string; clubId: string; entryId: string; employeeId: string } | null>(null);
+  const [salaryDeleteReason, setSalaryDeleteReason] = useState('');
+  const [salaryDeleteError, setSalaryDeleteError] = useState('');
+  const [salaryDeleting, setSalaryDeleting] = useState(false);
   /** The employee salary page that deletes the open salary payment, once read. */
   const [salaryLink, setSalaryLink] = useState<{ expenseId: string; href: string } | null>(null);
   const salaryExpenseId = selectedEntry && isSalaryPayment(selectedEntry.activity) ? selectedEntry.activity.id : null;
@@ -441,23 +476,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     if (!salaryExpenseId || !selectedClubId) return;
     let cancelled = false;
     void (async () => {
-      const supabase = createClient();
-      const { data: expense } = await supabase
-        .from('expenses')
-        .select('salary_entry_id')
-        .eq('club_id', selectedClubId)
-        .eq('id', salaryExpenseId)
-        .maybeSingle();
-      const salaryEntryId = (expense as { salary_entry_id?: string | null } | null)?.salary_entry_id;
-      if (!salaryEntryId || cancelled) return;
-      const { data: entry } = await supabase
-        .from('salary_entries')
-        .select('employee_id')
-        .eq('club_id', selectedClubId)
-        .eq('id', salaryEntryId)
-        .maybeSingle();
-      const employeeId = (entry as { employee_id?: string | null } | null)?.employee_id;
-      if (employeeId && !cancelled) setSalaryLink({ expenseId: salaryExpenseId, href: employeeSalaryHref(employeeId) });
+      const record = await salaryPaymentRecord(selectedClubId, salaryExpenseId);
+      if (record && !cancelled) setSalaryLink({ expenseId: salaryExpenseId, href: employeeSalaryHref(record.employeeId) });
     })().catch(() => undefined);
     return () => { cancelled = true; };
   }, [salaryExpenseId, selectedClubId]);
@@ -942,6 +962,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   useEffect(() => {
     currentClubId.current = selectedClubId;
     setSelectedEntry(null);
+    setSalaryDeletion(null);
+    setSalaryDeleteReason('');
+    setSalaryDeleteError('');
     setDayBreakdown(null);
     setMethodDays(null);
     setExpenseDialogOpen(false);
@@ -1034,11 +1057,31 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   async function handleDeleteActivity(activity: MoneyReportActivity, date: string) {
     if (!isOwner || !selectedClubId || !activity.id || activity.source === 'debt_payment') return;
     if (deletePending.current) return;
-    // A salary payment is deleted from the employee's salary history, with a
-    // reason (the API refuses it here): open the entry, which says so and links there.
+    // A salary payment is deleted with its salary entry through the salary route,
+    // with a reason (the expense route refuses it): ask for the reason here.
     if (isSalaryPayment(activity)) {
       setActionError('');
-      setSelectedEntry({ activity, date });
+      const clubId = selectedClubId;
+      const expenseId = activity.id;
+      deletePending.current = true;
+      setDeletingKey(`${activity.source}:${expenseId}`);
+      try {
+        const record = await salaryPaymentRecord(clubId, expenseId);
+        if (currentClubId.current !== clubId) return;
+        if (!record) {
+          // An old payment without a linked salary entry: the entry sheet links to Salaries.
+          setSelectedEntry({ activity, date });
+          return;
+        }
+        setSalaryDeleteReason('');
+        setSalaryDeleteError('');
+        setSalaryDeletion({ activity, date, clubId, ...record });
+      } catch {
+        if (currentClubId.current === clubId) showToast(t('deleteError'), 'error');
+      } finally {
+        deletePending.current = false;
+        setDeletingKey(null);
+      }
       return;
     }
     const clubId = selectedClubId;
@@ -1128,6 +1171,31 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     } finally {
       deletePending.current = false;
       setDeletingKey(null);
+    }
+  }
+
+  async function handleDeleteSalaryPayment() {
+    const target = salaryDeletion;
+    const reason = salaryDeleteReason.trim();
+    if (!target || !reason || !isOwner || deletePending.current) return;
+    // The dialog can outlive a club switch; never delete from another club's list.
+    if (currentClubId.current !== target.clubId) { setSalaryDeletion(null); return; }
+    deletePending.current = true;
+    setSalaryDeleting(true);
+    setSalaryDeleteError('');
+    try {
+      // Same audited route as Salaries: the entry, its expense and the group notice go together.
+      await postSalary(target.clubId, { action: 'delete_record', employeeId: target.employeeId, recordId: target.entryId, kind: 'entry', reason });
+      if (currentClubId.current !== target.clubId) return;
+      setSalaryDeletion(null);
+      setSelectedEntry(null);
+      showToast(t('entryDeleted'));
+      await reloadReport({ silent: true });
+    } catch (error) {
+      if (currentClubId.current === target.clubId) setSalaryDeleteError(salaryWriteError(error));
+    } finally {
+      deletePending.current = false;
+      setSalaryDeleting(false);
     }
   }
 
@@ -2218,6 +2286,41 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         onCollect={(amounts, which) => void handleEntryCollect(amounts, which)}
         salaryHref={salaryLink && salaryLink.expenseId === selectedEntry?.activity.id ? salaryLink.href : null}
         moneySource={selectedEntry ? activityMoneySource(selectedEntry.activity) : null}
+      />
+
+      <ConfirmDialog
+        open={Boolean(salaryDeletion) && isOwner}
+        tone="danger"
+        title={tSalary('deleteTitle')}
+        description={salaryDeletion && (
+          <>
+            <p className="mb-2 font-semibold text-gray-900">
+              {salaryDeletion.activity.comment || categoryLabel(salaryDeletion.activity)} · {formatCurrency(Math.abs(salaryDeletion.activity.amount))} {tc('currency')} · {formatDateOnly(salaryDeletion.date, locale)}
+            </p>
+            <p>{tSalary('deleteEntryHelp')}</p>
+            <Field label={tSalary('deleteReason')} htmlFor="report-salary-delete-reason" required className="mt-3">
+              <Textarea
+                id="report-salary-delete-reason"
+                required
+                autoFocus
+                maxLength={500}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder={tSalary('deleteReasonPlaceholder')}
+                value={salaryDeleteReason}
+                onChange={(e) => setSalaryDeleteReason(e.target.value)}
+              />
+            </Field>
+          </>
+        )}
+        confirmLabel={tc('delete')}
+        confirmDisabled={!salaryDeleteReason.trim()}
+        loading={salaryDeleting}
+        error={salaryDeleteError || undefined}
+        onConfirm={() => void handleDeleteSalaryPayment()}
+        onCancel={() => { if (!salaryDeleting) setSalaryDeletion(null); }}
       />
 
       {toastElement}
