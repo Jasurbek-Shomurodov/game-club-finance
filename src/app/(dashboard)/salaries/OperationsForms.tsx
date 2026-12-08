@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
@@ -14,6 +14,7 @@ import {
   Field,
   InlineAlert,
   Input,
+  LoadErrorAlert,
   SectionHeading,
   SegmentedControl,
   Select,
@@ -21,13 +22,17 @@ import {
   Textarea,
 } from '@/components/PresentationFoundation';
 import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type EmployeeLoanTotals, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
-import type { CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
-import { salaryPaymentMethods, salaryPaymentSources, withSalaryPaymentSource, type SalaryPaymentSource } from '@/lib/salaryPaidFrom';
-import { createClient } from '@/lib/supabase/client';
-import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
-import { useClubQuery } from '@/lib/useClubQuery';
+import {
+  salaryPaymentHeld,
+  salaryPaymentLimit,
+  salaryPaymentMethods,
+  salaryPaymentSources,
+  withSalaryPaymentSource,
+  type SalaryPaymentSource,
+} from '@/lib/salaryPaidFrom';
+import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import { cn } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
 import { employeeRoles, KPI_BASIS_LABELS, kpiBasisChange, knownEmployeeRole, useSalaryText, type EntryKind, type SavingTarget, type SetupMode } from './shared';
@@ -111,18 +116,27 @@ function OperationForm({
   // collect (169), collected bar money while it holds something on the day (201), the reserve to owners.
   const canPayFromCollected = isOwner || canAccessFeature(role, featureAccess, 'collection');
   const paysOut = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
-  const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
-    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, entryForm.date) : null
-  ), [entryForm.date, selectedClubId]);
-  const collectedQuery = useClubQuery<CollectionBalances | null>(
-    dialog === 'entry' && paysOut && canPayFromCollected ? loadCollected : null,
-    null,
-  );
+  // What each source holds on the entry's date, read as the expense form reads it (SAL-R75).
+  const sourceHoldings = useMoneySourceHoldings({ clubId: selectedClubId, date: entryForm.date, isOwner, enabled: dialog === 'entry' && paysOut });
   const paymentSources = salaryPaymentSources({
-    isOwner, canPayFromCollected, collectedBarHeld: collectedQuery.data?.bar.collected ?? null, current: entryForm.payment_source,
+    isOwner, canPayFromCollected, collectedBarHeld: sourceHoldings.collected.data?.bar.collected ?? null, current: entryForm.payment_source,
     enabledMethods: enabledPaymentMethods,
   });
   const paymentMethods = salaryPaymentMethods(entryForm.payment_source, enabledPaymentMethods);
+  // Figures of another date or source never show while a new read is on its way.
+  const holdingsKnown = dialog === 'entry' && paysOut && !sourceHoldings.loading;
+  const heldIn = (method: EntryPaymentMethod) => (holdingsKnown ? salaryPaymentHeld(entryForm.payment_source, method, sourceHoldings.holdings) : null);
+  const limit = holdingsKnown
+    ? salaryPaymentLimit(entryForm.payment_source, entryForm.payment_method, parseCurrencyInput(entryForm.amount), sourceHoldings.holdings)
+    : { available: null, over: false, blocked: false };
+  // Money moved with every save (and a refused one may mean it moved meanwhile): read it again once a save settles.
+  const reloadHoldings = sourceHoldings.reload;
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    const savingNow = savingTarget !== null;
+    if (dialog === 'entry' && wasSaving.current && !savingNow) void reloadHoldings({ silent: true });
+    wasSaving.current = savingNow;
+  }, [dialog, reloadHoldings, savingTarget]);
   const saving = savingTarget !== null;
   const selected = dialog === 'entry' ? entrySelected : selectedEmployee;
   const formDisabled = savingTarget === dialog || loading || loadError;
@@ -241,6 +255,30 @@ function OperationForm({
     return undefined;
   }
 
+  /** What the figures under the methods are: the till's, collected money's, or the bar till's cash. */
+  function methodHint(source: SalaryPaymentSource) {
+    if (!paymentMethods.some((method) => heldIn(method) !== null)) return undefined;
+    if (source === 'game_club') return t('tillBalancesHint');
+    if (source === 'bar') return t('barTillHint');
+    return tp('collectedBalancesHelp');
+  }
+
+  /** A method's name, with what the chosen source holds in it when that is known. */
+  function methodOptionLabel(method: EntryPaymentMethod) {
+    const name = tc(`paymentMethods.${method}`);
+    const held = heldIn(method);
+    return held === null ? name : `${name} · ${currency(held)}`;
+  }
+
+  /** Blocked like the expense form: the database would refuse it, so it is not sent. */
+  function submit(event: FormEvent) {
+    if (dialog === 'entry' && paysOut && limit.blocked) {
+      event.preventDefault();
+      return;
+    }
+    onSubmit(event, dialog);
+  }
+
   function renderEntryFields() {
     const months = balances[selected?.id ?? ''] ?? [];
     const balance = salaryBalance(months);
@@ -261,6 +299,13 @@ function OperationForm({
             label={t('amount')}
             htmlFor="salary-entry-amount"
             required
+            labelAddon={paysOut && limit.available !== null ? (
+              <span className={cn('ml-auto text-xs font-normal tabular-nums', limit.over || limit.available <= 0 ? 'font-semibold text-danger-600' : 'text-gray-500')}>
+                {tp('availableAmount', { amount: currency(limit.available) })}
+              </span>
+            ) : undefined}
+            // Above what the source holds: refused for the till, collected money and the reserve; only a warning for the bar till.
+            error={paysOut && limit.over && limit.available !== null ? tp('overBalance', { amount: currency(limit.available) }) : undefined}
             hint={after === null ? undefined : t('balanceAfter', { label: t(after < 0 ? 'advanceKind' : 'balance'), amount: currency(Math.abs(after)) })}
           >
             <CurrencyInput id="salary-entry-amount" required value={entryForm.amount} onValueChange={(value) => setEntryForm({ ...entryForm, amount: value })} />
@@ -272,6 +317,11 @@ function OperationForm({
         {/* A loan leaves the money like a payment; it is not salary. */}
         {paysOut && (
           <>
+            {sourceHoldings.error && (
+              <LoadErrorAlert className="sm:col-span-2" retrying={sourceHoldings.loading} onRetry={() => void sourceHoldings.reload()}>
+                {tp('balancesLoadError')}
+              </LoadErrorAlert>
+            )}
             <Field
               label={tp('paymentSource')}
               htmlFor="salary-entry-source"
@@ -284,9 +334,9 @@ function OperationForm({
               </Select>
             </Field>
             {paymentMethods.length > 0 && (
-              <Field label={tp('paymentMethod')} htmlFor="salary-entry-method">
+              <Field label={tp('paymentMethod')} htmlFor="salary-entry-method" hint={methodHint(entryForm.payment_source)}>
                 <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => setEntryForm({ ...entryForm, payment_method: e.target.value as EntryPaymentMethod })}>
-                  {paymentMethods.map((method) => <option key={method} value={method}>{tc(`paymentMethods.${method}`)}</option>)}
+                  {paymentMethods.map((method) => <option key={method} value={method}>{methodOptionLabel(method)}</option>)}
                 </Select>
               </Field>
             )}
@@ -338,7 +388,7 @@ function OperationForm({
           onChange={onSetupModeChange}
         />
       )}
-      <form onSubmit={(event) => onSubmit(event, dialog)} className="space-y-4">
+      <form onSubmit={submit} className="space-y-4">
         <fieldset disabled={formDisabled} className="grid gap-4 sm:grid-cols-2">
           {dialog === 'entry' && (
             <div className="sm:col-span-2">
@@ -364,7 +414,7 @@ function OperationForm({
           fullWidth
           loading={savingTarget === dialog}
           loadingLabel={tc('saving')}
-          disabled={loading || loadError || (saving && savingTarget !== dialog) || ((dialog === 'entry' || setupMode !== 'new') && !selected)}
+          disabled={loading || loadError || (saving && savingTarget !== dialog) || ((dialog === 'entry' || setupMode !== 'new') && !selected) || (dialog === 'entry' && paysOut && limit.blocked)}
         >
           {dialog === 'entry' ? t(`record_${entryForm.kind}`) : tc('save')}
         </Button>

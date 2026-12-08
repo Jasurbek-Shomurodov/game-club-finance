@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { salaryEntryMoneySource, salaryPaymentMethods, salaryPaymentRequest, salaryPaymentSources, withSalaryPaymentSource } from './salaryPaidFrom';
+import { parseCollectionBalances } from '@/lib/calculations/collectedMoney';
+import { NO_MONEY_SOURCE_HOLDINGS, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
+import {
+  salaryEntryMoneySource,
+  salaryOverdrawRefused,
+  salaryPaymentHeld,
+  salaryPaymentLimit,
+  salaryPaymentMethods,
+  salaryPaymentRequest,
+  salaryPaymentSources,
+  withSalaryPaymentSource,
+} from './salaryPaidFrom';
 
 describe('salary "Paid from" sources (212)', () => {
   const options = { isOwner: true, canPayFromCollected: true, collectedBarHeld: 0, current: 'game_club' as const, enabledMethods: ['cash', 'terminal'] as const };
@@ -57,5 +68,51 @@ describe('salary "Paid from" sources (212)', () => {
     expect(salaryEntryMoneySource({ payment_source: 'game_club', paid_from_reserve: true })).toBe('reserve');
     expect(salaryEntryMoneySource({ payment_source: 'game_club', paid_from_collected: true })).toBe('collected');
     expect(salaryEntryMoneySource({ payment_source: 'bar', paid_from_collected: true })).toBe('collected_bar');
+  });
+});
+
+describe('what a salary payment\'s source holds', () => {
+  const holdings: MoneySourceHoldings = {
+    methodLeft: { cash: 900_000, terminal: 200_000, card: 0, playstation: 0, usd: 0 },
+    collected: parseCollectionBalances({
+      cash: { till: 500_000, collected: 300_000 },
+      terminal: { till: 250_000, collected: 80_000 },
+      bar: { till: 60_000.4, collected: 25_000 },
+    }),
+    reserveSums: 1_000_000,
+  };
+
+  it('reads each source as the expense form does, with the bar till for Bar money', () => {
+    expect(salaryPaymentHeld('game_club', 'cash', holdings)).toBe(500_000);
+    expect(salaryPaymentHeld('game_club', 'terminal', holdings)).toBe(200_000);
+    expect(salaryPaymentHeld('collected', 'terminal', holdings)).toBe(80_000);
+    expect(salaryPaymentHeld('bar', 'cash', holdings)).toBe(60_000);
+    expect(salaryPaymentHeld('bar', 'card', holdings)).toBeNull();
+  });
+
+  it('reads the method the payment is sent with: the reserve\'s sums, collected bar money\'s cash', () => {
+    expect(salaryPaymentHeld('reserve', 'terminal', holdings)).toBe(1_000_000);
+    expect(salaryPaymentHeld('collected_bar', 'terminal', holdings)).toBe(25_000);
+  });
+
+  it('limits nothing while the figures are unknown', () => {
+    expect(salaryPaymentHeld('game_club', 'cash', NO_MONEY_SOURCE_HOLDINGS)).toBeNull();
+    expect(salaryPaymentLimit('reserve', 'cash', 5_000_000, NO_MONEY_SOURCE_HOLDINGS)).toEqual({ available: null, over: false, blocked: false });
+  });
+
+  it('blocks an amount above what the till, collected money or the reserve holds, and only warns for the bar till', () => {
+    expect(salaryPaymentLimit('game_club', 'cash', 500_000, holdings)).toEqual({ available: 500_000, over: false, blocked: false });
+    expect(salaryPaymentLimit('game_club', 'cash', 500_001, holdings)).toEqual({ available: 500_000, over: true, blocked: true });
+    expect(salaryPaymentLimit('collected', 'cash', 400_000, holdings)).toMatchObject({ over: true, blocked: true });
+    expect(salaryPaymentLimit('collected_bar', 'cash', 30_000, holdings)).toMatchObject({ over: true, blocked: true });
+    expect(salaryPaymentLimit('reserve', 'cash', 1_000_001, holdings)).toMatchObject({ over: true, blocked: true });
+    expect(salaryPaymentLimit('bar', 'cash', 70_000, holdings)).toEqual({ available: 60_000, over: true, blocked: false });
+    expect(salaryOverdrawRefused('bar')).toBe(false);
+    expect(salaryOverdrawRefused('game_club')).toBe(true);
+  });
+
+  it('checks nothing before an amount is typed', () => {
+    expect(salaryPaymentLimit('game_club', 'cash', 0, holdings).over).toBe(false);
+    expect(salaryPaymentLimit('game_club', 'cash', Number.NaN, holdings).over).toBe(false);
   });
 });

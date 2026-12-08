@@ -26,8 +26,6 @@ import { formatCurrency, formatCurrencyInput, formatDecimalInput, parseDecimalIn
 import { isExpenseCategoryAllowedForSource, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { fetchExpensePresets } from '@/lib/supabase/expensePresets';
-import { fetchExpenseMethodBalances, type ExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
-import { fetchReserveHoldings, type ReserveHoldings } from '@/lib/supabase/ownerReserve';
 import { expenseAmountFromInput, type ExpensePreset } from '@/lib/calculations/expensePlans';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -36,9 +34,8 @@ import { useCollectedDay } from '@/lib/useCollectedDay';
 import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
-import { wholeSumLimit } from '@/lib/withdrawalInput';
-import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
-import { tillSpendableAmount, type CollectionBalances } from '@/lib/calculations/collectedMoney';
+import { moneySourceHeld } from '@/lib/calculations/moneySourceHeld';
+import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import type { ExpensePaymentMethod } from '@/types';
 
 // The reserve is the owner's own money, apart from Game Club and Bar: it holds sums and dollars only (155).
@@ -64,13 +61,6 @@ const categorySource = (source: PaymentSource): 'game_club' | 'bar' | 'reserve' 
 );
 /** Whether a source pays from collected money (169, 201). */
 const isCollectedSource = (source: PaymentSource) => source === 'collected' || source === 'collected_bar';
-
-/**
- * A sums balance as the form offers it: whole sums, rounded down (bar money can
- * hold a fraction and an amount is whole). A balance below zero keeps its own
- * figure, so the form still shows how far short it is.
- */
-const wholeSums = (value: number | null): number | null => (value === null || value <= 0 ? value : wholeSumLimit(value));
 
 interface ExpenseRegistrationFormProps extends ModalFormProps {
   onSaved?: () => void | Promise<void>;
@@ -154,27 +144,17 @@ export default function ExpenseRegistrationForm({
   const selectedPreset = presets.find((preset) => preset.id === form.preset_id) ?? null;
 
   // What each method still holds for the expense's month (125): the same
-  // "left" as the Reports cards; dollars are every dollar still held. Only
-  // Game Club money is limited, and before the migration (null) nothing is.
-  const loadBalances = useCallback(async (): Promise<ExpenseMethodBalances | null> => (
-    selectedClubId ? fetchExpenseMethodBalances(createClient(), selectedClubId, form.date) : null
-  ), [form.date, selectedClubId]);
-  const balanceQuery = useClubQuery<ExpenseMethodBalances | null>(loadBalances, null);
-  // Owners can spend the reserve's sums (136, one pot since 155); its dollars are anyone's dollar expenses (143).
-  const loadReserve = useCallback(async (): Promise<ReserveHoldings | null> => (
-    selectedClubId && isOwner ? fetchReserveHoldings(createClient(), selectedClubId) : null
-  ), [isOwner, selectedClubId]);
-  const reserveQuery = useClubQuery<ReserveHoldings | null>(loadReserve, null);
+  // "left" as the Reports cards; dollars are every dollar still held. Owners
+  // can spend the reserve's sums (136, one pot since 155); its dollars are
+  // anyone's dollar expenses (143). What the till and collected money can pay
+  // per method on the expense's day (169). Before each migration (null) nothing is limited.
+  const sourceHoldings = useMoneySourceHoldings({ clubId: selectedClubId, date: form.date, isOwner });
+  const { methodBalances: balanceQuery, reserve: reserveQuery, collected: collectedQuery } = sourceHoldings;
   const reserve = reserveQuery.data;
   const onReserve = form.payment_source === 'reserve';
   const onCollected = isCollectedSource(form.payment_source);
   // The reserve is not the day's money: a reserve expense may go on a closed day (199).
   const dayClosed = collectedDay && !onReserve;
-  // What the till and collected money can pay per method on the expense's day (169); null before the migration.
-  const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
-    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null
-  ), [form.date, selectedClubId]);
-  const collectedQuery = useClubQuery<CollectionBalances | null>(loadCollected, null);
   // Collected bar money (201) is offered while it holds something on the day, or once chosen.
   const sources = PAYMENT_SOURCES.filter((source) => {
     if (isCollectedSource(source) && !canPayFromCollected) return false;
@@ -201,11 +181,7 @@ export default function ExpenseRegistrationForm({
    * expense that would leave the till negative on any day (169).
    */
   function heldBy(method: ExpensePaymentMethod): number | null {
-    if (onReserve) return method === 'usd' ? dollarsHeld : wholeSums(reserve?.sums ?? null);
-    if (form.payment_source === 'collected_bar') return method === 'cash' ? wholeSums(collectedQuery.data?.bar.collected ?? null) : null;
-    if (onCollected) return method === 'usd' ? null : wholeSums(collectedQuery.data?.[method].collected ?? null);
-    if (form.payment_source !== 'game_club') return null;
-    return wholeSums(tillSpendableAmount(balanceQuery.data?.balances[method] ?? null, collectedQuery.data, method));
+    return moneySourceHeld(form.payment_source, method, sourceHoldings.holdings);
   }
   const showsBalances = paymentMethods.some((method) => heldBy(method) !== null);
 
@@ -440,9 +416,7 @@ export default function ExpenseRegistrationForm({
       note.reset();
       // The inline form stays mounted between expenses; keep its plans and balances current.
       void presetQuery.reload({ silent: true });
-      void balanceQuery.reload({ silent: true });
-      void reserveQuery.reload({ silent: true });
-      void collectedQuery.reload({ silent: true });
+      void sourceHoldings.reload({ silent: true });
       setForm(emptyForm());
     } catch {
       setError(t('saveError'));

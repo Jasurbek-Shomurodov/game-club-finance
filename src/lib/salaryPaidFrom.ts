@@ -1,4 +1,5 @@
 import { expenseMoneySource, type ExpenseMoneySource } from '@/lib/calculations/expenseMoneySource';
+import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
 import type { EntryPaymentMethod } from '@/types';
 
 /**
@@ -81,6 +82,45 @@ export function salaryPaymentRequest(source: SalaryPaymentSource, method: EntryP
   if (source === 'collected_bar') return { paymentSource: 'bar', paymentMethod: 'cash', paidFrom: 'collected' };
   if (source === 'collected') return { paymentSource: 'game_club', paymentMethod: method, paidFrom: 'collected' };
   return { paymentSource: source, paymentMethod: method };
+}
+
+/**
+ * What the chosen source holds in the method the payment is sent with
+ * (`salaryPaymentRequest`: the reserve's sums, collected bar money's cash),
+ * as the expense form reads it (`moneySourceHeld`), plus the bar till's cash
+ * for Bar money. Null when unknown or not limited.
+ */
+export function salaryPaymentHeld(source: SalaryPaymentSource, method: EntryPaymentMethod, holdings: MoneySourceHoldings): number | null {
+  return moneySourceHeld(source, salaryPaymentRequest(source, method).paymentMethod, holdings, { barTill: true });
+}
+
+/**
+ * Whether the database refuses a payment above what its source holds, so the
+ * form does not send it, as the expense form does: the Game Club till (146,
+ * 169), collected money (169, 201) and the reserve (155). A Bar money payment
+ * never checks the bar till, so going above it is only a warning.
+ */
+export const salaryOverdrawRefused = (source: SalaryPaymentSource): boolean => source !== 'bar';
+
+export interface SalaryPaymentLimit {
+  /** What the chosen source and method hold; null when unknown or not limited. */
+  available: number | null;
+  /** The amount is above `available`. */
+  over: boolean;
+  /** Over, and the database would refuse it (`salaryOverdrawRefused`). */
+  blocked: boolean;
+}
+
+/** The record form's check of a typed amount against what its source and method hold. */
+export function salaryPaymentLimit(
+  source: SalaryPaymentSource,
+  method: EntryPaymentMethod,
+  amount: number,
+  holdings: MoneySourceHoldings,
+): SalaryPaymentLimit {
+  const available = salaryPaymentHeld(source, method, holdings);
+  const over = available !== null && amount > 0 && amount > available;
+  return { available, over, blocked: over && salaryOverdrawRefused(source) };
 }
 
 /** Where a recorded payment's money came from, read from its linked expense's marks (212). */
