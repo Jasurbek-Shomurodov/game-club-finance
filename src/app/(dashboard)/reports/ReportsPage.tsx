@@ -2074,13 +2074,13 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   <ExportButton size="sm" build={exportCloseout} disabled={loading || closeoutRows.length === 0} />
                 )}
               />
-              <div className="mt-3 flex flex-col gap-2 lg:flex-row lg:items-center">
+              <div className="mt-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
                 <SearchInput
                   controlSize="sm"
                   value={search}
                   onChange={setSearch}
                   placeholder={t('searchEntries')}
-                  className="lg:w-72"
+                  className="lg:min-w-48 lg:max-w-72 lg:flex-1"
                 />
                 <div className="grid grid-cols-2 gap-2 lg:flex">
                   <FilterMenu
@@ -2112,7 +2112,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   label={t('collectionFilter')}
                   value={collectionFilter}
                   onChange={setCollectionFilter}
-                  className="lg:ml-auto"
+                  // Kept whole: with no room beside the menus the three chips drop to a row of their own, never a column.
+                  className="lg:ml-auto lg:shrink-0"
                   options={[
                     { value: 'all', label: t('collectionFilterAll', { count: filteredReport.days.length }) },
                     { value: 'pending', label: t('collectionFilterPending', { count: filteredReport.days.length - collectedDayCount }) },
