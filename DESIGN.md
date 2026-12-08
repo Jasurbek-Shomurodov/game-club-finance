@@ -134,7 +134,43 @@ Rules:
   other, and 3:1 on a card; the teal category may sit near info teal. Some
   pairs come much closer under colour blindness, so a category is always
   named beside its colour. Every `*-500` a chart draws is 3:1 on a card too. The
-  lead series is `chartColors.primary` (ink for now). One business per chart.
+  lead series is the accent: `chartColors.primary` (`accent-500`) for a chart
+  that is not about one business (a salary base, a balance held, a running
+  total); a game club series says `chartColors.club`. One business per chart.
+- Each business has one colour everywhere: the game club blue, the bar orange,
+  PlayStation pink, in every series, legend chip, tooltip swatch, end-of-line
+  pill, heatmap, weekday bar and margin ring that is about it, and as the
+  `accent` of its headline card's icon tile. Green means profit, money left or
+  a rise; red means money out, debt, loss or a fall; a plain income figure is
+  ink, and its card's sparkline takes the business colour.
+- Payment methods have fixed colours (`paymentMethodColors` in `ChartCard.tsx`;
+  `toPaymentMethodSlices` builds a donut from them): cash teal (`viz-1`),
+  terminal magenta (`viz-2`), card lime (`viz-3`), PlayStation pink. A method
+  keeps its colour whatever its share.
+- New debts in the income charts are wine (`viz-7`): the shortfall beside them
+  is red, and yellow would sit beside the bar's orange.
+- Where a chart needs a colour that is not a business or a state, it takes a
+  categorical hue, never purple beside blue nor yellow beside orange: bar
+  expenses in the daily flow are magenta (`viz-2`, as goods cost and sales
+  are already orange there), owner withdrawals and salary bonuses teal
+  (`viz-1`; a withdrawal is not a loss), and the years compared are grey,
+  cerulean, teal and magenta with the newest year in the side's own colour.
+- Money left is green for both businesses: the bar's line is dashed, or its
+  column lighter (55%), where the game club's is beside it.
+- Sankey flows: money in and profit kept green, spending a faint red (money
+  out, `danger-500` at 16%), a loss a much stronger red (42%). Never yellow.
+  Measured on a card: spending 1.25:1, a loss 1.86:1 in light and 2.07:1 in
+  dark, and a loss 1.48:1 (light) and 1.66:1 (dark) against spending; the
+  nodes and their labels carry the names.
+- New debts keep wine in every Sankey; where the same Sankey names a seventh
+  category, that category (which would also be wine) turns grey
+  (`drillNodeColor(…, debtsShown)`).
+- Report totals (daily and monthly report): income figures ink, profit and
+  cash left green (red below zero), money out red; every card's icon tile
+  carries its business (`club` or `bar`).
+- A control a page draws itself takes its focus ring from the foundation
+  (`focusRingClassName`, `focusRingInsetClassName`, `highlightRingClassName`
+  for a day a link points at), never a ring of its own.
 
 ## 3. Typography
 

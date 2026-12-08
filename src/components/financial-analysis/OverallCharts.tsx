@@ -21,7 +21,9 @@ import {
   CHART_Y_AXIS_WIDTH,
   ChartLegendToggle,
   ChartTooltipBody,
+  categoricalColors,
   chartColors,
+  colorWithAlpha,
   formatAxis,
   seriesOpacity,
   seriesTotal,
@@ -81,7 +83,7 @@ import { formatShare, SOURCE_COLORS } from './analysisFormat';
 
 type Side = 'gameClub' | 'bar';
 
-const SIDE_COLOR: Record<ForecastSide, string> = { gameClub: chartColors.primary, bar: chartColors.orange, playstation: chartColors.purple };
+const SIDE_COLOR: Record<ForecastSide, string> = { gameClub: chartColors.club, bar: chartColors.bar, playstation: chartColors.playstation };
 
 /** Axis tick and tooltip title of a bucket: its day, its week's first day or its month. */
 function periodLabels(granularity: Granularity, locale: string) {
@@ -257,7 +259,7 @@ export function CumulativeProfitChart({ rows, granularity, locale, currency, car
   const chart = useDayChart(points, undefined, { evenlySpaced: true });
   const { zoomed, mobile } = chart;
   const sides = [
-    { key: 'gameClubCumulative', left: 'gameClubLeft', label: t('drill.gameClubLeft'), color: chartColors.primary },
+    { key: 'gameClubCumulative', left: 'gameClubLeft', label: t('drill.gameClubLeft'), color: chartColors.club },
     { key: 'barCumulative', left: 'barLeft', label: t('drill.barLeft'), color: chartColors.orange },
   ] as const;
   const series: ChartLegendItem[] = sides.map((side, index) => ({ key: side.key, label: side.label, color: side.color, swatch: index === 0 ? 'square' : 'line' }));
@@ -310,7 +312,7 @@ export function CumulativeProfitChart({ rows, granularity, locale, currency, car
       currency={currency}
     >
       <ComposedChart accessibilityLayer data={drawn} margin={chartMargin} onClick={chart.dayClick(drawn)}>
-        <ChartGradient id={gradientId} color={chartColors.primary} />
+        <ChartGradient id={gradientId} color={chartColors.club} />
         <CartesianGrid {...chartGrid} />
         <XAxis
           {...chartTimeAxis}
@@ -348,7 +350,7 @@ export function CumulativeProfitChart({ rows, granularity, locale, currency, car
         <Area
           dataKey="gameClubCumulative"
           hide={!shown('gameClubCumulative')}
-          {...leadArea(gradientId, chartColors.primary)}
+          {...leadArea(gradientId, chartColors.club)}
           strokeOpacity={opacity('gameClubCumulative')}
           fillOpacity={opacity('gameClubCumulative')}
           {...chartAnimation(chart.reducedMotion || chart.filling)}
@@ -568,7 +570,7 @@ export function WeekdayChart({ rows, locale, currency }: { rows: WeekdayPatternR
   const t = useTranslations('financialAnalysis');
   const data = rows.map((row) => ({ ...row, label: t(`weekdays.${WEEKDAY_KEYS[row.weekday]}`) }));
   const series: ChartLegendItem[] = [
-    { key: 'gameClubAverage', label: t('gameClubIncome'), color: chartColors.primary, swatch: 'square' },
+    { key: 'gameClubAverage', label: t('gameClubIncome'), color: chartColors.club, swatch: 'square' },
     { key: 'barAverage', label: t('barSales'), color: chartColors.orange, swatch: 'square' },
   ];
   const { legend, shown, opacity } = useChartLegend(t('weekdayTitle'), series);
@@ -582,7 +584,7 @@ export function WeekdayChart({ rows, locale, currency }: { rows: WeekdayPatternR
           <XAxis dataKey="label" {...axisProps} axisLine={{ stroke: chartColors.grid }} interval={0} />
           <YAxis {...axisProps} axisLine={false} width={CHART_Y_AXIS_WIDTH} tickFormatter={(value: number) => formatAxis(value, locale)} />
           <Tooltip cursor={{ fill: chartColors.cursor }} content={tooltipContent(currency, (label) => String(label), series)} />
-          <Bar dataKey="gameClubAverage" hide={!shown('gameClubAverage')} fill={chartColors.primary} fillOpacity={opacity('gameClubAverage')} radius={[3, 3, 0, 0]} maxBarSize={32} />
+          <Bar dataKey="gameClubAverage" hide={!shown('gameClubAverage')} fill={chartColors.club} fillOpacity={opacity('gameClubAverage')} radius={[3, 3, 0, 0]} maxBarSize={32} />
           <Bar dataKey="barAverage" hide={!shown('barAverage')} fill={chartColors.orange} fillOpacity={opacity('barAverage')} radius={[3, 3, 0, 0]} maxBarSize={32} />
         </BarChart>
       </ChartFrame>
@@ -686,6 +688,9 @@ export function ProfitMonthsChart({ rows, average, locale, currency, card }: {
   );
 }
 
+/** The bar's "left to take": the same green as the game club's, lighter, so the two columns stay apart. */
+const BAR_LEFT_OPACITY = 0.55;
+
 /** Owner money per month: each side's withdrawals stacked under what is still left to take. */
 export function OwnerMonthsChart({ rows, locale, currency, card }: { rows: OwnerMonthRow[]; locale: string; currency: string; card: AnalysisCardProps }) {
   const t = useTranslations('financialAnalysis');
@@ -694,10 +699,10 @@ export function OwnerMonthsChart({ rows, locale, currency, card }: { rows: Owner
   const chart = useDayChart(data, undefined, { evenlySpaced: true });
   const drawn = pointsWithin(chart.points, chart.zoomed);
   const series: ChartLegendItem[] = [
-    { key: 'gameClubWithdrawn', label: t('tableGameClubWithdrawn'), color: chartColors.primary, swatch: 'square' },
+    { key: 'gameClubWithdrawn', label: t('tableGameClubWithdrawn'), color: chartColors.club, swatch: 'square' },
     { key: 'gameClubLeft', label: t('gameClubLeftToTake'), color: chartColors.success, swatch: 'square' },
     { key: 'barWithdrawn', label: t('tableBarWithdrawn'), color: chartColors.orange, swatch: 'square' },
-    { key: 'barLeft', label: t('barLeftToTake'), color: chartColors.purple, swatch: 'square' },
+    { key: 'barLeft', label: t('barLeftToTake'), color: colorWithAlpha(chartColors.success, BAR_LEFT_OPACITY), swatch: 'square' },
   ];
   const { legend, shown, opacity, hidden } = useChartLegend(t('ownerChartTitle'), series);
   // Each side is its own column: the game club's and the bar's money are never stacked together.
@@ -729,10 +734,10 @@ export function OwnerMonthsChart({ rows, locale, currency, card }: { rows: Owner
           cursor={chartBarCursor}
           content={chart.mobile ? noTooltip : tooltipContent(currency, (month) => months.title(String(month)), series)}
         />
-        <Bar dataKey="gameClubWithdrawn" hide={!shown('gameClubWithdrawn')} stackId="gameClub" fill={chartColors.primary} fillOpacity={opacity('gameClubWithdrawn')} {...chartBar} {...stackTop(!shown('gameClubLeft'))} maxBarSize={30} {...animation} />
+        <Bar dataKey="gameClubWithdrawn" hide={!shown('gameClubWithdrawn')} stackId="gameClub" fill={chartColors.club} fillOpacity={opacity('gameClubWithdrawn')} {...chartBar} {...stackTop(!shown('gameClubLeft'))} maxBarSize={30} {...animation} />
         <Bar dataKey="gameClubLeft" hide={!shown('gameClubLeft')} stackId="gameClub" fill={chartColors.success} fillOpacity={opacity('gameClubLeft')} {...chartBar} maxBarSize={30} {...animation} />
         <Bar dataKey="barWithdrawn" hide={!shown('barWithdrawn')} stackId="bar" fill={chartColors.orange} fillOpacity={opacity('barWithdrawn')} {...chartBar} {...stackTop(!shown('barLeft'))} maxBarSize={30} {...animation} />
-        <Bar dataKey="barLeft" hide={!shown('barLeft')} stackId="bar" fill={chartColors.purple} fillOpacity={opacity('barLeft')} {...chartBar} maxBarSize={30} {...animation} />
+        <Bar dataKey="barLeft" hide={!shown('barLeft')} stackId="bar" fill={chartColors.success} fillOpacity={opacity('barLeft', BAR_LEFT_OPACITY)} {...chartBar} maxBarSize={30} {...animation} />
       </BarChart>
     </AnalysisChartCard>
   );
@@ -852,11 +857,16 @@ export function ForecastChart({ forecast, side, locale, currency, card }: {
   );
 }
 
-const YEAR_COLORS = [chartColors.gray, chartColors.purple, chartColors.orange, chartColors.success, chartColors.primary];
+/**
+ * Oldest to newest; the newest year takes the side's own colour. The others are
+ * grey and categorical hues, so blue never meets purple nor orange yellow.
+ */
+const yearColors = (side: Side) => [chartColors.gray, categoricalColors[3], categoricalColors[0], categoricalColors[1], SIDE_COLOR[side]];
 
 /** One side's money in by calendar month, one bar per year. */
-export function YearOverYearChart({ data, locale, currency }: { data: YearOverYear; locale: string; currency: string }) {
+export function YearOverYearChart({ data, side, locale, currency }: { data: YearOverYear; side: Side; locale: string; currency: string }) {
   const t = useTranslations('financialAnalysis');
+  const YEAR_COLORS = yearColors(side);
   // The newest year takes the strongest colour.
   const colorOf = (index: number) => YEAR_COLORS[(YEAR_COLORS.length - data.years.length + index + YEAR_COLORS.length) % YEAR_COLORS.length];
   const monthLabel = (month: number) => formatMonthShort(`2000-${String(month).padStart(2, '0')}`, locale);

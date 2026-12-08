@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Skeleton } from '@/components/PresentationFoundation';
+import { Skeleton, focusRingClassName } from '@/components/PresentationFoundation';
 import { ChartCard, chartColors } from '@/components/dashboard/ChartCard';
 import { cn } from '@/lib/utils';
 import { capitalizeFirst, formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';
@@ -15,7 +15,7 @@ import { scrollBehavior } from '@/lib/scroll';
 
 type Side = 'gameClub' | 'bar';
 
-const SIDE_COLOR: Record<Side, string> = { gameClub: chartColors.primary, bar: chartColors.orange };
+const SIDE_COLOR: Record<Side, string> = { gameClub: chartColors.club, bar: chartColors.bar };
 
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
 
@@ -355,7 +355,8 @@ export function SectionNav({ items, label }: { items: Array<{ id: string; label:
               aria-current={current ? 'location' : undefined}
               onClick={(event) => jump(event, item.id)}
               className={cn(
-                'inline-flex min-h-10 shrink-0 items-center rounded-full border px-3.5 text-xs font-medium transition-colors motion-reduce:transition-none sm:min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+                'inline-flex min-h-10 shrink-0 items-center rounded-full border px-3.5 text-xs font-medium transition-colors motion-reduce:transition-none sm:min-h-9',
+                focusRingClassName,
                 current
                   ? 'border-primary-600 bg-primary-600 text-on-accent'
                   : 'border-gray-200 bg-surface text-gray-700 hover:border-primary-300 hover:text-primary-700',

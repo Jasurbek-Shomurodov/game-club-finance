@@ -22,6 +22,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
+import { paymentMethodColor } from '@/components/dashboard/ChartCard';
 import { entryMethodRows, isGameClubIncomeEntry } from '@/lib/calculations/entryReserve';
 import {
   entryCollectActions,
@@ -303,7 +304,11 @@ export function EntryDetailsBody({
                     )}
                     {row.share > 0 && (
                       <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                        <span className={cn('grow-x block h-full rounded-full', toneClasses.primary.solid)} style={{ width: `${row.share * 100}%` }} />
+                        {/* The method's own colour, as on every chart that names payment methods. */}
+                        <span
+                          className={cn('grow-x block h-full rounded-full', !paymentMethodColor(row.method) && toneClasses.primary.solid)}
+                          style={{ width: `${row.share * 100}%`, backgroundColor: paymentMethodColor(row.method) }}
+                        />
                       </div>
                     )}
                   </div>

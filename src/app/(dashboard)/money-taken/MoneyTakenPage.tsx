@@ -1231,9 +1231,9 @@ export default function MoneyTakenPage() {
                         {/* PlayStation money is part of Game Club profit, so it sits inside its card. */}
                         {side.source === 'game_club' && playstationProfit
                           && (playstationProfit.earned !== 0 || playstationProfit.withdrawn !== 0 || playstationProfit.available !== 0) ? (
-                          <div className={cn('mt-2 flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5', toneClasses.reserve.surface)}>
+                          <div className={cn('mt-2 flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5', toneClasses.playstation.surface)}>
                             <div className="flex min-w-0 items-center gap-2">
-                              <IconChip icon={SIDE_ICONS.playstation} tone="reserve" size="sm" />
+                              <IconChip icon={SIDE_ICONS.playstation} tone="playstation" size="sm" />
                               <div className="min-w-0">
                                 <p className="text-sm font-semibold text-gray-900">{t('playstation')}</p>
                                 <p className="hyphens-auto break-words text-xs text-gray-500">

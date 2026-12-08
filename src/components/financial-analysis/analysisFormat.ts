@@ -1,4 +1,5 @@
-import { chartColors, extendedCategoricalColors, formatAxis } from '@/components/dashboard/ChartCard';
+import { categoricalColors, chartColors, extendedCategoricalColors, formatAxis } from '@/components/dashboard/ChartCard';
+import { toneClasses } from '@/components/PresentationFoundation';
 import { formatCurrency, intlLocaleFor } from '@/lib/formatters';
 import {
   BAR_COST_TARGET,
@@ -55,22 +56,37 @@ export function formatShare(value: number | null, locale: string): string {
 
 /** Icon colour for each side of the club, matching its colour in the charts. */
 export const SIDE_ICON_CLASS = {
-  gameClub: 'text-primary-600',
-  bar: 'text-orange-500',
+  gameClub: toneClasses.club.text,
+  bar: toneClasses.bar.text,
 } as const;
 
+/**
+ * New debts: money the club is owed, counted in its income. Wine (`viz-7`), a
+ * muted red: the shortfall beside it in the same Sankey is already danger red,
+ * and the warning yellow it had sat beside the bar's orange, a pair the charts
+ * never draw together. Wine is the last category slot, so it meets a category
+ * of the same colour only when seven are named, and every category is named
+ * beside its colour.
+ */
+const DEBTS_COLOR = extendedCategoricalColors[6];
+
 export const SOURCE_COLORS: Record<IncomeSourceKey, string> = {
-  computers: chartColors.primary,
-  playstation: chartColors.purple,
-  bar: chartColors.orange,
-  debts: chartColors.warning,
+  computers: chartColors.club,
+  playstation: chartColors.playstation,
+  bar: chartColors.bar,
+  debts: DEBTS_COLOR,
   shortfall: chartColors.danger,
 };
 
+/**
+ * The daily flow's spending stacks. Bar expenses are magenta (`viz-2`): the bar's
+ * goods cost and its sales are already orange in that chart, and purple would sit
+ * beside the game club's blue.
+ */
 export const SPENDING_GROUP_COLORS: Record<SpendingGroupKey, string> = {
   barCost: chartColors.orange,
   gameClubExpenses: chartColors.danger,
-  barExpenses: chartColors.purple,
+  barExpenses: categoricalColors[1],
 };
 
 // Seven named categories, in the chart palette's fixed order (the first five match the Dashboard donut).
@@ -94,8 +110,8 @@ export function categoryColors(topCategories: CategoryAmount[]): Record<string, 
 const DRILL_COLORS: Record<string, string> = {
   [GAME_CLUB_LEFT]: chartColors.success,
   [BAR_LEFT]: chartColors.success,
-  [PAID_FROM_GAME_CLUB]: chartColors.primary,
-  [PAID_FROM_BAR]: chartColors.orange,
+  [PAID_FROM_GAME_CLUB]: chartColors.club,
+  [PAID_FROM_BAR]: chartColors.bar,
   [NO_COMMENT]: chartColors.gray,
   [MORE_PAYMENTS]: chartColors.gray,
 };
@@ -103,12 +119,15 @@ const DRILL_COLORS: Record<string, string> = {
 /**
  * Colour of a node in a money-flow Sankey: income sources and categories keep
  * their shared colours; anything else takes the palette by position, and
- * nodes past its end are grey rather than a repeated hue.
+ * nodes past its end are grey rather than a repeated hue. When the Sankey also
+ * draws new debts (`debtsShown`), a node that would take the debts' wine (the
+ * seventh category slot) is grey instead, so no two nodes share a colour.
  */
-export function drillNodeColor(key: string, index: number, colors: Record<string, string>): string {
-  return DRILL_COLORS[key]
+export function drillNodeColor(key: string, index: number, colors: Record<string, string>, debtsShown = false): string {
+  const color = DRILL_COLORS[key]
     ?? SOURCE_COLORS[key as IncomeSourceKey]
     ?? colors[key]
     ?? CATEGORY_PALETTE[index]
     ?? chartColors.gray;
+  return debtsShown && key !== 'debts' && color === DEBTS_COLOR ? chartColors.gray : color;
 }

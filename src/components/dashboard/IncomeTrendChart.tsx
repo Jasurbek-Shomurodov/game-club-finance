@@ -109,7 +109,7 @@ export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartPr
     focused === 'averages' ? (average ? 1 : 0.15) : seriesOpacity(side, focused);
 
   const sides = [
-    { key: 'gameClub', shown: showGameClub, income: 'gameClubIncome', average: 'gameClubAverage', color: chartColors.primary, icon: SIDE_ICONS.gameClub },
+    { key: 'gameClub', shown: showGameClub, income: 'gameClubIncome', average: 'gameClubAverage', color: chartColors.club, icon: SIDE_ICONS.gameClub },
     { key: 'bar', shown: showBar, income: 'barSales', average: 'barAverage', color: chartColors.orange, icon: SIDE_ICONS.bar },
   ] as const;
   const averages = (side: (typeof sides)[number]) => drawn.map((row) => row[side.average]);
@@ -132,9 +132,9 @@ export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartPr
     : [];
 
   const tooltipSeries = [
-    { key: 'gameClubIncome', label: seriesNames.gameClubIncome, color: chartColors.primary, icon: SIDE_ICONS.gameClub },
+    { key: 'gameClubIncome', label: seriesNames.gameClubIncome, color: chartColors.club, icon: SIDE_ICONS.gameClub },
     { key: 'barSales', label: seriesNames.barSales, color: chartColors.orange, icon: SIDE_ICONS.bar },
-    { key: 'gameClubAverage', label: seriesNames.gameClubAverage, color: chartColors.primary, dashed: true },
+    { key: 'gameClubAverage', label: seriesNames.gameClubAverage, color: chartColors.club, dashed: true },
     { key: 'barAverage', label: seriesNames.barAverage, color: chartColors.orange, dashed: true },
   ];
   const shownSeries = tooltipSeries.filter((row) => (
@@ -186,7 +186,7 @@ export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartPr
               {
                 key: 'gameClub',
                 label: seriesNames.gameClubIncome,
-                color: chartColors.primary,
+                color: chartColors.club,
                 swatch: 'square',
                 icon: SIDE_ICONS.gameClub,
                 total: formatAxis(seriesTotal(drawn, (row) => row.gameClubIncome), locale),
@@ -253,10 +253,10 @@ export function IncomeTrendChart({ data, link, onSelectDay }: IncomeTrendChartPr
                 )}
               />
               {/* Bars do not grow in while the full-screen chart moves through the days. */}
-              <Bar dataKey="gameClubIncome" name="gameClubIncome" hide={!showGameClub} fill={chartColors.primary} fillOpacity={opacity('gameClub')} {...chartBar} {...chartAnimation(chart.reducedMotion || filling)} />
+              <Bar dataKey="gameClubIncome" name="gameClubIncome" hide={!showGameClub} fill={chartColors.club} fillOpacity={opacity('gameClub')} {...chartBar} {...chartAnimation(chart.reducedMotion || filling)} />
               <Bar dataKey="barSales" name="barSales" hide={!showBar} fill={chartColors.orange} fillOpacity={opacity('bar')} {...chartBar} {...chartAnimation(chart.reducedMotion || filling)} />
               {/* Running averages through each day; they stop after a side's latest entry. */}
-              <Line dataKey="gameClubAverage" name="gameClubAverage" hide={!showGameClub || !showAverages} stroke={chartColors.primary} strokeOpacity={opacity('gameClub', true)} {...averageLine} />
+              <Line dataKey="gameClubAverage" name="gameClubAverage" hide={!showGameClub || !showAverages} stroke={chartColors.club} strokeOpacity={opacity('gameClub', true)} {...averageLine} />
               <Line dataKey="barAverage" name="barAverage" hide={!showBar || !showAverages} stroke={chartColors.orange} strokeOpacity={opacity('bar', true)} {...averageLine} />
             </ComposedChart>
           </ResponsiveContainer>

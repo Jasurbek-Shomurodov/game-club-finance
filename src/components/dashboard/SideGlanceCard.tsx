@@ -6,7 +6,7 @@ import { ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { Card, EmptyState, IconChip, SectionHeading, Skeleton, TappableSurface, type Tone } from '@/components/PresentationFoundation';
+import { Card, EmptyState, IconChip, SectionHeading, Skeleton, TappableSurface, focusRingClassName, type Tone } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
 import { averageByWeekday, bestAndWorstDays, rankShares, safeRatio } from '@/lib/calculations/insights';
@@ -52,9 +52,9 @@ export function SideGlanceCard({
   icon: LucideIcon;
   /** Kept for call-site compatibility; the icon tile takes its colour from `accent`. */
   iconClassName?: string;
-  /** Tone of the icon tile: the side's own (`primary` for the game club, `bar`). */
+  /** Tone of the icon tile: the side's own (`club` for the game club, `bar`). */
   accent?: Tone;
-  /** The side's own hue (teal for the game club, orange for the bar). */
+  /** The side's own hue (`chartColors.club` blue for the game club, `chartColors.bar` orange for the bar): ring, calendar and weekday bars. */
   color: string;
   yearMonth: string;
   range: { from: string; to: string };
@@ -120,7 +120,7 @@ export function SideGlanceCard({
             {links.moneyDetails ? (
               <Link
                 href={moneyDetailsHref(side, range)}
-                className="group inline-flex items-center gap-1 rounded hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2"
+                className={cn('group inline-flex items-center gap-1 rounded hover:text-primary-700 focus-visible:ring-offset-2', focusRingClassName)}
               >
                 {title}
                 <ChevronRight size={14} aria-hidden="true" className="text-gray-400 transition-[color,transform] duration-base ease-out group-hover:translate-x-0.5 group-hover:text-gray-950 motion-reduce:transition-none" />

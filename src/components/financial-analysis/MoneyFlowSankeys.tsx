@@ -129,6 +129,7 @@ export function MoneyFlowSankeys({
   const flowCard = (card: MoneyFlowCard, sankey: DrillSankey, hubLabel: string) => {
     const sources = new Map(sankey.sources.map((node, index) => [node.key, { node, index }]));
     const targets = new Map(sankey.targets.map((node, index) => [node.key, { node, index }]));
+    const debtsShown = sources.has('debts') || targets.has('debts');
     return (
       <ChartCard title={card.title} description={card.description} action={card.action}>
         <div className="mt-4 flex-1">
@@ -138,8 +139,8 @@ export function MoneyFlowSankeys({
               hubLabel={hubLabel}
               sourceLabel={nodeName}
               targetLabel={nodeName}
-              sourceColor={(key) => drillNodeColor(key, sources.get(key)?.index ?? 0, colors)}
-              targetColor={(key) => drillNodeColor(key, targets.get(key)?.index ?? 0, colors)}
+              sourceColor={(key) => drillNodeColor(key, sources.get(key)?.index ?? 0, colors, debtsShown)}
+              targetColor={(key) => drillNodeColor(key, targets.get(key)?.index ?? 0, colors, debtsShown)}
               locale={locale}
               currency={currency}
               onSourceClick={(key) => openDrill(sources.get(key)?.node)}
@@ -175,7 +176,7 @@ export function MoneyFlowSankeys({
         range={range}
         titleFor={drillTitle}
         labelFor={nodeName}
-        colorFor={(key, index) => drillNodeColor(key, index, colors)}
+        colorFor={(key, index, debtsShown) => drillNodeColor(key, index, colors, debtsShown)}
         periodLabel={periodLabel}
         locale={locale}
         currency={currency}

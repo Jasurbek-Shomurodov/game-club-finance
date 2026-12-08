@@ -30,9 +30,9 @@ import { formatCurrency, formatDateOnly, formatYearMonth } from '@/lib/formatter
 import { cn } from '@/lib/utils';
 import { useSalaryText, type EmployeeRateSummary, type SavingTarget } from './shared';
 
-/** Payment source tone (tone.ts), as on Owner Profit: Game Club is the brand colour, Bar is orange. */
+/** Payment source tone (tone.ts), as on Owner Profit: the game club blue, the bar orange. */
 const PAYMENT_SOURCES: Record<'game_club' | 'bar', { icon: typeof SIDE_ICONS.bar; tone: Tone }> = {
-  game_club: { icon: SIDE_ICONS.gameClub, tone: 'primary' },
+  game_club: { icon: SIDE_ICONS.gameClub, tone: 'club' },
   bar: { icon: SIDE_ICONS.bar, tone: 'bar' },
 };
 

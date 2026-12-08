@@ -48,9 +48,12 @@ import {
   SkeletonStatus,
   StatTile,
   TappableSurface,
+  focusRingClassName,
+  type Tone,
+  highlightRingClassName,
 } from '@/components/PresentationFoundation';
 import { ShareBar } from '@/components/charts/ShareBar';
-import { chartColors } from '@/components/dashboard/ChartCard';
+import { chartColors, paymentMethodColor } from '@/components/dashboard/ChartCard';
 import { MoneyDetailsSkeleton } from './MoneyDetailsSkeleton';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { formatCurrency, formatDateShort, formatNumber } from '@/lib/formatters';
@@ -110,6 +113,18 @@ const COLLECTED_ICONS: Record<MoneyDetailCollectedKey, LucideIcon> = {
   debtPayments: HandCoins,
 };
 
+/** A collected line's colour: a payment method's own, the bar's orange for bar sales, green for debts paid back. */
+function collectedColor(key: MoneyDetailCollectedKey): string {
+  if (key === 'barSales') return chartColors.bar;
+  return paymentMethodColor(key) ?? chartColors.success;
+}
+
+/** A collected line's icon tile: the business it belongs to where it has one, else money in. */
+const COLLECTED_TONES: Partial<Record<MoneyDetailCollectedKey, Tone>> = {
+  barSales: 'bar',
+  playstation: 'playstation',
+};
+
 const DEDUCTION_ICONS: Record<MoneyDetailLine['kind'], LucideIcon> = {
   purchase: Package,
   expense: Receipt,
@@ -141,7 +156,7 @@ const lineClassName = '-mx-2 flex items-center gap-3 rounded-xl px-2 py-2';
 function LineRow({ href, children }: { href?: string; children: ReactNode }) {
   if (!href) return <div className={lineClassName}>{children}</div>;
   return (
-    <Link href={href} className={cn(lineClassName, 'tappable group hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500')}>
+    <Link href={href} className={cn(lineClassName, 'tappable group hover:bg-gray-50', focusRingClassName)}>
       {children}
       <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-gray-300 transition-transform group-hover:translate-x-0.5 group-hover:text-gray-500 motion-reduce:transition-none" />
     </Link>
@@ -264,6 +279,8 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
   }
 
   const SideIcon = variant === 'bar' ? SIDE_ICONS.bar : SIDE_ICONS.gameClub;
+  const sideTone: Tone = variant === 'bar' ? 'bar' : 'club';
+  const sideColor = variant === 'bar' ? chartColors.bar : chartColors.club;
   const negativeTotal = summary.moneyLeft < 0;
   const currency = tc('currency');
 
@@ -326,8 +343,8 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
             <MetricCard
               label={labels.collectedLabel}
               value={<MetricMoney amount={summary.collected} currency={currency} />}
-              tone="success"
               icon={SideIcon}
+              accent={sideTone}
               // Collected money (not income) over the days through the latest one with money in, by the dashboard's day rule.
               helper={<>{t('collectedPerDay')}: <Money amount={summary.collectedPerDay} className="font-semibold text-gray-700" currencyClassName="text-gray-500" /></>}
             />
@@ -382,6 +399,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                   incomeLabel={labels.collectedLabel}
                   expensesLabel={labels.deductionsLabel}
                   legendLabel={t('dayByDay')}
+                  incomeColor={sideColor}
                   currency={currency}
                   locale={locale}
                   height={200}
@@ -419,7 +437,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                   key={row.date}
                   id={dayAnchorId(row.date)}
                   padding="none"
-                  className={cn('scroll-mt-24 overflow-hidden', highlightedDate === row.date && 'ring-2 ring-primary-500 ring-offset-2')}
+                  className={cn('scroll-mt-24 overflow-hidden', highlightedDate === row.date && highlightRingClassName)}
                 >
                   <TappableSurface
                     chevron={false}
@@ -486,7 +504,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                             {row.collected.map((item) => (
                               <li key={item.key}>
                                 <LineRow href={linkIfAllowed(moneyDetailLineHref(side, row.date, { kind: 'collected', key: item.key }))}>
-                                  <IconChip icon={COLLECTED_ICONS[item.key]} tone="success" size="sm" />
+                                  <IconChip icon={COLLECTED_ICONS[item.key]} tone={COLLECTED_TONES[item.key] ?? 'success'} size="sm" />
                                   <span className="min-w-0 flex-1">
                                     <span className="block break-words text-sm text-gray-700">{collectedLabel(item.key)}</span>
                                     <ShareBar
@@ -495,7 +513,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                                       legend={false}
                                       label={collectedLabel(item.key)}
                                       locale={locale}
-                                      parts={shareParts(item.amount, row.collectedTotal, collectedLabel(item.key), labels.collectedLabel, chartColors.success)}
+                                      parts={shareParts(item.amount, row.collectedTotal, collectedLabel(item.key), labels.collectedLabel, collectedColor(item.key))}
                                     />
                                   </span>
                                   <Money amount={item.amount} className="shrink-0 text-sm font-semibold text-gray-950" currencyClassName="text-xs text-gray-500" />

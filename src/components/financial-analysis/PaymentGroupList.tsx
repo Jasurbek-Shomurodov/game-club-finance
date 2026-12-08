@@ -1,8 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { EmptyState } from '@/components/PresentationFoundation';
+import { EmptyState, focusRingClassName } from '@/components/PresentationFoundation';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import { NOTE_PREFIX, type PaymentGroup } from '@/lib/calculations/sankeyDrill';
 
 export interface PaymentGroupListProps {
@@ -31,7 +32,7 @@ export function PaymentGroupList({ groups, locale, currency, onOpen }: PaymentGr
             <button
               type="button"
               onClick={() => onOpen(group)}
-              className="-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className={cn('-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-gray-50', focusRingClassName)}
             >
               <div className="min-w-0">
                 <p className="break-words text-sm font-medium text-gray-900">

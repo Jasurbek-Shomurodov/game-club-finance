@@ -15,8 +15,12 @@ import { formatCurrency, intlLocaleFor } from '@/lib/formatters';
 const token = (name: string, alpha?: number) => `rgb(var(--c-${name})${alpha === undefined ? '' : ` / ${alpha}`})`;
 
 export const chartColors = {
-  /** The lead series. */
-  primary: token('primary-600'),
+  /**
+   * The lead series of a chart that is not about one business (a salary
+   * base, a balance held, a running total): the accent. A game club series
+   * says `club`, even though it is the same blue.
+   */
+  primary: token('accent-500'),
   /** The game club (accent blue). */
   club: token('accent-500'),
   /** The bar (orange). */
@@ -56,6 +60,27 @@ export const categoricalColors = [1, 2, 3, 4, 5].map((slot) => token(`viz-${slot
  * `categoricalColors`, so a category ranked the same has the same colour there.
  */
 export const extendedCategoricalColors = [...categoricalColors, token('viz-6'), token('viz-7')];
+
+/**
+ * Each payment method's own colour, the same on every chart and swatch that
+ * names methods: cash teal (`viz-1`), terminal magenta (`viz-2`), card lime
+ * (`viz-3`) and PlayStation money pink, as the PlayStation business is. They
+ * are fixed rather than ranked, so a method keeps its colour from month to
+ * month whatever its share.
+ */
+export const paymentMethodColors = {
+  cash: token('viz-1'),
+  terminal: token('viz-2'),
+  card: token('viz-3'),
+  playstation: chartColors.playstation,
+} as const;
+
+export type ChartPaymentMethod = keyof typeof paymentMethodColors;
+
+/** The colour of a payment method, or undefined for anything that is not one. */
+export function paymentMethodColor(key: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(paymentMethodColors, key) ? paymentMethodColors[key as ChartPaymentMethod] : undefined;
+}
 
 /** Y-axis gutter wide enough for compact labels like "4,5 млн" without clipping the first digit. */
 export const CHART_Y_AXIS_WIDTH = 60;

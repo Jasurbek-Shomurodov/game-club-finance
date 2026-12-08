@@ -63,9 +63,9 @@ const DAY_MS = 86_400_000;
 
 // The game club leads as an area; PlayStation (a part of it) and the bar are thin lines beside it.
 const SERIES = [
-  { key: 'gameClub', color: chartColors.primary, icon: SIDE_ICONS.gameClub, lead: true },
-  { key: 'playstation', color: chartColors.purple, icon: SIDE_ICONS.playstation, lead: false },
-  { key: 'bar', color: chartColors.orange, icon: SIDE_ICONS.bar, lead: false },
+  { key: 'gameClub', color: chartColors.club, icon: SIDE_ICONS.gameClub, lead: true },
+  { key: 'playstation', color: chartColors.playstation, icon: SIDE_ICONS.playstation, lead: false },
+  { key: 'bar', color: chartColors.bar, icon: SIDE_ICONS.bar, lead: false },
 ] as const;
 
 const SERIES_KEYS = SERIES.map((series) => series.key);
@@ -178,7 +178,7 @@ export function DailySalesLineChart({ data, onSelectDay }: DailySalesLineChartPr
         >
           <ResponsiveContainer width="100%" height={filling && chartHeight ? chartHeight : '100%'}>
             <ComposedChart accessibilityLayer data={drawn} margin={chartMargin} onClick={chart.dayClick(drawn)}>
-              <ChartGradient id={gradientId} color={chartColors.primary} />
+              <ChartGradient id={gradientId} color={chartColors.club} />
               <CartesianGrid {...chartGrid} />
               <XAxis
                 {...chartTimeAxis}

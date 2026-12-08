@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { focusRingClassName } from '@/components/PresentationFoundation';
 import { formatCurrency, formatDateOnly } from '@/lib/formatters';
 import { buildMonthCalendar } from '@/lib/calculations/insights';
 import { colorWithAlpha } from '@/components/dashboard/ChartCard';
@@ -114,7 +115,8 @@ export function CalendarHeatmap({ yearMonth, values, through, today, color, curr
             cell.value === null ? 'border border-dashed border-gray-200 text-gray-300' : 'text-gray-700',
             cell.value !== null && inks[cell.level] && INK_CLASS[inks[cell.level]!],
             cell.date === today && 'ring-2 ring-gray-950/70 ring-offset-1 ring-offset-surface',
-            selectable && 'hover:scale-110 motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+            selectable && 'hover:scale-110 motion-reduce:transform-none motion-reduce:transition-none',
+            selectable && focusRingClassName,
           );
           const style = cell.value === null
             ? undefined

@@ -24,6 +24,8 @@ import {
   seriesOpacity,
   useSeriesVisibility,
 } from '@/components/dashboard/ChartCard';
+import { focusRingClassName } from '@/components/PresentationFoundation';
+import { cn } from '@/lib/utils';
 
 export interface BalanceFlowRow {
   /** Stable id of the day, week or month; what `selectedKey` and `onSelect` carry. */
@@ -201,7 +203,7 @@ export function BalanceFlowChart({
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         data-selected={selected?.key}
-        className="cursor-pointer touch-pan-y select-none rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+        className={cn('cursor-pointer touch-pan-y select-none rounded-xl', focusRingClassName)}
       >
         <div style={{ height: balanceHeight }}>
           <ResponsiveContainer width="100%" height="100%" initialDimension={initialDimension(balanceHeight)}>

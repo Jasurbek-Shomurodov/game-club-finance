@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatCompactAmount, type CompactUnits } from './analysisFormat';
+import { chartColors } from '@/components/dashboard/ChartCard';
+import { SOURCE_COLORS, drillNodeColor, formatCompactAmount, type CompactUnits } from './analysisFormat';
 
 const units: Record<'en' | 'ru' | 'uz', CompactUnits> = {
   en: { thousand: (value) => `${value}K`, million: (value) => `${value}M` },
@@ -35,5 +36,38 @@ describe('formatCompactAmount', () => {
   it('marks a negative amount with a minus sign', () => {
     expect(formatCompactAmount(-2_000_000, 'en', units.en)).toBe('−2M');
     expect(formatCompactAmount(Number.NaN, 'en', units.en)).toBe('0');
+  });
+});
+
+describe('SOURCE_COLORS', () => {
+  it('draws each business in its own colour', () => {
+    expect(SOURCE_COLORS.computers).toBe(chartColors.club);
+    expect(SOURCE_COLORS.playstation).toBe(chartColors.playstation);
+    expect(SOURCE_COLORS.bar).toBe(chartColors.bar);
+  });
+
+  it('never puts the bar orange beside warning yellow, and keeps debts apart from the red shortfall', () => {
+    const colors = Object.values(SOURCE_COLORS);
+    expect(colors).not.toContain(chartColors.warning);
+    expect(SOURCE_COLORS.debts).not.toBe(SOURCE_COLORS.shortfall);
+    expect(SOURCE_COLORS.debts).toBe('rgb(var(--c-viz-7))');
+    expect(new Set(colors).size).toBe(colors.length);
+  });
+});
+
+describe('drillNodeColor', () => {
+  const colors = { rent: 'rgb(var(--c-viz-1))', seventh: 'rgb(var(--c-viz-7))' };
+
+  it('keeps debts wine and greys a category that would share it in the same Sankey', () => {
+    expect(drillNodeColor('debts', 0, colors, true)).toBe(SOURCE_COLORS.debts);
+    expect(drillNodeColor('seventh', 6, colors, true)).toBe(chartColors.gray);
+    // A position-only node in the seventh slot is grey too.
+    expect(drillNodeColor('unnamed', 6, {}, true)).toBe(chartColors.gray);
+    expect(drillNodeColor('rent', 0, colors, true)).toBe('rgb(var(--c-viz-1))');
+  });
+
+  it('leaves the seventh category its wine when debts are not drawn', () => {
+    expect(drillNodeColor('seventh', 6, colors)).toBe('rgb(var(--c-viz-7))');
+    expect(drillNodeColor('unnamed', 6, {})).toBe('rgb(var(--c-viz-7))');
   });
 });

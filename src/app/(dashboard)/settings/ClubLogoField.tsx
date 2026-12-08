@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ImagePlus, X } from 'lucide-react';
-import { ClubLogo, Spinner } from '@/components/PresentationFoundation';
+import { ClubLogo, Spinner, focusRingClassName } from '@/components/PresentationFoundation';
 import { createClient } from '@/lib/supabase/client';
 import { uploadShowcaseImage } from '@/lib/supabase/showcase';
 import { cn } from '@/lib/utils';
@@ -57,7 +57,8 @@ export function ClubLogoField({ clubId, value, disabled, onChange, onError, onUp
         aria-label={value ? t('clubLogoChange') : t('clubLogoUpload')}
         title={value ? t('clubLogoChange') : t('clubLogoUpload')}
         className={cn(
-          'group relative block h-11 w-11 overflow-hidden rounded-xl border border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+          'group relative block h-11 w-11 overflow-hidden rounded-xl border border-gray-200',
+          focusRingClassName,
           !disabled && 'cursor-pointer hover:border-gray-300',
         )}
       >
@@ -79,7 +80,7 @@ export function ClubLogoField({ clubId, value, disabled, onChange, onError, onUp
           onClick={() => onChange('')}
           aria-label={t('clubLogoRemove')}
           title={t('clubLogoRemove')}
-          className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-gray-200 bg-surface text-gray-500 shadow-sm before:absolute before:-inset-2.5 before:content-[''] hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+          className={cn("absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-gray-200 bg-surface text-gray-500 shadow-sm before:absolute before:-inset-2.5 before:content-[''] hover:text-gray-900", focusRingClassName)}
         >
           <X size={12} aria-hidden="true" />
         </button>

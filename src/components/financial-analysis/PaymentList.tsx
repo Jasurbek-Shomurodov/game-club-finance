@@ -1,8 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { CategoryIcon, EmptyState } from '@/components/PresentationFoundation';
+import { CategoryIcon, EmptyState, focusRingClassName } from '@/components/PresentationFoundation';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
+import { cn } from '@/lib/utils';
 import type { ExpenseRow } from '@/lib/calculations/dashboardMetrics';
 
 export interface PaymentListProps {
@@ -55,7 +56,7 @@ export function PaymentList({ rows, showCategory = false, labelFor, locale, curr
               <button
                 type="button"
                 onClick={() => onOpen(row)}
-                className="-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                className={cn('-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-gray-50', focusRingClassName)}
               >
                 {content}
               </button>

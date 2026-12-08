@@ -32,7 +32,8 @@ export interface SankeyDrillModalProps {
   range: { from: string; to: string };
   titleFor: (target: DrillTarget) => string;
   labelFor: (key: string) => string;
-  colorFor: (key: string, index: number) => string;
+  /** A node's colour; `debtsShown` when the same Sankey also draws new debts (their wine is then not reused). */
+  colorFor: (key: string, index: number, debtsShown: boolean) => string;
   periodLabel: string;
   locale: string;
   currency: string;
@@ -128,8 +129,8 @@ export function SankeyDrillModal({
               hubLabel={titleFor(current)}
               sourceLabel={labelFor}
               targetLabel={labelFor}
-              sourceColor={(key) => colorFor(key, sources.get(key)?.index ?? 0)}
-              targetColor={(key) => colorFor(key, targets.get(key)?.index ?? 0)}
+              sourceColor={(key) => colorFor(key, sources.get(key)?.index ?? 0, sources.has('debts') || targets.has('debts'))}
+              targetColor={(key) => colorFor(key, targets.get(key)?.index ?? 0, sources.has('debts') || targets.has('debts'))}
               locale={locale}
               currency={currency}
               onSourceClick={(key) => go(sources.get(key)?.node)}

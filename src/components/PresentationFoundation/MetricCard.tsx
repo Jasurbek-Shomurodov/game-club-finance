@@ -8,7 +8,7 @@ import { Skeleton } from './Skeleton';
 import { Sparkline } from './Sparkline';
 import { IconChip } from './IconChip';
 import { TappableSurface as CardShell, type TappableCardProps } from './Tappable';
-import type { Tone } from './tone';
+import { toneClasses, type Tone } from './tone';
 
 export type MetricTone = 'default' | 'success' | 'danger' | 'primary' | 'warning' | 'muted';
 
@@ -152,10 +152,10 @@ export interface AmountCardProps extends TappableCardProps {
   helper?: ReactNode;
   /** Lines the helper takes, for the loading placeholder; defaults to one. */
   helperLines?: number;
-  /** The amount day by day, drawn as a small trend line beside it; needs at least two values. */
+  /** The amount day by day, drawn as a small trend line beside it in the `accent` colour (the business), else the figure's tone; needs at least two values. */
   sparkline?: readonly number[];
   loading?: boolean;
-  /** Colour of the amount; use success for money in, danger for money out. */
+  /** Colour of the amount: the default ink for a plain income figure, success for profit or money left, danger for money out or a loss. */
   tone?: MetricTone;
 }
 
@@ -205,7 +205,7 @@ export function AmountCard({
           <p className={cn('min-w-0', metricValueClassName, metricToneClassName[amount === null ? 'muted' : tone])}>
             {amount === null ? '—' : <MetricMoney amount={amount} currency={currency} />}
           </p>
-          {sparkline && amount !== null && <Sparkline values={sparkline} className={cn('mb-1 max-[380px]:hidden', metricToneClassName[tone])} />}
+          {sparkline && amount !== null && <Sparkline values={sparkline} className={cn('mb-1 max-[380px]:hidden', accent ? toneClasses[accent].text : metricToneClassName[tone])} />}
         </div>
       )}
       {!loading && comparison ? (

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { focusRingClassName } from '@/components/PresentationFoundation';
 import { formatCurrency } from '@/lib/formatters';
 import { colorWithAlpha } from '@/components/dashboard/ChartCard';
 import { formatPercentShare } from './chartFormat';
@@ -117,7 +118,7 @@ export function DonutBreakdown({ slices, total, totalLabel, currency, locale, si
                   onFocus={() => setActive(slice.key)}
                   onBlur={() => setActive(null)}
                   aria-label={`${slice.label}: ${formatCurrency(slice.value)} ${currency}, ${shareText(slice.share)}`}
-                  className={cn(rowClass, 'hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500')}
+                  className={cn(rowClass, 'hover:bg-gray-50', focusRingClassName)}
                 >
                   {row}
                 </button>

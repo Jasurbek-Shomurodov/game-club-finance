@@ -116,11 +116,15 @@ README for the component table). The rules that make pages look like one app:
 
 - **Quiet surfaces, loud numbers.** Cards are plain; the figure is the loudest
   thing. Colour means something or it is not used.
-- **One tone vocabulary** (`tone.ts`): `neutral`, `primary` (the app and the
-  game club), `success` (money in, profit), `danger` (money out, loss),
-  `warning` (needs attention), `bar` (orange), `reserve` (purple). Icon tiles
-  (`IconChip`), tappable surfaces and meters all take a tone from it. Do not
-  type `text-danger-600` for a new meaning; pick the tone.
+- **One tone vocabulary** (`tone.ts`): `neutral`, `primary` (ink: actions),
+  `club` (the game club, and the current or selected thing: accent blue),
+  `info` (information, money still with the admin: teal), `success` (profit,
+  money left, a rise), `danger` (money out, debt, loss, a fall), `warning`
+  (needs attention: yellow), `bar` (orange), `playstation` (pink), `reserve`
+  (purple). Icon tiles (`IconChip`), tappable surfaces and meters all take a
+  tone from it. Do not type `text-danger-600` for a new meaning; pick the
+  tone. A plain income figure is ink; its icon tile carries the business
+  (`MetricCard accent="club"`, `"playstation"`, `"bar"`).
 - **Icons say what a thing is.** A metric card, a section and a ledger row
   start with an icon on a tinted tile: `IconChip` for concepts, `CategoryIcon`
   for expense categories, `Avatar` for people and products.
@@ -143,8 +147,13 @@ README for the component table). The rules that make pages look like one app:
   only fade (at most 150ms). Do not add a one-off keyframe to a page. If a new
   movement is needed, add it to the motion system and name it.
 - **Charts** come from `src/components/charts` and `dashboard/ChartCard`
-  (`chartColors`, `categoricalColors`, `ChartTooltipBody`, `ChartLegendToggle`).
-  A new chart uses those; it does not bring its own palette, tooltip or legend.
+  (`chartColors`, `categoricalColors`, `paymentMethodColors`,
+  `ChartTooltipBody`, `ChartLegendToggle`). A new chart uses those; it does
+  not bring its own palette, tooltip or legend. Each business has one colour
+  everywhere: `chartColors.club`, `.bar`, `.playstation`; payment methods take
+  `paymentMethodColors` (`toPaymentMethodSlices` for a donut).
+- **Focus** on a control a page draws itself uses `focusRingClassName` (or
+  `focusRingInsetClassName`) from the foundation, never its own ring.
 
 ## 6. Layers
 

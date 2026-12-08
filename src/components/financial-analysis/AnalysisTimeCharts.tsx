@@ -33,6 +33,7 @@ import {
   chartTimeAxis,
   chartValueAxis,
   distinctMoneyTick,
+  plannedLine,
   stackTop,
 } from '@/components/charts/chartLook';
 import { noTooltip, useDayChart } from '@/components/charts/useDayChart';
@@ -91,7 +92,7 @@ export function DailyFlowChart({ data, locale, currency, card }: { data: DailyAn
   // Legend order: the spending stacks, then each side's money in. The tooltip lists them in the same order.
   const series: ChartLegendItem[] = [
     ...SPENDING_GROUPS.map((group) => ({ key: group as string, label: names[group], color: SPENDING_GROUP_COLORS[group], swatch: 'square' as const })),
-    { key: 'gameClubIncome', label: names.gameClubIncome, color: chartColors.primary, swatch: 'line' },
+    { key: 'gameClubIncome', label: names.gameClubIncome, color: chartColors.club, swatch: 'line' },
     { key: 'barSales', label: names.barSales, color: chartColors.orange, swatch: 'line' },
   ];
   const keys = series.map((item) => item.key);
@@ -164,7 +165,7 @@ export function DailyFlowChart({ data, locale, currency, card }: { data: DailyAn
           maxBarSize={18}
           {...animation}
         />
-        <Line dataKey="gameClubIncome" hide={!shown('gameClubIncome')} stroke={chartColors.primary} strokeOpacity={seriesOpacity('gameClubIncome', focused)} {...chartLine} dot={dots} activeDot={chartActiveDot(chartColors.primary)} />
+        <Line dataKey="gameClubIncome" hide={!shown('gameClubIncome')} stroke={chartColors.club} strokeOpacity={seriesOpacity('gameClubIncome', focused)} {...chartLine} dot={dots} activeDot={chartActiveDot(chartColors.club)} />
         <Line dataKey="barSales" hide={!shown('barSales')} stroke={chartColors.orange} strokeOpacity={seriesOpacity('barSales', focused)} {...chartLine} dot={dots} activeDot={chartActiveDot(chartColors.orange)} />
       </ComposedChart>
     </AnalysisChartCard>
@@ -190,10 +191,11 @@ export function MonthlyTrendChart({ data, locale, currency, card }: { data: Mont
   const { hidden, focused, setFocused, toggle } = useSeriesVisibility();
   const shown = (key: string) => !hidden.has(key);
   const series: ChartLegendItem[] = [
-    { key: 'gameClubIncome', label: names.gameClubIncome, color: chartColors.primary, swatch: 'square' },
+    { key: 'gameClubIncome', label: names.gameClubIncome, color: chartColors.club, swatch: 'square' },
     { key: 'gameClubLeft', label: names.gameClubLeft, color: chartColors.success, swatch: 'line' },
     { key: 'barSales', label: names.barSales, color: chartColors.orange, swatch: 'square' },
-    { key: 'barLeft', label: names.barLeft, color: chartColors.purple, swatch: 'line' },
+    // Money left is green for both sides; the bar's line is dashed so the two stay apart.
+    { key: 'barLeft', label: names.barLeft, color: chartColors.success, swatch: 'dashed' },
   ];
   const keys = series.map((item) => item.key);
   // The tooltip and the details list the bars, then the lines, as they are drawn.
@@ -238,13 +240,14 @@ export function MonthlyTrendChart({ data, locale, currency, card }: { data: Mont
         <Tooltip
           cursor={chartBarCursor}
           content={chart.mobile ? noTooltip : ({ active, label, payload }) => (
-            <ChartTooltipBody active={active} label={monthTitle(String(label))} payload={payload} series={drawingOrder} currency={currency} />
+            // The bar's money left is dashed here too, so it never reads as the game club's.
+            <ChartTooltipBody active={active} label={monthTitle(String(label))} payload={payload} series={drawingOrder.map((item) => ({ ...item, dashed: item.swatch === 'dashed' }))} currency={currency} />
           )}
         />
-        <Bar dataKey="gameClubIncome" hide={!shown('gameClubIncome')} fill={chartColors.primary} fillOpacity={seriesOpacity('gameClubIncome', focused)} {...chartBar} maxBarSize={20} {...animation} />
+        <Bar dataKey="gameClubIncome" hide={!shown('gameClubIncome')} fill={chartColors.club} fillOpacity={seriesOpacity('gameClubIncome', focused)} {...chartBar} maxBarSize={20} {...animation} />
         <Bar dataKey="barSales" hide={!shown('barSales')} fill={chartColors.orange} fillOpacity={seriesOpacity('barSales', focused)} {...chartBar} maxBarSize={20} {...animation} />
         <Line dataKey="gameClubLeft" hide={!shown('gameClubLeft')} stroke={chartColors.success} strokeOpacity={seriesOpacity('gameClubLeft', focused)} {...chartLine} strokeWidth={2.5} dot={dots} activeDot={chartActiveDot(chartColors.success)} />
-        <Line dataKey="barLeft" hide={!shown('barLeft')} stroke={chartColors.purple} strokeOpacity={seriesOpacity('barLeft', focused)} {...chartLine} strokeWidth={2.5} dot={dots} activeDot={chartActiveDot(chartColors.purple)} />
+        <Line dataKey="barLeft" hide={!shown('barLeft')} stroke={chartColors.success} strokeOpacity={seriesOpacity('barLeft', focused)} {...plannedLine} strokeWidth={2.5} dot={dots} activeDot={chartActiveDot(chartColors.success)} />
       </ComposedChart>
     </AnalysisChartCard>
   );
@@ -262,7 +265,7 @@ export function PlaystationDailyChart({ data, locale, currency, card }: { data: 
   const drawn = pointsWithin(chart.points, chart.zoomed);
   const { hidden, focused, setFocused, toggle } = useSeriesVisibility();
   const series: ChartLegendItem[] = [
-    { key: 'amount', label: names.amount, color: chartColors.purple, swatch: 'square' },
+    { key: 'amount', label: names.amount, color: chartColors.playstation, swatch: 'square' },
     { key: 'running', label: names.running, color: chartColors.primary, swatch: 'line' },
   ];
   const keys = series.map((item) => item.key);
@@ -303,7 +306,7 @@ export function PlaystationDailyChart({ data, locale, currency, card }: { data: 
           yAxisId="day"
           dataKey="amount"
           hide={hidden.has('amount')}
-          fill={chartColors.purple}
+          fill={chartColors.playstation}
           fillOpacity={0.85 * seriesOpacity('amount', focused)}
           {...chartBar}
           maxBarSize={18}

@@ -73,6 +73,14 @@ describe('tappable cards', () => {
     expect(render(<MetricCard label="PlayStation" value="0" icon={PackageMinus} accent="playstation" />)).toContain('bg-pink-50 text-pink-600');
   });
 
+  it('draws the sparkline in the business colour, not in the figure tone', () => {
+    const bar = render(<AmountCard label="Bar sales" amount={1_000_000} icon={PackageMinus} accent="bar" tone="success" sparkline={[1, 2, 3]} />);
+    expect(bar).toMatch(/<svg[^>]*class="[^"]*text-orange-600/);
+    expect(bar).not.toMatch(/<svg[^>]*class="[^"]*text-success-600/);
+    const plain = render(<AmountCard label="Income" amount={1_000_000} icon={PackageMinus} tone="success" sparkline={[1, 2, 3]} />);
+    expect(plain).toMatch(/<svg[^>]*class="[^"]*text-success-600/);
+  });
+
   it('shows an unknown amount as a muted dash, never as 0', () => {
     const html = render(<AmountCard label="In the reserve" amount={null} icon={PackageMinus} sparkline={[1, 2, 3]} />);
     expect(html).toContain('—');

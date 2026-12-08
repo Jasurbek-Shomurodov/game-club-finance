@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { PackageX } from 'lucide-react';
-import { Disclosure, DonutSkeleton, Skeleton, SkeletonCard, StatTile, type MetricTone } from '@/components/PresentationFoundation';
+import { Disclosure, DonutSkeleton, Skeleton, SkeletonCard, StatTile, focusRingClassName, type MetricTone } from '@/components/PresentationFoundation';
 import { ChartCard, colorWithAlpha, chartColors } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -96,7 +96,7 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                   <button
                     type="button"
                     onClick={() => onFindProduct(product.name)}
-                    className="tappable w-full rounded-lg px-2 py-1.5 text-left hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                    className={cn('tappable w-full rounded-lg px-2 py-1.5 text-left hover:bg-gray-50', focusRingClassName)}
                   >
                     <span className="flex items-baseline justify-between gap-2 text-xs">
                       <span className="flex min-w-0 items-baseline gap-2">
@@ -133,7 +133,8 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                     type="button"
                     onClick={() => onFindProduct(product.name)}
                     className={cn(
-                      'tappable inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 max-sm:min-h-9',
+                      'tappable inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium max-sm:min-h-9',
+                      focusRingClassName,
                       product.out
                         ? 'border-danger-100 bg-danger-50 text-danger-700 hover:bg-danger-100'
                         : 'border-warning-100 bg-warning-50 text-warning-700 hover:bg-warning-100',

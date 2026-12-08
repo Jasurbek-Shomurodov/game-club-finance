@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { Card, DonutCardSkeleton, DonutSkeleton, InOutChartCardSkeleton, InOutChartSkeleton, SectionHeading, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
-import { toDonutSlices } from '@/components/charts/donutSlices';
+import { toDonutSlices, toPaymentMethodSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   COLLECTED_TO_RESERVE_KEY,
@@ -53,7 +53,8 @@ export function CollectedGlance({ moves, summary, methods, methodLabel, expenseC
     [locale, moves],
   );
   const slices = useMemo(
-    () => toDonutSlices(methods.map((method) => ({ key: method, label: methodLabel(method), value: summary.collected[method] })), { key: 'other', label: tg('other') }),
+    // Each method keeps its own colour (cash teal, terminal magenta, card lime, PlayStation pink).
+    () => toPaymentMethodSlices(methods.map((method) => ({ key: method, label: methodLabel(method), value: summary.collected[method] })), { key: 'other', label: tg('other') }),
     [methodLabel, methods, summary.collected, tg],
   );
   const spendingSlices = useMemo(

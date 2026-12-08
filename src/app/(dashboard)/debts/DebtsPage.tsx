@@ -43,6 +43,7 @@ import {
   useToast,
   MetricMoney,
   metricGridClassName,
+  focusRingInsetClassName,
 } from '@/components/PresentationFoundation';
 import { DebtsSkeleton } from './DebtsSkeleton';
 import { DebtsPeriodCard } from './DebtsPeriodCard';
@@ -881,7 +882,7 @@ export default function DebtsPage() {
                       <li key={p.id}>
                         <Link
                           href={reportsHref(dayRange(p.date), { category: 'debt_payment' })}
-                          className="tappable group flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500"
+                          className={cn('tappable group flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-50', focusRingInsetClassName)}
                         >
                           <span className="min-w-0">
                             {formatDate(p.date, locale)} · {tc.has(`paymentMethods.${p.payment_method}`) ? tc(`paymentMethods.${p.payment_method as EntryPaymentMethod}`) : p.payment_method}

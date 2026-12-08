@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { GlanceStatSkeleton, HeadingSkeleton, InOutChartSkeleton, SegmentedControl, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
-import { ChartCard, chartColors } from '@/components/dashboard/ChartCard';
+import { ChartCard, categoricalColors, chartColors } from '@/components/dashboard/ChartCard';
 import { ChangeHint, GlanceStat } from '@/components/charts/GlanceStat';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { changeRatio, monthlyPairs, recentYearMonths } from '@/lib/calculations/pageGlance';
@@ -102,8 +102,9 @@ export function OwnerProfitTrend({ balancesByMonth, month, currentMonth, onSelec
           incomeLabel={t('earned')}
           expensesLabel={t('withdrawn')}
           legendLabel={t('title')}
-          incomeColor={side === 'bar' ? chartColors.orange : chartColors.primary}
-          expensesColor={chartColors.purple}
+          incomeColor={side === 'bar' ? chartColors.bar : chartColors.club}
+          // A withdrawal is not a loss: teal, never red, and never purple beside the club's blue.
+          expensesColor={categoricalColors[0]}
           currency={currency}
           locale={locale}
           height={200}

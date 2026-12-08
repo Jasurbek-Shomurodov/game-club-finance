@@ -11,14 +11,16 @@ import { formatCompactMoney, formatShare } from './analysisFormat';
 
 /**
  * A flow's colour says which way the money moves, as in the finance app:
- * money in and profit kept green (kept the stronger), spending yellow (warning), a loss
- * red. Nodes keep their own colours.
+ * money in and profit kept green (kept the stronger), spending a faint red
+ * (money out), a loss a stronger red. Spending is never yellow: warning
+ * yellow beside the bar's orange nodes is a pair the charts never draw.
+ * Nodes keep their own colours.
  */
 const FLOW_TONES: Record<SankeyFlowTone, { color: string; opacity: number }> = {
   income: { color: chartColors.success, opacity: 0.28 },
   kept: { color: chartColors.success, opacity: 0.42 },
-  expense: { color: chartColors.warning, opacity: 0.36 },
-  loss: { color: chartColors.danger, opacity: 0.34 },
+  expense: { color: chartColors.danger, opacity: 0.16 },
+  loss: { color: chartColors.danger, opacity: 0.42 },
 };
 /** A flow without a tone takes its node's colour at this strength. */
 const NODE_FLOW_OPACITY = 0.3;

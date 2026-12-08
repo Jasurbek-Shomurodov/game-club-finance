@@ -12,6 +12,7 @@ import {
   metricGridClassName,
   toneForAmount,
   type MetricTone,
+  type Tone,
 } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 
@@ -29,14 +30,19 @@ export interface ReportTotalFigure {
   href?: string;
 }
 
-/** What each figure is, so the day and the month report draw it the same way. `signed` takes its tone from the amount. */
+/**
+ * What each figure is, so the day and the month report draw it the same way.
+ * Income is ink, as every headline income figure is; profit and cash left are
+ * green (red below zero, `signed`), money out red. The icon tile carries the
+ * business of the group the card is in (`club` or `bar`, passed to `group`).
+ */
 const KIND_LOOK: Record<ReportTotalKind, { icon: LucideIcon; tone: MetricTone | 'signed' }> = {
-  manualIncome: { icon: TrendingUp, tone: 'success' },
-  debtIncome: { icon: Users, tone: 'success' },
-  gameClubIncome: { icon: TrendingUp, tone: 'success' },
+  manualIncome: { icon: TrendingUp, tone: 'default' },
+  debtIncome: { icon: Users, tone: 'default' },
+  gameClubIncome: { icon: TrendingUp, tone: 'default' },
   gameClubExpenses: { icon: ReceiptText, tone: 'danger' },
   gameClubProfit: { icon: DollarSign, tone: 'signed' },
-  barSales: { icon: TrendingUp, tone: 'success' },
+  barSales: { icon: TrendingUp, tone: 'default' },
   costOfGoodsSold: { icon: TrendingDown, tone: 'danger' },
   barExpenses: { icon: ReceiptText, tone: 'danger' },
   barProfit: { icon: DollarSign, tone: 'signed' },
@@ -70,7 +76,7 @@ export function ReportTotals({ figures, currency, barNote }: {
 }) {
   const t = useTranslations('dashboard');
 
-  const group = (title: string, kinds: readonly ReportTotalKind[], description?: ReactNode) => {
+  const group = (title: string, kinds: readonly ReportTotalKind[], accent: Tone, description?: ReactNode) => {
     const shown = kinds.filter((kind) => figures[kind]);
     if (!shown.length) return null;
     return (
@@ -87,6 +93,7 @@ export function ReportTotals({ figures, currency, barNote }: {
                 label={figure.label}
                 value={<MetricMoney amount={figure.amount} currency={currency} />}
                 icon={icon}
+                accent={accent}
                 tone={tone === 'signed' ? toneForAmount(figure.amount) : tone}
               />
             );
@@ -98,8 +105,8 @@ export function ReportTotals({ figures, currency, barNote }: {
 
   return (
     <div className="space-y-5">
-      {group(t('gameClub'), GAME_CLUB_KINDS)}
-      {group(t('bar'), BAR_KINDS, barNote)}
+      {group(t('gameClub'), GAME_CLUB_KINDS, 'club')}
+      {group(t('bar'), BAR_KINDS, 'bar', barNote)}
     </div>
   );
 }

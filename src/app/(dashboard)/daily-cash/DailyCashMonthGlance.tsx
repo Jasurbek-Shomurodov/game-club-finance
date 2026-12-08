@@ -8,7 +8,7 @@ import { CalendarSkeleton, Card, DonutSkeleton, EmptyState, GlanceStatSkeleton, 
 import { CalendarHeatmap } from '@/components/charts/CalendarHeatmap';
 import { WeekdayBars } from '@/components/charts/WeekdayBars';
 import { ChangeHint, GlanceStat } from '@/components/charts/GlanceStat';
-import { toDonutSlices } from '@/components/charts/donutSlices';
+import { toPaymentMethodSlices } from '@/components/charts/donutSlices';
 import { chartColors } from '@/components/dashboard/ChartCard';
 import { averageByWeekday } from '@/lib/calculations/insights';
 import {
@@ -101,7 +101,8 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
     [glance.values, throughDay, yearMonth],
   );
 
-  const slices = useMemo(() => toDonutSlices(
+  // Each method keeps its own colour (cash teal, terminal magenta, card lime, PlayStation pink).
+  const slices = useMemo(() => toPaymentMethodSlices(
     (['cash', 'terminal', 'card', 'playstation'] as const)
       .filter((method) => method === 'playstation' || enabledPaymentMethods.includes(method) || glance.byMethod[method] > 0)
       .map((method: DailyCashMethod) => ({ key: method, label: td(method), value: glance.byMethod[method] })),
@@ -131,7 +132,6 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
               label={t('dailyCash.monthToDate')}
               value={formatCurrency(glance.total)}
               unit={currency}
-              tone="success"
               href={monthIncomeHref?.(monthRange(yearMonth))}
               hint={<ChangeHint ratio={change} label={t('vsSameDays', { month: formatYearMonth(previousMonth, locale) })} locale={locale} />}
             />
@@ -186,7 +186,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
                 values={glance.values}
                 through={throughDay}
                 today={date}
-                color={chartColors.primary}
+                color={chartColors.club}
                 currency={currency}
                 locale={locale}
                 onSelectDay={onSelectDate}
@@ -207,7 +207,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
               {glance.enteredDays > 1 && (
                 <div>
                   <SectionHeading as="h3" size="label" title={t('weekdayTitle')} className="mb-2" />
-                  <WeekdayBars data={weekdays} color={chartColors.primary} currency={currency} locale={locale} averageLabel={t('weekdayAverage')} />
+                  <WeekdayBars data={weekdays} color={chartColors.club} currency={currency} locale={locale} averageLabel={t('weekdayAverage')} />
                 </div>
               )}
             </div>

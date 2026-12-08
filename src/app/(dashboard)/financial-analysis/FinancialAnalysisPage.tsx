@@ -464,8 +464,8 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
               })}
               spentHref={canOpenReports ? reportsHref(range, { category: 'expense', source: 'game_club' }) : undefined}
               icon={SIDE_ICONS.gameClub}
-              accent="primary"
-              color={chartColors.primary}
+              accent="club"
+              color={chartColors.club}
               incomeLabel={t('moneyIn')}
               now={indicators.gameClub}
               compareNow={sideComparison.gameClub.now}
@@ -482,7 +482,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
               incomeHref={moneyDetailsHref('bar', range)}
               icon={SIDE_ICONS.bar}
               accent="bar"
-              color={chartColors.orange}
+              color={chartColors.bar}
               incomeLabel={t('barSalesIn')}
               now={indicators.bar}
               compareNow={sideComparison.bar.now}
@@ -525,7 +525,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
                       <ExpensePlanPanel
                         title={td('gameClub')}
                         icon={SIDE_ICONS.gameClub}
-                        accent="primary"
+                        accent="club"
                         side={plans?.gameClub ?? { rows: [], planned: 0, actual: 0, difference: 0 }}
                         upcoming={upcoming?.gameClub}
                         suggestions={suggestionsFor('game_club')}

@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { employeeSalaryHref } from '@/lib/detailLinks';
 import { Card, DonutCardSkeleton, DonutSkeleton, GlanceStatSkeleton, HeadingSkeleton, InOutChartSkeleton, SectionHeading, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
-import { ChartCard, chartColors } from '@/components/dashboard/ChartCard';
+import { ChartCard, categoricalColors, chartColors } from '@/components/dashboard/ChartCard';
 import { ShareBar } from '@/components/charts/ShareBar';
 import { GlanceStat } from '@/components/charts/GlanceStat';
 import { formatPercentShare } from '@/components/charts/chartFormat';
@@ -96,7 +96,7 @@ export function PayrollGlance({ employees, activeIds, balances, today }: {
             parts={[
               { key: 'base', label: t('base'), value: current.base, color: chartColors.primary },
               { key: 'kpi', label: t('kpi'), value: current.kpi, color: chartColors.success },
-              { key: 'bonus', label: t('bonus'), value: current.bonus, color: chartColors.purple },
+              { key: 'bonus', label: t('bonus'), value: current.bonus, color: categoricalColors[0] },
             ]}
           />
         )}

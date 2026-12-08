@@ -21,6 +21,7 @@ import {
   TableSkeleton,
   metricGridClassName,
   type DataTableColumn,
+  focusRingClassName,
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { DailyInOutChart } from '@/components/charts/DailyInOutChart';
@@ -290,7 +291,8 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                       onClick={() => setProductId(active ? null : product.productId)}
                       aria-pressed={active}
                       className={cn(
-                        'tappable w-full rounded-xl border px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
+                        'tappable w-full rounded-xl border px-2.5 py-2 text-left',
+                        focusRingClassName,
                         active ? 'border-primary-300 bg-primary-50/60' : 'border-transparent hover:bg-gray-50',
                       )}
                     >

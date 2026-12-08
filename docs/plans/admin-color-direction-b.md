@@ -139,8 +139,9 @@ committed.
    and the money-details pages: `accent="club"`, `"playstation"`, `"bar"` on
    the icon; plain income figures in the default (ink) tone; green only for
    profit, money left and rises. The PlayStation series is pink everywhere.
-   Payment methods get fixed colours (cash gold, terminal teal, card violet,
-   PlayStation pink) through one shared map.
+   Payment methods get fixed colours (cash teal `viz-1`, terminal magenta
+   `viz-2`, card lime `viz-3`, PlayStation pink) through one shared map,
+   `paymentMethodColors` in `src/components/dashboard/ChartCard.tsx`.
 4. **Money piles, statuses, people.** Reports "where the money is" and the
    collected and reserve pages: `info` for money with the admin, `success` for
    collected, `reserve` for the reserve, on icon chips. The reserve's

@@ -13,12 +13,12 @@ import type { OwnerWithdrawalPaymentMethod, OwnerWithdrawalSource } from '@/type
 /** The app-wide business icons (sideIcons): the club's PCs and the bar's bag. */
 export const SOURCE_ICONS: Record<OwnerWithdrawalSource, LucideIcon> = MONEY_SOURCE_ICONS;
 
-/** Tone per profit source (tone.ts): Game Club is the brand colour, Bar is orange. */
-export const SOURCE_TONES: Record<OwnerWithdrawalSource, Tone> = { game_club: 'primary', bar: 'bar' };
+/** Tone per profit source (tone.ts): the game club blue, the bar orange. */
+export const SOURCE_TONES: Record<OwnerWithdrawalSource, Tone> = { game_club: 'club', bar: 'bar' };
 
 /** The source's tone as classes for a meter fill (`bar`) and a legend dot (`dot`). */
 export const SOURCE_TINTS: Record<OwnerWithdrawalSource, { bar: string; dot: string }> = {
-  game_club: { bar: toneClasses.primary.solid, dot: toneClasses.primary.solid },
+  game_club: { bar: toneClasses.club.solid, dot: toneClasses.club.solid },
   bar: { bar: toneClasses.bar.solid, dot: toneClasses.bar.solid },
 };
 

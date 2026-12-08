@@ -3,7 +3,7 @@
 import { Plus, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Button, CategoryIcon, IconChip, TappableSurface, type Tone } from '@/components/PresentationFoundation';
+import { Button, CategoryIcon, IconChip, TappableSurface, focusRingClassName, type Tone } from '@/components/PresentationFoundation';
 import { ChartCard } from '@/components/dashboard/ChartCard';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -96,7 +96,7 @@ function PlanRow({ row, upcoming, currency, locale, href }: {
       {href ? (
         <Link
           href={href}
-          className="-mx-2 block rounded-lg px-2 py-3 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 motion-reduce:transition-none"
+          className={cn('-mx-2 block rounded-lg px-2 py-3 transition-colors hover:bg-gray-50 motion-reduce:transition-none', focusRingClassName)}
         >
           {body}
         </Link>

@@ -575,7 +575,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
               <div className="grid gap-4 xl:grid-cols-2">
                 {(['gameClub', 'bar'] as const).map((side) => (
                   <ChartCard key={side} help={t('help.years')} title={t(side === 'gameClub' ? 'yoyGameClubTitle' : 'yoyBarTitle')}>
-                    <YearOverYearChart data={yearOverYear[side]} locale={locale} currency={currency} />
+                    <YearOverYearChart data={yearOverYear[side]} side={side} locale={locale} currency={currency} />
                   </ChartCard>
                 ))}
               </div>

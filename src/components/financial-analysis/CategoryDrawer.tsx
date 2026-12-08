@@ -86,16 +86,16 @@ export function CategoryDrawer({ open, onClose, detail, color, labelFor, periodL
             <div>
               <p className="mb-1.5 text-xs font-medium text-gray-500">{t('drawerPaidFrom')}</p>
               <div className="flex h-2.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                <div style={{ width: `${(detail.gameClubTotal / detail.total) * 100}%`, backgroundColor: chartColors.primary }} />
-                <div style={{ width: `${(detail.barTotal / detail.total) * 100}%`, backgroundColor: chartColors.orange }} />
+                <div style={{ width: `${(detail.gameClubTotal / detail.total) * 100}%`, backgroundColor: chartColors.club }} />
+                <div style={{ width: `${(detail.barTotal / detail.total) * 100}%`, backgroundColor: chartColors.bar }} />
               </div>
               <div className="mt-1.5 flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-gray-600">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chartColors.primary }} aria-hidden="true" />
+                  <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chartColors.club }} aria-hidden="true" />
                   {td('gameClub')} · <span className="tabular-nums">{money(detail.gameClubTotal)}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chartColors.orange }} aria-hidden="true" />
+                  <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chartColors.bar }} aria-hidden="true" />
                   {td('bar')} · <span className="tabular-nums">{money(detail.barTotal)}</span>
                 </span>
               </div>

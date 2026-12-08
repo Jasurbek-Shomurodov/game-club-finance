@@ -448,8 +448,7 @@ export default function DashboardPage({
               href={pathIfAllowed('/reports') && reportsHref(range, { category: 'income' })}
               amount={totals.gameClubIncome}
               icon={SIDE_ICONS.gameClub}
-              accent="primary"
-              tone="success"
+              accent="club"
               comparison={comparisonFor(comparison.gameClub.current.gameClubIncome, comparison.gameClub.previous.gameClubIncome)}
               // The list it opens holds the daily cash only: name both parts, so its total is on the card.
               helper={(
@@ -469,8 +468,7 @@ export default function DashboardPage({
               href={pathIfAllowed('/reports') && reportsHref(range, { category: 'income' })}
               amount={totals.playstationIncome}
               icon={SIDE_ICONS.playstation}
-              accent="primary"
-              tone="success"
+              accent="playstation"
               comparison={comparisonFor(comparison.gameClub.current.playstationIncome, comparison.gameClub.previous.playstationIncome)}
               helper={paceNote(totals.playstationIncome, averageGameClubDayCount)}
               sparkline={playstationSpark}
@@ -483,7 +481,6 @@ export default function DashboardPage({
               amount={totals.barSales}
               icon={SIDE_ICONS.bar}
               accent="bar"
-              tone="success"
               comparison={comparisonFor(comparison.bar.current.barSales, comparison.bar.previous.barSales)}
               helper={paceNote(totals.barSales, averageBarDayCount)}
               sparkline={barSpark}
@@ -497,7 +494,7 @@ export default function DashboardPage({
               href={pathIfAllowed('/financial-analysis') && financialAnalysisHref(month)}
               amount={totals.gameClubProfit}
               icon={totals.gameClubProfit < 0 ? ArrowDownRight : ArrowUpRight}
-              accent="primary"
+              accent="club"
               tone={toneForAmount(totals.gameClubProfit)}
               comparison={comparisonFor(comparison.gameClub.current.gameClubProfit, comparison.gameClub.previous.gameClubProfit)}
               helper={`${t('gameClubPaidExpenses')}: ${formatCurrency(totals.gameClubExpenses)} ${currency}`}
@@ -541,8 +538,8 @@ export default function DashboardPage({
                 <SideGlanceCard
                   title={t('gameClub')}
                   icon={SIDE_ICONS.gameClub}
-                  accent="primary"
-                  color={chartColors.primary}
+                  accent="club"
+                  color={chartColors.club}
                   yearMonth={month}
                   range={range}
                   values={gameClubByDate}
@@ -560,7 +557,7 @@ export default function DashboardPage({
                   title={t('bar')}
                   icon={SIDE_ICONS.bar}
                   accent="bar"
-                  color={chartColors.orange}
+                  color={chartColors.bar}
                   yearMonth={month}
                   range={range}
                   values={barByDate}

@@ -2,7 +2,7 @@
 
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Badge, CategoryIcon } from '@/components/PresentationFoundation';
+import { Badge, CategoryIcon, focusRingClassName } from '@/components/PresentationFoundation';
 import { ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { DonutBreakdown, type DonutSlice } from '@/components/charts/DonutBreakdown';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
@@ -99,7 +99,7 @@ export function CategoryComparison({
                 type="button"
                 onClick={() => onSelect(row.category)}
                 aria-label={`${labelFor(row.category)}: ${t('current')} ${formatCurrency(row.current)} ${currency}, ${t('previous')} ${formatCurrency(row.previous)} ${currency}`}
-                className="w-full rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                className={cn('w-full rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-gray-100', focusRingClassName)}
               >
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-2">
@@ -210,7 +210,7 @@ export function LargestPayments({
             <button
               type="button"
               onClick={() => onSelect(row.category)}
-              className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 rounded-lg px-1.5 py-2.5 text-left transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              className={cn('grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 rounded-lg px-1.5 py-2.5 text-left transition-colors hover:bg-gray-100', focusRingClassName)}
             >
               <CategoryIcon category={row.category} tone={row.payment_source === 'bar' ? 'bar' : 'expense'} size="sm" />
               <div className="min-w-0">

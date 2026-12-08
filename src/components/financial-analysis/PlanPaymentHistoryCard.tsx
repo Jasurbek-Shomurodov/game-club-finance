@@ -30,7 +30,7 @@ const LAST_CELL = 'pr-4 sm:pr-5';
 const MONTH_CELL = 'w-px whitespace-nowrap px-1 sm:px-1.5';
 const PILL = 'ml-auto whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums';
 
-const sideTone = (row: PlanHistoryRow): Tone => (row.preset.payment_source === 'bar' ? 'bar' : 'primary');
+const sideTone = (row: PlanHistoryRow): Tone => (row.preset.payment_source === 'bar' ? 'bar' : 'club');
 
 /**
  * What was paid against one plan in one month: a short amount in the side's
