@@ -1142,17 +1142,21 @@ interface TelegramCommonSendOptions {
  * `replyToMessageId` threads the message under an earlier one in the same
  * chat. A missing original (too old, removed, or a migrated chat) still gets
  * the message, as a plain one. `replyMarkup` attaches an inline keyboard
- * (the owner bot's buttons).
+ * (the owner bot's buttons). `parseMode: 'HTML'` sends Telegram HTML: the
+ * caller escapes user text and keeps the message under the length limit, as
+ * the plain-text cut could split a tag.
  */
 export function sendTelegramMessage({
   text,
   replyToMessageId,
   replyMarkup,
+  parseMode,
   ...options
 }: TelegramCommonSendOptions & {
   text: string;
   replyToMessageId?: number | null;
   replyMarkup?: Record<string, unknown> | null;
+  parseMode?: 'HTML' | null;
 }): Promise<TelegramSendResult> {
   return sendTelegramRequest({
     ...options,
@@ -1163,6 +1167,7 @@ export function sendTelegramMessage({
         chat_id: destinationChatId,
         text: truncateTelegramText(text),
         disable_notification: false,
+        ...(parseMode ? { parse_mode: parseMode } : {}),
         ...(replyToMessageId
           ? { reply_parameters: { message_id: replyToMessageId, allow_sending_without_reply: true } }
           : {}),

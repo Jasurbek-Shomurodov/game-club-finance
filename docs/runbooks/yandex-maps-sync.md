@@ -187,6 +187,35 @@ skips that club for the rest of the business date unless `--resend` is given.
 A review is never answered twice: Yandex itself shows which reviews already
 have a reply, and only unanswered ones are read in step 5.
 
+## Telling the club groups about each reply
+
+After replies go out on Google Maps, Yandex Maps or 2GIS, post each one to the
+club's Telegram group (Square → the `TELEGRAM_PIXEL_CHAT_ID` group "Pixel Gaming
+Square", Algoritm → the `TELEGRAM_MAIN_CHAT_ID` group "Pixel Gaming (Algoritm)",
+the groups the daily report goes to). Write a JSON array to
+`artifacts/reviews/<date>.json`:
+
+```json
+[{ "club": "square", "platform": "2ГИС", "stars": 5, "reviewer": "Aziz Bek", "review": "…", "reply": "…" }]
+```
+
+`club` is `square` or `algoritm`; `platform` is `Google Maps`, `Яндекс Карты`
+or `2ГИС`. Then, on the owner's Mac (it needs `.env.local`):
+
+```bash
+npm run reviews:notify -- artifacts/reviews/<date>.json                 # prints the messages
+npm run reviews:notify -- artifacts/reviews/<date>.json --confirm-send  # sends them, in file order
+```
+
+Each message reads "🤖 ИИ-бот Pixel Gaming ответил на отзыв в {platform}",
+the rating with a 🟢/🟡/🔴 dot, the review and our reply. Sent replies are
+recorded in `artifacts/reviews/sent-notices.json`, so a second run of the same
+file sends nothing again; a failed send stops the run and the rest go on the
+next run. A send that timed out may still have been posted: it is marked
+`"outcome": "unknown"` and not sent again, so check the group and delete its
+entry to post it. Add an optional `"id"` (the review's id or date) when two
+reviews could look the same (same name, no text, same reply).
+
 ## When it breaks
 
 - **Yandex changed its dashboard.** The repo logic does not depend on the

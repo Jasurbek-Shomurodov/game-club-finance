@@ -455,6 +455,17 @@ describe('sendTelegramMessage', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('reply_parameters');
   });
 
+  it('sends Telegram HTML only when asked', async () => {
+    const sent = { ok: true, json: async () => ({ ok: true, result: { message_id: 9, chat: { id: -1001, type: 'supergroup' }, date: 1 } }) } as Response;
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(sent);
+
+    await sendTelegramMessage({ botToken: 'test-token', chatId: '-1001', text: '<b>x</b>', parseMode: 'HTML', fetchImpl: fetchMock });
+    await sendTelegramMessage({ botToken: 'test-token', chatId: '-1001', text: 'plain', fetchImpl: fetchMock });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ text: '<b>x</b>', parse_mode: 'HTML' });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).not.toHaveProperty('parse_mode');
+  });
+
   it('retries with the new chat id when Telegram upgrades a group', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
