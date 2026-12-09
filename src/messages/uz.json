@@ -1370,6 +1370,8 @@
     "suggestionsLabel": "Qarzlarda bor, unga qo‘shish uchun bosing",
     "suggestionOwes": "Qarzi {amount} · ochiq: {count} ta",
     "suggestionPaidOff": "Hammasi to‘langan",
+    "newDebtorBadge": "Yangi odam",
+    "newDebtorHint": "Bu ism bilan hali qarz yo‘q. Yozilishini tekshiring.",
     "detailsAge": "Muddati",
     "detailsRecordedAt": "Yozilgan",
     "detailsNoPayments": "Hali to'lov yo'q",

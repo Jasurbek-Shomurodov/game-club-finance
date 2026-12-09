@@ -1370,6 +1370,8 @@
     "suggestionsLabel": "Уже есть в долгах, нажмите, чтобы добавить ему",
     "suggestionOwes": "Должен {amount} · открытых: {count}",
     "suggestionPaidOff": "Всё погашено",
+    "newDebtorBadge": "Новый человек",
+    "newDebtorHint": "С таким именем долгов ещё нет. Проверьте написание.",
     "detailsAge": "Срок",
     "detailsRecordedAt": "Записано",
     "detailsNoPayments": "Оплат пока нет",

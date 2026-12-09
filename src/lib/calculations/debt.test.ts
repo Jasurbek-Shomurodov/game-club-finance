@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateRemainingDebt, canManageDebts, classifyDebtPaymentInsertError, debtAgeDays, debtPersonKey, debtsWithInvalidBalance, getDebtStatus,
-  latestPaymentDateByDebt, openDebtsByPerson, sortOpenDebts, suggestDebtors, summarizeDebts,
+  latestPaymentDateByDebt, openDebtsByPerson, isNewDebtor, sortOpenDebts, suggestDebtors, summarizeDebts,
 } from './debt';
 
 describe('calculateRemainingDebt', () => {
@@ -257,5 +257,19 @@ describe('suggestDebtors', () => {
 
   it('respects the limit', () => {
     expect(suggestDebtors(debts, 'a', 2)).toHaveLength(2);
+  });
+});
+
+describe('isNewDebtor', () => {
+  const debts = [{ person_name: 'Abror aka' }, { person_name: 'nodir aka' }];
+  it('is false for empty text', () => {
+    expect(isNewDebtor(debts, '  ')).toBe(false);
+  });
+  it('is false for a person already in the ledger, whatever the case or spacing', () => {
+    expect(isNewDebtor(debts, ' abror  AKA ')).toBe(false);
+  });
+  it('is true for a name no debt has', () => {
+    expect(isNewDebtor(debts, 'abrr')).toBe(true);
+    expect(isNewDebtor([], 'Alisher')).toBe(true);
   });
 });

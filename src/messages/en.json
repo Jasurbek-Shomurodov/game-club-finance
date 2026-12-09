@@ -1370,6 +1370,8 @@
     "suggestionsLabel": "Already in debts, tap to add to them",
     "suggestionOwes": "Owes {amount} · {count} open",
     "suggestionPaidOff": "Paid off",
+    "newDebtorBadge": "New person",
+    "newDebtorHint": "Nobody with this name has a debt yet. Check the spelling.",
     "detailsAge": "Age",
     "detailsRecordedAt": "Recorded",
     "detailsNoPayments": "No payments yet",

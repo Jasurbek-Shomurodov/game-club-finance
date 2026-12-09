@@ -68,6 +68,7 @@ import {
   debtAgeDays,
   debtPersonKey,
   getDebtStatus,
+  isNewDebtor,
   latestPaymentDateByDebt,
   openDebtsByPerson,
   OVERDUE_DEBT_DAYS,
@@ -523,6 +524,10 @@ export default function DebtsPage() {
     () => (addOpen ? suggestDebtors(debts, addForm.person_name) : []),
     [addOpen, debts, addForm.person_name],
   );
+  const addingNewDebtor = useMemo(
+    () => addOpen && isNewDebtor(debts, addForm.person_name),
+    [addOpen, debts, addForm.person_name],
+  );
   const oldestUnpaid = unpaid.reduce<NewDebt | null>((oldest, debt) => (!oldest || debt.date < oldest.date ? debt : oldest), null);
   const overdueCount = unpaid.filter((debt) => debtAgeDays(debt.date, businessToday) >= OVERDUE_DEBT_DAYS).length;
   const sortOptions: SegmentedOption<OpenDebtSort>[] = [
@@ -931,12 +936,13 @@ export default function DebtsPage() {
               value={addForm.person_name}
               onChange={(e) => setAddForm((p) => ({ ...p, person_name: e.target.value }))}
               autoComplete="off"
-              aria-controls={debtorSuggestions.length > 0 ? 'debt-person-suggestions' : undefined}
+              aria-describedby={debtorSuggestions.length > 0 || addingNewDebtor ? 'debt-person-suggestions' : undefined}
               required
             />
             <DebtorSuggestions
               id="debt-person-suggestions"
               suggestions={debtorSuggestions}
+              newPerson={addingNewDebtor}
               onPick={(name) => setAddForm((p) => ({ ...p, person_name: name }))}
             />
           </Field>

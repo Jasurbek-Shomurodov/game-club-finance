@@ -188,6 +188,12 @@ export function suggestDebtors(
     .map(({ name, remaining, openCount }) => ({ name, remaining, openCount }));
 }
 
+/** A name typed in Add Debt that no debt in the ledger has yet (by `debtPersonKey`): a new debtor. False for empty text. */
+export function isNewDebtor(debts: ReadonlyArray<{ person_name: string | null }>, name: string): boolean {
+  const key = debtPersonKey(name);
+  return key !== '' && !debts.some((debt) => debtPersonKey(debt.person_name) === key);
+}
+
 export interface DebtsSummary {
   /** What is still owed across every debt that is not paid off. */
   outstandingTotal: number;

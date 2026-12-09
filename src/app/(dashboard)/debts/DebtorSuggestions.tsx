@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Avatar, focusRingInsetClassName } from '@/components/PresentationFoundation';
+import { Avatar, Badge, focusRingInsetClassName } from '@/components/PresentationFoundation';
 import { formatCurrency } from '@/lib/formatters';
 import type { DebtorSuggestion } from '@/lib/calculations/debt';
 import { cn } from '@/lib/utils';
@@ -9,16 +9,28 @@ import { cn } from '@/lib/utils';
 /**
  * People who already have a debt and match the name being typed in the add-debt
  * form. Tapping one puts their name in the field, so the new debt joins them
- * (one person, one spelling) instead of starting a new debtor.
+ * (one person, one spelling) instead of starting a new debtor. When nobody
+ * matches and the name is not in the ledger, it says the debt starts a new
+ * person, so a typo is noticed before it splits someone's debts.
  */
-export function DebtorSuggestions({ id, suggestions, onPick }: {
+export function DebtorSuggestions({ id, suggestions, newPerson, onPick }: {
   id: string;
   suggestions: ReadonlyArray<DebtorSuggestion>;
+  /** The typed name has no debt yet. */
+  newPerson: boolean;
   onPick: (name: string) => void;
 }) {
   const t = useTranslations('debts');
   const tc = useTranslations('common');
-  if (suggestions.length === 0) return null;
+  if (suggestions.length === 0) {
+    if (!newPerson) return null;
+    return (
+      <p id={id} role="status" className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+        <Badge variant="info">{t('newDebtorBadge')}</Badge>
+        <span>{t('newDebtorHint')}</span>
+      </p>
+    );
+  }
   return (
     <div id={id} className="mt-2">
       <p className="mb-1 text-xs text-gray-500">{t('suggestionsLabel')}</p>
