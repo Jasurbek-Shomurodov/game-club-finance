@@ -12,8 +12,10 @@ import { loadSalaries, loadSalaryEntries } from './salaries';
 /**
  * A browser client whose every `from(table)` starts a fresh chainable read that
  * records its filters and resolves to `tables[table]` (an empty page by default).
+ * The profit snapshot RPC resolves to `rpcResult`; any other RPC to `rpcs[name]`
+ * (nothing by default), or throws it when it is an Error.
  */
-function fakeDb(tables: Record<string, Result>, rpcResult: Result = { data: null, error: null }) {
+function fakeDb(tables: Record<string, Result>, rpcResult: Result = { data: null, error: null }, rpcs: Record<string, Result | Error> = {}) {
   const reads: Array<{ table: string; calls: Call[] }> = [];
   const from = vi.fn((table: string) => {
     const calls: Call[] = [];
@@ -25,7 +27,12 @@ function fakeDb(tables: Record<string, Result>, rpcResult: Result = { data: null
     chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(tables[table] ?? { data: [], error: null }).then(resolve);
     return chain;
   });
-  const rpc = vi.fn(async () => rpcResult);
+  const rpc = vi.fn(async (name: string) => {
+    if (name === 'get_salary_profit_snapshot') return rpcResult;
+    const result = rpcs[name] ?? { data: null, error: null };
+    if (result instanceof Error) throw result;
+    return result;
+  });
   state.db = { from, rpc };
   const readsOf = (table: string) => reads.filter((read) => read.table === table).map((read) => read.calls);
   return { from, rpc, reads, readsOf };
@@ -58,11 +65,28 @@ describe('loadSalaries', () => {
     expect(db.readsOf('salary_rates')[0].some(([method]) => method === 'lte')).toBe(false);
   });
 
-  it('asks the profit snapshot RPC for the same club and date', async () => {
+  it('asks the profit snapshot and daily bar income RPCs for the same club and date', async () => {
     const db = fakeDb({});
     await loadSalaries('club-1', '2026-10-25');
-    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(db.rpc).toHaveBeenCalledTimes(2);
     expect(db.rpc).toHaveBeenCalledWith('get_salary_profit_snapshot', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
+    expect(db.rpc).toHaveBeenCalledWith('get_salary_daily_bar_income', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
+  });
+
+  it('returns the daily bar income rows (214)', async () => {
+    const rows = [{ date: '2026-10-05', amount: 120_000 }, { date: '2026-10-06', amount: 80_000 }];
+    fakeDb({}, { data: {}, error: null }, { get_salary_daily_bar_income: { data: rows, error: null } });
+    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ dailyBarIncome: rows });
+  });
+
+  it.each([
+    ['an error (no migration 214)', { data: null, error: { code: 'PGRST202', message: 'function not found' } }],
+    ['no rows', { data: null, error: null }],
+    ['a payload that is not a list', { data: { date: '2026-10-05' }, error: null }],
+    ['a thrown request', new Error('network down')],
+  ])('has no daily bar income, and still loads the page, on %s', async (_label, result) => {
+    fakeDb({ salary_employees: { data: [employee], error: null } }, { data: {}, error: null }, { get_salary_daily_bar_income: result });
+    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ employees: [employee], dailyBarIncome: [] });
   });
 
   it('returns the rows with the RPC month balances and daily income', async () => {
@@ -84,6 +108,7 @@ describe('loadSalaries', () => {
       deleterNames: {},
       monthlyProfit: monthlyBalances,
       dailyIncome: dailyGameClubIncome,
+      dailyBarIncome: [],
     });
   });
 
@@ -100,7 +125,7 @@ describe('loadSalaries', () => {
 
     fakeDb({}, { data: null, error: null });
     await expect(loadSalaries('club-1', '2026-10-25')).resolves.toEqual({
-      employees: [], rates: [], entries: [], deleterNames: {}, monthlyProfit: [], dailyIncome: [],
+      employees: [], rates: [], entries: [], deleterNames: {}, monthlyProfit: [], dailyIncome: [], dailyBarIncome: [],
     });
   });
 

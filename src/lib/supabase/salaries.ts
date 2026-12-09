@@ -42,13 +42,28 @@ async function loadDeleterNames(db: Db, records: { deleted_by?: string | null }[
     .map(([id, name]) => [id, name.trim()]));
 }
 
+/**
+ * Bar sales per business date (migration 214). They only weight how a month's
+ * profit KPI is split over its days, so the read is best effort: before 214, or
+ * on a failed read, there are none and the KPI is split evenly, as before.
+ */
+async function dailyBarIncomeQuery(db: Db, clubId: string, throughDate: string): Promise<SalaryDailyIncome[]> {
+  try {
+    const { data, error } = await db.rpc('get_salary_daily_bar_income', { p_club_id: clubId, p_through_date: throughDate });
+    return !error && Array.isArray(data) ? data as SalaryDailyIncome[] : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function loadSalaries(clubId: string, throughDate: string) {
   const db = createClient();
-  const [employees, rates, entries, profit] = await Promise.all([
+  const [employees, rates, entries, profit, dailyBarIncome] = await Promise.all([
     fetchAllRows<SalaryEmployee>(() => db.from('salary_employees').select('*').eq('club_id', clubId).order('id')),
     fetchAllRows<SalaryRate>(() => db.from('salary_rates').select('*').eq('club_id', clubId).order('id')),
     entriesQuery(db, clubId, throughDate),
     db.rpc('get_salary_profit_snapshot', { p_club_id: clubId, p_through_date: throughDate }),
+    dailyBarIncomeQuery(db, clubId, throughDate),
   ]);
   const error = [employees.error, rates.error, entries.error, profit.error].find(Boolean);
   if (error) throw error;
@@ -56,8 +71,9 @@ export async function loadSalaries(clubId: string, throughDate: string) {
   return {
     employees: employees.data ?? [], rates: rates.data ?? [], entries: entries.data ?? [], deleterNames,
     monthlyProfit: (profit.data as { monthlyBalances?: SalaryProfitMonth[] } | null)?.monthlyBalances ?? [],
-    // Absent before migration 134; only the game_club_income KPI basis uses it.
+    // Absent before migration 134: the game_club_income KPI basis, and the day split of profit KPI.
     dailyIncome: (profit.data as { dailyGameClubIncome?: SalaryDailyIncome[] } | null)?.dailyGameClubIncome ?? [],
+    dailyBarIncome,
   };
 }
 

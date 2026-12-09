@@ -74,7 +74,7 @@ import {
   type SetupMode,
 } from './shared';
 
-const emptyData: Awaited<ReturnType<typeof loadSalaries>> = { employees: [], rates: [], entries: [], deleterNames: {}, monthlyProfit: [], dailyIncome: [] };
+const emptyData: Awaited<ReturnType<typeof loadSalaries>> = { employees: [], rates: [], entries: [], deleterNames: {}, monthlyProfit: [], dailyIncome: [], dailyBarIncome: [] };
 
 const VIEW_PATHS: Record<SalaryView, string> = { employees: '/salaries/employees', operations: '/salaries/operations', history: '/salaries/history' };
 const SALARY_VIEWS = Object.keys(VIEW_PATHS) as SalaryView[];

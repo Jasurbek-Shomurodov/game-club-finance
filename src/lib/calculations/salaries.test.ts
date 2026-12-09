@@ -381,6 +381,83 @@ describe('KPI by day', () => {
     expect(calculate({ monthlyProfit: [profit(-2000)] }).one[0].kpiByDay).toEqual({});
   });
 
+  describe('follows each day\'s income', () => {
+    // 1-10 September, 10% of the Game Club: KPI 1000 for the month.
+    const flat = (amount: number, overrides: Record<string, number> = {}) => Array.from({ length: 10 }, (_, index) => {
+      const date = `2026-09-${String(index + 1).padStart(2, '0')}`;
+      return { date, amount: overrides[date] ?? amount };
+    });
+
+    it('gives a day with twice the income about twice the KPI, without changing the month', () => {
+      const row = calculate({ dailyIncome: flat(1000, { '2026-09-03': 2000 }) }).one[0];
+      expect(row.kpi).toBe(calculate().one[0].kpi);
+      expect(Math.abs(row.kpiByDay['2026-09-03'] - row.kpiByDay['2026-09-01'] * 2)).toBeLessThanOrEqual(1);
+      expect(row.kpiByDay['2026-09-01']).toBeLessThan(100);
+      expect(Object.values(row.kpiByDay).slice(0, -1).every(Number.isInteger)).toBe(true);
+      expect(total(row.kpiByDay)).toBe(row.kpi);
+    });
+
+    it('weights a bar-only rate by bar sales and a Game Club-only rate by Game Club income', () => {
+      const dailyIncome = flat(100, { '2026-09-01': 5000 });
+      const dailyBarIncome = flat(100, { '2026-09-05': 1000 });
+      const monthlyProfit = [{ ...profit(12000), bar_earned: 12000 }];
+      const barOnly = calculate({ rates: [{ ...rate, kpi_game_club: false }], monthlyProfit, dailyIncome, dailyBarIncome }).one[0];
+      expect(barOnly.kpiByDay['2026-09-05']).toBeGreaterThan(barOnly.kpiByDay['2026-09-01'] * 9);
+      expect(Math.abs(barOnly.kpiByDay['2026-09-01'] - barOnly.kpiByDay['2026-09-02'])).toBeLessThanOrEqual(1);
+      expect(total(barOnly.kpiByDay)).toBe(barOnly.kpi);
+
+      const gameClubOnly = calculate({ rates: [{ ...rate, kpi_bar: false }], monthlyProfit, dailyIncome, dailyBarIncome }).one[0];
+      expect(gameClubOnly.kpiByDay['2026-09-01']).toBeGreaterThan(gameClubOnly.kpiByDay['2026-09-05'] * 40);
+      expect(Math.abs(gameClubOnly.kpiByDay['2026-09-05'] - gameClubOnly.kpiByDay['2026-09-02'])).toBeLessThanOrEqual(1);
+      expect(total(gameClubOnly.kpiByDay)).toBe(gameClubOnly.kpi);
+
+      // Both pools add the day's Game Club income and bar sales.
+      const both = calculate({ monthlyProfit, dailyIncome, dailyBarIncome }).one[0];
+      expect(both.kpiByDay['2026-09-01']).toBeGreaterThan(both.kpiByDay['2026-09-05']);
+      expect(both.kpiByDay['2026-09-05']).toBeGreaterThan(both.kpiByDay['2026-09-02'] * 4);
+      expect(total(both.kpiByDay)).toBe(both.kpi);
+    });
+
+    it('leaves a last day with no income yet (today) empty: the last day with income carries the remainder', () => {
+      const row = calculate({ monthlyProfit: [profit(12345.67)], dailyIncome: flat(1000, { '2026-09-10': 0 }) }).one[0];
+      expect(row.kpi % 1).not.toBe(0);
+      expect(row.kpiByDay['2026-09-10']).toBeUndefined();
+      expect(Object.keys(row.kpiByDay).sort().at(-1)).toBe('2026-09-09');
+      expect(Object.keys(row.kpiByDay)).toHaveLength(9);
+      expect(Object.entries(row.kpiByDay).filter(([date]) => date < '2026-09-09').every(([, amount]) => Number.isInteger(amount))).toBe(true);
+      expect(total(row.kpiByDay)).toBe(row.kpi);
+    });
+
+    it('gives an absent day nothing however busy it was', () => {
+      const row = calculate({ entries: [entry('absence', 0, '2026-09-05')], dailyIncome: flat(1000, { '2026-09-05': 50_000 }) }).one[0];
+      expect(row.kpiByDay['2026-09-05']).toBeUndefined();
+      expect(Object.keys(row.kpiByDay)).toHaveLength(9);
+      expect(total(row.kpiByDay)).toBe(row.kpi);
+    });
+
+    it('counts a loss day as no income and falls back to an even split with no income at all', () => {
+      const loss = calculate({ dailyIncome: flat(1000, { '2026-09-01': -5000 }) }).one[0];
+      expect(loss.kpiByDay['2026-09-01']).toBeUndefined();
+      expect(Math.abs(loss.kpiByDay['2026-09-02'] - 1000 / 9)).toBeLessThanOrEqual(1);
+      expect(total(loss.kpiByDay)).toBe(loss.kpi);
+
+      const none = calculate({ dailyIncome: flat(0, { '2026-09-01': -5000 }) }).one[0];
+      expect(Object.values(none.kpiByDay)).toEqual(Array(10).fill(100));
+    });
+
+    it('keeps each rate period\'s share of the month and splits it by income inside the period', () => {
+      // 10% on 1-5 September, 20% on 6-10: the second period earns twice the first.
+      const rates = [rate, { ...rate, id: 'raise', effective_date: '2026-09-06', kpi_percent: 20 }];
+      const row = calculate({ rates, dailyIncome: flat(1000, { '2026-09-02': 9000, '2026-09-09': 100 }) }).one[0];
+      const sumOf = (from: string, to: string) => Object.entries(row.kpiByDay)
+        .filter(([date]) => date >= from && date <= to).reduce((sum, [, amount]) => sum + amount, 0);
+      expect(Math.abs(sumOf('2026-09-06', '2026-09-10') - sumOf('2026-09-01', '2026-09-05') * 2)).toBeLessThanOrEqual(3);
+      expect(row.kpiByDay['2026-09-02']).toBeGreaterThan(row.kpiByDay['2026-09-01'] * 8);
+      expect(row.kpiByDay['2026-09-09']).toBeLessThan(row.kpiByDay['2026-09-08'] / 5);
+      expect(total(row.kpiByDay)).toBe(row.kpi);
+    });
+  });
+
   it('adds every employee day together for the club-wide history', () => {
     const second = { ...employee, id: 'two' };
     const rows = calculate({ employees: [employee, second], rates: [rate, { ...rate, id: 'r2', employee_id: 'two', kpi_percent: 20 }], monthlyProfit: [profit(15000)] });

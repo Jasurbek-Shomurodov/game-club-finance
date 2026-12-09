@@ -36,9 +36,10 @@ export type KpiBasis = 'owner_profit' | 'overall_profit' | 'game_club_income';
 export const KPI_BASES: readonly KpiBasis[] = ['overall_profit', 'owner_profit', 'game_club_income'];
 
 /**
- * One business date's Game Club income (cash + terminal + card + PlayStation)
- * less that date's Game Club `discount` and `correction` expenses (migrations
- * 147, 207, 211). Can be negative.
+ * One business date's income. `dailyIncome`: Game Club income (cash + terminal
+ * + card + PlayStation) less that date's Game Club `discount` and `correction`
+ * expenses (migrations 147, 207, 211); can be negative. `dailyBarIncome`: that
+ * date's bar sales from the closing stock counts (migration 214).
  */
 export interface SalaryDailyIncome {
   date: string;
@@ -138,20 +139,36 @@ const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 10
  *    less customer discounts and corrections / mistakes, credited on that day. A day below
  *    zero earns nothing. No other expense is deducted and it forms no group.
  * A day marked absent earns neither base pay nor KPI on any basis.
+ * `kpiByDay` splits each month's profit KPI over its days by that day's income
+ * from the rate's pools (see `spreadKpiOverDays`); monthly totals do not depend on it.
  * Groups are independent: overlapping pools are not netted against each other.
  * Current/historical months remain estimates when underlying finance is edited.
  */
-export function calculateSalaries({ employees, rates, entries, monthlyProfit, dailyIncome = [], throughDate }: {
+export function calculateSalaries({ employees, rates, entries, monthlyProfit, dailyIncome = [], dailyBarIncome = [], throughDate }: {
   employees: SalaryEmployee[];
   rates: SalaryRate[];
   entries: SalaryEntry[];
   monthlyProfit: SalaryProfitMonth[];
-  /** Game Club income per day, used only by the `game_club_income` basis. */
+  /**
+   * Game Club income per day: the `game_club_income` basis, and the weight of
+   * each day in `kpiByDay` for rates that take KPI from the Game Club.
+   */
   dailyIncome?: SalaryDailyIncome[];
+  /** Bar sales per day: the weight of each day in `kpiByDay` for rates that take KPI from the bar. */
+  dailyBarIncome?: SalaryDailyIncome[];
   throughDate: string;
 }): Record<string, SalaryMonth[]> {
-  const incomeOn = new Map<string, number>();
-  for (const row of dailyIncome) incomeOn.set(row.date, (incomeOn.get(row.date) ?? 0) + Number(row.amount));
+  const byDate = (rows: SalaryDailyIncome[]) => {
+    const totals = new Map<string, number>();
+    for (const row of rows) totals.set(row.date, (totals.get(row.date) ?? 0) + Number(row.amount));
+    return totals;
+  };
+  const incomeOn = byDate(dailyIncome);
+  const barOn = byDate(dailyBarIncome);
+  // A day's weight in a profit KPI's day split: its income from the rate's pools, a loss counting as none.
+  const dayIncome = (gameClub: boolean, bar: boolean) => (date: string) => (
+    (gameClub ? Math.max(0, incomeOn.get(date) ?? 0) : 0) + (bar ? Math.max(0, barOn.get(date) ?? 0) : 0)
+  );
   const result: Record<string, SalaryMonth[]> = Object.fromEntries(employees.map((e) => [e.id, []]));
   const firstDate = employees.reduce((date, e) => e.joined_on < date ? e.joined_on : date, throughDate);
   const profits = new Map(monthlyProfit.map((row) => [row.period_month.slice(0, 7), row]));
@@ -172,7 +189,7 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
       // carries bonuses and fines of a month the employee was never active in.
       let lastGroup = null as string | null;
       const configs = new Map<string, { basis: KpiBasis; gameClub: boolean; bar: boolean; share: number; days: number }>();
-      const spans: { key: string; start: string; days: number; percent: number; absent: Set<string> }[] = [];
+      const spans: { key: string; start: string; days: number; percent: number; absent: Set<string>; weight: (date: string) => number }[] = [];
       // KPI on daily Game Club income, credited on the day the income came in.
       const income = { kpi: 0, base: 0, share: 0, byDay: {} as Record<string, number> };
       const terms = employeeRates.get(employee.id) ?? [];
@@ -214,7 +231,7 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
         config.share += share;
         config.days += days;
         configs.set(key, config);
-        if (paidDays > 0) spans.push({ key, start, days, percent: Number(rate.kpi_percent), absent });
+        if (paidDays > 0) spans.push({ key, start, days, percent: Number(rate.kpi_percent), absent, weight: dayIncome(gameClub, bar) });
       });
       const employeeEntries = monthEntries.filter((e) => e.employee_id === employee.id);
       const sum = (kind: SalaryEntry['kind']) => money(employeeEntries.filter((e) => e.kind === kind).reduce((s, e) => s + Number(e.amount), 0));
@@ -281,18 +298,35 @@ export function absentDates(entries: SalaryEntry[], employeeId: string): Set<str
   return new Set(entries.filter((e) => e.kind === 'absence' && !e.deleted_at && e.employee_id === employeeId).map((e) => e.date));
 }
 
-function spreadKpiOverDays(kpi: number, spans: { start: string; days: number; perDay: number; absent: Set<string> }[]): Record<string, number> {
-  const days = spans.flatMap(({ start, days: count, perDay, absent }) => Array.from({ length: count }, (_, index) => ({
-    date: format(addDays(parseISO(start), index), 'yyyy-MM-dd'),
-    perDay,
-  })).filter(({ date }) => !absent.has(date)));
+/**
+ * A month's profit KPI by day. Each span (a rate period) keeps its share of the
+ * month, `perDay` x its worked days, so the split between rate periods follows
+ * the KPI percent in force. Within a span the share follows each worked day's
+ * `weight` (its income from the rate's pools): a busy day earns more, a quiet
+ * day less. A span with no income on any worked day is split evenly. Days get
+ * whole sums by cumulative rounding, the last day with a share carries the
+ * remainder (not a later day with no income, such as today before its income
+ * is in) and the days add up exactly to `kpi`; days with nothing are left out.
+ */
+function spreadKpiOverDays(kpi: number, spans: { start: string; days: number; perDay: number; absent: Set<string>; weight: (date: string) => number }[]): Record<string, number> {
+  const days = spans.flatMap(({ start, days: count, perDay, absent, weight }) => {
+    const worked = Array.from({ length: count }, (_, index) => format(addDays(parseISO(start), index), 'yyyy-MM-dd'))
+      .filter((date) => !absent.has(date));
+    const weights = worked.map((date) => Math.max(0, weight(date)));
+    const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+    const share = perDay * worked.length;
+    return worked.map((date, index) => ({ date, amount: totalWeight > 0 ? share * weights[index] / totalWeight : perDay }));
+  });
   const result: Record<string, number> = {};
   if (kpi <= 0) return result;
+  // With no positive share anywhere (a zero percent), the last day carries it all, as before.
+  const lastShare = days.reduce((last, day, index) => day.amount > 0 ? index : last, days.length - 1);
   let running = 0;
   let shown = 0;
-  days.forEach(({ date, perDay }, index) => {
-    running += perDay;
-    const upTo = index === days.length - 1 ? kpi : Math.min(kpi, Math.round(running));
+  days.forEach(({ date, amount: dayShare }, index) => {
+    if (index > lastShare) return;
+    running += dayShare;
+    const upTo = index === lastShare ? kpi : Math.min(kpi, Math.round(running));
     const amount = money(upTo - shown);
     shown = upTo;
     if (amount > 0) result[date] = amount;

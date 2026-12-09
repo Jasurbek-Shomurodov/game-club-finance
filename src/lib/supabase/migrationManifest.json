@@ -6468,5 +6468,14 @@
   {
     "file": "213_algoritm_terminal_shortage_to_reserve.sql",
     "probes": []
+  },
+  {
+    "file": "214_salary_daily_bar_income.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.get_salary_daily_bar_income(uuid,date)"
+      }
+    ]
   }
 ]
