@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateRemainingDebt, canManageDebts, classifyDebtPaymentInsertError, debtAgeDays, debtPersonKey, debtsWithInvalidBalance, getDebtStatus,
-  latestPaymentDateByDebt, openDebtsByPerson, sortOpenDebts, summarizeDebts,
+  latestPaymentDateByDebt, openDebtsByPerson, sortOpenDebts, suggestDebtors, summarizeDebts,
 } from './debt';
 
 describe('calculateRemainingDebt', () => {
@@ -209,5 +209,53 @@ describe('debtsWithInvalidBalance', () => {
       { amount: 10_000, paid_amount: null, remaining_amount: 10_000 },
       { amount: '10000.40', paid_amount: '0', remaining_amount: '10000' },
     ])).toEqual([]);
+  });
+});
+
+describe('suggestDebtors', () => {
+  const debt = (id: string, person_name: string, date: string, amount: number, paid_amount = 0) => ({
+    id, person_name, date, amount, paid_amount,
+    status: paid_amount >= amount ? 'paid' : paid_amount > 0 ? 'partial' : 'unpaid',
+  });
+  const debts = [
+    debt('1', 'abror aka', '2026-11-11', 106000),
+    debt('2', 'Abror aka', '2026-11-12', 64000, 4000),
+    debt('3', 'Аброр ака', '2026-12-08', 138000),
+    debt('4', 'Alisher', '2026-11-15', 124000),
+    debt('5', 'kozim aka', '2026-12-01', 20000, 20000),
+    debt('6', 'nodir aka', '2026-11-26', 38000),
+  ];
+
+  it('suggests nothing for empty text', () => {
+    expect(suggestDebtors(debts, '   ')).toEqual([]);
+  });
+
+  it('groups spellings of one person and shows the latest spelling with the open balance', () => {
+    expect(suggestDebtors(debts, 'abr')).toEqual([
+      { name: 'Abror aka', remaining: 166000, openCount: 2 },
+      { name: 'Аброр ака', remaining: 138000, openCount: 1 },
+    ]);
+  });
+
+  it('finds Cyrillic names from Latin text and the other way round', () => {
+    expect(suggestDebtors(debts, 'Ab').map((s) => s.name)).toContain('Аброр ака');
+    expect(suggestDebtors(debts, 'Ноди').map((s) => s.name)).toEqual(['nodir aka']);
+  });
+
+  it('ranks a word start before a match inside a word, and people who owe before paid ones', () => {
+    expect(suggestDebtors(debts, 'aka').map((s) => s.name)).toEqual(['Abror aka', 'Аброр ака', 'nodir aka', 'kozim aka']);
+    expect(suggestDebtors(debts, 'li').map((s) => s.name)).toEqual(['Alisher']);
+  });
+
+  it('keeps paid-off people as suggestions with nothing owed', () => {
+    expect(suggestDebtors(debts, 'koz')).toEqual([{ name: 'kozim aka', remaining: 0, openCount: 0 }]);
+  });
+
+  it('hides the person whose name is already typed in full', () => {
+    expect(suggestDebtors(debts, 'Alisher ')).toEqual([]);
+  });
+
+  it('respects the limit', () => {
+    expect(suggestDebtors(debts, 'a', 2)).toHaveLength(2);
   });
 });

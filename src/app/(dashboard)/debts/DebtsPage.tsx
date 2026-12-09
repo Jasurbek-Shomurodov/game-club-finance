@@ -47,6 +47,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { DebtsSkeleton } from './DebtsSkeleton';
 import { DebtsPeriodCard } from './DebtsPeriodCard';
+import { DebtorSuggestions } from './DebtorSuggestions';
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cn } from '@/lib/utils';
@@ -71,6 +72,7 @@ import {
   openDebtsByPerson,
   OVERDUE_DEBT_DAYS,
   sortOpenDebts,
+  suggestDebtors,
   summarizeDebts,
   type OpenDebtSort,
 } from '@/lib/calculations/debt';
@@ -516,6 +518,11 @@ export default function DebtsPage() {
   const unpaidShown = useListPresence(unpaidSorted, debtKey);
   // A person with several open debts sees their whole balance on each of them.
   const personTotals = useMemo(() => openDebtsByPerson(unpaid), [unpaid]);
+  // People already in the ledger whose name matches what is typed in the add-debt form.
+  const debtorSuggestions = useMemo(
+    () => (addOpen ? suggestDebtors(debts, addForm.person_name) : []),
+    [addOpen, debts, addForm.person_name],
+  );
   const oldestUnpaid = unpaid.reduce<NewDebt | null>((oldest, debt) => (!oldest || debt.date < oldest.date ? debt : oldest), null);
   const overdueCount = unpaid.filter((debt) => debtAgeDays(debt.date, businessToday) >= OVERDUE_DEBT_DAYS).length;
   const sortOptions: SegmentedOption<OpenDebtSort>[] = [
@@ -923,7 +930,14 @@ export default function DebtsPage() {
               maxLength={120}
               value={addForm.person_name}
               onChange={(e) => setAddForm((p) => ({ ...p, person_name: e.target.value }))}
+              autoComplete="off"
+              aria-controls={debtorSuggestions.length > 0 ? 'debt-person-suggestions' : undefined}
               required
+            />
+            <DebtorSuggestions
+              id="debt-person-suggestions"
+              suggestions={debtorSuggestions}
+              onPick={(name) => setAddForm((p) => ({ ...p, person_name: name }))}
             />
           </Field>
           <Field label={t('amount')} htmlFor="debt-amount" required>

@@ -112,6 +112,82 @@ export function openDebtsByPerson(
   return byPerson;
 }
 
+/** Cyrillic letters (Russian and Uzbek) spelled in Uzbek Latin, so "Аброр" and "abror" find each other. */
+const CYRILLIC_TO_LATIN: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l',
+  м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'x', ц: 's', ч: 'ch', ш: 'sh',
+  щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h', ә: 'o',
+};
+
+/** A name reduced for matching: `debtPersonKey`, Cyrillic spelled in Latin, apostrophes and o'/g' marks dropped. */
+export function debtorSearchKey(name: string | null | undefined): string {
+  return Array.from(debtPersonKey(name))
+    .map((letter) => CYRILLIC_TO_LATIN[letter] ?? letter)
+    .join('')
+    .replace(/[\u02BB\u02BC\u2018\u2019'`]/g, '');
+}
+
+export interface DebtorSuggestion {
+  /** The spelling used on the person's most recent debt. */
+  name: string;
+  /** What the person still owes across open debts (0 when everything is paid). */
+  remaining: number;
+  /** Open debts of the person. */
+  openCount: number;
+}
+
+/**
+ * People who already have a debt and whose name matches what is being typed,
+ * so a new debt joins the same person instead of a new spelling. One entry per
+ * `debtPersonKey`; a word of the name starting with the text ranks before a
+ * match inside a word, then people who still owe, then the larger balance.
+ * Nothing is suggested for an empty text or when the text already is that
+ * person's name.
+ */
+export function suggestDebtors(
+  debts: ReadonlyArray<SortableDebt & { person_name: string | null; status?: string | null }>,
+  query: string,
+  limit = 5,
+): DebtorSuggestion[] {
+  const typed = debtorSearchKey(query);
+  if (!typed) return [];
+  const typedKey = debtPersonKey(query);
+  const people = new Map<string, DebtorSuggestion & { latest: string; prefix: boolean }>();
+  for (const debt of debts) {
+    const key = debtPersonKey(debt.person_name);
+    if (!key || key === typedKey) continue;
+    const searchKey = debtorSearchKey(debt.person_name);
+    if (!searchKey.includes(typed)) continue;
+    const remaining = debt.status === 'paid' ? 0 : remainingOf(debt);
+    const person = people.get(key);
+    if (!person) {
+      people.set(key, {
+        name: (debt.person_name ?? '').trim().replace(/\s+/g, ' '),
+        latest: debt.date,
+        remaining,
+        openCount: remaining > 0 ? 1 : 0,
+        prefix: searchKey.split(' ').some((word) => word.startsWith(typed)) || searchKey.startsWith(typed),
+      });
+      continue;
+    }
+    person.remaining += remaining;
+    if (remaining > 0) person.openCount += 1;
+    if (debt.date > person.latest) {
+      person.latest = debt.date;
+      person.name = (debt.person_name ?? '').trim().replace(/\s+/g, ' ');
+    }
+  }
+  return [...people.values()]
+    .sort((a, b) => (
+      Number(b.prefix) - Number(a.prefix)
+      || Number(b.remaining > 0) - Number(a.remaining > 0)
+      || b.remaining - a.remaining
+      || b.latest.localeCompare(a.latest)
+    ))
+    .slice(0, limit)
+    .map(({ name, remaining, openCount }) => ({ name, remaining, openCount }));
+}
+
 export interface DebtsSummary {
   /** What is still owed across every debt that is not paid off. */
   outstandingTotal: number;
