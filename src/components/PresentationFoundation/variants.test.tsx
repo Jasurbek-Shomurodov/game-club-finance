@@ -357,7 +357,10 @@ describe('the accent marks the current thing', () => {
 
   it('underlines the selected tab in the accent and keeps its label ink', () => {
     const html = renderToStaticMarkup(<SegmentedControl variant="tabs" label="Tabs" options={options} value="a" onChange={() => undefined} />);
-    expect(html).toMatch(/aria-checked="true"[^>]*class="[^"]*border-accent-600[^"]*text-gray-950/);
+    expect(html).toMatch(/aria-checked="true"[^>]*class="[^"]*text-gray-950/);
+    // One accent line, inside the selected tab, never under another one.
+    expect(html.match(/bg-accent-600/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-checked="true"[^>]*>(?:(?!<\/button>).)*bg-accent-600/);
     expect(html).not.toContain('border-gray-950');
   });
 

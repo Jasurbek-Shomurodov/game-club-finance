@@ -27,7 +27,7 @@ import { Button, Card, Field, Input, InlineAlert, PageHeader } from '@/component
 | A custom-looking row that picks from a native list (the sidebar's club switcher) | `NativeSelectOverlay` (`display`: what shows; `children`: the `<option>`s; always `aria-label`). The invisible `<select>` covers the row, and the row carries the focus ring |
 | An item of a bottom tab bar | `NavTab` (`icon`, `label`, `active`, `badge`; with `href` a link that sets `aria-current`, without it a button; the active one has its icon on an accent pill and an ink label) |
 | A link written as text | `TextLink` (`href`; `variant="inline"` inside a sentence is always underlined, the default is underlined on hover; `prefetch`): accent text. A link that looks like a button is `ButtonLink` |
-| Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips, tabs; `size="lg"` for a big payment-method picker). solid and soft are a muted track with a sliding white marker, tabs an accent underline that slides (and grows in when the tabs first appear) under an ink label, chips turn ink when chosen |
+| Mutually exclusive choice (payment method, tabs, filters) | `SegmentedControl` (`variant`: solid, soft, chips, tabs; `size="lg"` for a big payment-method picker). solid and soft are a muted track with a sliding white marker, tabs an accent underline drawn on the selected tab (it grows in when a tab becomes selected) under an ink label, chips turn ink when chosen |
 | One-of-many choice where each option carries a figure (a payment method and what it holds) | `ChoiceList`: full-width radio rows with an icon, a label and a detail at the end; same keyboard as `SegmentedControl` |
 | A flow with real steps | `NumberedSteps` (`steps`: `{ label }[]`, `current` zero-based, `onSelect` makes passed steps buttons, `label`): "01 02 03" micro-labels over 2px hairlines, passed steps ink, the current line grows in; an ordered list with `aria-current="step"`. Never invent steps for one form |
 | Recent months on one track | `MonthScrubber` (`value` YYYY-MM, `onChange`, `max`, `min?`, `months` = 12, `label?`): press or drag to pick, ←/→/Home/End, the thumb springs; a `role="slider"` read as the month and year. It sits beside a `MonthPicker` where it fits; the picker stays for older months and on phones |
@@ -136,9 +136,10 @@ Rules of thumb:
   callers may clear the state that fed it as soon as it closes.
 - Menus and popovers open through `popoverMotion` (fade and grow from 0.97 out of the control) on the picker layer (`z-[80]`, above `Modal`), and register with the modal stack like `ActionMenu` does.
 - `SegmentedControl` and `ChoiceList` are radio groups: one Tab stop, arrow keys move and select.
-  In the `solid`, `soft` and `tabs` variants one shared marker/underline glides
-  to the selected option (250ms, ease-out; the underline moves by transform
-  alone).
+  In the `solid` and `soft` variants one shared marker glides to the selected
+  option (250ms, ease-out). The `tabs` underline is part of the selected tab
+  and grows in from its start edge; it does not slide, so it can never be left
+  under a tab that is not selected.
 - Toasts appear at the top on phones (never over a bottom sheet's Save button)
   and bottom-right on larger screens; errors stay 8 s and pause on hover/focus.
   They slide in and out, and a thin countdown bar is their timer.

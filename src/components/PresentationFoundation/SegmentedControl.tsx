@@ -21,6 +21,8 @@ export interface SegmentedControlProps<T extends string> {
    * soft: the same track, lighter labels (view switches inside a card).
    * chips: pill-shaped filter chips that wrap or scroll; the selected one is a solid ink chip, like a button.
    * tabs: plain text with an accent underline under the selected one, label in ink (page tabs beside the title).
+   *   The underline belongs to the selected tab itself (it grows in when a tab becomes selected), so it can
+   *   never sit under a tab that is not selected.
    */
   variant?: 'solid' | 'soft' | 'chips' | 'tabs';
   /** `lg` is 56px tall, for a big payment-method picker. Chips and tabs have one size. */
@@ -35,8 +37,8 @@ interface IndicatorBox { x: number; y: number; width: number; height: number }
 
 /**
  * Where the selected option sits inside the group, re-measured when the
- * selection or the group's size changes. The soft pill and the tab underline
- * are drawn once at this box and glide to the next one, instead of each
+ * selection or the group's size changes. The track marker (solid, soft) is
+ * drawn once at this box and glides to the next one, instead of each
  * button painting its own selected state. Null until the first measure, so
  * server render and first paint fall back to the per-button style.
  */
@@ -92,10 +94,13 @@ export function SegmentedControl<T extends string>({
   const selectedIndex = options.findIndex((option) => option.value === value);
   // Roving tab stop: the selected option (or the first enabled one) is the only Tab target.
   const tabStopIndex = enabledIndexes.includes(selectedIndex) ? selectedIndex : enabledIndexes[0];
-  // Chip buttons each have their own opaque surface, so a shared indicator
-  // would vanish behind them mid-glide; the tracks (solid, soft) and tabs slide.
+  // Only the tracks (solid, soft) slide a shared marker. Chip buttons each have
+  // their own opaque surface, so a shared indicator would vanish behind them
+  // mid-glide. Tabs draw the underline on the selected tab: a measured,
+  // scaled line could be left under the wrong tab (seen as two underlines),
+  // and page tabs remount on every route anyway, so there was no glide to keep.
   const isTrack = variant === 'solid' || variant === 'soft';
-  const slides = isTrack || isTabs;
+  const slides = isTrack;
   const box = useIndicatorBox(slides, selectedIndex, buttonsRef, group);
   // A scrolling tab row keeps the selected tab in sight (it may sit past the edge on a phone).
   useLayoutEffect(() => {
@@ -139,20 +144,7 @@ export function SegmentedControl<T extends string>({
       )}
       style={!isChips && !isTabs && columns !== 'auto' ? { gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` } : undefined}
     >
-      {box && (isTabs ? (
-        // The accent line: a 1px-wide bar scaled to the tab's width, so the glide is transform only.
-        // Its inner line grows in when the tabs first appear (a new page's tabs).
-        <span
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute left-0 top-0 h-0.5 w-px origin-left',
-            box.animated && 'transition-transform duration-base ease-out motion-reduce:transition-none',
-          )}
-          style={{ transform: `translate(${box.x}px, ${box.y + box.height - 2}px) scaleX(${box.width})` }}
-        >
-          <span className="grow-x block h-full w-full bg-accent-600" />
-        </span>
-      ) : (
+      {box && (
         <span
           aria-hidden="true"
           className={cn(
@@ -161,7 +153,7 @@ export function SegmentedControl<T extends string>({
           )}
           style={{ width: box.width, height: box.height, transform: `translate(${box.x}px, ${box.y}px)` }}
         />
-      ))}
+      )}
       {options.map((option, index) => {
         const selected = option.value === value;
         // Once the shared indicator is drawn, the button keeps only its text style.
@@ -186,8 +178,9 @@ export function SegmentedControl<T extends string>({
                   ? 'border-gray-950 bg-gray-950 text-gray-50'
                   : 'border-gray-200 bg-surface text-gray-600 hover:border-gray-300 hover:text-gray-950')
                 : isTabs
-                  // Same weight selected or not, so the row never shifts under the sliding line.
-                  ? cn('relative min-h-10 whitespace-nowrap border-b-2 px-1 py-1 text-sm sm:min-h-0', drawn ? 'border-accent-600' : 'border-transparent', selected
+                  // Same weight selected or not, so the row never shifts. The transparent border keeps the
+                  // line's 2px; the selected tab's own accent line is drawn over it.
+                  ? cn('relative min-h-10 whitespace-nowrap border-b-2 border-transparent px-1 py-1 text-sm sm:min-h-0', selected
                     ? 'text-gray-950'
                     : 'text-gray-500 hover:text-gray-950')
                   // A track: the selected option is the only one with a surface (the shared marker once measured).
@@ -198,6 +191,9 @@ export function SegmentedControl<T extends string>({
           >
             {option.icon}
             <span className="truncate">{option.label}</span>
+            {isTabs && selected && (
+              <span aria-hidden="true" className="grow-x pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 bg-accent-600" />
+            )}
           </button>
         );
       })}
