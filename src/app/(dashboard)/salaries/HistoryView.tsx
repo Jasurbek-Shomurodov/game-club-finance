@@ -265,9 +265,9 @@ export function HistoryView({
               setSelectedDate('');
               document.getElementById('salary-transactions')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
             }}
-            // One employee's months carry what earlier months left, owed or advanced;
-            // the club-wide table stays per month, since staff balances do not net off.
-            data={historyEmployee ? salaryRunningBalances(months).reverse() : [...months].reverse().map((month) => ({ ...month, closing: month.balance }))}
+            // Every month carries what earlier months left, owed or advanced, one employee's
+            // and the club-wide table alike (user's rule, 10 December 2026).
+            data={salaryRunningBalances(months).reverse()}
             columns={[
               { key: 'month', header: t('month'), render: (month) => formatYearMonth(month.month, locale) },
               { key: 'base', header: t('base'), align: 'right', render: (month) => formatCurrency(month.base) },

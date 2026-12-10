@@ -1,5 +1,6 @@
 import { expenseMoneySource, type ExpenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
+import { formatCurrencyInput, parseCurrencyInput } from '@/lib/formatters';
 import type { EntryPaymentMethod } from '@/types';
 
 /**
@@ -98,7 +99,8 @@ export function salaryPaymentHeld(source: SalaryPaymentSource, method: EntryPaym
  * Whether the database refuses a payment above what its source holds, so the
  * form does not send it, as the expense form does: the Game Club till (146,
  * 169), collected money (169, 201) and the reserve (155). A Bar money payment
- * never checks the bar till, so going above it is only a warning.
+ * never checks the bar till in the database; the form caps the amount at it
+ * anyway (SAL-R76, `capSalaryPaymentAmount`).
  */
 export const salaryOverdrawRefused = (source: SalaryPaymentSource): boolean => source !== 'bar';
 
@@ -121,6 +123,16 @@ export function salaryPaymentLimit(
   const available = salaryPaymentHeld(source, method, holdings);
   const over = available !== null && amount > 0 && amount > available;
   return { available, over, blocked: over && salaryOverdrawRefused(source) };
+}
+
+/**
+ * A typed amount capped at what the chosen source and method hold (SAL-R76): above it, the field
+ * takes the whole available amount instead (0 when nothing is left). Unchanged while nothing is known.
+ */
+export function capSalaryPaymentAmount(amount: string, available: number | null): string {
+  if (available === null) return amount;
+  const max = Math.max(0, Math.floor(available));
+  return parseCurrencyInput(amount) > max ? formatCurrencyInput(max) || '0' : amount;
 }
 
 /** Where a recorded payment's money came from, read from its linked expense's marks (212). */

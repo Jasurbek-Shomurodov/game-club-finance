@@ -2053,7 +2053,7 @@
     "balanceAfter": "Balance after: {label} {amount}",
     "paidFromReserveHint": "Paid from the reserve's sums (owners only). Game Club and Bar money stay as they are.",
     "tillBalancesHint": "Under each method: the Game Club money it can still pay on this date.",
-    "barTillHint": "Cash shows what the bar till holds on this date. Paying more only shows a warning.",
+    "barTillHint": "Cash shows what the bar till holds on this date. The amount cannot go above it.",
     "advancesPaidMonth": "Of which advances",
     "absenceNoPay": "No pay for the day",
     "selectRole": "Select a role",

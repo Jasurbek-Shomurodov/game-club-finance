@@ -2053,7 +2053,7 @@
     "balanceAfter": "Kiritilgandan keyin: {label} {amount}",
     "paidFromReserveHint": "Jamg‘arma so‘midan to‘lanadi (faqat egasi). Klub va bar puli o‘zgarmaydi.",
     "tillBalancesHint": "Har bir usul ostida: shu sanada klub pulidan yana qancha to‘lash mumkin.",
-    "barTillHint": "Naqd yonida shu sanada bar kassasida qancha pul borligi ko‘rsatilgan. Undan ko‘p to‘lansa, faqat ogohlantirish chiqadi.",
+    "barTillHint": "Naqd yonida shu sanada bar kassasida qancha pul borligi ko‘rsatilgan. Summa undan oshmaydi.",
     "advancesPaidMonth": "Shundan avanslar",
     "absenceNoPay": "Kun uchun to‘lov yo‘q",
     "selectRole": "Lavozimni tanlang",

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCollectionBalances } from '@/lib/calculations/collectedMoney';
 import { NO_MONEY_SOURCE_HOLDINGS, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
 import {
+  capSalaryPaymentAmount,
   salaryEntryMoneySource,
   salaryOverdrawRefused,
   salaryPaymentHeld,
@@ -114,5 +115,27 @@ describe('what a salary payment\'s source holds', () => {
   it('checks nothing before an amount is typed', () => {
     expect(salaryPaymentLimit('game_club', 'cash', 0, holdings).over).toBe(false);
     expect(salaryPaymentLimit('game_club', 'cash', Number.NaN, holdings).over).toBe(false);
+  });
+});
+
+describe('the salary amount is capped at what the source holds (SAL-R76)', () => {
+  it('takes the whole available amount when more is typed', () => {
+    expect(capSalaryPaymentAmount('4 324 324 234', 218015)).toBe('218 015');
+  });
+
+  it('keeps an amount at or below the available one', () => {
+    expect(capSalaryPaymentAmount('218 015', 218015)).toBe('218 015');
+    expect(capSalaryPaymentAmount('100 000', 218015)).toBe('100 000');
+    expect(capSalaryPaymentAmount('', 218015)).toBe('');
+  });
+
+  it('caps at 0 when nothing is left, and at whole sums', () => {
+    expect(capSalaryPaymentAmount('5 000', 0)).toBe('0');
+    expect(capSalaryPaymentAmount('5 000', -300)).toBe('0');
+    expect(capSalaryPaymentAmount('5 000', 1200.6)).toBe('1 200');
+  });
+
+  it('leaves the amount alone while the figure is unknown', () => {
+    expect(capSalaryPaymentAmount('4 324 324 234', null)).toBe('4 324 324 234');
   });
 });

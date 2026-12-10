@@ -25,6 +25,7 @@ import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type EmployeeLoanT
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
 import {
+  capSalaryPaymentAmount,
   salaryPaymentHeld,
   salaryPaymentLimit,
   salaryPaymentMethods,
@@ -129,6 +130,16 @@ function OperationForm({
   const limit = holdingsKnown
     ? salaryPaymentLimit(entryForm.payment_source, entryForm.payment_method, parseCurrencyInput(entryForm.amount), sourceHoldings.holdings)
     : { available: null, over: false, blocked: false };
+  // The amount never goes above what the chosen source and method hold (SAL-R76): typing more takes the
+  // whole available amount, and so does a new source, method, date or reread that holds less.
+  const amountCap = dialog === 'entry' && paysOut ? limit.available : null;
+  useEffect(() => {
+    if (amountCap === null) return;
+    setEntryForm((form) => {
+      const capped = capSalaryPaymentAmount(form.amount, amountCap);
+      return capped === form.amount ? form : { ...form, amount: capped };
+    });
+  }, [amountCap, setEntryForm]);
   // Money moved with every save (and a refused one may mean it moved meanwhile): read it again once a save settles.
   const reloadHoldings = sourceHoldings.reload;
   const wasSaving = useRef(false);
@@ -304,11 +315,11 @@ function OperationForm({
                 {tp('availableAmount', { amount: currency(limit.available) })}
               </span>
             ) : undefined}
-            // Above what the source holds: refused for the till, collected money and the reserve; only a warning for the bar till.
+            // The amount is capped at what the source holds (SAL-R76); this shows only before the cap applies.
             error={paysOut && limit.over && limit.available !== null ? tp('overBalance', { amount: currency(limit.available) }) : undefined}
             hint={after === null ? undefined : t('balanceAfter', { label: t(after < 0 ? 'advanceKind' : 'balance'), amount: currency(Math.abs(after)) })}
           >
-            <CurrencyInput id="salary-entry-amount" required value={entryForm.amount} onValueChange={(value) => setEntryForm({ ...entryForm, amount: value })} />
+            <CurrencyInput id="salary-entry-amount" required value={entryForm.amount} onValueChange={(value) => setEntryForm({ ...entryForm, amount: capSalaryPaymentAmount(value, amountCap) })} />
           </Field>
         )}
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>

@@ -95,7 +95,7 @@ describe('the salary record form shows what "Paid from" holds (SAL-R75)', () => 
     expect(submitDisabled(html)).toBe(true);
   });
 
-  it('only warns above the bar till, which a payment never checks', () => {
+  it('does not block above the bar till, which the database never checks (the form caps the amount first, SAL-R76)', () => {
     const html = render({ payment_source: 'bar', amount: '70 000' });
     expect(html).toContain(`Available: ${uzs(60_000)}`);
     expect(html).toContain(`Only ${uzs(60_000)} is left in this payment method.`);
