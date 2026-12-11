@@ -614,7 +614,7 @@ export async function buildDailyFinanceTelegramReport(
     ),
     windowed<StockPurchaseCostRow>('stock_purchases', 'id,date,quantity,cost_price', ['date', 'id']),
     // The method and reserve flag keep reserve purchases out of money left (156).
-    windowed<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,comment,created_at', ['date', 'id']),
+    windowed<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['date', 'id']),
     windowed<DailyFinanceReportDebtPaymentRow>('debt_payments', 'id,date,amount,payment_method', ['date', 'id']),
     laterDebtPaymentsPromise,
     laterDebtPaymentsPromise.then((later) => (later.error

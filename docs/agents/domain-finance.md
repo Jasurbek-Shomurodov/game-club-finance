@@ -323,7 +323,10 @@ give (`get_collection_balances`).
 
 `expenses.paid_from_collected` pays a Game Club expense from collected money
 instead of the till: an ordinary expense of its method in every total, profit
-and the 125 month limit; only where the cash sat differs. Owners move collected
+and the 125 month limit; only where the cash sat differs. The one exception is
+a day's per-method figures (Reports day header and day total, the Telegram
+"Оплаты за день", the owner bot's day): they show the till's own money that
+day, so a collected-paid expense never lowers them (owner's rule, 11 Dec 2026). Owners move collected
 money into the reserve with `move_collected_to_reserve`
 (`owner_reserve_entries.from_collected`); owner profit sees an ordinary
 deposit. `delete_money_collection` (owners) gives a collection back while its

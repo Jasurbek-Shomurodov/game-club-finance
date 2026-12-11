@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import type { ExpenseRow } from './dashboardMetrics';
 import {
   buildFilteredMoneyReport,
   buildMoneyReport,
   buildMultiFilteredMoneyReport,
   collapseCategoryFilters,
+  collectedPaidExpensesByMethod,
   expandCategoryFilters,
   dollarsHeldAtPeriodEnd,
   earlierDaysRange,
   expensesFromSource,
   moneyLeftByMethod,
   periodOwnLeft,
+  withCollectedPaidExpenses,
   type MoneyReportCategoryFilter,
 } from './moneyReport';
 
@@ -310,6 +313,49 @@ describe('money report', () => {
     // "Game club expenses" is every Game Club expense; the reserve's part is named beside it.
     expect(report.gameClubReservePaidExpenses).toBe(7_200_100);
     expect(report.gameClubAllExpenses).toBe(12_335_100);
+  });
+
+  it('keeps an expense collected money paid off the day\'s cash and total, but in the period\'s money left (owner\'s rule, 11 Dec 2026)', () => {
+    // 8 Dec 2026: 2 565 000 came in, and a 3 000 000 cash expense was paid out of collected money.
+    const date = '2026-12-08';
+    const expenses = withCollectedPaidExpenses<ExpenseRow>(
+      [
+        { id: 'x1', date, amount: 3_000_000, category: 'investments', payment_method: 'cash', payment_source: 'game_club' as const, comment: null, created_at: `${date}T12:00:00Z` },
+        { id: 'x2', date, amount: 20_000, category: 'supplies', payment_method: 'cash', payment_source: 'game_club' as const, comment: null, created_at: `${date}T13:00:00Z` },
+      ],
+      [
+        { kind: 'collect', id: 'c1' },
+        { kind: 'expense', id: 'x1' },
+      ],
+    );
+    expect(expenses.map((row) => row.paid_from_collected ?? false)).toEqual([true, false]);
+
+    const report = buildMoneyReport(
+      [{ id: 'd1', date, cash_income: 1_893_000, terminal_income: 614_000, card_income: 0, comment: null, created_at: `${date}T07:57:00Z` }],
+      expenses,
+      [
+        { id: 'p1', date, amount: 38_000, payment_method: 'cash', comment: null, created_at: `${date}T23:12:00Z` },
+        { id: 'p2', date, amount: 20_000, payment_method: 'cash', comment: null, created_at: `${date}T23:13:00Z` },
+      ],
+    );
+    const day = report.days[0];
+
+    // The day shows the till's own money: the collected-paid expense never left it.
+    expect(day.cash).toBe(1_893_000 + 58_000 - 20_000);
+    expect(day.terminal).toBe(614_000);
+    expect(day.total).toBe(day.cash + day.terminal);
+    // It is still a Game Club expense of the day and of the period.
+    expect(day.gameClubExpenses).toBe(3_020_000);
+    expect(report.gameClubExpenses).toBe(3_020_000);
+    // The period's money left counts it, as collected money is part of that left (Where the money is).
+    expect(report.paymentMethods.cash.left).toBe(day.cash - 3_000_000);
+    expect(collectedPaidExpensesByMethod(expenses)).toEqual({ cash: 3_000_000, terminal: 0, card: 0, playstation: 0 });
+  });
+
+  it('marks nothing when collected money paid no expense', () => {
+    const rows = [{ id: 'x1', date: '2026-12-08', amount: 1, category: 'other', comment: null, created_at: '2026-12-08T00:00:00Z' }];
+    expect(withCollectedPaidExpenses(rows, [{ kind: 'reserve', id: 'x1' }])).toEqual(rows);
+    expect(collectedPaidExpensesByMethod(rows)).toEqual({ cash: 0, terminal: 0, card: 0, playstation: 0 });
   });
 
   it('marks only an expense the reserve paid with paidFromReserve, for the entry sheet', () => {

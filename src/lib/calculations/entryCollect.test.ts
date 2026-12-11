@@ -203,14 +203,12 @@ describe('entryDayMoney', () => {
     });
   });
 
-  it('adds back the day\'s expenses paid out of collected money: they never left the till', () => {
+  it('takes the day header as it is for expenses paid out of collected money: the header already leaves them out', () => {
     expect(entryDayMoney(day, [
       { kind: 'expense', date: '2026-12-02', method: 'playstation', amount: -50_000 },
       { kind: 'expense', date: '2026-12-02', method: 'card', amount: -5_000 },
-      // Another day's, and the bar's, are not this day's Game Club till.
-      { kind: 'expense', date: '2026-12-01', method: 'cash', amount: -400_000 },
       { kind: 'expense', date: '2026-12-02', method: 'bar', amount: -30_000 },
-    ]).left).toEqual({ cash: 518_000, terminal: 0, card: 0, playstation: 170_000 });
+    ]).left).toEqual({ cash: 518_000, terminal: 0, card: -5_000, playstation: 120_000 });
   });
 
   it('takes off the day\'s Game Club reserve deposits from the till, net of returns, but not those out of collected money', () => {

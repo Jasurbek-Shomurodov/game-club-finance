@@ -81,9 +81,9 @@ export function entryCollectedAmounts(
  * A day's money by method, as the one-tap collect caps it (3 December 2026):
  * the day's net left in the till for each method (`left`) and what that day's
  * `collect` moves took of each method (`collected`). The net starts from the
- * day header's figure (`MoneyReportDay`: income less the expenses that method
- * paid that day), adds back the day's expenses paid out of collected money
- * (they never left the till), and takes off the day's Game Club reserve
+ * day header's figure (`MoneyReportDay`: income less the expenses the till
+ * paid by that method that day; expenses paid out of collected money never
+ * left the till, so the header already leaves them out), and takes off the day's Game Club reserve
  * deposits made from the till, net of returns (a deposit out of collected
  * money is not the till's). A collect takes no more than the day's net less
  * what was already collected that day, so an earlier day's uncollected money
@@ -113,7 +113,8 @@ function collectedByMethodOn(
 
 /**
  * A report day's money by method for the one-tap collect: its net left in the
- * till per method and that day's collections. `reserveMoves` are the Game Club
+ * till per method (the day header's figure, which already leaves out what
+ * collected money paid) and that day's collections. `reserveMoves` are the Game Club
  * and Bar reserve moves (`get_reserve_moves`), deposits positive and returns
  * negative; those out of collected money show again as that day's `reserve`
  * collected moves, so only the rest is taken off the till.
@@ -123,13 +124,12 @@ export function entryDayMoney(
   collectedMoves: readonly CollectMove[],
   reserveMoves: readonly ReserveMove[] = [],
 ): EntryDayMoney {
-  const paidFromCollected = collectedByMethodOn(collectedMoves, day.date, 'expense');
   const reservedFromCollected = collectedByMethodOn(collectedMoves, day.date, 'reserve');
   const dayReserveMoves = reserveMoves.filter((move) => move.date === day.date);
   const left: EntryMethodSums = {};
   OWNER_WITHDRAWAL_PAYMENT_METHODS.forEach((method) => {
     const reservedFromTill = reservedNetBy(dayReserveMoves, 'game_club', method) - (reservedFromCollected[method] ?? 0);
-    left[method] = Number(day[method] ?? 0) + (paidFromCollected[method] ?? 0) - reservedFromTill;
+    left[method] = Number(day[method] ?? 0) - reservedFromTill;
   });
   return { left, collected: collectedByMethodOn(collectedMoves, day.date) };
 }

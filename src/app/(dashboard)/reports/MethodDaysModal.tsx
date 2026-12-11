@@ -21,6 +21,13 @@ interface MethodDaysModalProps {
   openingLabel: string;
   /** What collected money (169) still holds of this method, over the same span as `data.left`. */
   taken: number;
+  /**
+   * This method's Game Club expenses collected money paid over the period: in
+   * `data.left`, but no day's figure counts them (a day shows the till's own money).
+   */
+  paidFromCollected: number;
+  /** Names `paidFromCollected`. */
+  paidFromCollectedLabel: string;
   onSelectDay: (date: string) => void;
   onClose: () => void;
 }
@@ -31,7 +38,7 @@ interface MethodDaysModalProps {
  * of it, then the days that moved it, newest first. Tapping a day opens its
  * entries narrowed to that method, so the figures can be traced back.
  */
-export function MethodDaysModal({ method, label, days, data, openingLabel, taken, onSelectDay, onClose }: MethodDaysModalProps) {
+export function MethodDaysModal({ method, label, days, data, openingLabel, taken, paidFromCollected, paidFromCollectedLabel, onSelectDay, onClose }: MethodDaysModalProps) {
   const t = useTranslations('reports');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -42,8 +49,9 @@ export function MethodDaysModal({ method, label, days, data, openingLabel, taken
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date));
   const daysTotal = movedDays.reduce((sum, day) => sum + day[method], 0);
-  // Opening balance and reserve moves are per period, not per day.
-  const periodOnly = data ? data.left - daysTotal : 0;
+  // Opening balance and reserve moves are per period, not per day; expenses collected money
+  // paid are in the period's money left but on no day, so they show on a line of their own.
+  const periodOnly = data ? data.left - daysTotal + paidFromCollected : 0;
   const amount = (value: number, className?: string) => <Money amount={value} currency={null} className={className} />;
   const signedClassName = (value: number) => (value < 0 ? 'text-danger-600' : 'text-success-600');
 
@@ -111,6 +119,7 @@ export function MethodDaysModal({ method, label, days, data, openingLabel, taken
           className="mt-4"
           items={[
             { label: t('methodDaysSum'), value: amount(daysTotal) },
+            paidFromCollected !== 0 && { label: paidFromCollectedLabel, value: amount(-paidFromCollected, 'text-danger-600') },
             periodOnly !== 0 && { label: t('methodPeriodMoves'), value: amount(periodOnly) },
             { key: 'total', label: t('left'), value: amount(data.left, 'font-bold') },
           ]}

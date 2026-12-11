@@ -69,7 +69,7 @@ export async function fetchOwnerBotDayOn(supabase: SupabaseClient, club: OwnerBo
     // One entry per club and date (014).
     onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date']),
     // The method, source and reserve flag decide which method an expense left (156).
-    onDay<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,comment,created_at', ['id']),
+    onDay<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['id']),
     onDay<DebtPaymentValueRow & { id: string }>('debt_payments', 'id,date,amount,payment_method', ['id']),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
     onDay<BarSalesRow & { product_id: string }>('daily_stock_counts', 'product_id,date,bar_income', ['product_id']),

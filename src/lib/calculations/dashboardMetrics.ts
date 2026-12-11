@@ -54,6 +54,18 @@ export interface ExpenseRow {
   creator_name?: string | null;
   /** Paid from the owner reserve's sums (136); absent from loads that do not need it. */
   paid_from_reserve?: boolean | null;
+  /**
+   * Paid out of collected money, not the admin's till (169); absent from loads
+   * that do not need it. A day's per-method money (the till's own) leaves it
+   * out; the period's money left still counts it, as collected money is part
+   * of it.
+   */
+  paid_from_collected?: boolean | null;
+}
+
+/** An expense collected money paid (169): it took nothing from that day's till. */
+export function isCollectedPaidExpense(row: Pick<ExpenseRow, 'paid_from_collected'>): boolean {
+  return row.paid_from_collected === true;
 }
 
 export interface ProductValueRow {
@@ -565,7 +577,9 @@ export type GameClubDayByPaymentMethod = Record<keyof MoneyLeftByPaymentMethod, 
  * Game Club money of one business day per payment method: the day's cash-entry
  * takings plus debt payments received that day in, the day's Game Club expenses
  * out, and in − out. Bar-paid and reserve-paid expenses take nothing from a
- * method, as in calculateGameClubMoneyLeftByPaymentMethod. Exchanges and
+ * method, as in calculateGameClubMoneyLeftByPaymentMethod, and neither does an
+ * expense collected money paid: the day shows what is left of the Game Club
+ * till's own money (owner's rule, 11 Dec 2026). Exchanges and
  * reserve moves are left out: this is the day's own takings and spending.
  */
 export function calculateGameClubDayByPaymentMethod(
@@ -588,7 +602,7 @@ export function calculateGameClubDayByPaymentMethod(
     moneyIn[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
   }
   for (const row of expenseRows) {
-    if (row.date !== date || isBarPaidExpense(row) || isReservePaidExpense(row)) continue;
+    if (row.date !== date || isBarPaidExpense(row) || isReservePaidExpense(row) || isCollectedPaidExpense(row)) continue;
     moneyOut[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
   }
 

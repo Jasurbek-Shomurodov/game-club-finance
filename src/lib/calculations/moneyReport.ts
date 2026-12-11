@@ -3,6 +3,7 @@ import {
   gameClubExpensePaymentBucket,
   isDollarExpense,
   isBarPaidExpense,
+  isCollectedPaidExpense,
   type DailyCashRow,
   type DebtPaymentValueRow,
   type ExpenseRow,
@@ -69,13 +70,19 @@ export interface MoneyReportActivity {
 
 export interface MoneyReportDay {
   date: string;
+  /**
+   * Each method's Game Club till money left for the day: what came in less
+   * what the till paid. An expense paid out of collected money (169) or the
+   * reserve took nothing from the till, so it does not lower these or `total`
+   * (owner's rule, 11 Dec 2026); it is still under `gameClubExpenses`.
+   */
   cash: number;
   terminal: number;
   card: number;
   playstation: number;
   /**
-   * Game-club money left for the day: income minus the expenses Game Club money
-   * paid (a purchase the reserve paid is not one), minus dollars bought, which
+   * Game-club money left for the day: income minus the expenses the Game Club
+   * till paid (a purchase the reserve or collected money paid is not one), minus dollars bought, which
    * go into the reserve. Deposits and returns are made per month, so they show
    * on the period's method cards, not on a day. UZS exchanges do not change it.
    */
@@ -83,7 +90,10 @@ export interface MoneyReportDay {
   income: number;
   /** Every expense recorded on the day, whichever money paid it. */
   expenses: number;
-  /** Expenses paid from game-club money (not the Bar or the reserve); the only ones deducted from `total`. */
+  /**
+   * Expenses paid from game-club money (not the Bar or the reserve): the till's
+   * and collected money's. Only the till's are deducted from `total`.
+   */
   gameClubExpenses: number;
   /** Expenses paid from bar money; they reduce bar cash, not `total`. */
   barExpenses: number;
@@ -400,9 +410,10 @@ export function buildMoneyReport(
     const dayExpenseRows = expensesByDate.get(date) ?? [];
     const dayDebtPaymentRows = debtPaymentsByDate.get(date) ?? [];
     const dayExchangeRows = exchangesByDate.get(date) ?? [];
+    // The till's own money that day: what collected money paid never left it.
     const dayMethods = buildPaymentMethods(
       dayCashRows,
-      dayExpenseRows,
+      dayExpenseRows.filter((row) => !isCollectedPaidExpense(row)),
       dayDebtPaymentRows,
       dayExchangeRows,
     );
@@ -446,6 +457,34 @@ export function buildMoneyReport(
     usd,
     days,
   };
+}
+
+/**
+ * Marks the expenses collected money paid (169), named by collected money's
+ * `expense` moves (the money report snapshot has no such column), so a day's
+ * per-method money leaves them out.
+ */
+export function withCollectedPaidExpenses<T extends ExpenseRow>(
+  rows: readonly T[],
+  collectedMoves: readonly { kind: string; id: string }[],
+): T[] {
+  const paid = new Set(collectedMoves.filter((move) => move.kind === 'expense').map((move) => move.id));
+  if (paid.size === 0) return [...rows];
+  return rows.map((row) => (paid.has(row.id) ? { ...row, paid_from_collected: true } : row));
+}
+
+/**
+ * Game Club expenses collected money paid, per method: in the period's money
+ * left, but not in any day's per-method figure (the till's own), so a method's
+ * days add up to its money left once these come off.
+ */
+export function collectedPaidExpensesByMethod(rows: readonly ExpenseRow[]): MoneyLeftByPaymentMethod {
+  const sums: MoneyLeftByPaymentMethod = { cash: 0, terminal: 0, card: 0, playstation: 0 };
+  rows.forEach((row) => {
+    if (!isCollectedPaidExpense(row) || isBarPaidExpense(row) || isReservePaidExpense(row)) return;
+    sums[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
+  });
+  return sums;
 }
 
 /** Expenses paid from one side's money (no `source`: every expense). Unmarked rows are game club money. */

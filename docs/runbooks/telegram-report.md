@@ -224,8 +224,9 @@ The day image has a card under the Club / Bar breakdown, above "Стоит
 проверить", with one tile per payment method for the report date's Game Club
 money (`calculateGameClubDayByPaymentMethod` in
 `src/lib/calculations/dashboardMetrics.ts`): the day's cash-entry takings plus
-debt payments received that day in, the day's Game Club expenses out (bar-paid
-and reserve-paid ones excluded), and in − out as the big figure, with each
+debt payments received that day in, the day's Game Club expenses out (bar-paid,
+reserve-paid and collected-money-paid ones excluded: the tile is the till's own
+money), and in − out as the big figure, with each
 method's share of the day's takings. Exchanges and reserve moves are not part
 of it. Bar sales have no payment method, so the bar is not in it.
 

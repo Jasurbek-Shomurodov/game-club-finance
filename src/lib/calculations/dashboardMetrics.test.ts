@@ -661,11 +661,23 @@ describe('calculateGameClubDayByPaymentMethod', () => {
     id: string,
     amount: number,
     payment_method: string,
-    extra: { date?: string; payment_source?: 'game_club' | 'bar'; paid_from_reserve?: boolean } = {},
+    extra: { date?: string; payment_source?: 'game_club' | 'bar'; paid_from_reserve?: boolean; paid_from_collected?: boolean } = {},
   ) => ({
     id, date: extra.date ?? day, amount, category: 'supplies', payment_method,
     payment_source: extra.payment_source ?? 'game_club' as const, paid_from_reserve: extra.paid_from_reserve ?? false,
+    paid_from_collected: extra.paid_from_collected ?? false,
     comment: null, created_at: `${day}T10:00:00Z`,
+  });
+
+  it('leaves an expense collected money paid out of the day: the till kept that money (owner\'s rule, 11 Dec 2026)', () => {
+    const result = calculateGameClubDayByPaymentMethod(
+      day,
+      [{ date: day, cash_income: 1_951_000, terminal_income: 614_000, card_income: 0 }],
+      [expense('collected', 3_000_000, 'cash', { paid_from_collected: true }), expense('till', 51_000, 'cash')],
+    );
+
+    expect(result.cash).toEqual({ moneyIn: 1_951_000, moneyOut: 51_000, net: 1_900_000 });
+    expect(result.terminal).toEqual({ moneyIn: 614_000, moneyOut: 0, net: 614_000 });
   });
 
   it('adds the day takings and debt payments per method and takes the day expenses out', () => {

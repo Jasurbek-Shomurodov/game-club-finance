@@ -60,6 +60,8 @@ import {
   buildFilteredMoneyReport,
   buildMoneyReport,
   buildMultiFilteredMoneyReport,
+  withCollectedPaidExpenses,
+  collectedPaidExpensesByMethod,
   collapseCategoryFilters,
   dollarsHeldAtPeriodEnd,
   earlierDaysRange,
@@ -550,7 +552,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       ]);
       return {
         cash,
-        expenses: withDollarAmounts(snapshot.expenses ?? [], dollarExpenses),
+        // A day's per-method money is the till's own: mark what collected money paid.
+        expenses: withCollectedPaidExpenses(withDollarAmounts(snapshot.expenses ?? [], dollarExpenses), collectedMoves),
         debtPayments,
         barSales: snapshot.barSales ?? [],
         stockPurchases: snapshot.stockPurchases ?? [],
@@ -632,10 +635,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         ...row,
         creator_name: row.created_by ? creatorNames.get(row.created_by) ?? null : null,
       })),
-      expenses: expenseRows.map((row) => ({
+      expenses: withCollectedPaidExpenses(expenseRows.map((row) => ({
         ...row,
         creator_name: row.created_by ? creatorNames.get(row.created_by) ?? null : null,
-      })),
+      })), collectedMoves),
       debtPayments,
       barSales: (barSalesResult.data ?? []) as MoneyReportBarSalesRow[],
       stockPurchases: (stockPurchaseResult.data ?? []) as StockPurchaseCostRow[],
@@ -815,8 +818,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }) : {}), [canCollectEntry, entryCollectStored, report.days, reportRows.collectedMoves, reportRows.entryCollectIds, reportRows.reserveMoves]);
   /**
    * Each day's net left in the till per method (the day header's figures,
-   * with expenses paid from collected money added back and the till's reserve
-   * deposits taken off) and that day's collections, by date: a one-tap collect
+   * which already leave out expenses paid from collected money, with the till's
+   * reserve deposits taken off) and that day's collections, by date: a one-tap collect
    * takes no more than what is left of its day's net. Members who may collect only.
    */
   const entryDays = useMemo(() => new Map<string, EntryDayMoney>(canCollectEntry
@@ -928,6 +931,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     [range, reportRows.collectedMoves],
   );
   const collectedByMethod = useMemo(() => collectedMoneyHeld(periodCollectedMoves), [periodCollectedMoves]);
+  // Game Club expenses collected money paid in the period: in the cards' money left, on no day's figure.
+  const collectedPaidByMethod = useMemo(() => collectedPaidExpensesByMethod(reportRows.expenses), [reportRows.expenses]);
   // Expenses collected money paid (169): the snapshot has no such column, its moves name them.
   const collectedPaidExpenseIds = useMemo(
     () => new Set(reportRows.collectedMoves.filter((move) => move.kind === 'expense').map((move) => move.id)),
@@ -1671,8 +1676,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         <span className={cn('whitespace-nowrap tabular-nums', amountToneClassName(figures.total))}>
           <Money amount={figures.total} showPlus currency={null} />
         </span>
-        {/* Income minus these game-club expenses is the day total; bar-paid
-            expenses come out of bar cash, so they are listed separately.
+        {/* Income minus the till-paid game-club expenses is the day total: one
+            paid out of collected money is listed but never lowers the total or
+            a method (owner's rule); bar-paid expenses come out of bar cash, so they are listed separately.
             Each figure opens its entries, where some can be left out. */}
         <span className="flex flex-1 flex-wrap items-center gap-x-0.5 font-normal">
           {dayFigureButton(day.date, 'income', <>{t('income')} <Money amount={figures.income} currency={null} className="text-gray-900" /></>)}
@@ -2206,6 +2212,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         data={methodDays ? paymentCardData[methodDays] : null}
         openingLabel={t('openingBalance')}
         taken={methodDays ? collectedByMethod[methodDays] : 0}
+        paidFromCollected={methodDays ? collectedPaidByMethod[methodDays] : 0}
+        paidFromCollectedLabel={t('collectMoney.paidFromCollected')}
         onSelectDay={(date) => methodDays && setDayBreakdown({ date, figure: methodDays })}
         onClose={() => setMethodDays(null)}
       />
