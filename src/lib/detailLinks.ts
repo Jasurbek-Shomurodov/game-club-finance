@@ -48,11 +48,16 @@ export function closingStockHref(date: string): string {
 
 /**
  * That day's bar write-offs on Reports' Write-offs tab (owner only). The
- * Write-offs page takes no date, so a shortage charge links here; the charge
- * status on that tab comes later (plan slice 3).
+ * Write-offs page takes no date, so a shortage charge links here; the tab
+ * shows each shortage's charge status and who it is charged to, read-only.
  */
 export function writeOffsDayHref(date: string): string {
   return reportsHref(dayRange(date), { view: 'writeOffs' });
+}
+
+/** The Write-offs page (Bar): today's write-offs and the month ledger, where the owner charges shortages. */
+export function writeOffsHref(): string {
+  return '/write-offs';
 }
 
 /** The daily report for a day. */

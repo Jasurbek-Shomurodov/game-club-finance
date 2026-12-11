@@ -3,28 +3,57 @@
 import { ArrowRight, PackageMinus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { ButtonLink, EmptyState, IconChip, SectionHeading } from '@/components/PresentationFoundation';
-import { reportsHref } from '@/lib/detailLinks';
+import { ButtonLink, EmptyState, IconChip, SectionHeading, StatTile } from '@/components/PresentationFoundation';
+import { monthShortageChargeTotals, type ShortageChargeTotals } from '@/lib/calculations/shortageCharges';
+import type { ShortageChargeLedger } from '@/lib/supabase/shortageCharges';
+import { reportsHref, writeOffsHref } from '@/lib/detailLinks';
 import { capitalizeFirst, formatCurrency, formatNumber, formatYearMonth } from '@/lib/formatters';
 import type { StockWriteOffSummary } from '@/lib/stockWriteOffs';
 import { monthRange } from '@/lib/utils';
 
+/**
+ * The card's charge row from the month's charges (215): null, so no row, when
+ * nothing was charged, before 215, or when the charges could not be read. A
+ * failed charge read never hides the write-offs themselves.
+ */
+export function barWriteOffChargeRow(ledger: ShortageChargeLedger, failed: boolean, shortageCost: number): ShortageChargeTotals | null {
+  if (!ledger.supported || failed) return null;
+  const parts = ledger.rows.flatMap((row) => row.charges.map((part) => ({ salaryEntryId: part.salaryEntryId, amount: part.amount, chargeAmount: part.chargeAmount })));
+  return parts.length > 0 ? monthShortageChargeTotals(shortageCost, parts, ledger.recovered) : null;
+}
+
 interface BarWriteOffsSectionProps {
   /** YYYY-MM shown on the page. */
   month: string;
+  /** The club's business month (YYYY-MM): Write-offs shows only this month. */
+  currentMonth: string;
   summary: StockWriteOffSummary;
+  /**
+   * The month's shortages charged to staff (migration 215,
+   * `monthShortageChargeTotals`); null when none were charged or before 215.
+   */
+  charges?: ShortageChargeTotals | null;
 }
 
 /**
  * The month's bar write-offs at cost: already taken off bar profit, shown here
  * as the month's loss only. The entries themselves live in the write-offs
  * ledger (Reports), which the link opens for this month.
+ *
+ * When some of the month's shortages were charged to staff, one more row says
+ * how much was charged, how much came back (repayments, oldest debt first) and
+ * what is still lost at cost; each opens Write-offs, where the charges are
+ * made (a past month opens that month's write-offs on Reports, which show the
+ * same charges read-only, since Write-offs opens on the current month). Nothing here is taken off owner money: the write-off cost is already
+ * in bar cost, and a repayment from salary already lowers salary cash.
  */
-export function BarWriteOffsSection({ month, summary }: BarWriteOffsSectionProps) {
+export function BarWriteOffsSection({ month, currentMonth, summary, charges = null }: BarWriteOffsSectionProps) {
   const t = useTranslations('moneyTaken');
   const tcs = useTranslations('closingStock');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
+  const monthWriteOffsHref = reportsHref(monthRange(month), { view: 'writeOffs' });
+  const chargesHref = month === currentMonth ? writeOffsHref() : monthWriteOffsHref;
   const kinds = (['shortage', 'expired'] as const).filter((kind) => summary.byKind[kind].quantity > 0);
 
   return (
@@ -38,7 +67,7 @@ export function BarWriteOffsSection({ month, summary }: BarWriteOffsSectionProps
           />
         </div>
         <ButtonLink
-          href={reportsHref(monthRange(month), { view: 'writeOffs' })}
+          href={monthWriteOffsHref}
           variant="ghost"
           size="sm"
           className="shrink-0 self-start"
@@ -71,6 +100,17 @@ export function BarWriteOffsSection({ month, summary }: BarWriteOffsSectionProps
             </div>
           ))}
         </dl>
+      )}
+
+      {summary.entries.length > 0 && charges && charges.charged > 0 && (
+        <section className="border-t border-gray-100 px-4 py-4 sm:px-5" aria-label={t('writeOffsChargedTitle')}>
+          <p className="micro-label">{t('writeOffsChargedTitle')}</p>
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+            <StatTile variant="soft" size="sm" label={t('writeOffsCharged')} value={formatCurrency(charges.charged)} unit={tc('currency')} href={chargesHref} />
+            <StatTile variant="soft" size="sm" label={t('writeOffsRecovered')} value={formatCurrency(charges.recovered)} unit={tc('currency')} tone="success" href={chargesHref} />
+            <StatTile variant="soft" size="sm" label={t('writeOffsStillLost')} value={formatCurrency(charges.stillLost)} unit={tc('currency')} tone={charges.stillLost > 0 ? 'danger' : 'muted'} href={chargesHref} />
+          </div>
+        </section>
       )}
     </>
   );

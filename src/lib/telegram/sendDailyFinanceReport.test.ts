@@ -24,6 +24,8 @@ vi.mock('./dailyFinanceReportImage', () => ({
   renderDailyFinanceReportPng: vi.fn().mockResolvedValue(null),
   renderMonthlyFinanceReportPng: vi.fn().mockResolvedValue(null),
   renderForecastReportPng: vi.fn().mockResolvedValue(null),
+  // The write-offs image exists only on days with write-offs, as the real one.
+  renderStockAdjustmentsReportPng: vi.fn(async (input: { stockWriteOffs?: unknown[] }) => (input.stockWriteOffs?.length ? Buffer.from([0x89]) : null)),
 }));
 
 type RecordedQuery = { table: string; select?: string; filters: string[] };
@@ -53,6 +55,7 @@ function recordingClient(
         neq: (column: string, value: unknown) => { recorded.filters.push(`${column}!=${value}`); return query; },
         in: (column: string, values: unknown[]) => { recorded.filters.push(`${column} in ${values.join('|')}`); return query; },
         or: (filter: string) => { recorded.filters.push(`or(${filter})`); return query; },
+        is: (column: string, value: unknown) => { recorded.filters.push(`${column} is ${value}`); return query; },
         order: () => query,
         range: async () => {
           const error = readError(recorded);
@@ -244,6 +247,80 @@ describe('buildDailyFinanceTelegramReport where the money is', () => {
 
     expect(report.caption).not.toMatch(/У администратора|Собрано|В резерве|Всего денег/);
     expect(report.message).toContain('📊 Ежедневный финансовый отчёт');
+    errorSpy.mockRestore();
+  });
+});
+
+describe('buildDailyFinanceTelegramReport shortages charged to employees (215)', () => {
+  const date = '2026-12-08';
+  // Two shortages that day; Bobur's charge also covers the 9th, Izzat's was deleted on Salaries.
+  const tableRows = {
+    daily_stock_counts: (query: RecordedQuery) => (query.select?.includes('adjustment_reason') ? [
+      { product_id: 'cola', adjustment_quantity: -10, adjustment_reason: 'shortage', cost_price: 6_000, products: { name: 'Cola' } },
+      { product_id: 'chips', adjustment_quantity: -5, adjustment_reason: 'shortage', cost_price: 2_000, products: { name: 'Chips' } },
+    ] : []),
+    stock_shortage_charge_lines: (query: RecordedQuery) => (query.filters.includes(`stock_date=${date}`)
+      ? [{ charge_id: 'c1' }, { charge_id: 'c1' }, { charge_id: 'c2' }, { charge_id: 'c3' }]
+      : [
+        { charge_id: 'c1', stock_date: date, amount: 90_000 },
+        { charge_id: 'c1', stock_date: '2026-12-09', amount: 10_000 },
+        { charge_id: 'c2', stock_date: date, amount: 15_000 },
+        { charge_id: 'c3', stock_date: date, amount: 50_000 },
+      ]),
+    stock_shortage_charges: [
+      { id: 'c1', employee_id: 'bobur', salary_entry_id: 'e1', amount: 100_000 },
+      { id: 'c2', employee_id: 'aziz', salary_entry_id: 'e2', amount: 15_000 },
+      { id: 'c3', employee_id: 'izzat', salary_entry_id: 'e3', amount: 50_000 },
+    ],
+    salary_entries: [{ id: 'e1' }, { id: 'e2' }],
+    salary_employees: [{ id: 'bobur', name: 'Bobur' }, { id: 'aziz', name: 'Aziz' }, { id: 'izzat', name: 'Izzat' }],
+  };
+  const line = '👤 На сотрудников: 105 000 UZS (Bobur, Aziz)';
+
+  it('says how much of the day\'s shortages was charged and to whom, in the caption, the write-offs caption and the text', async () => {
+    const { client, queries } = recordingClient({ id: 'club', name: 'Pixel' }, null, tableRows);
+    const report = await buildDailyFinanceTelegramReport(client, { businessDate: date, chatId: '-1001', clubId: 'club' });
+
+    // Bobur: 90 % of 100 000 on the 8th; Aziz 15 000; Izzat's charge is deleted and left out.
+    const caption = report.caption.split('\n');
+    expect(caption[caption.indexOf('🗑 Списания бара: 70 000 UZS') + 1]).toBe(line);
+    expect(report.message).toContain(`  • Chips — недостача: 5 шт., 10 000 UZS\n${line}`);
+    expect(report.adjustmentsImage?.caption.split('\n')).toEqual([
+      '🗑 Списания и корректировки бара',
+      'Рабочий день: 8 декабря 2026',
+      'Списано: 15 шт., убыток 70 000 UZS',
+      line,
+    ]);
+    // Every charge read is the club's, through the service client's plain table reads.
+    const chargeReads = queries.filter((query) => query.table.startsWith('stock_shortage_charge') || query.table.startsWith('salary_'));
+    expect(chargeReads.length).toBe(5);
+    expect(chargeReads.every((query) => query.filters.includes('club_id=club'))).toBe(true);
+    expect(queries).toContainEqual(expect.objectContaining({ table: 'salary_entries', filters: expect.arrayContaining(['deleted_at is null']) }));
+  });
+
+  it('leaves the line out, and still sends the report, when nothing that day was charged or the charges cannot be read', async () => {
+    const none = recordingClient({ id: 'club', name: 'Pixel' }, null, { ...tableRows, stock_shortage_charge_lines: [] });
+    const quiet = await buildDailyFinanceTelegramReport(none.client, { businessDate: date, chatId: '-1001', clubId: 'club' });
+    expect(quiet.caption).toContain('🗑 Списания бара: 70 000 UZS');
+    expect(quiet.caption).not.toContain('На сотрудников');
+    expect(none.queries.filter((query) => query.table === 'stock_shortage_charges')).toHaveLength(0);
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failing = recordingClient({ id: 'club', name: 'Pixel' }, null, tableRows, {}, (query) => (
+      query.table === 'salary_employees' ? { code: '42501', message: 'permission denied' } : null));
+    const report = await buildDailyFinanceTelegramReport(failing.client, { businessDate: date, chatId: '-1001', clubId: 'club' });
+    expect(report.caption).toContain('🗑 Списания бара: 70 000 UZS');
+    expect(report.caption).not.toContain('На сотрудников');
+    expect(report.message).not.toContain('На сотрудников');
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('shortage charges unavailable'), expect.anything());
+
+    // A database before 215: the table is missing, and nothing is logged as a failure.
+    errorSpy.mockClear();
+    const before = recordingClient({ id: 'club', name: 'Pixel' }, null, tableRows, {}, (query) => (
+      query.table === 'stock_shortage_charge_lines' ? { code: 'PGRST205', message: 'Could not find the table public.stock_shortage_charge_lines' } : null));
+    const old = await buildDailyFinanceTelegramReport(before.client, { businessDate: date, chatId: '-1001', clubId: 'club' });
+    expect(old.caption).not.toContain('На сотрудников');
+    expect(errorSpy).not.toHaveBeenCalledWith(expect.stringContaining('shortage charges unavailable'), expect.anything());
     errorSpy.mockRestore();
   });
 });

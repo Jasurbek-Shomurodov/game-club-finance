@@ -1027,6 +1027,7 @@
       "chargedTotal": "Xodimlarga yozilgan",
       "recovered": "Qaytgan {amount}",
       "chargedTo": "Kim javob beradi",
+      "chargedToNames": "Javobgar: {names}",
       "partValue": "{amount} · {units} {basis}",
       "foundLater": "Bu mahsulotdan {units} keyinroq topildi ({dates}). Agar kamomad sanoq xatosi bo‘lsa, yozuvni xodim sahifasida o‘chiring.",
       "errors": {
@@ -1869,6 +1870,10 @@
     "writeOffsAll": "Barcha hisobdan chiqarishlar",
     "writeOffsEmpty": "Bu oy bar hisobdan chiqarishlari yo‘q",
     "writeOffsLoss": "Tannarx bo‘yicha zarar",
+    "writeOffsChargedTitle": "Xodimlarga yozilgan kamomadlar",
+    "writeOffsCharged": "Yozildi",
+    "writeOffsRecovered": "Qaytdi",
+    "writeOffsStillLost": "Hali yo'qotilgan",
     "heroWriteOffs": "Bar hisobdan chiqarishlari",
     "historyFilter": "Qaysi manbadan yechilganini ko‘rsatish",
     "historyEntries": "{count, plural, other {# ta yozuv}}",

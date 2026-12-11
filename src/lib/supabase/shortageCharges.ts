@@ -2,14 +2,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from './pagination';
 import { isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
 import { rateInForce, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
-import { recoveredByCharge, type ShortageChargeBasis } from '@/lib/calculations/shortageCharges';
+import { recoveredByCharge, shortageChargesOfDay, type ShortageChargeBasis } from '@/lib/calculations/shortageCharges';
 
 /**
  * Bar shortages charged to employees (migration 215,
  * docs/plans/shortage-charged-to-employee.md). Every read here is the owner's:
- * the charge tables and `get_stock_shortage_charges` refuse anyone else. Each
- * read answers "unavailable" (`supported: false`) on a database before 215, so
- * the ledger then simply shows no charge status.
+ * the charge tables and `get_stock_shortage_charges` refuse anyone else, except
+ * `fetchShortageChargesOfDay`, which the daily report runs with the service
+ * client. Each read answers "unavailable" (`supported: false`, or null) on a
+ * database before 215, so the ledger then simply shows no charge status.
  */
 
 /** One live charge's part on one stock row (`get_stock_shortage_charges`). */
@@ -116,6 +117,58 @@ export async function fetchShortageChargeLedger(
     .order('id'));
   if (debts.error) throw debts.error;
   return { supported: true, rows, recovered: recoveredByCharge(debts.data ?? [], today) };
+}
+
+/**
+ * What live charges put on one day's shortages, for the daily Telegram report
+ * (`shortageChargesOfDay`): read straight from the charge tables, because the
+ * cron runs with the service client and `get_stock_shortage_charges` answers
+ * only a signed-in owner. Every read names `clubId`. Null when nothing of that
+ * day is charged, or on a database before 215; any other failure throws and
+ * the report leaves the line out.
+ */
+export async function fetchShortageChargesOfDay(
+  db: SupabaseClient, clubId: string, date: string,
+): Promise<{ amount: number; names: string[] } | null> {
+  const dayLines = await fetchAllRows<{ charge_id: string }>(() => db.from('stock_shortage_charge_lines')
+    .select('charge_id').eq('club_id', clubId).eq('stock_date', date).order('id'));
+  if (dayLines.error) {
+    if (isMissingDatabaseTable(dayLines.error, 'stock_shortage_charge_lines')) return null;
+    throw dayLines.error;
+  }
+  const chargeIds = [...new Set((dayLines.data ?? []).map((line) => line.charge_id))];
+  if (chargeIds.length === 0) return null;
+  // A charge's money is spread over all its lines, so its other days are read too.
+  const [charges, lines] = await Promise.all([
+    fetchAllRows<{ id: string; employee_id: string; salary_entry_id: string; amount: number | string }>(() => db.from('stock_shortage_charges')
+      .select('id,employee_id,salary_entry_id,amount').eq('club_id', clubId).in('id', chargeIds).order('id')),
+    fetchAllRows<{ charge_id: string; stock_date: string; amount: number | string }>(() => db.from('stock_shortage_charge_lines')
+      .select('charge_id,stock_date,amount').eq('club_id', clubId).in('charge_id', chargeIds).order('id')),
+  ]);
+  if (charges.error) throw charges.error;
+  if (lines.error) throw lines.error;
+  const chargeRows = charges.data ?? [];
+  if (chargeRows.length === 0) return null;
+  // A charge is live while its salary entry is not deleted (215).
+  const [entries, employees] = await Promise.all([
+    fetchAllRows<{ id: string }>(() => db.from('salary_entries')
+      .select('id').eq('club_id', clubId).in('id', chargeRows.map((charge) => charge.salary_entry_id)).is('deleted_at', null).order('id')),
+    fetchAllRows<{ id: string; name: string }>(() => db.from('salary_employees')
+      .select('id,name').eq('club_id', clubId).in('id', [...new Set(chargeRows.map((charge) => charge.employee_id))]).order('id')),
+  ]);
+  if (entries.error) throw entries.error;
+  if (employees.error) throw employees.error;
+  const live = new Set((entries.data ?? []).map((entry) => entry.id));
+  const names = new Map((employees.data ?? []).map((employee) => [employee.id, employee.name]));
+  return shortageChargesOfDay(
+    date,
+    chargeRows.filter((charge) => live.has(charge.salary_entry_id)).map((charge) => ({
+      id: charge.id,
+      employeeName: names.get(charge.employee_id) ?? '',
+      amount: Number(charge.amount) || 0,
+    })),
+    (lines.data ?? []).map((line) => ({ chargeId: line.charge_id, stockDate: String(line.stock_date).slice(0, 10), amount: Number(line.amount) || 0 })),
+  );
 }
 
 /** A person the charge sheet offers: active today, joined by today. */

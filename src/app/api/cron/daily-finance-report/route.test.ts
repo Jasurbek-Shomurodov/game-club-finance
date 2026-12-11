@@ -712,6 +712,30 @@ describe('daily finance report cron route', () => {
     });
   });
 
+  it('carries the day\'s shortages charged to employees in the album caption and the write-offs image caption, once', async () => {
+    const charged = '👤 На сотрудников: 1 250 000 UZS (Бобур, Иззат)';
+    const report = {
+      clubId: CLUB_ID,
+      chatId: '-1001',
+      businessDate: '2026-08-26',
+      message: `report\n${charged}`,
+      caption: `🗑 Списания бара: 70 000 UZS\n${charged}`,
+      imagePng: Buffer.from('png'),
+      imageFileName: 'report.png',
+      adjustmentsImage: { png: Buffer.from('write-offs'), fileName: 'write-offs.png', caption: `🗑 Списания и корректировки бара\n${charged}` },
+    };
+    mocks.buildReport.mockResolvedValue(report);
+    await GET(cronRequest('?date=2026-08-26&target=pixel'));
+    expect(mocks.sendTelegramPhotoAlbum).toHaveBeenCalledOnce();
+    expect(mocks.sendTelegramPhotoAlbum).toHaveBeenCalledWith(expect.objectContaining({ caption: `🗑 Списания бара: 70 000 UZS\n${charged}` }));
+
+    // When the report itself falls back to text, the write-offs image follows with its own caption.
+    mocks.buildReport.mockResolvedValue({ ...report, imagePng: null });
+    await GET(cronRequest('?date=2026-08-27&target=pixel'));
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining(charged) }));
+    expect(mocks.sendTelegramPhoto).toHaveBeenCalledWith(expect.objectContaining({ caption: `🗑 Списания и корректировки бара\n${charged}` }));
+  });
+
   it('sends a single photo when the day had no write-offs or corrections', async () => {
     await GET(cronRequest('?date=2026-08-26&target=pixel'));
     expect(mocks.sendTelegramPhotoAlbum).not.toHaveBeenCalled();

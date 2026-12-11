@@ -1,7 +1,10 @@
 # Bar shortages charged to an employee as a debt
 
-Status: asked for by the owner 10 December 2026 ("assign these write-offs
-shortages to an employee as a debt"); design choices approved the same day.
+Status: shipped. Asked for by the owner 10 December 2026 ("assign these
+write-offs shortages to an employee as a debt"); design choices approved the
+same day. Slice 1 `c447dd3` (migration 215, calculations), slice 2 `0e12a12`
+(charge from Write-offs, Salaries, notice), slice 3 (Owner Profit line,
+Reports → Write-offs read-only status, daily report line, docs).
 
 ## Goal and flow
 

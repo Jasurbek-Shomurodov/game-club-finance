@@ -349,6 +349,7 @@ describe('daily finance report image', () => {
         productName: `Item ${index}`, kind: 'shortage' as const, note: '', quantity: 1, cost: 1_000,
       })),
       stockCorrections: [{ productName: 'Snickers', note: 'в коробке', quantity: 4, value: 16_000 }],
+      stockShortageCharges: { amount: 1_250_000, names: ['Бобур', 'Иззат Ёқубов'] },
       // The month image's "where the money is": a till below zero and dollars in the reserve.
       moneyWhereabouts: { kassa: -1_481_000, collected: 21_300_000, reserveSums: 152_750_000, reserveUsd: 546.92, totalSums: 172_569_000 },
       collectedMoney: { collected: 40_000_000, spent: 11_500_000, toReserve: 7_200_000 },
@@ -386,6 +387,18 @@ describe('daily finance report image', () => {
     expect(await renderStockAdjustmentsReportPng({ ...reportInput(), stockWriteOffs: [], stockCorrections: [] })).toBeNull();
     const png = await renderStockAdjustmentsReportPng({ ...reportInput(), stockWriteOffs, stockCorrections });
     expect((await sharp(png!).metadata()).format).toBe('png');
+  });
+
+  it('says on the write-offs card how much of the day\'s shortages was charged and to whom (215)', () => {
+    const stockWriteOffs = [{ productName: 'Coca cola', kind: 'shortage' as const, note: '', quantity: 2, cost: 11749 }];
+    const plain = buildStockAdjustmentsReportSvg({ ...reportInput(), stockWriteOffs });
+    expect(plain).not.toContain('НА СОТРУДНИКОВ');
+    const svg = buildStockAdjustmentsReportSvg({ ...reportInput(), stockWriteOffs, stockShortageCharges: { amount: 1_250_000, names: ['Бобур', 'Иззат'] } });
+    expect(svg).toContain('НА СОТРУДНИКОВ · 1 250 000 UZS');
+    expect(svg).toContain('Бобур, Иззат');
+    // The card grows by the line, so the image does too.
+    const height = (value: string) => Number(/height="(\d+)"/.exec(value)?.[1]);
+    expect(height(svg)).toBe(height(plain) + 44);
   });
 
   it('shows only the corrections list when nothing was written off', () => {

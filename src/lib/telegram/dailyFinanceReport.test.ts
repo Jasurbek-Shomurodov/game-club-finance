@@ -847,6 +847,36 @@ describe('stock corrections in the daily report', () => {
       'Корректировки: +3 шт. (больше ожидаемого)',
     ]);
   });
+
+  it('adds one line for the day\'s shortages charged to employees, and none when nothing was charged (215)', () => {
+    const base = {
+      businessDate: '2026-11-18', businessDateLabel: '18 ноября 2026', clubName: 'Club',
+      cashRows: [], stockRows: [], stockPurchaseRows: [], expenseRows: [], debtRows: [], writeOffRows: rows,
+    };
+    const line = '👤 На сотрудников: 1 250 000 UZS (Бобур, Иззат)';
+    const charged = buildDailyFinanceReportInput({ ...base, shortageCharges: { amount: 1_250_000, names: ['Бобур', 'Иззат'] } } as never);
+    expect(formatRussianStockAdjustmentsCaption(charged).split('\n')).toEqual([
+      '🗑 Списания и корректировки бара',
+      'Рабочий день: 18 ноября 2026',
+      'Списано: 2 шт., убыток 10 000 UZS',
+      line,
+      'Корректировки: +3 шт. (больше ожидаемого)',
+    ]);
+    const caption = formatRussianDailyFinanceReportCaption(charged).split('\n');
+    expect(caption[caption.indexOf('🗑 Списания бара: 10 000 UZS') + 1]).toBe(line);
+    expect(formatRussianDailyFinanceReport(charged)).toContain(`  • Cola — недостача: 2 шт., 10 000 UZS\n${line}\n`);
+
+    for (const shortageCharges of [undefined, null, { amount: 0, names: [] }]) {
+      const input = buildDailyFinanceReportInput({ ...base, shortageCharges } as never);
+      expect(input.stockShortageCharges).toBeUndefined();
+      for (const text of [formatRussianStockAdjustmentsCaption(input), formatRussianDailyFinanceReportCaption(input), formatRussianDailyFinanceReport(input)]) {
+        expect(text).not.toContain('На сотрудников');
+      }
+    }
+    // The line belongs to the write-offs: with none listed it is not printed.
+    const noWriteOffs = buildDailyFinanceReportInput({ ...base, writeOffRows: undefined, shortageCharges: { amount: 5_000, names: ['Бобур'] } } as never);
+    expect(formatRussianDailyFinanceReportCaption(noWriteOffs)).not.toContain('На сотрудников');
+  });
 });
 
 describe('nextDailyReportBusinessDateIso', () => {

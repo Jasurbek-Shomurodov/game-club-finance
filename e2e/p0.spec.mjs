@@ -1034,6 +1034,21 @@ test.describe('as an admin', () => {
       });
       expect(reducedCharged.ok).toBe(false);
 
+      // Reports' Write-offs tab shows the charge read-only: status and names, no charge action.
+      await owner.goto(`/reports?from=${today}&to=${today}&view=writeOffs`);
+      await expect(owner.getByRole('cell', { name: products.cola.name }).first()).toBeVisible();
+      await expect.poll(() => pageText(owner)).toContain('Charged to E2E Dilshod');
+      await expect(owner.getByRole('button', { name: 'Charge to employee' })).toHaveCount(0);
+
+      // Owner Profit's write-offs card says what was charged, what came back and what is still lost.
+      await owner.goto('/money-taken');
+      // (Amounts are left loose: other tests may charge shortages of the same month.)
+      const chargedRow = owner.getByRole('region', { name: 'Shortages charged to staff' });
+      await expect(chargedRow).toBeVisible();
+      for (const label of ['Charged', 'Recovered', 'Still lost']) {
+        await expect(chargedRow.getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute('href', '/write-offs');
+      }
+
       await owner.goto(`/salaries/employees/${employee}`);
       const owes = owner.locator('#main-content').getByRole('button', { name: /Owes/ });
       await expect(owes).toContainText(uzs(charge));

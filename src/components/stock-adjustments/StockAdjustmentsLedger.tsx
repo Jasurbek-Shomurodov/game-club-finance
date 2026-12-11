@@ -99,18 +99,21 @@ const entryKey = (entry: StockAdjustmentEntry) => writeOffEntryKey(entry);
  * Money (value at cost) is the owner's to see; everyone else reads units.
  * `refreshKey` reloads the period after the caller saves an adjustment.
  *
- * `chargeToday` (the owner on Write-offs only, migration 215) adds who
- * answers for each shortage: a status per shortage row, a "Not charged"
- * filter, "Charge to employee" actions and a "Charged to staff" figure. It is
- * the club's business date, the latest day a charge can be dated.
+ * `chargeToday` (the owner only, migration 215) adds who answers for each
+ * shortage: a status and the names charged per shortage row, a "Not charged"
+ * filter, a "Charged to staff" figure and, unless `chargeReadOnly`, "Charge to
+ * employee" actions. It is the club's business date: the latest day a charge
+ * can be dated, and the day recoveries are counted through. Write-offs
+ * charges; Reports' Write-offs tab passes `chargeReadOnly` and only reads.
  */
-export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey = 0, chargeToday = null }: {
+export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey = 0, chargeToday = null, chargeReadOnly = false }: {
   clubId: string | null;
   from: string;
   to: string;
   showCost: boolean;
   refreshKey?: number;
   chargeToday?: string | null;
+  chargeReadOnly?: boolean;
 }) {
   const t = useTranslations('writeOffs');
   const tcs = useTranslations('closingStock');
@@ -122,7 +125,9 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
   const [chargeLines, setChargeLines] = useState<ShortageChargeLine[] | null>(null);
   const [chargedCount, setChargedCount] = useState(0);
   const { showToast, toastElement } = useToast();
-  const canCharge = Boolean(showCost && chargeToday && clubId);
+  // The owner sees who answers for each shortage; only Write-offs (not read-only) charges.
+  const showCharges = Boolean(showCost && chargeToday && clubId);
+  const canCharge = showCharges && !chargeReadOnly;
 
   const load = useCallback(async () => {
     if (!clubId) return EMPTY;
@@ -150,16 +155,18 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     void chargedCount;
     return fetchShortageChargeLedger(createClient(), clubId, from, to, chargeToday);
   }, [clubId, from, to, chargeToday, refreshKey, chargedCount]);
-  const charges = useClubQuery(canCharge ? loadCharges : null, EMPTY_SHORTAGE_CHARGE_LEDGER);
-  const charging = canCharge && charges.data.supported && !charges.error;
+  const charges = useClubQuery(showCharges ? loadCharges : null, EMPTY_SHORTAGE_CHARGE_LEDGER);
+  const charging = showCharges && charges.data.supported && !charges.error;
   // The figure holds its place while charges load; before 215 (or when they fail) it is left out.
-  const showChargedFigure = canCharge && (charges.loading || charging);
+  const showChargedFigure = showCharges && (charges.loading || charging);
   const chargeRows = useMemo(() => new Map<string, StockShortageChargeRow>(
     charges.data.rows.map((row) => [shortageChargeRowKey(row), row]),
   ), [charges.data.rows]);
   const chargeOf = (entry: StockAdjustmentEntry) => (charging && entry.group === 'shortage' ? chargeRows.get(shortageChargeRowKey(entry)) ?? null : null);
   const statusOf = (entry: StockAdjustmentEntry) => (charging && entry.group === 'shortage'
     ? shortageChargeStatus(entry.quantity, chargeOf(entry)?.chargedUnits ?? 0) : null);
+  /** The people a shortage row is charged to, each once, in the order they were charged. */
+  const chargedNames = (entry: StockAdjustmentEntry) => [...new Set((chargeOf(entry)?.charges ?? []).map((part) => part.employeeName || '—'))];
   const unitsLeft = (entry: StockAdjustmentEntry) => (charging && entry.group === 'shortage'
     ? chargeableUnits(entry.quantity, chargeOf(entry)?.chargedUnits ?? 0) : 0);
   const chargedTotals = useMemo(() => shortageChargePartsTotals(
@@ -191,7 +198,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       salePrice: entry.unitSalePrice,
       costPrice: entry.unitCost,
     }));
-  const chargeableShown = charging ? linesOf(entries) : [];
+  const chargeableShown = charging && canCharge ? linesOf(entries) : [];
   // One save takes at most SHORTAGE_CHARGE_MAX_LINES rows; above it the owner narrows the filter first.
   const tooManyToCharge = chargeableShown.length > SHORTAGE_CHARGE_MAX_LINES;
   const dayLines = (date: string) => linesOf(summary.entries.filter((entry) => entry.date === date));
@@ -250,11 +257,15 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       className: 'w-36',
       render: (row) => {
         const status = statusOf(row);
+        const names = chargedNames(row);
         return (
           <span className="flex flex-wrap items-center gap-1">
             <Badge variant={writeOffKindVariant(row.kind === 'other' && row.sign === 1 ? 'correction' : row.kind)} size="sm">{groupLabel(row.group)}</Badge>
-            {/* Who answers for a shortage (215), for the owner on Write-offs. */}
+            {/* Who answers for a shortage (215), for the owner. */}
             {status && <Badge variant={CHARGE_STATUS_BADGE[status]} size="sm">{t(`charge.status.${status}`)}</Badge>}
+            {names.length > 0 && (
+              <span className="basis-full text-xs text-gray-500">{t('charge.chargedToNames', { names: names.join(', ') })}</span>
+            )}
           </span>
         );
       },
@@ -492,9 +503,9 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           status: statusOf(selected),
           parts: chargeOf(selected)?.charges ?? [],
           foundLater: unitsFoundLater(summary.entries, selected),
-          onCharge: unitsLeft(selected) > 0 ? () => openCharge(linesOf([selected])) : undefined,
+          onCharge: canCharge && unitsLeft(selected) > 0 ? () => openCharge(linesOf([selected])) : undefined,
           dayCount: dayLines(selected.date).length,
-          onChargeDay: dayLines(selected.date).length > 1 ? () => openCharge(dayLines(selected.date)) : undefined,
+          onChargeDay: canCharge && dayLines(selected.date).length > 1 ? () => openCharge(dayLines(selected.date)) : undefined,
         } : undefined}
       />
       {canCharge && clubId && chargeToday && (

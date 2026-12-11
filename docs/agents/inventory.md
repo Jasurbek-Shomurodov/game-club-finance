@@ -203,6 +203,35 @@ saves just the one product's row; past days are corrected on Closing Stock.
 The cost, the closing-page KPI, the row badge and the Reports tab stay
 owner-only.
 
+## Bar shortages charged to employees (migration 215)
+
+The owner can make staff answer for missing bar units without touching the
+stock count: on `/write-offs` a shortage row (negative adjustment, reason
+`shortage`) is charged to one or more employees as a debt. Expired units,
+corrections and free-text adjustments cannot be charged. The charge is its own
+append-only ledger (`stock_shortage_charges` per person, `stock_shortage_charge_lines`
+per stock row) pointing at the write-off; only `charge_stock_shortage` writes
+it, and a guard on `daily_stock_counts` refuses reducing, removing or switching
+a shortage below its live charged units (adding units is fine and reads
+"Partly charged").
+
+```text
+unit price   = saved count's sale_price ('sale', default) or cost_price ('cost')
+charge total = round(sum(units x unit price))              -- whole UZS
+shares       = whole UZS per person, sum <= total          -- the rest stays the club's loss
+row status   = not / partly / fully charged (shortageChargeStatus)
+```
+
+Each person's share is a `shortage_charge` salary entry in the same "owes" pot
+as an employee loan, repaid by loan repayments (see `domain-finance.md`).
+Bar cost and bar profit do not change: the write-off cost stays in `bar_cost`.
+Where it shows: the Write-offs ledger (status, names, "Charged to staff",
+charging), Reports → Write-offs (the same, read-only), Owner Profit's
+write-offs card (charged, recovered, still lost) and the daily Telegram
+report's write-offs (`👤 На сотрудников`). Formulas live in
+`src/lib/calculations/shortageCharges.ts`; reads in
+`src/lib/supabase/shortageCharges.ts`.
+
 ## Historical snapshot rule
 
 For an open business day, purchases are the live source of `added_today`. Once a

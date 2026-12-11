@@ -246,6 +246,29 @@ A new shortage is posted once (through `/api/cash-shortages`) to the club's
 owners-only Telegram group (`TELEGRAM_<TARGET>_OWNER_CHAT_ID`), never to the
 club group that admins read; without that group nothing is sent.
 
+## Bar shortages charged to employees
+
+A bar shortage (missing stock, see `inventory.md`) can be charged to employees
+as a debt (migration 215). It is not a fine and not an expense: each person's
+share is a `salary_entries` row of kind `shortage_charge` with no expense and
+no cash move, counted with employee loans in what they owe.
+
+```text
+owes(employee) = live loans + live shortage charges - live loan repayments
+earned, paid, salary balance, KPI, bar cost, bar profit = unchanged by a charge
+recovered(charge) = its share of the employee's live repayments, matched to
+                    their loans and charges oldest first (recoveredByCharge)
+still lost (period) = shortage write-off cost - recovered, never below 0
+```
+
+A repayment "from salary" counts as salary paid with no cash leaving, so the
+recovery already shows as lower salary cash; one "to the owner" is cash the
+owner received. So nothing is subtracted from owner money a second time: the
+write-off cost is already in bar cost, and Owner Profit's charged / recovered /
+still lost line (`monthShortageChargeTotals`) is display only, as cash
+shortages' "actually lost" is. A charge is reversed only by deleting its salary
+entry (refused while repayments cover it).
+
 ## Owner reserve
 
 The owner reserve (migration 136) is owner profit set aside in the club instead

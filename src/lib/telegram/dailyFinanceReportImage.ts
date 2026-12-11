@@ -10,7 +10,7 @@ import { layoutSankey } from '../sankeyLayout';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { MoneyCheck } from '../calculations/moneyChecks';
 import type { MoneyWhereabouts } from '../calculations/collectedMoney';
-import { hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
+import { hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
 import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
 const WIDTH = 1600;
@@ -690,13 +690,20 @@ const GLYPH_TRASH = '<line x1="-14" y1="-9" x2="14" y2="-9"/><path d="M-5,-9 V-1
 /** Most rows each list of the write-offs image shows before "и ещё N". */
 const ADJUSTMENT_MAX_ITEMS = 30;
 
-/** Bar units written off (shortage/expired) on the report date; their cost is in bar cost. */
-function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number): { svg: string; height: number } {
+/**
+ * Bar units written off (shortage/expired) on the report date; their cost is
+ * in bar cost. When some of the day's shortages were charged to employees
+ * (215), a last line says how much and to whom (the caption's
+ * `👤 На сотрудников`, without the emoji the bundled font cannot draw).
+ */
+function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, charges?: DailyFinanceShortageCharges): { svg: string; height: number } {
   const visible = items.slice(0, ADJUSTMENT_MAX_ITEMS);
   const hidden = items.length - visible.length;
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
-  const height = 96 + visible.length * PROMO_ROW_HEIGHT + (hidden > 0 ? 36 : 0) + 16;
+  const charged = charges?.names.length ? charges : null;
+  const listHeight = 96 + visible.length * PROMO_ROW_HEIGHT + (hidden > 0 ? 36 : 0);
+  const height = listHeight + (charged ? 44 : 0) + 16;
   const x = PAGE_X + 28;
   const right = WIDTH - PAGE_X - 28;
   const itemsSvg = visible.map((item, index) => {
@@ -709,6 +716,12 @@ function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number): { 
   const more = hidden > 0
     ? `<text x="${x}" y="${y + 100 + visible.length * PROMO_ROW_HEIGHT}" font-size="18" fill="${MUTED}">и ещё ${hidden} — см. «Отчёты / Списания» в приложении</text>`
     : '';
+  const chargedY = y + listHeight + 20;
+  const chargedSvg = charged
+    ? `<line x1="${x}" y1="${chargedY - 30}" x2="${right}" y2="${chargedY - 30}" stroke="#4A2925" stroke-width="2"/>
+    <text x="${x}" y="${chargedY}" font-size="20" font-weight="800" fill="${INK}">НА СОТРУДНИКОВ · ${escapeXml(money(charged.amount))}</text>
+    <text x="${right}" y="${chargedY}" text-anchor="end" font-size="18" fill="${MUTED}">${escapeXml(truncate(charged.names.join(', '), 70))}</text>`
+    : '';
 
   return {
     height,
@@ -717,7 +730,8 @@ function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number): { 
     <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">СПИСАНИЯ БАРА · ${escapeXml(lowStockQuantity(units))} шт.</text>
     <text x="${right}" y="${y + 51}" text-anchor="end" font-size="16" fill="${MUTED}">убыток ${escapeXml(money(cost))} · вычтен из прибыли бара</text>
     ${itemsSvg}
-    ${more}`,
+    ${more}
+    ${chargedSvg}`,
   };
 }
 
@@ -784,7 +798,7 @@ export function buildStockAdjustmentsReportSvg(input: DailyFinanceReportInput): 
   const tileWidth = (PAGE_WIDTH - 2 * 24) / 3;
   const tileX = (index: number) => PAGE_X + index * (tileWidth + 24);
   let y = tilesY + 150 + 24;
-  const writeOffList = writeOffs.length ? stockWriteOffSection(writeOffs, y) : null;
+  const writeOffList = writeOffs.length ? stockWriteOffSection(writeOffs, y, input.stockShortageCharges) : null;
   if (writeOffList) y += writeOffList.height + 24;
   const correctionList = corrections.length ? stockCorrectionSection(corrections, y) : null;
   if (correctionList) y += correctionList.height + 24;

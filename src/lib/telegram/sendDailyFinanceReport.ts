@@ -2,6 +2,7 @@ import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
 import { fetchOwnerReserve } from '@/lib/supabase/ownerMoney';
+import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
 import { reserveHoldingsOn } from '@/lib/calculations/ownerReserve';
 import type { CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -33,6 +34,7 @@ import type {
   DailyFinanceReportDebtPaymentRow,
   DailyFinanceReportDebtRow,
   DailyFinanceGiveawayRow,
+  DailyFinanceShortageCharges,
   DailyFinanceWriteOffRow,
   DailyFinanceReportLaterDebtPaymentRow,
   DailyFinanceWithdrawalRow,
@@ -294,6 +296,25 @@ export async function getStockWriteOffRows(
   } catch (error) {
     console.error('[telegram/daily-finance] stock write-offs unavailable; omitting section:', error);
     return undefined;
+  }
+}
+
+/**
+ * The report date's shortages charged to employees (migration 215), read with
+ * the service client and scoped to the club (`fetchShortageChargesOfDay`).
+ * Best effort: a failure, or a database before 215, only leaves the
+ * `👤 На сотрудников` line out; it never fails or holds the report.
+ */
+export async function getShortageChargesOfDay(
+  supabase: SupabaseClient,
+  clubId: string,
+  businessDate: string,
+): Promise<DailyFinanceShortageCharges | null> {
+  try {
+    return await fetchShortageChargesOfDay(supabase, clubId, businessDate);
+  } catch (error) {
+    console.error('[telegram/daily-finance] shortage charges unavailable; omitting the line:', error);
+    return null;
   }
 }
 
@@ -602,7 +623,7 @@ export async function buildDailyFinanceTelegramReport(
       .order('date', { ascending: true })
       .order('id', { ascending: true }),
   );
-  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, laterDebtPaymentRes, debtRes, lowStockProductRows, giveawayRows, writeOffRows, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows] = await Promise.all([
+  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, laterDebtPaymentRes, debtRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows] = await Promise.all([
     getClub(supabase, clubId),
     windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
@@ -629,6 +650,7 @@ export async function buildDailyFinanceTelegramReport(
     getLowStockProductRows(supabase, clubId),
     getPromoGiveawayRows(supabase, clubId, businessDate),
     getStockWriteOffRows(supabase, clubId, businessDate),
+    getShortageChargesOfDay(supabase, clubId, businessDate),
     getInternetPaymentDay(supabase, clubId),
     fetchReserveMoves(supabase, clubId, windowFrom, businessDate),
     fetchMoneyExchanges(supabase, clubId, monthStart, businessDate),
@@ -707,6 +729,7 @@ export async function buildDailyFinanceTelegramReport(
     lowStockProductRows,
     giveawayRows,
     writeOffRows,
+    shortageCharges,
     internetPaymentDay,
     reserveMoves,
     monthExchangeRows,

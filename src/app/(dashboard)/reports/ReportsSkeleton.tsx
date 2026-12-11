@@ -86,7 +86,8 @@ export function CloseoutTableSkeleton() {
  * Closeout: the four period totals, where the money is (its method lines open
  * each method's breakdown), the day-by-day chart beside the spending donut and
  * the closeout table.
- * Write-offs: the ledger. Keep it in step with ReportsPage and
+ * Write-offs: the owner's ledger (five figures with "Charged to staff", the
+ * chart beside the top products, the table). Keep it in step with ReportsPage and
  * StockAdjustmentsLedger. Collected money is a page of its own (CollectedSkeleton).
  */
 export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
@@ -95,9 +96,20 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
   whereabouts?: 2 | 3;
 }) {
   if (view === 'writeOffs') {
+    // The owner's ledger: losses, shortage, expired, corrections and "Charged to staff" (215),
+    // the day chart beside the products it keeps happening to, then the table.
     return (
       <div className="space-y-5">
-        <MetricGridSkeleton count={3} className={cn(metricGridClassName, 'sm:grid-cols-3 xl:grid-cols-3')} />
+        <MetricGridSkeleton count={5} className={cn(metricGridClassName, 'lg:grid-cols-5')} />
+        <div className="grid gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <InOutChartCardSkeleton />
+          <SkeletonCard>
+            <HeadingSkeleton />
+            <div className="mt-3 space-y-3">
+              {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-10 w-full rounded-lg bg-gray-100" />)}
+            </div>
+          </SkeletonCard>
+        </div>
         <TableSkeleton rows={8} columns={6} />
       </div>
     );

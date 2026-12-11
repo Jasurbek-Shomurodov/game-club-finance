@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import messages from '@/messages/en.json';
 import { ReportsSkeleton } from './ReportsSkeleton';
 
-function render(): string {
+function render(view?: 'writeOffs'): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <ReportsSkeleton />
+      <ReportsSkeleton view={view} />
     </NextIntlClientProvider>,
   );
 }
@@ -27,5 +27,11 @@ describe('ReportsSkeleton', () => {
     const html = render();
     expect(tallTiles(html)).toBe(3);
     expect(shortTiles(html)).toBe(0);
+  });
+
+  it('draws the Write-offs tab as the owner\'s ledger: five figures with "Charged to staff", the chart row and the table', () => {
+    const html = render('writeOffs');
+    expect(html).toContain('lg:grid-cols-5');
+    expect(html).toContain('xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]');
   });
 });

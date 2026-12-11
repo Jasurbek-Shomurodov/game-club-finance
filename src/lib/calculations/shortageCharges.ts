@@ -264,3 +264,69 @@ export function shortageChargeTotals({ shortageCost, charges }: {
   const recovered = money(charges.reduce((sum, charge) => sum + Math.min(Number(charge.recovered), Number(charge.amount)), 0));
   return { charged, recovered, stillLost: Math.max(0, money(Number(shortageCost) - recovered)) };
 }
+
+/**
+ * Owner Profit's line for a month's bar shortages: what was charged to staff
+ * on the month's shortage rows, what came back of it (each charge's
+ * `recoveredByCharge` share spread over its rows like its amount,
+ * `shortageChargePartsTotals`) and what is still lost at cost. Display only:
+ * the write-off cost already sits in bar cost and a repayment from salary
+ * already lowers salary cash, so nothing here is taken off owner money again.
+ */
+export function monthShortageChargeTotals(
+  shortageCost: number,
+  parts: readonly ShortageChargePart[],
+  recovered: Readonly<Record<string, number>>,
+): ShortageChargeTotals {
+  const totals = shortageChargePartsTotals(parts, recovered);
+  return shortageChargeTotals({ shortageCost, charges: [{ amount: totals.charged, recovered: totals.recovered }] });
+}
+
+/** A live charge (its salary entry not deleted) as the daily report reads it. */
+export interface ShortageChargeOfDay {
+  id: string;
+  employeeName: string;
+  /** The person's whole share of the save. */
+  amount: number;
+}
+
+/** One line of a charge: a stock row it covers and that row's value on the charge's basis. */
+export interface ShortageChargeLineOfDay {
+  chargeId: string;
+  stockDate: string;
+  amount: number;
+}
+
+/**
+ * What the live charges put on one day's shortages, for the daily Telegram
+ * report: each charge's money spread over its lines by value (as
+ * `get_stock_shortage_charges` does, migration 215), the day's part summed to
+ * whole UZS, and the names of the people, largest part first. Null when no
+ * live charge covers a shortage of that day. `lines` must hold every line of
+ * the given charges, not only that day's, so a charge that covers several
+ * days counts only its part.
+ */
+export function shortageChargesOfDay(
+  date: string,
+  charges: readonly ShortageChargeOfDay[],
+  lines: readonly ShortageChargeLineOfDay[],
+): { amount: number; names: string[] } | null {
+  const people = new Map<string, number>();
+  let amount = 0;
+  for (const charge of charges) {
+    const own = lines.filter((line) => line.chargeId === charge.id);
+    const onDay = own.filter((line) => line.stockDate === date);
+    if (onDay.length === 0) continue;
+    const whole = own.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
+    const day = onDay.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
+    const part = whole > 0 ? Math.max(0, Number(charge.amount) || 0) * (day / whole) : 0;
+    amount += part;
+    const name = charge.employeeName.trim() || '—';
+    people.set(name, (people.get(name) ?? 0) + part);
+  }
+  if (people.size === 0) return null;
+  const names = [...people.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ru'))
+    .map(([name]) => name);
+  return { amount: Math.round(amount), names };
+}

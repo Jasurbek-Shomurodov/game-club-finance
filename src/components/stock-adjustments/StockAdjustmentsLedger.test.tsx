@@ -24,11 +24,11 @@ const rows: StockWriteOffCountRow[] = [
   { date: '2026-11-13', product_id: 'tea', adjustment_quantity: 5, adjustment_reason: 'correction: recount', cost_price: 3_000, products: { name: 'Tea' } },
 ];
 
-function render(showCost: boolean, chargeToday: string | null = null) {
+function render(showCost: boolean, chargeToday: string | null = null, chargeReadOnly = false) {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent">
-        <StockAdjustmentsLedger clubId="club-1" from="2026-11-01" to="2026-11-30" showCost={showCost} chargeToday={chargeToday} />
+        <StockAdjustmentsLedger clubId="club-1" from="2026-11-01" to="2026-11-30" showCost={showCost} chargeToday={chargeToday} chargeReadOnly={chargeReadOnly} />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   );
@@ -102,10 +102,33 @@ describe('StockAdjustmentsLedger', () => {
     expect(fits).not.toContain('shortage-charge-too-many');
   });
 
+  it('shows the owner on Reports who answers for each shortage, read-only (215)', () => {
+    charges.data = {
+      supported: true,
+      rows: [{
+        date: '2026-11-12', productId: 'coke', chargedUnits: 2, chargedValue: 18_000, chargedAmount: 18_000,
+        charges: [
+          { chargeId: 'c1', batchId: 'b1', salaryEntryId: 'e1', employeeId: 'izzat', employeeName: 'Izzat', basis: 'sale', units: 1, value: 9_000, amount: 9_000, chargeAmount: 9_000, entryDate: '2026-11-12', createdAt: 't1' },
+          { chargeId: 'c2', batchId: 'b1', salaryEntryId: 'e2', employeeId: 'bobur', employeeName: 'Bobur', basis: 'sale', units: 1, value: 9_000, amount: 9_000, chargeAmount: 9_000, entryDate: '2026-11-12', createdAt: 't1' },
+        ],
+      }],
+      recovered: { e1: 9_000 },
+    };
+    const html = render(true, '2026-11-20', true);
+    // Coke is charged to two people; chips is not charged yet.
+    expect(html).toContain('Charged to Izzat, Bobur');
+    expect(html).toMatch(/>Charged<\/span>/);
+    expect(html).toContain('Not charged · 1');
+    expect(html).toContain('Charged to staff');
+    expect(html).toContain('Recovered 9 000');
+    // Charging stays on Write-offs.
+    expect(html).not.toContain('Charge to employee');
+  });
+
   it('keeps charging out of Reports and away from everyone but the owner', () => {
     charges.data = { supported: true, rows: [], recovered: {} };
-    // The owner on Reports' Write-offs tab: no charge date given.
-    for (const html of [render(true), render(false, '2026-11-20')]) {
+    // No charge date given, or not the owner: nothing about charges at all.
+    for (const html of [render(true), render(false, '2026-11-20'), render(false, '2026-11-20', true)]) {
       expect(html).not.toContain('Charged to staff');
       expect(html).not.toContain('Not charged');
       expect(html).not.toContain('Charge to employee');

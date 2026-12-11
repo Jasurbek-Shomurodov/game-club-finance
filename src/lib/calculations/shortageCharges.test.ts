@@ -5,6 +5,7 @@ import {
   allocateShortageChargeUnits,
   chargeableUnits,
   isValidShortageShares,
+  monthShortageChargeTotals,
   outstandingDebtSplit,
   recoveredByCharge,
   shortageChargeStatus,
@@ -12,6 +13,7 @@ import {
   shortageChargePartsTotals,
   shortageChargeTotals,
   shortageChargeUnitPrice,
+  shortageChargesOfDay,
   splitShares,
   stockShortageUnits,
   unassignedShortageAmount,
@@ -206,5 +208,51 @@ describe('shortageChargeTotals', () => {
     expect(shortageChargeTotals({ shortageCost: 5000, charges: [{ amount: 8000, recovered: 8000 }] }))
       .toEqual({ charged: 8000, recovered: 8000, stillLost: 0 });
     expect(shortageChargeTotals({ shortageCost: 5000, charges: [] })).toEqual({ charged: 0, recovered: 0, stillLost: 5000 });
+  });
+});
+
+describe('monthShortageChargeTotals', () => {
+  it('reads the month\'s charged money, its recovered share and what is still lost at cost', () => {
+    // e1: 18 000 charged, half on this month's rows, 9 000 of it repaid; e2: 4 000, nothing back.
+    const parts = [
+      { salaryEntryId: 'e1', amount: 9_000, chargeAmount: 18_000 },
+      { salaryEntryId: 'e2', amount: 4_000, chargeAmount: 4_000 },
+    ];
+    expect(monthShortageChargeTotals(20_000, parts, { e1: 9_000 })).toEqual({ charged: 13_000, recovered: 4_500, stillLost: 15_500 });
+    // Charged at sale price and repaid in full: what came back can pass the cost; nothing is lost.
+    expect(monthShortageChargeTotals(3_000, parts.slice(1), { e2: 4_000 })).toEqual({ charged: 4_000, recovered: 4_000, stillLost: 0 });
+    expect(monthShortageChargeTotals(7_000, [], {})).toEqual({ charged: 0, recovered: 0, stillLost: 7_000 });
+  });
+});
+
+describe('shortageChargesOfDay', () => {
+  const lines = [
+    { chargeId: 'c1', stockDate: '2026-12-08', amount: 60_000 },
+    { chargeId: 'c1', stockDate: '2026-12-09', amount: 40_000 },
+    { chargeId: 'c2', stockDate: '2026-12-08', amount: 30_000 },
+    { chargeId: 'c3', stockDate: '2026-12-09', amount: 10_000 },
+  ];
+  const charges = [
+    { id: 'c1', employeeName: 'Bobur', amount: 100_000 },
+    { id: 'c2', employeeName: 'Izzat', amount: 150_001 },
+    { id: 'c3', employeeName: 'Aziz', amount: 10_000 },
+  ];
+
+  it('sums each charge\'s part on the day, spread by value, with the names largest part first', () => {
+    // Bobur: 60 % of 100 000 on the 8th; Izzat: all 150 001.
+    expect(shortageChargesOfDay('2026-12-08', charges, lines)).toEqual({ amount: 210_001, names: ['Izzat', 'Bobur'] });
+    expect(shortageChargesOfDay('2026-12-09', charges, lines)).toEqual({ amount: 50_000, names: ['Bobur', 'Aziz'] });
+  });
+
+  it('is null when no live charge covers that day, and names a person once', () => {
+    expect(shortageChargesOfDay('2026-12-10', charges, lines)).toBeNull();
+    expect(shortageChargesOfDay('2026-12-08', [], lines)).toBeNull();
+    const twice = [{ id: 'c1', employeeName: 'Bobur', amount: 1_000 }, { id: 'c2', employeeName: 'Bobur', amount: 500 }];
+    expect(shortageChargesOfDay('2026-12-08', twice, lines)).toEqual({ amount: 1_100, names: ['Bobur'] });
+  });
+
+  it('counts a charge on lines worth nothing as nothing, but still names the person', () => {
+    expect(shortageChargesOfDay('2026-12-08', [{ id: 'z', employeeName: ' ', amount: 5_000 }], [{ chargeId: 'z', stockDate: '2026-12-08', amount: 0 }]))
+      .toEqual({ amount: 0, names: ['—'] });
   });
 });

@@ -76,9 +76,10 @@ import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TINTS, SOURCE_TONES } from '@/compon
 import { WithdrawalHistory, historyCreatedAt, type HistoryRow } from './WithdrawalHistory';
 import { CashShortagesSection } from './CashShortagesSection';
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
-import { BarWriteOffsSection } from './BarWriteOffsSection';
+import { BarWriteOffsSection, barWriteOffChargeRow } from './BarWriteOffsSection';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { parseWriteOffReason, summarizeStockWriteOffs, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
+import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
 import { planGameClubDepositAll, reserveBalances, reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
 import { requestReserveMove, requestReserveMoveParts } from '@/lib/ownerReserveRequests';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
@@ -226,6 +227,21 @@ export default function MoneyTakenPage() {
   const writeOffSummary = useMemo(() => summarizeStockWriteOffs(
     writeOffQuery.data.filter((row) => parseWriteOffReason(row.adjustment_reason).kind !== 'other'),
   ), [writeOffQuery.data]);
+  // The month's shortages charged to staff (215) and what came back of them, through the
+  // business today. Owner-only like the charges themselves; before 215 the read says so and
+  // the card shows no charge line.
+  const loadShortageCharges = useCallback(async () => {
+    if (!selectedClubId || !isOwner) return EMPTY_SHORTAGE_CHARGE_LEDGER;
+    const { from, to } = monthRange(form.month);
+    return fetchShortageChargeLedger(createClient(), selectedClubId, from, to, businessToday);
+  }, [businessToday, form.month, isOwner, selectedClubId]);
+  const shortageChargeQuery = useClubQuery(loadShortageCharges, EMPTY_SHORTAGE_CHARGE_LEDGER);
+  const shortageChargeSummary = useMemo(
+    () => barWriteOffChargeRow(shortageChargeQuery.data, shortageChargeQuery.error, writeOffSummary.byKind.shortage.cost),
+    [shortageChargeQuery.data, shortageChargeQuery.error, writeOffSummary.byKind.shortage.cost],
+  );
+  // The card waits for its charge line; only a failed write-offs read replaces it with a retry.
+  const writeOffCardLoading = writeOffQuery.loading || shortageChargeQuery.loading;
   const tsh = useTranslations('cashShortages');
   const tr = useTranslations('ownerReserve');
   const [reserveBusy, setReserveBusy] = useState<string | null>(null);
@@ -1497,11 +1513,11 @@ export default function MoneyTakenPage() {
                 <LoadErrorAlert retrying={writeOffQuery.loading} onRetry={() => void writeOffQuery.reload()}>
                   {t('loadError')}
                 </LoadErrorAlert>
-              ) : isOwner && !loading && writeOffQuery.loading ? (
+              ) : isOwner && !loading && writeOffCardLoading ? (
                 <TableSkeleton rows={1} columns={3} />
               ) : isOwner && !loading ? (
                 <Card as="section" padding="none" className="overflow-hidden">
-                  <BarWriteOffsSection month={form.month} summary={writeOffSummary} />
+                  <BarWriteOffsSection month={form.month} currentMonth={currentMonth} summary={writeOffSummary} charges={shortageChargeSummary} />
                 </Card>
               ) : null}
 

@@ -98,6 +98,12 @@ export interface DailyFinanceReportInput {
   stockWriteOffs?: DailyFinanceStockWriteOff[];
   /** Bar units counted above the expected stock (corrections) on the report date. */
   stockCorrections?: DailyFinanceStockCorrection[];
+  /**
+   * The report date's shortages charged to employees as a debt (215): the
+   * live charges' money on that day and who answers for it. Absent when
+   * nothing of the day is charged or the charges could not be read.
+   */
+  stockShortageCharges?: DailyFinanceShortageCharges;
   /** Internet due date when this report is sent the day before it; otherwise absent. */
   internetPaymentDueDate?: string | null;
   /** Where the month's money is and where it went: methods, investments, reserve, owners, salaries. */
@@ -226,6 +232,14 @@ export interface DailyFinanceStockWriteOff {
   cost: number;
 }
 
+/** Shortages of the report date charged to employees (`shortageChargesOfDay`). */
+export interface DailyFinanceShortageCharges {
+  /** Whole UZS. */
+  amount: number;
+  /** Largest part first. */
+  names: string[];
+}
+
 /** Extra units counted above the expected stock; they do not change bar profit. */
 export interface DailyFinanceStockCorrection {
   productName: string;
@@ -327,6 +341,8 @@ export interface DailyFinanceReportRows {
   giveawayRows?: DailyFinanceGiveawayRow[];
   /** Report-date stock counts with an inventory adjustment; omitted when they could not be read. */
   writeOffRows?: DailyFinanceWriteOffRow[];
+  /** The report date's charged shortages (215); null or omitted when none or unreadable. */
+  shortageCharges?: DailyFinanceShortageCharges | null;
   /** The club's internet payment day of the month (1-31); null or absent means no reminder. */
   internetPaymentDay?: number | null;
   /**
@@ -558,7 +574,16 @@ export function stockWriteOffItemLabel(item: DailyFinanceStockWriteOff): string 
   return `${item.productName} — ${WRITE_OFF_KIND_LABELS[item.kind]}${item.note ? ` (${item.note})` : ''}`;
 }
 
-function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined): string[] {
+/**
+ * `👤 На сотрудников: X UZS (<имена>)`: the report date's shortages charged
+ * to employees, shown with the write-offs; none when nothing was charged.
+ */
+export function shortageChargesLine(charges: DailyFinanceShortageCharges | undefined): string[] {
+  if (!charges?.names.length) return [];
+  return [`👤 На сотрудников: ${money(charges.amount)} (${charges.names.join(', ')})`];
+}
+
+function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined, charges: DailyFinanceShortageCharges | undefined): string[] {
   if (!items?.length) return [];
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
@@ -566,6 +591,7 @@ function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined): str
     '',
     `🗑 Списания бара: ${quantityLabel(units)}, убыток ${money(cost)}`,
     ...items.map((item) => `  • ${stockWriteOffItemLabel(item)}: ${quantityLabel(item.quantity)}, ${money(item.cost)}`),
+    ...shortageChargesLine(charges),
   ];
 }
 
@@ -986,6 +1012,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     stockCorrections: rows.writeOffRows === undefined
       ? undefined
       : summarizeStockCorrectionsForReport(rows.writeOffRows),
+    stockShortageCharges: rows.shortageCharges?.names.length ? rows.shortageCharges : undefined,
     internetPaymentDueDate: rows.sendDate
       ? internetPaymentDueDate(rows.sendDate, rows.internetPaymentDay)
       : null,
@@ -1061,7 +1088,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     `🤝 Активные долги: ${money(input.activeDebts)}`,
     ...monthMoneyLines(input.monthMoney),
     ...promoGiveawayLines(input.promoGiveaways),
-    ...stockWriteOffLines(input.stockWriteOffs),
+    ...stockWriteOffLines(input.stockWriteOffs, input.stockShortageCharges),
     ...stockCorrectionLines(input.stockCorrections),
     ...moneyCheckLines(input.moneyChecks),
     ...lowStockLines(input.lowStockProducts),
@@ -1101,7 +1128,7 @@ export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReport
       ? [`🎁 Бонусы по акциям: ${quantityLabel(input.promoGiveaways.reduce((sum, item) => sum + item.quantity, 0))}`]
       : []),
     ...(input.stockWriteOffs?.length
-      ? [`🗑 Списания бара: ${money(input.stockWriteOffs.reduce((sum, item) => sum + item.cost, 0))}`]
+      ? [`🗑 Списания бара: ${money(input.stockWriteOffs.reduce((sum, item) => sum + item.cost, 0))}`, ...shortageChargesLine(input.stockShortageCharges)]
       : []),
     ...(input.stockCorrections?.length
       ? [`➕ Корректировки остатка: +${quantityLabel(input.stockCorrections.reduce((sum, item) => sum + item.quantity, 0))}`]
@@ -1112,7 +1139,7 @@ export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReport
   ].join('\n');
 }
 
-/** Caption of the write-offs image: the loss and the units corrected. */
+/** Caption of the write-offs image: the loss, what of it was charged to employees, and the units corrected. */
 export function formatRussianStockAdjustmentsCaption(input: DailyFinanceReportInput): string {
   const writeOffs = input.stockWriteOffs ?? [];
   const corrections = input.stockCorrections ?? [];
@@ -1120,7 +1147,10 @@ export function formatRussianStockAdjustmentsCaption(input: DailyFinanceReportIn
     '🗑 Списания и корректировки бара',
     `Рабочий день: ${input.businessDateLabel}`,
     ...(writeOffs.length
-      ? [`Списано: ${quantityLabel(writeOffs.reduce((sum, item) => sum + item.quantity, 0))}, убыток ${money(writeOffs.reduce((sum, item) => sum + item.cost, 0))}`]
+      ? [
+          `Списано: ${quantityLabel(writeOffs.reduce((sum, item) => sum + item.quantity, 0))}, убыток ${money(writeOffs.reduce((sum, item) => sum + item.cost, 0))}`,
+          ...shortageChargesLine(input.stockShortageCharges),
+        ]
       : []),
     ...(corrections.length
       ? [`Корректировки: +${quantityLabel(corrections.reduce((sum, item) => sum + item.quantity, 0))} (больше ожидаемого)`]

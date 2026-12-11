@@ -1027,6 +1027,7 @@
       "chargedTotal": "Charged to staff",
       "recovered": "Recovered {amount}",
       "chargedTo": "Who answers for it",
+      "chargedToNames": "Charged to {names}",
       "partValue": "{amount} · {units} {basis}",
       "foundLater": "{units} of this product were found again later ({dates}). If the shortage was a miscount, delete the charge on the employee's page.",
       "errors": {
@@ -1869,6 +1870,10 @@
     "writeOffsAll": "All write-offs",
     "writeOffsEmpty": "No bar write-offs this month",
     "writeOffsLoss": "Loss at cost",
+    "writeOffsChargedTitle": "Shortages charged to staff",
+    "writeOffsCharged": "Charged",
+    "writeOffsRecovered": "Recovered",
+    "writeOffsStillLost": "Still lost",
     "heroWriteOffs": "Bar write-offs",
     "historyFilter": "Show withdrawals from",
     "historyEntries": "{count, plural, one {# entry} other {# entries}}",

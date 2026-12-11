@@ -1978,7 +1978,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
       {/* After a failed load the figures are unknown, not zero: show only the error. */}
       {hasReportsAccess && isOwner && view === 'writeOffs' && (
-        <WriteOffsTab clubId={selectedClubId} from={range.from} to={range.to} />
+        <WriteOffsTab clubId={selectedClubId} from={range.from} to={range.to} today={businessToday} />
       )}
       {hasReportsAccess && !loadFailed && view === 'closeout' && (
         <>

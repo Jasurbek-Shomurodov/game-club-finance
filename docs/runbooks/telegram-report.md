@@ -175,6 +175,17 @@ itself falls back to text is the write-offs image sent after it, once and
 best-effort (failure logged as `telegram_report_write_offs_image_failed`). The
 result reports `writeOffsImageSent`.
 
+When the owner charged some of the report date's shortages to employees as a
+debt (migration 215), the write-offs gain one line, `👤 На сотрудников: X UZS
+(<имена>)`: in the album caption under `🗑 Списания бара`, in the write-offs
+image's caption and text fallback, and as "НА СОТРУДНИКОВ" at the foot of the
+image's write-offs card. X is each live charge's money spread over its lines by
+value, the date's part summed (as Write-offs shows it). The cron runs with the
+service client, and `get_stock_shortage_charges` answers only a signed-in
+owner, so `fetchShortageChargesOfDay` reads the charge tables directly, each
+read filtered by the club. Nothing charged, a database before 215 or a failed
+read leaves the line out; the report is never held or failed by it.
+
 Corrections send no instant group notice when saved
 (`shouldNotifyStockAdjustment`; `/api/stock-write-offs` also skips them); they
 appear only in this album. Write-offs still send their instant notice.

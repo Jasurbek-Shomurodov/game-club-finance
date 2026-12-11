@@ -22,9 +22,9 @@ Lets the staff who find missing, spoiled or extra bar units record them for toda
 | WO-R02 | A member who cannot record (viewer) sees an info alert that the page is read-only and no record button. | `WriteOffsPage.tsx` | gap |
 | WO-R03 | Today card: heading "Today, <date>" with an owner hint or a staff hint; a table of today's recorded adjustments sorted by product name: Product, Reason badge, Quantity (`+N` green for a correction, `−N` for a write-off), Cost (owner only; a dash for a correction), Note. | `WriteOffsPage.tsx` | `e2e: STOCK-009` |
 | WO-R04 | Month section below: heading "Write-offs and corrections by month" with a month picker, then the shared `StockAdjustmentsLedger`. | `WriteOffsPage.tsx` | `e2e: STOCK-009` |
-| WO-R05 | Ledger figures row (MetricCards): Losses total, Shortage, Expired, Corrections, four columns from `lg`. On this page the owner also gets a fifth, "Charged to staff" (five columns from `lg`), shown once charges have loaded and migration 215 is applied (WO-R37). | `StockAdjustmentsLedger.tsx` | `src/components/stock-adjustments/StockAdjustmentsLedger.test.tsx` |
+| WO-R05 | Ledger figures row (MetricCards): Losses total, Shortage, Expired, Corrections, four columns from `lg`. On this page the owner also gets a fifth, "Charged to staff" (five columns from `lg`), shown once charges have loaded and migration 215 is applied (WO-R37); Reports' Write-offs tab shows the same figure read-only (REP-R85). | `StockAdjustmentsLedger.tsx` | `src/components/stock-adjustments/StockAdjustmentsLedger.test.tsx` |
 | WO-R06 | Ledger charts: a daily chart of corrections (success colour) against losses (danger colour) per day, and a "Top products" list of up to 6 products with loss and added amounts, a split bar and the number of days each product was adjusted. | `StockAdjustmentsLedger.tsx` (`DailyInOutChart`) | `src/components/stock-adjustments/StockAdjustmentsLedger.test.tsx` |
-| WO-R07 | Ledger table: Product, Date, Reason badge (for the owner on this page a shortage also carries its charge status badge, WO-R36), Quantity (signed), Value at cost (owner only), Note; newest date first, then product name; on phones the rows are cards. | `StockAdjustmentsLedger.tsx` | `src/components/stock-adjustments/StockAdjustmentsLedger.test.tsx` |
+| WO-R07 | Ledger table: Product, Date, Reason badge (for the owner a shortage also carries its charge status badge, WO-R36, and, once charged, "Charged to <names>" under it, each person once in the order charged; the same on Reports' Write-offs tab, read-only), Quantity (signed), Value at cost (owner only), Note; newest date first, then product name; on phones the rows are cards. | `StockAdjustmentsLedger.tsx` | `src/components/stock-adjustments/StockAdjustmentsLedger.test.tsx` |
 
 ### Figures and formulas
 
@@ -96,7 +96,7 @@ Lets the staff who find missing, spoiled or extra bar units record them for toda
 
 ## Links into this page
 
-- Bar tab row (`/write-offs`), the command palette page entry "Write-offs". No other page links here with parameters; the Closing Stock write-off cost tile opens Reports, not this page. A shortage charge's salary entry opens that day's write-offs on Reports' Write-offs tab (`writeOffsDayHref`), not this page, since this page has no date parameter; the charge status there comes with slice 3 of the plan.
+- Bar tab row (`/write-offs`), the command palette page entry "Write-offs". No other page links here with parameters; the Closing Stock write-off cost tile opens Reports, not this page. A shortage charge's salary entry opens that day's write-offs on Reports' Write-offs tab (`writeOffsDayHref`), not this page, since this page has no date parameter; that tab shows the charge status and names read-only (REP-R85). Owner Profit's "Shortages charged to staff" tiles open this page (`writeOffsHref`, OWN-R58).
 
 ## Test coverage gaps
 
