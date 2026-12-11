@@ -77,7 +77,12 @@ export interface SalaryEntry {
    * `loan_repayment` (migration 209): what an employee paid back on a loan, with no
    * cash moving in the till; `loan_repaid_from` says how.
    */
-  kind: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment';
+  /**
+   * `shortage_charge` (migration 215): a bar shortage charged to the employee
+   * as a debt, in the same "owes" pot as a loan and repaid the same way. No
+   * cash moves; earned, paid and the salary balance are unchanged by it.
+   */
+  kind: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment' | 'shortage_charge';
   amount: number;
   comment: string;
   payment_method: string | null;
@@ -371,31 +376,48 @@ export function countsAsSalaryPaid(entry: Pick<SalaryEntry, 'kind' | 'is_loan' |
   return entry.kind === 'loan_repayment' && entry.loan_repaid_from === 'salary';
 }
 
-/** One employee's loans: everything lent, what came back each way, and what is still owed. */
+/**
+ * What one employee owes: everything lent, bar shortages charged to them, what
+ * came back each way, and what is still owed. Loans and shortage charges are
+ * one pot (migration 215): repayments lower it whichever they came from.
+ */
 export interface EmployeeLoanTotals {
   given: number;
+  /** Live bar shortage charges (migration 215). */
+  shortagesCharged: number;
   repaidFromSalary: number;
   repaidToOwner: number;
-  /** given - both repayments; the database keeps it at zero or above. */
+  /** given + shortagesCharged - both repayments; the database keeps it at zero or above. */
   outstanding: number;
-  /** The date of the first live loan: a repayment is never dated before it. */
+  /**
+   * The date of the first live debt, a loan or a shortage charge: a repayment
+   * is never dated before it (209's RPC for loans, 215's
+   * `salary_entries_repayment_after_debt` for both). Empty when there is none.
+   */
   since: string;
 }
 
-/** Loan totals per employee from the live entries dated through `throughDate`; employees without a loan are absent. */
+/** A live or deleted salary entry that charges a bar shortage to the employee (migration 215). */
+export function isShortageCharge(entry: Pick<SalaryEntry, 'kind'>): boolean {
+  return entry.kind === 'shortage_charge';
+}
+
+/** Debt totals per employee from the live entries dated through `throughDate`; employees owing nothing ever are absent. */
 export function employeeLoans(entries: SalaryEntry[], throughDate: string): Record<string, EmployeeLoanTotals> {
   const result: Record<string, EmployeeLoanTotals> = {};
   for (const entry of entries) {
     if (entry.deleted_at || entry.date > throughDate) continue;
     const loan = isEmployeeLoan(entry);
-    if (!loan && entry.kind !== 'loan_repayment') continue;
-    const totals = result[entry.employee_id] ?? { given: 0, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 0, since: '' };
+    const charge = isShortageCharge(entry);
+    if (!loan && !charge && entry.kind !== 'loan_repayment') continue;
+    const totals = result[entry.employee_id] ?? { given: 0, shortagesCharged: 0, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 0, since: '' };
     const amount = Number(entry.amount);
-    if (loan && (!totals.since || entry.date < totals.since)) totals.since = entry.date;
+    if ((loan || charge) && (!totals.since || entry.date < totals.since)) totals.since = entry.date;
     if (loan) totals.given = money(totals.given + amount);
+    else if (charge) totals.shortagesCharged = money(totals.shortagesCharged + amount);
     else if (entry.loan_repaid_from === 'salary') totals.repaidFromSalary = money(totals.repaidFromSalary + amount);
     else totals.repaidToOwner = money(totals.repaidToOwner + amount);
-    totals.outstanding = money(totals.given - totals.repaidFromSalary - totals.repaidToOwner);
+    totals.outstanding = money(totals.given + totals.shortagesCharged - totals.repaidFromSalary - totals.repaidToOwner);
     result[entry.employee_id] = totals;
   }
   return result;

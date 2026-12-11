@@ -1,4 +1,4 @@
-import { isEmployeeLoan, isSalaryAdvance, type SalaryEntry } from './salaries';
+import { isEmployeeLoan, isSalaryAdvance, isShortageCharge, type SalaryEntry } from './salaries';
 
 /** What a calendar day adds up: each recorded kind, with advances counted apart from ordinary payments. */
 export type SalaryEntryKind = SalaryEntry['kind'] | 'advance';
@@ -49,8 +49,8 @@ export function buildSalaryCalendar(
     const dayEntries = byDate.get(date) ?? [];
     const totals: SalaryCalendarDay['totals'] = {};
     for (const entry of dayEntries) {
-      // Loans and their repayments are not salary: they stay out of the day's figures (the day still opens them).
-      if (entry.deleted_at || isEmployeeLoan(entry) || entry.kind === 'loan_repayment') continue;
+      // Loans, shortage charges (215) and their repayments are not salary: they stay out of the day's figures (the day still opens them).
+      if (entry.deleted_at || isEmployeeLoan(entry) || isShortageCharge(entry) || entry.kind === 'loan_repayment') continue;
       // An advance is a payment made before it was earned; the day shows it on its own line.
       const kind: SalaryEntryKind = isSalaryAdvance(entry) ? 'advance' : entry.kind;
       totals[kind] = (totals[kind] ?? 0) + Number(entry.amount);

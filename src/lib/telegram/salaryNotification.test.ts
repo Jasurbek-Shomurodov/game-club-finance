@@ -51,6 +51,9 @@ describe('buildSalaryNotification', () => {
       .toBe('🗑 Удалён заём Izzat: 9 000 000 сум');
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan_repayment', amount: 500000, date: '2026-12-10', reason: 'ошибка' }).split('\n')[0])
       .toBe('🗑 Удалён возврат займа Izzat: 500 000 сум');
+    // A bar shortage charged to the employee (migration 215) names itself when deleted.
+    expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'shortage_charge', amount: 1250000, date: '2026-12-08', reason: 'ошибка' }).split('\n')[0])
+      .toBe('🗑 Удалена недостача на сотрудника Izzat: 1 250 000 сум');
     expect(isStaffSalaryNotice({ event: 'loan' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'loan_repayment' })).toBe(false);
   });

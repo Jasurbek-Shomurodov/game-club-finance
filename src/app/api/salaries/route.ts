@@ -382,7 +382,7 @@ export async function POST(request: Request) {
         if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_loan')) lookup = await entryLookup('kind, amount, date, is_advance');
         if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_advance')) lookup = await entryLookup('kind, amount, date');
         if (lookup.error) return fail('record_lookup', lookup.error);
-        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment'; is_advance?: boolean; is_loan?: boolean; amount?: number | string; date?: string; effective_date?: string } | null;
+        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment' | 'shortage_charge'; is_advance?: boolean; is_loan?: boolean; amount?: number | string; date?: string; effective_date?: string } | null;
         if (record?.kind && record.date) {
           const kind = record.kind === 'payment' && record.is_loan === true ? 'loan'
             : record.kind === 'payment' && record.is_advance === true ? 'advance' : record.kind;

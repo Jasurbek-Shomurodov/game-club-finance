@@ -1,0 +1,192 @@
+import { isEmployeeLoan, isShortageCharge, type SalaryEntry } from './salaries';
+
+/**
+ * Bar shortages charged to employees as a debt (migration 215,
+ * docs/plans/shortage-charged-to-employee.md). The stock count is never
+ * changed: a charge is its own ledger pointing at the write-off, and each
+ * person's share is a `shortage_charge` salary entry in the same "owes" pot as
+ * a loan, repaid by `loan_repayment` entries.
+ *
+ *   unit price   = the saved count's sale price ('sale') or cost price ('cost')
+ *   charge total = round(sum(units x unit price))     -- whole UZS
+ *   shares       = whole UZS per employee, sum <= total; the rest is the club's loss
+ */
+
+export type ShortageChargeBasis = 'sale' | 'cost';
+
+/** Where a shortage row stands: none of its units charged, some, or all. */
+export type ShortageChargeStatus = 'not_charged' | 'partly_charged' | 'charged';
+
+const SHORTAGE_REASON_PATTERN = /^shortage(?::\s*[\s\S]*)?$/;
+
+/** Units of thousandths: a stock row split between people carries three decimals. */
+const units3 = (value: number) => Math.round((value + Number.EPSILON) * 1000) / 1000;
+const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/**
+ * Units of a stock row that are a shortage: a negative adjustment with reason
+ * `shortage` [`: note`]. Expired units, corrections and free-text adjustments
+ * cannot be charged. Mirrors `stock_shortage_units` (migration 215).
+ */
+export function stockShortageUnits(adjustmentQuantity: number | string | null | undefined, adjustmentReason: string | null | undefined): number {
+  const adjustment = Number(adjustmentQuantity ?? 0) || 0;
+  if (adjustment >= 0) return 0;
+  return SHORTAGE_REASON_PATTERN.test(String(adjustmentReason ?? '').trim()) ? units3(-adjustment) : 0;
+}
+
+/** Shortage units not yet in a live charge; never below zero. */
+export function chargeableUnits(shortageUnits: number, chargedUnits: number): number {
+  return Math.max(0, units3(Number(shortageUnits) - Number(chargedUnits)));
+}
+
+/** A shortage row's charge status, or null when the row is not a shortage. */
+export function shortageChargeStatus(shortageUnits: number, chargedUnits: number): ShortageChargeStatus | null {
+  if (!(Number(shortageUnits) > 0)) return null;
+  if (!(Number(chargedUnits) > 0)) return 'not_charged';
+  return chargeableUnits(shortageUnits, chargedUnits) > 0 ? 'partly_charged' : 'charged';
+}
+
+export interface ShortageChargeLine {
+  units: number;
+  /** The saved count's prices (never today's catalog price). */
+  salePrice: number;
+  costPrice: number;
+}
+
+/** The price one unit is charged at on a basis. */
+export function shortageChargeUnitPrice(line: Pick<ShortageChargeLine, 'salePrice' | 'costPrice'>, basis: ShortageChargeBasis): number {
+  return Math.max(0, Number(basis === 'sale' ? line.salePrice : line.costPrice) || 0);
+}
+
+/** What the chosen units are worth on a basis, in whole UZS. */
+export function shortageChargeTotal(lines: readonly ShortageChargeLine[], basis: ShortageChargeBasis): number {
+  return Math.round(lines.reduce((sum, line) => sum + Number(line.units) * shortageChargeUnitPrice(line, basis), 0));
+}
+
+/**
+ * The total split equally between `count` people in whole UZS; the first
+ * person takes the remainder, so the shares add up to the total exactly.
+ */
+export function splitShares(total: number, count: number): number[] {
+  const people = Math.max(0, Math.trunc(count));
+  if (people === 0) return [];
+  const whole = Math.max(0, Math.round(total));
+  const each = Math.floor(whole / people);
+  return Array.from({ length: people }, (_, index) => (index === 0 ? whole - each * (people - 1) : each));
+}
+
+/** What no share covers: it stays the club's loss. Negative when the shares are above the total. */
+export function unassignedShortageAmount(total: number, shares: readonly number[]): number {
+  return Math.round(total) - shares.reduce((sum, share) => sum + Number(share), 0);
+}
+
+/**
+ * Each share's units of each line, as `charge_stock_shortage` (215) splits
+ * them: in proportion to the shares, to thousandths, smallest share first, the
+ * last (largest) taking what rounding leaves. Rows follow `shares`' order.
+ * Null when a share would cover no unit at all, or rounding leaves the last a
+ * negative part (hint `shortage_share_too_small`).
+ */
+export function allocateShortageChargeUnits(lineUnits: readonly number[], shares: readonly number[]): number[][] | null {
+  const sum = shares.reduce((total, share) => total + Number(share), 0);
+  if (shares.length === 0 || !(sum > 0)) return null;
+  // Thousandths as whole numbers, so the rounding matches the database's numeric round.
+  const lines = lineUnits.map((units) => Math.round(Number(units) * 1000));
+  const allocated = lines.map(() => 0);
+  const result: number[][] = shares.map(() => []);
+  const order = shares.map((share, index) => ({ share: Number(share), index })).sort((a, b) => a.share - b.share || a.index - b.index);
+  for (const [position, { share, index }] of order.entries()) {
+    const last = position === order.length - 1;
+    const parts = lines.map((thousandths, line) => (last ? thousandths - allocated[line] : Math.round(thousandths * share / sum)));
+    if (parts.some((part) => part < 0) || parts.every((part) => part === 0)) return null;
+    parts.forEach((part, line) => { allocated[line] += part; });
+    result[index] = parts.map((part) => part / 1000);
+  }
+  return result;
+}
+
+/**
+ * Shares the database accepts: at least one, each a positive whole sum,
+ * together at most the total and, given the chosen lines' units, each covering
+ * some of them (`allocateShortageChargeUnits`).
+ */
+export function isValidShortageShares(total: number, shares: readonly number[], lineUnits?: readonly number[]): boolean {
+  return shares.length > 0
+    && Math.round(total) > 0
+    && shares.every((share) => Number.isInteger(share) && share > 0)
+    && unassignedShortageAmount(total, shares) >= 0
+    && (!lineUnits || allocateShortageChargeUnits(lineUnits, shares) !== null);
+}
+
+/** A live debt of one employee: a loan or a shortage charge. */
+export interface EmployeeDebt {
+  id: string;
+  date: string;
+  createdAt: string;
+  amount: number;
+}
+
+/**
+ * Repayments are one pot, so they pay an employee's debts oldest first (date,
+ * then when it was recorded): each debt's recovered part. Display only; the
+ * database caps repayments at what is owed.
+ */
+export function allocateRepaymentsFifo(debts: readonly EmployeeDebt[], repaid: number): Record<string, number> {
+  let left = Math.max(0, money(Number(repaid)));
+  const result: Record<string, number> = {};
+  const ordered = [...debts].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  for (const debt of ordered) {
+    const taken = money(Math.min(left, Math.max(0, Number(debt.amount))));
+    result[debt.id] = taken;
+    left = money(left - taken);
+  }
+  return result;
+}
+
+/**
+ * What has come back of each live shortage charge, by salary entry id: every
+ * employee's live repayments dated through `throughDate` paid over their live
+ * loans and charges oldest first.
+ */
+export function recoveredByCharge(entries: readonly SalaryEntry[], throughDate: string): Record<string, number> {
+  const debts = new Map<string, EmployeeDebt[]>();
+  const repaid = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.deleted_at || entry.date > throughDate) continue;
+    if (isEmployeeLoan(entry) || isShortageCharge(entry)) {
+      debts.set(entry.employee_id, [...(debts.get(entry.employee_id) ?? []), { id: entry.id, date: entry.date, createdAt: entry.created_at, amount: Number(entry.amount) }]);
+    } else if (entry.kind === 'loan_repayment') {
+      repaid.set(entry.employee_id, money((repaid.get(entry.employee_id) ?? 0) + Number(entry.amount)));
+    }
+  }
+  const result: Record<string, number> = {};
+  const charges = new Set(entries.filter((entry) => !entry.deleted_at && isShortageCharge(entry)).map((entry) => entry.id));
+  for (const [employeeId, employeeDebts] of debts) {
+    for (const [id, amount] of Object.entries(allocateRepaymentsFifo(employeeDebts, repaid.get(employeeId) ?? 0))) {
+      if (charges.has(id)) result[id] = amount;
+    }
+  }
+  return result;
+}
+
+export interface ShortageChargeTotals {
+  /** Live charges' amounts. */
+  charged: number;
+  /** What came back of them so far. */
+  recovered: number;
+  /** The shortages' write-off cost less what came back, never below zero. */
+  stillLost: number;
+}
+
+/**
+ * A period's shortages against what was charged and recovered:
+ * still lost = write-off cost of the shortage rows - recovered, never below 0.
+ */
+export function shortageChargeTotals({ shortageCost, charges }: {
+  shortageCost: number;
+  charges: readonly { amount: number; recovered: number }[];
+}): ShortageChargeTotals {
+  const charged = money(charges.reduce((sum, charge) => sum + Number(charge.amount), 0));
+  const recovered = money(charges.reduce((sum, charge) => sum + Math.min(Number(charge.recovered), Number(charge.amount)), 0));
+  return { charged, recovered, stillLost: Math.max(0, money(Number(shortageCost) - recovered)) };
+}

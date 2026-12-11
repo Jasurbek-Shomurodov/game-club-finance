@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryRunningBalances, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryRunningBalances, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
 const rate: SalaryRate = { id: 'rate', employee_id: 'one', effective_date: '2026-09-01', salary_type: 'daily', amount: 100, kpi_percent: 10, active: true };
@@ -521,8 +521,8 @@ describe('employee loans', () => {
       { ...entry('bonus', 10), is_loan: true },
     ];
     expect(employeeLoans(entries, '2026-09-10')).toEqual({
-      one: { given: 10000, repaidFromSalary: 400, repaidToOwner: 250, outstanding: 9350, since: '2026-09-02' },
-      two: { given: 300, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 300, since: '2026-09-04' },
+      one: { given: 10000, shortagesCharged: 0, repaidFromSalary: 400, repaidToOwner: 250, outstanding: 9350, since: '2026-09-02' },
+      two: { given: 300, shortagesCharged: 0, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 300, since: '2026-09-04' },
     });
     expect(employeeLoans(entries, '2026-09-30').one.outstanding).toBe(9300);
     expect(employeeLoans([entry('payment', 100)], '2026-09-30')).toEqual({});
@@ -535,6 +535,56 @@ describe('employee loans', () => {
     const entries = [loan(9000), { ...entry('payment', 100, '2026-09-06'), payment_source: 'bar' }];
     expect(salaryPaymentsBySource(entries, '2026-09-30')).toEqual({ one: { game_club: 0, bar: 100 } });
     expect(salaryAdvancesPaid(entries, '2026-09-01', '2026-09-30')).toEqual({});
+  });
+});
+
+describe('bar shortages charged to an employee (migration 215)', () => {
+  const noKpi = { ...rate, kpi_percent: 0 };
+  const charge = (amount: number, date = '2026-09-03', id = `charge-${date}`): SalaryEntry => (
+    { ...entry('payment', amount, date), id, kind: 'shortage_charge', payment_method: null, payment_source: null }
+  );
+  const loan = (amount: number, date = '2026-09-02', id = `loan-${date}`): SalaryEntry => ({ ...entry('payment', amount, date), id, is_loan: true });
+  const repayment = (amount: number, from: 'salary' | 'owner', date = '2026-09-05', id = `repay-${from}-${date}`): SalaryEntry => (
+    { ...entry('payment', amount, date), id, kind: 'loan_repayment', loan_repaid_from: from, payment_method: null }
+  );
+
+  it('changes what the employee owes and nothing else: earned, paid, balance and KPI stay', () => {
+    const monthProfit = [profit(10000)];
+    const without = calculate({ entries: [], monthlyProfit: monthProfit }).one;
+    const withCharge = calculate({ entries: [charge(1250000)], monthlyProfit: monthProfit }).one;
+    expect(withCharge).toEqual(without);
+    expect(countsAsSalaryPaid(charge(1))).toBe(false);
+    expect(isShortageCharge(charge(1))).toBe(true);
+    expect(isShortageCharge(loan(1))).toBe(false);
+    expect(salaryPaymentsBySource([charge(1000)], '2026-09-30')).toEqual({});
+    expect(salaryAdvancesPaid([charge(1000)], '2026-09-01', '2026-09-30')).toEqual({});
+    expect(applySalaryPaymentChanges(monthProfit, [], [charge(1000)])).toBe(monthProfit);
+  });
+
+  it('adds to the one owes pot with loans, and repayments lower it whichever they came from', () => {
+    const entries = [
+      loan(9000),
+      charge(1250),
+      charge(500, '2026-09-04', 'second'),
+      { ...charge(700, '2026-09-04', 'deleted'), deleted_at: '2026-09-04' },
+      { ...charge(300, '2026-09-04', 'other'), employee_id: 'two' },
+      repayment(400, 'salary'),
+      repayment(250, 'owner'),
+      charge(99, '2026-09-20', 'later'),
+    ];
+    expect(employeeLoans(entries, '2026-09-10')).toEqual({
+      one: { given: 9000, shortagesCharged: 1750, repaidFromSalary: 400, repaidToOwner: 250, outstanding: 10100, since: '2026-09-02' },
+      // A shortage charge alone owes, and a repayment is never dated before it.
+      two: { given: 0, shortagesCharged: 300, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 300, since: '2026-09-04' },
+    });
+    expect(employeeLoans(entries, '2026-09-30').one.outstanding).toBe(10199);
+    // The first live debt sets the earliest repayment date, a charge before any loan included.
+    expect(employeeLoans([loan(100, '2026-09-08'), charge(50, '2026-09-03'), { ...charge(9, '2026-09-01', 'gone'), deleted_at: 'x' }], '2026-09-30').one.since).toBe('2026-09-03');
+  });
+
+  it('counts a repayment from salary as paid, as it does for a loan', () => {
+    const months = calculate({ rates: [noKpi], entries: [charge(5000), repayment(400, 'salary')], monthlyProfit: [], throughDate: '2026-09-10' }).one;
+    expect(months[0]).toMatchObject({ earned: 1000, paid: 400, balance: 600 });
   });
 });
 

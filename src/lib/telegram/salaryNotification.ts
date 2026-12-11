@@ -21,7 +21,7 @@ export type SalaryNotificationInput = {
   | { event: 'payment' | 'advance' | 'loan' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; comment: string | null; paymentMethod?: string | null; paymentSource?: string | null; paidFrom?: 'reserve' | 'collected' | null }
   /** What an employee paid back on a loan (migration 209): taken from salary or handed to the owner. */
   | { event: 'loan_repayment'; amount: number; date: string; comment: string | null; repaidFrom: 'salary' | 'owner' }
-  | { event: 'entry_deleted'; kind: 'payment' | 'advance' | 'loan' | 'loan_repayment' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
+  | { event: 'entry_deleted'; kind: 'payment' | 'advance' | 'loan' | 'loan_repayment' | 'shortage_charge' | 'bonus' | 'fine' | 'absence'; amount: number; date: string; reason: string }
   | { event: 'rate_deleted'; effectiveDate: string; reason: string }
   | { event: 'employee_deleted'; reason: string }
 );
@@ -38,7 +38,7 @@ const BASES = {
 const ENTRY_TITLES = { payment: 'Зарплата', advance: 'Аванс', loan: 'Заём сотруднику', bonus: 'Премия', fine: 'Штраф' } as const;
 const ENTRY_ICONS = { payment: '💵', advance: '💸', loan: '🤝', bonus: '🎁', fine: '⚠️' } as const;
 const REPAID_FROM = { salary: 'удержано из зарплаты', owner: 'передано владельцу' } as const;
-const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', loan: 'Удалён заём', loan_repayment: 'Удалён возврат займа', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
+const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', loan: 'Удалён заём', loan_repayment: 'Удалён возврат займа', shortage_charge: 'Удалена недостача на сотрудника', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
 
 type StaffKind = 'bonus' | 'fine';
 const isStaffKind = (kind: string): kind is StaffKind => kind === 'bonus' || kind === 'fine';

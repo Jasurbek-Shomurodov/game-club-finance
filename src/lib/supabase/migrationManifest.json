@@ -6400,10 +6400,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.employee_loan_outstanding(uuid,uuid)"
-      },
-      {
-        "kind": "function",
         "signature": "public.record_employee_loan_with_status(uuid,uuid,uuid,date,numeric,text,text,text)"
       },
       {
@@ -6475,6 +6471,207 @@
       {
         "kind": "function",
         "signature": "public.get_salary_daily_bar_income(uuid,date)"
+      }
+    ]
+  },
+  {
+    "file": "215_stock_shortage_charges.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.salary_entries_debts"
+      },
+      {
+        "kind": "relation",
+        "name": "public.stock_shortage_charges"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "batch_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "employee_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "salary_entry_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "basis"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "amount"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "comment"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "created_by"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charges",
+        "column": "created_at"
+      },
+      {
+        "kind": "relation",
+        "name": "public.stock_shortage_charges_employee"
+      },
+      {
+        "kind": "relation",
+        "name": "public.stock_shortage_charge_lines"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "charge_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "stock_date"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "product_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "units"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "unit_price"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_shortage_charge_lines",
+        "column": "amount"
+      },
+      {
+        "kind": "relation",
+        "name": "public.stock_shortage_charge_lines_stock"
+      },
+      {
+        "kind": "policy",
+        "table": "public.stock_shortage_charges",
+        "name": "stock_shortage_charges_owner_read"
+      },
+      {
+        "kind": "policy",
+        "table": "public.stock_shortage_charge_lines",
+        "name": "stock_shortage_charge_lines_owner_read"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_shortage_charges",
+        "name": "stock_shortage_charges_append_only"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_shortage_charge_lines",
+        "name": "stock_shortage_charge_lines_append_only"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "salary_entries_shortage_charge_guard"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "salary_entries_repayment_after_debt"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_stock_counts",
+        "name": "daily_stock_counts_charged_guard"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_shortage_charges",
+        "name": "record_activity_audit"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "record_activity_audit_shortage_charge_deleted"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.employee_loan_outstanding(uuid,uuid)",
+        "md5": "f64ba521203e844fc8ed8717bc120f93"
+      },
+      {
+        "kind": "function",
+        "signature": "public.protect_stock_shortage_charge_rows()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.stock_shortage_units(numeric,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.stock_shortage_charged_units(uuid,date,uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_salary_shortage_charge()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_salary_repayment_date()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.charge_stock_shortage(uuid,uuid,text,jsonb,jsonb,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_charged_stock_shortage()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_stock_shortage_charges(uuid,date,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_shortage_charge_deletion_audit()"
       }
     ]
   }

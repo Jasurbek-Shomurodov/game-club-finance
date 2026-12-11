@@ -37,7 +37,7 @@ import { scrollBehavior } from '@/lib/scroll';
  * The shared status mapping (DESIGN.md, statuses): paid and repaid green, a
  * bonus (like a KPI row) informational teal, a fine red, an absence grey.
  */
-const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'success', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success' };
+const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'success', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success', shortage_charge: 'neutral' };
 /** A loan (migration 209) is a payment with its own colour: money lent, not salary, and owed back (yellow, as "Loan left" is). */
 const LOAN_BADGE: BadgeVariant = 'warning';
 /** An advance is a payment made before it was earned: purple, as in the calendar, so it never reads as an ordinary payment. */

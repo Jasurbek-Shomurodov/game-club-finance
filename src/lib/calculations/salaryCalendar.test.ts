@@ -53,6 +53,14 @@ describe('buildSalaryCalendar', () => {
     expect(days.find((d) => d.date === '2026-10-10')).toMatchObject({ totals: { payment: 1_000_000, advance: 300_000 }, count: 3 });
   });
 
+  it('leaves a bar shortage charged to the employee out of the day\'s salary figures, as a loan is', () => {
+    const days = buildSalaryCalendar('2026-10', [
+      entry('a', '2026-10-12', 'payment', 1_000_000),
+      entry('b', '2026-10-12', 'shortage_charge', 1_250_000),
+    ], '2026-10-27');
+    expect(days.find((d) => d.date === '2026-10-12')).toMatchObject({ totals: { payment: 1_000_000 }, count: 2 });
+  });
+
   it('keeps a day whose only entry was deleted selectable but empty of totals', () => {
     const days = buildSalaryCalendar('2026-10', [entry('x', '2026-10-05', 'bonus', 10, true)], '2026-10-27');
     expect(days.find((d) => d.date === '2026-10-05')).toMatchObject({ totals: {}, count: 1 });

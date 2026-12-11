@@ -208,7 +208,8 @@ describe('activity audit (183)', () => {
       'owner_profit_carryovers.record_activity_audit', 'owner_reserve_entries.record_activity_audit_collected',
       'owner_withdrawals.record_activity_audit', 'products.record_activity_audit', 'promotions.record_activity_audit',
       'salary_employees.record_activity_audit', 'salary_entries.record_activity_audit',
-      'salary_entries.record_activity_audit_recovery', 'stock_purchases.record_activity_audit',
+      'salary_entries.record_activity_audit_recovery', 'salary_entries.record_activity_audit_shortage_charge_deleted',
+      'stock_purchases.record_activity_audit', 'stock_shortage_charges.record_activity_audit',
     ]);
     const def = (name: string) => rows.find((row) => `${row.table}.${row.name}` === name)!.def;
     expect(def('club_memberships.record_activity_audit')).toMatch(/AFTER INSERT OR DELETE OR UPDATE .*record_activity_audit\('club_id', 'user_id', 'role', 'feature_access'\)/);
@@ -218,6 +219,9 @@ describe('activity audit (183)', () => {
     expect(def('salary_entries.record_activity_audit_recovery')).toMatch(/WHEN \(\(new\.cash_shortage_id IS NOT NULL\)\)/);
     expect(def('owner_reserve_entries.record_activity_audit_collected')).toMatch(/WHEN \(new\.from_collected\)/);
     expect(def('owner_money_handovers.record_activity_audit')).toMatch(/AFTER INSERT OR UPDATE .*record_activity_audit\('club_id', 'id', 'undone_at'\)/);
+    // A shortage charge (215) is logged when made and when its salary entry is deleted.
+    expect(def('stock_shortage_charges.record_activity_audit')).toMatch(/AFTER INSERT ON .*record_activity_audit\('club_id', 'id'\)/);
+    expect(def('salary_entries.record_activity_audit_shortage_charge_deleted')).toMatch(/AFTER UPDATE .*WHEN .*shortage_charge.*record_shortage_charge_deletion_audit\(\)/);
   });
 
   it('labels in /history every table the log keeps, and shows only the creations that are not money', async () => {
@@ -227,7 +231,8 @@ describe('activity audit (183)', () => {
       where not t.tgisinternal and (t.tgname = 'record_entry_audit' or t.tgname like 'record_activity_audit%')
       group by c.relname order by 1`);
     // The owner bot's button records (190) are logged but not shown: the money rows they made are in History.
-    const logOnly = ['owner_money_handovers'];
+    // Shortage charges (215) are logged but not shown until /history learns to label them.
+    const logOnly = ['owner_money_handovers', 'stock_shortage_charges'];
     expect(rows.map((row) => row.table).filter((table) => !logOnly.includes(table))).toEqual([...AUDITED_TABLES].sort());
     // Money entries appear in History once edited or deleted, never when recorded.
     const creations = rows.filter((row) => row.inserts && !logOnly.includes(row.table)).map((row) => row.table);
