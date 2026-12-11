@@ -172,6 +172,8 @@ export interface StockWriteOffCountRow {
   adjustment_quantity: number | string | null;
   adjustment_reason: string | null;
   cost_price: number | string | null;
+  /** The count's saved sale price; read where a shortage can be charged to staff (215). */
+  sale_price?: number | string | null;
   products?: { name: string | null } | null;
 }
 
@@ -259,6 +261,9 @@ export interface StockAdjustmentEntry extends Omit<StockWriteOffEntry, 'kind'> {
   sign: 1 | -1;
   /** Every positive adjustment is a correction here; a negative one keeps its reason. */
   group: StockAdjustmentGroup;
+  /** The count's saved prices per unit; a shortage charged to staff (215) is priced at one of them. */
+  unitCost: number;
+  unitSalePrice: number;
 }
 
 export interface StockAdjustmentDay {
@@ -318,7 +323,9 @@ export function summarizeStockAdjustments(rows: StockWriteOffCountRow[]): StockA
     const { kind, note } = sign === 1 ? parseCorrectionReason(row.adjustment_reason) : parseWriteOffReason(row.adjustment_reason);
     const group: StockAdjustmentGroup = sign === 1 ? 'correction' : (kind as StockWriteOffReportKind);
     const productName = row.products?.name ?? '';
-    summary.entries.push({ date: row.date, productId: row.product_id, productName, kind, note, quantity, cost, sign, group });
+    const unitCost = Number(row.cost_price ?? 0) || 0;
+    const unitSalePrice = Number(row.sale_price ?? 0) || 0;
+    summary.entries.push({ date: row.date, productId: row.product_id, productName, kind, note, quantity, cost, sign, group, unitCost, unitSalePrice });
 
     for (const totals of [sign === 1 ? summary.additions : summary.losses, summary.byGroup[group]]) {
       totals.quantity += quantity;

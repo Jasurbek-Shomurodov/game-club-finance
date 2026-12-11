@@ -38,14 +38,19 @@ const BASES = {
 const ENTRY_TITLES = { payment: 'Зарплата', advance: 'Аванс', loan: 'Заём сотруднику', bonus: 'Премия', fine: 'Штраф' } as const;
 const ENTRY_ICONS = { payment: '💵', advance: '💸', loan: '🤝', bonus: '🎁', fine: '⚠️' } as const;
 const REPAID_FROM = { salary: 'удержано из зарплаты', owner: 'передано владельцу' } as const;
-const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', loan: 'Удалён заём', loan_repayment: 'Удалён возврат займа', shortage_charge: 'Удалена недостача на сотрудника', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
+const DELETED_TITLES = { payment: 'Удалена зарплата', advance: 'Удалён аванс', loan: 'Удалён заём', loan_repayment: 'Удалён возврат долга', shortage_charge: 'Удалена недостача на сотрудника', bonus: 'Удалена премия', fine: 'Удалён штраф', absence: 'Удалён невыход' } as const;
 
 type StaffKind = 'bonus' | 'fine';
 const isStaffKind = (kind: string): kind is StaffKind => kind === 'bonus' || kind === 'fine';
+/** Kinds announced in the staff group: bonuses, fines and bar shortages charged to staff (215). */
+const isStaffDeletionKind = (kind: string): kind is StaffKind | 'shortage_charge' => isStaffKind(kind) || kind === 'shortage_charge';
 
-/** Bonuses, fines and their deletions go to the staff group when the club has one. */
+/**
+ * Bonuses, fines and their deletions go to the staff group when the club has
+ * one; so does deleting a shortage charge, whose charge notice went there.
+ */
 export function isStaffSalaryNotice(input: Pick<SalaryNotificationInput, 'event'> & { kind?: string }): boolean {
-  return isStaffKind(input.event) || (input.event === 'entry_deleted' && typeof input.kind === 'string' && isStaffKind(input.kind));
+  return isStaffKind(input.event) || (input.event === 'entry_deleted' && typeof input.kind === 'string' && isStaffDeletionKind(input.kind));
 }
 
 /**
@@ -115,10 +120,10 @@ export function buildSalaryNotification(input: SalaryNotificationInput, today = 
     case 'absence':
       return lines(`🚫 Не пришёл(а) на работу: ${input.employee}`, `${noticeDate(input.date)} · без оплаты за день`, authorLine(by, input.comment));
     case 'loan_repayment':
-      return lines(`↩️ Возврат займа ${input.employee}: ${sum(input.amount)}`, details(REPAID_FROM[input.repaidFrom], noticeDate(input.date)), authorLine(by, input.comment));
+      return lines(`↩️ Возврат долга ${input.employee}: ${sum(input.amount)}`, details(REPAID_FROM[input.repaidFrom], noticeDate(input.date)), authorLine(by, input.comment));
     case 'entry_deleted':
       return lines(
-        `🗑 ${isStaffKind(input.kind) ? inBranch(DELETED_TITLES[input.kind]) : DELETED_TITLES[input.kind]} ${input.employee}${input.kind === 'absence' ? '' : `: ${sum(input.amount)}`}`,
+        `🗑 ${isStaffDeletionKind(input.kind) ? inBranch(DELETED_TITLES[input.kind]) : DELETED_TITLES[input.kind]} ${input.employee}${input.kind === 'absence' ? '' : `: ${sum(input.amount)}`}`,
         details(noticeDate(input.date), `причина: ${input.reason}`),
         `Удалил(а) ${by}`,
       );

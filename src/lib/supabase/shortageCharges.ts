@@ -1,0 +1,236 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchAllRows } from './pagination';
+import { isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
+import { rateInForce, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
+import { recoveredByCharge, type ShortageChargeBasis } from '@/lib/calculations/shortageCharges';
+
+/**
+ * Bar shortages charged to employees (migration 215,
+ * docs/plans/shortage-charged-to-employee.md). Every read here is the owner's:
+ * the charge tables and `get_stock_shortage_charges` refuse anyone else. Each
+ * read answers "unavailable" (`supported: false`) on a database before 215, so
+ * the ledger then simply shows no charge status.
+ */
+
+/** One live charge's part on one stock row (`get_stock_shortage_charges`). */
+export interface StockShortageChargePart {
+  chargeId: string;
+  batchId: string;
+  salaryEntryId: string;
+  employeeId: string;
+  employeeName: string;
+  basis: ShortageChargeBasis;
+  units: number;
+  /** These units at the charge's price. */
+  value: number;
+  /** The charge's money spread over its rows by value: this row's part. */
+  amount: number;
+  /** The whole charge (that person's share of the save). */
+  chargeAmount: number;
+  entryDate: string;
+  createdAt: string;
+}
+
+/** Live charges of one stock row (a shortage on a date of a product). */
+export interface StockShortageChargeRow {
+  date: string;
+  productId: string;
+  chargedUnits: number;
+  chargedValue: number;
+  chargedAmount: number;
+  charges: StockShortageChargePart[];
+}
+
+export interface ShortageChargeLedger {
+  /** Migration 215 is applied and the caller may read charges (an owner). */
+  supported: boolean;
+  rows: StockShortageChargeRow[];
+  /** What came back of each live charge so far, by its salary entry id (oldest debt first). */
+  recovered: Record<string, number>;
+}
+
+export const EMPTY_SHORTAGE_CHARGE_LEDGER: ShortageChargeLedger = { supported: false, rows: [], recovered: {} };
+
+/** `stock_date:product_id`, as the ledger keys a write-off (`writeOffEntryKey`). */
+export const shortageChargeRowKey = (row: { date: string; productId: string }) => `${row.date}:${row.productId}`;
+
+interface ChargeRowRecord {
+  stock_date: string;
+  product_id: string;
+  charged_units: number | string;
+  charged_value: number | string;
+  charged_amount: number | string;
+  charges: Array<Record<string, unknown>> | null;
+}
+
+/** Debts and repayments of employees, the rows repayments are matched against (a `SalaryEntry` without the 212 expense flags). */
+export const DEBT_ENTRY_COLUMNS = 'id,employee_id,date,kind,amount,comment,payment_method,payment_source,created_at,deleted_at,is_loan,loan_repaid_from';
+/** The entries that make up what an employee owes: loans (209), shortage charges (215) and repayments. */
+export const DEBT_ENTRY_FILTER = 'is_loan.eq.true,kind.in.(loan_repayment,shortage_charge)';
+
+/**
+ * The period's live charges per stock row, and what came back of each charge
+ * through `today` (every repayment of those employees, matched to their loans
+ * and charges oldest first). Club-scoped; owner only.
+ */
+export async function fetchShortageChargeLedger(
+  db: SupabaseClient, clubId: string, from: string, to: string, today: string,
+): Promise<ShortageChargeLedger> {
+  const charges = await fetchAllRows<ChargeRowRecord>(() => db.rpc('get_stock_shortage_charges', { p_club_id: clubId, p_from: from, p_to: to })
+    // A stable order, so the 1 000-row pages neither skip nor repeat a row.
+    .order('stock_date').order('product_id'));
+  if (charges.error) {
+    if (isMissingDatabaseFunction(charges.error, 'get_stock_shortage_charges')) return EMPTY_SHORTAGE_CHARGE_LEDGER;
+    throw charges.error;
+  }
+  const rows = (charges.data ?? []).map((row): StockShortageChargeRow => ({
+    date: String(row.stock_date).slice(0, 10),
+    productId: row.product_id,
+    chargedUnits: Number(row.charged_units) || 0,
+    chargedValue: Number(row.charged_value) || 0,
+    chargedAmount: Number(row.charged_amount) || 0,
+    charges: (row.charges ?? []).map((part) => ({
+      chargeId: String(part.charge_id),
+      batchId: String(part.batch_id),
+      salaryEntryId: String(part.salary_entry_id),
+      employeeId: String(part.employee_id),
+      employeeName: String(part.employee_name ?? ''),
+      basis: part.basis === 'cost' ? 'cost' : 'sale',
+      units: Number(part.units) || 0,
+      value: Number(part.value) || 0,
+      amount: Number(part.amount) || 0,
+      chargeAmount: Number(part.charge_amount) || 0,
+      entryDate: String(part.entry_date ?? '').slice(0, 10),
+      createdAt: String(part.created_at ?? ''),
+    })),
+  }));
+  const employeeIds = [...new Set(rows.flatMap((row) => row.charges.map((part) => part.employeeId)))];
+  if (employeeIds.length === 0) return { supported: true, rows, recovered: {} };
+  const debts = await fetchAllRows<SalaryEntry>(() => db.from('salary_entries')
+    .select(DEBT_ENTRY_COLUMNS)
+    .eq('club_id', clubId)
+    .in('employee_id', employeeIds)
+    .is('deleted_at', null)
+    .lte('date', today)
+    .or(DEBT_ENTRY_FILTER)
+    .order('id'));
+  if (debts.error) throw debts.error;
+  return { supported: true, rows, recovered: recoveredByCharge(debts.data ?? [], today) };
+}
+
+/** A person the charge sheet offers: active today, joined by today. */
+export interface ShortageChargePerson {
+  id: string;
+  name: string;
+  joinedOn: string;
+  /** Days of the charged write-offs this person was marked "did not come" on. */
+  absentDates: string[];
+}
+
+/**
+ * Who can be charged: the club's visible employees whose rate in force today
+ * is active and who joined by today (as `charge_stock_shortage` requires),
+ * with the "did not come" days among `dates`. Readable by every member.
+ * Those who came on every one of those days are listed first, then the rest,
+ * each group by name.
+ */
+export async function fetchShortageChargePeople(
+  db: SupabaseClient, clubId: string, dates: readonly string[], today: string,
+): Promise<ShortageChargePerson[]> {
+  const days = [...new Set(dates)].sort();
+  const [employees, rates, absences] = await Promise.all([
+    fetchAllRows<{ id: string; name: string; joined_on: string; deleted_at: string | null }>(() => db.from('salary_employees')
+      .select('id,name,joined_on,deleted_at').eq('club_id', clubId).is('deleted_at', null).order('id')),
+    fetchAllRows<SalaryRate>(() => db.from('salary_rates').select('*').eq('club_id', clubId).is('deleted_at', null).order('id')),
+    days.length === 0
+      ? Promise.resolve({ data: [] as { employee_id: string; date: string }[], error: null })
+      : fetchAllRows<{ employee_id: string; date: string }>(() => db.from('salary_entries')
+        .select('employee_id,date').eq('club_id', clubId).eq('kind', 'absence').is('deleted_at', null)
+        .gte('date', days[0]).lte('date', days[days.length - 1]).order('id')),
+  ]);
+  const error = employees.error ?? rates.error ?? absences.error;
+  if (error) throw error;
+  const wanted = new Set(days);
+  return (employees.data ?? [])
+    .filter((employee) => employee.joined_on <= today && rateInForce(rates.data ?? [], employee.id, today)?.active === true)
+    .map((employee) => ({
+      id: employee.id,
+      name: employee.name,
+      joinedOn: employee.joined_on,
+      absentDates: (absences.data ?? []).filter((row) => row.employee_id === employee.id && wanted.has(row.date)).map((row) => row.date),
+    }))
+    .sort((a, b) => Number(a.absentDates.length > 0) - Number(b.absentDates.length > 0) || a.name.localeCompare(b.name));
+}
+
+/** What one charge (one person's share of a save) covers, for the salary entry's details sheet. */
+export interface ShortageChargeOfEntry {
+  basis: ShortageChargeBasis;
+  amount: number;
+  lines: { date: string; productId: string; productName: string; units: number; unitPrice: number; amount: number }[];
+}
+
+/**
+ * The charge behind a `shortage_charge` salary entry, with its products, or
+ * null when there is none to read (before 215, or not an owner).
+ */
+export async function fetchShortageChargeOfEntry(db: SupabaseClient, clubId: string, salaryEntryId: string): Promise<ShortageChargeOfEntry | null> {
+  const { data: charge, error } = await db.from('stock_shortage_charges')
+    .select('id,basis,amount').eq('club_id', clubId).eq('salary_entry_id', salaryEntryId).maybeSingle();
+  if (error) {
+    if (isMissingDatabaseTable(error, 'stock_shortage_charges')) return null;
+    throw error;
+  }
+  if (!charge) return null;
+  const lines = await fetchAllRows<{ stock_date: string; product_id: string; units: number | string; unit_price: number | string; amount: number | string }>(
+    () => db.from('stock_shortage_charge_lines').select('stock_date,product_id,units,unit_price,amount')
+      .eq('club_id', clubId).eq('charge_id', charge.id).order('stock_date').order('product_id'),
+  );
+  if (lines.error) throw lines.error;
+  const productIds = [...new Set((lines.data ?? []).map((line) => line.product_id))];
+  const products = productIds.length === 0 ? { data: [] as { id: string; name: string }[], error: null }
+    : await db.from('products').select('id,name').eq('club_id', clubId).in('id', productIds);
+  if (products.error) throw products.error;
+  const names = new Map((products.data ?? []).map((product: { id: string; name: string }) => [product.id, product.name]));
+  return {
+    basis: charge.basis === 'cost' ? 'cost' : 'sale',
+    amount: Number(charge.amount) || 0,
+    lines: (lines.data ?? []).map((line) => ({
+      date: String(line.stock_date).slice(0, 10),
+      productId: line.product_id,
+      productName: names.get(line.product_id) ?? '',
+      units: Number(line.units) || 0,
+      unitPrice: Number(line.unit_price) || 0,
+      amount: Number(line.amount) || 0,
+    })),
+  };
+}
+
+/** What the charge route answers, and what the sheet tells the owner. */
+export type ShortageChargeErrorCode =
+  | 'not_a_shortage'
+  | 'overcharged'
+  | 'shares_too_large'
+  | 'share_too_small'
+  | 'employee_not_active'
+  | 'employee_not_found'
+  | 'request_conflict'
+  | 'migration_required'
+  | 'forbidden'
+  | 'invalid'
+  | 'failed';
+
+/** Maps a `charge_stock_shortage` error (migration 215) to a stable code; database text is never shown. */
+export function shortageChargeErrorCode(error: { code?: string | null; message?: string | null; hint?: string | null }): ShortageChargeErrorCode {
+  if (isMissingDatabaseFunction(error as { code?: string; message?: string }, 'charge_stock_shortage')) return 'migration_required';
+  if (error.hint === 'not_a_shortage') return 'not_a_shortage';
+  if (error.hint === 'shortage_overcharged') return 'overcharged';
+  if (error.hint === 'shortage_shares_too_large') return 'shares_too_large';
+  if (error.hint === 'shortage_share_too_small') return 'share_too_small';
+  if (error.hint === 'employee_not_active') return 'employee_not_active';
+  if (error.code === '42501') return 'forbidden';
+  const message = error.message ?? '';
+  if (/already been used for a different entry/i.test(message)) return 'request_conflict';
+  if (/does not belong to this club/i.test(message)) return 'employee_not_found';
+  if (/^invalid /i.test(message)) return 'invalid';
+  return 'failed';
+}

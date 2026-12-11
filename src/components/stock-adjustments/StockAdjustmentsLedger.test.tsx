@@ -7,22 +7,28 @@ import type { StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { StockAdjustmentsLedger } from './StockAdjustmentsLedger';
 
 const query = vi.hoisted(() => ({ data: [] as unknown[], loading: false, error: false }));
-// The ledger's data comes from one club query; a static render reads it from here.
+const charges = vi.hoisted(() => ({ data: { supported: false, rows: [] as unknown[], recovered: {} as Record<string, number> }, loading: false, error: false }));
+// The ledger's data comes from two club queries: the counts (an array) and, for the
+// owner on Write-offs, the shortage charges (215); a static render reads them from here.
 vi.mock('@/lib/useClubQuery', () => ({
-  useClubQuery: () => ({ ...query, refreshing: false, reload: async () => undefined, setData: () => undefined }),
+  useClubQuery: (load: unknown, initial: unknown) => ({
+    ...(Array.isArray(initial) ? query : load ? charges : { data: initial, loading: false, error: false }),
+    refreshing: false, reload: async () => undefined, setData: () => undefined,
+  }),
 }));
 
 const rows: StockWriteOffCountRow[] = [
-  { date: '2026-11-12', product_id: 'coke', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, products: { name: 'Coke' } },
+  { date: '2026-11-12', product_id: 'coke', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, sale_price: 9_000, products: { name: 'Coke' } },
+  { date: '2026-11-12', product_id: 'chips', adjustment_quantity: -4, adjustment_reason: 'shortage', cost_price: 2_000, sale_price: 3_000, products: { name: 'Chips' } },
   { date: '2026-11-13', product_id: 'milk', adjustment_quantity: -3, adjustment_reason: 'expired: sour', cost_price: 4_000, products: { name: 'Milk' } },
   { date: '2026-11-13', product_id: 'tea', adjustment_quantity: 5, adjustment_reason: 'correction: recount', cost_price: 3_000, products: { name: 'Tea' } },
 ];
 
-function render(showCost: boolean) {
+function render(showCost: boolean, chargeToday: string | null = null) {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
-      <NextIntlClientProvider locale="en" messages={messages}>
-        <StockAdjustmentsLedger clubId="club-1" from="2026-11-01" to="2026-11-30" showCost={showCost} />
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent">
+        <StockAdjustmentsLedger clubId="club-1" from="2026-11-01" to="2026-11-30" showCost={showCost} chargeToday={chargeToday} />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   );
@@ -31,12 +37,13 @@ function render(showCost: boolean) {
 describe('StockAdjustmentsLedger', () => {
   beforeEach(() => {
     Object.assign(query, { data: rows, loading: false, error: false });
+    Object.assign(charges, { data: { supported: false, rows: [], recovered: {} }, loading: false, error: false });
   });
 
   it('shows the owner what was written off and what was found, at cost', () => {
     const html = render(true);
-    // 2 × 6 000 + 3 × 4 000 written off; 5 × 3 000 found.
-    expect(html).toContain('24 000');
+    // 2 × 6 000 + 4 × 2 000 + 3 × 4 000 written off; 5 × 3 000 found.
+    expect(html).toContain('32 000');
     expect(html).toContain('15 000');
     expect(html).toContain('Corrections (found)');
     expect(html).toContain('Value at cost');
@@ -49,7 +56,7 @@ describe('StockAdjustmentsLedger', () => {
   it('shows everyone else units only', () => {
     const html = render(false);
     expect(html).not.toContain('Value at cost');
-    expect(html).not.toContain('24 000');
+    expect(html).not.toContain('32 000');
     expect(html).toContain('5 pcs');
     expect(html).toContain('+5 pcs');
   });
@@ -59,6 +66,57 @@ describe('StockAdjustmentsLedger', () => {
     const html = render(true);
     expect(html).toContain('No write-offs or corrections in this period');
     expect(html).not.toContain('+0');
+  });
+
+  it('shows the owner on Write-offs who answers for each shortage, a "Not charged" filter and the charged figure (215)', () => {
+    charges.data = {
+      supported: true,
+      rows: [{
+        date: '2026-11-12', productId: 'coke', chargedUnits: 1, chargedValue: 9_000, chargedAmount: 9_000,
+        charges: [{ chargeId: 'c1', batchId: 'b1', salaryEntryId: 'e1', employeeId: 'izzat', employeeName: 'Izzat', basis: 'sale', units: 1, value: 9_000, amount: 9_000, chargeAmount: 18_000, entryDate: '2026-11-12', createdAt: 't' }],
+      }],
+      // Half of the 18 000 charge came back: half of its 9 000 part on these rows.
+      recovered: { e1: 9_000 },
+    };
+    const html = render(true, '2026-11-20');
+    expect(html).toContain('Charged to staff');
+    expect(html).toContain('Recovered 4 500');
+    // Coke: 1 of 2 units charged; chips: none.
+    expect(html).toContain('Partly charged');
+    expect(html).toContain('Not charged · 2');
+    expect(html).toContain('Charge to employee');
+  });
+
+  it('does not offer to charge more rows than one charge takes, and says how to narrow them', () => {
+    charges.data = { supported: true, rows: [], recovered: {} };
+    const day = (index: number) => `2026-11-${String(1 + (index % 28)).padStart(2, '0')}`;
+    query.data = Array.from({ length: 1_001 }, (_, index): StockWriteOffCountRow => ({
+      date: day(index), product_id: `p${index}`, adjustment_quantity: -1, adjustment_reason: 'shortage', cost_price: 1_000, sale_price: 2_000, products: { name: `P${index}` },
+    }));
+    const html = render(true, '2026-11-20');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="shortage-charge-too-many"[^>]*>/);
+    expect(html).toMatch(/1\s001 shortage rows are left to charge; one charge takes up to 1\s000\./);
+    query.data = query.data.slice(0, 1_000);
+    const fits = render(true, '2026-11-20');
+    expect(fits).toContain('Charge to employee');
+    expect(fits).not.toContain('shortage-charge-too-many');
+  });
+
+  it('keeps charging out of Reports and away from everyone but the owner', () => {
+    charges.data = { supported: true, rows: [], recovered: {} };
+    // The owner on Reports' Write-offs tab: no charge date given.
+    for (const html of [render(true), render(false, '2026-11-20')]) {
+      expect(html).not.toContain('Charged to staff');
+      expect(html).not.toContain('Not charged');
+      expect(html).not.toContain('Charge to employee');
+    }
+  });
+
+  it('shows no charge status before migration 215', () => {
+    const html = render(true, '2026-11-20');
+    expect(html).not.toContain('Charged to staff');
+    expect(html).not.toContain('Not charged');
+    expect(html).not.toContain('Charge to employee');
   });
 
   it('keeps the layout while loading and offers a retry when the load fails', () => {

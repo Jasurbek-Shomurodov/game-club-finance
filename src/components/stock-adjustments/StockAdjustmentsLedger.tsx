@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { CalendarX, PackageMinus, PackagePlus, PackageX, X } from 'lucide-react';
+import { CalendarX, HandCoins, PackageMinus, PackagePlus, PackageX, UserRoundPlus, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   Avatar,
@@ -12,6 +12,7 @@ import {
   DataTable,
   EmptyState,
   InOutChartSkeleton,
+  InlineAlert,
   LoadErrorAlert,
   MetricCard,
   Money,
@@ -22,10 +23,28 @@ import {
   metricGridClassName,
   type DataTableColumn,
   focusRingClassName,
+  useToast,
+  type BadgeVariant,
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { DailyInOutChart } from '@/components/charts/DailyInOutChart';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
+import { ShortageChargeSheet, type ShortageChargeLine } from '@/components/stock-adjustments/ShortageChargeSheet';
+import { announceActivity } from '@/lib/activityNotices';
+import {
+  SHORTAGE_CHARGE_MAX_LINES,
+  chargeableUnits,
+  shortageChargePartsTotals,
+  shortageChargeStatus,
+  unitsFoundLater,
+  type ShortageChargeStatus,
+} from '@/lib/calculations/shortageCharges';
+import {
+  EMPTY_SHORTAGE_CHARGE_LEDGER,
+  fetchShortageChargeLedger,
+  shortageChargeRowKey,
+  type StockShortageChargeRow,
+} from '@/lib/supabase/shortageCharges';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAllRows } from '@/lib/supabase/pagination';
@@ -43,7 +62,10 @@ import {
 } from '@/lib/stockWriteOffs';
 
 const EMPTY: StockWriteOffCountRow[] = [];
-type GroupFilter = StockAdjustmentGroup | 'all';
+/** `not_charged`: shortages with units no live charge has taken (215), partly charged ones included. */
+type GroupFilter = StockAdjustmentGroup | 'all' | 'not_charged';
+/** Charge statuses in the shared status colours: open grey, partly yellow, settled green. */
+const CHARGE_STATUS_BADGE: Record<ShortageChargeStatus, BadgeVariant> = { not_charged: 'neutral', partly_charged: 'warning', charged: 'success' };
 const TOP_PRODUCTS = 6;
 
 /** An adjustment's units in a table cell: added stock reads green with a plus, removed stock plain with a minus. */
@@ -76,13 +98,19 @@ const entryKey = (entry: StockAdjustmentEntry) => writeOffEntryKey(entry);
  *
  * Money (value at cost) is the owner's to see; everyone else reads units.
  * `refreshKey` reloads the period after the caller saves an adjustment.
+ *
+ * `chargeToday` (the owner on Write-offs only, migration 215) adds who
+ * answers for each shortage: a status per shortage row, a "Not charged"
+ * filter, "Charge to employee" actions and a "Charged to staff" figure. It is
+ * the club's business date, the latest day a charge can be dated.
  */
-export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey = 0 }: {
+export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey = 0, chargeToday = null }: {
   clubId: string | null;
   from: string;
   to: string;
   showCost: boolean;
   refreshKey?: number;
+  chargeToday?: string | null;
 }) {
   const t = useTranslations('writeOffs');
   const tcs = useTranslations('closingStock');
@@ -91,6 +119,10 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
   const [group, setGroup] = useState<GroupFilter>('all');
   const [productId, setProductId] = useState<string | null>(null);
   const [selected, setSelected] = useState<StockAdjustmentEntry | null>(null);
+  const [chargeLines, setChargeLines] = useState<ShortageChargeLine[] | null>(null);
+  const [chargedCount, setChargedCount] = useState(0);
+  const { showToast, toastElement } = useToast();
+  const canCharge = Boolean(showCost && chargeToday && clubId);
 
   const load = useCallback(async () => {
     if (!clubId) return EMPTY;
@@ -98,7 +130,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     void refreshKey;
     const { data, error } = await fetchAllRows<StockWriteOffCountRow>(() => createClient()
       .from('daily_stock_counts')
-      .select('date,product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
+      .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${canCharge ? 'sale_price,' : ''}products(name)`)
       .eq('club_id', clubId)
       .gte('date', from)
       .lte('date', to)
@@ -107,18 +139,72 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       .order('product_id', { ascending: true }));
     if (error) throw error;
     return data ?? EMPTY;
-  }, [clubId, from, to, refreshKey]);
+  }, [clubId, from, to, refreshKey, canCharge]);
   const query = useClubQuery(clubId ? load : null, EMPTY);
   const summary = useMemo(() => summarizeStockAdjustments(query.data), [query.data]);
+
+  // Who answers for each shortage (215): the owner's only. Before the migration the read says so and nothing shows.
+  const loadCharges = useCallback(async () => {
+    if (!clubId || !chargeToday) return EMPTY_SHORTAGE_CHARGE_LEDGER;
+    void refreshKey;
+    void chargedCount;
+    return fetchShortageChargeLedger(createClient(), clubId, from, to, chargeToday);
+  }, [clubId, from, to, chargeToday, refreshKey, chargedCount]);
+  const charges = useClubQuery(canCharge ? loadCharges : null, EMPTY_SHORTAGE_CHARGE_LEDGER);
+  const charging = canCharge && charges.data.supported && !charges.error;
+  // The figure holds its place while charges load; before 215 (or when they fail) it is left out.
+  const showChargedFigure = canCharge && (charges.loading || charging);
+  const chargeRows = useMemo(() => new Map<string, StockShortageChargeRow>(
+    charges.data.rows.map((row) => [shortageChargeRowKey(row), row]),
+  ), [charges.data.rows]);
+  const chargeOf = (entry: StockAdjustmentEntry) => (charging && entry.group === 'shortage' ? chargeRows.get(shortageChargeRowKey(entry)) ?? null : null);
+  const statusOf = (entry: StockAdjustmentEntry) => (charging && entry.group === 'shortage'
+    ? shortageChargeStatus(entry.quantity, chargeOf(entry)?.chargedUnits ?? 0) : null);
+  const unitsLeft = (entry: StockAdjustmentEntry) => (charging && entry.group === 'shortage'
+    ? chargeableUnits(entry.quantity, chargeOf(entry)?.chargedUnits ?? 0) : 0);
+  const chargedTotals = useMemo(() => shortageChargePartsTotals(
+    charges.data.rows.flatMap((row) => row.charges.map((part) => ({ salaryEntryId: part.salaryEntryId, amount: part.amount, chargeAmount: part.chargeAmount }))),
+    charges.data.recovered,
+  ), [charges.data]);
 
   const groupLabel = (value: StockAdjustmentGroup) => tcs(`writeOffKinds.${value}`);
   const units = (count: number) => t('units', { count: formatNumber(count) });
   const productName = (name: string) => name || tcs('unknownProduct');
   const filteredProduct = productId ? summary.byProduct.find((product) => product.productId === productId) ?? null : null;
+  const notChargedCount = charging ? summary.entries.filter((entry) => unitsLeft(entry) > 0).length : 0;
+  // "Not charged" with nothing left to charge (all charged, or before 215) falls back to everything.
+  const activeGroup: GroupFilter = group === 'not_charged' && notChargedCount === 0 ? 'all' : group;
   const entries = summary.entries.filter((entry) => (
-    (group === 'all' || entry.group === group) && (!filteredProduct || entry.productId === filteredProduct.productId)
+    (activeGroup === 'all' || (activeGroup === 'not_charged' ? unitsLeft(entry) > 0 : entry.group === activeGroup))
+    && (!filteredProduct || entry.productId === filteredProduct.productId)
   ));
   const toggleGroup = (value: StockAdjustmentGroup) => setGroup((current) => (current === value ? 'all' : value));
+
+  /** The units still to charge of these shortage rows, at their saved prices. */
+  const linesOf = (rows: StockAdjustmentEntry[]): ShortageChargeLine[] => rows
+    .filter((entry) => unitsLeft(entry) > 0)
+    .map((entry) => ({
+      date: entry.date,
+      productId: entry.productId,
+      productName: productName(entry.productName),
+      units: unitsLeft(entry),
+      salePrice: entry.unitSalePrice,
+      costPrice: entry.unitCost,
+    }));
+  const chargeableShown = charging ? linesOf(entries) : [];
+  // One save takes at most SHORTAGE_CHARGE_MAX_LINES rows; above it the owner narrows the filter first.
+  const tooManyToCharge = chargeableShown.length > SHORTAGE_CHARGE_MAX_LINES;
+  const dayLines = (date: string) => linesOf(summary.entries.filter((entry) => entry.date === date));
+  function openCharge(lines: ShortageChargeLine[]) {
+    setSelected(null);
+    if (lines.length > 0) setChargeLines(lines);
+  }
+  function handleCharged(people: number) {
+    setChargeLines(null);
+    if (clubId) announceActivity(clubId);
+    showToast(people > 0 ? t('charge.saved', { count: people }) : t('charge.savedAlready'));
+    setChargedCount((count) => count + 1);
+  }
 
   // The owner reads money, everyone else units; both charts and cards follow.
   const figure = (totals: { quantity: number; cost: number }) => (showCost ? totals.cost : totals.quantity);
@@ -162,7 +248,16 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       key: 'kind',
       header: t('reason'),
       className: 'w-36',
-      render: (row) => <Badge variant={writeOffKindVariant(row.kind === 'other' && row.sign === 1 ? 'correction' : row.kind)} size="sm">{groupLabel(row.group)}</Badge>,
+      render: (row) => {
+        const status = statusOf(row);
+        return (
+          <span className="flex flex-wrap items-center gap-1">
+            <Badge variant={writeOffKindVariant(row.kind === 'other' && row.sign === 1 ? 'correction' : row.kind)} size="sm">{groupLabel(row.group)}</Badge>
+            {/* Who answers for a shortage (215), for the owner on Write-offs. */}
+            {status && <Badge variant={CHARGE_STATUS_BADGE[status]} size="sm">{t(`charge.status.${status}`)}</Badge>}
+          </span>
+        );
+      },
     },
     {
       key: 'quantity',
@@ -195,16 +290,18 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     );
   }
 
-  const filterOptions = [
-    { value: 'all' as const, label: `${t('filterAll')} · ${formatNumber(summary.entries.length)}` },
+  const filterOptions: { value: GroupFilter; label: string }[] = [
+    { value: 'all', label: `${t('filterAll')} · ${formatNumber(summary.entries.length)}` },
     ...STOCK_ADJUSTMENT_GROUPS
       .filter((value) => summary.byGroup[value].quantity > 0)
       .map((value) => ({ value, label: groupLabel(value) })),
+    ...(notChargedCount > 0 ? [{ value: 'not_charged' as const, label: `${t('charge.filterNotCharged')} · ${formatNumber(notChargedCount)}` }] : []),
   ];
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <section className={cn(metricGridClassName, 'stagger lg:grid-cols-4')} aria-label={t('ledgerTitle')}>
+      {toastElement}
+      <section className={cn(metricGridClassName, 'stagger', showChargedFigure ? 'lg:grid-cols-5' : 'lg:grid-cols-4')} aria-label={t('ledgerTitle')}>
         <MetricCard
           loading={query.loading}
           label={t('lossesTotal')}
@@ -222,7 +319,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           helper={cardHelper(summary.byGroup.shortage)}
           accent="danger"
           icon={PackageX}
-          selected={group === 'shortage'}
+          selected={activeGroup === 'shortage'}
           onClick={() => toggleGroup('shortage')}
         />
         <MetricCard
@@ -232,7 +329,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           helper={cardHelper(summary.byGroup.expired)}
           accent="warning"
           icon={CalendarX}
-          selected={group === 'expired'}
+          selected={activeGroup === 'expired'}
           onClick={() => toggleGroup('expired')}
         />
         <MetricCard
@@ -243,9 +340,22 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           tone={summary.additions.quantity > 0 ? 'success' : 'default'}
           accent="success"
           icon={PackagePlus}
-          selected={group === 'correction'}
+          selected={activeGroup === 'correction'}
           onClick={() => toggleGroup('correction')}
         />
+        {/* The owner's: shortages charged to staff in the period (215) and what came back of them. */}
+        {showChargedFigure && (
+          <MetricCard
+            loading={query.loading || charges.loading}
+            label={t('charge.chargedTotal')}
+            value={<Money amount={chargedTotals.charged} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />}
+            helper={t('charge.recovered', { amount: `${formatCurrency(chargedTotals.recovered)} ${tc('currency')}` })}
+            accent="warning"
+            icon={HandCoins}
+            selected={activeGroup === 'not_charged'}
+            onClick={() => { setProductId(null); setGroup((current) => (current === 'not_charged' || notChargedCount === 0 ? 'shortage' : 'not_charged')); }}
+          />
+        )}
       </section>
 
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
@@ -324,10 +434,32 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
 
       <Card as="section" padding="none" className="overflow-hidden">
         <CardHeader className="space-y-3">
-          <SectionHeading title={t('ledgerTitle')} description={showCost ? t('ledgerDescription') : t('ledgerDescriptionUnits')} />
+          <SectionHeading
+            title={t('ledgerTitle')}
+            description={showCost ? t('ledgerDescription') : t('ledgerDescriptionUnits')}
+            action={chargeableShown.length > 0 ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<UserRoundPlus size={15} aria-hidden="true" />}
+                disabled={tooManyToCharge}
+                aria-describedby={tooManyToCharge ? 'shortage-charge-too-many' : undefined}
+                onClick={() => openCharge(chargeableShown)}
+              >
+                {t('charge.action')}
+              </Button>
+            ) : undefined}
+          />
+          {tooManyToCharge && (
+            <div id="shortage-charge-too-many">
+              <InlineAlert variant="info" size="sm">
+                {t('charge.tooManyLines', { count: formatNumber(chargeableShown.length), max: formatNumber(SHORTAGE_CHARGE_MAX_LINES) })}
+              </InlineAlert>
+            </div>
+          )}
           {!query.loading && summary.entries.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl variant="chips" size="sm" label={t('reason')} options={filterOptions} value={group} onChange={setGroup} />
+              <SegmentedControl variant="chips" size="sm" label={t('reason')} options={filterOptions} value={activeGroup} onChange={setGroup} />
               {filteredProduct && (
                 <Button variant="secondary" size="sm" onClick={() => setProductId(null)} iconRight={<X size={14} aria-hidden="true" />}>
                   {productName(filteredProduct.productName)}
@@ -352,7 +484,29 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           />
         )}
       </Card>
-      <WriteOffDetailsModal entry={selected} showCost={showCost} onClose={() => setSelected(null)} />
+      <WriteOffDetailsModal
+        entry={selected}
+        showCost={showCost}
+        onClose={() => setSelected(null)}
+        charge={selected && charging && selected.group === 'shortage' ? {
+          status: statusOf(selected),
+          parts: chargeOf(selected)?.charges ?? [],
+          foundLater: unitsFoundLater(summary.entries, selected),
+          onCharge: unitsLeft(selected) > 0 ? () => openCharge(linesOf([selected])) : undefined,
+          dayCount: dayLines(selected.date).length,
+          onChargeDay: dayLines(selected.date).length > 1 ? () => openCharge(dayLines(selected.date)) : undefined,
+        } : undefined}
+      />
+      {canCharge && clubId && chargeToday && (
+        <ShortageChargeSheet
+          open={chargeLines !== null}
+          clubId={clubId}
+          today={chargeToday}
+          lines={chargeLines ?? []}
+          onClose={() => setChargeLines(null)}
+          onCharged={handleCharged}
+        />
+      )}
     </div>
   );
 }

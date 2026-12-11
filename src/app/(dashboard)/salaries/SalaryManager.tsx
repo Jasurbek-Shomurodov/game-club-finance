@@ -46,6 +46,7 @@ import {
   type KpiBasis,
   type SalaryEmployee,
 } from '@/lib/calculations/salaries';
+import { outstandingDebtSplit } from '@/lib/calculations/shortageCharges';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
@@ -181,8 +182,10 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const paidBySource = useMemo(() => salaryPaymentsBySource(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today), [data.entries, today]);
   // The part of this month's payments made as advances, shown under Paid in the balance modal.
   const advancesPaid = useMemo(() => salaryAdvancesPaid(data.entries, `${today.slice(0, 7)}-01`, today), [data.entries, today]);
-  // What each employee still owes on loans (migration 209), through today.
+  // What each employee still owes on loans (209) and bar shortages charged to them (215), through today.
   const loans = useMemo(() => employeeLoans(data.entries, today), [data.entries, today]);
+  // The same debt split into loans and shortages, repayments taking the oldest first.
+  const debtSplit = useMemo(() => outstandingDebtSplit(data.entries, today), [data.entries, today]);
   // The part of this month's Paid that was taken from salary to repay a loan: no cash left a till for it.
   const loanRepaidFromSalary = useMemo(() => Object.fromEntries(Object.entries(employeeLoans(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today))
     .map(([id, totals]) => [id, totals.repaidFromSalary])), [data.entries, today]);
@@ -298,7 +301,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       setError(t('loanRepaymentBeforeLoan'));
       return;
     }
-    // A repayment is capped at the loan left; taken from salary, also at the salary owed.
+    // A repayment is capped at what the employee owes (loans and bar shortages); taken from salary, also at the salary owed.
     if (dialog === 'entry' && entryForm.kind === 'loan_repayment') {
       const outstanding = loans[targetEmployee!.id]?.outstanding ?? 0;
       if (amount > outstanding) {
@@ -511,10 +514,17 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const dueValue = view === 'history' && employeeId ? salaryBalance(historyMonths) : due;
   const isAdvance = dueValue < 0;
   const historyTotals = salaryEarnings(historyMonths);
-  // One employee's loan, or every shown employee's on the club-wide history; the card appears once anything was lent.
+  // One employee's debt, or every shown employee's on the club-wide history: loans (209) and
+  // bar shortages charged to them (215). The card appears once anything was ever owed.
   const historyLoan = (employeeId ? (historyEmployee ? [historyEmployee] : []) : employees).reduce((sum, employee) => ({
-    given: sum.given + (loans[employee.id]?.given ?? 0), outstanding: sum.outstanding + (loans[employee.id]?.outstanding ?? 0),
-  }), { given: 0, outstanding: 0 });
+    given: sum.given + (loans[employee.id]?.given ?? 0),
+    shortagesCharged: sum.shortagesCharged + (loans[employee.id]?.shortagesCharged ?? 0),
+    outstanding: sum.outstanding + (loans[employee.id]?.outstanding ?? 0),
+    owedLoans: sum.owedLoans + (debtSplit[employee.id]?.loans ?? 0),
+    owedShortages: sum.owedShortages + (debtSplit[employee.id]?.shortages ?? 0),
+  }), { given: 0, shortagesCharged: 0, outstanding: 0, owedLoans: 0, owedShortages: 0 });
+  const everOwed = historyLoan.given + historyLoan.shortagesCharged > 0;
+  const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
 
   return (
     <div className="space-y-5">
@@ -553,7 +563,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       {/* After a failed load the totals are unknown, not zero. */}
       {!loadError && view === 'history' && (
         // One card per part of the balance; the recorded kinds narrow the transactions below to themselves.
-        <div className={cn(salaryHistoryMetricGridClassName, historyLoan.given > 0 && 'xl:grid-cols-6')}>
+        <div className={cn(salaryHistoryMetricGridClassName, everOwed && 'xl:grid-cols-6')}>
           <MetricCard
             label={t(isAdvance ? 'advance' : 'totalDue')}
             value={<MetricMoney amount={Math.abs(dueValue)} />}
@@ -573,13 +583,15 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           <MetricCard onClick={() => showTransactions('payment')} selected={historyKind === 'payment'} label={t('totalPaid')} value={<MetricMoney amount={historyTotals.paid} />} icon={Banknote} tone="primary" loading={loading} />
           <MetricCard onClick={() => showTransactions('bonus')} selected={historyKind === 'bonus'} label={t('bonusTotal')} value={<MetricMoney amount={historyTotals.bonus} />} icon={Gift} accent="info" loading={loading} />
           <MetricCard onClick={() => showTransactions('fine')} selected={historyKind === 'fine'} label={t('fineTotal')} value={<MetricMoney amount={historyTotals.fine} />} icon={ShieldAlert} tone={historyTotals.fine > 0 ? 'danger' : 'default'} accent="danger" loading={loading} />
-          {historyLoan.given > 0 && (
+          {everOwed && (
             <MetricCard
               onClick={() => showTransactions('loan')}
               selected={historyKind === 'loan'}
               label={t('loanOutstanding')}
               value={<MetricMoney amount={historyLoan.outstanding} />}
-              trendLabel={t('loanGivenTotal', { amount: `${formatCurrency(historyLoan.given)} ${tc('currency')}` })}
+              trendLabel={historyLoan.shortagesCharged > 0
+                ? t('owesSplit', { loans: money(historyLoan.owedLoans), shortages: money(historyLoan.owedShortages) })
+                : t('loanGivenTotal', { amount: money(historyLoan.given) })}
               icon={HandCoins}
               tone={historyLoan.outstanding > 0 ? 'warning' : 'default'}
               loading={loading}
@@ -670,6 +682,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           paidBySource={paidBySource}
           advancesPaid={advancesPaid}
           loans={loans}
+          debtSplit={debtSplit}
           loanRepaidFromSalary={loanRepaidFromSalary}
           loading={loading}
           loadError={loadError}

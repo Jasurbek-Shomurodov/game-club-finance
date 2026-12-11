@@ -80,7 +80,7 @@ Prices are the saved count's snapshot, never today's catalog price.
 The write-off's own date is kept on every line. The app does not know shifts,
 so it does not guess who is guilty. The sheet only helps: it lists active
 employees who had joined by that date, puts those not marked "did not come"
-on the day first, and remembers the last people chosen. A shortage found at a
+on the day first. A shortage found at a
 big count usually covers many days, so the owner picks the people.
 
 ### Salary side (reuses loans)
@@ -196,8 +196,7 @@ stock_shortage_charge_lines       -- what the charge covers
     a fifth owner-only figure "Charged to staff" (amount, recovered below).
   - New `ShortageChargeSheet` beside the ledger (`Modal`, `Field`, `Select`,
     `CurrencyInput`, `Button`): summary, basis switch, people with shares,
-    "left as the club's loss", optional "take from salary now" per person
-    capped at their salary balance.
+    "left as the club's loss".
   - `WriteOffDetailsModal`: who is charged, how much, link to the employee
     (`employeeSalaryHref`), the "found later" hint.
   - Salaries: card line "Owes" with the loans/shortages split, history
@@ -216,7 +215,7 @@ stock_shortage_charge_lines       -- what the charge covers
   📦 Недостача бара на сотрудника · <филиал>: <имя>
   💰 Сумма: 1 250 000 UZS (по цене продажи)
   🧾 32 шт. · 8 товаров · 8 декабря
-  📉 Всего должен: 3 400 000 UZS
+  📉 Должен за недостачи: 3 400 000 UZS
   ```
 
   and "🗑 Удалено: недостача на сотрудника" on deletion, as a reply to the
@@ -276,3 +275,11 @@ Still true:
    debt, as they already see loans.
 6. December's 1 416 units sit on one day; the sheet must handle about a
    hundred lines in one save (one RPC call, summary instead of a long list).
+
+## Not built
+
+- "Take from salary now" per person in the charge sheet (a repayment from
+  salary, capped at the salary balance, in the same save). Left out of slice
+  2 to keep the save one RPC call; the owner records a debt repayment on
+  Salaries instead.
+- Remembering the last people chosen in the sheet.

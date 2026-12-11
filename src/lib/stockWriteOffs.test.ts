@@ -127,7 +127,7 @@ describe('applyStockWriteOff', () => {
 describe('summarizeStockWriteOffs', () => {
   it('totals negative adjustments at their saved cost by kind', () => {
     const summary = summarizeStockWriteOffs([
-      { date: '2026-11-12', product_id: 'coke', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, products: { name: 'Coke' } },
+      { date: '2026-11-12', product_id: 'coke', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, sale_price: '9000', products: { name: 'Coke' } },
       { date: '2026-11-13', product_id: 'milk', adjustment_quantity: '-3', adjustment_reason: 'expired: sour', cost_price: '4000.5', products: { name: 'Milk' } },
       { date: '2026-11-11', product_id: 'chips', adjustment_quantity: -1, adjustment_reason: 'broken', cost_price: 2_000, products: { name: 'Chips' } },
       { date: '2026-11-11', product_id: 'tea', adjustment_quantity: 4, adjustment_reason: 'found', cost_price: 3_000, products: { name: 'Tea' } },
@@ -145,7 +145,7 @@ describe('summarizeStockWriteOffs', () => {
 
 describe('summarizeStockAdjustments', () => {
   const rows = [
-    { date: '2026-11-12', product_id: 'coke', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, products: { name: 'Coke' } },
+    { date: '2026-11-12', product_id: 'coke', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, sale_price: '9000', products: { name: 'Coke' } },
     { date: '2026-11-13', product_id: 'coke', adjustment_quantity: 5, adjustment_reason: 'correction: recount', cost_price: 6_000, products: { name: 'Coke' } },
     { date: '2026-11-13', product_id: 'milk', adjustment_quantity: '-3', adjustment_reason: 'expired: sour', cost_price: '4000', products: { name: 'Milk' } },
     { date: '2026-11-11', product_id: 'chips', adjustment_quantity: -1, adjustment_reason: 'broken', cost_price: 2_000, products: { name: 'Chips' } },
@@ -166,6 +166,9 @@ describe('summarizeStockAdjustments', () => {
     expect(summary.byGroup.correction).toEqual({ quantity: 9, cost: 42_000 });
     expect(summary.entries.find((entry) => entry.productId === 'tea')).toMatchObject({ sign: 1, kind: 'other', group: 'correction', note: 'found' });
     expect(summary.entries.find((entry) => entry.productId === 'coke' && entry.sign === 1)).toMatchObject({ kind: 'correction', note: 'recount' });
+    // The saved prices per unit, for a shortage charged to staff (215); no sale price read reads 0.
+    expect(summary.entries.find((entry) => entry.productId === 'coke' && entry.sign === -1)).toMatchObject({ unitCost: 6_000, unitSalePrice: 9_000 });
+    expect(summary.entries.find((entry) => entry.productId === 'milk')).toMatchObject({ unitCost: 4_000, unitSalePrice: 0 });
   });
 
   it('lists days oldest first and products by the money they moved', () => {

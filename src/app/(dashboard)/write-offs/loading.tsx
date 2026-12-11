@@ -1,7 +1,6 @@
-import { SkeletonStatus } from '@/components/PresentationFoundation';
-import { WriteOffsSkeleton } from './WriteOffsSkeleton';
+import { WriteOffsRouteSkeleton } from './WriteOffsRouteSkeleton';
 
-/** Shown the moment this page is opened, in the page's own shape, until the route arrives. */
+/** Shown the moment this page is opened, in the page's own shape for this member, until the route arrives. */
 export default function Loading() {
-  return <SkeletonStatus><WriteOffsSkeleton /></SkeletonStatus>;
+  return <WriteOffsRouteSkeleton />;
 }

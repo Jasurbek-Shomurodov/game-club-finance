@@ -7,7 +7,7 @@ import type { SalaryView } from './shared';
 export const salaryMetricGridClassName = cn(metricGridClassName, 'sm:grid-cols-3 sm:gap-4');
 /**
  * History's headline: on phones the balance (first card) spans the row and the
- * rest pair up below it; a sixth card (Loan left) ending on its own spans too.
+ * rest pair up below it; a sixth card (Owes) ending on its own spans too.
  */
 export const salaryHistoryMetricGridClassName = 'grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 max-sm:[&>*:first-child]:col-span-2 max-sm:[&>*:nth-child(even):last-child]:col-span-2';
 

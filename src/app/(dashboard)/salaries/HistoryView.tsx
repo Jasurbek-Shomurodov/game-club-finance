@@ -22,13 +22,15 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { buildSalaryCalendar, shiftYearMonth } from '@/lib/calculations/salaryCalendar';
-import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isEmployeeLoan, isSalaryAdvance, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
+import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isEmployeeLoan, isSalaryAdvance, isShortageCharge, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
 import { formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
 import { salaryEntryMoneySource } from '@/lib/salaryPaidFrom';
 import { formatPercentShare } from '@/components/charts/chartFormat';
+import { useClub } from '@/components/layout/DashboardShell';
 import { SalaryCalendar } from './SalaryCalendar';
+import { ShortageChargeEntryDetails } from './ShortageChargeEntryDetails';
 import { SalaryHistoryBodySkeleton } from './SalariesSkeleton';
 import { useSalaryText, type DeletionTarget, type HistoryKindFilter } from './shared';
 import { scrollBehavior } from '@/lib/scroll';
@@ -37,17 +39,22 @@ import { scrollBehavior } from '@/lib/scroll';
  * The shared status mapping (DESIGN.md, statuses): paid and repaid green, a
  * bonus (like a KPI row) informational teal, a fine red, an absence grey.
  */
-const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'success', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success', shortage_charge: 'neutral' };
-/** A loan (migration 209) is a payment with its own colour: money lent, not salary, and owed back (yellow, as "Loan left" is). */
+/** A bar shortage charged to the employee (215) is owed back like a loan: yellow, as "Owes" is. */
+const ENTRY_BADGE: Record<SalaryEntry['kind'], BadgeVariant> = { payment: 'success', bonus: 'info', fine: 'danger', absence: 'neutral', loan_repayment: 'success', shortage_charge: 'warning' };
+/** A loan (migration 209) is a payment with its own colour: money lent, not salary, and owed back (yellow, as "Owes" is). */
 const LOAN_BADGE: BadgeVariant = 'warning';
 /** An advance is a payment made before it was earned: purple, as in the calendar, so it never reads as an ordinary payment. */
 const ADVANCE_BADGE: BadgeVariant = 'purple';
 const entryBadge = (entry: Pick<SalaryEntry, 'kind' | 'is_loan' | 'is_advance'>): BadgeVariant => (
   isEmployeeLoan(entry) ? LOAN_BADGE : isSalaryAdvance(entry) ? ADVANCE_BADGE : ENTRY_BADGE[entry.kind]
 );
-/** Which entries a switched-on headline card keeps: Paid is everything that counts as salary paid, Loan is loans and their repayments. */
+/**
+ * Which entries a switched-on headline card keeps: Paid is everything that
+ * counts as salary paid, Owes is loans, bar shortages charged to staff (215)
+ * and their repayments.
+ */
 const matchesKind = (entry: SalaryEntry, kind: HistoryKindFilter) => (kind === 'loan'
-  ? isEmployeeLoan(entry) || entry.kind === 'loan_repayment'
+  ? isEmployeeLoan(entry) || isShortageCharge(entry) || entry.kind === 'loan_repayment'
   : kind === 'payment' ? countsAsSalaryPaid(entry) : entry.kind === kind);
 
 export interface HistoryViewProps {
@@ -86,6 +93,7 @@ export function HistoryView({
     ? tp('reserveMethods.sums')
     : tc(`paymentMethods.${entry.payment_method}`));
   const { locale } = useAppLocale();
+  const { selectedClubId } = useClub();
   const { kpiSummary, currency, entryKindLabel, deleteReasonText } = useSalaryText();
   const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState('');
@@ -193,7 +201,7 @@ export function HistoryView({
             size="sm"
             title={t('transactions')}
             description={selectedDate ? formatDateOnly(selectedDate, locale) : formatYearMonth(calendarMonth, locale)}
-            badge={kindFilter ? <Badge variant={kindFilter === 'loan' ? LOAN_BADGE : ENTRY_BADGE[kindFilter]} size="sm">{t(kindFilter === 'loan' ? 'loanKind' : kindFilter)}</Badge> : undefined}
+            badge={kindFilter ? <Badge variant={kindFilter === 'loan' ? LOAN_BADGE : ENTRY_BADGE[kindFilter]} size="sm">{t(kindFilter === 'loan' ? 'debtsFilter' : kindFilter)}</Badge> : undefined}
             action={selectedDate ? <Button variant="secondary" size="sm" onClick={() => setSelectedDate('')}>{t('calendarWholeMonth')}</Button> : undefined}
             className="mb-3"
           />
@@ -329,6 +337,10 @@ export function HistoryView({
               deleterName(openEntry.deleted_by) ? { label: t('deletedBy'), value: deleterName(openEntry.deleted_by) } : null,
             ]}
           />
+          {/* What the charge covers is the owner's (the charge tables are owner-only, 215). */}
+          {isShortageCharge(openEntry) && isOwner && selectedClubId ? (
+            <ShortageChargeEntryDetails clubId={selectedClubId} salaryEntryId={openEntry.id} />
+          ) : null}
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <ButtonLink href={employeeSalaryHref(openEntry.employee_id)} variant="secondary" className="flex-1">{t('openEmployee')}</ButtonLink>
             {openEntry.kind === 'payment' && !openEntry.deleted_at && openEntry.payment_method ? (

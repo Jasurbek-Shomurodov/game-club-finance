@@ -18,6 +18,7 @@ import {
   reserveHistoryHref,
   reserveHref,
   stockPurchaseHref,
+  writeOffsDayHref,
 } from './detailLinks';
 
 const november = { from: '2026-11-01', to: '2026-11-30' };
@@ -108,6 +109,7 @@ describe('detail links', () => {
   it('opens a day in closing stock and the daily report', () => {
     expect(closingStockHref('2026-11-05')).toBe('/closing-stock?date=2026-11-05');
     expect(dailyReportHref('2026-11-05')).toBe('/daily-report?date=2026-11-05');
+    expect(writeOffsDayHref('2026-11-05')).toBe('/reports?from=2026-11-05&to=2026-11-05&view=writeOffs');
   });
 
   it('prefills the purchase form with the missing units', () => {

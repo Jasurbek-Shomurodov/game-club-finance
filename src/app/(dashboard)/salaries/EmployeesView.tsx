@@ -46,8 +46,10 @@ export interface EmployeesViewProps {
   paidBySource: Record<string, { game_club: number; bar: number }>;
   /** This month's live advances through today per employee (part of what was paid). */
   advancesPaid: Record<string, number>;
-  /** What each employee with a loan still owes (migration 209); not part of the salary balance. */
+  /** What each employee still owes on loans (209) and bar shortages (215); not part of the salary balance. */
   loans: Record<string, EmployeeLoanTotals>;
+  /** The same debt split into loans and shortages (`outstandingDebtSplit`). */
+  debtSplit: Record<string, { loans: number; shortages: number }>;
   /** This month's loan repayments taken from salary per employee: part of Paid with no cash from a till. */
   loanRepaidFromSalary: Record<string, number>;
   loading: boolean;
@@ -109,7 +111,7 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
 }
 
 function EmployeeCard({
-  employee, summary, month, balances, paidBySource, advancesPaid, loans, loanRepaidFromSalary, isOwner, savingTarget, onEdit, onSetActive, onDelete,
+  employee, summary, month, balances, paidBySource, advancesPaid, loans, debtSplit, loanRepaidFromSalary, isOwner, savingTarget, onEdit, onSetActive, onDelete,
 }: Omit<EmployeesViewProps, 'employees' | 'summaries' | 'loading' | 'loadError'> & { employee: SalaryEmployee; summary: EmployeeRateSummary | undefined }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
@@ -182,15 +184,21 @@ function EmployeeCard({
             <dd className="text-right font-semibold tabular-nums text-gray-900">{value}</dd>
           </div>
         ))}
-        {/* A loan still owed sits beside the salary figures, never inside the balance; it opens the employee's page, where the Loan card lists it. */}
+        {/* What is still owed (loans and bar shortages) sits beside the salary figures, never inside the balance; it opens the employee's page, where the Owes card lists it. */}
         {loanLeft > 0 && (
-          <div className="flex items-center justify-between gap-4 py-2">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 py-2">
             <dt className="text-gray-500">{t('loanOutstanding')}</dt>
             <dd className="text-right font-semibold tabular-nums">
               <Link href={employeeSalaryHref(employee.id)} className="inline-flex items-center gap-1 rounded text-warning-600 hover:underline">
                 {currency(loanLeft)}<ChevronRight size={14} aria-hidden="true" />
               </Link>
             </dd>
+            {/* Shortages charged to the employee (215) say so; a loan alone needs no split. */}
+            {(debtSplit[employee.id]?.shortages ?? 0) > 0 && (
+              <dd className="col-span-2 mt-0.5 text-right text-xs tabular-nums text-gray-500">
+                {t('owesSplit', { loans: currency(debtSplit[employee.id]?.loans ?? 0), shortages: currency(debtSplit[employee.id]?.shortages ?? 0) })}
+              </dd>
+            )}
           </div>
         )}
       </dl>

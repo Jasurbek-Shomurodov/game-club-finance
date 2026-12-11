@@ -14,6 +14,15 @@ import { isEmployeeLoan, isShortageCharge, type SalaryEntry } from './salaries';
 
 export type ShortageChargeBasis = 'sale' | 'cost';
 
+/**
+ * What one `charge_stock_shortage` call takes (migration 215): stock lines,
+ * people and comment characters. The route refuses more, and the ledger does
+ * not offer to charge more lines than this in one go.
+ */
+export const SHORTAGE_CHARGE_MAX_LINES = 1000;
+export const SHORTAGE_CHARGE_MAX_PEOPLE = 50;
+export const SHORTAGE_CHARGE_MAX_COMMENT = 200;
+
 /** Where a shortage row stands: none of its units charged, some, or all. */
 export type ShortageChargeStatus = 'not_charged' | 'partly_charged' | 'charged';
 
@@ -167,6 +176,71 @@ export function recoveredByCharge(entries: readonly SalaryEntry[], throughDate: 
     }
   }
   return result;
+}
+
+/**
+ * What one employee still owes, split into loans and bar shortages: the
+ * shortages' part is their charges less what the repayments (oldest debt
+ * first) have covered of them; the loans' part is the rest of `outstanding`.
+ * Employees owing nothing ever are absent. Display only.
+ */
+export function outstandingDebtSplit(entries: readonly SalaryEntry[], throughDate: string): Record<string, { loans: number; shortages: number }> {
+  const recovered = recoveredByCharge(entries, throughDate);
+  const result: Record<string, { loans: number; shortages: number; total: number }> = {};
+  for (const entry of entries) {
+    if (entry.deleted_at || entry.date > throughDate) continue;
+    const loan = isEmployeeLoan(entry);
+    const charge = isShortageCharge(entry);
+    if (!loan && !charge && entry.kind !== 'loan_repayment') continue;
+    const totals = result[entry.employee_id] ?? { loans: 0, shortages: 0, total: 0 };
+    const amount = Number(entry.amount);
+    if (charge) totals.shortages = money(totals.shortages + amount - (recovered[entry.id] ?? 0));
+    totals.total = money(totals.total + (entry.kind === 'loan_repayment' ? -amount : amount));
+    result[entry.employee_id] = totals;
+  }
+  return Object.fromEntries(Object.entries(result).map(([id, { shortages, total }]) => {
+    const owedShortages = Math.max(0, Math.min(shortages, total));
+    return [id, { shortages: owedShortages, loans: Math.max(0, money(total - owedShortages)) }];
+  }));
+}
+
+/**
+ * One live charge's part on the stock rows of a period, as the ledger reads it
+ * (`get_stock_shortage_charges`): `amount` is the money of that charge spread
+ * over these rows, `chargeAmount` the whole charge.
+ */
+export interface ShortageChargePart {
+  salaryEntryId: string;
+  amount: number;
+  chargeAmount: number;
+}
+
+/**
+ * A period's charged money and what came back of it: each charge's recovered
+ * money (`recoveredByCharge`) is shared out over its rows like its amount, so
+ * a charge that covers two months counts half its repayments in each.
+ */
+export function shortageChargePartsTotals(parts: readonly ShortageChargePart[], recovered: Readonly<Record<string, number>>): { charged: number; recovered: number } {
+  return parts.reduce((totals, part) => {
+    const amount = Math.max(0, Number(part.amount) || 0);
+    const whole = Math.max(0, Number(part.chargeAmount) || 0);
+    const back = whole > 0 ? Math.min(amount, (Number(recovered[part.salaryEntryId]) || 0) * (amount / whole)) : 0;
+    return { charged: money(totals.charged + amount), recovered: money(totals.recovered + back) };
+  }, { charged: 0, recovered: 0 });
+}
+
+/**
+ * Units of the same product found again after a shortage day: the
+ * corrections dated later in the same list, oldest first. The owner may then
+ * decide to reverse a charge; nothing changes by itself.
+ */
+export function unitsFoundLater<T extends { date: string; productId: string; sign: 1 | -1; quantity: number }>(
+  entries: readonly T[], shortage: { date: string; productId: string },
+): { date: string; quantity: number }[] {
+  return entries
+    .filter((entry) => entry.sign === 1 && entry.productId === shortage.productId && entry.date > shortage.date)
+    .map((entry) => ({ date: entry.date, quantity: entry.quantity }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export interface ShortageChargeTotals {

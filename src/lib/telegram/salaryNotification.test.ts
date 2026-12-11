@@ -42,7 +42,7 @@ describe('buildSalaryNotification', () => {
       'Owner: до января',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'loan_repayment', amount: 1000000, date: '2026-12-10', comment: null, repaidFrom: 'salary' }).split('\n')).toEqual([
-      '↩️ Возврат займа Izzat: 1 000 000 сум',
+      '↩️ Возврат долга Izzat: 1 000 000 сум',
       'удержано из зарплаты · 10 декабря',
       'Owner',
     ]);
@@ -50,10 +50,12 @@ describe('buildSalaryNotification', () => {
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan', amount: 9000000, date: '2026-12-03', reason: 'ошибка' }).split('\n')[0])
       .toBe('🗑 Удалён заём Izzat: 9 000 000 сум');
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan_repayment', amount: 500000, date: '2026-12-10', reason: 'ошибка' }).split('\n')[0])
-      .toBe('🗑 Удалён возврат займа Izzat: 500 000 сум');
+      .toBe('🗑 Удалён возврат долга Izzat: 500 000 сум');
     // A bar shortage charged to the employee (migration 215) names itself when deleted.
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'shortage_charge', amount: 1250000, date: '2026-12-08', reason: 'ошибка' }).split('\n')[0])
       .toBe('🗑 Удалена недостача на сотрудника Izzat: 1 250 000 сум');
+    expect(buildSalaryNotification({ ...base, branch: 'Амир Темур', event: 'entry_deleted', kind: 'shortage_charge', amount: 1250000, date: '2026-12-08', reason: 'нашлось' }).split('\n')[0])
+      .toBe('🗑 Удалена недостача на сотрудника · Амир Темур · Izzat: 1 250 000 сум');
     expect(isStaffSalaryNotice({ event: 'loan' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'loan_repayment' })).toBe(false);
   });
@@ -122,8 +124,11 @@ describe('buildSalaryNotification', () => {
 });
 
 describe('isStaffSalaryNotice', () => {
-  it('picks bonuses, fines and their deletions only', () => {
+  it('picks bonuses, fines and their deletions, and deleted shortage charges, only', () => {
     expect(isStaffSalaryNotice({ event: 'bonus' })).toBe(true);
+    // The charge notice went to the staff group (215), so its deletion follows it there.
+    expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'shortage_charge' })).toBe(true);
+    expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'loan' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'fine' })).toBe(true);
     expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'bonus' })).toBe(true);
     expect(isStaffSalaryNotice({ event: 'entry_deleted', kind: 'payment' })).toBe(false);

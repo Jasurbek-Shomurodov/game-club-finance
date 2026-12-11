@@ -46,6 +46,15 @@ export function closingStockHref(date: string): string {
   return `/closing-stock?date=${encodeURIComponent(date)}`;
 }
 
+/**
+ * That day's bar write-offs on Reports' Write-offs tab (owner only). The
+ * Write-offs page takes no date, so a shortage charge links here; the charge
+ * status on that tab comes later (plan slice 3).
+ */
+export function writeOffsDayHref(date: string): string {
+  return reportsHref(dayRange(date), { view: 'writeOffs' });
+}
+
 /** The daily report for a day. */
 export function dailyReportHref(date: string): string {
   return `/daily-report?date=${encodeURIComponent(date)}`;

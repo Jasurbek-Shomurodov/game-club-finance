@@ -274,6 +274,8 @@ export default function WriteOffsPage() {
           to={period.to}
           showCost={isOwner}
           refreshKey={savedCount}
+          // The owner charges shortages to staff here (215); Reports' Write-offs tab only reads.
+          chargeToday={isOwner ? today : null}
         />
       </section>
 

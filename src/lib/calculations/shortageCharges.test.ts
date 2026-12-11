@@ -5,14 +5,17 @@ import {
   allocateShortageChargeUnits,
   chargeableUnits,
   isValidShortageShares,
+  outstandingDebtSplit,
   recoveredByCharge,
   shortageChargeStatus,
   shortageChargeTotal,
+  shortageChargePartsTotals,
   shortageChargeTotals,
   shortageChargeUnitPrice,
   splitShares,
   stockShortageUnits,
   unassignedShortageAmount,
+  unitsFoundLater,
 } from './shortageCharges';
 
 describe('stockShortageUnits', () => {
@@ -140,6 +143,58 @@ describe('recovered, oldest debt first', () => {
     expect(recoveredByCharge(entries, '2026-12-31')).toEqual({ 'charge-a': 1500, 'charge-b': 0, other: 0 });
     // Through the 5th only the first repayment counts, and charge-b is not yet there.
     expect(recoveredByCharge(entries, '2026-12-05')).toEqual({ 'charge-a': 500, other: 0 });
+  });
+
+  it('splits what is still owed into loans and shortages, repayments taking the oldest debt first', () => {
+    const entries = [
+      entry('loan', 'payment', 1000, '2026-12-01', { is_loan: true, payment_method: 'cash', payment_source: 'bar' }),
+      entry('charge-a', 'shortage_charge', 2000, '2026-12-03'),
+      entry('repay-1', 'loan_repayment', 1500, '2026-12-05', { loan_repaid_from: 'salary' }),
+      entry('salary', 'payment', 700, '2026-12-05', { payment_method: 'cash', payment_source: 'game_club' }),
+      entry('only-charge', 'shortage_charge', 400, '2026-12-03', { employee_id: 'two' }),
+      entry('only-loan', 'payment', 300, '2026-12-03', { employee_id: 'three', is_loan: true, payment_method: 'cash', payment_source: 'bar' }),
+      entry('paid-off', 'shortage_charge', 100, '2026-12-03', { employee_id: 'four' }),
+      entry('paid-off-repay', 'loan_repayment', 100, '2026-12-04', { employee_id: 'four', loan_repaid_from: 'owner' }),
+    ];
+    // The loan was paid first; 500 of the charge came back, 1 500 of it is still owed.
+    expect(outstandingDebtSplit(entries, '2026-12-31')).toEqual({
+      one: { loans: 0, shortages: 1500 },
+      two: { loans: 0, shortages: 400 },
+      three: { loans: 300, shortages: 0 },
+      four: { loans: 0, shortages: 0 },
+    });
+    // Before the repayment and the charge: only the loan.
+    expect(outstandingDebtSplit(entries, '2026-12-02')).toEqual({ one: { loans: 1000, shortages: 0 } });
+  });
+});
+
+describe('the ledger\'s charged and recovered figure', () => {
+  it('shares each charge\'s recovered money over its rows like its amount', () => {
+    const parts = [
+      // Half of a 10 000 charge sits on this period's rows; 4 000 of it came back.
+      { salaryEntryId: 'a', amount: 5000, chargeAmount: 10000 },
+      { salaryEntryId: 'b', amount: 3000, chargeAmount: 3000 },
+      { salaryEntryId: 'c', amount: 0, chargeAmount: 0 },
+    ];
+    expect(shortageChargePartsTotals(parts, { a: 4000, b: 5000 })).toEqual({ charged: 8000, recovered: 5000 });
+    expect(shortageChargePartsTotals([], {})).toEqual({ charged: 0, recovered: 0 });
+  });
+});
+
+describe('unitsFoundLater', () => {
+  it('lists later corrections of the same product, oldest first', () => {
+    const entries = [
+      { date: '2026-12-08', productId: 'cola', sign: -1 as const, quantity: 10 },
+      { date: '2026-12-12', productId: 'cola', sign: 1 as const, quantity: 2 },
+      { date: '2026-12-10', productId: 'cola', sign: 1 as const, quantity: 1 },
+      { date: '2026-12-07', productId: 'cola', sign: 1 as const, quantity: 5 },
+      { date: '2026-12-10', productId: 'tea', sign: 1 as const, quantity: 4 },
+      { date: '2026-12-08', productId: 'cola', sign: 1 as const, quantity: 3 },
+    ];
+    expect(unitsFoundLater(entries, { date: '2026-12-08', productId: 'cola' })).toEqual([
+      { date: '2026-12-10', quantity: 1 },
+      { date: '2026-12-12', quantity: 2 },
+    ]);
   });
 });
 

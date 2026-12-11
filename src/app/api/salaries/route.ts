@@ -3,11 +3,10 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { expenseTookGameClubTill } from '@/lib/calculations/closedDayRecollect';
 import { KPI_BASES, type KpiBasis } from '@/lib/calculations/salaries';
 import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
-import { pickLocalized } from '@/lib/showcase';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { createClient } from '@/lib/supabase/server';
-import { createServiceClient } from '@/lib/supabase/service';
 import { actorName } from '@/lib/telegram/actorName';
+import { branchLabel } from '@/lib/telegram/branchLabel';
 import { messageToReplyToIn, staffChatId, targetChatId, type TelegramMessageCoordinates } from '@/lib/telegram/clubChat';
 import { buildSalaryNotification, isStaffSalaryNotice, type SalaryNotificationInput } from '@/lib/telegram/salaryNotification';
 import { sendTelegramMessage } from '@/lib/telegram/sendDailyFinanceReport';
@@ -102,39 +101,13 @@ const withDefaults = (settings: ReturnType<typeof kpiSettings>) => ({
 });
 
 /**
- * Where a notice goes: bonuses and fines (and their deletions) to the staff
- * group when the club has one, everything else, and those without one, to the
+ * Where a notice goes: bonuses and fines (and their deletions), and deleted
+ * shortage charges (215), to the staff group when the club has one, everything else, and those without one, to the
  * club group.
  */
 function noticeChat(clubId: string, notification: Notification): { chatId: string | null; toStaff: boolean } {
   const staff = isStaffSalaryNotice(notification) ? staffChatId(clubId) : null;
   return staff ? { chatId: staff, toStaff: true } : { chatId: targetChatId(clubId), toStaff: false };
-}
-
-/**
- * How a staff group shared by several branches tells them apart: the public
- * page's branch name (ru first), else the club name. Both Pixel clubs share
- * one club name, so the label must not depend on who recorded the entry: it is
- * read with the service client (showcase RLS hides the page from callers
- * without the showcase feature), only for the club whose payroll write the
- * caller's RPC already authorized, and only those two public columns.
- */
-async function branchLabel(clubId: string): Promise<string | null> {
-  try {
-    const service = createServiceClient();
-    const [{ data: showcase }, { data: club }] = await Promise.all([
-      service.from('club_showcases').select('translations').eq('club_id', clubId).maybeSingle(),
-      service.from('clubs').select('name').eq('id', clubId).maybeSingle(),
-    ]);
-    const translations = showcase?.translations as Record<string, unknown> | null | undefined;
-    const branch = translations?.branch && typeof translations.branch === 'object' ? translations.branch as Record<string, unknown> : null;
-    const clubName = typeof club?.name === 'string' && club.name.trim() ? club.name.trim() : null;
-    return pickLocalized(branch, 'ru', clubName);
-  } catch (error) {
-    // The notice still goes out, just without the branch.
-    console.error('[telegram/salary] branch label was not read', { clubId, error: error instanceof Error ? error.message : String(error) });
-    return null;
-  }
 }
 
 /** Best-effort and run after the response: a Telegram problem never fails an already committed payroll change. */

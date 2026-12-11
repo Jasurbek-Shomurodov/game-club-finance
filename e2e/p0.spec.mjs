@@ -942,7 +942,7 @@ test.describe('as an admin', () => {
     expect(reserve).toEqual([]);
   });
 
-  test('STOCK-009 an admin records and adds to a write-off on its own page but cannot reduce it or see its cost', async ({ page }) => {
+  test('STOCK-009 an admin records and adds to a write-off on its own page but cannot reduce it, see its cost or charge it; the owner charges the shortage to an employee', async ({ page, browser }) => {
     // The owner writes off 2 colas: 62 counted becomes 60, 12 still sold.
     const saved = await restAs(accounts.owner, 'POST', 'rpc/save_closing_stock_counts', {
       p_club_id: clubs.arcade.id,
@@ -996,6 +996,51 @@ test.describe('as an admin', () => {
     await page.goto('/reports?view=writeOffs');
     await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
     expect(await pageText(page)).not.toContain('Write-offs');
+
+    // Who answers for a shortage is the owner's (215): the admin sees no status and no charge action.
+    await page.goto('/write-offs');
+    await expect(page.getByRole('heading', { name: 'Write-offs and corrections by month' })).toBeVisible();
+    const adminText = await pageText(page);
+    for (const text of ['Charge to employee', 'Not charged', 'Charged to staff']) expect(adminText).not.toContain(text);
+
+    // The owner charges the 3 missing colas to an employee at sale price and sees the debt on the employee.
+    const employee = crypto.randomUUID();
+    expect((await restAs(accounts.owner, 'POST', 'rpc/save_salary_employee', {
+      p_club_id: clubs.arcade.id, p_employee_id: employee, p_name: 'E2E Dilshod', p_job_title: 'Admin',
+      p_effective_date: today, p_salary_type: 'daily', p_amount: 100000, p_kpi_percent: 0, p_active: true,
+    })).ok).toBe(true);
+    const charge = 3 * products.cola.sale_price;
+    const ownerContext = await browser.newContext({ baseURL: appUrl, storageState: storageStatePath('owner'), locale: 'en-US', timezoneId: 'Asia/Tashkent', viewport: { width: 1280, height: 900 } });
+    try {
+      const owner = await ownerContext.newPage();
+      await owner.goto('/write-offs');
+      await expect(owner.getByRole('radio', { name: /^Not charged/ })).toBeVisible();
+      await owner.getByRole('button', { name: 'Charge to employee' }).click();
+      const sheet = owner.getByRole('dialog', { name: 'Charge the shortage to employees' });
+      await expect(sheet).toContainText(`Sale price · ${uzs(charge)} UZS`);
+      await expect(sheet).toContainText(`Cost price · ${uzs(3 * products.cola.cost_price)} UZS`);
+      await sheet.getByRole('checkbox', { name: /E2E Dilshod/ }).check();
+      await expect(sheet.getByRole('textbox', { name: 'Share of E2E Dilshod' })).toHaveValue(uzs(charge));
+      await sheet.getByRole('button', { name: `Charge ${uzs(charge)} UZS` }).click();
+      await expect(owner.getByText('Charged to 1 employee')).toBeVisible();
+      await expect(owner.getByRole('radio', { name: /^Not charged/ })).toHaveCount(0);
+      await expect.poll(async () => (await (await restAs(accounts.owner, 'GET', `salary_entries?select=kind,amount,date&employee_id=eq.${employee}&kind=eq.shortage_charge`)).json())
+        .map(row => [row.kind, Number(row.amount), row.date])).toEqual([['shortage_charge', charge, today]]);
+      // The charged shortage cannot be reduced under the charge any more.
+      const reducedCharged = await restAs(accounts.owner, 'POST', 'rpc/save_closing_stock_counts', {
+        p_club_id: clubs.arcade.id,
+        p_date: today,
+        p_counts: [{ product_id: products.cola.id, closing_stock: expected.colaStock - 1, sold_quantity: 12, adjustment_quantity: -1, adjustment_reason: 'shortage', giveaway_quantity: 0 }],
+      });
+      expect(reducedCharged.ok).toBe(false);
+
+      await owner.goto(`/salaries/employees/${employee}`);
+      const owes = owner.locator('#main-content').getByRole('button', { name: /Owes/ });
+      await expect(owes).toContainText(uzs(charge));
+      await expect(owes).toContainText(`Loans ${uzs(0)} UZS · Bar shortages ${uzs(charge)} UZS`);
+    } finally {
+      await ownerContext.close();
+    }
   });
 });
 
@@ -1809,7 +1854,7 @@ test('MD-001 the dashboard\'s income card opens its entries, money left opens th
   expect(errors).toEqual([]);
 });
 
-test('SAL-010 a history row opens its details with a link to the employee, an advance above the balance is labelled Advance, and a KPI of 12,5 saves as 12.5', async ({ page }) => {
+test('SAL-010 a history row opens its details with a link to the employee, an advance above the balance is labelled Advance, a loan and a bar shortage are owed and repaid, and a KPI of 12,5 saves as 12.5', async ({ page }) => {
   const employee = crypto.randomUUID();
   expect((await restAs(accounts.owner, 'POST', 'rpc/save_salary_employee', {
     p_club_id: clubs.arcade.id, p_employee_id: employee, p_name: 'E2E Izzat', p_job_title: 'Admin',
@@ -1854,18 +1899,18 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   await page.goto('/salaries/operations');
   await entryForm.getByRole('radio', { name: 'Loan', exact: true }).click();
   await page.locator('#salary-entry-employee').selectOption(employee);
-  await expect(entryForm).toContainText('Loan left');
+  await expect(entryForm).toContainText('Owes');
   await page.locator('#salary-entry-amount').fill('200000');
   await entryForm.getByRole('button', { name: 'Record loan' }).click();
   const loanRows = async () => (await (await restAs(accounts.owner, 'GET', `salary_entries?select=kind,amount,is_loan,loan_repaid_from&employee_id=eq.${employee}&or=(is_loan.is.true,kind.eq.loan_repayment)&order=created_at`)).json())
     .map(row => [row.kind, Number(row.amount), row.loan_repaid_from]);
   await expect.poll(loanRows).toEqual([['payment', 200000, null]]);
-  // A repayment cannot be above the loan left, nor taken from salary that is not owed (the balance is an advance here).
-  await entryForm.getByRole('radio', { name: 'Loan repayment', exact: true }).click();
+  // A repayment cannot be above what is owed, nor taken from salary that is not owed (the balance is an advance here).
+  await entryForm.getByRole('radio', { name: 'Debt repayment', exact: true }).click();
   await expect(entryForm).toContainText(`${uzs(200_000)}`);
   await page.locator('#salary-entry-amount').fill('250000');
   await entryForm.getByRole('button', { name: 'Record repayment' }).click();
-  await expect(entryForm).toContainText(`The repayment cannot be more than the loan left: ${uzs(200_000)} UZS.`);
+  await expect(entryForm).toContainText(`The repayment cannot be more than the employee owes: ${uzs(200_000)} UZS.`);
   await page.locator('#salary-entry-amount').fill('50000');
   await entryForm.getByRole('button', { name: 'Record repayment' }).click();
   await expect(entryForm).toContainText('of salary is owed');
@@ -1875,17 +1920,55 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   // The employee's card and page show what is still owed; the card's salary figures do not count the loan.
   await page.goto('/salaries/employees');
   const loanCard = page.locator('article').filter({ hasText: 'E2E Izzat' });
-  await expect(loanCard).toContainText('Loan left');
+  await expect(loanCard).toContainText('Owes');
   await expect(loanCard).toContainText(`${uzs(150_000)} UZS`);
   await page.goto(`/salaries/employees/${employee}`);
-  const loanTile = page.locator('#main-content').getByRole('button', { name: /Loan left/ });
+  const loanTile = page.locator('#main-content').getByRole('button', { name: /Owes/ });
   await expect(loanTile).toContainText(uzs(150_000));
   await expect(loanTile).toContainText(`Lent in total: ${uzs(200_000)} UZS`);
   await loanTile.click();
   await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Loan E2E|^Loan \d/ })).toContainText(`−${uzs(200_000)} UZS`);
-  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Loan repayment/ })).toContainText(`+${uzs(50_000)} UZS`);
-  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Loan repayment/ })).toContainText('Handed to the owner');
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Debt repayment/ })).toContainText(`+${uzs(50_000)} UZS`);
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Debt repayment/ })).toContainText('Handed to the owner');
   await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Advance/ })).toHaveCount(0);
+
+  // A bar shortage charged to the employee (215) joins what they owe, in the same pot as the loan.
+  expect((await restAs(accounts.owner, 'POST', 'rpc/save_closing_stock_counts', {
+    p_club_id: clubs.arcade.id,
+    p_date: today,
+    p_counts: [{ product_id: products.cola.id, closing_stock: expected.colaStock - 2, sold_quantity: 12, adjustment_quantity: -2, adjustment_reason: 'shortage', giveaway_quantity: 0 }],
+  })).ok).toBe(true);
+  expect((await restAs(accounts.owner, 'POST', 'rpc/charge_stock_shortage', {
+    p_club_id: clubs.arcade.id, p_request_id: crypto.randomUUID(), p_basis: 'sale',
+    p_lines: [{ date: today, product_id: products.cola.id, units: 2 }],
+    p_shares: [{ employee_id: employee, amount: 2 * products.cola.sale_price }], p_comment: '',
+  })).ok).toBe(true);
+  await page.goto(`/salaries/employees/${employee}`);
+  const owesTile = page.locator('#main-content').getByRole('button', { name: /Owes/ });
+  await expect(owesTile).toContainText(uzs(166_000));
+  // The repayment went to the older debt, the loan: the shortage is still owed whole.
+  await expect(owesTile).toContainText(`Loans ${uzs(150_000)} UZS · Bar shortages ${uzs(16_000)} UZS`);
+  await owesTile.click();
+  const shortageRow = page.locator('#salary-transactions').getByRole('button', { name: /^Bar shortage/ });
+  await expect(shortageRow).toContainText(`−${uzs(16_000)} UZS`);
+  await shortageRow.click();
+  // The owner sees what the charge covers and reaches the write-offs of its day.
+  const shortageDialog = page.getByRole('dialog', { name: 'Bar shortage' });
+  await expect(shortageDialog).toContainText('Sale price');
+  await expect(shortageDialog).toContainText(products.cola.name);
+  await expect(shortageDialog.getByRole('link', { name: 'Open the write-offs of that day' })).toHaveAttribute('href', `/reports?from=${today}&to=${today}&view=writeOffs`);
+  // It is repaid the way a loan is: a debt repayment, here handed to the owner.
+  await page.goto('/salaries/operations');
+  await entryForm.getByRole('radio', { name: 'Debt repayment', exact: true }).click();
+  await page.locator('#salary-entry-employee').selectOption(employee);
+  await expect(entryForm).toContainText(uzs(166_000));
+  await page.locator('#salary-entry-amount').fill('16000');
+  await page.locator('#salary-entry-repaid-from').selectOption('owner');
+  await entryForm.getByRole('button', { name: 'Record repayment' }).click();
+  await expect.poll(loanRows).toEqual([['payment', 200000, null], ['loan_repayment', 50000, 'owner'], ['loan_repayment', 16000, 'owner']]);
+  await page.goto('/salaries/employees');
+  await expect(loanCard).toContainText(`${uzs(150_000)} UZS`);
+  await expect(loanCard).toContainText(`Loans ${uzs(134_000)} UZS · Bar shortages ${uzs(16_000)} UZS`);
 
   // Daily operations: the KPI percent is typed the way it is written here, with a comma.
   await page.goto('/salaries/operations');

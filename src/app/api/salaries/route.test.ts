@@ -243,7 +243,7 @@ describe('POST /api/salaries', () => {
         p_club_id: CLUB, p_employee_id: EMPLOYEE, p_request_id: REQUEST, p_date: '2026-10-05',
         p_amount: 1000000, p_comment: '', p_repaid_from: 'salary',
       });
-      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['↩️ Возврат займа Izzat: 1 000 000 сум', 'удержано из зарплаты · 5 октября']);
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['↩️ Возврат долга Izzat: 1 000 000 сум', 'удержано из зарплаты · 5 октября']);
     });
 
     it('rejects a repayment without its source and a source on another kind', async () => {
@@ -293,7 +293,7 @@ describe('POST /api/salaries', () => {
       mocks.sendTelegramMessage.mockClear();
       mockSupabase({ existingEntry: true, entryKind: 'loan_repayment' });
       await post(deletion);
-      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('🗑 Удалён возврат займа Izzat') }));
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('🗑 Удалён возврат долга Izzat') }));
     });
   });
 
@@ -642,6 +642,14 @@ describe('POST /api/salaries', () => {
       expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
       expect(mocks.sendTelegramMessage.mock.calls[0][0]).toMatchObject({ chatId: STAFF });
       expect(mocks.sendTelegramMessage.mock.calls[0][0]).not.toHaveProperty('replyToMessageId');
+    });
+
+    it('posts a deleted shortage charge to the staff group, as a reply to its charge notice (215)', async () => {
+      mockSupabase({ existingEntry: true, entryKind: 'shortage_charge', coordinates: { telegram_chat_id: STAFF, telegram_message_id: 42 } });
+      await post(deletion);
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({
+        chatId: STAFF, replyToMessageId: 42, text: expect.stringContaining('🗑 Удалена недостача на сотрудника · Амир Темур · Izzat'),
+      }));
     });
 
     it('keeps a payment deletion in the club group', async () => {
