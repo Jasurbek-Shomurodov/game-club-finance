@@ -1,11 +1,12 @@
 import { serverTodayIso } from '@/lib/utils';
 import { calculateGameClubIncome } from './dailyCash';
-import { calculateBarMoney, calculateBarMoneyLeft } from './barMoney';
 import type { StockPurchaseCostRow } from './barMoney';
+import { buildClubMoney, isBarPaidExpense, sumDebtIncome } from './clubMoney';
 import { exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 
 export type { StockPurchaseCostRow } from './barMoney';
+export { isBarPaidExpense };
 
 export type DashboardPeriod =
   | 'today'
@@ -485,7 +486,7 @@ export function buildDailySalesLines(
   });
 }
 
-export function sumGameClubRows(rows: DailyCashRow[]): Pick<
+export function sumGameClubRows(rows: readonly DailyCashRow[]): Pick<
   DashboardTotals,
   | 'cashIncome'
   | 'terminalIncome'
@@ -509,11 +510,6 @@ export function sumGameClubRows(rows: DailyCashRow[]): Pick<
   };
 }
 
-/** An expense paid from bar money; anything else (including no source) is game-club money. */
-export function isBarPaidExpense(row: Pick<ExpenseRow, 'payment_source'>): boolean {
-  return row.payment_source === 'bar';
-}
-
 /** An expense paid from the club's US dollars (124): it leaves every UZS payment method alone. */
 export function isDollarExpense(row: Pick<ExpenseRow, 'payment_method'>): boolean {
   return row.payment_method === 'usd';
@@ -526,19 +522,28 @@ export function gameClubExpensePaymentBucket(method: string | null | undefined):
   return 'card';
 }
 
-export function calculateGameClubMoneyLeftByPaymentMethod(
-  cashRows: DailyCashRow[],
-  expenseRows: ExpenseRow[],
-  debtPaymentRows: DebtPaymentValueRow[] = [],
-  exchangeRows: MoneyExchangeRow[] = [],
-  reserveMoves: readonly ReserveMove[] = [],
-): MoneyLeftByPaymentMethod {
+/** One period's Game Club money per payment method, before exchanges and the reserve. */
+export interface GameClubMethodSums {
+  /** Daily cash entries' takings. */
+  income: MoneyLeftByPaymentMethod;
+  /** Debt payments received, by the method they came in. */
+  debtPayments: MoneyLeftByPaymentMethod;
+  /** Expenses a Game Club method paid: not the Bar's, not the owner reserve's (156). */
+  expenses: MoneyLeftByPaymentMethod;
+}
+
+/**
+ * The per-method sums the method cards are built from: the money left per
+ * method (`calculateGameClubMoneyLeftByPaymentMethod`) and the Reports method
+ * breakdown (`buildMoneyReport`) both read them from here.
+ */
+export function gameClubMethodSums(
+  cashRows: readonly DailyCashRow[],
+  expenseRows: readonly ExpenseRow[],
+  debtPaymentRows: readonly DebtPaymentValueRow[] = [],
+): GameClubMethodSums {
   const gameClub = sumGameClubRows(cashRows);
-  // Exchanges move money between methods (dollars are the reserve's, see moneyExchanges.ts).
-  const exchanged = exchangeNetByMethod(exchangeRows);
-  // Money put into the reserve left its method; a purchase the reserve paid never took any (156).
-  const reserved = (method: string) => reservedNetBy(reserveMoves, 'game_club', method);
-  const expensesByPayment = expenseRows.reduce(
+  const expenses = expenseRows.reduce(
     (acc, row) => {
       if (isBarPaidExpense(row) || isReservePaidExpense(row)) return acc;
 
@@ -548,19 +553,44 @@ export function calculateGameClubMoneyLeftByPaymentMethod(
     },
     { cash: 0, terminal: 0, card: 0, playstation: 0 },
   );
-  const debtPaymentsByMethod = debtPaymentRows.reduce(
+  const debtPayments = debtPaymentRows.reduce(
     (acc, row) => {
       acc[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
       return acc;
     },
     { cash: 0, terminal: 0, card: 0, playstation: 0 },
   );
+  return {
+    income: {
+      cash: gameClub.cashIncome,
+      terminal: gameClub.terminalIncome,
+      card: gameClub.cardIncome,
+      playstation: gameClub.playstationIncome,
+    },
+    debtPayments,
+    expenses,
+  };
+}
+
+export function calculateGameClubMoneyLeftByPaymentMethod(
+  cashRows: DailyCashRow[],
+  expenseRows: ExpenseRow[],
+  debtPaymentRows: DebtPaymentValueRow[] = [],
+  exchangeRows: MoneyExchangeRow[] = [],
+  reserveMoves: readonly ReserveMove[] = [],
+): MoneyLeftByPaymentMethod {
+  const { income, debtPayments, expenses } = gameClubMethodSums(cashRows, expenseRows, debtPaymentRows);
+  // Exchanges move money between methods (dollars are the reserve's, see moneyExchanges.ts).
+  const exchanged = exchangeNetByMethod(exchangeRows);
+  // Money put into the reserve left its method; a purchase the reserve paid never took any (156).
+  const reserved = (method: string) => reservedNetBy(reserveMoves, 'game_club', method);
 
   return {
-    cash: gameClub.cashIncome + debtPaymentsByMethod.cash - expensesByPayment.cash + exchanged.cash - reserved('cash'),
-    terminal: gameClub.terminalIncome + debtPaymentsByMethod.terminal - expensesByPayment.terminal + exchanged.terminal - reserved('terminal'),
-    card: gameClub.cardIncome + debtPaymentsByMethod.card - expensesByPayment.card + exchanged.card - reserved('card'),
-    playstation: gameClub.playstationIncome - expensesByPayment.playstation - reserved('playstation'),
+    cash: income.cash + debtPayments.cash - expenses.cash + exchanged.cash - reserved('cash'),
+    terminal: income.terminal + debtPayments.terminal - expenses.terminal + exchanged.terminal - reserved('terminal'),
+    card: income.card + debtPayments.card - expenses.card + exchanged.card - reserved('card'),
+    // A debt payment named PlayStation is not added here (Reports' collected column counts it): kept as it was.
+    playstation: income.playstation - expenses.playstation - reserved('playstation'),
   };
 }
 
@@ -614,6 +644,12 @@ export function calculateGameClubDayByPaymentMethod(
   return { cash: flow('cash'), terminal: flow('terminal'), card: flow('card'), playstation: flow('playstation') };
 }
 
+/**
+ * The Dashboard's totals (Financial Analysis and Telegram use them too): each
+ * side's money from `buildClubMoney`, the formula the daily and monthly
+ * reports use, plus the Game Club income per method, inventory value and the
+ * debts still open.
+ */
 export function calculateDashboardTotals(
   cashRows: DailyCashRow[],
   stockRows: StockCountRow[],
@@ -626,32 +662,17 @@ export function calculateDashboardTotals(
   reserveMoves: readonly ReserveMove[] = [],
 ): DashboardTotals {
   const collectedGameClub = sumGameClubRows(cashRows);
-  const debtIncome = debts.reduce((sum, debt) => sum + Number(debt.amount ?? 0), 0);
-  const debtPaymentsCollected = debtPaymentRows.reduce(
-    (sum, payment) => sum + Number(payment.amount ?? 0),
-    0,
-  );
-  const computerIncome = collectedGameClub.computerIncome + debtIncome;
-  const gameClubIncome = collectedGameClub.gameClubIncome + debtIncome;
-  const barMoney = calculateBarMoney(stockRows, purchaseRows);
-  const barCost = stockRows.reduce((sum, row) => sum + Number(row.bar_cost ?? 0), 0);
-  const totalExpenses = expenseRows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
-  const barExpenses = expenseRows.reduce(
-    (sum, row) => (isBarPaidExpense(row) ? sum + Number(row.amount ?? 0) : sum),
-    0,
-  );
-  const gameClubExpenses = totalExpenses - barExpenses;
-  // Money left keeps the reserve out (156): purchases it paid stay in expenses
-  // and profit, but take nothing from the side; money put into it leaves the side.
-  const reservePaidGameClub = expenseRows.reduce(
-    (sum, row) => (isReservePaidExpense(row) && !isBarPaidExpense(row) ? sum + Number(row.amount ?? 0) : sum),
-    0,
-  );
-  const barIncome = calculateBarMoneyLeft(barMoney.barMoney, expenseRows, reserveMoves);
-  const barProfit = barMoney.barSales - barCost - barExpenses;
-  const gameClubMoneyLeft = collectedGameClub.gameClubIncome + debtPaymentsCollected - gameClubExpenses
-    + reservePaidGameClub - reservedNetBy(reserveMoves, 'game_club');
-  const inventoryValue = calculateInventoryValue(products);
+  const debtIncome = sumDebtIncome(debts);
+  const debtPaymentsCollected = debtPaymentRows.reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0);
+  const money = buildClubMoney({
+    collected: collectedGameClub.gameClubIncome,
+    debtIncome,
+    debtPaymentsCollected,
+    stockRows,
+    purchaseRows,
+    expenseRows,
+    reserveMoves,
+  });
   const activeDebtRows = activeDebtSnapshot.filter((debt) => debt.status !== 'paid');
   const activeDebts = activeDebtRows.reduce(
     (sum, debt) => sum + Number(debt.remaining_amount ?? 0),
@@ -660,21 +681,21 @@ export function calculateDashboardTotals(
 
   return {
     ...collectedGameClub,
-    computerIncome,
-    gameClubIncome,
+    computerIncome: collectedGameClub.computerIncome + debtIncome,
+    gameClubIncome: money.gameClubIncome,
     debtIncome,
     debtPaymentsCollected,
-    barSales: barMoney.barSales,
-    barCost,
-    stockPurchaseCost: barMoney.stockPurchaseCost,
-    barProfit,
-    barIncome,
-    totalExpenses,
-    gameClubExpenses,
-    barExpenses,
-    gameClubMoneyLeft,
-    gameClubProfit: gameClubIncome - gameClubExpenses,
-    inventoryValue,
+    barSales: money.barSales,
+    barCost: money.barCost,
+    stockPurchaseCost: money.stockPurchaseCost,
+    barProfit: money.barProfit,
+    barIncome: money.barMoneyLeft,
+    totalExpenses: money.totalExpenses,
+    gameClubExpenses: money.gameClubExpenses,
+    barExpenses: money.barExpenses,
+    gameClubMoneyLeft: money.gameClubMoneyLeft,
+    gameClubProfit: money.gameClubProfit,
+    inventoryValue: calculateInventoryValue(products),
     activeDebts,
     activeDebtCount: activeDebtRows.length,
   };

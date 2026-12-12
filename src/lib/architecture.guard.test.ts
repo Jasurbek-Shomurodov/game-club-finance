@@ -154,6 +154,8 @@ const FIGURE_FUNCTIONS = new Set([
   'calculateSalaries',
   'calculateDashboardTotals',
   'calculateFinancialReportTotals',
+  // The one totals formula both of the above are built on (slice 3a).
+  'buildClubMoney',
   'buildMoneyReport',
   // Reports' whole-period report over buildMoneyReport (slice 2): a page gets it from loadMoneyReport.
   'buildPeriodMoneyReport',

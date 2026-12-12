@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatasetLoader } from '@/lib/assistant/loaders';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
+import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome, type FinancialReportTotals } from '@/lib/calculations/dailyReport';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
+import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
+import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
@@ -23,7 +26,10 @@ import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } f
  * `loadMoneyReport` alone (through `createDatasetLoader`), the Dashboard
  * `fetchDashboardSnapshot` and `buildDashboardDataFromSnapshot`, Salaries
  * `loadSalaryOverview`, Owner Profit `fetchOwnerMoney`, Telegram
- * `buildDailyFinanceTelegramReport`. A page's own rendering is not run.
+ * `buildDailyFinanceTelegramReport`, the Monthly Report `loadFinanceReportRows`
+ * and `fetchReserveMoves` with `calculateFinancialReportTotals` per day (the
+ * Daily Report and Daily Cash read one day the same way). A page's own
+ * rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts. Where two
  * surfaces really disagree today the difference is pinned in KNOWN_DIFFERENCES
@@ -58,10 +64,41 @@ interface Surfaces {
   ownerMonth: Awaited<ReturnType<typeof fetchOwnerMoney>>['balancesByMonth'][string];
   telegram: DailyFinanceReportInput;
   telegramExchangeDay: DailyFinanceReportInput;
+  monthlyReport: Omit<FinancialReportTotals, 'barUnitsSold' | 'barGrossProfit'>;
 }
 
 let club: AgreementClub;
 let s: Surfaces;
+
+/**
+ * The Monthly Report's month: its rows and reserve moves, one
+ * `calculateFinancialReportTotals` per day (a day's first cash entry, its new
+ * debts and its bar reserve moves), and the days added up, as the page does.
+ */
+async function readMonthlyReport() {
+  const [rows, reserveMoves] = await Promise.all([
+    loadFinanceReportRows(club.member, club.clubId, RANGE.from, RANGE.to, 'range'),
+    fetchReserveMoves(club.member, club.clubId, RANGE.from, RANGE.to),
+  ]);
+  if (!rows.data) throw rows.error ?? new Error('no finance report rows');
+  const data = rows.data;
+  const on = <T extends { date: string }>(items: readonly T[], date: string) => items.filter((item) => item.date === date);
+  const barMoves = reserveMoves.filter((move) => move.source === 'bar');
+  const dates = [...new Set([data.cashRows, data.stockTotalRows, data.purchaseRows, data.expenseRows, data.debtRows, barMoves].flatMap((items) => items.map((item) => item.date)))];
+  const days = dates.map((date) => {
+    const cashEntry = on(data.cashRows, date)[0];
+    return calculateFinancialReportTotals({
+      manualIncome: cashEntry ? calculateManualIncome(cashEntry) : 0,
+      debtIncome: sumDebtIncome(on(data.debtRows, date)),
+      stockRows: on(data.stockTotalRows, date),
+      purchaseRows: on(data.purchaseRows, date),
+      expenseRows: on(data.expenseRows, date),
+      reserveMoves: on(barMoves, date),
+    });
+  });
+  const keys = ['manualIncome', 'debtIncome', 'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'barSales', 'barCost', 'stockPurchaseCost', 'barExpenses', 'barCashLeft', 'barProfit'] as const;
+  return Object.fromEntries(keys.map((key) => [key, days.reduce((sum, day) => sum + day[key], 0)])) as Surfaces['monthlyReport'];
+}
 
 async function readTelegram(businessDate: string, now: string) {
   const before = telegramInputs.length;
@@ -105,6 +142,7 @@ beforeAll(async () => {
     ownerMonth: owner.balancesByMonth[MONTH],
     telegram: await readTelegram(BUSINESS_DATE, '2026-12-01T03:00:00Z'),
     telegramExchangeDay: await readTelegram(EXCHANGE_DAY, '2026-11-11T03:00:00Z'),
+    monthlyReport: await readMonthlyReport(),
   };
 }, 60_000);
 
@@ -146,23 +184,24 @@ describe('one club, every surface (level 2)', () => {
         telegram: s.telegram.barMoneyLeft,
         ownerProfitEarned: s.ownerMonth.bar.earned,
         kpiBase: s.kpiBase.bar_earned,
+        monthlyReport: s.monthlyReport.barCashLeft,
       },
     },
     {
       figure: 'Bar sales in the month',
-      values: { reports: s.reports.barSales, assistant: summary('barSales'), dashboard: s.dashboard.barSales, telegram: s.telegram.monthBarSales },
+      values: { reports: s.reports.barSales, assistant: summary('barSales'), dashboard: s.dashboard.barSales, telegram: s.telegram.monthBarSales, monthlyReport: s.monthlyReport.barSales },
     },
     {
       figure: 'Bar profit in the month',
-      values: { assistant: summary('barProfit'), dashboard: s.dashboard.barProfit, telegram: s.telegram.monthBarProfit },
+      values: { assistant: summary('barProfit'), dashboard: s.dashboard.barProfit, telegram: s.telegram.monthBarProfit, monthlyReport: s.monthlyReport.barProfit },
     },
     {
       figure: 'Game Club income in the month',
-      values: { assistant: summary('gameClubIncome'), dashboard: s.dashboard.gameClubIncome, telegram: s.telegram.monthToDateRevenue },
+      values: { assistant: summary('gameClubIncome'), dashboard: s.dashboard.gameClubIncome, telegram: s.telegram.monthToDateRevenue, monthlyReport: s.monthlyReport.gameClubIncome },
     },
     {
       figure: 'Game Club profit in the month',
-      values: { assistant: summary('gameClubProfit'), dashboard: s.dashboard.gameClubProfit, telegram: s.telegram.monthGameClubProfit },
+      values: { assistant: summary('gameClubProfit'), dashboard: s.dashboard.gameClubProfit, telegram: s.telegram.monthGameClubProfit, monthlyReport: s.monthlyReport.gameClubProfit },
     },
     ...(['cash', 'terminal', 'card', 'playstation'] as const).map((method) => ({
       figure: `Money left in ${method} in the month`,
@@ -172,6 +211,22 @@ describe('one club, every surface (level 2)', () => {
         telegram: s.telegram.monthMoney!.byMethod[method],
       },
     })),
+    {
+      figure: 'Game Club expenses in the month (every one the Bar did not pay)',
+      values: { reports: s.reports.gameClubAllExpenses, dashboard: s.dashboard.gameClubExpenses, monthlyReport: s.monthlyReport.gameClubExpenses },
+    },
+    {
+      figure: 'Bar expenses in the month',
+      values: { reports: s.reports.barExpenses, dashboard: s.dashboard.barExpenses, monthlyReport: s.monthlyReport.barExpenses },
+    },
+    {
+      figure: 'Bar cost of goods sold in the month',
+      values: { dashboard: s.dashboard.barCost, monthlyReport: s.monthlyReport.barCost },
+    },
+    {
+      figure: 'Stock purchases taken off bar money in the month',
+      values: { reports: s.reports.barPurchases, dashboard: s.dashboard.stockPurchaseCost, monthlyReport: s.monthlyReport.stockPurchaseCost },
+    },
     {
       figure: 'Dollars held at the month end',
       values: { reports: s.reports.usd, telegramReserve: s.telegram.moneyWhereabouts!.reserveUsd },
@@ -219,6 +274,11 @@ describe('one club, every surface (level 2)', () => {
       'Money left in terminal in the month': 810_000,
       'Money left in card in the month': 300_000,
       'Money left in playstation in the month': 150_000,
+      // 4 050 000 income - 2 130 000 profit: the reserve's purchase and the dollar one are Game Club expenses too.
+      'Game Club expenses in the month (every one the Bar did not pay)': 1_920_000,
+      'Bar expenses in the month': 40_000,
+      'Bar cost of goods sold in the month': 225_000,
+      'Stock purchases taken off bar money in the month': 250_000,
       'Dollars held at the month end': 10,
       'Debts still owed': 200_000,
       "The month's salary cash out (the loan too)": 1_100_000,

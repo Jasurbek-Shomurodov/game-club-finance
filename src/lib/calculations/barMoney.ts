@@ -19,11 +19,11 @@ export interface BarMoneyResult {
 }
 
 /** Bar sales of the given saved counts. */
-export function sumBarSales(rows: BarSalesRow[]): number {
+export function sumBarSales(rows: readonly BarSalesRow[]): number {
   return rows.reduce((sum, row) => sum + Number(row.bar_income ?? 0), 0);
 }
 
-export function sumStockPurchaseCost(rows: StockPurchaseCostRow[]): number {
+export function sumStockPurchaseCost(rows: readonly StockPurchaseCostRow[]): number {
   return rows.reduce(
     (sum, row) =>
       row.date >= STOCK_PURCHASE_DEDUCTION_START_DATE
@@ -34,8 +34,8 @@ export function sumStockPurchaseCost(rows: StockPurchaseCostRow[]): number {
 }
 
 export function calculateBarMoney(
-  salesRows: BarSalesRow[],
-  purchaseRows: StockPurchaseCostRow[],
+  salesRows: readonly BarSalesRow[],
+  purchaseRows: readonly StockPurchaseCostRow[],
 ): BarMoneyResult {
   const barSales = sumBarSales(salesRows);
   const stockPurchaseCost = sumStockPurchaseCost(purchaseRows);

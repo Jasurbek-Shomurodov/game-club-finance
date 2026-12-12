@@ -5,7 +5,7 @@
 | Routes | `/game-club-money-details?from=YYYY-MM-DD&to=YYYY-MM-DD` and `/bar-money-details?from&to`. Picking a range here rewrites `?from&to` with `history.replaceState` |
 | Area and nav | Overview drill-down; no nav item on purpose, reached only by tapping a figure |
 | Who | Anyone with the `dashboard` feature (`featureForPath` maps both paths to `dashboard`; owner, admin, viewer by default). Read-only. Each line links only to pages the member may open |
-| Code | `src/app/(dashboard)/game-club-money-details/` (`GameClubMoneyDetailsPage.tsx`, `page.tsx`, `loading.tsx`); `src/app/(dashboard)/bar-money-details/` (same); shared `src/components/money-details/MoneyDetailsPage.tsx`, `MoneyDetailsSkeleton.tsx`; `src/lib/calculations/moneyDetails.ts`, `moneyDetailsSummary.ts`, `moneyReport.ts`, `barMoney.ts`; `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` (`moneyDetailsHref`, `moneyDetailLineHref`, `rangeThrough`) |
+| Code | `src/app/(dashboard)/game-club-money-details/` (`GameClubMoneyDetailsPage.tsx`, `page.tsx`, `loading.tsx`); `src/app/(dashboard)/bar-money-details/` (same); shared `src/components/money-details/MoneyDetailsPage.tsx`, `MoneyDetailsSkeleton.tsx`; `src/lib/calculations/moneyDetails.ts`, `moneyDetailsSummary.ts`, `moneyReport.ts`, `clubMoney.ts`, `barMoney.ts`; `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` (`moneyDetailsHref`, `moneyDetailLineHref`, `rangeThrough`) |
 | Verified against | Commit `4ed28ef`, `2026-11-30` |
 
 ## Purpose

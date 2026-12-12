@@ -237,7 +237,7 @@ file imports anything from a `__tests__` folder):
 |---|---|
 | R1 | `.from(...)` or `.rpc(...)` appears outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` |
 | R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself |
-| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildMoneyReport`, `buildPeriodMoneyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
+| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
 
 R1-R3 have an allowance per file for today's code. It is a ratchet: a file
@@ -261,11 +261,25 @@ calls through supabase-js the functions each surface calls itself (no page
 is rendered): Reports' `loadReport` (`loadMoneyReport`, then
 `withMoneyReportAuthors`), the assistant's datasets (`createDatasetLoader`;
 its money dataset is `loadMoneyReport` alone), the Dashboard snapshot,
-`loadSalaryOverview`, the KPI profit base, `fetchOwnerMoney` and the Telegram
-report builder (its image renderer mocked to capture the figures). Each figure
+`loadSalaryOverview`, the KPI profit base, `fetchOwnerMoney`, the Monthly
+Report's month (`loadFinanceReportRows` and `fetchReserveMoves`, then
+`calculateFinancialReportTotals` per day, added up) and the Telegram report
+builder (its image renderer mocked to capture the figures). Each figure
 is held to one value on every surface and to its pinned number; its own
 `KNOWN_DIFFERENCES` pins D1-D4 on the same club. It takes about a second and
 replays whatever is in `migrations/`.
+
+**One totals formula.** `buildClubMoney` (`src/lib/calculations/clubMoney.ts`)
+computes a period's Game Club and Bar money from its rows once: income,
+expenses, profit and money left per side, bar sales, cost, stock purchases and
+bar money left (`calculateBarMoneyLeft`). `calculateDashboardTotals` (the
+Dashboard, Financial Analysis, the assistant's summary and Telegram) and
+`calculateFinancialReportTotals` (the daily and monthly reports, Daily Cash and
+the Dashboard's day sheet) are thin shapes over it, and `buildMoneyReport`'s
+bar money left is the same `calculateBarMoneyLeft`. The method cards share
+`gameClubMethodSums` (`dashboardMetrics.ts`): the money left per method and the
+Reports method breakdown read the same per-method income, debt payments and
+expenses. A formula fix goes there, not into one of the shapes.
 
 **Period-ledger repository.** `src/lib/repositories/periodLedgers.ts`
 (`fetchMoneyReportRows`) is the one reader of `get_money_report_snapshot` and

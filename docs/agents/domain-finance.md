@@ -530,7 +530,10 @@ month owner bucket is stored as its first day (`YYYY-MM-01`).
 
 When a formula changes, inspect all consumers: dashboard, daily/monthly reports,
 money details, owner money, Telegram report, and tests. Prefer changing one pure
-calculation and its tests rather than fixing each consumer independently.
+calculation and its tests rather than fixing each consumer independently. A
+period's income, expenses, profit and money left of each side are
+`buildClubMoney` (`clubMoney.ts`), under both `calculateDashboardTotals` and
+`calculateFinancialReportTotals`; change them there.
 
 ## Employee salaries
 

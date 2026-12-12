@@ -5,7 +5,7 @@
 | Routes | `/test-checklist` (no query parameters) |
 | Area and nav | Manage; no nav item. Opened from the command palette ("System sanity checks", search words "sanity checks diagnostic data") |
 | Who | Owners only. The shell maps the path to the owner-only `team` feature (`featureForPath`), so other roles are sent to their default page; the server page itself redirects to `/dashboard` when the user owns no active club, and to `/login` without a session |
-| Code | `src/app/(dashboard)/test-checklist/` (`TestChecklistPage.tsx` server component, `TestChecklistSkeleton.tsx`, `loading.tsx`, `page.tsx`); `src/lib/calculations/dailyReport.ts` (`calculateManualIncome`, `calculateFinancialReportTotals`), `debt.ts` (`debtsWithInvalidBalance`); `src/lib/supabase/financeReportSnapshot.ts` (`loadFinanceReportRows`), `dashboardBootstrap.ts`; `src/lib/commands.ts` |
+| Code | `src/app/(dashboard)/test-checklist/` (`TestChecklistPage.tsx` server component, `TestChecklistSkeleton.tsx`, `loading.tsx`, `page.tsx`); `src/lib/calculations/dailyReport.ts` (`calculateManualIncome`, `calculateFinancialReportTotals` over `clubMoney.ts`), `debt.ts` (`debtsWithInvalidBalance`); `src/lib/supabase/financeReportSnapshot.ts` (`loadFinanceReportRows`), `dashboardBootstrap.ts`; `src/lib/commands.ts` |
 | Verified against | Commit `4ed28ef`, `2026-11-30` |
 
 ## Purpose

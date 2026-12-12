@@ -5,7 +5,7 @@
 | Routes | `/monthly-report`, `?month=YYYY-MM` (read once on open) |
 | Area and nav | Money. Sidebar item "Reports"; the "Month" tab of the Reports tab row (`SECTION_TABS.reports`). Command palette page `monthlyReport`. |
 | Who | Feature `reports` (owners; admins and viewers by default). Read-only apart from the export download. |
-| Code | `src/app/(dashboard)/monthly-report/` (`page.tsx`, `MonthlyReportPage.tsx`, `MonthlyReportSkeleton.tsx`, `loading.tsx`); `src/app/(dashboard)/reports/ReportsTabs.tsx`; `src/components/reports/ReportTotals.tsx`; `src/components/ExportButton.tsx`; `src/lib/sheetExport.ts`; `src/lib/calculations/dailyReport.ts`; `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` |
+| Code | `src/app/(dashboard)/monthly-report/` (`page.tsx`, `MonthlyReportPage.tsx`, `MonthlyReportSkeleton.tsx`, `loading.tsx`); `src/app/(dashboard)/reports/ReportsTabs.tsx`; `src/components/reports/ReportTotals.tsx`; `src/components/ExportButton.tsx`; `src/lib/sheetExport.ts`; `src/lib/calculations/dailyReport.ts` (over `clubMoney.ts`, `buildClubMoney`); `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` |
 | Verified against | Commit `4ed28ef`, 2026-11-30 |
 
 ## Purpose
@@ -27,7 +27,7 @@ What the business month earned, day by day: the Game Club and the bar side by si
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| MR-R05 | Each row: manual income = `calculateManualIncome` of the day's entry; debt income = `sumDebtIncome` of the day's new debts (principal, not payments); all other columns from `calculateFinancialReportTotals` over that day's stock totals, purchases, expenses and bar reserve moves. | `calculations/dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts` |
+| MR-R05 | Each row: manual income = `calculateManualIncome` of the day's entry; debt income = `sumDebtIncome` of the day's new debts (principal, not payments); all other columns from `calculateFinancialReportTotals` over that day's stock totals, purchases, expenses and bar reserve moves. | `calculations/dailyReport.ts`, `clubMoney.ts` | `src/lib/calculations/dailyReport.test.ts` |
 | MR-R06 | Month totals (cards and footer) are the plain sum of the day rows, so the month equals the sum of its daily reports. | `MonthlyReportPage.tsx` | `src/lib/calculations/dailyReport.test.ts` ("add up over days"), `qa: REP-002` |
 | MR-R07 | Game club expenses exclude bar-paid expenses; Bar profit = sales - cost of goods - bar expenses (purchases excluded); Bar cash left subtracts purchases and net bar deposits into the reserve (156). Game Club and bar never added together. | `dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts` |
 | MR-R08 | Month Game club profit matches the owner profit snapshot for the same month. | `dailyReport.ts` | `qa: OWN-004` |

@@ -1,6 +1,7 @@
 import {
   calculateGameClubMoneyLeftByPaymentMethod,
   gameClubExpensePaymentBucket,
+  gameClubMethodSums,
   isDollarExpense,
   isBarPaidExpense,
   isCollectedPaidExpense,
@@ -205,31 +206,14 @@ function buildPaymentMethods(
   exchangeRows: MoneyExchangeRow[] = [],
   reserveMoves: readonly ReserveMove[] = [],
 ): MoneyReport['paymentMethods'] {
-  const collected = cashRows.reduce(
-    (totals, row) => {
-      totals.cash += Number(row.cash_income ?? 0);
-      totals.terminal += Number(row.terminal_income ?? 0);
-      totals.card += Number(row.card_income ?? 0);
-      totals.playstation += Number(row.playstation_income ?? 0);
-      return totals;
-    },
-    { cash: 0, terminal: 0, card: 0, playstation: 0 },
-  );
-
-  debtPaymentRows.forEach((row) => {
-    collected[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
-  });
-
-  const expenses = expenseRows.reduce(
-    (totals, row) => {
-      // The reserve paid its purchases, not a method (156).
-      if (row.payment_source !== 'bar' && !isReservePaidExpense(row)) {
-        totals[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
-      }
-      return totals;
-    },
-    { cash: 0, terminal: 0, card: 0, playstation: 0 },
-  );
+  // The same per-method sums the money left is built from; collected counts the debt payments received.
+  const { income, debtPayments, expenses } = gameClubMethodSums(cashRows, expenseRows, debtPaymentRows);
+  const collected: MoneyLeftByPaymentMethod = {
+    cash: income.cash + debtPayments.cash,
+    terminal: income.terminal + debtPayments.terminal,
+    card: income.card + debtPayments.card,
+    playstation: income.playstation + debtPayments.playstation,
+  };
 
   const left = calculateGameClubMoneyLeftByPaymentMethod(cashRows, expenseRows, debtPaymentRows, exchangeRows, reserveMoves);
   // Only set when money moved, so methods without reserve activity read as before.
@@ -406,14 +390,9 @@ export function buildMoneyReport(
   );
   const gameClubExpenses = sumGameClubPaidExpenses(expenseRows);
   const gameClubReservePaidExpenses = sumGameClubReservePaidExpenses(expenseRows);
-  // Bar purchases the reserve paid take nothing from the Bar; money it put in left it (156).
-  const barReservePaid = expenseRows.reduce(
-    (sum, row) => (row.payment_source === 'bar' && isReservePaidExpense(row) ? sum + Number(row.amount ?? 0) : sum),
-    0,
-  );
   const barMoney = calculateBarMoney(barSalesRows, stockPurchaseRows);
-  const barLeft = barMoney.barMoney - barExpenses + barReservePaid
-    - reservedNetBy(reserveMoves, 'bar');
+  // Bar purchases the reserve paid take nothing from the Bar; money it put in left it (156).
+  const barLeft = calculateBarMoneyLeft(barMoney.barMoney, expenseRows, reserveMoves);
   const barSalesByDate = new Map<string, number>();
   for (const row of barSalesRows) {
     barSalesByDate.set(row.date, (barSalesByDate.get(row.date) ?? 0) + Number(row.bar_income ?? 0));

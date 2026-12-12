@@ -1,7 +1,9 @@
 import { calculateGameClubIncome } from './dailyCash';
-import { calculateBarMoney, calculateBarMoneyLeft } from './barMoney';
-import type { BarSalesRow, StockPurchaseCostRow } from './barMoney';
+import type { StockPurchaseCostRow } from './barMoney';
+import { buildClubMoney, sumDebtIncome, type ClubMoneyExpenseRow, type ClubMoneyStockRow } from './clubMoney';
 import type { ReserveMove } from './reserveMoves';
+
+export { sumDebtIncome };
 
 export interface DailyCashEntry {
   cash_income: number;
@@ -10,22 +12,9 @@ export interface DailyCashEntry {
   playstation_income?: number;
 }
 
-export interface FinancialReportStockRow extends BarSalesRow {
-  bar_cost: number;
-  /** Units sold; only the per-product rows of a day carry it. */
-  sold_quantity?: number | null;
-  /** Sales minus cost of the units sold; only the per-product rows of a day carry it. */
-  bar_profit?: number | null;
-}
+export type FinancialReportStockRow = ClubMoneyStockRow;
 
-export interface FinancialReportExpenseRow {
-  amount: number;
-  payment_source?: 'game_club' | 'bar' | null;
-  /** Paid from the owner reserve's sums (136): it takes nothing from bar cash left (156). */
-  paid_from_reserve?: boolean | null;
-  /** `usd` marks a purchase the reserve's dollars paid (143). */
-  payment_method?: string | null;
-}
+export type FinancialReportExpenseRow = ClubMoneyExpenseRow;
 
 export interface FinancialReportInput {
   manualIncome: number;
@@ -70,11 +59,6 @@ export interface FinancialReportTotals {
   barProfit: number;
 }
 
-/** Debt income of a period: the amounts of its debt rows, with a missing amount read as zero. */
-export function sumDebtIncome(rows: ReadonlyArray<{ amount?: number | string | null }>): number {
-  return rows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
-}
-
 export function calculateManualIncome(entry: DailyCashEntry): number {
   return calculateGameClubIncome({
     cashIncome: entry.cash_income,
@@ -85,9 +69,10 @@ export function calculateManualIncome(entry: DailyCashEntry): number {
 }
 
 /**
- * Uses the same game-club, bar and bar-cash definitions as the dashboard while
- * keeping those views separate. Inventory purchases and owner reserve moves
- * affect bar cash left; cost of goods sold affects accounting profit.
+ * The report's totals: `buildClubMoney`, the formula the dashboard's totals
+ * use too, keeping the game club and the bar separate. Inventory purchases and
+ * owner reserve moves affect bar cash left; cost of goods sold affects
+ * accounting profit.
  */
 export function calculateFinancialReportTotals({
   manualIncome,
@@ -97,28 +82,21 @@ export function calculateFinancialReportTotals({
   expenseRows,
   reserveMoves = [],
 }: FinancialReportInput): FinancialReportTotals {
-  const { barSales, stockPurchaseCost, barMoney } = calculateBarMoney(stockRows, purchaseRows);
-  const barCost = stockRows.reduce((sum, row) => sum + Number(row.bar_cost ?? 0), 0);
-  const totalExpenses = expenseRows.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
-  const barExpenses = expenseRows.reduce(
-    (sum, row) => row.payment_source === 'bar' ? sum + Number(row.amount ?? 0) : sum,
-    0,
-  );
-  const gameClubExpenses = totalExpenses - barExpenses;
+  const money = buildClubMoney({ collected: manualIncome, debtIncome, stockRows, purchaseRows, expenseRows, reserveMoves });
 
   return {
     manualIncome,
     debtIncome,
-    gameClubIncome: manualIncome + debtIncome,
-    barUnitsSold: stockRows.reduce((sum, row) => sum + Number(row.sold_quantity ?? 0), 0),
-    barGrossProfit: stockRows.reduce((sum, row) => sum + Number(row.bar_profit ?? 0), 0),
-    barSales,
-    barCost,
-    stockPurchaseCost,
-    barExpenses,
-    gameClubExpenses,
-    barCashLeft: calculateBarMoneyLeft(barMoney, expenseRows, reserveMoves),
-    gameClubProfit: manualIncome + debtIncome - gameClubExpenses,
-    barProfit: barSales - barCost - barExpenses,
+    gameClubIncome: money.gameClubIncome,
+    barUnitsSold: money.barUnitsSold,
+    barGrossProfit: money.barGrossProfit,
+    barSales: money.barSales,
+    barCost: money.barCost,
+    stockPurchaseCost: money.stockPurchaseCost,
+    barExpenses: money.barExpenses,
+    gameClubExpenses: money.gameClubExpenses,
+    barCashLeft: money.barMoneyLeft,
+    gameClubProfit: money.gameClubProfit,
+    barProfit: money.barProfit,
   };
 }
