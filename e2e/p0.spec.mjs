@@ -1624,7 +1624,7 @@ test('RES-001 money returned from the reserve leaves it and is back in the month
   await open(page, 'Owner Profit');
   const table = page.getByRole('table').first();
   await expect(table.getByRole('row').filter({ hasText: 'Cash' })).toContainText(uzs(980_000));
-  await expect(page.getByRole('link', { name: tileName('UZS account', 348_000) })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Reserve', exact: true }).getByRole('link', { name: /UZS account/ })).toContainText(uzs(348_000));
 });
 
 test('RES-002 a purchase paid on the Reserve page lowers the reserve and leaves the month\'s profit alone', async ({ page }) => {
@@ -1663,7 +1663,7 @@ test('RES-002 a purchase paid on the Reserve page lowers the reserve and leaves 
   await open(page, 'Owner Profit');
   const table = page.getByRole('table').first();
   await expect(table.getByRole('row').filter({ hasText: 'Cash' })).toContainText(uzs(780_000));
-  await expect(page.getByRole('link', { name: tileName('UZS account', 200_000) })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Reserve', exact: true }).getByRole('link', { name: /UZS account/ })).toContainText(uzs(200_000));
 });
 
 test('RES-003 the Put in, Returned and Paid tiles each open the history narrowed to that kind', async ({ page }) => {
