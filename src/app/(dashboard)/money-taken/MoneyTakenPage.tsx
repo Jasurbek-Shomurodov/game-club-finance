@@ -90,6 +90,7 @@ import {
 } from '@/lib/calculations/ownerWithdrawalPools';
 import { BAR_BALANCE_START, BAR_LINE, type CollectedLine, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { loadBarShareReads } from '@/lib/usecases/moneyWhereabouts';
 import {
   OWNER_WITHDRAWAL_PAYMENT_METHODS,
   OWNER_WITHDRAWAL_SOURCES,
@@ -385,15 +386,7 @@ export default function MoneyTakenPage() {
   const barShareDates = useMemo(() => barShareReadDates(form.month, businessToday), [businessToday, form.month]);
   const loadBarShare = useMemo(() => {
     if (!selectedClubId || (barShareDates.months.length === 0 && !barShareDates.today)) return null;
-    return async (): Promise<BarShareReads> => {
-      const supabase = createClient();
-      const barHeld = async (date: string) => collectedHeldByLine(await fetchCollectionBalances(supabase, selectedClubId, date))?.bar ?? 0;
-      const [heldToday, takeable] = await Promise.all([
-        barShareDates.today ? barHeld(barShareDates.today) : null,
-        Promise.all(barShareDates.months.map(({ date }) => barHeld(date))),
-      ]);
-      return { heldToday, takeableByMonth: Object.fromEntries(barShareDates.months.map(({ month }, index) => [month, takeable[index]])) };
-    };
+    return async (): Promise<BarShareReads> => loadBarShareReads(createClient(), selectedClubId, barShareDates);
   }, [barShareDates, selectedClubId]);
   const barShareQuery = useClubQuery<BarShareReads | null>(loadBarShare, null);
   const reloadCollected = collectedQuery.reload;

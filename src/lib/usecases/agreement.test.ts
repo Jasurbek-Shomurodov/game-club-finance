@@ -1,19 +1,30 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatasetLoader } from '@/lib/assistant/loaders';
+import { barTillBreakdown } from '@/lib/calculations/barTillBreakdown';
+import { COLLECTED_METHODS, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
+import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
+import { buildCollectedView, buildPeriodMoneyWhereabouts, type MoneyWhereaboutsView } from '@/lib/calculations/moneyWhereaboutsView';
+import { barShareReadDates, collectedHeldByLine, collectedHeldForMonth, type CollectedHeldByLine } from '@/lib/calculations/ownerWithdrawalPools';
 import type { MonthlyReport, MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
+import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
+import { fetchExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
+import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
+import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
+import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/actions';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
+import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
 import { loadReserve, loadReserveSumsOn, type ClubReserve } from './reserve';
 import { loadSalaryOverview } from './salaries';
-import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } from './__tests__/agreementClub';
+import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, type AgreementClub } from './__tests__/agreementClub';
 
 /**
  * Level 2 of the cross-surface agreement test (docs/plans/unified-repositories-use-cases.md, 3.6).
@@ -34,8 +45,15 @@ import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } f
  * Dashboard and Telegram `loadReserve` strictly, the Reserve page and the
  * assistant's outlook leniently, Owner Profit's card `buildReserveView` over
  * its own `fetchOwnerMoney` read, Reports (and the expense form)
- * `loadReserveSumsOn`, the database's two balance RPCs. A page's own
- * rendering is not run.
+ * `loadReserveSumsOn`, the database's two balance RPCs. Collected money and
+ * the till: Reports' "Where the money is" (`readMoneyWhereabouts` and
+ * `buildPeriodMoneyWhereabouts` over its `loadMoneyReport`, for the month and
+ * for a span that starts mid-month), the Collected page (`loadCollectedMoney`,
+ * `buildCollectedView`), Telegram's whereabouts, the balances RPC as the
+ * Collect, expense and salary forms read it (`fetchCollectionBalances`,
+ * `moneySourceHeld`), Owner Profit's collected lines (`collectedHeldForMonth`
+ * with `loadBarShareReads`), the bar till breakdown and the owner money bot's
+ * /today. A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
@@ -59,6 +77,8 @@ vi.mock('@/lib/telegram/dailyFinanceReportImage', () => ({
 const EXCHANGE_DAY = '2026-11-10';
 /** The day 70 000 of collected money paid a cleaning bill (D4). */
 const COLLECTED_SPEND_DAY = '2026-11-21';
+/** A day before the cleaning bill, the salary (25 November) and the loan (26 November): B1. */
+const EARLIER_DAY = '2026-11-20';
 
 interface Surfaces {
   reports: MoneyReport;
@@ -90,6 +110,28 @@ interface Surfaces {
   /** D5: the Reserve page's lenient read when the reserve-purchase read fails, and what the strict read does then. */
   reservePageOnFailedRead: ClubReserve;
   strictOnFailedRead: unknown;
+  /** Reports' "Where the money is" for the month (it reaches today: the period's own cards and moves). */
+  reportsWhereabouts: MoneyWhereaboutsView;
+  /** The same for 15-30 November: the till's balance is read from the 1st of the month. */
+  reportsWhereaboutsMidMonth: MoneyWhereaboutsView;
+  /** Reports' "Bar cash left" (the bar till today). */
+  reportsBarTill: number | null;
+  /** The Collected page's held card for November. */
+  collectedPage: ReturnType<typeof buildCollectedView>;
+  /** get_collection_balances on the business today: the Collect form, the forms' "Paid from" limits, Owner Profit. */
+  balances: CollectionBalances;
+  /** The expense form's holdings (useMoneySourceHoldings' three reads). */
+  expenseForm: MoneySourceHoldings;
+  /** Owner Profit's collected money of November's lines (`collectedHeldForMonth`). */
+  ownerProfitCollected: CollectedHeldByLine;
+  /** Reports' bar till breakdown sheet (get_bar_till_breakdown). */
+  barTillLines: ReturnType<typeof barTillBreakdown>;
+  /** The owner money bot's /today (owner_bot_today). */
+  ownerBot: OwnerBotDayState;
+  /** An earlier day (B1): Reports for 1-20 November, the balances RPC and the owner bot on 20 November. */
+  reportsWhereaboutsEarlierDay: MoneyWhereaboutsView;
+  balancesEarlierDay: CollectionBalances;
+  ownerBotEarlierDay: OwnerBotDayState;
 }
 
 let club: AgreementClub;
@@ -118,6 +160,8 @@ beforeAll(async () => {
   club = await startAgreementClub();
   const { member, clubId } = club;
   const ranges = getDashboardSnapshotRanges(BUSINESS_DATE);
+  const midMonth = { from: '2026-11-15', to: BUSINESS_DATE };
+  const earlierDay = { from: '2026-11-01', to: EARLIER_DAY };
   const [reports, assistantReport, snapshot, overview, ledger, owner] = await Promise.all([
     // What the Reports page reads and builds (ReportsPage `loadReport`).
     loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true })
@@ -147,6 +191,33 @@ beforeAll(async () => {
     loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }),
     loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }, { strict: true }).then(() => 'read', (error: unknown) => error),
   ]);
+  // Collected money and the till, as each surface reads them.
+  const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, methodBalances, reserveHoldings, barShareReads, barFlows, ownerBot] = await Promise.all([
+    loadMoneyReport(member, clubId, midMonth, { dollarAmounts: true, collectedPaid: true }),
+    readMoneyWhereabouts(member, clubId, { period: RANGE, businessToday: BUSINESS_DATE, reserve: true }),
+    readMoneyWhereabouts(member, clubId, { period: midMonth, businessToday: BUSINESS_DATE, reserve: true }),
+    loadCollectedMoney(member, clubId, RANGE),
+    fetchCollectionBalances(member, clubId, BUSINESS_DATE),
+    fetchExpenseMethodBalances(member, clubId, BUSINESS_DATE),
+    fetchReserveHoldings(member, clubId),
+    loadBarShareReads(member, clubId, barShareReadDates(MONTH, BUSINESS_DATE)),
+    fetchBarTillBreakdown(member, clubId, BUSINESS_DATE),
+    openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: BUSINESS_DATE }),
+  ]);
+  const [earlierDayReport, earlierDayReads, balancesEarlierDay, ownerBotEarlierDay] = await Promise.all([
+    loadMoneyReport(member, clubId, earlierDay, { dollarAmounts: true, collectedPaid: true }),
+    readMoneyWhereabouts(member, clubId, { period: earlierDay, businessToday: BUSINESS_DATE, reserve: true }),
+    fetchCollectionBalances(member, clubId, EARLIER_DAY),
+    openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: EARLIER_DAY }),
+  ]);
+  if (!balances || !balancesEarlierDay || !barFlows || whereaboutsReads.barTill.now === null) throw new Error('collected money could not be read');
+  const ownerProfitCollected = collectedHeldForMonth({
+    onDay: collectedHeldByLine(balances),
+    barReads: barShareReads,
+    barLeftByMonth: Object.fromEntries(Object.entries(owner.balancesByMonth).map(([month, balance]) => [month, balance.bar.available])),
+    month: MONTH,
+  });
+  if (!ownerProfitCollected) throw new Error('Owner Profit has no collected money for the month');
   const kpiBase = ledger.monthlyProfit.find((row) => row.period_month.startsWith(MONTH));
   if (!dashboard || !kpiBase) throw new Error('a surface returned nothing for the seeded month');
   // What the Monthly Report page reads and shows (useMonthlyReport), and the Daily Report (useDailyReport) of each of its days.
@@ -174,6 +245,39 @@ beforeAll(async () => {
     reportsReserveOnTheDay,
     reservePageOnFailedRead,
     strictOnFailedRead,
+    reportsWhereabouts: buildPeriodMoneyWhereabouts({
+      period: RANGE,
+      businessToday: BUSINESS_DATE,
+      periodMethods: reports.report.paymentMethods,
+      periodCollectedMoves: reports.ledgers.collectedMoves,
+      tillBalance: whereaboutsReads.tillBalance,
+      barTillOnDay: whereaboutsReads.barTill.onBalanceDay,
+    }),
+    reportsWhereaboutsMidMonth: buildPeriodMoneyWhereabouts({
+      period: midMonth,
+      businessToday: BUSINESS_DATE,
+      periodMethods: midMonthReport.report.paymentMethods,
+      periodCollectedMoves: midMonthReport.ledgers.collectedMoves,
+      tillBalance: midMonthReads.tillBalance,
+      barTillOnDay: midMonthReads.barTill.onBalanceDay,
+    }),
+    reportsBarTill: whereaboutsReads.barTill.now,
+    collectedPage: buildCollectedView(collectedRows.moves, { range: RANGE, businessToday: BUSINESS_DATE }),
+    balances,
+    expenseForm: { methodLeft: methodBalances?.balances ?? null, collected: balances, reserveSums: reserveHoldings?.sums ?? null },
+    ownerProfitCollected,
+    barTillLines: barTillBreakdown(barFlows, whereaboutsReads.barTill.now),
+    ownerBot,
+    reportsWhereaboutsEarlierDay: buildPeriodMoneyWhereabouts({
+      period: earlierDay,
+      businessToday: BUSINESS_DATE,
+      periodMethods: earlierDayReport.report.paymentMethods,
+      periodCollectedMoves: earlierDayReport.ledgers.collectedMoves,
+      tillBalance: earlierDayReads.tillBalance,
+      barTillOnDay: earlierDayReads.barTill.onBalanceDay,
+    }),
+    balancesEarlierDay,
+    ownerBotEarlierDay,
   };
 }, 60_000);
 
@@ -294,6 +398,67 @@ describe('one club, every surface (level 2)', () => {
       },
     },
     {
+      figure: 'Game Club collected money held today',
+      values: {
+        reports: s.reportsWhereabouts.collected,
+        reportsMidMonth: s.reportsWhereaboutsMidMonth.collected,
+        collectedPage: s.collectedPage.heldNow.total,
+        telegram: s.telegram.moneyWhereabouts!.collected,
+        balances: COLLECTED_METHODS.reduce((sum, method) => sum + s.balances[method].collected, 0),
+        ownerProfit: COLLECTED_METHODS.reduce((sum, method) => sum + s.ownerProfitCollected[method], 0),
+      },
+    },
+    ...COLLECTED_METHODS.map((method) => ({
+      figure: `Collected money held in ${method} today`,
+      values: {
+        reports: s.reportsWhereabouts.collectedByMethod[method],
+        reportsMidMonth: s.reportsWhereaboutsMidMonth.collectedByMethod[method],
+        collectedPage: s.collectedPage.heldNow[method],
+        balances: s.balances[method].collected,
+        expenseForm: moneySourceHeld('collected', method, s.expenseForm)!,
+        ownerProfit: s.ownerProfitCollected[method],
+      },
+    })),
+    {
+      figure: 'Bar collected money held today',
+      values: {
+        // Reports is not listed: it reads the moves from the 1st of the month and does not show the bar line.
+        collectedPage: s.collectedPage.heldNow.bar,
+        balances: s.balances.bar.collected,
+        expenseForm: moneySourceHeld('collected_bar', 'cash', s.expenseForm)!,
+        ownerProfit: s.ownerProfitCollected.bar,
+      },
+    },
+    {
+      figure: 'Game Club till (with the admin) today',
+      values: {
+        reports: s.reportsWhereabouts.till.gameClub,
+        reportsMidMonth: s.reportsWhereaboutsMidMonth.till.gameClub,
+        telegram: s.telegram.moneyWhereabouts!.kassa,
+        balances: COLLECTED_METHODS.reduce((sum, method) => sum + s.balances[method].till, 0),
+        ownerBot: COLLECTED_METHODS.reduce((sum, method) => sum + s.ownerBot.till[method], 0),
+      },
+    },
+    ...COLLECTED_METHODS.map((method) => ({
+      figure: `The till in ${method} today`,
+      values: {
+        reports: s.reportsWhereabouts.tillByMethod[method],
+        reportsMidMonth: s.reportsWhereaboutsMidMonth.tillByMethod[method],
+        balances: s.balances[method].till,
+        ownerBot: s.ownerBot.till[method],
+        expenseForm: moneySourceHeld('game_club', method, s.expenseForm)!,
+      },
+    })),
+    {
+      figure: 'The bar till today',
+      values: {
+        reportsBarCashLeft: s.reportsBarTill!,
+        reportsWithTheAdmin: s.reportsWhereabouts.till.bar!,
+        balances: s.balances.bar.till,
+        salaryForm: moneySourceHeld('bar', 'cash', s.expenseForm, { barTill: true })!,
+      },
+    },
+    {
       figure: 'Debts still owed',
       values: { dashboard: s.dashboard.activeDebts, telegram: s.telegram.activeDebts },
     },
@@ -320,6 +485,11 @@ describe('one club, every surface (level 2)', () => {
   it('every surface shows one number for each figure', () => {
     const disagreements = agreements().filter(({ values }) => new Set(Object.values(values).map(shown)).size > 1);
     expect(disagreements).toEqual([]);
+  });
+
+  it("explains the bar till Reports shows with the breakdown sheet's flows, to under a sum (no unexplained line)", () => {
+    expect(s.barTillLines.map((line) => line.key)).toEqual(['sales', 'purchases', 'purchasesUncounted', 'expenses', 'collected']);
+    expect(Math.abs(s.barTillLines.reduce((sum, line) => sum + line.amount, 0) - s.reportsBarTill!)).toBeLessThan(1);
   });
 
   it("every Monthly Report row is that day's Daily Report (MR-R06: the month is the sum of its days)", () => {
@@ -354,6 +524,23 @@ describe('one club, every surface (level 2)', () => {
       // 400 000 cash put in - the 300 000 purchase it paid; the 360 000 that bought dollars is the USD account's.
       "The reserve's sums at the month end (its UZS account, without the dollars)": 100_000,
       'Debts still owed': 200_000,
+      // 500 000 cash collected on 10 November - the 70 000 cleaning bill it paid.
+      'Game Club collected money held today': 430_000,
+      'Collected money held in cash today': 430_000,
+      'Collected money held in terminal today': 0,
+      'Collected money held in card today': 0,
+      'Collected money held in playstation today': 0,
+      // 100 000 of bar cash collected on 20 November, nothing spent from it.
+      'Bar collected money held today': 100_000,
+      // Money left per method less what collections took out of it: cash 450 000 - 430 000 held.
+      'Game Club till (with the admin) today': 1_280_000,
+      'The till in cash today': 20_000,
+      'The till in terminal today': 810_000,
+      'The till in card today': 300_000,
+      'The till in playstation today': 150_000,
+      // 504 000 sales - 269 999.90 stock counted in (the 50 000 restock after the last count is not yet)
+      // - 40 000 bar-paid - 100 000 collected = 94 000.10, in whole sums.
+      'The bar till today': 94_000,
       "The month's salary cash out (the loan too)": 1_100_000,
       'The KPI profit base against Owner Profit: Game Club earned before the reserve paid anything': 1_930_000,
       'The KPI profit base against Owner Profit: Game Club earned with what the reserve paid': 2_470_000,
@@ -409,6 +596,41 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
     difference: 300_000,
   },
 ];
+
+/**
+ * Differences that are the definition of each figure, not a decision: `difference` is a - b today.
+ * B1: on an earlier day Reports' "Where the money is" shows the balance at the end of that day,
+ * while get_collection_balances (the Collect form, the forms' limits, the owner bot) gives what the
+ * till and collected money can still give from that day on, net of every later day. On the business
+ * today the two are one figure (the agreements above).
+ */
+const BY_DESIGN_DIFFERENCES: typeof KNOWN_DIFFERENCES = [
+  {
+    id: 'B1',
+    figure: `The cash till on ${EARLIER_DAY}: Reports' balance that day, the owner bot what it can still give (the 900 000 salary and the 200 000 loan come later)`,
+    read: () => ({ a: ['reports', s.reportsWhereaboutsEarlierDay.tillByMethod.cash], b: ['ownerBot', s.ownerBotEarlierDay.till.cash] }),
+    difference: 1_100_000,
+  },
+  {
+    id: 'B1',
+    figure: `The cash till on ${EARLIER_DAY}: the owner bot and the balances RPC are one read`,
+    read: () => ({ a: ['ownerBot', s.ownerBotEarlierDay.till.cash], b: ['balances', s.balancesEarlierDay.cash.till] }),
+    difference: 0,
+  },
+  {
+    id: 'B1',
+    figure: `Collected cash on ${EARLIER_DAY}: Reports' balance that day, the balances RPC what it can still give (the 70 000 cleaning bill comes later)`,
+    read: () => ({ a: ['reports', s.reportsWhereaboutsEarlierDay.collectedByMethod.cash], b: ['balances', s.balancesEarlierDay.cash.collected] }),
+    difference: 70_000,
+  },
+];
+
+describe('by-design differences on the same club (each is the figure\'s definition)', () => {
+  it.each(BY_DESIGN_DIFFERENCES)('$id: $figure', ({ read, difference }) => {
+    const { a, b } = read();
+    expect(a[1] - b[1]).toBe(difference);
+  });
+});
 
 describe('known differences on the same club (each waits on an owner decision)', () => {
   it.each(KNOWN_DIFFERENCES)('$id: $figure', ({ read, difference }) => {

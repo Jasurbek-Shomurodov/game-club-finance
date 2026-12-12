@@ -21,15 +21,8 @@ import { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from '
 import { dollarReserveEntries, reserveBalances, reserveHoldingsOn, reserveSumsHeld, type ReservePaidExpense } from './ownerReserve';
 import { isReservePaidExpense, type ReserveMove } from './reserveMoves';
 import { dollarsForMonth, exchangeNetByMethod, heldDollars, type MoneyExchangeRow } from './moneyExchanges';
-import {
-  collectedHeldNow,
-  collectedMovesWithin,
-  collectedOutOfTillOn,
-  moneyStillHeldByMethod,
-  summarizeCollectedMoneyThrough,
-  summarizeMoneyWhereabouts,
-  type CollectedMoneyMove,
-} from './collectedMoney';
+import { collectedMovesWithin, type CollectedMoneyMove } from './collectedMoney';
+import { buildCollectedView, buildMoneyWhereabouts } from './moneyWhereaboutsView';
 import { salaryCashOutForMonth, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 import { buildSalaryOverview, EMPTY_SALARY_LEDGER } from './salaryOverview';
 import { calculateOutstandingDebtsAsOf, summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
@@ -190,10 +183,13 @@ const reserveToday = reserveHoldingsOn(
   TODAY,
 );
 const monthCollectedMoves = collectedMovesWithin(collectedMoves, MONTH);
-const telegramWhereabouts = summarizeMoneyWhereabouts({ left: telegramMonth.byMethod, collectedMoves: monthCollectedMoves, reserve: reserveToday });
-const reportsCollectedNow = collectedHeldNow(collectedMoves, TODAY);
-const reportsKassa = moneyStillHeldByMethod(moneyLeftByMethod(moneyReport.paymentMethods), collectedOutOfTillOn(collectedMoves, TODAY));
-const collectedPage = summarizeCollectedMoneyThrough(collectedMoves, MONTH);
+/** Telegram: the month's own moves, with its own month money per method. */
+const telegramWhereabouts = buildMoneyWhereabouts({ day: TODAY, left: telegramMonth.byMethod, collectedMoves: monthCollectedMoves, reserve: reserveToday }).summary!;
+/** Reports: every move read (they reach back before the month), with its method cards. */
+const reportsWhereabouts = buildMoneyWhereabouts({ day: TODAY, left: moneyLeftByMethod(moneyReport.paymentMethods), collectedMoves });
+const reportsCollectedNow = reportsWhereabouts.collectedByMethod;
+const reportsKassa = reportsWhereabouts.tillByMethod;
+const collectedPage = buildCollectedView(collectedMoves, { range: MONTH, businessToday: TODAY }).summary;
 const sumOf = (values: object) => (Object.values(values) as number[]).reduce((sum, value) => sum + value, 0);
 const sumDebts = (rows: readonly { remaining_amount: number }[]) => rows.reduce((sum, row) => sum + row.remaining_amount, 0);
 const daySummaries = [...new Set([...cashRows, ...stockRows, ...expenseRows, ...monthDebts].map((row) => row.date))]

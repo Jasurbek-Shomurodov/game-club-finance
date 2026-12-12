@@ -26,10 +26,13 @@ import {
   parseCollectionBalances,
   summarizeCollectedMoney,
   summarizeCollectedMoneyThrough,
-  summarizeMoneyWhereabouts,
   tillSpendableAmount,
   type CollectedMoneyMove,
 } from './collectedMoney';
+import { buildMoneyWhereabouts } from './moneyWhereaboutsView';
+
+/** Where the money is at the end of `day`, with the reserve: the till, collected money, the reserve and their total. */
+const whereaboutsOn = (day: string, input: Omit<Parameters<typeof buildMoneyWhereabouts>[0], 'day'>) => buildMoneyWhereabouts({ day, ...input }).summary;
 
 const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({
   kind: 'collect',
@@ -154,9 +157,9 @@ describe('moneyStillHeldByMethod', () => {
   });
 });
 
-describe('summarizeMoneyWhereabouts', () => {
+describe('where the money is (buildMoneyWhereabouts)', () => {
   it('splits the money into the till, collected money and the reserve, and totals the sums only', () => {
-    expect(summarizeMoneyWhereabouts({
+    expect(whereaboutsOn('2026-11-30', {
       left: { cash: 3_000_000, terminal: 1_000_000, card: 0, playstation: 234_000 },
       collectedMoves: [
         move({ method: 'cash', amount: 2_500_000 }),
@@ -184,11 +187,11 @@ describe('collectedHeldNow', () => {
 
   it('is the figure Reports\' "Collected" card shows for the same moves', () => {
     // Reports counts collected money held over the month to date, whatever period it shows.
-    const reportsCard = summarizeMoneyWhereabouts({
+    const reportsCard = whereaboutsOn(today, {
       left: { cash: 4_000_000, terminal: 1_000_000, card: 0, playstation: 0 },
       collectedMoves: collectedMovesHeldOn(moves, today),
       reserve: { sums: 0, usd: 0 },
-    }).collected;
+    })!.collected;
     expect(collectedHeldNow(moves, today).total).toBe(reportsCard);
     // Moves read for the month to date alone give the same figure.
     const monthToDate = moves.filter((entry) => entry.date >= '2026-11-01');
@@ -224,11 +227,11 @@ describe('where a period\'s money is', () => {
     ];
     const day = whereaboutsDay({ from: '2026-11-20', to: '2026-11-20' }, today);
     // The till's balance on 20 Nov, counted from the 1st: 2 100 000 cash.
-    const where = summarizeMoneyWhereabouts({
+    const where = whereaboutsOn(day, {
       left: { cash: 2_100_000, terminal: 0, card: 0, playstation: 0 },
       collectedMoves: collectedMovesHeldOn(moves, day),
       reserve: { sums: 0, usd: 0 },
-    });
+    })!;
     expect(where.collected).toBe(1_300_000);
     expect(where.kassa).toBe(800_000);
     // The Collected page shows the same figure for the same period.
@@ -313,7 +316,7 @@ describe('the bar\'s line (201)', () => {
   });
 
   it('stays out of where the Game Club money is', () => {
-    expect(summarizeMoneyWhereabouts({
+    expect(whereaboutsOn('2026-11-30', {
       left: { cash: 3_000_000, terminal: 0, card: 0, playstation: 0 },
       collectedMoves: moves,
       reserve: { sums: 0, usd: 0 },
@@ -443,7 +446,7 @@ describe('owner withdrawals from collected money (218)', () => {
     expect(collectedOutOfTill(moves)).toMatchObject({ cash: 2_000_000, bar: 80_000, total: 2_000_000 });
     expect(collectedOutOfTillOn(moves, '2026-11-03')).toMatchObject({ cash: 2_000_000 });
     const left = { cash: 3_000_000, terminal: 0, card: 0, playstation: 0 };
-    const whereabouts = summarizeMoneyWhereabouts({ left, collectedMoves: moves, reserve: { sums: 0, usd: 0 } });
+    const whereabouts = whereaboutsOn('2026-11-30', { left, collectedMoves: moves, reserve: { sums: 0, usd: 0 } });
     // The till keeps its 1 000 000; collected money and the total drop by what the owner took.
     expect(whereabouts).toMatchObject({ kassa: 1_000_000, collected: 1_000_000, totalSums: 2_000_000 });
   });

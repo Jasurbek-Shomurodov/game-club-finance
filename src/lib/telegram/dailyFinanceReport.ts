@@ -29,7 +29,8 @@ import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../c
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { LowStockProduct, LowStockProductInput } from '../calculations/stock';
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
-import { collectedOutOfTill, moneyStillHeldByMethod, summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
+import { summarizeCollectedMoney, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
+import { buildMoneyWhereabouts } from '../calculations/moneyWhereaboutsView';
 import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
 import { salaryCashOutForMonth } from '../calculations/salaries';
 
@@ -972,6 +973,10 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     reserveMoves: movesIn(monthRange),
     withdrawalRows: rows.withdrawalRows,
   });
+  // Where the money is at the end of the report date, counted as Reports counts it (`buildMoneyWhereabouts`).
+  const whereabouts = rows.collectedMoves
+    ? buildMoneyWhereabouts({ day: rows.businessDate, left: monthMoney.byMethod, collectedMoves: rows.collectedMoves, reserve: rows.reserveHoldings ?? null })
+    : undefined;
 
   return {
     clubName: rows.clubName,
@@ -1049,12 +1054,10 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
       calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? []),
       rows.enabledPaymentMethods ?? normalizePaymentMethods(undefined),
     ),
-    // The till is each method's money left this month (Reports' cards) less what collected money holds.
-    moneyWhereabouts: rows.collectedMoves && rows.reserveHoldings
-      ? summarizeMoneyWhereabouts({ left: monthMoney.byMethod, collectedMoves: rows.collectedMoves, reserve: rows.reserveHoldings })
-      : undefined,
+    // The till is each method's money left this month (Reports' cards) less what collections took out of it.
+    moneyWhereabouts: whereabouts?.summary ?? undefined,
     collectedMoney: rows.collectedMoves ? reportCollectedMoney(rows.collectedMoves) : undefined,
-    uncollectedDays: rows.collectedMoves && rows.collectedDayDates
+    uncollectedDays: rows.collectedMoves && whereabouts && rows.collectedDayDates
       ? listUncollectedDays({
         from: monthRange.from,
         to: rows.businessDate,
@@ -1066,7 +1069,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
         reserveMoves: movesIn(monthRange),
         collectedDates: rows.collectedDayDates,
         // What "With the admin" holds per method: the days never add up to more.
-        tillHeld: moneyStillHeldByMethod(monthMoney.byMethod, collectedOutOfTill(rows.collectedMoves)),
+        tillHeld: whereabouts.tillByMethod,
       })
       : undefined,
   };

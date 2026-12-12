@@ -14,6 +14,8 @@ export const RANGE = { from: '2026-11-01', to: '2026-11-30' };
 export const BUSINESS_DATE = RANGE.to;
 
 export const OWNER = { id: id(1), email: 'agreement-owner@example.test', password: 'agreement-owner-password', name: 'Agreement Owner' };
+/** The owner's Telegram account, linked to the owner money bot (190), which reads the till as the owner. */
+export const OWNER_TELEGRAM_ID = 700_000_001;
 export const CLUB_ID = id(2);
 const COLA = id(3);
 const EMPLOYEE = id(4);
@@ -46,7 +48,8 @@ type Tx = { query: (sql: string, params?: unknown[]) => Promise<unknown> };
  * a terminal expense, 400 000 cash into the reserve and a 300 000 purchase the
  * reserve paid, 360 000 cash exchanged for 30 dollars on 10 November and 20 of them spent,
  * 500 000 cash collected and 70 000 of it spent, a salary payment and a loan.
- * Bar: Cola sales on three days, a stock purchase before the counts and one after them, and a bar-paid expense;
+ * Bar: Cola sales on three days, a stock purchase before the counts and one after them, a bar-paid expense,
+ * and 100 000 of bar cash collected from the bar till (201);
  * Chips at fractional unit costs (a purchase at 2 333.33 averaged into 60 at 2 500, so it sells at 2 444.4433...),
  * so every surface sums costs that have no exact binary value.
  */
@@ -56,6 +59,7 @@ async function seed(fake: Fake) {
   await q(`update public.profiles set role = 'owner' where id = $1`, [OWNER.id]);
   await q(`insert into public.clubs (id, name, address) values ($1, 'Agreement Club', 'Street 1')`, [CLUB_ID]);
   await q(`insert into public.club_memberships (club_id, user_id, role) values ($1, $2, 'owner')`, [CLUB_ID, OWNER.id]);
+  await q(`insert into public.owner_telegram_links (user_id, telegram_user_id) values ($1, $2)`, [OWNER.id, OWNER_TELEGRAM_ID]);
   await q(`insert into public.products (id, club_id, name, category, sale_price, cost_price, current_stock, low_stock_threshold, is_active, tracks_inventory)
     values ($1, $2, 'Cola', 'drinks', 10000, 5000, 100, 5, true, true)`, [COLA, CLUB_ID]);
 
@@ -107,6 +111,10 @@ async function seed(fake: Fake) {
   await expense(13, '2026-11-16', 300_000, 'equipment', 'cash', 'game_club', { reserve: true });
   await expense(14, '2026-11-18', 240_000, 'equipment', 'usd', 'game_club', { usd: 20, rate: 12_000 });
   await expense(15, '2026-11-21', 70_000, 'cleaning', 'cash', 'game_club', { collected: true });
+  // Bar cash collected from the bar till: collected bar money, never part of a Game Club figure.
+  await fake.asUser(OWNER, async (tx: Tx) => {
+    await tx.query(`select public.collect_money($1, $2, '2026-11-20', '{"bar": 100000}'::jsonb, 'Agreement fixture bar collect')`, [CLUB_ID, id(25)]);
+  });
 
   await q(`insert into public.salary_employees (id, club_id, name, job_title, joined_on, created_by) values ($1, $2, 'Admin', 'Admin', '2026-11-01', $3)`, [EMPLOYEE, CLUB_ID, OWNER.id]);
   await q(`insert into public.salary_rates (club_id, employee_id, effective_date, salary_type, amount, kpi_percent, active, created_by)

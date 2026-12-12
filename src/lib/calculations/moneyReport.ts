@@ -655,7 +655,7 @@ export function periodOwnLeft(method: MoneyReportPaymentBreakdown): number {
   return method.left - method.opening;
 }
 
-/** Each payment method's money left, as `moneyStillHeldByMethod` and `summarizeMoneyWhereabouts` take it. */
+/** Each payment method's money left, as `moneyStillHeldByMethod` and `buildMoneyWhereabouts` take it. */
 export function moneyLeftByMethod(methods: MoneyReport['paymentMethods']): Record<keyof MoneyReport['paymentMethods'], number> {
   return {
     cash: methods.cash.left,

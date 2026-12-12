@@ -205,8 +205,8 @@ products read fails, the section is omitted and the finance report is still sent
 The album caption carries no title or date (the image has both). It opens with
 the three places of Reports' "Where the money is" and their total, at the end of
 the report date: `👛 У администратора` (each method's money left this month
-less what collected money holds, `moneyStillHeldByMethod`, the same function as
-Reports' "With the admin" card), `💼 Собрано` (collected money still held,
+less what collected money holds, `moneyStillHeldByMethod` through
+`buildMoneyWhereabouts`, the same function as Reports' "With the admin" card), `💼 Собрано` (collected money still held,
 `get_collected_money_moves` from the 1st), `🏦 В резерве` (the reserve's sums,
 plus its USD account's dollars when there are any) and `💰 Всего денег` (the
 three in sums; the dollars stay apart, never converted). The reserve is read

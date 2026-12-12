@@ -237,7 +237,7 @@ file imports anything from a `__tests__` folder):
 |---|---|
 | R1 | `.from(...)` or `.rpc(...)` appears outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` |
 | R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself |
-| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
+| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `collectedOutOfTillOn`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
 
 R1-R3 have an allowance per file for today's code. It is a ratchet: a file
@@ -266,13 +266,22 @@ Report's `loadMonthlyReport` (and the Daily Report's `loadDailyReport` for each
 of its days, held to the month's rows), the reserve's `loadReserve` (strict as
 the Dashboard reads it, lenient as the Reserve page does), Owner Profit's
 Reserve card (`buildReserveView` over `fetchOwnerMoney`), the assistant's
-outlook, Reports' `loadReserveSumsOn` and the Telegram report builder (its
-image renderer mocked to capture the figures). Each figure is held to one
+outlook, Reports' `loadReserveSumsOn`, collected money and the till (Reports'
+"Where the money is" through `readMoneyWhereabouts` and
+`buildPeriodMoneyWhereabouts` for the month and for a span from mid-month, the
+Collected page's `loadCollectedMoney` and `buildCollectedView`, the balances
+RPC as the Collect, expense and salary forms read it (`moneySourceHeld`),
+Owner Profit's `collectedHeldForMonth` with `loadBarShareReads`, the bar till
+breakdown and the owner money bot's /today) and the Telegram report builder
+(its image renderer mocked to capture the figures). Each figure is held to one
 value on every surface and to its pinned number, to the tiyin: one product
 costs a fraction of a sum, and a surface that adds the month in another order
 (per day, or in SQL) can land on the neighbouring double, which is pinned
 under D6. Its own `KNOWN_DIFFERENCES` pins D1-D6 on the same club (D5 with a
-second owner client whose reserve-purchase read fails). It takes
+second owner client whose reserve-purchase read fails), and
+`BY_DESIGN_DIFFERENCES` pins B1: on an earlier day Reports shows the till and
+collected money at the end of that day, while `get_collection_balances` (and
+the owner bot) gives what they can still give from that day on. It takes
 about a second and replays whatever is in `migrations/`.
 
 **One totals formula.** `buildClubMoney` (`src/lib/calculations/clubMoney.ts`)
@@ -336,6 +345,32 @@ re-derives another day from the loaded ledgers; the assistant; Telegram
 strictly with the service client) and `loadReserveSumsOn` (Reports' "In the
 reserve" from the database's balance RPCs). Writes (`/api/reserve`, the
 deposit, return, exchange and withdrawal RPCs) are unchanged.
+
+**Collected money and the till.** Every read of collected money already has one
+reader: `fetchCollectedMoneyMoves` (`get_collected_money_moves`, 169),
+`fetchCollectionBalances` (`get_collection_balances`: what the till and
+collected money can give per line from a day on, 169, 201), `fetchBarTillBreakdown`
+and `loadTillBalance`. `src/lib/calculations/moneyWhereaboutsView.ts` computes
+every figure of where the money is once: `buildMoneyWhereabouts` (the till per
+method, "With the admin" with the bar till, collected money held per line and,
+with the reserve, the four places and their total, as Telegram's caption shows
+them), `buildPeriodMoneyWhereabouts` (Reports' "Where the money is": the
+whereabouts day, the till balance's own cards and moves when the period is not
+that span), `periodCollectedMoney` (Reports' method breakdown) and
+`buildCollectedView` (the Collected page's summary and held card). Each counts
+only moves through its day (`collectedMovesHeldOn`), so a Game Club figure does
+not depend on how far back a surface read the moves; the bar held line is right
+only when the moves reach back to `BAR_BALANCE_START` (the Collected page, not
+Reports or Telegram, which do not show it). `src/lib/usecases/moneyWhereabouts.ts`:
+`readMoneyWhereabouts` (Reports' reserve sums, till balance and bar till, in
+parallel), `loadCollectedMoney` (the Collected page: moves, then names and
+categories) and `loadBarShareReads` (Owner Profit's bar share: one balance per
+earlier month's withdrawal day and today). The expense, salary, purchase and
+Collect forms read `fetchCollectionBalances` directly (through
+`useMoneySourceHoldings` for the first two) and limit with `moneySourceHeld`;
+the owner money bot reads the same balances inside `owner_bot_today`. Writes
+(collect, move to reserve, owner withdrawals and their request ids, the limits
+of migrations 203, 218, 219 and 222) are unchanged.
 
 ## Localization
 

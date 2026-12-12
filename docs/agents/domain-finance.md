@@ -403,7 +403,8 @@ collected held        = collections - expenses paid from collected - deposits fr
 Method money left is before owner withdrawals, so an owner withdrawal from
 collected money (218) leaves the till as it was: `collectedOutOfTill` (held +
 taken per line) is what the till derivation subtracts (Reports "With the
-admin", the Telegram till, `summarizeMoneyWhereabouts`).
+admin", the Telegram till, both `buildMoneyWhereabouts` in
+`calculations/moneyWhereaboutsView.ts`).
 
 Both are running balances that start at zero each month, per UZS method, and
 the database keeps both at zero or above on every day (146's rule):

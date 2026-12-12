@@ -21,29 +21,23 @@ import { getDashboardRange } from '@/lib/calculations/dashboardMetrics';
 import {
   BAR_LINE,
   COLLECTED_METHODS,
-  collectedHeldNow,
-  collectedMovesFetchStart,
-  isBarMove,
-  summarizeCollectedMoneyThrough,
   type CollectedLine,
-  type CollectedMoneyMove,
   type CollectionGroup,
 } from '@/lib/calculations/collectedMoney';
+import { buildCollectedView } from '@/lib/calculations/moneyWhereaboutsView';
 import { formatCurrency, formatDateOnly } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
 import { createClient } from '@/lib/supabase/client';
 import {
   deleteMoneyCollection,
-  fetchCollectedMoneyMoves,
-  fetchExpenseCategories,
   isCollectedInsufficientError,
   isReserveRequestReusedError,
   moveCollectedToReserve,
 } from '@/lib/supabase/moneyCollections';
-import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
+import { EMPTY_COLLECTED_MONEY, loadCollectedMoney, type CollectedMoneyRows } from '@/lib/usecases/moneyWhereabouts';
 import { ReportsTabs } from '../reports/ReportsTabs';
 import { ReportsActions, ReportsHeader, reportsPeriodClassName } from '../reports/ReportsHeader';
 import CollectedTab, { MoveToReserveModal } from './CollectedTab';
@@ -62,20 +56,6 @@ function requestedRange(from: string | undefined, to: string | undefined): Range
 function sameRange(a: Range, b: Range): boolean {
   return a.from === b.from && a.to === b.to;
 }
-
-const emptyRows = {
-  /**
-   * Collected money moves (169) through the period's end, from the 1st of its
-   * first month (Game Club) or the bar's start (204, the bar carries across
-   * months), whichever is earlier (`collectedMovesFetchStart`), so both
-   * running balances are right; the lists and totals show only the period's own days.
-   */
-  moves: [] as CollectedMoneyMove[],
-  /** Everyone who moved collected money in the period: collectors, and who paid from it or moved it. */
-  names: new Map<string, string | null>() as ReadonlyMap<string, string | null>,
-  /** The category of each Game Club expense the period's collected money paid, by expense id. */
-  categories: new Map<string, string>() as ReadonlyMap<string, string>,
-};
 
 /**
  * Collected money (169): what the collector holds at the end of the picked
@@ -112,38 +92,27 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   const [ledgerRequest, setLedgerRequest] = useState(0);
   const currentClubId = useRef(selectedClubId);
 
-  const load = useCallback(async (isCurrent: () => boolean): Promise<typeof emptyRows> => {
-    if (!selectedClubId || !hasReportsAccess) return emptyRows;
-    const supabase = createClient();
-    const moves = await fetchCollectedMoneyMoves(supabase, selectedClubId, collectedMovesFetchStart(range.from), range.to);
-    if (!isCurrent()) return emptyRows;
-    const paidIds = moves.flatMap((move) => (move.kind === 'expense' && !isBarMove(move) && move.date >= range.from ? [move.id] : []));
-    const [names, categories] = await Promise.all([
-      fetchProfileNames(supabase, moves.flatMap((move) => (move.createdBy ? [move.createdBy] : []))),
-      fetchExpenseCategories(supabase, selectedClubId, paidIds),
-    ]);
-    return { moves, names, categories };
+  // The moves (from `collectedMovesFetchStart`, so both running balances are right), the names in them
+  // and the categories of the Game Club expenses they paid (`loadCollectedMoney`).
+  const load = useCallback(async (isCurrent: () => boolean): Promise<CollectedMoneyRows> => {
+    if (!selectedClubId || !hasReportsAccess) return EMPTY_COLLECTED_MONEY;
+    return loadCollectedMoney(createClient(), selectedClubId, { from: range.from, to: range.to }, { isCurrent });
   }, [hasReportsAccess, range.from, range.to, selectedClubId]);
-  const query = useClubQuery<typeof emptyRows>(load, emptyRows);
+  const query = useClubQuery<CollectedMoneyRows>(load, EMPTY_COLLECTED_MONEY);
   const { loading, reload } = query;
   const loadFailed = query.error;
   // A failed load shows no figures, even after a silent reload.
-  const rows = loadFailed ? emptyRows : query.data;
+  const rows = loadFailed ? EMPTY_COLLECTED_MONEY : query.data;
 
-  const summary = useMemo(
-    () => summarizeCollectedMoneyThrough(rows.moves, { from: range.from, to: range.to }),
-    [range.from, range.to, rows.moves],
-  );
   // The card follows the period: what the collector held at the end of its last day, or today when
   // it reaches today. Only today's money can still be paid out or moved on.
-  const endsToday = range.to >= businessToday;
-  const heldOn = endsToday ? businessToday : range.to;
-  const heldNow = useMemo(() => collectedHeldNow(rows.moves, heldOn), [heldOn, rows.moves]);
+  const { summary, endsToday, heldOn, heldNow, showBar } = useMemo(
+    () => buildCollectedView(rows.moves, { range: { from: range.from, to: range.to }, businessToday }),
+    [businessToday, range.from, range.to, rows.moves],
+  );
   // A method the club turned off still shows while the collector holds its money.
   const nowMethods = COLLECTED_METHODS.filter((method) => (method !== 'playstation' && enabledPaymentMethods.includes(method))
     || heldNow[method] !== 0);
-  // The bar's line (201) gets its own column once any of the fetched moves is the bar's.
-  const showBar = useMemo(() => rows.moves.some(isBarMove), [rows.moves]);
   const methodLabel = useCallback(
     (method: CollectedLine): string => {
       if (method === BAR_LINE) return tp('bar');

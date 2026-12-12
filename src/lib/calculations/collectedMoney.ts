@@ -238,7 +238,7 @@ export function moneyStillHeldByMethod(
   );
 }
 
-/** Where the money is: the three places of Reports' "Where the money is", and their sum. */
+/** Where the money is: the three places of Reports' "Where the money is", and their sum (`buildMoneyWhereabouts`, moneyWhereaboutsView.ts). */
 export interface MoneyWhereabouts {
   /** Still in the admin's till (Reports' "With the admin"). */
   kassa: number;
@@ -282,24 +282,6 @@ export function collectedHeldNow(moves: readonly CollectedMoneyMove[], today: st
 /** `collectedOutOfTill` over the moves `collectedHeldNow` counts on `today`. */
 export function collectedOutOfTillOn(moves: readonly CollectedMoneyMove[], today: string): ByCollectedMethod {
   return collectedOutOfTill(collectedMovesHeldOn(moves, today));
-}
-
-/** The till, collected money and the reserve as Reports shows them, with their total in sums. */
-export function summarizeMoneyWhereabouts(input: {
-  left: Readonly<Record<CollectedMethod, number>>;
-  collectedMoves: readonly CollectedMoneyMove[];
-  reserve: { sums: number; usd: number };
-}): MoneyWhereabouts {
-  const collected = collectedMoneyHeld(input.collectedMoves);
-  // What the owner took from collected money (218) left money left as it was: it is not in the till.
-  const kassa = moneyStillHeldByMethod(input.left, collectedOutOfTill(input.collectedMoves)).total;
-  return {
-    kassa,
-    collected: collected.total,
-    reserveSums: input.reserve.sums,
-    reserveUsd: input.reserve.usd,
-    totalSums: kassa + collected.total + input.reserve.sums,
-  };
 }
 
 /** Moves from the RPC payload, or none when it is missing or malformed (before migration 169). */
