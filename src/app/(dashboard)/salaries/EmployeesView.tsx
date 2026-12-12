@@ -25,7 +25,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatPercentShare } from '@/components/charts/chartFormat';
-import { salaryBalance, salaryEarnings, salaryRunningBalances, type EmployeeLoanTotals, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { salaryEarnings, salaryOwed, salaryRunningBalances, settledSalaryBalance, shownSalaryBalance, type EmployeeLoanTotals, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
 import { formatCurrency, formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { useSalaryText, type EmployeeRateSummary, type SavingTarget } from './shared';
@@ -84,7 +84,8 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
   const sorted = [...employees].sort((a, b) => a.name.localeCompare(b.name));
   const live = sorted.filter((employee) => summaries.get(employee.id)?.display?.active);
   const inactive = sorted.filter((employee) => !summaries.get(employee.id)?.display?.active);
-  const inactiveDue = inactive.reduce((sum, employee) => sum + Math.max(0, salaryBalance(cardProps.balances[employee.id] ?? [])), 0);
+  // Under one sum owed reads as settled and adds nothing.
+  const inactiveDue = inactive.reduce((sum, employee) => sum + salaryOwed(cardProps.balances[employee.id] ?? []), 0);
   const card = (employee: SalaryEmployee) => <EmployeeCard key={employee.id} employee={employee} summary={summaries.get(employee.id)} {...cardProps} />;
 
   return (
@@ -126,10 +127,12 @@ function EmployeeCard({
   // The card shows this month's money. Whatever earlier months left, owed or
   // advanced, carries into this month, so the balance is the month's closing balance.
   const earnings = salaryEarnings(thisMonth ? [thisMonth] : []);
-  const totalBalance = salaryBalance(months);
+  // Under one sum left either way (paying the shown, rounded balance leaves a fraction) reads as settled (0):
+  // the label, sign, colour and figure all read the settled value.
+  const totalBalance = shownSalaryBalance(months);
   const running = salaryRunningBalances(months).find((row) => row.month === month);
-  const carried = running?.carriedIn ?? totalBalance;
-  const balance = running?.closing ?? totalBalance;
+  const carried = running ? settledSalaryBalance(running.carriedIn) : totalBalance;
+  const balance = running ? settledSalaryBalance(running.closing) : totalBalance;
   const monthLabel = formatYearMonth(month, locale);
   const balanceLabel = t(balance < 0 ? 'monthAdvance' : 'monthBalance', { month: monthLabel });
   const signed = (value: number) => `${value < 0 ? '−' : ''}${currency(Math.abs(value))}`;

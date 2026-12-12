@@ -12,7 +12,7 @@ import { GlanceStat } from '@/components/charts/GlanceStat';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { toDonutSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { combineSalaryMonths, salaryBalance, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { combineSalaryMonths, salaryOwed, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
 import { monthlyPairs, recentYearMonths } from '@/lib/calculations/pageGlance';
 import { formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';
 
@@ -59,7 +59,8 @@ export function PayrollGlance({ employees, activeIds, balances, today }: {
   const owed = useMemo(() => toDonutSlices(
     employees
       .filter((employee) => activeIds.has(employee.id))
-      .map((employee) => ({ key: employee.id, label: employee.name, value: Math.max(0, salaryBalance(balances[employee.id] ?? [])) })),
+      // Under one sum owed reads as settled and gets no slice.
+      .map((employee) => ({ key: employee.id, label: employee.name, value: salaryOwed(balances[employee.id] ?? []) })),
     { key: 'other', label: tg('other') },
     (employeeId) => router.push(employeeSalaryHref(employeeId)),
   ), [activeIds, balances, employees, router, tg]);

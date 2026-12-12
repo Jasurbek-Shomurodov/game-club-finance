@@ -21,7 +21,7 @@ import {
   StatTile,
   Textarea,
 } from '@/components/PresentationFoundation';
-import { KPI_BASES, salaryBalance, salaryBalanceAfterPayment, type EmployeeLoanTotals, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { KPI_BASES, salaryBalanceAfterPayment, settledSalaryBalance, shownSalaryBalance, type EmployeeLoanTotals, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
 import {
@@ -301,11 +301,13 @@ function OperationForm({
 
   function renderEntryFields() {
     const months = balances[selected?.id ?? ''] ?? [];
-    const balance = salaryBalance(months);
+    // Under one sum either way reads as settled (0), as on the employee's card.
+    const balance = shownSalaryBalance(months);
     // An advance shows where the balance lands once it is recorded (usually an advance, shown unsigned).
+    // Under one sum either way it lands settled.
     const typedAmount = parseCurrencyInput(entryForm.amount);
     const after = entryForm.kind === 'advance' && selected && Number.isFinite(typedAmount) && typedAmount > 0
-      ? salaryBalanceAfterPayment(months, typedAmount)
+      ? settledSalaryBalance(salaryBalanceAfterPayment(months, typedAmount))
       : null;
     const loanKind = entryForm.kind === 'loan' || entryForm.kind === 'loan_repayment';
     return (

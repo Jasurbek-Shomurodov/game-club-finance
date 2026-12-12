@@ -38,11 +38,12 @@ import {
   employeeStatus,
   maxSalaryPayment,
   rateInForce,
-  salaryBalance,
   salaryAdvancesPaid,
   salaryEarnings,
+  salaryOwed,
   salaryPaymentsBySource,
   scheduledDeactivation,
+  shownSalaryBalance,
   type KpiBasis,
   type SalaryEmployee,
 } from '@/lib/calculations/salaries';
@@ -173,7 +174,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   // Deactivated staff keep their balance on their card but stay out of the club's total due.
   const due = employees
     .filter((e) => summaries.get(e.id)?.display?.active)
-    .reduce((sum, e) => sum + Math.max(0, salaryBalance(balances[e.id] ?? [])), 0);
+    // Under one sum owed reads as settled and adds nothing.
+    .reduce((sum, e) => sum + salaryOwed(balances[e.id] ?? []), 0);
   // Without an employee in the route, history covers the whole club.
   const historyMonths = useMemo(() => (employeeId
     ? balances[employeeId] ?? []
@@ -290,6 +292,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       return;
     }
     // Only a plain payment is capped at the balance; an advance is paid before it is earned.
+    // The cap is the balance in whole sums, as shown, so the exact shown balance can be paid.
     if (dialog === 'entry' && entryForm.kind === 'payment') {
       const max = maxSalaryPayment(balances[targetEmployee!.id] ?? []);
       if (amount > max) {
@@ -475,7 +478,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   }
 
   function requestEmployeeDeletion(employee: SalaryEmployee) {
-    const balance = salaryBalance(balances[employee.id] ?? []);
+    // A settled balance (under one sum either way) is neither unpaid nor an advance.
+    const balance = shownSalaryBalance(balances[employee.id] ?? []);
     requestDeletion({ id: employee.id, employeeId: employee.id, kind: 'employee', label: employee.name, unpaid: balance > 0 ? balance : undefined, advance: balance < 0 ? -balance : undefined });
   }
 
@@ -511,7 +515,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const pageTitle = employeeId ? historyEmployee?.name ?? t('history') : t(view === 'employees' ? 'employees' : view === 'history' ? 'history' : 'dailyOperations');
   // Club-wide due keeps one employee's overpayment from hiding what another is owed.
   // One employee's negative balance is an advance, shown like on their card.
-  const dueValue = view === 'history' && employeeId ? salaryBalance(historyMonths) : due;
+  // Under one sum either way reads as settled (0).
+  const dueValue = view === 'history' && employeeId ? shownSalaryBalance(historyMonths) : due;
   const isAdvance = dueValue < 0;
   const historyTotals = salaryEarnings(historyMonths);
   // One employee's debt, or every shown employee's on the club-wide history: loans (209) and

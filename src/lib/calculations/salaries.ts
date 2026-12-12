@@ -357,9 +357,36 @@ export function salaryRunningBalances(months: SalaryMonth[]): (SalaryMonth & { c
   });
 }
 
-/** The most a new salary payment may be: what the employee is owed now, never below zero. */
+/**
+ * The most a new salary payment (or a debt repayment taken from salary) may
+ * be: what the employee is owed now in whole sums, never below zero. A
+ * balance under one sum either way is settled (`settledSalaryBalance`), so
+ * nothing more can be paid. Otherwise amounts are typed in whole sums and the
+ * page shows the balance rounded (half away from zero, as `formatCurrency`),
+ * so the cap is that rounded figure: the owner can always pay exactly what is
+ * shown, and the fraction left over reads as settled.
+ */
 export function maxSalaryPayment(months: SalaryMonth[]): number {
-  return Math.max(0, salaryBalance(months));
+  return Math.max(0, Math.round(shownSalaryBalance(months)));
+}
+
+/** A balance under one sum either way cannot be paid in whole sums: it reads as settled (0). */
+export function settledSalaryBalance(balance: number): number {
+  return Math.abs(balance) < 1 ? 0 : balance;
+}
+
+/**
+ * The balance as the Salaries page shows it, all months together: positive is
+ * owed, negative an advance, and under one sum either way settled (0). Every
+ * label, sign, colour and figure of a balance on the page reads this.
+ */
+export function shownSalaryBalance(months: SalaryMonth[]): number {
+  return settledSalaryBalance(salaryBalance(months));
+}
+
+/** What the club still owes the employee, all months together: 0 when settled (under one sum) or advanced. */
+export function salaryOwed(months: SalaryMonth[]): number {
+  return Math.max(0, shownSalaryBalance(months));
 }
 
 /** A live or deleted payment recorded as a loan to the employee (migration 209): cash out, not salary. */

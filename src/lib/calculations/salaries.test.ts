@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryRunningBalances, scheduledDeactivation, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryOwed, salaryRunningBalances, scheduledDeactivation, settledSalaryBalance, shownSalaryBalance, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { formatCurrency } from '@/lib/formatters';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
 const rate: SalaryRate = { id: 'rate', employee_id: 'one', effective_date: '2026-09-01', salary_type: 'daily', amount: 100, kpi_percent: 10, active: true };
@@ -480,6 +481,85 @@ describe('maxSalaryPayment', () => {
   it('allows nothing once the balance is settled or advanced', () => {
     expect(maxSalaryPayment([])).toBe(0);
     expect(maxSalaryPayment([month(-5000)])).toBe(0);
+    expect(maxSalaryPayment([month(-0.4)])).toBe(0);
+    expect(Object.is(maxSalaryPayment([month(-0.4)]), -0)).toBe(false);
+  });
+
+  // [qa 2026-12-12] A balance with a fraction is shown rounded (formatCurrency); the owner types whole sums.
+  it('caps at the balance in whole sums, as shown, so the shown balance can be paid exactly', () => {
+    const owed = [month(1234567.6)];
+    expect(formatCurrency(salaryBalance(owed))).toBe('1 234 568');
+    expect(maxSalaryPayment(owed)).toBe(1234568);
+    expect(1234568 > maxSalaryPayment(owed)).toBe(false);
+    expect(1234569 > maxSalaryPayment(owed)).toBe(true);
+    // Rounded down below half a sum, half away from zero at exactly half, as the page shows it.
+    expect(maxSalaryPayment([month(1234567.4)])).toBe(1234567);
+    expect(maxSalaryPayment([month(1000.5)])).toBe(1001);
+    expect(maxSalaryPayment([month(300.25), month(200.3)])).toBe(501);
+    expect(maxSalaryPayment([month(1.4)])).toBe(1);
+  });
+
+  // [qa 2026-12-12] Under one sum either way is settled: the page shows 0, so nothing more can be paid.
+  it('allows nothing on a settled balance under one sum', () => {
+    expect(maxSalaryPayment([month(0.7)])).toBe(0);
+    expect(maxSalaryPayment([month(0.6)])).toBe(0);
+    expect(maxSalaryPayment([month(0.99)])).toBe(0);
+    expect(maxSalaryPayment([month(-0.5)])).toBe(0);
+    expect(maxSalaryPayment([month(1)])).toBe(1);
+  });
+});
+
+describe('settled salary balance', () => {
+  const month = (balance: number) => ({ month: '2026-11', base: 0, bonus: 0, fine: 0, kpi: 0, paid: 0, earned: 0, balance, kpiProfit: 0, effectiveKpiPercent: 0, kpiByDay: {} });
+
+  it('reads under one sum left either way as settled', () => {
+    expect(settledSalaryBalance(0.4)).toBe(0);
+    expect(settledSalaryBalance(-0.4)).toBe(0);
+    expect(settledSalaryBalance(0.99)).toBe(0);
+    expect(settledSalaryBalance(-0.99)).toBe(0);
+    expect(settledSalaryBalance(1)).toBe(1);
+    expect(settledSalaryBalance(-1)).toBe(-1);
+    expect(settledSalaryBalance(1234567.6)).toBe(1234567.6);
+  });
+
+  it('leaves nothing owed after paying the shown balance of a fractional one', () => {
+    const owed = [month(1234567.6)];
+    const paid = maxSalaryPayment(owed);
+    expect(salaryBalanceAfterPayment(owed, paid)).toBe(-0.4);
+    expect(settledSalaryBalance(salaryBalanceAfterPayment(owed, paid))).toBe(0);
+    expect(salaryOwed([month(1234567.6), month(-1234568)])).toBe(0);
+    expect(salaryOwed([month(0.4)])).toBe(0);
+  });
+
+  it('shows 0.7 owed as settled: 0 on the card, no payment cap, nothing in Total due', () => {
+    const owed = [month(0.7)];
+    expect(shownSalaryBalance(owed)).toBe(0);
+    expect(maxSalaryPayment(owed)).toBe(0);
+    expect(salaryOwed(owed)).toBe(0);
+    // The club-wide Total due adds each employee's owed amount: the settled one adds nothing.
+    const due = [owed, [month(150000)]].reduce((sum, months) => sum + salaryOwed(months), 0);
+    expect(due).toBe(150000);
+  });
+
+  it('shows -0.5 as settled, not an advance', () => {
+    const advanced = [month(-0.5)];
+    expect(shownSalaryBalance(advanced)).toBe(0);
+    expect(shownSalaryBalance(advanced) < 0).toBe(false);
+    expect(maxSalaryPayment(advanced)).toBe(0);
+    expect(salaryOwed(advanced)).toBe(0);
+  });
+
+  it('keeps a balance from one sum up either way as it is', () => {
+    expect(shownSalaryBalance([month(1234567.6)])).toBe(1234567.6);
+    expect(shownSalaryBalance([month(-1)])).toBe(-1);
+    expect(shownSalaryBalance([month(150000), month(-149999.5)])).toBe(0);
+  });
+
+  it('owes the positive balance from one sum up, nothing when advanced', () => {
+    expect(salaryOwed([month(150000), month(50000.5)])).toBe(200000.5);
+    expect(salaryOwed([month(1)])).toBe(1);
+    expect(salaryOwed([month(-5000)])).toBe(0);
+    expect(salaryOwed([])).toBe(0);
   });
 });
 
