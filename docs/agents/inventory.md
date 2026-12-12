@@ -43,12 +43,36 @@ adjustment and reason through the supported flow. An adjustment never changes
 the staff-entered figure: closing-entry clubs keep the count and recompute sold,
 sold-entry clubs keep sold and recompute closing.
 
+Which figure staff enter is the club's `clubs.stock_entry_mode` (migration
+223): `sold` (units sold entered, closing calculated), `closing` (closing
+counted, sold calculated) or null (not chosen). Null falls back to the name
+rule (a club whose name contains "pixel" is `sold`, any other `closing`), so
+the effective mode is coalesce(`stock_entry_mode`, name rule) in both
+`save_closing_stock_counts` and `usesSoldQuantityEntry`. 223 adds the column
+nullable with no default and writes no row, so every club keeps the mode it
+had. `usesSoldQuantityEntry` reads it from the memberships read; on a
+database before 223 the column is dropped from the read and the name rule
+decides.
+
 Direct cost-price changes in the product catalog are owner-only. Owners and
 admins with Stock Purchase access can enter each receipt's actual cost through
 `record_stock_purchase`; its trusted stock update recalculates average cost.
 Admins cannot rewrite existing receipt costs. Migration 058 corrects 056's
 purchase restriction while preserving the catalog restriction and RPC-only
-ledger writes. Purchase deletion reverses its stock and cost atomically.
+ledger writes. Purchase deletion reverses its stock and cost atomically. Each
+purchase keeps the product's `cost_before` and `stock_before` from just before
+it was averaged in (migration 224, filled by a before-insert trigger; null for
+older rows). Deleting the product's latest purchase restores `cost_before`
+exactly, however many units were sold since, while `cost_price` is still the
+average that purchase produced and no purchase of the product was deleted
+without restoring its own snapshot since it was recorded
+(`products.purchase_deleted_at` null or earlier than its `created_at`).
+Deleting an older one (or a row without the snapshot, or after the cost was
+changed, or after such a delete) removes it at its own cost from the stock
+value, keeps the current cost when that gives 0 or less, and sets
+`products.purchase_deleted_at`, because every purchase recorded before then
+may hold a snapshot that included the deleted one. A delete writes nothing to
+the other purchases. "Latest" is decided by `created_at`.
 
 Purchase cost updates use weighted average cost:
 
@@ -241,7 +265,14 @@ a mismatch, but must not silently rewrite that saved result.
 
 Owner edits to a past closing are handled atomically and may validate/recalculate
 the forward stock chain. Preserve the database behavior in migrations 034 and
-038 and the matching tests. The chain runs for every product in the payload, so
+038 and the matching tests. The chain follows the entered figure (migration
+223): a `closing` club keeps each later day's count and recomputes its opening,
+sold quantity and bar amounts (refused when a later count becomes invalid); a
+`sold` club keeps each later day's sold quantity, giveaway, adjustment and bar
+income/cost/profit, and recomputes its opening and closing, so reported sales
+never change; it refuses the change (23514, hint `later_stock_below_zero`,
+detail `{"date", "product_id"}`) when a later closing would go below 0. Write-offs
+go through the same save, so a past write-off follows the same rule. The chain runs for every product in the payload, so
 a past date that already has saved counts sends only the rows that differ from
 the loaded snapshot (`changedClosingStockRows`); with no difference nothing is
 saved. A past date with no saved counts is saved whole, because that page lists

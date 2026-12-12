@@ -922,8 +922,14 @@ describe('saved row prices and inactive products', () => {
 });
 
 describe('usesSoldQuantityEntry', () => {
-  it('selects sold-quantity entry only for the Pixel club', () => {
+  it('follows the club\'s stock entry mode (223)', () => {
+    expect(usesSoldQuantityEntry({ name: 'Arena', stock_entry_mode: 'sold' })).toBe(true);
+    expect(usesSoldQuantityEntry({ name: 'Pixel Gaming', stock_entry_mode: 'closing' })).toBe(false);
+  });
+
+  it('falls back to the name rule while the mode is unset or not read (a database before 223)', () => {
     expect(usesSoldQuantityEntry({ name: 'PIXEL Game Club' })).toBe(true);
+    expect(usesSoldQuantityEntry({ name: 'PIXEL Game Club', stock_entry_mode: null })).toBe(true);
     expect(usesSoldQuantityEntry({ name: 'Arena' })).toBe(false);
     expect(usesSoldQuantityEntry(null)).toBe(false);
   });

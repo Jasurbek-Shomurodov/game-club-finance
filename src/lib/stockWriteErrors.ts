@@ -10,6 +10,7 @@ export type StockWriteErrorKind =
   | 'futureDate'
   | 'productUnavailable'
   | 'laterCountInvalid'
+  | 'laterStockBelowZero'
   | 'closedDay'
   | 'insufficientStock'
   | 'writeOffExceedsStock'
@@ -17,6 +18,9 @@ export type StockWriteErrorKind =
   | 'notFound'
   | 'invalid'
   | 'unknown';
+
+/** Hint of the refusal in migration 223 (a later sold-entry day would go below zero). */
+export const LATER_STOCK_BELOW_ZERO_HINT = 'later_stock_below_zero';
 
 export interface StockWriteErrorLike {
   code?: string | null;
@@ -46,6 +50,9 @@ export function classifyStockWriteError(error: StockWriteErrorLike | null | unde
       // record_stock_write_off (188) checks the saved count, not the page's copy.
       if (error?.hint === 'write_off_exceeds_stock') return 'writeOffExceedsStock';
       if (error?.hint === 'write_off_has_adjustment') return 'writeOffHasAdjustment';
+      // save_closing_stock_counts (223): a sold-entry club keeps later sales, so
+      // a change that would take a later day's closing below zero is refused.
+      if (error?.hint === LATER_STOCK_BELOW_ZERO_HINT) return 'laterStockBelowZero';
       if (message.includes('historical change')) return 'laterCountInvalid';
       if (message.includes('archived')) return 'productUnavailable';
       if (message.includes('current stock is lower')) return 'insufficientStock';
@@ -66,4 +73,22 @@ export function writeOffAvailableQuantity(error: StockWriteErrorLike | null | un
   if (error?.hint !== 'write_off_exceeds_stock') return null;
   const available = Number(error.details);
   return Number.isFinite(available) && available >= 0 ? available : null;
+}
+
+/**
+ * The later day (and its product) that a sold-entry club's change would take
+ * below zero: `later_stock_below_zero` carries them in its detail as
+ * `{"date", "product_id"}`. Null for any other error or an unreadable detail.
+ */
+export function laterStockBelowZeroDay(
+  error: StockWriteErrorLike | null | undefined,
+): { date: string; productId: string | null } | null {
+  if (error?.hint !== LATER_STOCK_BELOW_ZERO_HINT || !error.details) return null;
+  try {
+    const parsed = JSON.parse(error.details) as { date?: unknown; product_id?: unknown };
+    if (typeof parsed.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) return null;
+    return { date: parsed.date, productId: typeof parsed.product_id === 'string' ? parsed.product_id : null };
+  } catch {
+    return null;
+  }
 }

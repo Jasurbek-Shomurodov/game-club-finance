@@ -229,14 +229,15 @@ slice that changes its signature or merges it with another.
 { isCurrent })` in `useClubQuery`. The server page, API routes, the Telegram
 cron and the assistant call `loadX` with their own client.
 
-**Guard.** `src/lib/architecture.guard.test.ts` scans `src/**` (tests
-excluded):
+**Guard.** `src/lib/architecture.guard.test.ts` scans `src/**` (tests and
+test-only `__tests__` helpers excluded; it also fails when an application
+file imports anything from a `__tests__` folder):
 
 | Rule | Fails when |
 |---|---|
 | R1 | `.from(...)` or `.rpc(...)` appears outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` |
 | R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself |
-| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildMoneyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
+| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildMoneyReport`, `buildPeriodMoneyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
 
 R1-R3 have an allowance per file for today's code. It is a ratchet: a file
@@ -251,8 +252,35 @@ in-memory month (July 2026, so the 1 and 2 July boundary days are in it) to
 every formula that claims the same figure and asserts they return the same
 number. Real disagreements sit in its `KNOWN_DIFFERENCES` table with the
 owner's decision id, asserted as different, so settling one means moving its
-row into the agreements. A level-2 test on a seeded PGlite database follows
-with the first period-ledger repository.
+row into the agreements.
+
+Level 2, `src/lib/usecases/agreement.test.ts`, seeds one club's November 2026
+(`src/lib/usecases/__tests__/agreementClub.ts`) in PGlite with every migration
+behind the browser suite's Supabase stand-in (`e2e/fake-supabase.mjs`), then
+calls through supabase-js the functions each surface calls itself (no page
+is rendered): Reports' `loadReport` (`loadMoneyReport`, then
+`withMoneyReportAuthors`), the assistant's datasets (`createDatasetLoader`;
+its money dataset is `loadMoneyReport` alone), the Dashboard snapshot,
+`loadSalaryOverview`, the KPI profit base, `fetchOwnerMoney` and the Telegram
+report builder (its image renderer mocked to capture the figures). Each figure
+is held to one value on every surface and to its pinned number; its own
+`KNOWN_DIFFERENCES` pins D1-D4 on the same club. It takes about a second and
+replays whatever is in `migrations/`.
+
+**Period-ledger repository.** `src/lib/repositories/periodLedgers.ts`
+(`fetchMoneyReportRows`) is the one reader of `get_money_report_snapshot` and
+its table fallback (databases before 047), with the period's exchanges and
+reserve moves, and optionally the dollar amounts of dollar expenses and the
+collected-money marks; with `tablesFallback: false` a database without the
+snapshot gives null instead of reading the tables. `src/lib/usecases/moneyReport.ts`
+turns the rows into the period's `MoneyReport` with `buildPeriodMoneyReport`
+(`src/lib/calculations/moneyReportView.ts`): `loadMoneyReport` (the report),
+`withMoneyReportAuthors` (the same report with every row's author named, as
+Reports lists them) and `loadTillBalance` (the till's methods on the
+whereabouts day, null before 047). The Reports page gets its whole-period
+report and till balance only from these; it builds the category- and
+method-filtered reports from the same rows. Reports reads both options, the
+assistant neither (decision D4).
 
 ## Localization
 

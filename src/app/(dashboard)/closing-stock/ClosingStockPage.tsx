@@ -58,7 +58,7 @@ import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
 import { summarizeStockRow, summarizeStockRows } from '@/lib/calculations/stock';
-import { classifyStockWriteError, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
+import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import {
   applyBulkStockOrder,
   applyClosingStockDraft,
@@ -565,6 +565,13 @@ export default function ClosingStockPage() {
       case 'futureDate': return t('errorFutureDate');
       case 'productUnavailable': return t('errorProductUnavailable');
       case 'laterCountInvalid': return t('errorLaterCountInvalid');
+      case 'laterStockBelowZero': {
+        const day = laterStockBelowZeroDay(saveError);
+        return t('errorLaterStockBelowZero', {
+          product: day?.productId ? productNames([day.productId]) : t('unknownProduct'),
+          date: formatDateOnly(day?.date, locale),
+        });
+      }
       case 'invalid': return t('errorInvalid');
       default: return t('saveFailed');
     }

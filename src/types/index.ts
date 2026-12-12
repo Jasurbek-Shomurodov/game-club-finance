@@ -32,6 +32,9 @@ export interface Profile {
   updated_at: string;
 }
 
+/** How a club records its bar each day (`clubs.stock_entry_mode`, migration 223). */
+export type StockEntryMode = 'sold' | 'closing';
+
 export interface Club {
   id: string;
   name: string;
@@ -42,6 +45,8 @@ export interface Club {
   enabled_payment_methods?: EntryPaymentMethod[] | null;
   /** Day of the month (1-31) the internet bill is due; read by Settings and the Telegram report (087). */
   internet_payment_day?: number | null;
+  /** How staff record the bar (223): 'sold' = enter units sold, 'closing' = count closing stock, null = not chosen (name rule). */
+  stock_entry_mode?: StockEntryMode | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -71,6 +76,8 @@ export interface Product {
   is_active: boolean;
   is_deleted?: boolean;
   deleted_at?: string | null;
+  /** Set by delete_stock_purchase when a delete does not restore its own cost_before (224); internal to that RPC. */
+  purchase_deleted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -103,6 +110,10 @@ export interface StockPurchase {
   created_at: string;
   /** Paid in cash from collected bar money, not the bar till (migration 203); absent before it. */
   paid_from_collected?: boolean;
+  /** The product's cost price just before this purchase was averaged in (224); null for older rows. */
+  cost_before?: number | null;
+  /** The product's stock just before this purchase was added (224); null for older rows. */
+  stock_before?: number | null;
 }
 
 export interface DailyStockCount {

@@ -104,7 +104,11 @@ describe('createDatasetLoader: outlook', () => {
       fetchPresetExpenses: vi.fn().mockResolvedValue([]),
     }));
     vi.doMock('@/lib/supabase/ownerMoney', () => ({ fetchOwnerReserve: reserve, fetchOwnerMoney: ownerMoney }));
-    vi.doMock('@/lib/supabase/moneyExchanges', () => ({ fetchMoneyExchanges: vi.fn().mockResolvedValue([]) }));
+    // The period-ledger repository also takes withDollarAmounts from this module.
+    vi.doMock('@/lib/supabase/moneyExchanges', async (importOriginal) => ({
+      ...await importOriginal<typeof import('@/lib/supabase/moneyExchanges')>(),
+      fetchMoneyExchanges: vi.fn().mockResolvedValue([]),
+    }));
     vi.doMock('@/lib/supabase/reserveMoves', () => ({ fetchReserveMoves: vi.fn().mockResolvedValue([]) }));
     vi.resetModules();
     const { createDatasetLoader: createLoader } = await import('./loaders');

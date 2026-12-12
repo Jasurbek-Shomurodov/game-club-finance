@@ -853,6 +853,7 @@
     "errorFutureDate": "Stock counts cannot be saved for a future date.",
     "errorProductUnavailable": "One of the products is no longer available. Reload the page and try again.",
     "errorLaterCountInvalid": "This change would make a later saved stock count invalid. Add an explicit adjustment to that later count first.",
+    "errorLaterStockBelowZero": "This change would leave {product} below zero on {date}, a later day whose sales are already saved. Correct that day's count first, then try again.",
     "errorInvalid": "The stock counts did not pass validation. Reload the page, check the quantities and try again.",
     "saveFailed": "Could not save stock counts. Check your connection and try again.",
     "bulkNoResults": "No products match “{query}”.",

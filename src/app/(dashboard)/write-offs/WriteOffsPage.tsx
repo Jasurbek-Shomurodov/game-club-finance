@@ -43,7 +43,7 @@ import {
   writeOffKindVariant,
   type RowStockAdjustment,
 } from '@/lib/stockWriteOffs';
-import { classifyStockWriteError, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
+import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
@@ -124,6 +124,8 @@ export default function WriteOffsPage() {
       case 'futureDate': return tcs('errorFutureDate');
       case 'productUnavailable': return tcs('errorProductUnavailable');
       case 'laterCountInvalid': return tcs('errorLaterCountInvalid');
+      case 'laterStockBelowZero':
+        return tcs('errorLaterStockBelowZero', { product: productName, date: formatDateOnly(laterStockBelowZeroDay(error)?.date, locale) });
       case 'invalid': return tcs('errorInvalid');
       default: return tcs('saveFailed');
     }

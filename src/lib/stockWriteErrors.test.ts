@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyStockWriteError, writeOffAvailableQuantity } from './stockWriteErrors';
+import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity } from './stockWriteErrors';
 
 describe('classifyStockWriteError', () => {
   it('maps the inventory RPC error codes to stable kinds', () => {
@@ -26,6 +26,22 @@ describe('classifyStockWriteError', () => {
     expect(writeOffAvailableQuantity({ code: '23514', hint: 'write_off_has_adjustment', details: '6' })).toBeNull();
     expect(writeOffAvailableQuantity({ ...exceeds, details: 'n/a' })).toBeNull();
     expect(writeOffAvailableQuantity(null)).toBeNull();
+  });
+
+  it('recognises the sold-entry refusal of a change that takes a later day below zero (223)', () => {
+    const refusal = {
+      code: '23514',
+      message: 'This change takes stock below zero on 2026-10-02 for product p1, a later day whose sales are already saved.',
+      details: '{"date": "2026-10-02", "product_id": "p1"}',
+      hint: 'later_stock_below_zero',
+    };
+    expect(classifyStockWriteError(refusal)).toBe('laterStockBelowZero');
+    expect(laterStockBelowZeroDay(refusal)).toEqual({ date: '2026-10-02', productId: 'p1' });
+    expect(laterStockBelowZeroDay({ ...refusal, details: '{"date": "2026-10-02"}' })).toEqual({ date: '2026-10-02', productId: null });
+    expect(laterStockBelowZeroDay({ ...refusal, details: 'not json' })).toBeNull();
+    expect(laterStockBelowZeroDay({ ...refusal, details: '{"date": "yesterday"}' })).toBeNull();
+    expect(laterStockBelowZeroDay({ ...refusal, hint: 'write_off_exceeds_stock' })).toBeNull();
+    expect(laterStockBelowZeroDay(null)).toBeNull();
   });
 
   it('falls back to unknown for network and unrecognised errors', () => {

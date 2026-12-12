@@ -10,7 +10,8 @@ export const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent
 
 const id = n => `e2e00000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const clubs = {
-  // Not "Pixel": clubs named so enter sold quantities instead of closing counts on the Closing Stock page.
+  // Count closing stock: stock_entry_mode stays unset (migration 223), so the name rule decides, and a club whose
+  // name contains "Pixel" would enter sold quantities on the Closing Stock page instead.
   arcade: { id: id(1), name: 'E2E Arcade' },
   arena: { id: id(2), name: 'E2E Arena' },
 };

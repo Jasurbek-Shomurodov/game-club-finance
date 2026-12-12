@@ -37,7 +37,9 @@ export default defineConfig({
     },
     {
       // `--` stops newer npx (npm 11.17) reading next's -p as its own --package and exiting.
-      command: `npx --no -- next start -p ${new URL(appUrl).port} -H ${new URL(appUrl).hostname}`,
+      // The public pages' cache is on disk and keyed by the database address, which is the same in every run:
+      // a brand published by an earlier run would answer / here (AUTH-001), so each run starts without it.
+      command: `rm -rf .next/cache/fetch-cache && npx --no -- next start -p ${new URL(appUrl).port} -H ${new URL(appUrl).hostname}`,
       url: appUrl + '/login',
       reuseExistingServer: false,
       timeout: 120_000,

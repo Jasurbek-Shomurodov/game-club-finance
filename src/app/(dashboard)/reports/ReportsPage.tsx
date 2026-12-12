@@ -58,11 +58,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
-  buildFilteredMoneyReport,
-  collectedPaidBarPurchases,
-  buildMoneyReport,
   buildMultiFilteredMoneyReport,
-  withCollectedPaidExpenses,
   collectedPaidExpensesByMethod,
   collapseCategoryFilters,
   dollarsHeldAtPeriodEnd,
@@ -83,10 +79,8 @@ import {
   type ExpenseRow,
 } from '@/lib/calculations/dashboardMetrics';
 import { formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatTime, formatYearMonth } from '@/lib/formatters';
-import { fetchAllRows } from '@/lib/supabase/pagination';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { requestDailyCashDeletion } from '@/lib/dailyCashApi';
-import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { cn, monthRange } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
@@ -103,8 +97,9 @@ import { MoneyWhereabouts } from './PaymentMethodSection';
 import { EntryDetailsSheet, activityKindVariant, type EntryCollecting, type ExpenseCorrection } from './EntryDetailsSheet';
 import WriteOffsTab from './WriteOffsTab';
 import { postSalary, useSalaryText } from '../salaries/shared';
-import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts, type DollarExpense } from '@/lib/supabase/moneyExchanges';
-import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
+import { fetchDollarExpenses, fetchMoneyExchanges, type DollarExpense } from '@/lib/supabase/moneyExchanges';
+import { EMPTY_PERIOD_MONEY_REPORT } from '@/lib/calculations/moneyReportView';
+import { loadMoneyReport, loadTillBalance, withMoneyReportAuthors } from '@/lib/usecases/moneyReport';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { requestDayClose, requestDayReopen } from '@/lib/collectionsApi';
 import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
@@ -125,7 +120,7 @@ import {
   type CollectedMoneyMove,
 } from '@/lib/calculations/collectedMoney';
 import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
-import { fetchCollectedMoneyMoves, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerReserve';
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
@@ -170,8 +165,6 @@ import {
   rowsForPaymentMethods,
   type ReportPaymentMethod,
 } from '@/lib/calculations/reportPaymentMethodFilter';
-import { fetchProfileNames } from '@/lib/supabase/profileNames';
-import { withDebtPaymentCreators } from '@/lib/supabase/debtPaymentCreators';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
@@ -198,6 +191,8 @@ const NO_METHODS: readonly OwnerWithdrawalPaymentMethod[] = [];
 const NO_SUMS: EntryMethodSums = {};
 
 const emptyReportRows = {
+  /** The whole period's report (no category filter), built from the rows below by the money report use case. */
+  report: EMPTY_PERIOD_MONEY_REPORT,
   cash: [] as MoneyReportCashRow[],
   expenses: [] as ExpenseRow[],
   debtPayments: [] as MoneyReportDebtPaymentRow[],
@@ -262,14 +257,6 @@ type ReportRange = { from: string; to: string };
 
 function sameRange(a: ReportRange, b: ReportRange): boolean {
   return a.from === b.from && a.to === b.to;
-}
-
-interface MoneyReportSnapshotPayload {
-  cash: MoneyReportCashRow[];
-  expenses: ExpenseRow[];
-  debtPayments: MoneyReportDebtPaymentRow[];
-  barSales: MoneyReportBarSalesRow[];
-  stockPurchases: StockPurchaseCostRow[];
 }
 
 /** Money in is green, money out is red; the row's own sign decides. */
@@ -501,136 +488,44 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     if (!selectedClubId || !hasReportsAccess) return emptyReportRows;
 
     const supabase = createClient();
-    const collectedFrom = `${range.from.slice(0, 7)}-01`;
     const balanceDay = whereaboutsDay({ from: range.from, to: range.to }, businessToday);
-    const [snapshotResult, exchangeRows, collections, dollarExpenses, reserveMoves, collectedMoves, reserveSums, tillBalance, earlierDollars, barTill, salaryExpenseKinds] = await Promise.all([
-      supabase.rpc('get_money_report_snapshot', {
-        p_club_id: selectedClubId,
-        p_range_from: range.from,
-        p_range_to: range.to,
-      }),
-      // Exchanges (092) are read beside the snapshot, which predates them.
-      fetchMoneyExchanges(supabase, selectedClubId, range.from, range.to),
+    const period = { from: range.from, to: range.to };
+    const [money, collections, reserveSums, tillBalance, earlierDollars, barTill, salaryExpenseKinds] = await Promise.all([
+      // The period's ledgers with each dollar expense's dollars, and what collected money paid
+      // marked so a day's per-method money is the till's own (D4 in docs/plans/unified-repositories-use-cases.md).
+      loadMoneyReport(supabase, selectedClubId, period, { dollarAmounts: true, collectedPaid: true, isCurrent }),
       fetchDailyCashCollections(supabase, selectedClubId, range.from, range.to),
-      // Dollars spent by expenses (124) are read beside the snapshot, which predates them.
-      fetchDollarExpenses(supabase, selectedClubId, range.from, range.to),
-      fetchReserveMoves(supabase, selectedClubId, range.from, range.to),
-      fetchCollectedMoneyMoves(supabase, selectedClubId, collectedFrom, range.to),
       isOwner ? loadReserveSums(selectedClubId) : Promise.resolve(null),
-      periodIsTillBalance({ from: range.from, to: range.to }, businessToday) ? Promise.resolve(null) : loadTillBalance(selectedClubId),
+      periodIsTillBalance(period, businessToday) ? Promise.resolve(null) : loadTillBalance(supabase, selectedClubId, tillBalanceSpan(balanceDay)),
       loadEarlierDollars(selectedClubId),
       loadBarTill(selectedClubId),
       fetchSalaryExpenseKinds(supabase, selectedClubId, range.from, range.to),
     ]);
-    const collectedRows = { collectedMoves, reserveSums, tillBalance, earlierDollars, barTill, salaryExpenseKinds };
-
-    if (!snapshotResult.error) {
-      const snapshot = snapshotResult.data as MoneyReportSnapshotPayload;
-      const cash = snapshot.cash ?? [];
-      const [exchanges, entryMarks, debtPayments] = await Promise.all([
-        withExchangeCreators(exchangeRows),
-        loadEntryMarks(selectedClubId, cash),
-        withDebtPaymentCreators(supabase, selectedClubId, range.from, range.to, snapshot.debtPayments ?? []),
-      ]);
-      return {
-        cash,
-        // A day's per-method money is the till's own: mark what collected money paid.
-        expenses: withCollectedPaidExpenses(withDollarAmounts(snapshot.expenses ?? [], dollarExpenses), collectedMoves),
-        debtPayments,
-        barSales: snapshot.barSales ?? [],
-        stockPurchases: snapshot.stockPurchases ?? [],
-        exchanges,
-        reserveMoves,
-        collections,
-        ...collectedRows,
-        ...entryMarks,
-      };
-    }
-
-    if (!isMissingDatabaseFunction(snapshotResult.error, 'get_money_report_snapshot')) {
-      throw snapshotResult.error;
-    }
-
-    // Compatibility path while migration 047 is being deployed.
-    const [cashResult, expenseResult, debtPaymentResult, barSalesResult, stockPurchaseResult] = await Promise.all([
-      fetchAllRows<MoneyReportCashRow>(() => supabase
-        .from('daily_cash_entries')
-        .select('id,date,cash_income,terminal_income,card_income,playstation_income,comment,created_by,created_at')
-        .eq('club_id', selectedClubId)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-        .order('created_at', { ascending: true })),
-      fetchFallbackExpenses(selectedClubId),
-      fetchAllRows<MoneyReportDebtPaymentRow>(() => supabase
-        .from('debt_payments')
-        .select('id,date,amount,payment_method,comment,created_at')
-        .eq('club_id', selectedClubId)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-        .order('id', { ascending: true })),
-      fetchAllRows<MoneyReportBarSalesRow>(() => supabase
-        .from('daily_stock_counts')
-        .select('date,bar_income')
-        .eq('club_id', selectedClubId)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-        .order('product_id', { ascending: true })),
-      fetchAllRows<StockPurchaseCostRow>(() => supabase
-        .from('stock_purchases')
-        .select('date,quantity,cost_price')
-        .eq('club_id', selectedClubId)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-        .order('id', { ascending: true })),
-    ]);
-
-    const firstError = [
-      cashResult.error,
-      expenseResult.error,
-      debtPaymentResult.error,
-      barSalesResult.error,
-      stockPurchaseResult.error,
-    ].find(Boolean);
-    if (firstError) throw firstError;
-
-    const cashRows = (cashResult.data ?? []) as MoneyReportCashRow[];
-    const expenseRows = withDollarAmounts((expenseResult.data ?? []) as ExpenseRow[], dollarExpenses);
-    const creatorIds = Array.from(new Set([
-      ...cashRows.map((row) => row.created_by),
-      ...expenseRows.map((row) => row.created_by),
-      ...exchangeRows.map((row) => row.created_by),
-    ].filter((creatorId): creatorId is string => Boolean(creatorId))));
-    // A superseded load skips the creator lookup.
+    // A superseded load skips the author and entry-mark lookups.
     if (!isCurrent()) return emptyReportRows;
-    const [creatorNames, entryMarks, debtPayments] = await Promise.all([
-      fetchProfileNames(supabase, creatorIds),
-      loadEntryMarks(selectedClubId, cashRows),
-      withDebtPaymentCreators(supabase, selectedClubId, range.from, range.to, (debtPaymentResult.data ?? []) as MoneyReportDebtPaymentRow[]),
+    const [authored, entryMarks] = await Promise.all([
+      // The same report with each row's author named (debt payments too), as the closeout lists them.
+      withMoneyReportAuthors(supabase, selectedClubId, period, money),
+      loadEntryMarks(selectedClubId, money.report),
     ]);
+    const { ledgers } = authored;
 
     return {
-      cash: cashRows.map((row) => ({
-        ...row,
-        creator_name: row.created_by ? creatorNames.get(row.created_by) ?? null : null,
-      })),
-      expenses: withCollectedPaidExpenses(expenseRows.map((row) => ({
-        ...row,
-        creator_name: row.created_by ? creatorNames.get(row.created_by) ?? null : null,
-      })), collectedMoves),
-      debtPayments,
-      barSales: (barSalesResult.data ?? []) as MoneyReportBarSalesRow[],
-      stockPurchases: (stockPurchaseResult.data ?? []) as StockPurchaseCostRow[],
-      exchanges: exchangeRows.map((row) => ({
-        ...row,
-        creator_name: row.created_by ? creatorNames.get(row.created_by) ?? null : null,
-      })),
-      reserveMoves,
+      report: authored.report,
+      cash: ledgers.cash,
+      expenses: ledgers.expenses,
+      debtPayments: ledgers.debtPayments,
+      barSales: ledgers.barSales,
+      stockPurchases: ledgers.stockPurchases,
+      exchanges: ledgers.exchanges,
+      reserveMoves: ledgers.reserveMoves,
       collections,
-      ...collectedRows,
+      collectedMoves: ledgers.collectedMoves,
+      reserveSums,
+      tillBalance,
+      earlierDollars,
+      barTill,
+      salaryExpenseKinds,
       ...entryMarks,
     };
 
@@ -638,11 +533,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
      * Which methods of the period's income entries were collected with one tap
      * (169) or moved into the reserve by the old one-tap action (196): each
      * method's request id is derived from the entry, so the stored ids are the
-     * done methods. Only for members who may collect.
+     * done methods. Only for members who may collect. The entries are the
+     * report's Game Club income activities, which names do not change.
      */
     async function loadEntryMarks(
       clubId: string,
-      cashRows: MoneyReportCashRow[],
+      periodReport: MoneyReport,
     ): Promise<Pick<typeof emptyReportRows, 'entryReserveMarks' | 'entryCollectIds' | 'entryCollectStored'>> {
       const none = {
         entryReserveMarks: emptyReportRows.entryReserveMarks,
@@ -650,7 +546,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         entryCollectStored: emptyReportRows.entryCollectStored,
       };
       if (!canCollectEntry) return none;
-      const candidates = entryCollectCandidates(buildMoneyReport(cashRows, []).days.flatMap((day) => day.activities));
+      const candidates = entryCollectCandidates(periodReport.days.flatMap((day) => day.activities));
       if (candidates.length === 0) return none;
       const asked = await Promise.all(candidates.map(async (candidate) => ({
         ...candidate,
@@ -671,53 +567,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     }
 
     /**
-     * The period's expenses for the compatibility path. A purchase the reserve
-     * paid (136) takes nothing from a method, as on the main path; a database
-     * without the column has no such purchases.
-     */
-    async function fetchFallbackExpenses(clubId: string) {
-      const read = (columns: string) => fetchAllRows<ExpenseRow>(() => supabase
-        .from('expenses')
-        .select(columns)
-        .eq('club_id', clubId)
-        .gte('date', range.from)
-        .lte('date', range.to)
-        .order('date', { ascending: true })
-        .order('id', { ascending: true }));
-      const columns = 'id,date,amount,category,payment_method,payment_source,comment,created_by,created_at';
-      const result = await read(`${columns},paid_from_reserve`);
-      return result.error && isMissingDatabaseColumn(result.error, 'paid_from_reserve') ? read(columns) : result;
-    }
-
-    /**
      * What the reserve's sums held at the end of the whereabouts day: today's
      * balance when the period reaches today, else the balance on its last day (195).
      */
     async function loadReserveSums(clubId: string): Promise<number | null> {
       if (balanceDay === businessToday) return (await fetchReserveHoldings(supabase, clubId))?.sums ?? null;
       return fetchReserveSumsOn(supabase, clubId, balanceDay);
-    }
-
-    /**
-     * The till's balance on the whereabouts day and collected money's moves behind
-     * it, from the 1st of that day's month (both start each month at zero), counted
-     * as the method cards are. Null before the snapshot RPC (047).
-     */
-    async function loadTillBalance(clubId: string): Promise<typeof emptyReportRows['tillBalance']> {
-      const span = tillBalanceSpan(balanceDay);
-      const [result, spanExchanges, spanReserveMoves, spanCollectedMoves] = await Promise.all([
-        supabase.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: span.from, p_range_to: span.to }),
-        fetchMoneyExchanges(supabase, clubId, span.from, span.to),
-        fetchReserveMoves(supabase, clubId, span.from, span.to),
-        fetchCollectedMoneyMoves(supabase, clubId, span.from, span.to),
-      ]);
-      if (result.error) {
-        if (isMissingDatabaseFunction(result.error, 'get_money_report_snapshot')) return null;
-        throw result.error;
-      }
-      const rows = result.data as MoneyReportSnapshotPayload;
-      const methods = buildMoneyReport(rows.cash ?? [], rows.expenses ?? [], rows.debtPayments ?? [], [], [], spanExchanges, spanReserveMoves).paymentMethods;
-      return { methods, collectedMoves: spanCollectedMoves };
     }
 
     /**
@@ -742,12 +597,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       ]);
       return { exchanges, dollarExpenses: earlierDollarExpenses };
     }
-
-    /** The snapshot names its own rows' creators; exchanges need the same lookup. */
-    async function withExchangeCreators(rows: MoneyExchangeRow[]): Promise<MoneyExchangeRow[]> {
-      const names = await fetchProfileNames(supabase, rows.map((row) => row.created_by));
-      return rows.map((row) => ({ ...row, creator_name: row.created_by ? names.get(row.created_by) ?? null : null }));
-    }
   }, [businessToday, canCollectEntry, hasReportsAccess, isOwner, range.from, range.to, selectedClubId]);
   const reportQuery = useClubQuery<typeof emptyReportRows>(loadReport, emptyReportRows);
   const { loading, reload: reloadReport } = reportQuery;
@@ -757,19 +606,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const reportRows = loadFailed ? emptyReportRows : reportQuery.data;
   // Summary and payment-method cards always describe the whole period: a category
   // filter narrows only the closeout table, so it cannot zero out bar sales or
-  // stock purchases in the "left" figures.
-  const report = useMemo(() => buildFilteredMoneyReport(
-    reportRows.cash,
-    reportRows.expenses,
-    reportRows.debtPayments,
-    'all',
-    reportRows.barSales,
-    reportRows.stockPurchases,
-    reportRows.exchanges,
-    reportRows.reserveMoves,
-    // Stock collected bar money paid never left the bar till: a day's "Bar left" leaves it out.
-    collectedPaidBarPurchases(reportRows.collectedMoves, reportRows.expenses),
-  ), [reportRows]);
+  // stock purchases in the "left" figures. Stock collected bar money paid never
+  // left the bar till: a day's "Bar left" leaves it out (`buildPeriodMoneyReport`).
+  const { report } = reportRows;
   /**
    * The methods of each income entry that are in the reserve, by entry id:
    * stored moves of the old one-tap action and methods the day's reserve moves

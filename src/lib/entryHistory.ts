@@ -71,6 +71,9 @@ const HIDDEN_FIELDS = new Set([
   'paired_exchange_id',
   'current_stock',
   'sort_order',
+  // A purchase's snapshot of the product before it (224), internal to its delete.
+  'cost_before',
+  'stock_before',
 ]);
 
 /**

@@ -39,6 +39,18 @@ describe('auditFieldChanges', () => {
       { field: 'category', before: 'rent', after: undefined },
     ]);
   });
+
+  it('leaves a deleted purchase\'s cost and stock snapshot (224) out', () => {
+    expect(auditFieldChanges({
+      table_name: 'stock_purchases',
+      action: 'delete',
+      old_row: { id: 'p', quantity: 10, cost_price: 2000, cost_before: 1000, stock_before: 10 },
+      new_row: null,
+    })).toEqual([
+      { field: 'quantity', before: 10, after: undefined },
+      { field: 'cost_price', before: 2000, after: undefined },
+    ]);
+  });
 });
 
 describe('auditEntryDate', () => {

@@ -5043,13 +5043,7 @@
   },
   {
     "file": "164_write_offs_for_admins.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.save_closing_stock_counts(uuid,date,jsonb)",
-        "md5": "39cbdaf0d5ffb6ee994bc59b5243db87"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "166_bar_product_categories.sql",
@@ -6780,11 +6774,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.delete_stock_purchase(uuid,uuid)",
-        "md5": "5f535c2e3bfef3ef3eba6326e147a276"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.record_stock_purchase(uuid,uuid,date,uuid,numeric,numeric,numeric,text,text,boolean)",
         "md5": "3177d3979b38d6637205e229c7b8f1b5"
       }
@@ -6848,6 +6837,60 @@
       {
         "kind": "function",
         "signature": "public.withdraw_owner_money_from_reserve(uuid,numeric,text,uuid)"
+      }
+    ]
+  },
+  {
+    "file": "223_sold_entry_keeps_later_sales.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.clubs",
+        "column": "stock_entry_mode"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.clubs",
+        "name": "clubs_stock_entry_mode_check"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.save_closing_stock_counts(uuid,date,jsonb)",
+        "md5": "6bfb995222567b92926ae0a6a7e0781e"
+      }
+    ]
+  },
+  {
+    "file": "224_purchase_delete_keeps_cost.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.stock_purchases",
+        "column": "cost_before"
+      },
+      {
+        "kind": "column",
+        "table": "public.stock_purchases",
+        "column": "stock_before"
+      },
+      {
+        "kind": "column",
+        "table": "public.products",
+        "column": "purchase_deleted_at"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "trg_stock_purchase_snapshot_cost"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.delete_stock_purchase(uuid,uuid)",
+        "md5": "b5cf9e118af843a0321ebeb2a3606b63"
+      },
+      {
+        "kind": "function",
+        "signature": "public.stock_purchase_cost_snapshot()"
       }
     ]
   }

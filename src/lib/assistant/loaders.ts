@@ -10,22 +10,12 @@ import { reserveBalances, reserveSumsHeld } from '@/lib/calculations/ownerReserv
 import { fetchOwnerMoney, fetchOwnerReserve } from '@/lib/supabase/ownerMoney';
 import { sumAvailableMoneyResults } from '@/lib/calculations/availableMoney';
 import { canAccessFeature, canAccessPath } from '@/lib/permissions';
-import type { StockPurchaseCostRow } from '@/lib/calculations/barMoney';
-import type { ExpenseRow } from '@/lib/calculations/dashboardMetrics';
 import { buildFinancialAnalysis, buildMonthlyAnalysis, type AnalysisLedgers } from '@/lib/calculations/financialAnalysis';
-import {
-  buildMoneyReport,
-  type MoneyReport,
-  type MoneyReportBarSalesRow,
-  type MoneyReportCashRow,
-  type MoneyReportDebtPaymentRow,
-} from '@/lib/calculations/moneyReport';
-import { fetchAnalysisLedgers, fetchExpenseLedgerRows } from '@/lib/supabase/analysisLedgers';
-import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
+import type { MoneyReport } from '@/lib/calculations/moneyReport';
+import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
-import { isMissingDatabaseFunction } from '@/lib/supabase/errors';
-import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchAllRows } from '@/lib/supabase/pagination';
+import { loadMoneyReport } from '@/lib/usecases/moneyReport';
 import {
   categoriesTable,
   checksTable,
@@ -82,87 +72,6 @@ export interface DatasetQuery {
 }
 
 export class DatasetQueryError extends Error {}
-
-interface MoneyReportRows {
-  cash: MoneyReportCashRow[];
-  expenses: ExpenseRow[];
-  debtPayments: MoneyReportDebtPaymentRow[];
-  barSales: MoneyReportBarSalesRow[];
-  stockPurchases: StockPurchaseCostRow[];
-}
-
-/**
- * The Reports page's money rows: the get_money_report_snapshot RPC, or the
- * same ledgers read directly while migration 047 is not yet applied.
- */
-async function fetchMoneyReportRows(
-  supabase: SupabaseClient,
-  clubId: string,
-  range: { from: string; to: string },
-): Promise<MoneyReportRows> {
-  const snapshot = await supabase.rpc('get_money_report_snapshot', {
-    p_club_id: clubId,
-    p_range_from: range.from,
-    p_range_to: range.to,
-  });
-  if (!snapshot.error) {
-    const data = (snapshot.data ?? {}) as Partial<MoneyReportRows>;
-    return {
-      cash: data.cash ?? [],
-      expenses: data.expenses ?? [],
-      debtPayments: data.debtPayments ?? [],
-      barSales: data.barSales ?? [],
-      stockPurchases: data.stockPurchases ?? [],
-    };
-  }
-  if (!isMissingDatabaseFunction(snapshot.error, 'get_money_report_snapshot')) throw new Error(snapshot.error.message);
-
-  const [cash, expenses, debtPayments, barSales, stockPurchases] = await Promise.all([
-    fetchAllRows<MoneyReportCashRow>(() => supabase
-      .from('daily_cash_entries')
-      .select('id,date,cash_income,terminal_income,card_income,playstation_income')
-      .eq('club_id', clubId)
-      .gte('date', range.from)
-      .lte('date', range.to)
-      .order('date', { ascending: true })
-      .order('id', { ascending: true })),
-    // With the reserve flag, so reserve purchases stay out of the method balances (156).
-    fetchExpenseLedgerRows(supabase, clubId, range),
-    fetchAllRows<MoneyReportDebtPaymentRow>(() => supabase
-      .from('debt_payments')
-      .select('id,date,amount,payment_method')
-      .eq('club_id', clubId)
-      .gte('date', range.from)
-      .lte('date', range.to)
-      .order('date', { ascending: true })
-      .order('id', { ascending: true })),
-    fetchAllRows<MoneyReportBarSalesRow>(() => supabase
-      .from('daily_stock_counts')
-      .select('date,bar_income')
-      .eq('club_id', clubId)
-      .gte('date', range.from)
-      .lte('date', range.to)
-      .order('date', { ascending: true })
-      .order('id', { ascending: true })),
-    fetchAllRows<StockPurchaseCostRow>(() => supabase
-      .from('stock_purchases')
-      .select('date,quantity,cost_price')
-      .eq('club_id', clubId)
-      .gte('date', range.from)
-      .lte('date', range.to)
-      .order('date', { ascending: true })
-      .order('id', { ascending: true })),
-  ]);
-  const failed = [cash, expenses, debtPayments, barSales, stockPurchases].find((result) => result.error);
-  if (failed?.error) throw new Error(failed.error.message);
-  return {
-    cash: cash.data ?? [],
-    expenses: expenses.data ?? [],
-    debtPayments: debtPayments.data ?? [],
-    barSales: barSales.data ?? [],
-    stockPurchases: stockPurchases.data ?? [],
-  };
-}
 
 /**
  * Reads one dataset for the selected club. Ledgers are cached per range for
@@ -259,14 +168,15 @@ export function createDatasetLoader(context: AssistantDataContext) {
     return { table: upcomingTable(upcoming), period, links: upcomingLinks(upcoming, month, linkAccess) };
   }
 
-  /** The Reports page's money for a range, reserve moves kept out as the page does. */
+  /**
+   * The Reports page's money for a range, reserve moves kept out as the page
+   * does, read through the same repository. Unlike Reports it gives dollar
+   * expenses no dollars and marks nothing collected money paid: decision D4
+   * in docs/plans/unified-repositories-use-cases.md is the owner's.
+   */
   async function moneyReportFor(range: { from: string; to: string }): Promise<MoneyReport> {
-    const [rows, exchanges, reserveMoves] = await Promise.all([
-      fetchMoneyReportRows(context.supabase, context.clubId, range),
-      fetchMoneyExchanges(context.supabase, context.clubId, range.from, range.to),
-      fetchReserveMoves(context.supabase, context.clubId, range.from, range.to),
-    ]);
-    return buildMoneyReport(rows.cash, rows.expenses, rows.debtPayments, rows.barSales, rows.stockPurchases, exchanges, reserveMoves);
+    const { report } = await loadMoneyReport(context.supabase, context.clubId, range, { dollarAmounts: false, collectedPaid: false });
+    return report;
   }
 
   /**

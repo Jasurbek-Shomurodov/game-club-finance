@@ -1,4 +1,4 @@
-import type { Product } from '../types';
+import type { Product, StockEntryMode } from '../types';
 import { MAX_QUANTITY_INPUT_DIGITS } from './formatters';
 import {
   calculateAvailableStock,
@@ -985,10 +985,18 @@ export function isWholeNumberInput(value: string): boolean {
 
 /**
  * Whether a club records closing stock by entering sold quantities (closing
- * is calculated) instead of counting remaining stock. Clubs have no stored
- * setting for this yet, so the Pixel club is recognised by name; this is the
- * only place that rule lives, and a real per-club setting would replace it.
+ * is calculated) instead of counting remaining stock. The club's
+ * `stock_entry_mode` (migration 223) decides when it is set; when it is null
+ * (not chosen, as every club is until someone sets it) or not read (a
+ * database before 223, where the membership read drops it), the name rule
+ * decides: a club whose name contains "pixel" enters sold quantities. The
+ * database's forward recalculation (`save_closing_stock_counts`) uses the
+ * same rule, coalesce(stock_entry_mode, name rule).
  */
-export function usesSoldQuantityEntry(club: { name?: string | null } | null | undefined): boolean {
+export function usesSoldQuantityEntry(
+  club: { name?: string | null; stock_entry_mode?: StockEntryMode | null } | null | undefined,
+): boolean {
+  if (club?.stock_entry_mode === 'sold') return true;
+  if (club?.stock_entry_mode === 'closing') return false;
   return club?.name?.toLowerCase().includes('pixel') ?? false;
 }

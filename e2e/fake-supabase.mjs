@@ -268,19 +268,20 @@ function failure(error, role) {
   return { status, body: { code, message: error.message, details: error.detail ?? null, hint: error.hint ?? null } };
 }
 
-export async function startFakeSupabase({ port = 54330, db, origin = `http://127.0.0.1:${port}`, anonKey = defaultAnonKey, serviceKey = defaultServiceKey } = {}) {
+/** `port: 0` takes a free port from the system; `url` then names it. */
+export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin, anonKey = defaultAnonKey, serviceKey = defaultServiceKey } = {}) {
+  let origin = givenOrigin ?? `http://127.0.0.1:${port}`;
   let database = db ?? await createDatabase();
   let schema = catalog();
   let snapshot = null;
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const kid = 'e2e-' + crypto.randomUUID();
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid, alg: 'ES256', use: 'sig' };
-  const issuer = origin + '/auth/v1';
   const users = new Map();
   const refresh = new Map();
   const sign = user => {
     const head = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid }));
-    const body = base64url(JSON.stringify({ iss: issuer, aud: 'authenticated', role: 'authenticated', sub: user.id, email: user.email, exp: Math.floor(Date.now() / 1000) + 3600 }));
+    const body = base64url(JSON.stringify({ iss: origin + '/auth/v1', aud: 'authenticated', role: 'authenticated', sub: user.id, email: user.email, exp: Math.floor(Date.now() / 1000) + 3600 }));
     return `${head}.${body}.${base64url(crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: privateKey, dsaEncoding: 'ieee-p1363' }))}`;
   };
   const verify = token => {
@@ -379,7 +380,11 @@ export async function startFakeSupabase({ port = 54330, db, origin = `http://127
     res.writeHead(reply.status, { 'Content-Type': 'application/json', ...cors, ...(reply.headers ?? {}) });
     res.end(reply.body === null || reply.body === undefined ? '' : JSON.stringify(reply.body));
   });
-  await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+  });
+  if (!givenOrigin && port === 0) origin = `http://127.0.0.1:${server.address().port}`;
   return {
     url: origin,
     serviceKey,
@@ -388,7 +393,8 @@ export async function startFakeSupabase({ port = 54330, db, origin = `http://127
     query: (sql, params) => serial(() => database.query(sql, params)),
     /** `work(tx)` as a signed-in member, through the app's own RLS and functions: for seeding through the real RPCs. */
     asUser: (user, work) => asClaims({ role: 'authenticated', sub: user.id, email: user.email, aud: 'authenticated' }, {}, work),
-    close: () => new Promise(resolve => server.close(resolve)),
+    /** Stops the server and closes the database. */
+    close: async () => { await new Promise(resolve => server.close(resolve)); await database.close(); },
   };
 }
 

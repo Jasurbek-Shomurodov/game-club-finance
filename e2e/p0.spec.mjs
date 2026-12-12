@@ -1313,6 +1313,8 @@ test('NET-001 losing the connection is said on the page, and the notice leaves w
   await page.goto('/debts');
   await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();
   await expect(page.getByText('You are offline')).toHaveCount(0);
+  // The debts are on screen before the connection goes, or the first load itself would fail.
+  await expect(page.locator('#main-content')).toContainText('E2E Alibek');
   await context.setOffline(true);
   await expect(page.getByRole('alert').filter({ hasText: 'You are offline' })).toBeVisible();
   // The page already loaded stays on screen under the notice.

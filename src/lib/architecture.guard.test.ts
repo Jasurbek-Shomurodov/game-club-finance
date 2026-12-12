@@ -15,10 +15,11 @@ import { describe, expect, it } from 'vitest';
  */
 const SRC = join(__dirname, '..');
 
+/** Application source: tests, test-only `__tests__` helpers (the agreement harness builds its own clients) and messages are not. */
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === 'messages' ? [] : sourceFiles(path);
+    if (statSync(path).isDirectory()) return name === 'messages' || name === '__tests__' ? [] : sourceFiles(path);
     return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
   });
 }
@@ -71,7 +72,6 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 4,
   'app/(dashboard)/products/ProductsPage.tsx': 4,
   'app/(dashboard)/promotions/PromotionsPage.tsx': 3,
-  'app/(dashboard)/reports/ReportsPage.tsx': 7,
   'app/(dashboard)/settings/ExpensePresetsSection.tsx': 1,
   'app/(dashboard)/settings/SettingsPageClient.tsx': 6,
   'app/(dashboard)/showcase/BrandSettingsCard.tsx': 1,
@@ -86,7 +86,7 @@ const R1_ALLOWED: Record<string, number> = {
   'components/layout/usePendingTeamCount.ts': 3,
   'components/stock-adjustments/StockAdjustmentsLedger.tsx': 1,
   'lib/assistant/access.ts': 1,
-  'lib/assistant/loaders.ts': 7,
+  'lib/assistant/loaders.ts': 2,
   'lib/closedDayCollect.ts': 2,
   'lib/googleBusiness/reviewDigestRows.ts': 6,
   'lib/googleBusiness/server.ts': 3,
@@ -155,6 +155,8 @@ const FIGURE_FUNCTIONS = new Set([
   'calculateDashboardTotals',
   'calculateFinancialReportTotals',
   'buildMoneyReport',
+  // Reports' whole-period report over buildMoneyReport (slice 2): a page gets it from loadMoneyReport.
+  'buildPeriodMoneyReport',
   'reserveBalances',
   'reserveHoldingsOn',
   'collectedHeldNow',
@@ -178,10 +180,10 @@ const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/dashboard/DashboardPage.tsx': 1,
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 1,
   'app/(dashboard)/monthly-report/MonthlyReportPage.tsx': 1,
-  'app/(dashboard)/reports/ReportsPage.tsx': 2,
+  'app/(dashboard)/reports/ReportsPage.tsx': 1,
   'app/(dashboard)/reserve/ReservePage.tsx': 1,
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
-  'lib/assistant/loaders.ts': 2,
+  'lib/assistant/loaders.ts': 1,
   'lib/supabase/ownerMoney.ts': 1,
   'lib/telegram/dailyFinanceReport.ts': 3,
   'lib/telegram/sendDailyFinanceReport.ts': 1,
@@ -244,6 +246,11 @@ const RULES = [
   },
 ];
 
+/** Imports of a test-only helper (a path through a `__tests__` folder), which the scan above skips. */
+function testOnlyImports(text: string): string[] {
+  return importsOf(text).map((entry) => entry.source).filter((source) => /(^|\/)__tests__(\/|$)/.test(source));
+}
+
 describe('repositories and use cases', () => {
   for (const rule of RULES) {
     it(`${rule.id}: no file adds ${rule.what}`, () => {
@@ -259,6 +266,11 @@ describe('repositories and use cases', () => {
     const offenders = FILES
       .filter(({ file }) => under(file, R4_SCOPE))
       .flatMap(({ file, text }) => clientFactoryImports(text).map((source) => `${file}: ${source}`));
+    expect(offenders).toEqual([]);
+  });
+
+  it('no application file imports a test-only `__tests__` helper (the scan skips those folders)', () => {
+    const offenders = FILES.flatMap(({ file, text }) => testOnlyImports(text).map((source) => `${file}: ${source}`));
     expect(offenders).toEqual([]);
   });
 });
@@ -309,6 +321,15 @@ describe('architecture guard matchers', () => {
       'gone.ts: 0 (allowed 1; lower the allowance or remove the line)',
     ]);
     expect(ratchet({ 'a.ts': 2 }, { 'a.ts': 2 })).toEqual({ over: [], stale: [] });
+  });
+
+  it('finds an import of a __tests__ helper, static or dynamic, and nothing else', () => {
+    expect(testOnlyImports([
+      "import { startAgreementClub } from './__tests__/agreementClub';",
+      "const club = await import('@/lib/usecases/__tests__/agreementClub');",
+      "import { fetchAllRows } from '@/lib/supabase/pagination';",
+      "import { buildTests } from './testsHelpers';",
+    ].join('\n'))).toEqual(['./__tests__/agreementClub', '@/lib/usecases/__tests__/agreementClub']);
   });
 
   it('R4 flags a client factory but not a client type', () => {

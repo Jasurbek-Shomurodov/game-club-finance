@@ -24,6 +24,18 @@ describe('loadUserMemberships', () => {
     expect(selects).toHaveLength(1);
     expect(selects[0]).toContain('feature_access');
     expect(selects[0]).toContain('enabled_payment_methods');
+    expect(selects[0]).toContain('stock_entry_mode');
+  });
+
+  it('drops stock_entry_mode on a database before 223, keeping the other club columns', async () => {
+    const { supabase, selects } = client([
+      { data: null, error: { code: '42703', message: 'column clubs_1.stock_entry_mode does not exist' } },
+      { data: [{ club_id: 'a' }], error: null },
+    ]);
+    await expect(loadUserMemberships(supabase, 'user-1')).resolves.toEqual([{ club_id: 'a' }]);
+    expect(selects).toHaveLength(2);
+    expect(selects[1]).not.toContain('stock_entry_mode');
+    expect(selects[1]).toContain('enabled_payment_methods');
   });
 
   it.each([

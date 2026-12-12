@@ -853,6 +853,7 @@
     "errorFutureDate": "Kelgusi sana uchun qoldiqlarni saqlab boʻlmaydi.",
     "errorProductUnavailable": "Mahsulotlardan biri endi mavjud emas. Sahifani yangilab, qayta urinib koʻring.",
     "errorLaterCountInvalid": "Bu oʻzgarish keyingi saqlangan qoldiqni notoʻgʻri qiladi. Avval oʻsha sanaga aniq tuzatish qoʻshing.",
+    "errorLaterStockBelowZero": "Bu oʻzgarish {date} kuni «{product}» qoldigʻini noldan pastga tushiradi, u kunning sotuvlari esa allaqachon saqlangan. Avval oʻsha kun hisobini tuzating, keyin qayta urinib koʻring.",
     "errorInvalid": "Qoldiqlar tekshiruvdan oʻtmadi. Sahifani yangilang, miqdorlarni tekshiring va qayta urinib koʻring.",
     "saveFailed": "Qoldiqlarni saqlab boʻlmadi. Internet aloqasini tekshirib, qayta urinib koʻring.",
     "bulkNoResults": "«{query}» boʻyicha mahsulot topilmadi.",
