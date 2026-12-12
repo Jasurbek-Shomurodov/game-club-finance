@@ -69,7 +69,7 @@ retrying them until the deploy is live.
   private chat with the bot is answered "🚫 Нет доступа." and never acted on.
 
 Commands (replies in Russian, an emoji at the start of every line, money as
-`1 200 000 сум`):
+`1 200 000 UZS`):
 
 | Command | Reply |
 |---|---|

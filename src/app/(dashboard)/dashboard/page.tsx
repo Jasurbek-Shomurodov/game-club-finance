@@ -2,7 +2,7 @@ import DashboardPage from './DashboardPage';
 import { Suspense } from 'react';
 import { DashboardRouteSkeleton } from './DashboardRouteSkeleton';
 import type { ClubMembership } from '@/types';
-import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
+import { normalizeBusinessDayStartHour, serverTodayIso, yearMonthParam } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/server';
 import { getDashboardBootstrap } from '@/lib/supabase/dashboardBootstrap';
 import {
@@ -19,15 +19,15 @@ function selectedMembership(
   return memberships.find((membership) => membership.club_id === clubId);
 }
 
-export default function DashboardRoute() {
+export default function DashboardRoute({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   return (
     <Suspense fallback={<DashboardRouteSkeleton />}>
-      <DashboardSnapshotRoute />
+      <DashboardSnapshotRoute searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function DashboardSnapshotRoute() {
+async function DashboardSnapshotRoute({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const bootstrap = await getDashboardBootstrap();
 
   if (!bootstrap?.initialSelectedClubId) return <DashboardPage />;
@@ -44,8 +44,9 @@ async function DashboardSnapshotRoute() {
   const now = new Date();
   const businessDayStartHour = normalizeBusinessDayStartHour(club.business_day_start_hour);
   const businessToday = serverTodayIso(now, businessDayStartHour);
-  // The dashboard always shows the club's current business month.
-  const ranges = getDashboardSnapshotRanges(businessToday);
+  // The club's current business month, or the earlier month in the link (DASH-R27).
+  const { month } = await searchParams;
+  const ranges = getDashboardSnapshotRanges(businessToday, yearMonthParam(month) ?? undefined);
   const supabase = await createClient();
   const snapshot = await fetchDashboardSnapshot(supabase, bootstrap.initialSelectedClubId, ranges);
 

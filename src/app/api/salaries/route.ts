@@ -5,6 +5,7 @@ import { KPI_BASES, type KpiBasis } from '@/lib/calculations/salaries';
 import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { createClient } from '@/lib/supabase/server';
+import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
 import { actorName } from '@/lib/telegram/actorName';
 import { branchLabel } from '@/lib/telegram/branchLabel';
 import { messageToReplyToIn, staffChatId, targetChatId, type TelegramMessageCoordinates } from '@/lib/telegram/clubChat';
@@ -119,16 +120,19 @@ async function notify(
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!chatId || !botToken) return false;
   try {
-    const [{ data: employee }, addedBy, branch] = await Promise.all([
+    const [{ data: employee }, addedBy, branch, { data: club }] = await Promise.all([
       supabase.from('salary_employees').select('name').eq('club_id', clubId).eq('id', employeeId).maybeSingle(),
       actorName(supabase, user),
       // notify() only runs after the payroll RPC succeeded for this club.
       toStaff ? branchLabel(clubId) : null,
+      // "Today" in an undated notice is the club's business date, not the calendar day.
+      supabase.from('clubs').select('business_day_start_hour').eq('id', clubId).maybeSingle(),
     ]);
+    const today = serverTodayIso(new Date(), normalizeBusinessDayStartHour((club as { business_day_start_hour?: unknown } | null)?.business_day_start_hour));
     const telegram = await sendTelegramMessage({
       botToken,
       chatId,
-      text: buildSalaryNotification({ ...notification, employee: employee?.name ?? '—', addedBy, branch } as SalaryNotificationInput),
+      text: buildSalaryNotification({ ...notification, employee: employee?.name ?? '—', addedBy, branch } as SalaryNotificationInput, today),
       ...(replyToMessageId ? { replyToMessageId } : {}),
     });
     if (record) await rememberMessage(supabase, clubId, employeeId, record, telegram.result);
@@ -146,6 +150,12 @@ async function latestRate(supabase: SupabaseClient, clubId: string, employeeId: 
   const { data } = await supabase.from('salary_rates').select('id, created_at').eq('club_id', clubId).eq('employee_id', employeeId)
     .is('deleted_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
   return (data as RateVersion | null) ?? null;
+}
+
+/** Whether two reads of the newest rate are the same row, unrewritten (both missing counts as the same). */
+function sameRateVersion(after: RateVersion | null, before: RateVersion | null): boolean {
+  if (!after || !before) return after === before;
+  return after.id === before.id && after.created_at === before.created_at;
 }
 
 /** Saves where the announcement went (migration 090); without it a deletion notice is posted on its own. */
@@ -348,19 +358,22 @@ export async function POST(request: Request) {
         // Read what is being deleted first, only to describe it in the group notification.
         const entryLookup = (columns: string) => supabase.from('salary_entries').select(columns).eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
         let lookup = body.kind === 'entry'
-          ? await entryLookup('kind, amount, date, is_advance, is_loan')
-          : await supabase.from('salary_rates').select('effective_date').eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
+          ? await entryLookup('kind, amount, date, deleted_at, is_advance, is_loan')
+          : await supabase.from('salary_rates').select('effective_date, deleted_at').eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
         // Before migration 197 there is no is_advance column, and no advance to name.
         // Before migration 209 there is no is_loan column, and no loan to name.
-        if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_loan')) lookup = await entryLookup('kind, amount, date, is_advance');
-        if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_advance')) lookup = await entryLookup('kind, amount, date');
+        if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_loan')) lookup = await entryLookup('kind, amount, date, deleted_at, is_advance');
+        if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_advance')) lookup = await entryLookup('kind, amount, date, deleted_at');
         if (lookup.error) return fail('record_lookup', lookup.error);
-        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment' | 'shortage_charge'; is_advance?: boolean; is_loan?: boolean; amount?: number | string; date?: string; effective_date?: string } | null;
-        if (record?.kind && record.date) {
+        const record = lookup.data as { kind?: 'payment' | 'bonus' | 'fine' | 'absence' | 'loan_repayment' | 'shortage_charge'; is_advance?: boolean; is_loan?: boolean; amount?: number | string; date?: string; effective_date?: string; deleted_at?: string | null } | null;
+        // A record already deleted (a retry, a second tab) is deleted again as a no-op by the RPC
+        // and announced nothing: its deletion was announced the first time (SAL-R49).
+        const alreadyDeleted = Boolean(record?.deleted_at);
+        if (!alreadyDeleted && record?.kind && record.date) {
           const kind = record.kind === 'payment' && record.is_loan === true ? 'loan'
             : record.kind === 'payment' && record.is_advance === true ? 'advance' : record.kind;
           notification = { event: 'entry_deleted', kind, amount: Number(record.amount), date: record.date, reason };
-        } else if (record?.effective_date) {
+        } else if (!alreadyDeleted && record?.effective_date) {
           notification = { event: 'rate_deleted', effectiveDate: record.effective_date, reason };
         }
         // Where the record was announced; read separately so databases before migration 090 still delete.
@@ -372,7 +385,9 @@ export async function POST(request: Request) {
             noticeChat(clubId, notification).chatId, coordinates.error ? null : coordinates.data as TelegramMessageCoordinates | null,
           );
         }
-        // A deleted payment's expense goes with it (113), and its money back to the till.
+        // A deleted payment's expense goes with it (113), and its money back to the till. A retry of
+        // a delete whose answer was lost re-collects too: the first try may have stopped before it,
+        // and re-collecting a day is idempotent.
         if (body.kind === 'entry' && record?.kind === 'payment') {
           const tillDate = await tillPaymentDate(supabase, clubId, body.recordId);
           if (tillDate) tillDates.push(tillDate);
@@ -398,6 +413,12 @@ export async function POST(request: Request) {
     }
 
     if (rpcResult.error) return fail('rpc', rpcResult.error);
+    // Activating an active employee or deactivating an inactive one writes no rate row:
+    // nothing changed, so nothing is announced (SAL-R49).
+    if (body.action === 'set_active' && announced?.kind === 'rate'
+      && sameRateVersion(await latestRate(supabase, clubId, employeeId), announced.before)) {
+      notification = null;
+    }
     // A closed day the returned money belongs to collects it right away.
     if (tillDates.length > 0) await recollectClosedDaysAndNotify(supabase, user, clubId, tillDates);
 

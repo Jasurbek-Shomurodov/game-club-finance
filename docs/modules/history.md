@@ -39,7 +39,7 @@ An append-only record, for the owner, of who edited or deleted a money entry and
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| HIST-R12 | Default month is the club's business month (`useBusinessToday`); max is the business month. The month filters by the date the change was made (`changed_on`), newest first. | `EntryHistoryPage.tsx`, `supabase/entryHistory.ts` | `src/lib/supabase/entryHistory.test.ts` |
+| HIST-R12 | Default month is the club's business month (`useBusinessToday`); max is the business month. A picked month holds for the club it was picked in: a club switch goes back to the business month, and an untouched page follows the business month as it rolls over (qa 2026-12-12). The month filters by the date the change was made (`changed_on`), newest first. | `EntryHistoryPage.tsx`, `supabase/entryHistory.ts` | `src/lib/supabase/entryHistory.test.ts` |
 | HIST-R13 | Area, type and action filters combine (`filterAuditLogs`) and run in the browser over the loaded month. | `entryHistory.ts` | `src/lib/entryHistory.test.ts`, `e2e: HIST-001` |
 | HIST-R14 | The type select lists only the types of the chosen area (`auditTablesOfGroup`); choosing an area resets a type outside it to All. | `EntryHistoryPage.tsx` | gap |
 | HIST-R15 | All rows of the month are read with `fetchAllRows` (past the 1,000-row cap). | `supabase/entryHistory.ts` | `src/lib/supabase/entryHistory.test.ts` |

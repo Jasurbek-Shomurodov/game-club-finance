@@ -72,6 +72,7 @@ import {
   latestPaymentDateByDebt,
   openDebtsByPerson,
   OVERDUE_DEBT_DAYS,
+  isOverdueDebtAge,
   sortOpenDebts,
   suggestDebtors,
   summarizeDebts,
@@ -529,7 +530,7 @@ export default function DebtsPage() {
     [addOpen, debts, addForm.person_name],
   );
   const oldestUnpaid = unpaid.reduce<NewDebt | null>((oldest, debt) => (!oldest || debt.date < oldest.date ? debt : oldest), null);
-  const overdueCount = unpaid.filter((debt) => debtAgeDays(debt.date, businessToday) >= OVERDUE_DEBT_DAYS).length;
+  const overdueCount = unpaid.filter((debt) => isOverdueDebtAge(debtAgeDays(debt.date, businessToday))).length;
   const sortOptions: SegmentedOption<OpenDebtSort>[] = [
     { value: 'newest', label: t('sortNewest') },
     { value: 'largest', label: t('sortLargest') },
@@ -725,11 +726,11 @@ export default function DebtsPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="break-words font-semibold text-gray-900">{debt.person_name}</p>
                             <Badge variant={statusVariant(status)} size="sm">{t(status)}</Badge>
-                            {age >= OVERDUE_DEBT_DAYS && <Badge variant="danger" size="sm">{t('ageDays', { count: age })}</Badge>}
+                            {isOverdueDebtAge(age) && <Badge variant="danger" size="sm">{t('ageDays', { count: age })}</Badge>}
                           </div>
                           <p className="mt-0.5 truncate text-xs text-gray-500" title={debt.comment ?? undefined}>
                             {formatDate(debt.date, locale)}
-                            {age > 0 && age < OVERDUE_DEBT_DAYS ? ` · ${t('ageDays', { count: age })}` : ''}
+                            {age > 0 && !isOverdueDebtAge(age) ? ` · ${t('ageDays', { count: age })}` : ''}
                             {debt.comment ? ` · ${debt.comment}` : ''}
                           </p>
                           {person && person.count > 1 && (

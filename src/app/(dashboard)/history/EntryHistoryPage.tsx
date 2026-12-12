@@ -79,7 +79,11 @@ export default function EntryHistoryPage() {
   const { selectedClubId, businessDayStartHour } = useClub();
   const today = useBusinessToday(businessDayStartHour);
   const businessMonth = today.slice(0, 7);
-  const [month, setMonth] = useState(businessMonth);
+  // A month the user picked holds for this club only; untouched, or after a club switch, the
+  // page follows the business month as it rolls over (HIST-R12).
+  const [picked, setPicked] = useState<{ clubId: string; month: string } | null>(null);
+  const month = picked && picked.clubId === selectedClubId && picked.month <= businessMonth ? picked.month : businessMonth;
+  const setMonth = useCallback((next: string) => setPicked({ clubId: selectedClubId, month: next }), [selectedClubId]);
   const [filter, setFilter] = useState<AuditLogFilter>({ group: 'all', table: 'all', action: 'all' });
 
   const load = useCallback(async () => {

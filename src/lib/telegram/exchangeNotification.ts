@@ -23,10 +23,10 @@ export const EXCHANGE_METHOD_LABELS: Record<ExchangeMethod, string> = {
 };
 
 export const exchangeAmount = (method: ExchangeMethod, value: number) => (
-  method === 'usd' ? `$${formatUnitCurrency(value)}` : `${formatCurrency(value)} сум`
+  method === 'usd' ? `$${formatUnitCurrency(value)}` : `${formatCurrency(value)} UZS`
 );
 
-/** "1 285 000 сум → $100" */
+/** "1 285 000 UZS → $100" */
 export const exchangeAmounts = (from: ExchangeMethod, fromAmount: number, to: ExchangeMethod, toAmount: number) => (
   `${exchangeAmount(from, fromAmount)} → ${exchangeAmount(to, toAmount)}`
 );

@@ -35,6 +35,7 @@ import {
 import {
   applyStockWriteOff,
   notifyStockWriteOff,
+  readSavedStockAdjustment,
   rowStockAdjustment,
   shouldNotifyStockAdjustment,
   stockWriteOffRpcArgs,
@@ -149,7 +150,11 @@ export default function WriteOffsPage() {
 
     setSaving(true);
     try {
-      const { error } = await createClient().rpc('record_stock_write_off', stockWriteOffRpcArgs(selectedClubId, today, input));
+      const supabase = createClient();
+      // What the database held before this save, so the notice is not sent twice for one write-off (WO-R24).
+      const willNotify = shouldNotifyStockAdjustment(rowStockAdjustment(row), input);
+      const before = willNotify ? await readSavedStockAdjustment(supabase, selectedClubId, today, input.productId) : null;
+      const { error } = await supabase.rpc('record_stock_write_off', stockWriteOffRpcArgs(selectedClubId, today, input));
       if (error) {
         // A refused write-off may mean the day changed elsewhere: show the saved count.
         void query.reload({ silent: true });
@@ -158,9 +163,7 @@ export default function WriteOffsPage() {
       // A correction of a saved count is an activity notice; a write-off has its own below.
       announceActivity(selectedClubId);
       showToast(input.quantity > 0 ? tcs('writeOffSaved') : tcs('writeOffRemoved'));
-      if (shouldNotifyStockAdjustment(rowStockAdjustment(row), input)) {
-        void notifyStockWriteOff(selectedClubId, today, input.productId);
-      }
+      if (willNotify) void notifyStockWriteOff(selectedClubId, today, input.productId, before);
       void query.reload({ silent: true });
       setSavedCount((count) => count + 1);
       return null;

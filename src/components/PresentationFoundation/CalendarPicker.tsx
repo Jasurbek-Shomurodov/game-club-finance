@@ -1,7 +1,7 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   addDays,
   addMonths,
@@ -62,18 +62,37 @@ function usePickerDialog(open: boolean, onClose: () => void, panelRef: RefObject
   }, [focusOrigin, layerId, open, panelRef]);
 }
 
-function parseIsoDate(value: string): Date {
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T00:00:00`)
-    : new Date();
-  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-}
-
 function dateToIso(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/** `value` as a local date; an empty or malformed value is `fallback` (today), and without one the device's date. */
+function parseIsoDate(value: string, fallback?: string): Date {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : fallback && /^\d{4}-\d{2}-\d{2}$/.test(fallback) ? fallback : null;
+  const parsed = iso ? new Date(`${iso}T00:00:00`) : new Date();
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+/** The app's "today" for the pickers below it: the club's business date (the dashboard shell provides it). */
+const PickerTodayContext = createContext<string | null>(null);
+
+/**
+ * Gives every date and month picker below it the club's business date as
+ * "today": the ring on today's cell, the presets (Today, This week, ...) and
+ * the month an empty picker opens on. Early in the morning, before the club's
+ * day rolls over, that is still yesterday on the calendar.
+ */
+export function PickerTodayProvider({ today, children }: { today: string; children: ReactNode }) {
+  return <PickerTodayContext.Provider value={today}>{children}</PickerTodayContext.Provider>;
+}
+
+/** "Today" for a picker: its own `today` prop, else the provider's business date, else the device's date. */
+function usePickerToday(override?: string): string {
+  const provided = useContext(PickerTodayContext);
+  return override ?? provided ?? dateToIso(new Date());
 }
 
 function dateToMonth(date: Date): string {
@@ -93,6 +112,8 @@ interface CalendarDialogProps {
   to?: string;
   min?: string;
   max?: string;
+  /** The business date (`usePickerToday`). */
+  today: string;
   onClose: () => void;
   onApply: (from: string, to: string) => void;
 }
@@ -104,6 +125,7 @@ function CalendarMonth({
   mode,
   min,
   max,
+  today,
   onSelect,
   onPrevious,
   onNext,
@@ -116,6 +138,7 @@ function CalendarMonth({
   mode: 'single' | 'range';
   min?: string;
   max?: string;
+  today: string;
   onSelect: (date: string) => void;
   onPrevious?: () => void;
   onNext?: () => void;
@@ -127,7 +150,6 @@ function CalendarMonth({
   const firstGridDay = startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
   const days = Array.from({ length: 42 }, (_, index) => addDays(firstGridDay, index));
   const monthValue = dateToMonth(month);
-  const today = dateToIso(new Date());
 
   return (
     <div className="min-w-0 flex-1">
@@ -197,29 +219,28 @@ function CalendarMonth({
   );
 }
 
-function CalendarDialog({ open, mode, from, to = '', min, max, onClose, onApply }: CalendarDialogProps) {
+function CalendarDialog({ open, mode, from, to = '', min, max, today: businessToday, onClose, onApply }: CalendarDialogProps) {
   const t = useTranslations('calendar');
   const { locale } = useAppLocale();
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(mode === 'single' ? from : to);
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(parseIsoDate(from)));
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(parseIsoDate(from, businessToday)));
 
   useEffect(() => {
     if (!open) return;
     setDraftFrom(from);
     setDraftTo(mode === 'single' ? from : to);
-    setViewMonth(startOfMonth(parseIsoDate(from || to)));
-  }, [from, mode, open, to]);
+    setViewMonth(startOfMonth(parseIsoDate(from || to, businessToday)));
+  }, [businessToday, from, mode, open, to]);
 
   const panelRef = useRef<HTMLElement>(null);
   usePickerDialog(open, onClose, panelRef);
   const { mounted, visible } = usePresence(open);
 
   const presets = useMemo(() => {
-    // Callers cap pickers at the club's business date; "today" presets must not
-    // run past it (early morning before the business-day rollover).
-    const deviceToday = dateToIso(new Date());
-    const todayDate = parseIsoDate(max && max < deviceToday ? max : deviceToday);
+    // "Today" is the club's business date (early in the morning, before the
+    // rollover, still yesterday on the calendar); presets never run past `max`.
+    const todayDate = parseIsoDate(max && max < businessToday ? max : businessToday);
     const today = dateToIso(todayDate);
     const yesterday = dateToIso(subDays(todayDate, 1));
     const thisWeekFrom = dateToIso(startOfWeek(todayDate, { weekStartsOn: 1 }));
@@ -256,7 +277,7 @@ function CalendarDialog({ open, mode, from, to = '', min, max, onClose, onApply 
         from: min && preset.from < min ? min : preset.from,
         to: max && preset.to > max ? max : preset.to,
       }));
-  }, [max, min]);
+  }, [businessToday, max, min]);
 
   if (!mounted) return null;
 
@@ -348,6 +369,7 @@ function CalendarDialog({ open, mode, from, to = '', min, max, onClose, onApply 
               mode={mode}
               min={min}
               max={max}
+              today={businessToday}
               onSelect={selectDate}
               onPrevious={() => setViewMonth((current) => subMonths(current, 1))}
               onNext={() => setViewMonth((current) => addMonths(current, 1))}
@@ -361,6 +383,7 @@ function CalendarDialog({ open, mode, from, to = '', min, max, onClose, onApply 
                 mode={mode}
                 min={min}
                 max={max}
+                today={businessToday}
                 onSelect={selectDate}
                 onNext={() => setViewMonth((current) => addMonths(current, 1))}
               />
@@ -417,6 +440,8 @@ interface DatePickerProps {
   className?: string;
   buttonClassName?: string;
   ariaLabel?: string;
+  /** Overrides "today" (otherwise the club's business date from `PickerTodayProvider`). */
+  today?: string;
 }
 
 export function DatePicker({
@@ -429,10 +454,12 @@ export function DatePicker({
   className,
   buttonClassName,
   ariaLabel,
+  today: todayOverride,
 }: DatePickerProps) {
   const { locale } = useAppLocale();
   const t = useTranslations('calendar');
   const [open, setOpen] = useState(false);
+  const today = usePickerToday(todayOverride);
 
   return (
     <div className={cn('min-w-0', className)}>
@@ -457,6 +484,7 @@ export function DatePicker({
         from={value}
         min={min}
         max={max}
+        today={today}
         onClose={() => setOpen(false)}
         onApply={(nextValue) => onChange(nextValue)}
       />
@@ -474,6 +502,8 @@ interface DateRangePickerProps {
   max?: string;
   disabled?: boolean;
   className?: string;
+  /** Overrides "today" (otherwise the club's business date from `PickerTodayProvider`). */
+  today?: string;
 }
 
 export function DateRangePicker({
@@ -486,10 +516,12 @@ export function DateRangePicker({
   max,
   disabled = false,
   className,
+  today: todayOverride,
 }: DateRangePickerProps) {
   const t = useTranslations('calendar');
   const { locale } = useAppLocale();
   const [open, setOpen] = useState(false);
+  const today = usePickerToday(todayOverride);
 
   return (
     <div className={cn('min-w-0', className)}>
@@ -518,6 +550,7 @@ export function DateRangePicker({
         to={to}
         min={min}
         max={max}
+        today={today}
         onClose={() => setOpen(false)}
         onApply={(nextFrom, nextTo) => onChange(clampRange(nextFrom, nextTo))}
       />
@@ -532,13 +565,17 @@ interface MonthPickerProps {
   max?: string;
   disabled?: boolean;
   className?: string;
+  /** Overrides "today" (otherwise the club's business date from `PickerTodayProvider`). */
+  today?: string;
 }
 
-export function MonthPicker({ value, onChange, min, max, disabled = false, className }: MonthPickerProps) {
+export function MonthPicker({ value, onChange, min, max, disabled = false, className, today: todayOverride }: MonthPickerProps) {
   const t = useTranslations('calendar');
   const { locale } = useAppLocale();
   const [open, setOpen] = useState(false);
-  const [year, setYear] = useState(() => Number(value.slice(0, 4)) || new Date().getFullYear());
+  // An empty value opens on the business date's year.
+  const todayYear = Number(usePickerToday(todayOverride).slice(0, 4));
+  const [year, setYear] = useState(() => Number(value.slice(0, 4)) || todayYear);
   const panelRef = useRef<HTMLElement>(null);
   const closeMonthPicker = useMemo(() => () => setOpen(false), []);
   usePickerDialog(open, closeMonthPicker, panelRef);
@@ -546,8 +583,8 @@ export function MonthPicker({ value, onChange, min, max, disabled = false, class
 
   useEffect(() => {
     if (!open) return;
-    setYear(Number(value.slice(0, 4)) || new Date().getFullYear());
-  }, [open, value]);
+    setYear(Number(value.slice(0, 4)) || todayYear);
+  }, [open, todayYear, value]);
 
   return (
     <div className={cn('min-w-0', className)}>

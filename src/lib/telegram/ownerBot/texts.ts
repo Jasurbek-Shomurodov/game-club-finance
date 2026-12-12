@@ -8,7 +8,7 @@ import type { OwnerBotBarLine, OwnerBotDayView, OwnerBotLine, OwnerBotLineStatus
 /**
  * The owner money bot's Russian replies (docs/plans/owner-money-bot.md). Every
  * line starts with an emoji; amounts use the app's money format with spaces
- * between thousands ("1 200 000 сум"). Messages are plain text (no parse_mode).
+ * between thousands ("1 200 000 UZS"). Messages are plain text (no parse_mode).
  * Toasts and alerts after a button press stay under Telegram's 200 characters.
  */
 

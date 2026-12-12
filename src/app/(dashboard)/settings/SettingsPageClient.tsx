@@ -384,7 +384,8 @@ export function SettingsPageClient() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="truncate text-lg font-semibold tracking-tight text-gray-950">{account.fullName || t('account')}</p>
-              <Badge size="sm" variant="info">{roleLabel(account.profileRole)}</Badge>
+              {/* The role in the selected club, the one the app acts on; the profile's role only without a club (SET-R02). */}
+              <Badge size="sm" variant="info">{roleLabel(selectedClub ? clubRole : account.profileRole)}</Badge>
             </div>
             <p className="truncate text-sm text-gray-500">{account.email || '—'}</p>
           </div>

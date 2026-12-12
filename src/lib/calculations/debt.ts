@@ -49,8 +49,13 @@ export function latestPaymentDateByDebt(
   return latest;
 }
 
-/** An open debt this many days old is flagged as overdue. */
+/** An open debt older than this many days is flagged as overdue ("over 30 days"). */
 export const OVERDUE_DEBT_DAYS = 30;
+
+/** An open debt is overdue once it is over `OVERDUE_DEBT_DAYS` old: one exactly 30 days old is not yet. */
+export function isOverdueDebtAge(ageDays: number): boolean {
+  return ageDays > OVERDUE_DEBT_DAYS;
+}
 
 /** Whole days from the debt's business date to `today` (both ISO `YYYY-MM-DD`); never negative. */
 export function debtAgeDays(date: string, today: string): number {

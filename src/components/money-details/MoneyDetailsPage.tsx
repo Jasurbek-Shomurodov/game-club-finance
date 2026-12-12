@@ -59,7 +59,7 @@ import { SIDE_ICONS } from '@/components/sideIcons';
 import { formatCurrency, formatDateShort, formatNumber } from '@/lib/formatters';
 import { canAccessPath } from '@/lib/permissions';
 import { scrollBehavior } from '@/lib/scroll';
-import { cn } from '@/lib/utils';
+import { cn, isoDateParam } from '@/lib/utils';
 import { moneyDetailLineHref, rangeThrough } from '@/lib/detailLinks';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -86,8 +86,9 @@ export interface MoneyDetailsPageProps {
   };
 }
 
+/** A real calendar date: a malformed or impossible one (2026-02-30) falls back to the business today (MD-R11). */
 function validDate(value: string | undefined): value is string {
-  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+  return isoDateParam(value) !== null;
 }
 
 // The recharts chunk loads beside the rows, not with the page shell.

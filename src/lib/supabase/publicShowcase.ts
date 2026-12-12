@@ -14,8 +14,7 @@ const PUBLIC_SHOWCASE_TTL = 60;
  * Anonymous client for the public pages. Uses the anon key without cookies, so
  * a visitor's session never changes what the page shows.
  */
-function anonymousClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+function anonymousClient(url: string) {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   return createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -25,10 +24,14 @@ function anonymousClient() {
  * The raw payload of a public RPC, shared by every visitor and language for a
  * minute. The database round trip is most of a public page's server time.
  * A failed call throws so it is not cached; the caller reads it as "not found".
+ *
+ * The Data Cache lives on disk (`.next/cache`) and outlasts a build, so the
+ * database's address is part of the key: a build pointed at another database
+ * (the browser suite's fake one) never serves a page cached from the real one.
  */
-const readPublicRpc = unstable_cache(
-  async (rpc: 'get_public_showcase' | 'get_public_brand', slug: string): Promise<unknown> => {
-    const supabase = anonymousClient();
+const cachedPublicRpc = unstable_cache(
+  async (rpc: 'get_public_showcase' | 'get_public_brand', slug: string, databaseUrl: string): Promise<unknown> => {
+    const supabase = anonymousClient(databaseUrl);
     if (!supabase) return null;
     const { data, error } = await supabase.rpc(rpc, { p_slug: slug });
     if (error) throw new Error(`${rpc} failed: ${error.message}`);
@@ -37,6 +40,10 @@ const readPublicRpc = unstable_cache(
   ['public-showcase-rpc'],
   { revalidate: PUBLIC_SHOWCASE_TTL, tags: [PUBLIC_SHOWCASE_TAG] },
 );
+
+function readPublicRpc(rpc: 'get_public_showcase' | 'get_public_brand', slug: string): Promise<unknown> {
+  return cachedPublicRpc(rpc, slug, process.env.NEXT_PUBLIC_SUPABASE_URL ?? '');
+}
 
 export async function fetchPublicShowcase(slug: string, locale: string): Promise<PublicShowcase | null> {
   const data = await readPublicRpc('get_public_showcase', slug).catch(() => null);

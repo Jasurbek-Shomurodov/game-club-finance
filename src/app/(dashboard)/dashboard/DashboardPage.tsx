@@ -12,10 +12,10 @@ import {
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { cn } from '@/lib/utils';
+import { cn, yearMonthParam } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { capitalizeFirst, formatDateShort, formatDollars, formatYearMonth } from '@/lib/formatters';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -148,11 +148,24 @@ export default function DashboardPage({
   // The club's current business month unless an earlier one is picked ('' = current,
   // so the page follows the calendar into a new month by itself).
   const currentMonth = businessToday.slice(0, 7);
-  const [pickedMonth, setPickedMonth] = useState('');
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // An earlier month is kept in the link (`?month=`), so a reload, Back or a shared link opens it again (DASH-R27).
+  const [pickedMonth, setPickedMonth] = useState(() => yearMonthParam(searchParams.get('month')) ?? '');
   const month = pickedMonth && pickedMonth < currentMonth ? pickedMonth : currentMonth;
   const isCurrentMonth = month === currentMonth;
   // The picker and the scrubber choose the same way: the current month is stored as '' so it keeps following the calendar.
   const pickMonth = (value: string) => setPickedMonth(value >= currentMonth ? '' : value);
+  const linkedMonth = isCurrentMonth ? '' : month;
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (linkedMonth) params.set('month', linkedMonth);
+    else params.delete('month');
+    const nextQuery = params.toString();
+    if (nextQuery !== searchParams.toString()) {
+      window.history.replaceState(null, '', nextQuery ? `${pathname}?${nextQuery}` : pathname);
+    }
+  }, [linkedMonth, pathname, searchParams]);
   const snapshotRanges = useMemo(() => getDashboardSnapshotRanges(businessToday, month), [businessToday, month]);
   const { range } = snapshotRanges;
   const initialSnapshotMatches = initialSnapshot?.clubId === selectedClubId
@@ -601,6 +614,7 @@ export default function DashboardPage({
           ) : (
             <MoneyFlowSankeys
               className="grid gap-3 2xl:grid-cols-2"
+              canOpen={(path) => Boolean(pathIfAllowed(path))}
               ledgers={ledgers}
               range={range}
               periodLabel={periodLabel}

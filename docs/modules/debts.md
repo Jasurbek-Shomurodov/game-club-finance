@@ -20,7 +20,7 @@ record a new debt or a payment against one.
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | DEBT-R01 | Page order: header (Export when there are debts, Add Debt for managers); the dated card when the URL asks for one; three summary cards; search; Outstanding list; Paid list (folded by default). | `DebtsPage.tsx` | `e2e: DEBT-001` |
-| DEBT-R02 | Outstanding rows: avatar, name, status badge (unpaid / partial), an age badge from 30 days (`OVERDUE_DEBT_DAYS`), date with age and comment, "person total" when the person has several open debts, remaining amount, and "paid / amount" when something was paid. | `DebtsPage.tsx` | `e2e: DEBT-001` |
+| DEBT-R02 | Outstanding rows: avatar, name, status badge (unpaid / partial), an age badge once a debt is over 30 days old (`isOverdueDebtAge`, `OVERDUE_DEBT_DAYS`; exactly 30 days is not over, qa 2026-12-12), date with age and comment, "person total" when the person has several open debts, remaining amount, and "paid / amount" when something was paid. | `DebtsPage.tsx` | `e2e: DEBT-001` |
 | DEBT-R03 | Paid rows: avatar, name, "written on" date, "paid on" date (latest payment, read only while the list is open), the original amount. | `DebtsPage.tsx` | gap |
 | DEBT-R04 | Debt details modal: remaining as the hero with status, then date, amount, paid amount, age, person total (if several), recorded at, comment, and the payment list newest first. | `DebtsPage.tsx` | gap |
 | DEBT-R05 | The payment modal shows the person and remaining amount, then the debt's earlier payments, then the form. | `DebtsPage.tsx` | `e2e: DEBT-001` |
@@ -38,7 +38,7 @@ record a new debt or a payment against one.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| DEBT-R10 | Summary cards are `summarizeDebts(all debts)`: Outstanding (what is owed on every debt not `paid`, never negative), Debtors (distinct people by `debtPersonKey`, case and spacing ignored) with the oldest open debt's age and the overdue count, Paid back (everything paid on open and paid debts). Search never changes them. | `debt.ts` | `src/lib/calculations/debt.test.ts`, `qa: DEBT-005` |
+| DEBT-R10 | Summary cards are `summarizeDebts(all debts)`: Outstanding (what is owed on every debt not `paid`, never negative), Debtors (distinct people by `debtPersonKey`, case and spacing ignored) with the oldest open debt's age and the overdue count ("N over 30 days": debts over 30 days old, `isOverdueDebtAge`, the same rule as the row badge), Paid back (everything paid on open and paid debts). Search never changes them. | `debt.ts` | `src/lib/calculations/debt.test.ts`, `qa: DEBT-005` |
 | DEBT-R11 | Remaining is `calculateRemainingDebt(amount, paid_amount)` (clamped at 0); status is `getDebtStatus`. | `debt.ts` | `src/lib/calculations/debt.test.ts` |
 | DEBT-R12 | Person total is `openDebtsByPerson(unpaid)` keyed by `debtPersonKey`. | `debt.ts` | `src/lib/calculations/debt.test.ts` |
 | DEBT-R13 | Age is `debtAgeDays(date, businessToday)`, whole days, never negative. | `debt.ts` | `src/lib/calculations/debt.test.ts` |
@@ -64,7 +64,7 @@ record a new debt or a payment against one.
 | DEBT-R23 | Each submit carries a client id reused on retry; a duplicate id (23505) counts as saved. An overpayment refusal on a retry is checked with `debtPaymentIsRecorded` and treated as saved when the row exists. | `DebtsPage.tsx`, `src/lib/supabase/debtPayments.ts` | `src/lib/supabase/debtPayments.test.ts` |
 | DEBT-R24 | Database refusals are shown in the form: closed day, exceeds remaining (then the balance and history reload), before the debt date, future date, short note (reopens the note guard), other save error (`classifyDebtPaymentInsertError`). | `DebtsPage.tsx`, `debt.ts` | `src/lib/calculations/debt.test.ts` |
 | DEBT-R25 | A form opened in one club is refused ("club changed") if the club switches before submit; a club switch closes forms and drops cached payments. | `DebtsPage.tsx` | gap |
-| DEBT-R26 | Export (anyone who can open the page, when there are debts) downloads `debts-<business date>.xlsx`: one row per debt, open first, with name, date, amount, paid, remaining, status, comment, and totals for the money columns. | `DebtsPage.tsx` | `e2e: EXP-001` |
+| DEBT-R26 | Export (anyone who can open the page, when there are debts) downloads `debts-<business date>.xlsx`: one row per debt, open first, with name, date, amount, paid, remaining, status, comment, and totals for the money columns. | `DebtsPage.tsx` | `e2e: DEBT-008` |
 | DEBT-R27 | Saving a debt or a payment shows a toast, closes the form and reloads silently. | `DebtsPage.tsx` | `e2e: DEBT-001` |
 | DEBT-R39 | While a name is typed in Add Debt, people who already have a debt and match it show under the field (`suggestDebtors`, up to 5): one entry per person by `debtPersonKey` with their latest spelling, matched across Cyrillic and Latin spelling (`debtorSearchKey`), word starts first, then people who still owe (with what they owe and how many debts are open), paid-off people last. Tapping one puts that name in the field so the debt joins the same person. Nothing shows for empty text or a name typed in full. When nobody matches and no debt has the typed name (`isNewDebtor`), a "New person" badge and a check-the-spelling hint show instead. | `debt.ts`, `DebtorSuggestions.tsx` | `src/lib/calculations/debt.test.ts` |
 

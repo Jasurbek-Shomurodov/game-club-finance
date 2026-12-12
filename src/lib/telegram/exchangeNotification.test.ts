@@ -6,7 +6,7 @@ describe('buildExchangeNotification', () => {
     expect(buildExchangeNotification({
       addedBy: 'Alisher', date: '2026-10-24', from: 'cash', to: 'usd', fromAmount: 1_265_000, toAmount: 100, rate: 12_650, comment: 'для сейфа',
     }).split('\n')).toEqual([
-      '🏦 Обмен: 1 265 000 сум → $100',
+      '🏦 Обмен: 1 265 000 UZS → $100',
       'Наличные → Доллары · доллары в резерв · курс 12 650 · 24 октября',
       'Alisher: для сейфа',
     ]);
@@ -22,7 +22,7 @@ describe('buildExchangeNotification', () => {
     expect(buildExchangeNotification({
       addedBy: 'A', date: '2026-10-24', from: 'terminal', to: 'card', fromAmount: 50_000, toAmount: 50_000, rate: null, comment: null,
     }).split('\n')).toEqual([
-      '🔄 Обмен: 50 000 сум → 50 000 сум',
+      '🔄 Обмен: 50 000 UZS → 50 000 UZS',
       'Терминал → Карта · 24 октября',
       'A',
     ]);

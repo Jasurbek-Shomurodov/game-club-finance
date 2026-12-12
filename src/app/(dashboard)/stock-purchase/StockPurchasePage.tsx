@@ -40,6 +40,7 @@ import {
   Select,
   StatTile,
   TableSkeleton,
+  Textarea,
   toneForAmount,
   useConfirm,
   useToast,
@@ -851,9 +852,9 @@ export default function StockPurchasePage() {
             )}
 
             <Field label={t('comment')} htmlFor="purchase-comment" className="md:col-span-2">
-              <Input
+              <Textarea
                 id="purchase-comment"
-                type="text"
+                rows={2}
                 maxLength={250}
                 placeholder={t('commentPlaceholder')}
                 value={form.comment}

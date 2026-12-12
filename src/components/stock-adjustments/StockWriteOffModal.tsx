@@ -9,12 +9,12 @@ import {
   Field,
   IconButton,
   InlineAlert,
-  Input,
   Modal,
   Money,
   SegmentedControl,
   Select,
   Stepper,
+  Textarea,
 } from '@/components/PresentationFoundation';
 import { formatNumber } from '@/lib/formatters';
 import { isWholeNumberInput, type ClosingStockRowData } from '@/lib/closingStock';
@@ -242,8 +242,9 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
         </Field>
 
         <Field label={t('writeOffNote')} htmlFor="write-off-note">
-          <Input
+          <Textarea
             id="write-off-note"
+            rows={2}
             value={note}
             maxLength={200}
             placeholder={t('writeOffNotePlaceholder')}

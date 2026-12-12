@@ -9,6 +9,7 @@ import dynamic from 'next/dynamic';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
+import { useCollectedPaidExpenseIds } from '@/components/financial-analysis/useCollectedPaidExpenseIds';
 import { fetchExpensePresets, fetchPresetExpenses } from '@/lib/supabase/expensePresets';
 import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -372,6 +373,8 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
   const previous = useMemo(() => ledgersInRange(ledgers, previousRange), [ledgers, previousRange]);
   // Average daily income follows the dashboard: each side through its latest entry in the range.
   const analysis = useMemo(() => buildFinancialAnalysis(range, current, { exchangeRows }), [current, exchangeRows, range]);
+  // "Largest payments" names the money each came from, collected money included (as Reports does).
+  const largestFromCollected = useCollectedPaidExpenseIds(selectedClubId, analysis.largest);
   // Days after today have no data yet; drawing them only adds an empty tail (as on the dashboard).
   const dailyRows = useMemo(
     () => analysis.daily.filter((row, index) => index === 0 || row.date <= businessToday),
@@ -530,7 +533,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
                         upcoming={upcoming?.gameClub}
                         suggestions={suggestionsFor('game_club')}
                         {...suggestionProps}
-                        rowHref={(row) => reportsHref(range, { category: `expense:${row.preset.category}`, source: row.preset.payment_source })}
+                        rowHref={canOpenReports ? (row) => reportsHref(range, { category: `expense:${row.preset.category}`, source: row.preset.payment_source }) : undefined}
                         currency={currency}
                         locale={locale}
                       />
@@ -544,7 +547,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
                         upcoming={upcoming?.bar}
                         suggestions={suggestionsFor('bar')}
                         {...suggestionProps}
-                        rowHref={(row) => reportsHref(range, { category: `expense:${row.preset.category}`, source: row.preset.payment_source })}
+                        rowHref={canOpenReports ? (row) => reportsHref(range, { category: `expense:${row.preset.category}`, source: row.preset.payment_source }) : undefined}
                         currency={currency}
                         locale={locale}
                       />
@@ -577,6 +580,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
                   currency={currency}
                   gameClub={{ title: t('gameClubFlowTitle'), description: t('flowDesc') }}
                   bar={{ title: t('barFlowTitle'), description: t('flowDesc') }}
+                  canOpen={checkAccess.canOpen}
                 />
 
                 <div className="grid gap-4 lg:grid-cols-2">
@@ -666,6 +670,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
                       locale={locale}
                       currency={currency}
                       onSelect={openCategory}
+                      collectedIds={largestFromCollected}
                     />
                   </ChartCard>
                   <ChartCard title={t('methodsTitle')} description={t('methodsDesc')}>

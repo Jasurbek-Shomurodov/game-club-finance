@@ -17,7 +17,7 @@ import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { createClient } from '@/lib/supabase/client';
 import { calculateFinancialReportTotals, calculateManualIncome } from '@/lib/calculations/dailyReport';
-import { canAccessFeature, canAccessPath, canReadFinancialTotals, canReadStockCounts } from '@/lib/permissions';
+import { canAccessFeature, canAccessPath, canReadFinanceReportSnapshot, canReadFinancialTotals, canReadStockCounts } from '@/lib/permissions';
 import { closingStockHref, dayRange, financialAnalysisHref, rangeThrough, reportsHref } from '@/lib/detailLinks';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
@@ -193,6 +193,8 @@ export default function DailyCashPage() {
   /** Bumped after every save or delete so the month panel reloads. */
   const [monthVersion, setMonthVersion] = useState(0);
   const canSeeNetProfit = canReadFinancialTotals(currentRole, featureAccess);
+  // The snapshot function takes dashboard or reports; Owner Profit alone reads the ledgers (CASH-R09).
+  const summaryFromSnapshot = canReadFinanceReportSnapshot(currentRole, featureAccess);
   const canSeeBarSales = canReadStockCounts(currentRole, featureAccess);
   // Month totals are report figures: shown to members who may read reports.
   const canSeeMonth = isOwnerRole(currentRole) || canAccessFeature(currentRole, featureAccess, 'reports');
@@ -225,7 +227,7 @@ export default function DailyCashPage() {
     setError('');
     // The summary only feeds the bar/profit tiles: its failure must not
     // block entering the day's cash.
-    const summaryPromise = loadDailyCashSummary(supabase, selectedClubId, date, canSeeNetProfit)
+    const summaryPromise = loadDailyCashSummary(supabase, selectedClubId, date, canSeeNetProfit, { snapshot: summaryFromSnapshot })
       .then((summary) => ({ summary, failed: false }), () => ({ summary: null, failed: true }));
     const { data, error: fetchError } = await supabase
       .from('daily_cash_entries')
@@ -255,7 +257,7 @@ export default function DailyCashPage() {
       financeSummary: summaryResult.summary,
       summaryFailed: summaryResult.failed,
     };
-  }, [canSeeNetProfit, date, selectedClubId]);
+  }, [canSeeNetProfit, date, selectedClubId, summaryFromSnapshot]);
   const day = useClubQuery<DailyCashData>(loadDay, EMPTY_DAY);
   const { loading, error: loadFailed, reload, setData: setDay } = day;
   // A failed load shows no saved entry or summary, even after a silent reload.
@@ -278,13 +280,13 @@ export default function DailyCashPage() {
     if (!selectedClubId) return;
     const requestId = ++summarySequence.current;
     try {
-      const summary = await loadDailyCashSummary(createClient(), selectedClubId, summaryDate, canSeeNetProfit);
+      const summary = await loadDailyCashSummary(createClient(), selectedClubId, summaryDate, canSeeNetProfit, { snapshot: summaryFromSnapshot });
       if (requestId !== summarySequence.current) return;
       setDay((current) => ({ ...current, financeSummary: summary, summaryFailed: false }));
     } catch {
       if (requestId === summarySequence.current) setDay((current) => ({ ...current, summaryFailed: true }));
     }
-  }, [selectedClubId, canSeeNetProfit, setDay]);
+  }, [selectedClubId, canSeeNetProfit, setDay, summaryFromSnapshot]);
 
   // The countdown is only shown to non-owners with a saved entry.
   const showCountdown = Boolean(entry) && !isOwner;

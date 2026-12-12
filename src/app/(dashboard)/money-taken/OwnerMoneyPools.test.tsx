@@ -100,7 +100,9 @@ describe('OwnerMoneyPools', () => {
   });
 
   it('says which day a past month\'s collected money is for', () => {
-    expect(render({ collected: { ...collected, heldOn: '30 Nov 2026' } })).toContain('Held on 30 Nov 2026');
+    // What is held at the month's end is what a withdrawal for that month can still take.
+    expect(render({ collected: { ...collected, heldOn: { date: '30 Nov 2026', month: 'November 2026' } } }))
+      .toContain('At the end of 30 Nov 2026 · can still be taken for November 2026');
     expect(render({})).toContain('Held now');
   });
 

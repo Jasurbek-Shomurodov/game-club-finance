@@ -13,6 +13,7 @@ import type {
   PaymentMethodFlowRow,
 } from '@/lib/calculations/financialAnalysis';
 import type { ExpenseRow } from '@/lib/calculations/dashboardMetrics';
+import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import { formatCompactMoney, formatShare } from './analysisFormat';
 
 interface CommonProps {
@@ -191,13 +192,17 @@ export function LargestPayments({
   locale,
   currency,
   onSelect,
+  collectedIds,
 }: CommonProps & {
   rows: ExpenseRow[];
   colors: Record<string, string>;
   labelFor: (category: string) => string;
   onSelect: (category: string) => void;
+  /** The rows collected money paid (`useCollectedPaidExpenseIds`): the analysis rows do not carry the column. */
+  collectedIds?: ReadonlySet<string>;
 }) {
   const t = useTranslations('financialAnalysis');
+  const tSources = useTranslations('expenses.paymentSources');
   if (!rows.length) return <ChartEmpty title={t('noExpenses')} className="mt-4" />;
   const max = Math.max(...rows.map((row) => Number(row.amount ?? 0)), 1);
 
@@ -205,6 +210,13 @@ export function LargestPayments({
     <ul className="mt-3 divide-y divide-gray-100">
       {rows.map((row) => {
         const amount = Number(row.amount ?? 0);
+        // The money it came from, named as Reports and the expense form name it.
+        const source = expenseMoneySource({
+          paidFromReserve: row.paid_from_reserve,
+          paymentMethod: row.payment_method,
+          paymentSource: row.payment_source,
+          paidFromCollected: collectedIds?.has(row.id) ?? false,
+        });
         return (
           <li key={row.id}>
             <button
@@ -219,7 +231,7 @@ export function LargestPayments({
                   {row.comment && <span className="font-normal text-gray-500"> · {row.comment}</span>}
                 </p>
                 <p className="text-xs text-gray-500">
-                  {formatDateShort(row.date, locale)} · {row.payment_source === 'bar' ? t('paidFromBar') : t('paidFromGameClub')}
+                  {formatDateShort(row.date, locale)} · {tSources(source)}
                 </p>
               </div>
               <p className="text-right text-sm font-semibold tabular-nums text-gray-950">

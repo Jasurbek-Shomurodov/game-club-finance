@@ -47,7 +47,8 @@ async function readRequest(request: Request) {
 
 function rpcFailure(error: { code?: string; message?: string; hint?: string }, context: Record<string, unknown>) {
   if (error.code === '42501') return errorResponse('FORBIDDEN');
-  // Undoing a collection whose reserve money was already spent or returned (137).
+  // Undoing a collection whose reserve money was already spent or returned (137). Since 148 closing a
+  // day never deposits into the reserve, so only a database from before 148 still answers this.
   if (error.hint === 'reserve_already_used') return errorResponse('RESERVE_ALREADY_USED');
   if (error.code === '22007') return errorResponse('INVALID_REQUEST');
   console.error('[collections] rpc failed', { ...context, code: error.code, error: error.message });
@@ -56,8 +57,9 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
 
 /**
  * Closes a business date and tells the club group. The RPC runs as the
- * signed-in user and decides access (migration 096); a date that was already
- * ticked succeeds without a second "day closed" notice. Either way the day's
+ * signed-in user and decides access (the `collection` feature, migration 148;
+ * closing a day never touches the reserve); a date that was already ticked
+ * succeeds without a second "day closed" notice. Either way the day's
  * Game Club money still in the till is then collected (`collectClosedDay`),
  * with its own "money collected" notice when anything was taken. The reply
  * names what was collected (`taken`) and whether the collect failed

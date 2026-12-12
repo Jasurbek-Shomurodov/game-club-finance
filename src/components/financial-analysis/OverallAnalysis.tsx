@@ -10,9 +10,10 @@ import { useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
+import { useCollectedPaidExpenseIds } from './useCollectedPaidExpenseIds';
 import { EMPTY_OWNER_MONEY, fetchOwnerMoney, type OwnerMoneyData } from '@/lib/supabase/ownerMoney';
 import { useClubQuery } from '@/lib/useClubQuery';
-import { canAccessFeature } from '@/lib/permissions';
+import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { capitalizeFirst, formatCurrency, formatDate, formatYearMonth } from '@/lib/formatters';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -161,6 +162,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
   }, [businessToday, ledgers]);
   const { analysis, months, summary, range } = history;
   const colors = useMemo(() => categoryColors(analysis.topCategories), [analysis.topCategories]);
+  const largestFromCollected = useCollectedPaidExpenseIds(selectedClubId, analysis.largest);
 
   const series = useMemo(() => {
     const window = granularityRange(range, granularity);
@@ -384,6 +386,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
             currency={currency}
             gameClub={{ title: t('gameClubFlowTitle'), description: t('flowDesc') }}
             bar={{ title: t('barFlowTitle'), description: t('flowDesc') }}
+            canOpen={(path) => canAccessPath(role, featureAccess, path)}
           />
         </Section>
       )}
@@ -619,6 +622,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
                   locale={locale}
                   currency={currency}
                   onSelect={openCategory}
+                  collectedIds={largestFromCollected}
                 />
               </ChartCard>
             </div>

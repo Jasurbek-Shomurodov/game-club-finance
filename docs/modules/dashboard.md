@@ -55,7 +55,7 @@ How is each business (game club, bar) doing this month, and where is its money? 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | DASH-R26 | Default period is the club's current business month (`useBusinessToday(businessDayStartHour)`; server uses `serverTodayIso`). The current month runs from its first day through the month end, compared with the same elapsed days of last month (`getDashboardSnapshotRanges`). | `page.tsx`, `DashboardPage.tsx`, `dashboardSnapshot.ts` | `src/lib/calculations/dashboardSnapshot.test.ts`, `qa: DASH-007` |
-| DASH-R27 | `MonthPicker` (label "Month", max = current month) picks an earlier month: every card, glance, Sankey and chart follows it; a future or current pick returns to "current" so the page rolls into a new month by itself. | `DashboardPage.tsx` | `e2e: DASH-010` |
+| DASH-R27 | `MonthPicker` (label "Month", max = current month) picks an earlier month: every card, glance, Sankey and chart follows it; a future or current pick returns to "current" so the page rolls into a new month by itself. An earlier month is written to the link as `?month=YYYY-MM` (removed for the current month) and read back on load, by the server snapshot too, so a reload, Back or a shared link opens the same month (qa 2026-12-12). | `DashboardPage.tsx`, `page.tsx` | `e2e: DASH-010` |
 | DASH-R28 | In the current month only: the glance heading shows "Day N of M" with a progress bar (`periodProgress`), pace lines appear (R10), and the low-stock helper appears. A past month shows none of these. | `DashboardPage.tsx` | gap |
 | DASH-R29 | Last request wins: a slower response for an earlier club or month is dropped (request sequence). | `DashboardPage.tsx` | `qa: DASH-004` |
 
@@ -78,7 +78,7 @@ How is each business (game club, bar) doing this month, and where is its money? 
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| DASH-R40 | Every link is built only for a target the member may open (`pathIfAllowed` / `canAccessPath`); otherwise the figure stays plain. Daily-report, reports, money-details links each check their own path. | `DashboardPage.tsx` | `e2e: AUTH-003` (reserve tile hidden for a viewer) / gap for the others |
+| DASH-R40 | Every link is built only for a target the member may open (`pathIfAllowed` / `canAccessPath`); otherwise the figure stays plain. Daily-report, reports, money-details links each check their own path; the money-flow drill-down's Details link too (`MoneyFlowSankeys` / `SankeyDrillModal` `canOpen`, left out when not allowed, qa 2026-12-12). | `DashboardPage.tsx` | `e2e: AUTH-003` (reserve tile hidden for a viewer) / gap for the others |
 | DASH-R41 | Every read is for the selected `club_id` (snapshot RPC args, reserve bundle); RLS is the boundary. Switching club reloads every figure, and a failed load never leaves another club's or month's figures on screen. | `DashboardPage.tsx`, `supabase/dashboardSnapshot.ts` | `e2e: AUTH-002` |
 | DASH-R42 | The server renders the first month's snapshot (`page.tsx`) when the bootstrap knows the club; the client uses it only for the same club and range, and refetches silently when it is older than 15 s (Back from the router cache). | `page.tsx`, `DashboardPage.tsx` | `src/lib/supabase/dashboardBootstrap.test.ts` / gap for freshness |
 

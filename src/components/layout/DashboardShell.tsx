@@ -11,8 +11,10 @@ import { Sidebar } from './Sidebar';
 import { BottomNav, useTypingInField } from './BottomNav';
 import { usePendingTeamCount } from './usePendingTeamCount';
 import { CommandPalette, QuickAddSheet } from './CommandPalette';
+import { LeaveGuardProvider, useLeaveGuardRegistry } from './LeaveGuard';
 import { quickActions } from '@/lib/commands';
-import { Button, Card, EmptyState, IconButton, InlineAlert, PageSkeleton, ThemeToggle, TopBarSlotProvider, useTopBarSlot } from '@/components/PresentationFoundation';
+import { Button, Card, EmptyState, IconButton, InlineAlert, PageSkeleton, PickerTodayProvider, ThemeToggle, TopBarSlotProvider, useTopBarSlot } from '@/components/PresentationFoundation';
+import { useBusinessToday } from '@/lib/useBusinessToday';
 import { createClient } from '@/lib/supabase/client';
 import { loadUserMemberships, relatedClub, SELECTED_CLUB_COOKIE } from '@/lib/supabase/memberships';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
@@ -477,7 +479,10 @@ export function DashboardShell({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [toggleSidebar]);
 
-  function handleSelectClub(clubId: string) {
+  // A page with unsaved work (closing stock) is asked before the club changes under it.
+  const leaveGuard = useLeaveGuardRegistry();
+  async function handleSelectClub(clubId: string) {
+    if (clubId !== selectedClubId && !(await leaveGuard.confirmLeave())) return;
     setSelectedClubId(clubId);
     setSidebarOpen(false);
   }
@@ -512,6 +517,9 @@ export function DashboardShell({
     [email, fullName, profileRole, userId],
   );
 
+  // Date pickers mark and preset "today" as the club's business date, not the device's calendar day.
+  const pickerToday = useBusinessToday(businessDayStartHour);
+
   const clubContextValue = useMemo(
     () => ({
       account,
@@ -531,6 +539,8 @@ export function DashboardShell({
 
   return (
       <ClubContext.Provider value={clubContextValue}>
+      <LeaveGuardProvider value={leaveGuard}>
+      <PickerTodayProvider today={pickerToday}>
       <TopBarSlotProvider>
       <div className={cn('relative min-h-dvh overflow-x-clip bg-gray-50', bottomNavShown && 'max-lg:[--bottom-nav:calc(3.5rem+env(safe-area-inset-bottom))]')}>
         <a
@@ -670,6 +680,8 @@ export function DashboardShell({
         )}
       </div>
       </TopBarSlotProvider>
+      </PickerTodayProvider>
+      </LeaveGuardProvider>
       </ClubContext.Provider>
   );
 }

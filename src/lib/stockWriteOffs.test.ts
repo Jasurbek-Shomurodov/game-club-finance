@@ -9,7 +9,10 @@ import {
   formatWriteOffReason,
   isWriteOffAddition,
   maxWriteOffQuantity,
+  parseSavedStockAdjustmentState,
   parseWriteOffReason,
+  savedStockAdjustmentState,
+  stockAdjustmentStateChanged,
   StockWriteOffError,
   stockWriteOffRpcArgs,
   summarizeStockAdjustments,
@@ -348,5 +351,29 @@ describe('stockWriteOffRpcArgs', () => {
       .toMatchObject({ p_quantity: 0, p_note: null });
     expect(stockWriteOffRpcArgs('club-1', '2026-10-15', { productId: 'cola', kind: 'correction', quantity: 2.7 }))
       .toMatchObject({ p_kind: 'correction', p_quantity: 2, p_note: null });
+  });
+});
+
+describe('saved stock adjustment state (WO-R24)', () => {
+  const saved = savedStockAdjustmentState({ adjustment_quantity: '-3', adjustment_reason: 'expired', adjustment_recorded_at: '2026-12-12T10:00:00+00:00' });
+
+  it('reads a saved count, and no row as no adjustment', () => {
+    expect(saved).toEqual({ quantity: -3, reason: 'expired', recordedAt: '2026-12-12T10:00:00+00:00' });
+    expect(savedStockAdjustmentState(null)).toEqual({ quantity: 0, reason: '', recordedAt: null });
+  });
+
+  it('sees a save that left the adjustment as it was as no change', () => {
+    expect(stockAdjustmentStateChanged(saved, { ...saved })).toBe(false);
+    expect(stockAdjustmentStateChanged(saved, { ...saved, recordedAt: '2026-12-12T10:05:00+00:00' })).toBe(true);
+    expect(stockAdjustmentStateChanged(saved, { ...saved, quantity: -4 })).toBe(true);
+    expect(stockAdjustmentStateChanged(saved, { quantity: 0, reason: '', recordedAt: null })).toBe(true);
+  });
+
+  it('accepts only a well-formed state from a request', () => {
+    expect(parseSavedStockAdjustmentState(saved)).toEqual(saved);
+    expect(parseSavedStockAdjustmentState({ quantity: 0, reason: '', recordedAt: null })).toEqual({ quantity: 0, reason: '', recordedAt: null });
+    expect(parseSavedStockAdjustmentState(null)).toBeNull();
+    expect(parseSavedStockAdjustmentState({ quantity: '-3', reason: 'expired', recordedAt: null })).toBeNull();
+    expect(parseSavedStockAdjustmentState({ quantity: -3, reason: 'expired', recordedAt: 5 })).toBeNull();
   });
 });

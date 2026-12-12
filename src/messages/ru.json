@@ -714,6 +714,7 @@
       "toReserveSubmit": "Переложить в резерв",
       "toReserveTooMuch": "В собранном по этому способу только {amount}.",
       "toReserveNoProfit": "Прибыль владельца за этот месяц меньше этой суммы.",
+      "toReserveAlreadySaved": "Предыдущий перевод в резерв уже сохранён. Он показан сейчас.",
       "movedToReserveToast": "Переложено в резерв",
       "whereTitle": "Где деньги",
       "whereTodayHint": "Сегодня, {date}: в кассе, у сборщика и в резерве.",
@@ -1833,7 +1834,7 @@
     "poolRow": {
       "label": "Где деньги",
       "heldNow": "Сейчас",
-      "heldOn": "На {date}",
+      "heldOn": "На конец {date} · можно ещё забрать за {month}",
       "takenInMonth": "Владелец забрал за {month}: {amount}",
       "profitNotCollected": "Ещё не собрано · осталось забрать за {month}"
     },

@@ -12,7 +12,7 @@ describe('buildExpenseNotification', () => {
       paymentMethod: 'cash',
       paymentSource: 'bar',
     })).toBe([
-      '💸 Расход: 90 000 сум',
+      '💸 Расход: 90 000 UZS',
       'Бар · Еда / Напитки · Наличные · 14 ноября',
       'Izzatilla Ismatov: Кетчуп Майонез сосика салаты огурцы помидоры',
     ].join('\n'));
@@ -23,7 +23,7 @@ describe('buildExpenseNotification', () => {
       addedBy: 'Алишер', amount: 125000, category: 'repair', comment: null,
       date: '2026-09-01', paymentMethod: 'card', paymentSource: 'game_club',
     });
-    expect(message.split('\n')).toEqual(['💸 Расход: 125 000 сум', 'Игровой клуб · Ремонт · Карта · 1 сентября', 'Алишер']);
+    expect(message.split('\n')).toEqual(['💸 Расход: 125 000 UZS', 'Игровой клуб · Ремонт · Карта · 1 сентября', 'Алишер']);
   });
 
   it('leads a USD-account expense with its dollars and names the account, never a rate or its sums', () => {
@@ -55,7 +55,7 @@ describe('buildExpenseNotification', () => {
       paymentMethod: 'cash', paymentSource: 'game_club', fromReserve: true,
     });
     expect(message.split('\n')).toEqual([
-      '🏦 Расход из резерва: 3 000 000 сум',
+      '🏦 Расход из резерва: 3 000 000 UZS',
       'Резерв · Оборудование · Сумы · 18 ноября',
       'Owner: Два новых игровых компьютера',
     ]);

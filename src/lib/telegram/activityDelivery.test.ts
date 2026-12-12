@@ -90,8 +90,8 @@ describe('deliverActivityNotices', () => {
     expect(rpc).toHaveBeenCalledWith('claim_activity_notices', { p_club_id: CLUB, p_limit: 50 });
     expect(mocks.sendTelegramMessage.mock.calls.map(([options]) => [options.chatId, options.text.split('\n')[0]])).toEqual([
       ['-1001', '🆕 Новый товар бара: Cola'],
-      ['-2002', '🗑 Удалена недостача: 5 000 сум'],
-      ['-1001', '📦 Закупка бара: 16 000 сум'],
+      ['-2002', '🗑 Удалена недостача: 5 000 UZS'],
+      ['-1001', '📦 Закупка бара: 16 000 UZS'],
     ]);
     expect(mocks.sendTelegramMessage.mock.calls[0][0]).toMatchObject({ botToken: 'token', text: expect.stringMatching(/\nJasur$/) });
     expect(calls.find((call) => call.table === 'products')?.filters).toContainEqual(['eq', 'club_id', CLUB]);

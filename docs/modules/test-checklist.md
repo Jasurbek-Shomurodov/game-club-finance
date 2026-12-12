@@ -51,7 +51,7 @@ Does today's data for this club add up: seven quick consistency checks an owner 
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| TCHK-R14 | A viewer (or admin) opening `/test-checklist` lands on `/dashboard` and sees no checks; the command palette does not offer it to them. | `permissions.ts`, `DashboardShell.tsx`, `commands.ts` | `e2e: SYS-001` (viewer), `src/lib/commands.test.ts` |
+| TCHK-R14 | A viewer (or admin) opening `/test-checklist` lands on `/dashboard` and sees no checks; the command palette does not offer it to them. | `permissions.ts`, `DashboardShell.tsx`, `commands.ts` | `e2e: SYS-002` (viewer), `src/lib/commands.test.ts` |
 | TCHK-R15 | Checks run for the selected club when the user owns it, otherwise the first active club they own (the club line says which). Every query filters by that `club_id` and runs with the user's own server client, so RLS applies. | `TestChecklistPage.tsx` | gap |
 | TCHK-R16 | Multi-row reads use `fetchAllRows`, so more than 1,000 rows are never cut off. | `TestChecklistPage.tsx` | gap |
 

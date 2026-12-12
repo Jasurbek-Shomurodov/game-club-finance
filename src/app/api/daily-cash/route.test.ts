@@ -133,7 +133,7 @@ describe('PATCH /api/daily-cash', () => {
     expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ cash_income: 2_234_000, date: entry.date }));
     expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({
       chatId: '-1001',
-      text: expect.stringMatching(/✏️ Изменена выручка: 2 234 000 сум[\s\S]*Наличные: 2 134 000 → 2 234 000[\s\S]*Изменил\(а\) Alisher/),
+      text: expect.stringMatching(/✏️ Изменена выручка: 2 234 000 UZS[\s\S]*Наличные: 2 134 000 → 2 234 000[\s\S]*Изменил\(а\) Alisher/),
     }));
   });
 

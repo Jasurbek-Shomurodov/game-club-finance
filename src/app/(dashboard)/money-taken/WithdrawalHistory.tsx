@@ -107,7 +107,7 @@ function historyEntry(row: HistoryRow) {
 interface WithdrawalHistoryProps {
   /** Newest month first, newest entry first within a month. */
   rows: readonly HistoryRow[];
-  /** The club's current business month (YYYY-MM); only the month before it starts expanded. */
+  /** The club's current business month (YYYY-MM): names this and last month in the summary. Every month starts collapsed. */
   currentMonth: string;
   withdrawals: readonly OwnerWithdrawal[];
   /** Taken from the reserve (218): a month card shows their total apart, never in what was withdrawn. */

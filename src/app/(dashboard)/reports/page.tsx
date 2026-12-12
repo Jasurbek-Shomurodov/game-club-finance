@@ -1,9 +1,8 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
-import { SkeletonStatus } from '@/components/PresentationFoundation';
 import { collectedHref } from '@/lib/detailLinks';
 import ReportsPage from './ReportsPage';
-import { ReportsSkeleton } from './ReportsSkeleton';
+import { ReportsRouteSkeleton } from './ReportsRouteSkeleton';
 
 export default async function Page({
   searchParams,
@@ -17,7 +16,7 @@ export default async function Page({
   // The fallback has the shape of the tab the link opens.
   const skeletonView = view === 'writeOffs' ? view : 'closeout';
   return (
-    <Suspense fallback={<SkeletonStatus><ReportsSkeleton view={skeletonView} /></SkeletonStatus>}>
+    <Suspense fallback={<ReportsRouteSkeleton view={skeletonView} />}>
       <ReportsPage requestedFrom={from} requestedTo={to} requestedCategory={category} requestedSource={source} requestedView={view} />
     </Suspense>
   );

@@ -137,3 +137,15 @@ export function canReadStockCounts(role: UserRole, explicitAccess: unknown): boo
 export function canReadFinancialTotals(role: UserRole, explicitAccess: unknown): boolean {
   return (['dashboard', 'reports', 'owner_profit'] as const).some((key) => canAccessFeature(role, explicitAccess, key));
 }
+
+/** Mirrors `get_finance_report_snapshot`'s check (migration 156); keep the two in step. */
+export const FINANCE_REPORT_SNAPSHOT_FEATURES = ['dashboard', 'reports'] as const satisfies readonly FeatureKey[];
+
+/**
+ * Whether the member may call `get_finance_report_snapshot`. Owner Profit alone
+ * reads the profit inputs (RLS lets it) but not through that function, which
+ * refuses it: such a member reads the ledgers directly (CASH-R09).
+ */
+export function canReadFinanceReportSnapshot(role: UserRole, explicitAccess: unknown): boolean {
+  return FINANCE_REPORT_SNAPSHOT_FEATURES.some((key) => canAccessFeature(role, explicitAccess, key));
+}

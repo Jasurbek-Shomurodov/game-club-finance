@@ -22,7 +22,7 @@ export { ClubLogo, DEFAULT_CLUB_LOGO } from './ClubLogo';
 export { CategoryIcon, type CategoryIconTone } from './CategoryIcon';
 export { Badge, type BadgeVariant } from './Badge';
 export { Button, ButtonLink, buttonClassName, type ButtonProps, type ButtonVariant, type ButtonSize } from './Button';
-export { DatePicker, DateRangePicker, MonthPicker } from './CalendarPicker';
+export { DatePicker, DateRangePicker, MonthPicker, PickerTodayProvider } from './CalendarPicker';
 export { Card, CardBody, CardFooter, CardHeader, SectionHeading } from './Card';
 export { ConfirmDialog, useConfirm } from './ConfirmDialog';
 export { DataTable, type DataTableColumn, type DataTableGroup, type DataTableProps } from './DataTable';

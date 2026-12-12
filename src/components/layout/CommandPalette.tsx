@@ -17,6 +17,7 @@ import { EMPTY_COMMAND_SEARCH, fetchCommandSearchData, type CommandSearchData } 
 import { formatCurrency } from '@/lib/formatters';
 import { Modal, SearchInput, TappableSurface } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
+import { useConfirmLeave } from './LeaveGuard';
 
 const ICONS: Record<string, ElementType> = {
   addExpense: ReceiptText,
@@ -65,6 +66,7 @@ interface CommandSurfaceProps {
 /** Labels the items in the current language and runs one: its form request first, then the navigation. */
 function useCommands(role: UserRole, featureAccess: FeatureKey[], onNavigate: (href: string) => void, onClose: () => void) {
   const router = useRouter();
+  const confirmLeave = useConfirmLeave();
   const tNav = useTranslations('nav');
   const tCommands = useTranslations('commands');
   // A tab of a page keeps the tab's own wording, read from its area's messages, under the page's name.
@@ -76,8 +78,13 @@ function useCommands(role: UserRole, featureAccess: FeatureKey[], onNavigate: (h
   const actions = useMemo(() => quickActions(role, featureAccess), [role, featureAccess]);
   const pages = useMemo(() => commandPages(role, featureAccess), [role, featureAccess]);
 
-  function open(href: string, before?: () => void) {
+  async function open(href: string, before?: () => void) {
     onClose();
+    // A page with unsaved work is asked first (LeaveGuard); declining stays on it. An item for the
+    // page already open (same path and query) leaves nothing, so it is not asked.
+    const target = new URL(href, window.location.href);
+    const samePage = target.pathname === window.location.pathname && target.search === window.location.search;
+    if (!samePage && !(await confirmLeave())) return;
     before?.();
     onNavigate(href);
     router.push(href);

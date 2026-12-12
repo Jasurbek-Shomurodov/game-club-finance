@@ -4,8 +4,10 @@ import {
   deleteMoneyCollection,
   fetchBarDayFlows,
   fetchCollectedMoneyMoves,
+  fetchCollectedPaidExpenseIds,
   fetchCollectionBalances,
   isCollectedInsufficientError,
+  isReserveRequestReusedError,
   moveCollectedToReserve,
 } from './moneyCollections';
 
@@ -81,5 +83,49 @@ describe('isCollectedInsufficientError', () => {
     expect(isCollectedInsufficientError({ message: 'Insufficient collected money: cash would be negative by 5' })).toBe(true);
     expect(isCollectedInsufficientError({ message: 'other' })).toBe(false);
     expect(isCollectedInsufficientError(null)).toBe(false);
+  });
+});
+
+describe('isReserveRequestReusedError', () => {
+  it('knows the 201 refusal of a reused request id by message or hint', () => {
+    expect(isReserveRequestReusedError({ message: 'This request has already been used for a different reserve entry.' })).toBe(true);
+    expect(isReserveRequestReusedError({ hint: 'reserve_request_reused' })).toBe(true);
+    expect(isReserveRequestReusedError({ message: 'This request has already been used for a different entry.' })).toBe(false);
+    expect(isReserveRequestReusedError(null)).toBe(false);
+  });
+});
+
+describe('fetchCollectedPaidExpenseIds', () => {
+  const table = (result: { data: unknown; error: { code?: string; message: string } | null }) => {
+    const calls: unknown[][] = [];
+    const query = {
+      select: (...args: unknown[]) => { calls.push(['select', ...args]); return query; },
+      eq: (...args: unknown[]) => { calls.push(['eq', ...args]); return query; },
+      in: (...args: unknown[]) => { calls.push(['in', ...args]); return Promise.resolve(result); },
+    };
+    const from = vi.fn(() => query);
+    return { supabase: { from } as unknown as SupabaseClient, from, calls };
+  };
+
+  it('reads only the club\'s expenses collected money paid, among the ids asked for', async () => {
+    const { supabase, from, calls } = table({ data: [{ id: 'e2' }], error: null });
+    await expect(fetchCollectedPaidExpenseIds(supabase, 'club-1', ['e1', 'e2', 'e1'])).resolves.toEqual(new Set(['e2']));
+    expect(from).toHaveBeenCalledWith('expenses');
+    expect(calls).toEqual([
+      ['select', 'id'],
+      ['eq', 'club_id', 'club-1'],
+      ['eq', 'paid_from_collected', true],
+      ['in', 'id', ['e1', 'e2']],
+    ]);
+  });
+
+  it('asks nothing for no ids, and reads a database before 169 as nothing paid from collected money', async () => {
+    const none = table({ data: [], error: null });
+    await expect(fetchCollectedPaidExpenseIds(none.supabase, 'club-1', [])).resolves.toEqual(new Set());
+    expect(none.from).not.toHaveBeenCalled();
+    const old = table({ data: null, error: { code: '42703', message: 'column expenses.paid_from_collected does not exist' } });
+    await expect(fetchCollectedPaidExpenseIds(old.supabase, 'club-1', ['e1'])).resolves.toEqual(new Set());
+    const failed = table({ data: null, error: { code: '500', message: 'boom' } });
+    await expect(fetchCollectedPaidExpenseIds(failed.supabase, 'club-1', ['e1'])).rejects.toMatchObject({ message: 'boom' });
   });
 });

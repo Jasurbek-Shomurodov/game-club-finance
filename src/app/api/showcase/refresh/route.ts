@@ -25,15 +25,48 @@ async function pingSearchEngines() {
 }
 
 /**
+ * Whether the signed-in user may edit some club's public page: an owner of a
+ * club, or a member granted the `showcase` feature (the same rule as the
+ * showcase pages, `current_user_can_access_club_feature`). Null when the
+ * check itself failed.
+ */
+async function canEditSomeShowcase(supabase: Awaited<ReturnType<typeof createClient>>, userId: string): Promise<boolean | null> {
+  const { data: memberships, error } = await supabase
+    .from('club_memberships')
+    .select('club_id, role')
+    .eq('user_id', userId);
+  if (error) return null;
+  const rows = (memberships ?? []) as { club_id: string; role: string | null }[];
+  if (rows.some((row) => row.role === 'owner')) return true;
+  for (const row of rows) {
+    const { data: allowed, error: accessError } = await supabase.rpc('current_user_can_access_club_feature', {
+      p_club_id: row.club_id,
+      p_feature_key: 'showcase',
+    });
+    if (accessError) return null;
+    if (allowed === true) return true;
+  }
+  return false;
+}
+
+/**
  * Clears the cached public page reads after an owner saves a showcase or brand
  * page, so the public site shows the change on the next visit instead of
  * within the cache's minute, and asks search engines to recrawl them (IndexNow).
- * Clearing is harmless, so any signed-in user may.
+ * Only someone who can edit a public page may: an owner of a club or a member
+ * granted the Public page (`showcase`); anyone else gets 403 and nothing is
+ * cleared or pinged (SHOW, qa 2026-12-12).
  */
 export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
+  const allowed = await canEditSomeShowcase(supabase, user.id);
+  if (allowed === null) {
+    console.error('[showcase-refresh] access check failed', { userId: user.id });
+    return Response.json({ code: 'SERVER_ERROR' }, { status: 500 });
+  }
+  if (!allowed) return Response.json({ code: 'FORBIDDEN' }, { status: 403 });
   revalidateTag(PUBLIC_SHOWCASE_TAG, { expire: 0 });
   after(pingSearchEngines);
   return new Response(null, { status: 204 });

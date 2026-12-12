@@ -7,7 +7,7 @@ const TODAY = '2026-11-15';
 describe('buildSalaryNotification', () => {
   it('describes a salary payment with its source, method, date and comment', () => {
     expect(buildSalaryNotification({ ...base, event: 'payment', amount: 150000, date: '2026-10-01', comment: 'аванс', paymentMethod: 'cash', paymentSource: 'bar' }).split('\n')).toEqual([
-      '💵 Зарплата Izzat: 150 000 сум',
+      '💵 Зарплата Izzat: 150 000 UZS',
       'Бар · Наличные · 1 октября',
       'Owner: аванс',
     ]);
@@ -15,17 +15,17 @@ describe('buildSalaryNotification', () => {
 
   it('describes an advance like a payment, under its own title', () => {
     expect(buildSalaryNotification({ ...base, event: 'advance', amount: 500000, date: '2026-10-03', comment: null, paymentMethod: 'terminal', paymentSource: 'game_club' }).split('\n')).toEqual([
-      '💸 Аванс Izzat: 500 000 сум',
+      '💸 Аванс Izzat: 500 000 UZS',
       'Игровой клуб · Терминал · 3 октября',
       'Owner',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'advance', amount: 500000, date: '2026-10-03', reason: 'ошибка' }).split('\n')[0])
-      .toBe('🗑 Удалён аванс Izzat: 500 000 сум');
+      .toBe('🗑 Удалён аванс Izzat: 500 000 UZS');
   });
 
   it('names the reserve and collected money the way an expense notice does (212)', () => {
     expect(buildSalaryNotification({ ...base, event: 'payment', amount: 150000, date: '2026-10-01', comment: null, paymentMethod: 'cash', paymentSource: 'game_club', paidFrom: 'reserve' }).split('\n')).toEqual([
-      '💵 Зарплата Izzat: 150 000 сум',
+      '💵 Зарплата Izzat: 150 000 UZS',
       'Резерв · Сумы · 1 октября',
       'Owner',
     ]);
@@ -37,25 +37,25 @@ describe('buildSalaryNotification', () => {
 
   it('describes a loan like a payment under its own title, and a repayment by how it came back', () => {
     expect(buildSalaryNotification({ ...base, event: 'loan', amount: 9000000, date: '2026-12-03', comment: 'до января', paymentMethod: 'cash', paymentSource: 'bar' }).split('\n')).toEqual([
-      '🤝 Заём сотруднику Izzat: 9 000 000 сум',
+      '🤝 Заём сотруднику Izzat: 9 000 000 UZS',
       'Бар · Наличные · 3 декабря',
       'Owner: до января',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'loan_repayment', amount: 1000000, date: '2026-12-10', comment: null, repaidFrom: 'salary' }).split('\n')).toEqual([
-      '↩️ Возврат долга Izzat: 1 000 000 сум',
+      '↩️ Возврат долга Izzat: 1 000 000 UZS',
       'удержано из зарплаты · 10 декабря',
       'Owner',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'loan_repayment', amount: 500000, date: '2026-12-10', comment: null, repaidFrom: 'owner' })).toContain('передано владельцу');
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan', amount: 9000000, date: '2026-12-03', reason: 'ошибка' }).split('\n')[0])
-      .toBe('🗑 Удалён заём Izzat: 9 000 000 сум');
+      .toBe('🗑 Удалён заём Izzat: 9 000 000 UZS');
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'loan_repayment', amount: 500000, date: '2026-12-10', reason: 'ошибка' }).split('\n')[0])
-      .toBe('🗑 Удалён возврат долга Izzat: 500 000 сум');
+      .toBe('🗑 Удалён возврат долга Izzat: 500 000 UZS');
     // A bar shortage charged to the employee (migration 215) names itself when deleted.
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'shortage_charge', amount: 1250000, date: '2026-12-08', reason: 'ошибка' }).split('\n')[0])
-      .toBe('🗑 Удалена недостача на сотрудника Izzat: 1 250 000 сум');
+      .toBe('🗑 Удалена недостача на сотрудника Izzat: 1 250 000 UZS');
     expect(buildSalaryNotification({ ...base, branch: 'Амир Темур', event: 'entry_deleted', kind: 'shortage_charge', amount: 1250000, date: '2026-12-08', reason: 'нашлось' }).split('\n')[0])
-      .toBe('🗑 Удалена недостача на сотрудника · Амир Темур · Izzat: 1 250 000 сум');
+      .toBe('🗑 Удалена недостача на сотрудника · Амир Темур · Izzat: 1 250 000 UZS');
     expect(isStaffSalaryNotice({ event: 'loan' })).toBe(false);
     expect(isStaffSalaryNotice({ event: 'loan_repayment' })).toBe(false);
   });
@@ -66,9 +66,9 @@ describe('buildSalaryNotification', () => {
   });
   it('gives bonuses and fines only their date', () => {
     expect(buildSalaryNotification({ ...base, event: 'bonus', amount: 1000, date: '2026-10-01', comment: null }).split('\n')).toEqual([
-      '🎁 Премия Izzat: 1 000 сум', '1 октября', 'Owner',
+      '🎁 Премия Izzat: 1 000 UZS', '1 октября', 'Owner',
     ]);
-    expect(buildSalaryNotification({ ...base, event: 'fine', amount: 1000, date: '2026-10-01', comment: 'опоздание' })).toContain('⚠️ Штраф Izzat: 1 000 сум');
+    expect(buildSalaryNotification({ ...base, event: 'fine', amount: 1000, date: '2026-10-01', comment: 'опоздание' })).toContain('⚠️ Штраф Izzat: 1 000 UZS');
   });
 
   it('reports KPI, salary and activation changes with a date', () => {
@@ -78,7 +78,7 @@ describe('buildSalaryNotification', () => {
       'Owner',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'salary_changed', salaryType: 'monthly', amount: 3000000, date: '2026-10-01' }).split('\n')).toEqual([
-      '💼 Новая зарплата: Izzat', '3 000 000 сум в месяц · с 1 октября', 'Owner',
+      '💼 Новая зарплата: Izzat', '3 000 000 UZS в месяц · с 1 октября', 'Owner',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'deactivated' }, TODAY)).toBe('⏸ Сотрудник деактивирован: Izzat\nС 15 ноября\nOwner');
     expect(buildSalaryNotification({ ...base, event: 'activated', date: '2026-09-15' })).toContain('С 15 сентября');
@@ -94,7 +94,7 @@ describe('buildSalaryNotification', () => {
   it('announces a new employee with terms', () => {
     expect(buildSalaryNotification({ ...base, event: 'employee_added', role: 'Manager', salaryType: 'daily', amount: 100000, kpi: 3, kpiSettings: { basis: 'overall_profit', gameClub: true, bar: true }, date: '2026-10-01' }).split('\n')).toEqual([
       '👤 Новый сотрудник: Izzat',
-      'Менеджер · 100 000 сум в день · с 1 октября',
+      'Менеджер · 100 000 UZS в день · с 1 октября',
       'KPI 3% от общей прибыли (ежедневно) · Игровой клуб + Бар',
       'Owner',
     ]);
@@ -103,7 +103,7 @@ describe('buildSalaryNotification', () => {
 
   it('describes deleted payroll records with the date and reason', () => {
     expect(buildSalaryNotification({ ...base, event: 'entry_deleted', kind: 'payment', amount: 500000, date: '2026-10-02', reason: 'Paid twice' }).split('\n')).toEqual([
-      '🗑 Удалена зарплата Izzat: 500 000 сум', '2 октября · причина: Paid twice', 'Удалил(а) Owner',
+      '🗑 Удалена зарплата Izzat: 500 000 UZS', '2 октября · причина: Paid twice', 'Удалил(а) Owner',
     ]);
     expect(buildSalaryNotification({ ...base, event: 'rate_deleted', effectiveDate: '2026-10-01', reason: 'Wrong rate' })).toContain('Действовало с 1 октября · причина: Wrong rate');
     expect(buildSalaryNotification({ ...base, event: 'employee_deleted', reason: 'Left the club' }, TODAY)).toContain('15 ноября · причина: Left the club');
@@ -112,14 +112,14 @@ describe('buildSalaryNotification', () => {
   it('names the branch after the title of a bonus, a fine and their deletions in a shared staff group', () => {
     const branch = 'Амир Темур';
     expect(buildSalaryNotification({ ...base, branch, event: 'bonus', amount: 1000, date: '2026-10-01', comment: null }).split('\n')).toEqual([
-      '🎁 Премия · Амир Темур · Izzat: 1 000 сум', '1 октября', 'Owner',
+      '🎁 Премия · Амир Темур · Izzat: 1 000 UZS', '1 октября', 'Owner',
     ]);
     expect(buildSalaryNotification({ ...base, branch, event: 'fine', amount: 1000, date: '2026-10-01', comment: null }).split('\n')[0])
-      .toBe('⚠️ Штраф · Амир Темур · Izzat: 1 000 сум');
+      .toBe('⚠️ Штраф · Амир Темур · Izzat: 1 000 UZS');
     expect(buildSalaryNotification({ ...base, branch, event: 'entry_deleted', kind: 'fine', amount: 1000, date: '2026-10-01', reason: 'ошибка' }).split('\n')[0])
-      .toBe('🗑 Удалён штраф · Амир Темур · Izzat: 1 000 сум');
+      .toBe('🗑 Удалён штраф · Амир Темур · Izzat: 1 000 UZS');
     expect(buildSalaryNotification({ ...base, branch: null, event: 'bonus', amount: 1000, date: '2026-10-01', comment: null }).split('\n')[0])
-      .toBe('🎁 Премия Izzat: 1 000 сум');
+      .toBe('🎁 Премия Izzat: 1 000 UZS');
   });
 });
 

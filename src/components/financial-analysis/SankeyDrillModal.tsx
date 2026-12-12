@@ -37,6 +37,8 @@ export interface SankeyDrillModalProps {
   periodLabel: string;
   locale: string;
   currency: string;
+  /** Whether the member may open a page; the Details link is left out for one they may not (DASH-R40, FA-R30). */
+  canOpen?: (path: string) => boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export function SankeyDrillModal({
   periodLabel,
   locale,
   currency,
+  canOpen,
 }: SankeyDrillModalProps) {
   const t = useTranslations('financialAnalysis');
   const tc = useTranslations('common');
@@ -73,6 +76,9 @@ export function SankeyDrillModal({
     () => (current?.kind === 'category' && !groups ? drillExpenseRows(current, ledgers.expenseRows) : null),
     [current, groups, ledgers.expenseRows],
   );
+
+  const detailsTarget = current ? drillDetailsHref(current, range) : null;
+  const detailsHref = detailsTarget && (!canOpen || canOpen(detailsTarget.split('?')[0])) ? detailsTarget : null;
 
   const nodes = (list: DrillNode[] | undefined) => new Map((list ?? []).map((node, index) => [node.key, { node, index }]));
   const sources = nodes(sankey?.sources);
@@ -104,15 +110,17 @@ export function SankeyDrillModal({
                 {tc('back')}
               </Button>
             ) : <span />}
-            {/* Opens the page behind this flow with its period and category filters applied. */}
-            <ButtonLink
-              href={drillDetailsHref(current, range)}
-              variant="secondary"
-              size="sm"
-              iconRight={<ArrowRight size={15} aria-hidden="true" />}
-            >
-              {td('details')}
-            </ButtonLink>
+            {/* Opens the page behind this flow with its period and category filters applied, when the member may open it. */}
+            {detailsHref ? (
+              <ButtonLink
+                href={detailsHref}
+                variant="secondary"
+                size="sm"
+                iconRight={<ArrowRight size={15} aria-hidden="true" />}
+              >
+                {td('details')}
+              </ButtonLink>
+            ) : <span />}
           </div>
           {current.kind === 'payment' ? (
             <PaymentDetails

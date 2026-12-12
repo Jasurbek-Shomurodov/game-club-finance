@@ -8,10 +8,10 @@ describe('buildCashShortageNotification', () => {
       addedBy: 'Jasurbek', date: '2026-11-11', source: 'game_club', method: 'cash', amount: 300_000,
       reason: 'stolen', employee: 'Izzat', recovered: 100_000, comment: 'Не хватило при вечерней сдаче смены',
     }).split('\n')).toEqual([
-      '⚠️ Недостача: 300 000 сум',
+      '⚠️ Недостача: 300 000 UZS',
       'Игровой клуб · Наличные · 11 ноября',
       'Украдено · ответственный: Izzat',
-      'Удержано из зарплаты 100 000 · потеряно 200 000 сум',
+      'Удержано из зарплаты 100 000 · потеряно 200 000 UZS',
       'Jasurbek: Не хватило при вечерней сдаче смены',
     ]);
   });

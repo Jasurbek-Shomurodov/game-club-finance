@@ -48,13 +48,16 @@ interface Options {
   onKassaClick?: () => void;
   onSelectMethod?: (method: PaymentMethodFigure) => void;
   onSelectUsd?: () => void;
+  loading?: boolean;
+  reserveExpected?: boolean;
 }
 
-function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {} }: Options = {}): string {
+function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {}, loading = false, reserveExpected = false }: Options = {}): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={messages}>
       <MoneyWhereabouts
-        loading={false}
+        loading={loading}
+        reserveExpected={reserveExpected}
         title="Where the money is"
         kassa={kassa}
         collected={collected}
@@ -114,6 +117,12 @@ beforeEach(() => {
 });
 
 describe('MoneyWhereabouts', () => {
+  it('keeps the reserve\'s place in its loading tiles for an owner only (REP-R66)', () => {
+    const tallTiles = (html: string) => html.match(/\bh-80\b/g)?.length ?? 0;
+    expect(tallTiles(render(adminHolds(gameClub, null), { loading: true, reserveExpected: true }))).toBe(3);
+    expect(tallTiles(render(adminHolds(gameClub, null), { loading: true }))).toBe(2);
+  });
+
   it('lists each method under "With the admin" and under "Collected", with its amount', () => {
     const { admin, collected: collectedTile } = tiles(render(adminHolds(gameClub, null)));
     for (const { label, method } of methods) {

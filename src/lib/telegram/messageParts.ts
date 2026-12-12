@@ -18,9 +18,10 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
 export const SOURCE_LABELS: Record<string, string> = { game_club: 'Игровой клуб', bar: 'Бар' };
 
 export const noticeDate = (iso: string) => formatDateShort(iso, 'ru');
-export const sum = (value: number) => `${formatCurrency(value)} сум`;
+/** A whole-UZS amount, written "UZS" as the daily report writes it; the words around it stay Russian. */
+export const sum = (value: number) => `${formatCurrency(value)} UZS`;
 /** A unit price, keeping its fractions (a weighted-average cost). */
-export const unitSum = (value: number) => `${formatUnitCurrency(value)} сум`;
+export const unitSum = (value: number) => `${formatUnitCurrency(value)} UZS`;
 /** A stock quantity: whole units, or up to two decimals. */
 export const units = (value: number) => `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)} шт.`;
 export const method = (value: string | null | undefined) => (value ? PAYMENT_METHOD_LABELS[value] ?? value : '—');

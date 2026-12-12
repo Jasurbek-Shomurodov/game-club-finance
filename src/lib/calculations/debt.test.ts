@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  calculateRemainingDebt, canManageDebts, classifyDebtPaymentInsertError, debtAgeDays, debtPersonKey, debtsWithInvalidBalance, getDebtStatus,
+  calculateRemainingDebt, canManageDebts, classifyDebtPaymentInsertError, debtAgeDays, isOverdueDebtAge, debtPersonKey, debtsWithInvalidBalance, getDebtStatus,
   latestPaymentDateByDebt, openDebtsByPerson, isNewDebtor, sortOpenDebts, suggestDebtors, summarizeDebts,
 } from './debt';
 
@@ -111,6 +111,16 @@ describe('debtAgeDays', () => {
   it('is never negative or NaN', () => {
     expect(debtAgeDays('2026-11-20', '2026-11-17')).toBe(0);
     expect(debtAgeDays('', '2026-11-17')).toBe(0);
+  });
+});
+
+describe('isOverdueDebtAge', () => {
+  it('flags a debt only once it is over 30 days old, as the "over 30 days" count says', () => {
+    expect(isOverdueDebtAge(29)).toBe(false);
+    expect(isOverdueDebtAge(30)).toBe(false);
+    expect(isOverdueDebtAge(31)).toBe(true);
+    expect(isOverdueDebtAge(debtAgeDays('2026-11-12', '2026-12-12'))).toBe(false);
+    expect(isOverdueDebtAge(debtAgeDays('2026-11-11', '2026-12-12'))).toBe(true);
   });
 });
 

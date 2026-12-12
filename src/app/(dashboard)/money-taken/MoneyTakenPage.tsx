@@ -416,8 +416,18 @@ export default function MoneyTakenPage() {
     : pool === 'reserve'
       ? reserveLimit
       : /^\d{4}-(0[1-9]|1[0-2])$/.test(form.month) ? profitWithdrawable : 0);
-  /** Month profit's limit is not known yet (collected money loading or failed): no clamp, check or offer from it. */
-  const limitUnknown = pool === 'profit' && profitUnknown;
+  /** What collected money holds is not known yet (loading, or its read failed). */
+  const collectedUnknown = collectedQuery.loading || collectedQuery.error;
+  /**
+   * The chosen pool's limit is not known yet: month profit while collected money is unknown,
+   * collected money while its balances are, the reserve while its holdings are (loading or
+   * failed). No clamp, check or offer from it, so a typed amount is never rewritten to 0 (OWN-R25).
+   */
+  const limitUnknown = pool === 'profit'
+    ? profitUnknown
+    : pool === 'collected'
+      ? collectedUnknown
+      : pool === 'reserve' && (poolHoldings.reserve.loading || poolHoldings.reserve.error);
 
   useEffect(() => {
     // While collected money is unknown the picker keeps its choice.
@@ -435,15 +445,15 @@ export default function MoneyTakenPage() {
     setForm((current) => (current.source === 'all' ? { ...current, source: 'game_club' } : current));
   }, [allBlocked]);
 
-  // A collected line with nothing to give is never kept selected.
+  // A collected line with nothing to give is never kept selected; while collected money is unknown it keeps its choice.
   useEffect(() => {
-    if (pool !== 'collected') return;
+    if (pool !== 'collected' || collectedUnknown) return;
     setForm((current) => {
       if (current.line && (collectedLimits[current.line] ?? 0) > 0) return current;
       const next = collectedLines.find((line) => (collectedLimits[line] ?? 0) > 0) ?? '';
       return next === current.line ? current : { ...current, line: next };
     });
-  }, [collectedLimits, collectedLines, pool]);
+  }, [collectedLimits, collectedLines, collectedUnknown, pool]);
 
   useEffect(() => {
     // A typed amount waits for the limit instead of being cleared against an unknown one.
@@ -1069,10 +1079,17 @@ export default function MoneyTakenPage() {
 
   const reserveHeld = reserveBalances(reserveEntries, reserveExpenses, reserveWithdrawals);
   const reserveActionsDisabled = loading || !!error || reserveBusy !== null || saving !== null;
-  // Everything still left of the month on each side; Game Club is split over its methods.
+  // Everything of the month's profit left outside collected money on each side (OWN-R31): money
+  // sitting in collected money is its own pool and is never offered here. Game Club is split over
+  // its methods; nothing is offered while collected money is unknown.
   const depositAllPlan = {
-    game_club: planGameClubDepositAll(methodBreakdown.methods, monthlyBalance?.gameClub.available ?? 0),
-    bar: wholeSumLimit(monthlyBalance?.bar.available ?? 0),
+    game_club: profitOutside
+      ? planGameClubDepositAll(
+        methodBreakdown.methods.map((row) => ({ method: row.method, available: profitOutside.methods[row.method] ?? 0 })),
+        profitOutside.gameClub,
+      )
+      : [],
+    bar: profitOutside ? wholeSumLimit(profitOutside.bar) : 0,
   };
   const depositAllAmounts: Record<OwnerWithdrawalSource, number> = {
     game_club: depositAllPlan.game_club.reduce((sum, row) => sum + row.amount, 0),
@@ -1176,7 +1193,7 @@ export default function MoneyTakenPage() {
             held: collectedHeld,
             showBar: collectedDate >= BAR_BALANCE_START,
             taken: poolWithdrawalsSupported ? collectedWithdrawnForMonth(withdrawals, form.month) : null,
-            heldOn: collectedDate === businessToday ? null : formatDateOnly(collectedDate, locale),
+            heldOn: collectedDate === businessToday ? null : { date: formatDateOnly(collectedDate, locale), month: formatYearMonth(form.month, locale) },
             href: collectedHref(monthBounds),
           }
           : null;

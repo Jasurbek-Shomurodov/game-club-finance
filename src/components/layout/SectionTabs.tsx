@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { SegmentedControl } from '@/components/PresentationFoundation';
 import { SECTION_TABS_LABEL, activeSectionTab, sectionTabs, type TabSection } from '@/lib/navigation';
 import { useClub } from './DashboardShell';
+import { useConfirmLeave } from './LeaveGuard';
 
 export interface SectionTabsOptions {
   /**
@@ -30,6 +31,7 @@ export function SectionTabs({ section, active: activeOverride, onSelect }: { sec
   const t = useTranslations() as unknown as (key: string) => string;
   const router = useRouter();
   const pathname = usePathname();
+  const confirmLeave = useConfirmLeave();
   const { role, featureAccess } = useClub();
   const tabs = sectionTabs(section, role, featureAccess);
   const active = activeOverride && tabs.some((tab) => tab.href === activeOverride) ? activeOverride : activeSectionTab(tabs, pathname);
@@ -42,8 +44,10 @@ export function SectionTabs({ section, active: activeOverride, onSelect }: { sec
       label={t(`${label.ns}.${label.key}`)}
       options={tabs.map((tab) => ({ value: tab.href, label: t(`${tab.labelNs ?? 'nav'}.${tab.labelKey}`) }))}
       value={active}
-      onChange={(href) => {
+      onChange={async (href) => {
         if (href === active) return;
+        // A page with unsaved work is asked first (LeaveGuard).
+        if (!(await confirmLeave())) return;
         if (onSelect?.(href) === true) return;
         router.push(href);
       }}

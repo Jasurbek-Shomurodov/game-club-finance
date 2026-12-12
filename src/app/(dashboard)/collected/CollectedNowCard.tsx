@@ -12,13 +12,16 @@ import { MoneyTilesSkeleton, moneyTilesGridClassName } from '../reports/ReportsS
 const VALUE_CURRENCY = 'text-xs tracking-normal text-gray-500';
 
 /**
- * What the collector holds today (`collectedHeldNow`), whatever period the page
- * shows: the Game Club total, then each method, then the bar's own tile (201),
- * which is never part of the total. The Game Club total is the figure
- * Reports' "Collected" card shows. The heading carries the ways to move it on
- * (pay an expense, move to the reserve); every tile opens the running ledger
- * behind it. The total's icon carries the collected pile's green and the bar
- * tile's the bar's orange; a figure still held stays in the warning tone.
+ * What the collector holds (`collectedHeldNow`) at the end of the page's period:
+ * today when the period reaches it, else the period's last day (the page names
+ * that day in the title). The Game Club total, then each method, then the bar's
+ * own tile (201), which is never part of the total. The Game Club total is the
+ * figure Reports' "Collected" card shows. The heading carries the ways to move
+ * it on (pay an expense, move to the reserve; only while the period reaches
+ * today); a tile that is not zero opens the running ledger behind it, a zero
+ * one stays plain. The total's icon carries the collected pile's green and the
+ * bar tile's the bar's orange; the total and the bar stay in the warning tone
+ * while they hold money, a method tile takes the tone of its amount.
  */
 export function CollectedNowCard({ loading, title, description, totalLabel, barLabel, held, methods, methodLabel, actions, onOpenLedger }: {
   loading: boolean;

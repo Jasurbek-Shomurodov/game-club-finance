@@ -38,7 +38,7 @@ How was this side's money left (cash left, not profit) made, day by day: what ca
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| MD-R11 | The range comes from `?from&to` (ISO dates); a missing or malformed bound becomes the club's business today (`useBusinessToday`); reversed bounds are swapped; a range running past today is cut at today (`rangeThrough`), so a running month shows through today. | `MoneyDetailsPage.tsx` | `src/lib/detailLinks.test.ts` (rangeThrough) / gap for the page |
+| MD-R11 | The range comes from `?from&to` (ISO dates); a missing, malformed or impossible bound (`2026-02-30`, `isoDateParam`) becomes the club's business today (`useBusinessToday`); reversed bounds are swapped; a range running past today is cut at today (`rangeThrough`), so a running month shows through today. | `MoneyDetailsPage.tsx` | `src/lib/detailLinks.test.ts` (rangeThrough), `src/lib/utils.test.ts` (isoDateParam) / gap for the page |
 | MD-R12 | The picker's max is the business today. A range picked here wins and rewrites `?from&to` without a server round trip; new URL props reset it. An untouched page follows the business day as it rolls over. | `MoneyDetailsPage.tsx` | gap |
 
 ### Actions and forms

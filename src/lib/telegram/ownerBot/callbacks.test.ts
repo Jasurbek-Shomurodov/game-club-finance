@@ -49,7 +49,7 @@ describe('handleOwnerBotCallback', () => {
     const { supabase, rpcCalls } = setup();
     const reply = await handleOwnerBotCallback(supabase, press('menu', LINE), { now: NOW });
     expect(reply.answer).toEqual({ text: '', showAlert: false });
-    expect(reply.edit?.text.split('\n').at(-1)).toBe('👉 💵 Наличные: 1 200 000 сум. Что сделали с этими деньгами?');
+    expect(reply.edit?.text.split('\n').at(-1)).toBe('👉 💵 Наличные: 1 200 000 UZS. Что сделали с этими деньгами?');
     expect(buttonsOf(reply)).toEqual([
       { action: 'collect', id: LINE }, { action: 'reserve', id: LINE }, { action: 'amount', id: LINE }, { action: 'back', id: LINE },
     ]);
@@ -59,8 +59,8 @@ describe('handleOwnerBotCallback', () => {
   it('opens the bar\'s submenu from the day row', async () => {
     const { supabase } = setup();
     const reply = await handleOwnerBotCallback(supabase, press('menu', DAY), { now: NOW });
-    expect(reply.edit?.text).toContain('🍺 Бар (продажи): 450 000 сум · ⏳ не отмечено');
-    expect(reply.edit?.text.split('\n').at(-1)).toBe('👉 🍺 Бар: 450 000 сум. Что сделали с этими деньгами?');
+    expect(reply.edit?.text).toContain('🍺 Бар (продажи): 450 000 UZS · ⏳ не отмечено');
+    expect(reply.edit?.text.split('\n').at(-1)).toBe('👉 🍺 Бар: 450 000 UZS. Что сделали с этими деньгами?');
     expect(buttonsOf(reply)).toEqual([
       { action: 'reserve', id: DAY }, { action: 'left', id: DAY }, { action: 'askreserve', id: DAY }, { action: 'back', id: DAY },
     ]);
@@ -86,7 +86,7 @@ describe('handleOwnerBotCallback', () => {
       }),
     });
     const reply = await handleOwnerBotCallback(supabase, press('reserve', LINE), { now: NOW });
-    expect(reply.edit?.text.split('\n').at(-1)).toBe('🏦 Переместить в резерв 1 200 000 сум · 💵 Наличные · Square?');
+    expect(reply.edit?.text.split('\n').at(-1)).toBe('🏦 Переместить в резерв 1 200 000 UZS · 💵 Наличные · Square?');
     expect(buttonsOf(reply)).toEqual([{ action: 'yes', id: CHOICE }, { action: 'no', id: CHOICE }]);
     expect(rpcCalls[0]).toEqual({ name: 'owner_bot_pick', args: { p_telegram_user_id: TELEGRAM, p_id: LINE, p_action: 'reserve' } });
 
@@ -114,11 +114,11 @@ describe('handleOwnerBotCallback', () => {
     });
     const reserve = await handleOwnerBotCallback(supabase, press('reserve', DAY), { now: NOW });
     expect(reserve.edit?.text.split('\n').slice(-2)).toEqual([
-      '🏦 Переместить в резерв 300 000 сум · 🍺 Бар · Square?',
-      'ℹ️ Не больше прибыли бара за месяц, поэтому меньше продаж дня (450 000 сум).',
+      '🏦 Переместить в резерв 300 000 UZS · 🍺 Бар · Square?',
+      'ℹ️ Не больше прибыли бара за месяц, поэтому меньше продаж дня (450 000 UZS).',
     ]);
     const left = await handleOwnerBotCallback(supabase, press('left', DAY), { now: NOW });
-    expect(left.edit?.text.split('\n').at(-1)).toBe('👌 Отметить, что 450 000 сум · 🍺 Бар · Square остались в баре?');
+    expect(left.edit?.text.split('\n').at(-1)).toBe('👌 Отметить, что 450 000 UZS · 🍺 Бар · Square остались в баре?');
     expect(buttonsOf(left)).toEqual([{ action: 'yes', id: CHOICE }, { action: 'no', id: CHOICE }]);
     expect(rpcCalls.map((call) => call.args.p_action)).toEqual(['reserve', 'left']);
   });
@@ -137,7 +137,7 @@ describe('handleOwnerBotCallback', () => {
     });
     const reply = await handleOwnerBotCallback(supabase, press('allreserve', DAY), { now: NOW });
     expect(reply.edit?.text.split('\n').slice(-4)).toEqual([
-      '🏦 Переместить всё в резерв · Square?', '💵 Наличные: 1 200 000 сум', '💳 Терминал: 700 000 сум', '💰 Всего: 1 900 000 сум',
+      '🏦 Переместить всё в резерв · Square?', '💵 Наличные: 1 200 000 UZS', '💳 Терминал: 700 000 UZS', '💰 Всего: 1 900 000 UZS',
     ]);
     expect(rpcCalls[0].args).toEqual({ p_telegram_user_id: TELEGRAM, p_id: DAY, p_action: 'all_reserve' });
   });
@@ -152,7 +152,7 @@ describe('handleOwnerBotCallback', () => {
       }),
     });
     const amount = await handleOwnerBotCallback(supabase, press('amount', LINE), { now: NOW });
-    expect(amount.edit?.text.split('\n').at(-1)).toBe('✏️ 💵 Наличные: часть от 1 200 000 сум. Что сделали с этой частью?');
+    expect(amount.edit?.text.split('\n').at(-1)).toBe('✏️ 💵 Наличные: часть от 1 200 000 UZS. Что сделали с этой частью?');
     expect(buttonsOf(amount)).toEqual([{ action: 'askcollect', id: LINE }, { action: 'askreserve', id: LINE }, { action: 'menu', id: LINE }]);
 
     const asked = await handleOwnerBotCallback(supabase, press('askcollect', LINE), { now: NOW });
@@ -160,7 +160,7 @@ describe('handleOwnerBotCallback', () => {
     expect(asked.edit?.text.startsWith('🏢 Square')).toBe(true);
     expect(asked.prompt).toEqual({
       promptId: PROMPT,
-      text: '✏️ Square · 💵 Наличные: сколько забрали?\n👇 Ответьте на это сообщение суммой до 1 200 000 сум.',
+      text: '✏️ Square · 💵 Наличные: сколько забрали?\n👇 Ответьте на это сообщение суммой до 1 200 000 UZS.',
     });
     expect(rpcCalls.at(-1)).toEqual({
       name: 'owner_bot_ask_amount',
@@ -195,8 +195,8 @@ describe('handleOwnerBotCallback', () => {
       }),
     });
     const reply = await handleOwnerBotCallback(supabase, press('yes', CHOICE), { now: NOW });
-    expect(reply.answer).toEqual({ text: '🏦 В резерве: Наличные 1 200 000 сум', showAlert: false });
-    expect(reply.edit?.text).toContain('💵 Наличные: 1 200 000 сум · 🏦 в резерве');
+    expect(reply.answer).toEqual({ text: '🏦 В резерве: Наличные 1 200 000 UZS', showAlert: false });
+    expect(reply.edit?.text).toContain('💵 Наличные: 1 200 000 UZS · 🏦 в резерве');
     expect(reply.edit?.keyboard?.inline_keyboard.map((row) => row.map((button) => button.text)))
       .toEqual([['💳 Терминал'], ['🍺 Бар'], ['↩️ Отменить: наличные в резерв']]);
     expect(rpcCalls[0]).toEqual({
@@ -213,8 +213,8 @@ describe('handleOwnerBotCallback', () => {
       }),
     });
     const reply = await handleOwnerBotCallback(supabase, press('undo', HANDOVER), { now: NOW });
-    expect(reply.answer).toEqual({ text: '↩️ Отменено: всё 1 900 000 сум', showAlert: false });
-    expect(reply.edit?.text).toContain('🏧 Карта: 0 сум (за день 300 000 сум) · 👌 в кассе ничего нет');
+    expect(reply.answer).toEqual({ text: '↩️ Отменено: всё 1 900 000 UZS', showAlert: false });
+    expect(reply.edit?.text).toContain('🏧 Карта: 0 UZS (за день 300 000 UZS) · 👌 в кассе ничего нет');
     expect(rpcCalls[0].name).toBe('owner_bot_undo_any');
   });
 
@@ -260,7 +260,7 @@ describe('handleOwnerBotCallback', () => {
     });
     const reply = await handleOwnerBotCallback(supabase, press('menu', LINE), { now: NOW });
     expect(reply.answer).toEqual({ text: refusalText('already_marked'), showAlert: true });
-    expect(reply.edit?.text).toContain('🏧 Карта: 300 000 сум · ✅ забрал');
+    expect(reply.edit?.text).toContain('🏧 Карта: 300 000 UZS · ✅ забрал');
   });
 
   it('still confirms a saved press when the day cannot be read again, leaving the message', async () => {
@@ -276,7 +276,7 @@ describe('handleOwnerBotCallback', () => {
       },
     });
     expect(await handleOwnerBotCallback(supabase, press('yes', CHOICE), { now: NOW }))
-      .toEqual({ answer: { text: '👌 Оставил в баре: 450 000 сум', showAlert: false }, edit: null });
+      .toEqual({ answer: { text: '👌 Оставил в баре: 450 000 UZS', showAlert: false }, edit: null });
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });
@@ -289,7 +289,7 @@ describe('handleOwnerBotCallback', () => {
       }),
     });
     const reply = await handleOwnerBotCallback(supabase, press('yes', CHOICE), { now: NOW });
-    expect(reply.answer).toEqual({ text: '↩️ Уже отменено: Наличные 1 200 000 сум', showAlert: false });
+    expect(reply.answer).toEqual({ text: '↩️ Уже отменено: Наличные 1 200 000 UZS', showAlert: false });
   });
 
   it('alerts a failure it cannot explain and logs it', async () => {

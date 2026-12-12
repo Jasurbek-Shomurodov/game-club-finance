@@ -6,7 +6,7 @@ describe('buildStockWriteOffNotice', () => {
     expect(buildStockWriteOffNotice({
       date: '2026-11-17', productName: 'Coca cola 0,5', kind: 'shortage', quantity: 3, cost: 17_502, note: 'не нашли на складе', by: 'Jasurbek',
     }).split('\n')).toEqual([
-      '🗑 Списание бара: 17 502 сум',
+      '🗑 Списание бара: 17 502 UZS',
       'Coca cola 0,5 · Недостача · 3 шт. · 17 ноября',
       'Себестоимость списана с прибыли бара',
       'Jasurbek: не нашли на складе',
@@ -27,7 +27,7 @@ describe('buildStockWriteOffNotice', () => {
     }).split('\n')).toEqual([
       '➕ Корректировка остатка бара: +2 шт.',
       'Snickers · больше ожидаемого · 17 ноября',
-      'По себестоимости 8 000 сум; прибыль бара не меняется',
+      'По себестоимости 8 000 UZS; прибыль бара не меняется',
       'A: нашли в коробке',
     ]);
   });

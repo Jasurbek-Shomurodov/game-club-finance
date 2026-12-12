@@ -37,6 +37,7 @@ import {
   fetchCollectedMoneyMoves,
   fetchExpenseCategories,
   isCollectedInsufficientError,
+  isReserveRequestReusedError,
   moveCollectedToReserve,
 } from '@/lib/supabase/moneyCollections';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
@@ -197,25 +198,49 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     void reload({ silent: true });
   }
 
-  /** Owner: move collected money into the reserve. Resolves to an error message, or null when saved. */
-  async function handleMoveToReserve(input: { method: CollectedLine; amount: number; date: string }): Promise<string | null> {
-    if (!isOwner || !selectedClubId) return tc('accessDeniedDescription');
+  /**
+   * Owner: move collected money into the reserve under the modal's request id (the RPC replays a
+   * stored id). Resolves to null when saved, or to the message and whether it was surely refused.
+   */
+  async function handleMoveToReserve(input: { id: string; method: CollectedLine; amount: number; date: string }): Promise<{ message: string; refused: boolean } | null> {
+    if (!isOwner || !selectedClubId) return { message: tc('accessDeniedDescription'), refused: true };
     const clubId = selectedClubId;
-    const { error } = await moveCollectedToReserve(createClient(), {
-      clubId,
-      id: crypto.randomUUID(),
-      date: input.date,
-      method: input.method,
-      amount: input.amount,
-      comment: null,
-    });
+    // Not a sure refusal: the retry keeps the id, and holdings reload so a move that did land shows.
+    const unsure = () => {
+      if (currentClubId.current === clubId) void reload({ silent: true });
+      return { message: tm('error'), refused: false };
+    };
+    let error: Awaited<ReturnType<typeof moveCollectedToReserve>>['error'];
+    try {
+      ({ error } = await moveCollectedToReserve(createClient(), {
+        clubId,
+        id: input.id,
+        date: input.date,
+        method: input.method,
+        amount: input.amount,
+        comment: null,
+      }));
+    } catch {
+      return unsure();
+    }
     if (error) {
       if (isCollectedInsufficientError(error)) {
         void reload({ silent: true });
-        return tm('toReserveTooMuch', { amount: `${formatCurrency(heldNow[input.method])} ${tc('currency')}` });
+        return { message: tm('toReserveTooMuch', { amount: `${formatCurrency(heldNow[input.method])} ${tc('currency')}` }), refused: true };
       }
-      if ((error as { hint?: string }).hint === 'reserve_exceeds_available') return tm('toReserveNoProfit');
-      return tm('error');
+      if ((error as { hint?: string }).hint === 'reserve_exceeds_available') return { message: tm('toReserveNoProfit'), refused: true };
+      if (isReserveRequestReusedError(error)) {
+        // The id is stored for an earlier try whose answer was lost and whose amount, line or date
+        // differed: that move is saved and stands, so show it instead of an error.
+        announceActivity(clubId);
+        if (currentClubId.current !== clubId) return null;
+        setMoveOpen(false);
+        showToast(tm('toReserveAlreadySaved'));
+        void reload({ silent: true });
+        return null;
+      }
+      // Anything else may be an answer lost on the way.
+      return unsure();
     }
     announceActivity(clubId);
     if (currentClubId.current !== clubId) return null;

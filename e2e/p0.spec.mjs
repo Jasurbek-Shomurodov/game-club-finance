@@ -22,6 +22,8 @@ test.describe('signed out', () => {
       const body = await response.text().catch(() => '');
       if (body.includes(clubs.arcade.id)) leaked.push(response.url());
     });
+    // The test database publishes no brand, so / opens the sign-in flow. The public pages' cache is keyed by the
+    // database (publicShowcase.ts), so a brand cached on this Mac from the real database cannot answer here.
     await page.goto('/');
     await expect(page).toHaveURL(/\/login$/);
     await page.goto('/debts');
@@ -1298,6 +1300,13 @@ test('DASH-010 the month picker shows an earlier month', async ({ page }) => {
   // The fixture has nothing before this month: the figures are that month's.
   await expectDashboardAmount(page, 'Game Club Income', 0);
   await expect(page.getByRole('button', { name: label(new Date(Date.UTC(year, month - 2, 1))), exact: true })).toBeVisible();
+
+  // The month is in the link, and a reload opens it again (DASH-R27).
+  const earlier = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+  await expect(page).toHaveURL(new RegExp(`[?&]month=${earlier}(&|$)`));
+  await page.reload();
+  await expectDashboardAmount(page, 'Game Club Income', 0);
+  await expect(page.getByRole('button', { name: label(new Date(Date.UTC(year, month - 2, 1))), exact: true })).toBeVisible();
 });
 
 test('NET-001 losing the connection is said on the page, and the notice leaves when it returns', async ({ page, context }) => {
@@ -1327,7 +1336,7 @@ test('DEBT-007 the daily report\'s debt income opens the debts added that day, a
   await expect(page.locator('#main-content')).toContainText('E2E Alibek');
 });
 
-test('EXP-001 Debts export downloads the list as a spreadsheet file', async ({ page }) => {
+test('DEBT-008 Debts export downloads the list as a spreadsheet file', async ({ page }) => {
   await page.goto('/debts');
   await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();
   const [download] = await Promise.all([
@@ -2231,10 +2240,31 @@ test('STOCK-010 the Closing Stock "More actions" menu works from the keyboard', 
   await expect(page.getByRole('dialog')).toBeVisible();
 });
 
+test('STOCK-011 leaving Closing Stock inside the app with unsaved counts asks first; staying keeps them', async ({ page }) => {
+  await page.goto('/closing-stock');
+  const count = page.getByRole('textbox', { name: `Closing Stock · ${products.cola.name}` });
+  await count.fill('40');
+  await expect(page.getByText('Unsaved changes').first()).toBeVisible();
+  const dashboardLink = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true });
+
+  // An in-app link asks; Cancel stays on the page with the count as typed.
+  await dashboardLink.click();
+  const ask = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page).toHaveURL(/\/closing-stock$/);
+  await expect(count).toHaveValue('40');
+
+  // Discarding leaves for the page the link opens.
+  await dashboardLink.click();
+  await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+});
+
 test.describe('as a viewer', () => {
   test.use({ storageState: storageStatePath('viewer') });
 
-  test('SYS-001 a viewer who opens /test-checklist is sent to the dashboard', async ({ page }) => {
+  test('SYS-002 a viewer who opens /test-checklist is sent to the dashboard', async ({ page }) => {
     await page.goto('/test-checklist');
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();

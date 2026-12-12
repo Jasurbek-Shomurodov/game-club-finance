@@ -177,7 +177,7 @@ describe('recollectClosedDaysAndNotify', () => {
     expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
     const { chatId, text } = mocks.sendTelegramMessage.mock.calls[0][0];
     expect(chatId).toBe('-100123');
-    expect(text).toContain('💼 Деньги собраны: 330 000 сум');
+    expect(text).toContain('💼 Деньги собраны: 330 000 UZS');
     expect(text).toContain('Owner Name');
   });
 

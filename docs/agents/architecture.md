@@ -114,7 +114,7 @@ amounts as real numbers and dates as real dates, a totals row that follows the
 filter, and a print setup that fits the page width. A page describes its
 columns (`type`, `total`, `signed`, `group`) and rows; it never styles cells.
 Use `ExportButton` for any further export rather than a new file writer
-(EXP-001).
+(e2e DEBT-008).
 
 The admin app installs on a phone's home screen: `public/admin.webmanifest`,
 the icons in `public/icons` (drawn by `scripts/generate-app-icons.mjs`) and

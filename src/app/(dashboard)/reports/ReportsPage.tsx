@@ -1608,20 +1608,39 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     .filter(({ rows }) => rows.length > 0);
   const closeoutRows = closeoutDays.flatMap(({ rows }) => rows);
 
-  /** The entries of the closeout as filtered on screen, one row each; exchanges show what was given. */
+  /** The method cell of an exported row: an exchange's "from → to", a split entry's methods as on screen, else method · source. */
+  function exportMethodLabel(row: CloseoutRow): string {
+    const { exchange } = row.activity;
+    if (exchange) return `${exchangeMethodLabel(exchange.from)} → ${exchangeMethodLabel(exchange.to)}`;
+    const { paymentBreakdown } = row.shown;
+    if (paymentBreakdown) {
+      return (Object.keys(paymentBreakdown) as Array<keyof typeof paymentBreakdown>)
+        .filter((method) => paymentBreakdown[method] !== 0)
+        .map((method) => paymentLabel(method))
+        .join(', ');
+    }
+    return [paymentLabel(row.shown.paymentMethod), moneySourceLabel(row.activity)].filter(Boolean).join(' · ');
+  }
+
+  /**
+   * The entries of the closeout as filtered on screen, one row each. An
+   * exchange's amount is its UZS side (what went into dollars, what came out
+   * of them, or the UZS moved between methods), since the column is in UZS.
+   */
   function exportCloseout(): ExportFile {
     const typeTone = { income: 'success', debt_payment: 'warning', expense: 'danger', exchange: 'muted' } as const;
-    const rows = closeoutRows.map((row) => [
-      row.date,
-      { value: activityTypeLabel(row.activity), tone: typeTone[row.activity.kind] },
-      categoryLabel(row.activity),
-      row.activity.exchange ? row.activity.exchange.fromAmount : row.shown.amount,
-      row.activity.exchange
-        ? exchangeMethodLabel(row.activity.exchange.from)
-        : [paymentLabel(row.activity.paymentMethod), moneySourceLabel(row.activity)].filter(Boolean).join(' · '),
-      row.activity.comment ?? '',
-      row.activity.createdByName ?? '',
-    ]);
+    const rows = closeoutRows.map((row) => {
+      const { exchange } = row.activity;
+      return [
+        row.date,
+        { value: activityTypeLabel(row.activity), tone: typeTone[row.activity.kind] },
+        categoryLabel(row.activity),
+        exchange ? (exchange.to === 'usd' ? exchange.fromAmount : exchange.toAmount) : row.shown.amount,
+        exportMethodLabel(row),
+        row.activity.comment ?? '',
+        row.activity.createdByName ?? '',
+      ];
+    });
     return {
       fileName: sheetFileName('reports', range.from, range.to),
       sheets: [{
@@ -1929,6 +1948,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       kassaByMethod={moneyWhereabouts.kassaByMethod}
       collectedByMethod={moneyWhereabouts.collectedByMethod}
       reserve={reportRows.reserveSums}
+      reserveExpected={isOwner}
       kassaLabel={t('collectMoney.inKassaCard')}
       kassaHelper={t('collectMoney.inKassaCardHelper')}
       gameClubLabel={t('collectMoney.inKassaGameClub')}

@@ -133,9 +133,9 @@ describe('handleOwnerBotMessage', () => {
     expect(replies).toHaveLength(2);
     expect(replies[0].text).toBe([
       '🏢 Square · 27 ноября 2026',
-      '💵 Наличные: 1 000 000 сум (за день 1 200 000 сум) · ⏳ не отмечено',
-      '🍺 Бар (продажи): 450 000 сум · ⏳ не отмечено',
-      '👛 Осталось у администратора: 1 000 000 сум',
+      '💵 Наличные: 1 000 000 UZS (за день 1 200 000 UZS) · ⏳ не отмечено',
+      '🍺 Бар (продажи): 450 000 UZS · ⏳ не отмечено',
+      '👛 Осталось у администратора: 1 000 000 UZS',
     ].join('\n'));
     expect(replies[0].keyboard).toEqual({ inline_keyboard: [
       [{ text: '💵 Наличные', callback_data: `v1:menu:${LINE}` }],
@@ -154,7 +154,7 @@ describe('handleOwnerBotMessage', () => {
   it('turns a typed answer to the bot\'s question into the usual confirmation, sent below it', async () => {
     const { supabase, rpcCalls } = setup();
     const [reply] = await handleOwnerBotMessage(supabase, message('500 000', 901), { now: NOW });
-    expect(reply.text.split('\n').at(-1)).toBe('✅ Отметить, что вы забрали 500 000 сум · 💵 Наличные · Square?');
+    expect(reply.text.split('\n').at(-1)).toBe('✅ Отметить, что вы забрали 500 000 UZS · 💵 Наличные · Square?');
     expect(reply.keyboard).toEqual({ inline_keyboard: [[
       { text: '✅ Да', callback_data: `v1:yes:${CHOICE}` },
       { text: '✖️ Нет', callback_data: `v1:no:${CHOICE}` },
@@ -175,7 +175,7 @@ describe('handleOwnerBotMessage', () => {
     expect(tooMuch.text.split('\n')).toEqual([
       '⚠️ Это больше, чем можно.',
       '✏️ Square · 💵 Наличные: сколько забрали?',
-      '👇 Ответьте на это сообщение суммой до 1 000 000 сум.',
+      '👇 Ответьте на это сообщение суммой до 1 000 000 UZS.',
     ]);
     expect(tooMuch.promptId).toBe(PROMPT);
   });

@@ -1,14 +1,11 @@
-import { monthRange } from '@/lib/utils';
+import { isoDateParam, monthRange } from '@/lib/utils';
 
 export const MAX_RANGE_DAYS = 366;
 export const MAX_TREND_MONTHS = 24;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
+/** A real `YYYY-MM-DD` calendar date (the shared rule, `isoDateParam`). */
 function isRealIsoDate(value: string): boolean {
-  if (!ISO_DATE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  return isoDateParam(value) !== null;
 }
 
 function dayDiff(from: string, to: string): number {

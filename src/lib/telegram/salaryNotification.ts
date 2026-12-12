@@ -86,7 +86,9 @@ function kpiText(kpi: number, settings: KpiSettings) {
 /**
  * Line 1 names what happened, to whom and how much; line 2 holds the details
  * and always a date (the club's business date when the change gave none);
- * the last line is who did it, with their comment or reason.
+ * the last line is who did it, with their comment or reason. `today` is that
+ * business date: the caller passes it from the club's business-day start hour
+ * (`/api/salaries` reads it); the default only knows midnight.
  */
 export function buildSalaryNotification(input: SalaryNotificationInput, today = serverTodayIso()): string {
   const by = input.addedBy;

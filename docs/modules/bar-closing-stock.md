@@ -50,7 +50,7 @@ What is left in the bar at the end of a business day, and therefore what sold, w
 |---|---|---|---|
 | CLS-R21 | Default date is the club's business date (`useBusinessToday` with `businessDayStartHour`); the date picker cannot go past it. The business-day rollover is paused while the sheet has unsaved edits. | `ClosingStockPage.tsx` | gap |
 | CLS-R22 | `?date=` is read once on open (`isoDateParam`); a later pick is kept in state, not written back to the URL. Switching clubs resets to that club's business day in the same render. | `ClosingStockPage.tsx` `dateSelection` | gap |
-| CLS-R23 | Changing the date with unsaved edits asks to discard them (danger confirm); cancelling keeps the date. Leaving the page with unsaved edits triggers the browser's `beforeunload` warning. | `handleDateChange`, `beforeunload` effect | gap |
+| CLS-R23 | Changing the date with unsaved edits asks to discard them (danger confirm); cancelling keeps the date. Leaving the page inside the app with unsaved edits asks the same (`useLeaveGuard`: any in-app link such as the sidebar, bottom bar or top bar, a section tab, a command-palette jump, a club switch); cancelling stays with the edits (qa 2026-12-12). Reloading or closing the tab triggers the browser's `beforeunload` warning. | `handleDateChange`, `confirmDiscard`, `useLeaveGuard` (`LeaveGuard.tsx`), `beforeunload` effect | `e2e: STOCK-011` |
 | CLS-R24 | Search matches product name (case-insensitive substring); one category chip at a time; both filter only the table and its footer. A category that disappears from the rows clears its chip. "Clear filters" in the no-match state resets both. | `ClosingStockPage.tsx` `filteredRows` | gap |
 | CLS-R25 | Tapping a top seller or an attention chip in the glance clears the category and searches for that product; tapping a donut slice selects that category chip and clears the search. | `StockGlance.tsx`, `findProduct`, `selectCategoryFromGlance` | gap |
 
@@ -119,7 +119,7 @@ What is left in the bar at the end of a business day, and therefore what sold, w
 
 1. CLS-R47 / CLS-R03: no browser test that an admin cannot edit a past date and sees the read-only snapshot. Add an e2e that opens `/closing-stock?date=<yesterday>` as admin and expects no Save button and the warning banner.
 2. CLS-R40 to CLS-R44: no test of where the KPIs and glance tiles lead, nor that they lose links while dirty. Add a component test of `ClosingStockPage` KPI hrefs (clean and dirty).
-3. CLS-R23 / CLS-R21: no test of the discard-changes confirm on date change or the paused rollover. Add an e2e that edits a count, picks another date, and checks the confirm.
+3. CLS-R23 / CLS-R21: no test of the discard-changes confirm on date change or the paused rollover (leaving through an in-app link is covered by STOCK-011). Add an e2e that edits a count, picks another date, and checks the confirm.
 4. CLS-R22: no test that `?date=` opens that day. Add an e2e opening `closingStockHref(fixture day)`.
 5. CLS-R39: no test that a write-off posts `/api/stock-write-offs` and the route itself is untested. Add a route unit test for `src/app/api/stock-write-offs/route.ts` and assert the request in `STOCK-008`.
 6. CLS-R05, CLS-R07 to CLS-R10, CLS-R12, CLS-R24, CLS-R25: table, filters and glance interactions have no UI test. Add a component test rendering the page with a fixture day.

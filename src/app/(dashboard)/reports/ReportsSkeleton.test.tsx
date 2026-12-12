@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import messages from '@/messages/en.json';
 import { ReportsSkeleton } from './ReportsSkeleton';
+import { ReportsRouteSkeleton } from './ReportsRouteSkeleton';
+
+const club = vi.hoisted(() => ({ current: { selectedClubId: '', role: 'viewer' } }));
+vi.mock('@/components/layout/DashboardShell', () => ({ useClub: () => club.current }));
 
 function render(view?: 'writeOffs'): string {
   return renderToStaticMarkup(
@@ -38,5 +42,22 @@ describe('ReportsSkeleton', () => {
     const html = render('writeOffs');
     expect(html).toContain('lg:grid-cols-5');
     expect(html).toContain('xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]');
+  });
+
+  it('draws the reserve tile and the Write-offs ledger only for an owner, and the owner\'s shape before a club is known (REP-R66)', () => {
+    const route = (view?: 'writeOffs') => renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={messages}><ReportsRouteSkeleton view={view} /></NextIntlClientProvider>,
+    );
+    club.current = { selectedClubId: 'club-1', role: 'owner' };
+    expect(tallTiles(route())).toBe(3);
+    expect(route('writeOffs')).not.toContain('h-80');
+    for (const role of ['admin', 'viewer']) {
+      club.current = { selectedClubId: 'club-1', role };
+      expect(tallTiles(route())).toBe(2);
+      // Write-offs is the owner's: anyone else gets the closeout's shape.
+      expect(tallTiles(route('writeOffs'))).toBe(2);
+    }
+    club.current = { selectedClubId: '', role: 'viewer' };
+    expect(tallTiles(route())).toBe(3);
   });
 });

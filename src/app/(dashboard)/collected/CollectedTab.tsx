@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, CircleCheck, HandCoins, PiggyBank, ReceiptText, Trash2, UserRound, WalletCards } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
@@ -707,7 +707,11 @@ export function MoveToReserveModal({
   methodLabel: (method: CollectedLine) => string;
   businessToday: string;
   onClose: () => void;
-  onSubmit: (input: { method: CollectedLine; amount: number; date: string }) => Promise<string | null>;
+  /**
+   * Saves the move under `id`. Resolves to null when saved, or to the message and whether the
+   * database surely refused it (`refused`): only then may a retry take a new id.
+   */
+  onSubmit: (input: { id: string; method: CollectedLine; amount: number; date: string }) => Promise<{ message: string; refused: boolean } | null>;
 }) {
   const tm = useTranslations('reports.collectMoney');
   const tc = useTranslations('common');
@@ -719,6 +723,9 @@ export function MoveToReserveModal({
   const [date, setDate] = useState(businessToday);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // One id for the life of the modal, as ReserveReturnModal keeps it: a retry after an answer that
+  // never arrived replays the same move instead of storing it twice (COL-R23). A sure refusal frees it.
+  const requestId = useRef<string | null>(null);
   const limit = limitOf(method);
   const value = parseCurrencyInput(amount);
 
@@ -729,11 +736,19 @@ export function MoveToReserveModal({
       setError(tm('toReserveTooMuch', { amount: `${formatCurrency(limit)} ${tc('currency')}` }));
       return;
     }
+    requestId.current ??= crypto.randomUUID();
     setSaving(true);
     setError('');
-    const failure = await onSubmit({ method, amount: value, date });
+    let failure: { message: string; refused: boolean } | null;
+    try {
+      failure = await onSubmit({ id: requestId.current, method, amount: value, date });
+    } catch {
+      failure = { message: tm('error'), refused: false };
+    }
     setSaving(false);
-    if (failure) setError(failure);
+    if (!failure) return;
+    if (failure.refused) requestId.current = null;
+    setError(failure.message);
   }
 
   return (

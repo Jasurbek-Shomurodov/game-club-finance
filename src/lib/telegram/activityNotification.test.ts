@@ -110,7 +110,7 @@ describe('activityAuthor', () => {
 describe('products', () => {
   it('announces a new product with prices that keep their fractions', () => {
     expect(text(log('products', 'insert', null, product))).toEqual([
-      '🆕 Новый товар бара: Cola\nНапитки · продажа 12 000 сум · себестоимость 8 000,5 сум\nJasur',
+      '🆕 Новый товар бара: Cola\nНапитки · продажа 12 000 UZS · себестоимость 8 000,5 UZS\nJasur',
     ]);
   });
 
@@ -122,7 +122,7 @@ describe('products', () => {
     expect(notice.text).toBe([
       '✏️ Изменён товар бара: Coca-Cola',
       'Название: Cola → Coca-Cola',
-      'Цена продажи: 12 000 сум → 13 000 сум',
+      'Цена продажи: 12 000 UZS → 13 000 UZS',
       'Порог остатка: — → 5 шт.',
       'Продаётся: да → нет',
       'Aziz',
@@ -154,7 +154,7 @@ describe('products', () => {
     expect(notices[0].text).toBe([
       '✏️ Изменён товар бара: Coca-Cola',
       'Название: Cola → Coca-Cola',
-      'Цена продажи: 12 000 сум → 13 000 сум',
+      'Цена продажи: 12 000 UZS → 13 000 UZS',
       'Jasur',
     ].join('\n'));
     expect(notices[0].logIds).toEqual([1, 3]);
@@ -219,10 +219,10 @@ describe('promotions', () => {
 
   it('announces a creation and a deletion with the rule', () => {
     expect(text(log('promotions', 'insert', null, promotion))).toEqual([
-      '🎁 Новая акция: Cola for 100k\n1 шт. Cola бесплатно · при чеке от 100 000 сум · с 1 ноября\nJasur',
+      '🎁 Новая акция: Cola for 100k\n1 шт. Cola бесплатно · при чеке от 100 000 UZS · с 1 ноября\nJasur',
     ]);
     expect(text(log('promotions', 'delete', { ...promotion, ends_on: '2026-11-30' }, null))).toEqual([
-      '🗑 Удалена акция: Cola for 100k\n1 шт. Cola бесплатно · при чеке от 100 000 сум · 1 ноября – 30 ноября\nУдалил(а) Jasur',
+      '🗑 Удалена акция: Cola for 100k\n1 шт. Cola бесплатно · при чеке от 100 000 UZS · 1 ноября – 30 ноября\nУдалил(а) Jasur',
     ]);
   });
 
@@ -238,7 +238,7 @@ describe('promotions', () => {
     expect(message).toBe([
       '✏️ Изменена акция: Cola for 100k',
       'Товар: Cola → Pepsi',
-      'Чек от: 100 000 сум → 150 000 сум',
+      'Чек от: 100 000 UZS → 150 000 UZS',
       'Окончание: — → 31 декабря',
       'Действует: да → нет',
       'Jasur',
@@ -317,12 +317,12 @@ describe('planned expenses', () => {
 
   it('announces a new, changed, archived and restored planned expense', () => {
     expect(text(log('expense_presets', 'insert', null, preset))).toEqual([
-      '🗓 Новый плановый расход: Rent\nИгровой клуб · Аренда · 5 000 000 сум в месяц\nJasur',
+      '🗓 Новый плановый расход: Rent\nИгровой клуб · Аренда · 5 000 000 UZS в месяц\nJasur',
     ]);
     expect(text(log('expense_presets', 'update', preset, { ...preset, payment_method: 'card', monthly_amount: 6_000_000 }))).toEqual([[
       '✏️ Изменён плановый расход: Rent',
       'Оплата: любая → Карта',
-      'Сумма: 5 000 000 сум в месяц → 6 000 000 сум в месяц',
+      'Сумма: 5 000 000 UZS в месяц → 6 000 000 UZS в месяц',
       'Jasur',
     ].join('\n')]);
     const archived = { ...preset, archived_at: '2026-11-24T10:00:00Z' };
@@ -345,7 +345,7 @@ describe('salaries', () => {
     const fine = { id: 'fine-1', employee_id: 'emp-1', amount: 20_000, kind: 'fine', cash_shortage_id: 'short-1', created_at: '2026-11-22T08:00:00+00:00' };
     expect(one(log('salary_entries', 'insert', null, fine))).toEqual({
       chat: 'owners',
-      text: '↩️ Недостача: удержано из зарплаты 20 000 сум\nIzzat · недостача 50 000 сум от 20 ноября\nJasur',
+      text: '↩️ Недостача: удержано из зарплаты 20 000 UZS\nIzzat · недостача 50 000 UZS от 20 ноября\nJasur',
       logIds: [expect.any(Number)],
     });
     expect(text(log('salary_entries', 'insert', null, { ...fine, created_at: '2026-11-20T10:00:00+00:00' }))).toEqual([]);
@@ -360,16 +360,16 @@ describe('owner money', () => {
 
   it('announces a withdrawal, its edit and its deletion', () => {
     expect(text(log('owner_withdrawals', 'insert', null, withdrawal))).toEqual([
-      '💰 Владелец забрал прибыль: 3 000 000 сум\nИгровой клуб · Наличные · за ноябрь 2026\nJasur: для ремонта дома',
+      '💰 Владелец забрал прибыль: 3 000 000 UZS\nИгровой клуб · Наличные · за ноябрь 2026\nJasur: для ремонта дома',
     ]);
     expect(text(log('owner_withdrawals', 'update', withdrawal, { ...withdrawal, amount: 2_500_000 }))).toEqual([[
-      '✏️ Изменено снятие прибыли: 2 500 000 сум',
+      '✏️ Изменено снятие прибыли: 2 500 000 UZS',
       'Игровой клуб · Наличные · за ноябрь 2026',
-      'Сумма: 3 000 000 сум → 2 500 000 сум',
+      'Сумма: 3 000 000 UZS → 2 500 000 UZS',
       'Изменил(а) Jasur',
     ].join('\n')]);
     expect(text(log('owner_withdrawals', 'delete', withdrawal, null, { by: ADMIN }))).toEqual([
-      '🗑 Удалено снятие прибыли: 3 000 000 сум\nИгровой клуб · Наличные · за ноябрь 2026\n💬 для ремонта дома\nУдалил(а) Aziz',
+      '🗑 Удалено снятие прибыли: 3 000 000 UZS\nИгровой клуб · Наличные · за ноябрь 2026\n💬 для ремонта дома\nУдалил(а) Aziz',
     ]);
     expect(text(log('owner_withdrawals', 'update', withdrawal, { ...withdrawal }))).toEqual([]);
   });
@@ -377,16 +377,16 @@ describe('owner money', () => {
   it('names collected money or the reserve as where a withdrawal came from (218)', () => {
     const collected = { ...withdrawal, id: 'w5', paid_from_collected: true, taken_on: '2026-11-20' };
     expect(text(log('owner_withdrawals', 'insert', null, collected))).toEqual([
-      '💰 Владелец забрал из собранных денег: 3 000 000 сум\nИгровой клуб · Наличные · за ноябрь 2026 · 20 ноября\nJasur: для ремонта дома',
+      '💰 Владелец забрал из собранных денег: 3 000 000 UZS\nИгровой клуб · Наличные · за ноябрь 2026 · 20 ноября\nJasur: для ремонта дома',
     ]);
     const reserve = {
       id: 'w6', period_month: '2026-11-01', source: 'reserve', payment_method: null, paid_from_collected: false,
       taken_on: '2026-11-21', amount: 1_200_000, comment: 'забрал домой из резерва',
     };
     expect(text(log('owner_withdrawals', 'insert', null, reserve))).toEqual([
-      '💰 Владелец забрал из резерва: 1 200 000 сум\nРезерв · 21 ноября\nJasur: забрал домой из резерва',
+      '💰 Владелец забрал из резерва: 1 200 000 UZS\nРезерв · 21 ноября\nJasur: забрал домой из резерва',
     ]);
-    expect(text(log('owner_withdrawals', 'delete', reserve, null, { by: ADMIN }))[0]).toMatch(/^🗑 Удалено снятие из резерва: 1 200 000 сум\nРезерв · 21 ноября\n/);
+    expect(text(log('owner_withdrawals', 'delete', reserve, null, { by: ADMIN }))[0]).toMatch(/^🗑 Удалено снятие из резерва: 1 200 000 UZS\nРезерв · 21 ноября\n/);
   });
 
   it('tells one "withdraw all" of several methods and the bar as one message', () => {
@@ -402,8 +402,8 @@ describe('owner money', () => {
       log('owner_withdrawals', 'insert', null, { ...withdrawal, id: 'w4', created_at: '2026-11-24T11:00:00+00:00' }),
     ], lookups);
     expect(notices.map((notice) => notice.text)).toEqual([
-      '💰 Владелец забрал прибыль: 2 800 000 сум\nНаличные 2 000 000 · Терминал 500 000 · Бар 300 000 · за ноябрь 2026\nJasur: всё за ноябрь владельцу сегодня',
-      '💰 Владелец забрал прибыль: 3 000 000 сум\nИгровой клуб · Наличные · за ноябрь 2026\nJasur: для ремонта дома',
+      '💰 Владелец забрал прибыль: 2 800 000 UZS\nНаличные 2 000 000 · Терминал 500 000 · Бар 300 000 · за ноябрь 2026\nJasur: всё за ноябрь владельцу сегодня',
+      '💰 Владелец забрал прибыль: 3 000 000 UZS\nИгровой клуб · Наличные · за ноябрь 2026\nJasur: для ремонта дома',
     ]);
     expect(notices[0].logIds).toHaveLength(3);
   });
@@ -411,10 +411,10 @@ describe('owner money', () => {
   it('announces a profit carryover and its deletion', () => {
     const carry = { id: 'c1', from_month: '2026-10-01', to_month: '2026-11-01', source: 'bar', payment_method: null, amount: 400_000, comment: null };
     expect(text(log('owner_profit_carryovers', 'insert', null, carry))).toEqual([
-      '➡️ Прибыль перенесена на следующий месяц: 400 000 сум\nБар · октябрь 2026 → ноябрь 2026\nJasur',
+      '➡️ Прибыль перенесена на следующий месяц: 400 000 UZS\nБар · октябрь 2026 → ноябрь 2026\nJasur',
     ]);
-    expect(text(log('owner_profit_carryovers', 'delete', carry, null))[0]).toMatch(/^🗑 Удалён перенос прибыли: 400 000 сум/);
-    expect(text(log('owner_profit_carryovers', 'update', carry, { ...carry, amount: 300_000 }))[0]).toContain('Сумма: 400 000 сум → 300 000 сум');
+    expect(text(log('owner_profit_carryovers', 'delete', carry, null))[0]).toMatch(/^🗑 Удалён перенос прибыли: 400 000 UZS/);
+    expect(text(log('owner_profit_carryovers', 'update', carry, { ...carry, amount: 300_000 }))[0]).toContain('Сумма: 400 000 UZS → 300 000 UZS');
   });
 });
 
@@ -423,24 +423,24 @@ describe('purchases, debts, collected money', () => {
 
   it('announces a purchase, its correction and its deletion', () => {
     expect(text(log('stock_purchases', 'insert', null, purchase))).toEqual([
-      '📦 Закупка бара: 204 012 сум\nCola · 24 шт. × 8 500,5 сум · Наличные · 24 ноября\nJasur',
+      '📦 Закупка бара: 204 012 UZS\nCola · 24 шт. × 8 500,5 UZS · Наличные · 24 ноября\nJasur',
     ]);
     expect(text(log('stock_purchases', 'insert', null, { ...purchase, sale_price: 14000 }))[0]).toBe(
-      '📦 Закупка бара: 204 012 сум\nCola · 24 шт. × 8 500,5 сум · Наличные · 24 ноября\nНовая цена продажи: 14 000 сум\nJasur',
+      '📦 Закупка бара: 204 012 UZS\nCola · 24 шт. × 8 500,5 UZS · Наличные · 24 ноября\nНовая цена продажи: 14 000 UZS\nJasur',
     );
     expect(text(log('stock_purchases', 'update', purchase, { ...purchase, quantity: 12 }))[0]).toContain('Количество: 24 шт. → 12 шт.');
-    expect(text(log('stock_purchases', 'delete', purchase, null))[0]).toMatch(/^🗑 Удалена закупка бара: 204 012 сум\n.*\nУдалил\(а\) Jasur$/);
+    expect(text(log('stock_purchases', 'delete', purchase, null))[0]).toMatch(/^🗑 Удалена закупка бара: 204 012 UZS\n.*\nУдалил\(а\) Jasur$/);
   });
 
   it('announces a new debt and a debt payment, nothing else of them', () => {
     expect(text(log('new_debts', 'insert', null, { amount: 150_000, person_name: 'Bekzod', category: null, date: '2026-11-24', comment: 'взял в долг до пятницы точно' }))).toEqual([
-      '📝 Новый долг: 150 000 сум\nBekzod · 24 ноября\nJasur: взял в долг до пятницы точно',
+      '📝 Новый долг: 150 000 UZS\nBekzod · 24 ноября\nJasur: взял в долг до пятницы точно',
     ]);
     expect(text(log('debt_payments', 'insert', null, { debt_id: 'debt-1', amount: 50_000, payment_method: 'card', date: '2026-11-24', comment: null }))).toEqual([
-      '✅ Оплата долга: 50 000 сум\n💳 Получено: картой\nBekzod · 24 ноября\nJasur',
+      '✅ Оплата долга: 50 000 UZS\n💳 Получено: картой\nBekzod · 24 ноября\nJasur',
     ]);
     expect(text(log('debt_payments', 'insert', null, { debt_id: 'debt-1', amount: 70_000, payment_method: 'cash', date: '2026-11-24', comment: 'Bekzod qolganini kechqurun olib keldi' }))).toEqual([
-      '✅ Оплата долга: 70 000 сум\n💵 Получено: наличными\nBekzod · 24 ноября\nJasur: Bekzod qolganini kechqurun olib keldi',
+      '✅ Оплата долга: 70 000 UZS\n💵 Получено: наличными\nBekzod · 24 ноября\nJasur: Bekzod qolganini kechqurun olib keldi',
     ]);
     expect(text(log('debt_payments', 'insert', null, { debt_id: 'debt-1', amount: 30_000, payment_method: 'terminal', date: '2026-11-24', comment: null }))[0]).toContain('\n💳 Получено: через терминал\n');
     expect(text(log('new_debts', 'delete', { amount: 1 }, null), log('debt_payments', 'update', { amount: 1 }, { amount: 2 }))).toEqual([]);
@@ -451,7 +451,7 @@ describe('purchases, debts, collected money', () => {
       log('money_collections', 'delete', { id: 'm1', request_id: 'req-1', date: '2026-11-23', payment_method: 'cash', amount: 300_000, comment: null }, null),
       log('money_collections', 'delete', { id: 'm2', request_id: 'req-1', date: '2026-11-23', payment_method: 'terminal', amount: 200_000, comment: null }, null),
     )).toEqual([
-      '↩️ Сбор денег отменён: 500 000 сум\nНаличные 300 000 · Терминал 200 000 · 23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
+      '↩️ Сбор денег отменён: 500 000 UZS\nНаличные 300 000 · Терминал 200 000 · 23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
     ]);
     expect(text(log('money_collections', 'update', { amount: 1 }, { amount: 2 }))).toEqual([]);
   });
@@ -461,24 +461,24 @@ describe('purchases, debts, collected money', () => {
       log('money_collections', 'delete', { id: 'm1', request_id: 'req-2', date: '2026-11-23', payment_method: 'cash', amount: 300_000, comment: null }, null),
       log('money_collections', 'delete', { id: 'm2', request_id: 'req-2', date: '2026-11-23', payment_method: 'bar', amount: 900_000, comment: null }, null),
     )).toEqual([
-      '↩️ Сбор денег отменён: 300 000 сум\n🍺 Бар: 900 000 сум\nНаличные 300 000 · 23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
+      '↩️ Сбор денег отменён: 300 000 UZS\n🍺 Бар: 900 000 UZS\nНаличные 300 000 · 23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
     ]);
     expect(text(
       log('money_collections', 'delete', { id: 'm3', request_id: 'req-3', date: '2026-11-23', payment_method: 'bar', amount: 400_000, comment: null }, null),
     )).toEqual([
-      '↩️ Сбор денег отменён\n🍺 Бар: 400 000 сум\n23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
+      '↩️ Сбор денег отменён\n🍺 Бар: 400 000 UZS\n23 ноября\nДеньги вернулись в кассу\nОтменил(а) Jasur',
     ]);
   });
 
   it('announces collected money moved into the reserve, not other reserve moves', () => {
     const move = { id: 'r1', kind: 'deposit', from_collected: true, payment_method: 'cash', amount: 100_000, entry_date: '2026-11-24', period_month: '2026-11-01', comment: null };
     expect(text(log('owner_reserve_entries', 'insert', null, move))).toEqual([
-      '🏦 Собранные деньги в резерв: 100 000 сум\nНаличные · 24 ноября\nJasur',
+      '🏦 Собранные деньги в резерв: 100 000 UZS\nНаличные · 24 ноября\nJasur',
     ]);
     expect(text(log('owner_reserve_entries', 'insert', null, { ...move, from_collected: false }))).toEqual([]);
     // Collected bar money (201) is a bar deposit with no method.
     expect(text(log('owner_reserve_entries', 'insert', null, { ...move, source: 'bar', payment_method: null }))).toEqual([
-      '🏦 Собранные деньги в резерв: 100 000 сум\nБар · 24 ноября\nJasur',
+      '🏦 Собранные деньги в резерв: 100 000 UZS\nБар · 24 ноября\nJasur',
     ]);
   });
 });
@@ -488,7 +488,7 @@ describe('cash shortages', () => {
     const shortage = { id: 'short-1', date: '2026-11-20', payment_source: 'game_club', payment_method: 'cash', amount: 50_000, comment: 'не хватило денег при сдаче смены' };
     expect(one(log('cash_shortages', 'delete', shortage, null))).toMatchObject({
       chat: 'owners',
-      text: '🗑 Удалена недостача: 50 000 сум\nИгровой клуб · Наличные · 20 ноября\n💬 не хватило денег при сдаче смены\nУдалил(а) Jasur',
+      text: '🗑 Удалена недостача: 50 000 UZS\nИгровой клуб · Наличные · 20 ноября\n💬 не хватило денег при сдаче смены\nУдалил(а) Jasur',
     });
     expect(text(log('cash_shortages', 'update', shortage, { ...shortage, amount: 1 }))).toEqual([]);
   });

@@ -18,6 +18,7 @@ Telegram group if one is set up.
 
 | Date | Commit | Scope | Findings (S0/S1/S2) | Checks run | Not run |
 |---|---|---|---|---|---|
+| 2026-12-12 | e133ff9 | full | 0/13/22 (`docs/plans/qa-2026-12-12-fixes.md`); slice 1 fixes 2026-12-13 | full pass; slice 1: related unit tests, typecheck, lint, `npm test`, browser suite | live writes beyond the approved test club |
 
 ## AUTH — sign-in, clubs and roles
 
@@ -30,6 +31,7 @@ Telegram group if one is set up.
 | AUTH-005 | S1 | Club switch keeps the page and resets the range | On Reports, switch club in the top bar | Same page, data reloads for the new club, no stale flash |
 | AUTH-006 | S1 | Team approval and rejection are club scoped | On Team, approve a `QA` request (test club, approved) | The member appears in this club only; `usePendingTeamCount` badge drops by one |
 | AUTH-007 | S2 | Session expiry is handled | Clear the auth cookie, then click any nav item | Redirect to `/login` with no console error |
+| AUTH-008 | S2 | The public landing never answers from another database's cache [qa 2026-12-12] | On a Mac whose `.next/cache` holds the real brand page, run the browser suite (AUTH-001) | `/` still sends the signed-out visitor to `/login`: the public pages' cache is keyed by the database URL. Fixed 2026-12-13; guarded by `src/lib/supabase/publicShowcase.test.ts` and `e2e: AUTH-001` |
 
 ## DASH — dashboard
 
@@ -44,6 +46,7 @@ Telegram group if one is set up.
 | DASH-007 | S1 | Business-day boundary | Before `businessDayStartHour`, open the dashboard | "Today" is the previous business date in every card |
 | DASH-008 | S2 | Loading shows skeletons | Throttle the network and reload | Content-shaped skeletons, no layout jump when data arrives |
 | DASH-009 | S1 | A money-flow payment opens its details | Open a category from a money-flow Sankey; tap a payment in Payments, then a comment's flow in the chart | Each opens that payment's details (amount, date, category, paid from, method, comment) in the dialog, with Back to the category |
+| DASH-011 | S2 | An earlier month stays in the link [qa 2026-12-12] [e2e] | Pick last month on the dashboard, then reload and press Back | URL has `?month=YYYY-MM`; the reload opens that month (server snapshot too); picking the current month removes it. Fixed 2026-12-13; guarded by `e2e: DASH-010` |
 
 ## INC — income
 
@@ -83,6 +86,9 @@ Telegram group if one is set up.
 | STOCK-007 | S2 | Product search filters the table | Type part of a name | Table filters client-side with no extra request |
 | STOCK-008 | S1 | A write-off is a loss, not a sale [e2e] | Closing stock → Write-off → 3 units Expired (approved) | Closing stock −3, sold and bar income unchanged, bar cost +3 × cost (bar profit falls); Reports → Write-offs shows the product at 3 × cost |
 | STOCK-009 | S1 | Write-offs are owner-only [e2e] | As an admin, open Closing Stock and Reports on a day with a write-off | No Write-off button, Write-offs KPI, row badge or Reports → Write-offs tab |
+| STOCK-011 | S1 | Unsaved counts are not lost by leaving inside the app [qa 2026-12-12] [e2e] | On Closing Stock edit a count, then tap a sidebar link, a section tab, a palette page and switch the club | Each asks "Discard unsaved changes?"; Cancel keeps the page, the club and the count; Discard leaves. Fixed 2026-12-13; guarded by `e2e: STOCK-011` |
+| STOCK-012 | S2 | Re-saving an unchanged write-off sends no second notice [qa 2026-12-12] | Save a write-off, then open it and save it again without a change | One Telegram notice only; a real change still sends one. Fixed 2026-12-13; guarded by `src/app/api/stock-write-offs/route.test.ts`, `src/lib/stockWriteOffs.test.ts` |
+| STOCK-013 | S2 | Purchase comment and write-off note grow with the text [qa 2026-12-12] | Type three lines in Stock Purchase's comment and the write-off note | Both are auto-growing text areas with the same length limits (250, 200), autocorrect and spellcheck off. Fixed 2026-12-13; guarded by `e2e: STOCK-008` (fills the note) |
 
 ## DEBT — debts and payments
 
@@ -95,6 +101,7 @@ Telegram group if one is set up.
 | DEBT-005 | S1 | Debt totals agree with the dashboard | Compare open debt total with the dashboard debt card | Equal |
 | DEBT-006 | S2 | Creditor names localize nothing | Enter a Cyrillic name (approved) | Shown identically in EN, RU, UZ |
 | DEBT-007 | S1 | A dated figure opens the debts behind it [e2e] | Tap the daily report's Debt income; on the dashboard of a past month, tap Active debts on its last day | `/debts?from&to` lists that day's new debts with the same total; `/debts?asOf` lists what was open then with the same total; "Show all debts" clears it |
+| DEBT-009 | S2 | "Over 30 days" means older than 30 days [qa 2026-12-12] | Have an open debt exactly 30 days old and one 31 days old | The glance counts only the 31-day debt; the badge and age text agree. Fixed 2026-12-13; guarded by `src/lib/calculations/debt.test.ts` (`isOverdueDebtAge`) |
 
 ## OWN — owner money and balance
 
@@ -108,6 +115,9 @@ Telegram group if one is set up.
 | OWN-006 | S1 | Unspent dollars are shown on Money taken | Exchange cash into dollars (approved), open Money taken | Dollars row under the methods shows the UZS moved and dollars held; methods plus dollars equal Game Club profit; dollars are not withdrawable |
 | OWN-009 | S0 | Owner withdrawal from collected money [e2e] | Collect cash, then Owner Profit → Taken from: Collected money, withdraw part of it (approved) | Collecting moves the sum from the Month profit card to the Collected money card (never shown in both); one RPC; collected money drops by the withdrawal and the month's withdrawn rises, while month profit outside collected money and the till do not move; history says "From: Collected money"; deleting it gives it back |
 | OWN-010 | S0 | Owner withdrawal from the reserve [e2e] | Put money into the reserve, then Taken from: Reserve, withdraw part (approved) | The reserve drops; no month's left or withdrawn changes; the month card shows "From reserve"; deleting it gives it back |
+| OWN-011 | S0 | "Put all in" never offers collected money [qa 2026-12-12] | In a month with money in collected money, open the reserve deposit form and tap Put all in | Each method and the bar offer only month profit outside collected money; 0 while that is unknown. Fixed 2026-12-13; guarded by manual check (component) |
+| OWN-012 | S1 | A withdrawal limit is never guessed while collected money loads [qa 2026-12-12] | Throttle the network, open Owner Profit, pick Taken from: Collected money | The limit reads as unknown (no figure, save disabled) until the balances arrive or fail; no line is auto-picked from stale figures. Fixed 2026-12-13; guarded by manual check (component) |
+| OWN-013 | S2 | A past month's Collected card says what its figures are [qa 2026-12-12] | Pick last month on Owner Profit | The Collected money card reads "At the end of <date> · can still be taken for <month>" in en, ru and uz. Fixed 2026-12-13; guarded by `src/app/(dashboard)/money-taken/OwnerMoneyPools.test.tsx` |
 
 ## SAL — salaries and team
 
@@ -123,6 +133,7 @@ Telegram group if one is set up.
 | SAL-008 | S0 | Only the owner changes or deletes payroll | As an admin with the salaries grant, open an employee's history and Operations | Payments, bonuses and fines can be recorded; no Delete, pencil or Deactivate; a direct `delete_record` call is refused |
 | SAL-009 | S1 | Owner edits an employee from the card [e2e] | Salaries → Employees → pencil beside the role; change role, salary and KPI; Save | One dialog holds role, salary type/amount and KPI %/basis/pools; Save is disabled until something changes; the card shows the new role, salary and KPI, applied from today |
 | SAL-011 | S0 | Salary paid from collected money or the reserve [e2e] | Collect cash and put money into the reserve; Salaries → Daily operations → a payment "Paid from" Collected money, then an advance "Paid from" Reserve (owner) | Collected money and the reserve each drop by the amount, the till is untouched; Reserve has no method field and is not offered to an admin; History shows the source |
+| SAL-012 | S1 | No salary notice for a change that changed nothing [qa 2026-12-12] | Activate an employee who is already active; delete a salary record twice (two tabs) | No Telegram notice for the no-op activation or the second delete; the second delete of a till payment may re-collect its day again (idempotent). Fixed 2026-12-13; guarded by `src/app/api/salaries/route.test.ts` |
 
 ## REP — reports and analysis
 
@@ -136,6 +147,12 @@ Telegram group if one is set up.
 | REP-005 | S1 | Recent transactions page pages past 1,000 rows | Pick a range with many rows | Total matches the ledger sum; `fetchAllRows` evident in the request pattern |
 | REP-006 | S1 | Reports export, if present, matches the screen | Export the month | File totals equal the page |
 | REP-007 | S2 | Empty month | Pick a month with no data | Empty states, no NaN |
+| REP-013 | S1 | The closeout export names exchanges and income methods [qa 2026-12-12] | Export the closeout of a period with an exchange to dollars and a multi-method income day | The exchange row has its UZS side in "Amount (UZS)" and "from → to" as method; the income row lists its methods as the screen does, not "Multiple methods". Fixed 2026-12-13; guarded by manual check (export) |
+| REP-014 | S1 | Money-flow details open only where the member may go [qa 2026-12-12] | As a member without Reports, open a Sankey slice on the Dashboard and Financial analysis | The drill dialog has no Details button and plan rows are plain. Fixed 2026-12-13; guarded by manual check (component) |
+| REP-015 | S2 | A money-details link with an impossible date falls back [qa 2026-12-12] | Open `/game-club-money-details?from=2026-02-31&to=2026-03-05` | The page uses its default range instead of a rolled-over date; the assistant refuses the same date. Fixed 2026-12-13; guarded by `src/lib/utils.test.ts`, `src/lib/assistant/ranges.test.ts` |
+| REP-016 | S2 | Reports' loading shape follows the member [qa 2026-12-12] | As an admin, open Reports and Reports' Write-offs link on a slow network | Two whereabouts tiles, no reserve tile or "Put in", and the closeout's shape for the Write-offs link; an owner keeps three. Fixed 2026-12-13; guarded by `src/app/(dashboard)/reports/ReportsSkeleton.test.tsx`, `PaymentMethodSection.test.tsx` |
+| REP-017 | S0 | Moving collected money to the reserve twice by a retry stores it once [qa 2026-12-12] | On Collected, Move to reserve, drop the network while saving, then save again | One reserve entry: the modal keeps its request id until the database surely refuses. Fixed 2026-12-13; guarded by manual check (the RPC replays a stored id, migration 201) |
+| REP-018 | S2 | Largest payments name the money each came from [qa 2026-12-12] | On Financial analysis, look at a payment made from collected money and one from the reserve | They read "Collected money" and "Reserve" (as Reports), not Game Club. Fixed 2026-12-13; guarded by `src/lib/supabase/moneyCollections.test.ts`, `src/lib/calculations/expenseMoneySource.test.ts` |
 
 ## CASH — daily cash
 
@@ -146,6 +163,7 @@ Telegram group if one is set up.
 | CASH-003 | S1 | Editing an entry replaces, not duplicates | Edit the approved entry | One row; summary updated |
 | CASH-004 | S1 | Methods limited to club settings | Disable terminal in Settings | Terminal not offered on Daily cash |
 | CASH-005 | S2 | Entry list ordered newest first | Add two entries | Newest at the top |
+| CASH-006 | S1 | An Owner Profit-only member keeps the profit tiles on Daily Cash [qa 2026-12-12] | As a member with Owner Profit but not Dashboard or Reports, open Daily Cash | Profit tiles show figures read from the ledgers (the snapshot RPC is not called and refuses nothing). Fixed 2026-12-13; guarded by `src/lib/supabase/dailyCashSummary.test.ts` |
 
 ## SET — settings and promotions
 
@@ -158,6 +176,8 @@ Telegram group if one is set up.
 | SET-005 | S2 | Club logo upload states | Upload a PNG (approved) | Preview, then saved; error shown for a 10 MB file |
 | SET-006 | S1 | Brand page has its own tab [e2e] | Public page → Brand page tab, as owner and as a member granted the Public page | Owner: the tab sits after Google Maps, opens /showcase/brand and survives a reload; the Page tab shows no brand form. Member: no tab, and a direct visit says only an owner can edit it |
 | SET-007 | S1 | PlayStation zone is a console choice with presets [e2e] | Public page → Add PlayStation; pick PS3, PS4, PS5; then edit a zone with its own name and photo | Only PS3/PS4/PS5 are offered; new zones open with name, 2 controllers and picture filled, and these follow the choice; the club's own name and photo are never replaced |
+| SET-010 | S1 | Only who may edit a public page can refresh it [qa 2026-12-12] | POST `/api/showcase/refresh` as a viewer without Showcase, as a member with it, and signed out | 403, 204, 401; a failed access check is 500, never a refresh. Fixed 2026-12-13; guarded by `src/app/api/showcase/refresh/route.test.ts` |
+| SET-011 | S2 | The account badge shows the role in this club [qa 2026-12-12] | As an owner of club A and admin of club B, open Settings in each | The badge reads Owner in A and Admin in B. Fixed 2026-12-13; guarded by manual check (component) |
 
 ## HIST — edit history
 
@@ -166,6 +186,7 @@ Telegram group if one is set up.
 | HIST-001 | S0 | A deleted or edited entry stays readable `[e2e]` | Delete or correct a `QA` entry (approved); open `/history` | The entry with its old values, who changed it and when; the history cannot be deleted through the API |
 | HIST-002 | S0 | The history is owner-only | Sign in as an admin or viewer | No Edit history link; `/history` redirects; `entry_audit_logs` returns no rows |
 | HIST-003 | S2 | Telegram and debt-total updates add no rows | Pay part of a debt; post an expense to Telegram | Only the payment's own entry changes, no history row for the debt or the message id |
+| HIST-004 | S2 | The history month follows the club and the business month [qa 2026-12-12] | Pick last month on Edit history, then switch the club | The new club opens on its business month; an untouched page rolls into a new month by itself. Fixed 2026-12-13; guarded by manual check (component) |
 
 ## I18N — languages and formats
 
@@ -175,6 +196,7 @@ Telegram group if one is set up.
 | I18N-002 | S1 | Money and dates follow the language | Compare a date and a total in each language | `1 000 000` grouping; localized month names |
 | I18N-003 | S1 | Language switch keeps state [e2e] | Switch language on Reports with a range selected | Range and page kept; no reload |
 | I18N-004 | S2 | Long RU/UZ strings fit | Check nav, buttons and table headers in RU at 375 px | No clipped or overlapping text |
+| I18N-005 | S2 | Uzbek copy has no English left [qa 2026-12-12] | In uz, open Showcase's PlayStation zone name and Reports' "Where the money is" | The placeholder is Uzbek and the Game Club line reads "O'yin klubi". Fixed 2026-12-13; guarded by manual check (copy) |
 
 ## UI — themes, widths, console
 
@@ -185,6 +207,7 @@ Telegram group if one is set up.
 | UI-003 | S1 | No console errors or hydration warnings | `read_console_messages` after each page load | Empty of errors and React warnings |
 | UI-004 | S1 | Tablet and desktop widths | 768, 1280, 1920 px | Grids reflow; no stretched empty cards |
 | UI-005 | S2 | Skeletons do not flash | Fast network reload | No visible flash shorter than a frame |
+| UI-006 | S2 | Pickers know the club's today [qa 2026-12-12] | Before the business-day start hour, open any date or month picker | The ring, the Today / This month presets and an empty picker's month are the business date, not the device's. Fixed 2026-12-13; guarded by manual check (SHELL-R60 gap) |
 
 ## NET — network behaviour
 
@@ -205,6 +228,8 @@ Telegram group if one is set up.
 | TG-003 | S1 | Retry routes do not resend a delivered report | Read `sendDailyFinanceReport.ts` delivery tracking | A delivered date is skipped by retry 1 and 2 |
 | TG-004 | S1 | Expense and salary posts render amounts formatted | Read a recent post | `1 000 000` grouping, category and note present |
 | TG-005 | S2 | Report language follows the club | Club language UZ | Report in Uzbek |
+| TG-006 | S2 | A salary notice dates "from" by the business date [qa 2026-12-12] | Before the business-day start hour, change a salary rate | The notice says "С <business date>", not the calendar date. Fixed 2026-12-13; guarded by `src/app/api/salaries/route.test.ts` |
+| TG-007 | S2 | Instant notices write UZS like the daily report [qa 2026-12-12] | Save an expense, a collection and an exchange in a test club | Amounts read "1 200 000 UZS" (dollars as $), the words stay Russian. Fixed 2026-12-13; guarded by `src/lib/telegram/*Notification.test.ts`, `src/lib/telegram/ownerBot/texts.test.ts` |
 
 ## XAPP — cross-page consistency
 

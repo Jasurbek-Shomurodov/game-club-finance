@@ -73,7 +73,7 @@ export function commandPages(role: UserRole, explicitAccess: unknown): CommandIt
     [can('/money-taken'), page('moneyTaken', '/money-taken', 'owner profit withdraw')],
     [can('/reserve'), page('reserve', '/reserve', 'savings dollars')],
     [can('/debts'), page('debts', '/debts', 'owe')],
-    // Everyone sees their own salary.
+    // Every member may open Salaries (balances are visible to club members; the salaries feature grants editing).
     [true, page('salaries', '/salaries', 'salary staff pay')],
     [true, tab('salaries', 'salaries', 'dailyOperations', '/salaries/operations', 'salary pay advance bonus fine record')],
     [true, tab('salaries', 'salaries', 'history', '/salaries/history', 'salary payments paid past')],

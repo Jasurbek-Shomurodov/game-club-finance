@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { canAccessFeature } from '@/lib/permissions';
 import type { UserRole } from '@/types';
-import { rowStockAdjustment } from '@/lib/stockWriteOffs';
+import { parseSavedStockAdjustmentState, rowStockAdjustment, savedStockAdjustmentState, stockAdjustmentStateChanged } from '@/lib/stockWriteOffs';
 import { actorName } from '@/lib/telegram/actorName';
 import { sendClubNotice } from '@/lib/telegram/entryChangeNotification';
 import { isIsoDate } from '@/lib/telegram/sendDailyFinanceReport';
@@ -16,7 +16,11 @@ const isId = (value: unknown): value is string => typeof value === 'string' && U
  * Write-offs. The write-off itself is saved by record_stock_write_off
  * (migration 188, through save_closing_stock_counts: owners and admins with
  * the bar, migration 164); this reads the saved count back, so the message
- * reports what the database holds, never what the browser claims.
+ * reports what the database holds, never what the browser claims. When the
+ * page sends the adjustment it read just before saving (`before`), a save that
+ * left it as it was (same units, reason and `adjustment_recorded_at`: the same
+ * write-off saved again, or already saved from another tab) is not announced
+ * again (WO-R24).
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -43,7 +47,7 @@ export async function POST(request: Request) {
 
   const { data: count, error } = await supabase
     .from('daily_stock_counts')
-    .select('adjustment_quantity, adjustment_reason, cost_price, products(name)')
+    .select('adjustment_quantity, adjustment_reason, adjustment_recorded_at, cost_price, products(name)')
     .eq('club_id', clubId)
     .eq('date', date)
     .eq('product_id', productId)
@@ -53,6 +57,11 @@ export async function POST(request: Request) {
     return Response.json({ failure: 'failed' }, { status: 500 });
   }
   if (!count) return Response.json({ failure: 'not_found' }, { status: 404 });
+
+  const before = parseSavedStockAdjustmentState(body.before);
+  if (before && !stockAdjustmentStateChanged(before, savedStockAdjustmentState(count))) {
+    return Response.json({ notified: false });
+  }
 
   const product = count.products as { name?: string | null } | Array<{ name?: string | null }> | null;
   const productName = (Array.isArray(product) ? product[0]?.name : product?.name) || 'Товар';

@@ -13,8 +13,27 @@ vi.mock('next/server', () => ({ after: mocks.after }));
 
 import { POST } from './route';
 
-function signIn(user: object | null) {
-  mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user } }) } });
+interface Membership { club_id: string; role: string }
+
+/** Signs in with these memberships; `showcaseClubs` are the clubs whose feature check says yes. */
+function signIn(
+  user: object | null,
+  memberships: Membership[] = [{ club_id: 'c1', role: 'owner' }],
+  showcaseClubs: string[] = [],
+  failures: { memberships?: boolean; rpc?: boolean } = {},
+) {
+  const rpc = vi.fn((_name: string, args: { p_club_id: string }) => Promise.resolve(failures.rpc
+    ? { data: null, error: { message: 'boom' } }
+    : { data: showcaseClubs.includes(args.p_club_id), error: null }));
+  const eq = vi.fn(() => Promise.resolve(failures.memberships
+    ? { data: null, error: { message: 'boom' } }
+    : { data: memberships, error: null }));
+  mocks.createClient.mockResolvedValue({
+    auth: { getUser: () => Promise.resolve({ data: { user } }) },
+    from: vi.fn(() => ({ select: vi.fn(() => ({ eq })) })),
+    rpc,
+  });
+  return { rpc };
 }
 
 describe('POST /api/showcase/refresh', () => {
@@ -24,12 +43,41 @@ describe('POST /api/showcase/refresh', () => {
     vi.unstubAllGlobals();
   });
 
-  it('clears the cached public reads for a signed-in user', async () => {
+  it('clears the cached public reads for a club owner', async () => {
     signIn({ id: 'u1' });
     const response = await POST();
     expect(response.status).toBe(204);
     expect(mocks.revalidateTag).toHaveBeenCalledWith('public-showcase', { expire: 0 });
     expect(mocks.after).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears for a member granted the Public page in some club', async () => {
+    const { rpc } = signIn({ id: 'u1' }, [{ club_id: 'c1', role: 'admin' }, { club_id: 'c2', role: 'viewer' }], ['c2']);
+    expect((await POST()).status).toBe(204);
+    expect(rpc).toHaveBeenCalledWith('current_user_can_access_club_feature', { p_club_id: 'c2', p_feature_key: 'showcase' });
+    expect(mocks.revalidateTag).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a signed-in member who cannot edit any public page, clearing and pinging nothing', async () => {
+    signIn({ id: 'u1' }, [{ club_id: 'c1', role: 'admin' }], []);
+    expect((await POST()).status).toBe(403);
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('refuses a signed-in user with no club', async () => {
+    signIn({ id: 'u1' }, []);
+    expect((await POST()).status).toBe(403);
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the access check fails', async () => {
+    signIn({ id: 'u1' }, [{ club_id: 'c1', role: 'admin' }], [], { rpc: true });
+    expect((await POST()).status).toBe(500);
+    signIn({ id: 'u1' }, [], [], { memberships: true });
+    expect((await POST()).status).toBe(500);
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 
   it('refuses anonymous callers', async () => {

@@ -14,7 +14,7 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const EMPLOYEE = '40c05af5-5a59-45ae-a891-19a18228a721';
 const REQUEST = '50c05af5-5a59-45ae-a891-19a18228a722';
 
-function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, withLoan = true, withPaidFrom = true, isAdvance = false, isLoan = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null } = {}) {
+function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, withLoan = true, withPaidFrom = true, isAdvance = false, isLoan = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null, deletedAt = null as string | null, startHour = null as number | null } = {}) {
   let rateRead = 0;
   const rpc = vi.fn((name: string) => {
     if (name === 'record_salary_advance_with_status') {
@@ -37,7 +37,8 @@ function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadat
     const result = table === 'profiles' ? { full_name: 'Owner Name' }
       : table === 'salary_employees' ? { id: EMPLOYEE, name: 'Izzat' }
       : table === 'salary_rates' ? rateVersions[Math.min(rateRead++, rateVersions.length - 1)]
-      : table === 'expenses' ? paymentExpense : null;
+      : table === 'expenses' ? paymentExpense
+      : table === 'clubs' ? (startHour === null ? null : { business_day_start_hour: startHour }) : null;
     const builder: Record<string, unknown> = {};
     let columns = '';
     builder.select = (selected: string) => { columns = selected; return builder; };
@@ -49,7 +50,7 @@ function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadat
       ? { data: null, error: { code: '42703', message: 'column salary_entries.is_advance does not exist' } }
       : {
         data: columns.startsWith('telegram_') ? coordinates
-          : table === 'salary_entries' ? (existingEntry ? { id: REQUEST, kind: entryKind, amount: 100, date: '2026-10-01', ...(missingAdvanceColumn ? {} : { is_advance: isAdvance, is_loan: isLoan }) } : null) : result,
+          : table === 'salary_entries' ? (existingEntry ? { id: REQUEST, kind: entryKind, amount: 100, date: '2026-10-01', deleted_at: deletedAt, ...(missingAdvanceColumn ? {} : { is_advance: isAdvance, is_loan: isLoan }) } : null) : result,
         error: null,
       });
     return builder;
@@ -125,12 +126,25 @@ describe('POST /api/salaries', () => {
   });
 
   it('uses the activate and deactivate functions', async () => {
-    const { rpc } = mockSupabase();
+    const { rpc: activate } = mockSupabase();
     await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: true });
+    const { rpc: deactivate } = mockSupabase();
     await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: false });
-    expect(rpc.mock.calls.map(([name]) => name).filter((name) => name !== 'set_salary_record_telegram_message'))
-      .toEqual(['activate_salary_employee', 'deactivate_salary_employee']);
+    const names = (rpc: typeof activate) => rpc.mock.calls.map(([name]) => name).filter((name) => name !== 'set_salary_record_telegram_message');
+    expect([...names(activate), ...names(deactivate)]).toEqual(['activate_salary_employee', 'deactivate_salary_employee']);
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces nothing when activating or deactivating changed nothing (SAL-R49)', async () => {
+    // Activating an active employee leaves the newest rate as it was.
+    const same = { id: 'rate-0', created_at: 't0' };
+    mockSupabase({ rateVersions: [same, same] });
+    const response = await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: true });
+    expect(response.status).toBe(200);
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    mockSupabase({ rateVersions: [same, same] });
+    await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: false });
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
   it('passes the chosen deactivation date on and announces it', async () => {
@@ -139,6 +153,22 @@ describe('POST /api/salaries', () => {
     expect(rpc).toHaveBeenCalledWith('deactivate_salary_employee', { p_club_id: CLUB, p_employee_id: EMPLOYEE, p_date: '2026-11-15' });
     expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('С 15 ноября') }));
     expect((await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: false, date: 'soon' })).status).toBe(400);
+  });
+
+  it('dates an undated notice with the club\'s business date, not the calendar day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 03:00 in Tashkent on 12 December: a club whose day starts at 06:00 is still on 11 December.
+      vi.setSystemTime(new Date('2026-12-11T22:00:00Z'));
+      mockSupabase({ startHour: 6 });
+      await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: false });
+      expect(mocks.sendTelegramMessage).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining('С 11 декабря') }));
+      mockSupabase({ startHour: 0 });
+      await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: false });
+      expect(mocks.sendTelegramMessage).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining('С 12 декабря') }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('deletes an employee with a reason and announces it', async () => {
@@ -176,7 +206,7 @@ describe('POST /api/salaries', () => {
       expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
       const { chatId, text } = mocks.sendTelegramMessage.mock.calls[0][0];
       expect(chatId).toBe('-100123');
-      expect(text.split('\n')).toEqual(['💸 Аванс Izzat: 900 000 сум', 'Игровой клуб · Наличные · 1 октября', 'Owner Name: Before payday']);
+      expect(text.split('\n')).toEqual(['💸 Аванс Izzat: 900 000 UZS', 'Игровой клуб · Наличные · 1 октября', 'Owner Name: Before payday']);
       expect(rpc).toHaveBeenCalledWith('set_salary_record_telegram_message', expect.objectContaining({ p_kind: 'entry', p_id: REQUEST }));
     });
 
@@ -233,7 +263,7 @@ describe('POST /api/salaries', () => {
       expect(rpc).not.toHaveBeenCalledWith('record_salary_entry_with_status', expect.anything());
       const { chatId, text } = mocks.sendTelegramMessage.mock.calls[0][0];
       expect(chatId).toBe('-100123');
-      expect(text.split('\n')).toEqual(['🤝 Заём сотруднику Izzat: 9 000 000 сум', 'Бар · Наличные · 1 октября', 'Owner Name: Until January']);
+      expect(text.split('\n')).toEqual(['🤝 Заём сотруднику Izzat: 9 000 000 UZS', 'Бар · Наличные · 1 октября', 'Owner Name: Until January']);
     });
 
     it('records a repayment with how it came back, and no payment method', async () => {
@@ -243,7 +273,7 @@ describe('POST /api/salaries', () => {
         p_club_id: CLUB, p_employee_id: EMPLOYEE, p_request_id: REQUEST, p_date: '2026-10-05',
         p_amount: 1000000, p_comment: '', p_repaid_from: 'salary',
       });
-      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['↩️ Возврат долга Izzat: 1 000 000 сум', 'удержано из зарплаты · 5 октября']);
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['↩️ Возврат долга Izzat: 1 000 000 UZS', 'удержано из зарплаты · 5 октября']);
     });
 
     it('rejects a repayment without its source and a source on another kind', async () => {
@@ -334,7 +364,7 @@ describe('POST /api/salaries', () => {
       expect(rpc).toHaveBeenCalledWith('record_salary_payment_paid_from_with_status', {
         ...params, p_payment_method: 'cash', p_payment_source: 'game_club', p_kind: 'advance', p_paid_from: 'reserve',
       });
-      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['💸 Аванс Izzat: 500 000 сум', 'Резерв · Сумы · 1 октября']);
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n').slice(0, 2)).toEqual(['💸 Аванс Izzat: 500 000 UZS', 'Резерв · Сумы · 1 октября']);
     });
 
     it('announces collected bar money in cash, and not a retried payment', async () => {
@@ -415,6 +445,16 @@ describe('POST /api/salaries', () => {
     expect((await post({ action: 'delete_record', clubId: CLUB, employeeId: EMPLOYEE, recordId: REQUEST, kind: 'employee', reason: 'x' })).status).toBe(400);
   });
 
+  it('announces nothing when the record was already deleted (SAL-R49)', async () => {
+    const { rpc } = mockSupabase({ existingEntry: true, entryKind: 'payment', deletedAt: '2026-12-12T10:00:00Z' });
+    const response = await post({ action: 'delete_record', clubId: CLUB, employeeId: EMPLOYEE, recordId: REQUEST, kind: 'entry', reason: 'Paid twice' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, notificationQueued: false });
+    expect(rpc).toHaveBeenCalledWith('delete_salary_record', expect.objectContaining({ p_id: REQUEST }));
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(mocks.recollect).not.toHaveBeenCalled();
+  });
+
   it('falls back to the reasonless RPC before migration 089', async () => {
     const { rpc } = mockSupabase();
     rpc.mockImplementationOnce(() => Promise.resolve({ error: { code: 'PGRST202', message: 'Could not find the function public.delete_salary_record' } }));
@@ -458,7 +498,7 @@ describe('POST /api/salaries', () => {
     const { chatId, text } = mocks.sendTelegramMessage.mock.calls[0][0];
     expect(chatId).toBe('-100123');
     expect(text).toContain(title);
-    expect(text).toContain(`${title} Izzat: 50 000 сум`);
+    expect(text).toContain(`${title} Izzat: 50 000 UZS`);
     expect(text).toContain('Owner Name: Late shift');
     expect(text).not.toContain('Бар');
     expect(text).not.toContain('Наличные');
@@ -492,10 +532,10 @@ describe('POST /api/salaries', () => {
   });
 
   it('links nothing when the rate change wrote no rate', async () => {
-    // Deactivating an already inactive employee leaves the newest rate as it was.
+    // A term change that wrote no new rate (a retry) leaves the newest rate as it was.
     const same = { id: 'rate-0', created_at: 't0' };
     const { rpc } = mockSupabase({ rateVersions: [same, same] });
-    await post({ action: 'set_active', clubId: CLUB, employeeId: EMPLOYEE, active: false });
+    await post({ action: 'change_term', clubId: CLUB, employeeId: EMPLOYEE, kind: 'kpi', amount: 5 });
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
     expect(rpc).not.toHaveBeenCalledWith('set_salary_record_telegram_message', expect.anything());
   });
@@ -541,6 +581,16 @@ describe('POST /api/salaries', () => {
       expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'u1' }), CLUB, ['2026-12-03']);
       const deleted = rpc.mock.calls.findIndex(([name]) => name === 'delete_salary_record');
       expect(rpc.mock.invocationCallOrder[deleted]).toBeLessThan(mocks.recollect.mock.invocationCallOrder[0]);
+    });
+
+    it('re-collects on a retried delete but announces it once (SAL-R49)', async () => {
+      mockSupabase({ existingEntry: true, entryKind: 'payment', paymentExpense: tillExpense, deletedAt: '2026-12-12T10:00:00Z' });
+      const response = await post(body);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, notificationQueued: false });
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'u1' }), CLUB, ['2026-12-03']);
     });
 
     it.each([
@@ -591,14 +641,14 @@ describe('POST /api/salaries', () => {
       expect(mocks.sendTelegramMessage).toHaveBeenCalledOnce();
       const { chatId, text } = mocks.sendTelegramMessage.mock.calls[0][0];
       expect(chatId).toBe(STAFF);
-      expect(text.split('\n')[0]).toBe(`${title} · Амир Темур · Izzat: 50 000 сум`);
+      expect(text.split('\n')[0]).toBe(`${title} · Амир Темур · Izzat: 50 000 UZS`);
       expect(rpc).toHaveBeenCalledWith('set_salary_record_telegram_message', expect.objectContaining({ p_kind: 'entry', p_chat_id: STAFF, p_message_id: 8 }));
     });
 
     it('names the club when it has no public branch name', async () => {
       mockSupabase({ showcase: null });
       await post(entry('bonus'));
-      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n')[0]).toBe('🎁 Премия · Pixel Gaming · Izzat: 50 000 сум');
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n')[0]).toBe('🎁 Премия · Pixel Gaming · Izzat: 50 000 UZS');
     });
 
     it('still sends the notice, without a branch, when the service client is unavailable', async () => {
@@ -607,7 +657,7 @@ describe('POST /api/salaries', () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       await post(entry('bonus'));
       expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ chatId: STAFF }));
-      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n')[0]).toBe('🎁 Премия Izzat: 50 000 сум');
+      expect(mocks.sendTelegramMessage.mock.calls[0][0].text.split('\n')[0]).toBe('🎁 Премия Izzat: 50 000 UZS');
     });
 
     it('reads no branch when the payroll write failed', async () => {

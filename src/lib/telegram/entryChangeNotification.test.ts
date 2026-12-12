@@ -21,7 +21,7 @@ const expense = {
 describe('entry change notices', () => {
   it('describes a deleted expense with its date, comment and who deleted it', () => {
     expect(buildExpenseDeletedNotice({ ...expense, payment_source: 'bar' }, 'Owner').split('\n')).toEqual([
-      '🗑 Удалён расход: 5 500 000 сум',
+      '🗑 Удалён расход: 5 500 000 UZS',
       'Бар · Электричество · Наличные · 24 октября',
       '💬 Mehrinoz',
       'Удалил(а) Owner',
@@ -30,9 +30,9 @@ describe('entry change notices', () => {
 
   it('shows the current expense and old → new only for what changed', () => {
     expect(buildExpenseChangedNotice(expense, { ...expense, payment_method: 'terminal', amount: 6_000_000 }, 'Owner').split('\n')).toEqual([
-      '✏️ Изменён расход: 6 000 000 сум',
+      '✏️ Изменён расход: 6 000 000 UZS',
       'Игровой клуб · Электричество · Терминал · 24 октября',
-      'Сумма: 5 500 000 сум → 6 000 000 сум',
+      'Сумма: 5 500 000 UZS → 6 000 000 UZS',
       'Оплата: Наличные → Терминал',
       '💬 Mehrinoz',
       'Изменил(а) Owner',
@@ -82,7 +82,7 @@ describe('entry change notices', () => {
     expect(buildIncomeDeletedNotice({
       date: '2026-10-24', cash_income: 2_134_000, terminal_income: 0, card_income: null, playstation_income: 150_000,
     }, 'Owner').split('\n')).toEqual([
-      '🗑 Удалена выручка: 2 284 000 сум',
+      '🗑 Удалена выручка: 2 284 000 UZS',
       'Наличные 2 134 000 · PlayStation 150 000 · 24 октября',
       'Удалил(а) Owner',
     ]);
@@ -91,14 +91,14 @@ describe('entry change notices', () => {
   it('shows a corrected income entry and old → new only for what changed', () => {
     const before = { date: '2026-10-24', cash_income: 2_000_000, terminal_income: 500_000, card_income: 0, playstation_income: 0, comment: null };
     expect(buildIncomeChangedNotice(before, { ...before, cash_income: 2_100_000, comment: 'kassa' }, 'Admin').split('\n')).toEqual([
-      '✏️ Изменена выручка: 2 600 000 сум',
+      '✏️ Изменена выручка: 2 600 000 UZS',
       'Наличные 2 100 000 · Терминал 500 000 · 24 октября',
       'Наличные: 2 000 000 → 2 100 000',
       'Комментарий: — → kassa',
       'Изменил(а) Admin',
     ]);
     expect(buildIncomeChangedNotice(before, { ...before, date: '2026-10-23' }, 'Owner').split('\n')).toEqual([
-      '✏️ Изменена выручка: 2 500 000 сум',
+      '✏️ Изменена выручка: 2 500 000 UZS',
       'Наличные 2 000 000 · Терминал 500 000 · 23 октября',
       'Дата: 24 октября → 23 октября',
       'Изменил(а) Owner',
@@ -109,7 +109,7 @@ describe('entry change notices', () => {
     expect(buildExchangeDeletedNotice({
       date: '2026-10-24', from_method: 'cash', to_method: 'usd', from_amount: '1280000', to_amount: '100', comment: 'сейф',
     }, 'Owner').split('\n')).toEqual([
-      '🗑 Удалён обмен: 1 280 000 сум → $100',
+      '🗑 Удалён обмен: 1 280 000 UZS → $100',
       'Наличные → Доллары · доллары вышли из резерва · 24 октября',
       '💬 сейф',
       'Удалил(а) Owner',

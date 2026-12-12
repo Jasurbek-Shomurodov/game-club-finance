@@ -7,7 +7,7 @@ import {
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
 import { parseBarDayFlows, type BarDayFlows } from '@/lib/calculations/barDayMoney';
-import { isMissingDatabaseFunction } from './errors';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction } from './errors';
 
 /**
  * Collections and what collected money paid between two dates (169). Before
@@ -80,8 +80,44 @@ export function isCollectedInsufficientError(error: { hint?: string | null; mess
   return Boolean(error) && (error?.hint === 'COLLECTED_INSUFFICIENT' || /insufficient collected money/i.test(error?.message ?? ''));
 }
 
+/**
+ * The 201 refusal of a request id already stored for a different reserve entry: a retry whose
+ * amount, line or date differs from the move that was saved under the id. The earlier move stands.
+ */
+export function isReserveRequestReusedError(error: { hint?: string | null; message?: string | null } | null | undefined): boolean {
+  return Boolean(error) && (error?.hint === 'reserve_request_reused' || /already been used for a different reserve entry/i.test(error?.message ?? ''));
+}
+
 /** Ids per request: an `in` filter rides in the URL. */
 const EXPENSE_CATEGORY_CHUNK = 150;
+
+/**
+ * Which of these club expenses collected money paid (`paid_from_collected`,
+ * 169), for lists that name the money an expense came from (Financial
+ * analysis' largest payments) from rows that do not carry the column. Before
+ * 169 nothing was paid from collected money: an empty set. Throws the Supabase
+ * error of any other failed read.
+ */
+export async function fetchCollectedPaidExpenseIds(
+  supabase: Pick<SupabaseClient, 'from'>,
+  clubId: string,
+  ids: Iterable<string>,
+): Promise<Set<string>> {
+  const wanted = Array.from(new Set(ids));
+  const paid = new Set<string>();
+  for (let start = 0; start < wanted.length; start += EXPENSE_CATEGORY_CHUNK) {
+    const { data, error } = await supabase
+      .from('expenses')
+      .select('id')
+      .eq('club_id', clubId)
+      .eq('paid_from_collected', true)
+      .in('id', wanted.slice(start, start + EXPENSE_CATEGORY_CHUNK));
+    if (isMissingDatabaseColumn(error, 'paid_from_collected')) return new Set();
+    if (error) throw error;
+    for (const row of (data ?? []) as Array<{ id: string }>) paid.add(row.id);
+  }
+  return paid;
+}
 
 /**
  * The category of each of these club expenses, by id (collected money's

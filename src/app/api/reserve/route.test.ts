@@ -80,7 +80,7 @@ describe('/api/reserve', () => {
     expect(mocks.sendTelegramMessage).toHaveBeenCalledWith({
       botToken: 'bot-token',
       chatId: '-1001',
-      text: '🏦 В резерв: 859 200 сум\nИгровой клуб · Наличные 649 200 · PlayStation 210 000 · из прибыли за октябрь 2026\nOwner Ali',
+      text: '🏦 В резерв: 859 200 UZS\nИгровой клуб · Наличные 649 200 · PlayStation 210 000 · из прибыли за октябрь 2026\nOwner Ali',
     });
   });
 
@@ -100,7 +100,7 @@ describe('/api/reserve', () => {
       saved: [{ id: ID_1, method: 'cash', amount: 649_200 }],
       failed: [{ id: ID_2, method: 'playstation', amount: 210_000, failure: 'exceeds_available' }],
     });
-    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('🏦 В резерв: 649 200 сум');
+    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('🏦 В резерв: 649 200 UZS');
   });
 
   it('still stores the parts after a refused one: each method has its own balance', async () => {
@@ -114,7 +114,7 @@ describe('/api/reserve', () => {
       saved: [{ id: ID_2, method: 'playstation', amount: 210_000 }],
       failed: [{ id: ID_1, method: 'cash', amount: 649_200, failure: 'insufficient' }],
     });
-    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('🏦 В резерв: 210 000 сум');
+    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('🏦 В резерв: 210 000 UZS');
   });
 
   it('lists a retried part as stored though nothing new was recorded', async () => {
@@ -152,7 +152,7 @@ describe('/api/reserve', () => {
     expect(response.status).toBe(200);
     expect(rpc).toHaveBeenCalledWith('delete_owner_reserve_entry', { p_club_id: CLUB_ID, p_entry_id: ID_1 });
     expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toBe(
-      '🗑 Удалено внесение в резерв: 649 200 сум\nИгровой клуб · Наличные · деньги вернулись в прибыль за октябрь 2026\nУдалил(а) Owner Ali',
+      '🗑 Удалено внесение в резерв: 649 200 UZS\nИгровой клуб · Наличные · деньги вернулись в прибыль за октябрь 2026\nУдалил(а) Owner Ali',
     );
   });
 

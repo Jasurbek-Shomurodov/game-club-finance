@@ -30,7 +30,7 @@ import { MoneyTilesSkeleton, moneyTilesGridClassName, whereaboutsStackClassName 
  * (`reserve`); inside "With the admin" the Game Club and bar lines carry their
  * business (`club`, `bar`). The figures stay ink, red only below zero.
  */
-export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, methods, kassaByMethod, collectedByMethod, kassaLabel, kassaHelper, gameClubLabel, barLabel, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
+export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, reserveExpected = false, methods, kassaByMethod, collectedByMethod, kassaLabel, kassaHelper, gameClubLabel, barLabel, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
   loading: boolean;
   title: string;
   /** Names the period, and the day the reserve's balance is on. */
@@ -40,6 +40,8 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
   collected: number;
   /** Null when the viewer cannot read the reserve. */
   reserve: number | null;
+  /** The viewer reads the reserve (an owner): while loading, its tile keeps a place in the skeleton (REP-R66). */
+  reserveExpected?: boolean;
   /** The payment methods to list under "With the admin" and "Collected", with their names and icons, in order. */
   methods: readonly PaymentMethodTile[];
   /** Each method's part of "With the admin"'s Game Club figure (`moneyStillHeldByMethod`). */
@@ -78,7 +80,9 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
 }) {
   const tc = useTranslations('common');
   const showUsd = usd !== 0 || usdChange !== 0;
-  const count = (reserve === null ? 2 : 3) + (showUsd ? 1 : 0);
+  // While loading, the reserve's place follows who is looking, not the empty figure (REP-R66).
+  const reserveShown = loading ? reserveExpected || reserve !== null : reserve !== null;
+  const count = (reserveShown ? 3 : 2) + (showUsd ? 1 : 0);
   const usdChangeText = `${usdChange > 0 ? '+' : ''}${formatDollars(usdChange)}`;
   const depositAction = reserve !== null && onReserveDeposit && reserveDepositLabel ? (
     <Button variant="outline" size="sm" onClick={onReserveDeposit} icon={<PiggyBank size={16} aria-hidden="true" />}>

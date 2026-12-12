@@ -1,7 +1,6 @@
-import { SkeletonStatus } from '@/components/PresentationFoundation';
-import { ReportsSkeleton } from './ReportsSkeleton';
+import { ReportsRouteSkeleton } from './ReportsRouteSkeleton';
 
-/** Shown the moment this page is opened, in the page's own shape, until the route arrives. */
+/** Shown the moment this page is opened, in the page's own shape for this member, until the route arrives. */
 export default function Loading() {
-  return <SkeletonStatus><ReportsSkeleton /></SkeletonStatus>;
+  return <ReportsRouteSkeleton />;
 }

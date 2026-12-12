@@ -51,6 +51,8 @@ export interface MoneyFlowSankeysProps {
   /** Category colours shared with other charts on the page; derived from the ledgers when omitted. */
   colors?: Record<string, string>;
   className?: string;
+  /** Whether the member may open a page: the drill-down's Details link needs it (DASH-R40, FA-R30). */
+  canOpen?: (path: string) => boolean;
 }
 
 /**
@@ -67,6 +69,7 @@ export function MoneyFlowSankeys({
   bar,
   colors: sharedColors,
   className,
+  canOpen,
 }: MoneyFlowSankeysProps) {
   const t = useTranslations('financialAnalysis');
   const td = useTranslations('dashboard');
@@ -180,6 +183,7 @@ export function MoneyFlowSankeys({
         periodLabel={periodLabel}
         locale={locale}
         currency={currency}
+        canOpen={canOpen}
       />
     </>
   );

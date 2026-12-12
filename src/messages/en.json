@@ -714,6 +714,7 @@
       "toReserveSubmit": "Move to reserve",
       "toReserveTooMuch": "Collected money holds only {amount} in this method.",
       "toReserveNoProfit": "This month’s owner profit is less than that amount.",
+      "toReserveAlreadySaved": "The earlier move to the reserve was already saved. It is shown now.",
       "movedToReserveToast": "Moved to the reserve",
       "whereTitle": "Where the money is",
       "whereTodayHint": "Today, {date}: still in the kassa, with the collector and in the reserve.",
@@ -1833,7 +1834,7 @@
     "poolRow": {
       "label": "Where the money is",
       "heldNow": "Held now",
-      "heldOn": "Held on {date}",
+      "heldOn": "At the end of {date} · can still be taken for {month}",
       "takenInMonth": "Taken by the owner in {month}: {amount}",
       "profitNotCollected": "Not yet collected · left to take in {month}"
     },

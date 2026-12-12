@@ -67,7 +67,7 @@ describe('/api/money-collections', () => {
     });
     expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({
       chatId: '-1001',
-      text: expect.stringContaining('Деньги собраны: 3 500 000 сум'),
+      text: expect.stringContaining('Деньги собраны: 3 500 000 UZS'),
     }));
   });
 
@@ -76,8 +76,8 @@ describe('/api/money-collections', () => {
     expect((await call({ ...body, amounts: { cash: 3_000_000, bar: 700_000 } })).status).toBe(201);
     expect(rpc).toHaveBeenCalledWith('collect_money', expect.objectContaining({ p_amounts: { cash: 3_000_000, bar: 700_000 } }));
     const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
-    expect(text).toContain('Деньги собраны: 3 000 000 сум');
-    expect(text).toContain('🍺 Бар: 700 000 сум');
+    expect(text).toContain('Деньги собраны: 3 000 000 UZS');
+    expect(text).toContain('🍺 Бар: 700 000 UZS');
     expect(text).not.toContain('3 700 000');
   });
 
@@ -86,7 +86,7 @@ describe('/api/money-collections', () => {
     expect((await call({ ...body, amounts: { bar: 450_000 } })).status).toBe(201);
     const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
     expect(text.split('\n')[0]).toBe('💼 Деньги собраны');
-    expect(text).toContain('🍺 Бар: 450 000 сум');
+    expect(text).toContain('🍺 Бар: 450 000 UZS');
   });
 
   it('does not notify twice for a retried request', async () => {
@@ -139,7 +139,7 @@ describe('/api/money-collections', () => {
       ]);
       expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
       expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({
-        text: expect.stringContaining('Деньги собраны: 1 800 000 сум'),
+        text: expect.stringContaining('Деньги собраны: 1 800 000 UZS'),
       }));
     });
 
@@ -155,7 +155,7 @@ describe('/api/money-collections', () => {
       });
       expect(rpc).toHaveBeenCalledTimes(2);
       expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
-      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 1 200 000 сум') }));
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 1 200 000 UZS') }));
     });
 
     it('answers with the refusal\'s status when nothing was stored', async () => {
@@ -178,7 +178,7 @@ describe('/api/money-collections', () => {
         failure: null,
       });
       expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
-      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 350 000 сум') }));
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 350 000 UZS') }));
 
       vi.clearAllMocks();
       mockSupabase({ rpcResult: { data: false, error: null } });
@@ -203,7 +203,7 @@ describe('/api/money-collections', () => {
         failure: null,
       });
       expect(rpc).toHaveBeenCalledTimes(3);
-      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 600 000 сум') }));
+      expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Деньги собраны: 600 000 UZS') }));
     });
 
     it('refuses malformed parts', async () => {

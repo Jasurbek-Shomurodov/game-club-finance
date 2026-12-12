@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { expect, it } from 'vitest';
 import { loadDailyCashSummary } from './dailyCashSummary';
 import { calculateFinancialReportTotals } from '../calculations/dailyReport';
-import { canReadFinancialTotals } from '../permissions';
+import { canReadFinanceReportSnapshot, canReadFinancialTotals, FINANCE_REPORT_SNAPSHOT_FEATURES } from '../permissions';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 type RpcResult = { data: unknown; error: { code?: string; message: string } | null };
 /** Before migration 049 the snapshot function does not exist, so the table reads run. */
@@ -80,4 +82,24 @@ it('does not fall back to table reads when the snapshot fails for another reason
   const { db, requests } = database(undefined, { data: null, error: { code: '42501', message: 'snapshot denied' } });
   await expect(loadDailyCashSummary(db, 'club-a', '2026-09-26', true)).rejects.toThrow('snapshot denied');
   expect(requests).toEqual([]);
+});
+
+it('reads an Owner Profit-only member\'s profit inputs from the ledgers, never the snapshot it is refused (CASH-R09)', async () => {
+  const access = ['daily_cash', 'owner_profit'];
+  expect(canReadFinancialTotals('admin', access)).toBe(true);
+  expect(canReadFinanceReportSnapshot('admin', access)).toBe(false);
+  const { db, requests, rpcCalls } = database(undefined, { data: null, error: { code: 'P0001', message: 'Not authorized for this club report.' } });
+  const summary = await loadDailyCashSummary(db, 'club-a', '2026-09-26', true, { snapshot: canReadFinanceReportSnapshot('admin', access) });
+  expect(rpcCalls).toEqual([]);
+  expect(new Set(requests.map((request) => request.table))).toEqual(new Set(['daily_stock_counts', 'expenses', 'new_debts']));
+  expect(calculateFinancialReportTotals({ ...summary, manualIncome: 1000000 }))
+    .toMatchObject({ gameClubExpenses: 100000, barExpenses: 50000, debtIncome: 20000 });
+});
+
+it('names the features get_finance_report_snapshot accepts', () => {
+  const migration = readFileSync(join(process.cwd(), 'migrations/156_reserve_purchases_apart.sql'), 'utf8');
+  const check = /function public\.get_finance_report_snapshot\(p_club_id uuid, p_range_from date, p_range_to date, p_sections text\[\]\)[\s\S]*?current_user_can_access_club_feature_any\(\s*p_club_id,\s*array\[(.*?)\]/.exec(migration);
+  expect(check?.[1].replace(/['\s]/g, '').split(',')).toEqual([...FINANCE_REPORT_SNAPSHOT_FEATURES]);
+  for (const feature of FINANCE_REPORT_SNAPSHOT_FEATURES) expect(canReadFinanceReportSnapshot('admin', [feature])).toBe(true);
+  expect(canReadFinanceReportSnapshot('owner', null)).toBe(true);
 });

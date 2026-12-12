@@ -11,6 +11,7 @@ import { fetchSavedCountValues, loadClosingStockDay } from '@/lib/supabase/closi
 import { fetchPromotions } from '@/lib/supabase/promotions';
 import { promotionsForProduct } from '@/lib/promotions';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
+import { useLeaveGuard } from '@/components/layout/LeaveGuard';
 import { useClub } from '@/components/layout/DashboardShell';
 import { useTypingInField } from '@/components/layout/BottomNav';
 import {
@@ -90,7 +91,7 @@ import {
   type BulkStockOrderSummary,
   type StorageLike,
 } from '@/lib/closingStock';
-import { applyStockWriteOff, notifyStockWriteOff, rowStockAdjustment, shouldNotifyStockAdjustment, stockWriteOffRpcArgs, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry } from '@/lib/stockWriteOffs';
+import { applyStockWriteOff, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, shouldNotifyStockAdjustment, stockWriteOffRpcArgs, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry } from '@/lib/stockWriteOffs';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import {
   Banknote,
@@ -374,17 +375,20 @@ export default function ClosingStockPage() {
   }, [rows, selectedCategory]);
 
 
+  /** Asks to discard unsaved counts; resolves true when there are none or the user discards them. */
+  const confirmDiscard = useCallback(async () => (!dirtyRef.current || confirm({
+    title: t('unsavedChangesTitle'),
+    description: t('unsavedChangesBody'),
+    confirmLabel: t('discardChanges'),
+    tone: 'danger',
+  })), [confirm, t]);
+
+  // Leaving inside the app (a link, a section tab, the command palette, a club switch) asks the same (CLS-R23).
+  useLeaveGuard(dirty, confirmDiscard);
+
   async function handleDateChange(value: string) {
     if (value === date) return;
-    if (dirty) {
-      const discard = await confirm({
-        title: t('unsavedChangesTitle'),
-        description: t('unsavedChangesBody'),
-        confirmLabel: t('discardChanges'),
-        tone: 'danger',
-      });
-      if (!discard) return;
-    }
+    if (!(await confirmDiscard())) return;
     setDateSelection({ clubId: selectedClubId, date: value === today ? null : value });
     setError('');
     setInvalidProductId(null);
@@ -733,31 +737,38 @@ export default function ClosingStockPage() {
 
     const previous = rowStockAdjustment(row);
     const successMessage = writeOff.quantity > 0 ? t('writeOffSaved') : t('writeOffRemoved');
-    const notify = () => {
-      // Best-effort: the club's group hears about it; a failed notice never undoes the save.
-      if (selectedClubId && shouldNotifyStockAdjustment(previous, writeOff)) {
-        void notifyStockWriteOff(selectedClubId, date, writeOff.productId);
-      }
-    };
-
-    // A past day with nothing saved yet is saved whole as its first count, as
-    // before: saving one product alone would turn the day into a snapshot of
-    // that product only (the day then lists saved products only). The sheet is
-    // clean and loaded, so this sends the defaults that loaded plus the write-off.
-    if (isHistoricalDate && !hasSavedCounts) {
-      const result = await persistStockCounts(
-        rows.map((candidate) => (candidate.product.id === writeOff.productId ? nextRow : candidate)),
-        successMessage,
-      );
-      if (result.ok) notify();
-      return result.ok ? null : result.message ?? tc('error');
-    }
-
-    if (isReadOnly) return t('readOnlyBody');
-    if (!selectedClubId || isReadOnlyClosingStockProduct(row.product)) return tc('error');
+    const willNotify = Boolean(selectedClubId) && shouldNotifyStockAdjustment(previous, writeOff);
+    // Saving starts before the first await, so a second tap on the modal's
+    // save button finds it disabled and the write-off is sent and announced once.
     setSaving(true);
     setError('');
     try {
+      // What the database held before this save, so one write-off is announced once (WO-R24).
+      const before = willNotify && selectedClubId
+        ? await readSavedStockAdjustment(createClient(), selectedClubId, date, writeOff.productId)
+        : null;
+      const notify = () => {
+        // Best-effort: the club's group hears about it; a failed notice never undoes the save.
+        if (selectedClubId && willNotify) {
+          void notifyStockWriteOff(selectedClubId, date, writeOff.productId, before);
+        }
+      };
+
+      // A past day with nothing saved yet is saved whole as its first count, as
+      // before: saving one product alone would turn the day into a snapshot of
+      // that product only (the day then lists saved products only). The sheet is
+      // clean and loaded, so this sends the defaults that loaded plus the write-off.
+      if (isHistoricalDate && !hasSavedCounts) {
+        const result = await persistStockCounts(
+          rows.map((candidate) => (candidate.product.id === writeOff.productId ? nextRow : candidate)),
+          successMessage,
+        );
+        if (result.ok) notify();
+        return result.ok ? null : result.message ?? tc('error');
+      }
+
+      if (isReadOnly) return t('readOnlyBody');
+      if (!selectedClubId || isReadOnlyClosingStockProduct(row.product)) return tc('error');
       // Only this product: the database applies the write-off to its saved
       // count (migration 188), so sales saved elsewhere since the sheet
       // loaded are kept and the other products are not re-sent.

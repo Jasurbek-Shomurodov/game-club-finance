@@ -59,8 +59,11 @@ export type CollectedPool =
     /** The bar holds collected money from 2 July 2026 (201); before that day it has no tile. */
     showBar: boolean;
     taken: Record<OwnerWithdrawalSource, number> | null;
-    /** The day the figures are for, formatted; null when it is the business today. */
-    heldOn: string | null;
+    /**
+     * A past month: the day the figures are for (its last day) and the month, formatted; what
+     * is held then is what a withdrawal for that month can still take. Null for the running month.
+     */
+    heldOn: { date: string; month: string } | null;
     /** The month's collected ledger (`collectedHref(monthRange(month))`). */
     href: string;
   };
@@ -176,7 +179,7 @@ export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserv
             icon={HandCoins}
             tone="success"
             title={t('pools.collected')}
-            description={collected.status === 'ready' && collected.heldOn ? t('poolRow.heldOn', { date: collected.heldOn }) : t('poolRow.heldNow')}
+            description={collected.status === 'ready' && collected.heldOn ? t('poolRow.heldOn', collected.heldOn) : t('poolRow.heldNow')}
           />
           {collected.status === 'loading' ? (
             <PoolTilesSkeleton className="mt-4" />

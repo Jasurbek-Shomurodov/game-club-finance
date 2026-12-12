@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN } from './calculations/stock';
 import {
   normalizeStockAdjustment,
@@ -374,15 +375,86 @@ export function shouldNotifyStockAdjustment(
 }
 
 /**
+ * A product's saved adjustment on a day, as it stood in the database: what the
+ * write-off notice compares before and after a save, so a save that recorded
+ * nothing new (the same write-off saved again, or already saved from another
+ * tab) is not announced twice (WO-R24). `recordedAt` is the count's
+ * `adjustment_recorded_at`, which the save keeps when the adjustment is unchanged.
+ */
+export interface SavedStockAdjustmentState {
+  quantity: number;
+  reason: string;
+  recordedAt: string | null;
+}
+
+/** The saved state of a `daily_stock_counts` row; no row is no adjustment. */
+export function savedStockAdjustmentState(
+  row: { adjustment_quantity?: unknown; adjustment_reason?: unknown; adjustment_recorded_at?: unknown } | null | undefined,
+): SavedStockAdjustmentState {
+  const quantity = Number(row?.adjustment_quantity ?? 0);
+  return {
+    quantity: Number.isFinite(quantity) ? quantity : 0,
+    reason: typeof row?.adjustment_reason === 'string' ? row.adjustment_reason : '',
+    recordedAt: typeof row?.adjustment_recorded_at === 'string' ? row.adjustment_recorded_at : null,
+  };
+}
+
+/** A state sent in a request body, or null when it is not one. */
+export function parseSavedStockAdjustmentState(value: unknown): SavedStockAdjustmentState | null {
+  if (!value || typeof value !== 'object') return null;
+  const { quantity, reason, recordedAt } = value as Record<string, unknown>;
+  if (typeof quantity !== 'number' || !Number.isFinite(quantity) || typeof reason !== 'string'
+    || (recordedAt !== null && typeof recordedAt !== 'string')) return null;
+  return { quantity, reason, recordedAt };
+}
+
+/** Whether the save changed the product's adjustment: its units, reason or the moment it was recorded. */
+export function stockAdjustmentStateChanged(before: SavedStockAdjustmentState, after: SavedStockAdjustmentState): boolean {
+  return before.quantity !== after.quantity || before.reason !== after.reason || before.recordedAt !== after.recordedAt;
+}
+
+/**
+ * Reads the product's saved adjustment just before a save, for the notice's
+ * comparison. Best-effort: null when it cannot be read, and the notice then
+ * goes out as it did before this check.
+ */
+export async function readSavedStockAdjustment(
+  client: SupabaseClient,
+  clubId: string,
+  date: string,
+  productId: string,
+): Promise<SavedStockAdjustmentState | null> {
+  try {
+    const { data, error } = await client
+      .from('daily_stock_counts')
+      .select('adjustment_quantity, adjustment_reason, adjustment_recorded_at')
+      .eq('club_id', clubId)
+      .eq('date', date)
+      .eq('product_id', productId)
+      .maybeSingle();
+    return error ? null : savedStockAdjustmentState(data);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Asks the server to tell the club's Telegram group about the write-off just
  * saved for this product and day; the server reads the saved count itself.
+ * `before` is the saved adjustment read just before the save: the server
+ * stays quiet when the save left it as it was.
  */
-export async function notifyStockWriteOff(clubId: string, date: string, productId: string): Promise<void> {
+export async function notifyStockWriteOff(
+  clubId: string,
+  date: string,
+  productId: string,
+  before: SavedStockAdjustmentState | null = null,
+): Promise<void> {
   try {
     await fetch('/api/stock-write-offs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ clubId, date, productId }),
+      body: JSON.stringify({ clubId, date, productId, ...(before ? { before } : {}) }),
     });
   } catch {
     // Notices are best-effort.
