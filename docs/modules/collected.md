@@ -131,6 +131,7 @@ starts each month at zero; the bar's never does (migration 204).
 ## Links into this page
 
 - Reports "Where the money is" → "Collected" tile: `collectedHref(range)`.
+- Owner Profit "Where the money is" → Collected money card's Game Club and Bar tiles: `collectedHref(monthRange(month))` (OWN-R61).
 - Reports Entry details "Collected on this day" → `collectedHref({ from: date, to: date })` (REP-R75).
 - Reports section tab "Collected" from Reports, Day and Month: `reportsTabHref('/collected', range)`.
 - `/reports?view=collected` (old links and bookmarks).

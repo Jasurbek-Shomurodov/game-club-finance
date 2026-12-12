@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, CalendarArrowUp, ChevronRight, HandCoins, Layers, PackageMinus, PiggyBank, TriangleAlert, TrendingUp, Undo2, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowDownToLine, CalendarArrowUp, Layers, PiggyBank, TrendingUp, Undo2, Wallet, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -25,10 +25,7 @@ import {
   PageHeader,
   SectionHeading,
   SegmentedControl,
-  Skeleton,
-  StatTile,
   TableSkeleton,
-  TappableSurface,
   metricToneClassName,
   toneClasses,
   toneForAmount,
@@ -38,6 +35,7 @@ import {
   type DataTableColumn,
 } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
+import { canAccessPath } from '@/lib/permissions';
 import { createClient } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
 import { EMPTY_OWNER_MONEY, fetchOwnerMoney, type OwnerMoneyData } from '@/lib/supabase/ownerMoney';
@@ -57,6 +55,7 @@ import {
   formatCurrency,
   formatCurrencyInput,
   parseCurrencyInput,
+  formatDateOnly,
   formatYearMonth, formatDollars } from '@/lib/formatters';
 import { monthRange, nextYearMonth } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -65,13 +64,16 @@ import { useClubQuery } from '@/lib/useClubQuery';
 import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import {
   WITHDRAWAL_POOLS,
+  collectedHeldBySide,
   collectedWithdrawalDate,
   collectedWithdrawalLimit,
   collectedWithdrawalLines,
+  collectedWithdrawnForMonth,
   reserveWithdrawalLimit,
   type WithdrawalPool,
 } from '@/lib/calculations/ownerWithdrawalPools';
-import { BAR_LINE, type CollectedLine } from '@/lib/calculations/collectedMoney';
+import { BAR_BALANCE_START, BAR_LINE, type CollectedLine, type CollectionBalances } from '@/lib/calculations/collectedMoney';
+import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import {
   OWNER_WITHDRAWAL_PAYMENT_METHODS,
   OWNER_WITHDRAWAL_SOURCES,
@@ -82,16 +84,17 @@ import {
   type OwnerWithdrawalPaymentMethod,
   type OwnerWithdrawalSource,
 } from '@/types';
-import { SIDE_ICONS } from '@/components/sideIcons';
-import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TINTS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
-import { WithdrawalHistory, historyCreatedAt, type HistoryRow } from './WithdrawalHistory';
+import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
+import { WithdrawalHistory, historyCreatedAt, reserveWithdrawnForMonth, type HistoryRow } from './WithdrawalHistory';
+import { OwnerMoneyPools, type CollectedPool } from './OwnerMoneyPools';
+import { ProfitSideCard, type ProfitSide } from './ProfitSideCard';
 import { CashShortagesSection } from './CashShortagesSection';
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
 import { BarWriteOffsSection, barWriteOffChargeRow } from './BarWriteOffsSection';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { parseWriteOffReason, summarizeStockWriteOffs, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
-import { planGameClubDepositAll, reserveBalances, reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
+import { planGameClubDepositAll, reserveBalances, reserveForMonth, reserveSumsHeld, reservedNet } from '@/lib/calculations/ownerReserve';
 import { requestReserveMove, requestReserveMoveParts } from '@/lib/ownerReserveRequests';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
 import {
@@ -108,8 +111,7 @@ import {
   summarizeCashShortages,
   type CashShortageSummary,
 } from '@/lib/calculations/cashShortages';
-import { moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
-import { formatPercentShare } from '@/components/charts/chartFormat';
+import { collectedHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 import { OwnerProfitTrend, OwnerProfitTrendSkeleton } from './OwnerProfitTrend';
 
 type MoneySource = OwnerWithdrawalSource | 'all';
@@ -151,34 +153,6 @@ const emptyForm = (month: string) => ({
 
 const EMPTY_WRITE_OFFS: StockWriteOffCountRow[] = [];
 
-/** Colour keys tying the split bar to its rows below. */
-const SPLIT_DOTS: Record<string, string> = {
-  withdrawn: toneClasses.bar.solid,
-  reserved: toneClasses.reserve.solid,
-};
-
-/**
- * One side's month as a bar: what was withdrawn, what went into the reserve
- * and what is still left to take. The figures themselves are in the rows
- * below; the bar shows their proportions at a glance.
- */
-function ProfitSplitBar({ withdrawn, reserved, left, label }: { withdrawn: number; reserved: number; left: number; label: string }) {
-  const parts = [
-    { key: 'withdrawn', value: withdrawn, className: toneClasses.bar.solid },
-    { key: 'reserved', value: reserved, className: toneClasses.reserve.solid },
-    { key: 'left', value: left, className: toneClasses.success.solid },
-  ].filter((part) => part.value > 0);
-  const whole = parts.reduce((sum, part) => sum + part.value, 0);
-  if (!whole) return null;
-  return (
-    <div role="img" aria-label={label} className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full bg-gray-100">
-      {parts.map((part) => (
-        <span key={part.key} className={cn('grow-x h-full transition-[width] duration-300 first:rounded-l-full last:rounded-r-full motion-reduce:transition-none', part.className)} style={{ width: `${(part.value / whole) * 100}%` }} />
-      ))}
-    </div>
-  );
-}
-
 /** Withdrawn as a share of what was earned, 0-1, never above the whole. */
 function withdrawnShare(withdrawn: number, earned: number) {
   return earned > 0 ? Math.min(1, withdrawn / earned) : 0;
@@ -188,7 +162,7 @@ export default function MoneyTakenPage() {
   const t = useTranslations('moneyTaken');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
-  const { selectedClubId, role, businessDayStartHour, enabledPaymentMethods } = useClub();
+  const { selectedClubId, role, featureAccess, businessDayStartHour, enabledPaymentMethods } = useClub();
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
   const note = useEntryNoteGuard();
@@ -369,14 +343,32 @@ export default function MoneyTakenPage() {
   const allByMethod = pool === 'profit' && methodsSupported && form.source === 'all';
   // Collected money is dated: today in the running month, a past month's last day (218).
   const collectedDate = collectedWithdrawalDate(form.month, businessToday);
+  // What the reserve holds, for a withdrawal from it (owners only, read when that pool is chosen).
   const poolHoldings = useMoneySourceHoldings({
     clubId: selectedClubId,
     date: collectedDate ?? businessToday,
     isOwner,
-    enabled: isOwner && pool !== 'profit',
+    enabled: isOwner && pool === 'reserve',
   });
+  // Collected money on that day: the pool row's Collected card (whoever may open /collected)
+  // and the form's collected lines (owners) read the same balances (169, 201).
+  const canSeeCollected = canAccessPath(role, featureAccess, '/collected');
+  const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
+    selectedClubId && collectedDate ? fetchCollectionBalances(createClient(), selectedClubId, collectedDate) : null
+  ), [collectedDate, selectedClubId]);
+  const collectedQuery = useClubQuery<CollectionBalances | null>(
+    canSeeCollected || (isOwner && pool === 'collected') ? loadCollected : null,
+    null,
+  );
+  const reloadCollected = collectedQuery.reload;
+  const reloadReserveHoldings = poolHoldings.reload;
+  /** After a save that may move collected money or the reserve: both, silently. */
+  const reloadHoldings = useCallback(
+    () => Promise.all([reloadReserveHoldings({ silent: true }), reloadCollected({ silent: true })]),
+    [reloadCollected, reloadReserveHoldings],
+  );
   const collectedLines = useMemo(() => collectedWithdrawalLines(pickerMethods, collectedDate), [pickerMethods, collectedDate]);
-  const collectedBalances = collectedDate ? poolHoldings.collected.data : null;
+  const collectedBalances = collectedDate ? collectedQuery.data : null;
   const barMonthLeft = monthlyBalance?.bar.available ?? 0;
   /** Per collected line: what collected money holds on the day, never more than the month lets the owner take. */
   const collectedLimits = useMemo(() => Object.fromEntries(collectedLines.map((line) => [
@@ -587,18 +579,18 @@ export default function MoneyTakenPage() {
             : insertError.hint === 'reserve_insufficient'
               ? t('reserveInsufficient')
               : insertError.code === '23514' ? t('exceedsAvailable') : t('saveError'), 'error');
-        await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
+        await Promise.all([loadData({ silent: true }), reloadHoldings()]);
         return;
       }
 
       setForm((current) => ({ ...current, comment: '', amount: '' }));
       note.reset();
       showToast(t('saved'), 'success');
-      await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
+      await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
       if (operationLoad !== currentLoad.current) return;
       showToast(t('saveError'), 'error');
-      await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
+      await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } finally {
       mutationPending.current = false;
       setSaving(null);
@@ -690,15 +682,16 @@ export default function MoneyTakenPage() {
         parts: [{ id: crypto.randomUUID(), method: form.source === 'game_club' ? (form.paymentMethod || null) : null, amount }],
       });
       if (operationLoad !== currentLoad.current) return;
+      // A deposit can take part of its money from collected money (198, 201).
       if (failure) {
         showToast(tr(`errors.${failure}`), 'error');
-        await loadData({ silent: true });
+        await Promise.all([loadData({ silent: true }), reloadHoldings()]);
         return;
       }
       setForm((current) => ({ ...current, comment: '', amount: '' }));
       note.reset();
       showToast(tr('depositedToast'), 'success');
-      await loadData({ silent: true });
+      await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
       if (operationLoad === currentLoad.current) showToast(tr('errors.failed'), 'error');
     } finally {
@@ -797,7 +790,7 @@ export default function MoneyTakenPage() {
       }
 
       showToast(t('deleted'), 'success');
-      await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
+      await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
       if (operationLoad !== currentLoad.current) return;
       showToast(t('deleteError'), 'error');
@@ -1072,7 +1065,7 @@ export default function MoneyTakenPage() {
           failed: failed.map((part) => `${partLabel(part.method)} — ${tr(`errors.${part.failure}`)}`).join('; '),
         }), 'error');
       }
-      await loadData({ silent: true });
+      await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
       showToast(tr('errors.failed'), 'error');
       await loadData({ silent: true });
@@ -1085,6 +1078,45 @@ export default function MoneyTakenPage() {
   const shortages = shortageQuery.data;
   const shortageSummaries = summarizeCashShortages(shortages.shortages, shortages.recoveries);
   const monthShortages = cashShortageTotalsForMonth(shortageSummaries, form.month);
+
+  // Each side's card (OWN-R05): the optional facts are null when they are not shown.
+  const sideCards: ProfitSide[] = headlineSources.map((side) => ({
+    source: side.source,
+    available: side.available,
+    earned: side.earned,
+    withdrawn: side.withdrawn,
+    withdrawnShare: withdrawnShare(side.withdrawn, side.earned),
+    reserved: reservedNet(monthReserve.bySource[side.source]),
+    lost: monthShortages[side.source].amount > 0 ? monthShortages[side.source].lost : null,
+    writeOffs: side.source === 'bar' && writeOffSummary.total.cost > 0 ? writeOffSummary.total.cost : null,
+    carried: monthHasCarryovers && side.carried !== 0 ? side.carried : null,
+    playstation: side.source === 'game_club' && playstationProfit
+      && (playstationProfit.earned !== 0 || playstationProfit.withdrawn !== 0 || playstationProfit.available !== 0)
+      ? { withdrawable: playstationWithdrawable, withdrawn: playstationProfit.withdrawn, earned: playstationProfit.earned }
+      : null,
+  }));
+
+  // The pool row's Collected card: whoever may open /collected; unknown balances are never shown as zero,
+  // and before 169 (no balances to read) the card is left out.
+  const collectedHeld = collectedHeldBySide(collectedBalances);
+  const collectedPool: CollectedPool | null = !canSeeCollected || !collectedDate
+    ? null
+    : collectedQuery.loading
+      ? { status: 'loading' }
+      : collectedQuery.error
+        ? { status: 'error', retrying: collectedQuery.refreshing, onRetry: () => void collectedQuery.reload() }
+        : collectedHeld
+          ? {
+            status: 'ready',
+            held: collectedHeld,
+            showBar: collectedDate >= BAR_BALANCE_START,
+            taken: poolWithdrawalsSupported ? collectedWithdrawnForMonth(withdrawals, form.month) : null,
+            heldOn: collectedDate === businessToday ? null : formatDateOnly(collectedDate, locale),
+            href: collectedHref(monthBounds),
+          }
+          : null;
+  // US dollars the club holds now; the reserve keeps them (143).
+  const dollarsHeldNow = dollarsForMonth(exchangeRows, currentMonth, dollarExpenses).heldUsd;
   const employeeNames = Object.fromEntries(shortages.employees.map((employee) => [employee.id, employee.name]));
   const shortageActionsDisabled = loading || !!error || shortageQuery.loading || shortageBusy !== null || saving !== null;
   const recoverValue = parseCurrencyInput(recoverInput);
@@ -1184,222 +1216,25 @@ export default function MoneyTakenPage() {
       {/* After a failed load the balances are unknown, not zero: show only the error. */}
       {!error && (
         <>
-          {/* What the owner can still take out this month: both businesses together, then each one. */}
-          <Card as="section" padding="lg" aria-labelledby="owner-profit-headline">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-              <div className="min-w-0">
-                <p id="owner-profit-headline" className="flex items-center gap-2 text-sm font-medium text-gray-500">
-                  <Wallet size={15} aria-hidden="true" className="shrink-0" />
-                  <span>{t('hero.leftToTake', { month: formatYearMonth(form.month, locale) })}</span>
-                </p>
-                {loading ? (
-                  <div className="mt-3" role="status" aria-label={tc('loading')}>
-                    <Skeleton className="h-12 w-64 max-w-full" />
-                  </div>
-                ) : (
-                  <p className={cn('mt-2 break-words text-4xl font-bold leading-none tracking-tight tabular-nums sm:text-5xl', metricToneClassName[toneForAmount(overall.available)])}>
-                    {formatCurrency(overall.available)}
-                    <span className="ml-2 text-base font-medium tracking-normal text-gray-500">{tc('currency')}</span>
-                  </p>
-                )}
-              </div>
-
-              {/* Earned and withdrawn for both businesses. No page shows the two sides' cash earned
-                  together, so Earned stays plain (each side's card links to its own); Withdrawn opens the history. */}
-              <div className="grid gap-3 sm:grid-cols-2 lg:min-w-96">
-                <StatTile
-                  variant="soft"
-                  icon={TrendingUp}
-                  label={t('hero.earned')}
-                  value={loading ? '—' : formatCurrency(overall.earned)}
-                  unit={loading ? undefined : tc('currency')}
-                />
-                <StatTile
-                  variant="soft"
-                  href="#withdrawal-history"
-                  icon={HandCoins}
-                  label={loading ? t('hero.withdrawn') : `${t('hero.withdrawn')} · ${formatPercentShare(withdrawnShare(overall.withdrawn, overall.earned), locale)}`}
-                  value={loading ? '—' : formatCurrency(overall.withdrawn)}
-                  unit={loading ? undefined : tc('currency')}
-                />
-              </div>
-            </div>
-
-            {/* How the amount left splits between the two businesses. */}
-            {!loading && overall.available > 0 ? (
-              <div className="mt-5">
-                <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                  {headlineSources.map((side, index) => (
-                    leftToTake.shares[index] > 0 ? (
-                      <div
-                        key={side.source}
-                        className={cn('grow-x h-full transition-[width] duration-300 motion-reduce:transition-none', SOURCE_TINTS[side.source].bar)}
-                        style={{ width: `${leftToTake.shares[index] * 100}%` }}
-                      />
-                    ) : null
-                  ))}
-                </div>
-                <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
-                  {headlineSources.map((side, index) => (
-                    <li key={side.source} className="flex items-center gap-1.5">
-                      <span className={cn('h-2 w-2 shrink-0 rounded-full', SOURCE_TINTS[side.source].dot)} aria-hidden="true" />
-                      {t(`sources.${side.source}`)}
-                      <span className="font-medium tabular-nums text-gray-700">
-                        {formatPercentShare(leftToTake.shares[index], locale)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
-            <div className="mt-6 grid gap-3 md:grid-cols-2">
-              {headlineSources.map((side) => {
-                const SourceIcon = SOURCE_ICONS[side.source];
-                const reserved = reservedNet(monthReserve.bySource[side.source]);
-                const facts: { key: string; icon: LucideIcon; iconClassName: string; label: string; value: React.ReactNode }[] = [
-                  {
-                    key: 'earned',
-                    icon: TrendingUp,
-                    iconClassName: 'text-gray-500',
-                    label: t('hero.earned'),
-                    value: <span className="tabular-nums text-gray-900">{formatCurrency(side.earned)}</span>,
-                  },
-                  {
-                    key: 'withdrawn',
-                    icon: HandCoins,
-                    iconClassName: 'text-gray-500',
-                    label: t('hero.withdrawn'),
-                    value: (
-                      <span className="tabular-nums text-gray-900">
-                        {formatCurrency(side.withdrawn)}
-                        <span className="ml-1.5 text-xs font-normal text-gray-500">{formatPercentShare(withdrawnShare(side.withdrawn, side.earned), locale)}</span>
-                      </span>
-                    ),
-                  },
-                ];
-                if (reserved !== 0) {
-                  facts.push({
-                    key: 'reserved',
-                    icon: PiggyBank,
-                    iconClassName: 'text-purple-500',
-                    label: t('hero.reserved'),
-                    value: <span className={cn('tabular-nums', toneClasses.reserve.text)}>{formatCurrency(reserved)}</span>,
-                  });
-                }
-                if (monthShortages[side.source].amount > 0) {
-                  facts.push({
-                    key: 'lost',
-                    icon: TriangleAlert,
-                    iconClassName: 'text-danger-500',
-                    label: t('hero.lost'),
-                    value: <span className="tabular-nums text-danger-600">{formatCurrency(monthShortages[side.source].lost)}</span>,
-                  });
-                }
-                if (side.source === 'bar' && writeOffSummary.total.cost > 0) {
-                  facts.push({
-                    key: 'writeOffs',
-                    icon: PackageMinus,
-                    iconClassName: 'text-danger-500',
-                    label: t('heroWriteOffs'),
-                    value: <span className="tabular-nums text-danger-600">{formatCurrency(writeOffSummary.total.cost)}</span>,
-                  });
-                }
-                if (monthHasCarryovers && side.carried !== 0) {
-                  facts.push({
-                    key: 'carried',
-                    icon: CalendarArrowUp,
-                    iconClassName: 'text-gray-500',
-                    label: t('carriedColumn'),
-                    value: carriedCell(side.carried),
-                  });
-                }
-                return (
-                  <TappableSurface
-                    key={side.source}
-                    href={sideDetailsHref(side.source)}
-                    chevron={false}
-                    className="min-w-0 rounded-2xl border border-gray-100 bg-gray-50/40 p-4 hover:bg-gray-50"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <IconChip icon={SourceIcon} tone={SOURCE_TONES[side.source]} />
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-gray-900">{t(`sources.${side.source}`)}</p>
-                          <p className="flex items-center gap-1.5 text-xs text-gray-500">{t('hero.leftToTakeShort')}<span aria-hidden="true" className="h-2 w-2 rounded-sm bg-success-500" /></p>
-                        </div>
-                      </div>
-                      <ChevronRight size={16} aria-hidden="true" className="mt-1 shrink-0 text-gray-300 group-hover:text-gray-500" />
-                    </div>
-
-                    {loading ? (
-                      <div className="mt-4 space-y-3" role="status" aria-label={tc('loading')}>
-                        <Skeleton className="h-8 w-40 max-w-full" />
-                        <Skeleton className="h-2 w-full rounded-full bg-gray-100" />
-                        <Skeleton className="h-4 w-full bg-gray-100" />
-                        <Skeleton className="h-4 w-full bg-gray-100" />
-                      </div>
-                    ) : (
-                      <>
-                        <p className={cn('mt-4 break-words text-3xl font-bold leading-none tracking-tight tabular-nums', metricToneClassName[toneForAmount(side.available)])}>
-                          {formatCurrency(side.available)}
-                          <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
-                        </p>
-                        <ProfitSplitBar
-                          withdrawn={side.withdrawn}
-                          reserved={Math.max(0, reserved)}
-                          left={Math.max(0, side.available)}
-                          label={`${t('hero.withdrawn')} ${formatCurrency(side.withdrawn)}, ${t('hero.reserved')} ${formatCurrency(Math.max(0, reserved))}, ${t('hero.leftToTakeShort')} ${formatCurrency(Math.max(0, side.available))}`}
-                        />
-                        <dl className="mt-4 divide-y divide-gray-100 border-t border-gray-100 text-sm">
-                          {facts.map((fact) => {
-                            const FactIcon = fact.icon;
-                            const dot = SPLIT_DOTS[fact.key];
-                            return (
-                              <div key={fact.key} className="flex items-center justify-between gap-3 py-2">
-                                <dt className="flex min-w-0 items-center gap-2 text-gray-500">
-                                  <FactIcon size={14} aria-hidden="true" className={cn('shrink-0', fact.iconClassName)} />
-                                  <span className="truncate">{fact.label}</span>
-                                  {dot && <span aria-hidden="true" className={cn('h-2 w-2 shrink-0 rounded-sm', dot)} />}
-                                </dt>
-                                <dd className="whitespace-nowrap font-semibold">{fact.value}</dd>
-                              </div>
-                            );
-                          })}
-                        </dl>
-
-                        {/* PlayStation money is part of Game Club profit, so it sits inside its card. */}
-                        {side.source === 'game_club' && playstationProfit
-                          && (playstationProfit.earned !== 0 || playstationProfit.withdrawn !== 0 || playstationProfit.available !== 0) ? (
-                          <div className={cn('mt-2 flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5', toneClasses.playstation.surface)}>
-                            <div className="flex min-w-0 items-center gap-2">
-                              <IconChip icon={SIDE_ICONS.playstation} tone="playstation" size="sm" />
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-gray-900">{t('playstation')}</p>
-                                <p className="hyphens-auto break-words text-xs text-gray-500">
-                                  {t('hero.playstationTaken', {
-                                    withdrawn: formatCurrency(playstationProfit.withdrawn),
-                                    earned: formatCurrency(playstationProfit.earned),
-                                  })}
-                                </p>
-                              </div>
-                            </div>
-                            <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(playstationWithdrawable)])}>
-                              {formatCurrency(playstationWithdrawable)}
-                            </p>
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-                  </TappableSurface>
-                );
-              })}
-            </div>
-          </Card>
-
-          {loading ? <OwnerProfitTrendSkeleton /> : (
-            <OwnerProfitTrend balancesByMonth={balancesByMonth} month={form.month} currentMonth={currentMonth} onSelectMonth={(month) => setField('month', month)} />
-          )}
+          {/* Where the money is: month profit, collected money and the reserve, never added together. */}
+          <OwnerMoneyPools
+            loading={loading}
+            monthLabel={formatYearMonth(form.month, locale)}
+            profit={{
+              leftToTake: overall.available,
+              earned: overall.earned,
+              withdrawn: overall.withdrawn,
+              withdrawnShare: withdrawnShare(overall.withdrawn, overall.earned),
+              shares: { game_club: leftToTake.shares[0], bar: leftToTake.shares[1] },
+            }}
+            collected={collectedPool}
+            // While balances load the owner's Reserve card keeps its place (support is known only after the load).
+            reserve={isOwner && (loading || reserveSupported) ? {
+              sums: reserveSumsHeld(reserveHeld),
+              dollars: dollarsHeldNow,
+              taken: poolWithdrawalsSupported ? reserveWithdrawnForMonth(reserveWithdrawals, form.month) : null,
+            } : null}
+          />
 
           <div className={cn('grid gap-5', isOwner && 'xl:grid-cols-[minmax(0,1fr)_32rem] 2xl:grid-cols-[minmax(0,1fr)_42rem] xl:items-start')}>
             {/* The withdrawal form comes first on small screens and sits in a sticky side column on wide ones. */}
@@ -1427,7 +1262,7 @@ export default function MoneyTakenPage() {
                       <Field
                         label={t('collectedLine')}
                         required
-                        hint={poolHoldings.collected.loading ? tc('loading') : poolHoldings.collected.error ? t('collectedLoadError') : form.line ? (
+                        hint={collectedQuery.loading ? tc('loading') : collectedQuery.error ? t('collectedLoadError') : form.line ? (
                           <>
                             {t('availableForLine', { line: lineLabel(form.line) })}:{' '}
                             <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
@@ -1440,7 +1275,7 @@ export default function MoneyTakenPage() {
                           className={cn('grid-cols-2 sm:grid-cols-4 xl:grid-cols-2', collectedLines.length === 3 ? '2xl:grid-cols-3' : collectedLines.length >= 4 && '2xl:grid-cols-4')}
                           value={form.line}
                           onChange={(line) => setField('line', line)}
-                          disabled={loading || poolHoldings.collected.loading}
+                          disabled={loading || collectedQuery.loading}
                           options={collectedLines.map((line) => ({
                             value: line,
                             disabled: (collectedLimits[line] ?? 0) <= 0,
@@ -1625,6 +1460,14 @@ export default function MoneyTakenPage() {
             ) : null}
 
             <div className="min-w-0 space-y-5 xl:col-start-1 xl:row-start-1">
+              {/* Each business on its own, never added together (OWN-R02, OWN-R05). */}
+              {/* Two to a row while they fit, one under the other beside the form on wide screens. */}
+              <div className="stagger grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3">
+                {sideCards.map((side) => (
+                  <ProfitSideCard key={side.source} side={side} loading={loading} href={sideDetailsHref(side.source)} carriedCell={carriedCell} />
+                ))}
+              </div>
+
               <Card as="section" padding="none" className="overflow-hidden">
                 <CardHeader>
                   <SectionHeading title={t('breakdownTitle')} description={t('clubMethodsBeforeWithdrawals')} />
@@ -1646,6 +1489,11 @@ export default function MoneyTakenPage() {
                 )}
               </Card>
 
+              {/* Six months of one side for context, below the month's breakdown. */}
+              {loading ? <OwnerProfitTrendSkeleton /> : (
+                <OwnerProfitTrend balancesByMonth={balancesByMonth} month={form.month} currentMonth={currentMonth} onSelectMonth={(month) => setField('month', month)} />
+              )}
+
               {/* Reserve, shortages and write-offs keep their place while loading and say so when they fail. */}
               {isOwner && loading ? (
                 <>
@@ -1658,10 +1506,8 @@ export default function MoneyTakenPage() {
               {isOwner && reserveSupported && !loading ? (
                 <Card as="section" padding="none" className="overflow-hidden">
                   <ReserveSection
-                    balances={reserveHeld}
                     depositAllAmounts={depositAllAmounts}
                     monthLabel={formatYearMonth(form.month, locale)}
-                    dollarsHeld={dollarsForMonth(exchangeRows, currentMonth, dollarExpenses).heldUsd}
                     busyId={reserveBusy}
                     disabled={reserveActionsDisabled}
                     onDepositAll={(source) => void handleDepositAll(source)}

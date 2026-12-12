@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectedHeldBySide,
   collectedWithdrawalDate,
   collectedWithdrawalLimit,
   collectedWithdrawalLines,
+  collectedWithdrawnForMonth,
   reserveWithdrawalLimit,
   withdrawalPool,
 } from './ownerWithdrawalPools';
@@ -63,5 +65,38 @@ describe('reserveWithdrawalLimit', () => {
   it('is the reserve\'s whole sums, never below zero', () => {
     expect(reserveWithdrawalLimit(1_500_000.9)).toBe(1_500_000);
     expect(reserveWithdrawalLimit(-20)).toBe(0);
+  });
+});
+
+describe('collectedHeldBySide', () => {
+  it('adds the Game Club methods and keeps the bar apart', () => {
+    expect(collectedHeldBySide(balances({ cash: 400_000, terminal: 150_000, playstation: 50_000, bar: 90_000 })))
+      .toEqual({ game_club: 600_000, bar: 90_000 });
+  });
+
+  it('is unknown, never zero, without balances', () => {
+    expect(collectedHeldBySide(null)).toBeNull();
+  });
+});
+
+describe('collectedWithdrawnForMonth', () => {
+  const row = (source: string, amount: number, month: string, fromCollected: boolean | undefined) => ({
+    source, amount, period_month: `${month}-01`, paid_from_collected: fromCollected,
+  });
+
+  it('counts only the month\'s withdrawals from collected money, per side', () => {
+    const rows = [
+      row('game_club', 400_000, '2026-12', true),
+      row('game_club', 100_000, '2026-12', true),
+      row('bar', 30_000, '2026-12', true),
+      // Month profit, another month, the reserve and a pre-218 row are not collected withdrawals of December.
+      row('game_club', 900_000, '2026-12', false),
+      row('bar', 70_000, '2026-11', true),
+      row('reserve', 200_000, '2026-12', false),
+      row('game_club', 50_000, '2026-12', undefined),
+    ];
+    expect(collectedWithdrawnForMonth(rows, '2026-12')).toEqual({ game_club: 500_000, bar: 30_000 });
+    expect(collectedWithdrawnForMonth(rows, '2026-11')).toEqual({ game_club: 0, bar: 70_000 });
+    expect(collectedWithdrawnForMonth([], '2026-12')).toEqual({ game_club: 0, bar: 0 });
   });
 });

@@ -11,8 +11,8 @@
  */
 
 import { wholeSumLimit } from '@/lib/withdrawalInput';
-import { BAR_BALANCE_START, BAR_LINE, type CollectedLine, type CollectionBalances } from './collectedMoney';
-import type { OwnerWithdrawal, OwnerWithdrawalPaymentMethod } from '@/types';
+import { BAR_BALANCE_START, BAR_LINE, COLLECTED_METHODS, type CollectedLine, type CollectionBalances } from './collectedMoney';
+import type { OwnerWithdrawal, OwnerWithdrawalPaymentMethod, OwnerWithdrawalSource } from '@/types';
 
 export const WITHDRAWAL_POOLS = ['profit', 'collected', 'reserve'] as const;
 export type WithdrawalPool = (typeof WITHDRAWAL_POOLS)[number];
@@ -73,4 +73,35 @@ export function collectedWithdrawalLimit(
 /** What the owner can take from the reserve: its sums (155), in whole sums, never below zero. */
 export function reserveWithdrawalLimit(sumsHeld: number): number {
   return wholeSumLimit(Math.max(0, sumsHeld));
+}
+
+/**
+ * What collected money holds per side on the balances' day (Owner Profit's pool
+ * row, 218): the Game Club's methods together and the bar apart. The two sides
+ * are never added. Unknown balances (not loaded, or before 169) give null, never zero.
+ */
+export function collectedHeldBySide(balances: CollectionBalances | null): Record<OwnerWithdrawalSource, number> | null {
+  if (!balances) return null;
+  return {
+    game_club: COLLECTED_METHODS.reduce((sum, method) => sum + balances[method].collected, 0),
+    bar: balances.bar.collected,
+  };
+}
+
+/**
+ * What the owner took out of collected money in a month (218), per side, from
+ * that month's withdrawals marked `paid_from_collected` (each is dated inside
+ * its profit month). Month-profit and reserve withdrawals are not counted; the
+ * two sides are never added.
+ */
+export function collectedWithdrawnForMonth(
+  rows: readonly (Pick<OwnerWithdrawal, 'amount' | 'period_month' | 'paid_from_collected'> & { source: string })[],
+  month: string,
+): Record<OwnerWithdrawalSource, number> {
+  const totals: Record<OwnerWithdrawalSource, number> = { game_club: 0, bar: 0 };
+  for (const row of rows) {
+    if (!row.paid_from_collected || row.period_month.slice(0, 7) !== month) continue;
+    if (row.source === 'game_club' || row.source === 'bar') totals[row.source] += Number(row.amount) || 0;
+  }
+  return totals;
 }

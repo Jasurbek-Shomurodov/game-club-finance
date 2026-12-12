@@ -102,7 +102,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 
 - Sidebar item "Reserve" (owners); command palette page `/reserve`.
 - Dashboard reserve tile → `/reserve` (`pathIfAllowed`).
-- Owner Profit reserve card: UZS account → `/reserve?view=history`, USD account → `/reserve`, "Charts and history" → `/reserve`.
+- Owner Profit: the pool row's Reserve card (OWN-R61): UZS account → `/reserve?view=history`, USD account → `/reserve`; the reserve card's "Charts and history" → `/reserve`.
 - None from Reports Entry details since 2026-12-01: its one-tap action collects (`docs/plans/entry-one-tap-collect.md`); methods an earlier one-tap move put in the reserve show there as "In the reserve", read-only.
 - Money details reserve line (`moneyDetailLineHref`, kind `reserve`) → `/reserve?view=history`.
 - Edit history reserve entries (`entryHistory.ts`) and assistant links → `/reserve?view=history`.

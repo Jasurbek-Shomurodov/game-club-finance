@@ -1830,6 +1830,12 @@
       "collected": "Yig‘ilgan pul",
       "reserve": "Jamg'arma"
     },
+    "poolRow": {
+      "label": "Pul qayerda",
+      "heldNow": "Hozir",
+      "heldOn": "{date} holatiga",
+      "takenInMonth": "{month} oyida egasi olgan: {amount}"
+    },
     "poolCollectedHint": "Kassadan allaqachon olingan pul. Bu oy foydasidan yechish hisoblanadi va yig‘ilgan pulni kamaytiradi.",
     "poolReserveHint": "Jamg'armadagi pul. Hech bir oy foydasi o'zgarmaydi, shuning uchun yuqoridagi oy ahamiyatsiz.",
     "collectedLine": "Yig‘ilgan pul turi",

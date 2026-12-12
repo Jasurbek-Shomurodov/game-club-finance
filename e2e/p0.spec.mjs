@@ -665,8 +665,12 @@ test('OWN-008 profit put into the reserve leaves the month, and a purchase paid 
   // The cash it came from now has 500 000 less left to take, shown in its own column.
   await expect(row('Cash')).toContainText(uzs(780_000));
   await expect(table.getByRole('columnheader', { name: 'Into reserve' })).toBeVisible();
-  const reserve = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Reserve' }) });
-  await expect(reserve).toContainText(uzs(500_000));
+  // What the reserve holds is its card in "Where the money is" (OWN-R61); putting money in is the Reserve card below.
+  const reserveHeld = page.getByRole('region', { name: 'Reserve', exact: true });
+  const reserve = page.locator('section').filter({ has: page.getByRole('button', { name: /^Put all in/ }) });
+  await expect(reserveHeld.getByRole('link', { name: /UZS account/ })).toHaveAttribute('href', '/reserve?view=history');
+  await expect(reserveHeld.getByRole('link', { name: /USD account/ })).toHaveAttribute('href', '/reserve');
+  await expect(reserveHeld).toContainText(uzs(500_000));
 
   // A purchase from the reserve: it is an expense, but the month keeps its profit.
   const bought = await page.request.post('/api/expenses', { data: {
@@ -681,7 +685,7 @@ test('OWN-008 profit put into the reserve leaves the month, and a purchase paid 
   expect((await tooMuch.json()).code).toBe('RESERVE_INSUFFICIENT');
   await page.reload();
   await expect(row('Cash')).toContainText(uzs(780_000));
-  await expect(reserve).toContainText(uzs(200_000));
+  await expect(reserveHeld).toContainText(uzs(200_000));
 
   // Everything left of the Bar's month goes in with one click, and nothing is left to take.
   await reserve.getByRole('button', { name: `Put all in · ${uzs(48_000)}` }).click();
@@ -689,6 +693,7 @@ test('OWN-008 profit put into the reserve leaves the month, and a purchase paid 
   await expect(page.getByText('Money put into the reserve.')).toBeVisible();
   await expect(row('Bar')).toContainText(uzs(48_000));
   await expect(reserve.getByRole('button', { name: `Put all in · ${uzs(0)}` }).last()).toBeDisabled();
+  await expect(reserveHeld).toContainText(uzs(248_000));
 
   // The reserve has its own page: an overview of what it holds, and its history on a second tab.
   await reserve.getByRole('link', { name: 'Charts and history' }).click();
@@ -720,6 +725,11 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   const table = page.getByRole('table').first();
   const row = name => table.getByRole('row').filter({ hasText: name });
   await expect(row('Cash')).toContainText(uzs(1_280_000));
+  // "Where the money is" shows collected money apart from the month's profit (OWN-R61), opening the month's ledger.
+  const collectedHeld = page.getByRole('region', { name: 'Collected money', exact: true });
+  const gameClubHeld = collectedHeld.getByRole('link', { name: /^Game Club/ });
+  await expect(gameClubHeld).toContainText(uzs(1_000_000));
+  await expect(gameClubHeld).toHaveAttribute('href', /^\/collected\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/);
 
   // Collected cash can give the smaller of what was collected and what the month still lets the owner take.
   await page.getByRole('radio', { name: 'Collected money', exact: true }).click();
@@ -733,6 +743,9 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   // It is this month's withdrawal and it left collected money; the till is not touched.
   await expect(row('Cash')).toContainText(uzs(880_000));
   await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(600_000));
+  await expect(gameClubHeld).toContainText(uzs(600_000));
+  await expect(gameClubHeld).toContainText(`Taken by the owner in`);
+  await expect(gameClubHeld).toContainText(uzs(400_000));
   const [saved] = await (await restAs(accounts.owner, 'GET', `owner_withdrawals?select=id,source,payment_method,amount,paid_from_collected,taken_on&club_id=eq.${clubs.arcade.id}`)).json();
   expect(saved).toMatchObject({ source: 'game_club', payment_method: 'cash', amount: 400000, paid_from_collected: true, taken_on: today });
   await page.getByRole('listitem').getByRole('button', { name: /^This month/ }).click();
@@ -742,6 +755,7 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   expect(removed.ok).toBe(true);
   await page.reload();
   await expect(row('Cash')).toContainText(uzs(1_280_000));
+  await expect(gameClubHeld).toContainText(uzs(1_000_000));
   await page.getByRole('radio', { name: 'Collected money', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
 });
@@ -750,7 +764,8 @@ test('OWN-010 the owner takes money from the reserve: the reserve drops, the mon
   await page.goto('/money-taken');
   const table = page.getByRole('table').first();
   const row = name => table.getByRole('row').filter({ hasText: name });
-  const reserve = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Reserve' }) });
+  // What the reserve holds is its card in "Where the money is" (OWN-R61).
+  const reserve = page.getByRole('region', { name: 'Reserve', exact: true });
   await page.getByRole('radio', { name: /Cash/ }).first().click();
   await page.getByLabel('Withdrawal amount (UZS)').fill('500000');
   await page.getByRole('button', { name: `Put ${uzs(500_000)} UZS into reserve` }).click();
@@ -766,6 +781,8 @@ test('OWN-010 the owner takes money from the reserve: the reserve drops, the mon
 
   // The reserve holds less; no month's profit changes, and the month card shows it apart.
   await expect(reserve).toContainText(uzs(300_000));
+  await expect(reserve).toContainText(`Taken by the owner in`);
+  await expect(reserve).toContainText(uzs(200_000));
   await expect(row('Cash')).toContainText(uzs(780_000));
   const month = page.getByRole('listitem').getByRole('button', { name: /^This month/ });
   await expect(month).toContainText('From reserve');

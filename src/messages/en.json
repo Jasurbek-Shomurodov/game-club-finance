@@ -1830,6 +1830,12 @@
       "collected": "Collected money",
       "reserve": "Reserve"
     },
+    "poolRow": {
+      "label": "Where the money is",
+      "heldNow": "Held now",
+      "heldOn": "Held on {date}",
+      "takenInMonth": "Taken by the owner in {month}: {amount}"
+    },
     "poolCollectedHint": "Money already taken out of the till. It counts as this month's withdrawal and lowers what collected money holds.",
     "poolReserveHint": "Money out of the reserve. No month's profit changes, so the month above does not apply.",
     "collectedLine": "Collected line",
