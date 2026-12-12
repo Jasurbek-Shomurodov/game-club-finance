@@ -23,7 +23,7 @@ import type {
   MoneyLeftByPaymentMethod,
   StockCountRow,
 } from '@/lib/calculations/dashboardMetrics';
-import type { OwnerProfitCarryover, OwnerReserveEntry, OwnerWithdrawal, OwnerWithdrawalPaymentMethod } from '@/types';
+import type { OwnerProfitCarryover, OwnerReserveEntry, OwnerReserveWithdrawal, OwnerWithdrawal, OwnerWithdrawalPaymentMethod } from '@/types';
 
 interface WithdrawalMethodRow {
   id: string;
@@ -50,6 +50,10 @@ export interface OwnerMoneyData {
   reserveExpenses: ReservePaidExpense[];
   /** Migration 136 is applied: profit can be set aside in the reserve. */
   reserveSupported: boolean;
+  /** Money the owner took home from the reserve's sums (218); no month's profit counts it. */
+  reserveWithdrawals: OwnerReserveWithdrawal[];
+  /** Migration 218 is applied: the owner can take money from collected money or the reserve. */
+  poolWithdrawalsSupported: boolean;
 }
 
 export const EMPTY_OWNER_MONEY: OwnerMoneyData = {
@@ -65,10 +69,15 @@ export const EMPTY_OWNER_MONEY: OwnerMoneyData = {
   reserveEntries: [],
   reserveExpenses: [],
   reserveSupported: false,
+  reserveWithdrawals: [],
+  poolWithdrawalsSupported: false,
 };
 
 /** The reserve fields of `OwnerMoneyData`: all the Reserve page shows. */
-export type OwnerReserveData = Pick<OwnerMoneyData, 'reserveEntries' | 'reserveExpenses' | 'exchangeRows' | 'dollarExpenses' | 'reserveSupported'>;
+export type OwnerReserveData = Pick<
+  OwnerMoneyData,
+  'reserveEntries' | 'reserveExpenses' | 'exchangeRows' | 'dollarExpenses' | 'reserveSupported' | 'reserveWithdrawals' | 'poolWithdrawalsSupported'
+>;
 
 export const EMPTY_OWNER_RESERVE: OwnerReserveData = {
   reserveEntries: [],
@@ -76,7 +85,12 @@ export const EMPTY_OWNER_RESERVE: OwnerReserveData = {
   exchangeRows: [],
   dollarExpenses: [],
   reserveSupported: false,
+  reserveWithdrawals: [],
+  poolWithdrawalsSupported: false,
 };
+
+/** Only these withdrawals are a month's profit; a 'reserve' row (218) never is. */
+const isMonthWithdrawal = (row: Pick<OwnerWithdrawal, 'source'>) => row.source === 'game_club' || row.source === 'bar';
 
 /**
  * How a failed dollar-expense or reserve-expense read is handled. Lenient (the
@@ -87,7 +101,7 @@ interface ReserveReadOptions {
   strict?: boolean;
 }
 
-/** The four reads behind the reserve, started together. A failed exchange read rejects. */
+/** The five reads behind the reserve, started together. A failed exchange read rejects. */
 function readReserveLedgers(supabase: SupabaseClient, clubId: string, businessToday: string, { strict = false }: ReserveReadOptions = {}) {
   const dollarExpenses = fetchDollarExpenses(supabase, clubId, '2000-01-01', businessToday);
   return Promise.all([
@@ -108,13 +122,20 @@ function readReserveLedgers(supabase: SupabaseClient, clubId: string, businessTo
       .eq('club_id', clubId)
       .or('paid_from_reserve.eq.true,payment_method.eq.usd')
       .order('id')),
+    // What the owner took home from the reserve (218). Before 218 taken_on is missing: nothing was.
+    fetchAllRows<OwnerReserveWithdrawal>(() => supabase
+      .from('owner_withdrawals')
+      .select('id,club_id,amount,comment,taken_on,period_month,created_by,created_at')
+      .eq('club_id', clubId)
+      .eq('source', 'reserve')
+      .order('id')),
   ]);
 }
 
 /** Turns the raw reserve reads into the reserve's entries and purchases. Throws a failed entries read. */
 function buildOwnerReserve(
   clubId: string,
-  [exchangeRows, dollarExpenses, reserveRes, reserveExpenseRes]: Awaited<ReturnType<typeof readReserveLedgers>>,
+  [exchangeRows, dollarExpenses, reserveRes, reserveExpenseRes, reserveWithdrawalRes]: Awaited<ReturnType<typeof readReserveLedgers>>,
   { strict = false }: ReserveReadOptions = {},
 ): OwnerReserveData {
   // Before migration 136 there is no reserve: nothing is set aside.
@@ -123,6 +144,9 @@ function buildOwnerReserve(
   const reserveError = reserveMissing ? null : reserveRes.error;
   if (reserveError) throw new Error(reserveError.message);
   if (strict && !reserveMissing && reserveExpenseRes.error) throw new Error(reserveExpenseRes.error.message);
+  // A failed withdrawal read would show the reserve holding money the owner already took: it rejects.
+  const poolWithdrawalsMissing = isMissingDatabaseColumn(reserveWithdrawalRes.error as { code?: string; message?: string } | null, 'taken_on');
+  if (reserveWithdrawalRes.error && !poolWithdrawalsMissing) throw new Error(reserveWithdrawalRes.error.message);
   return {
     // Exchanges into and out of dollars are the reserve's dollar deposits and returns (143).
     reserveEntries: reserveMissing ? [] : [
@@ -139,6 +163,8 @@ function buildOwnerReserve(
     exchangeRows,
     dollarExpenses,
     reserveSupported: !reserveMissing,
+    reserveWithdrawals: poolWithdrawalsMissing ? [] : (reserveWithdrawalRes.data ?? []).map((row) => ({ ...row, amount: Number(row.amount) })),
+    poolWithdrawalsSupported: !reserveMissing && !poolWithdrawalsMissing,
   };
 }
 
@@ -177,7 +203,12 @@ interface OwnerMoneyBundle {
   dollarExpenses: DollarExpense[];
   reserveEntries: OwnerReserveEntry[];
   reserveExpenses: ReservePaidExpense[];
+  /** Added by migration 218; absent from an older bundle. */
+  reserveWithdrawals?: OwnerReserveWithdrawal[];
 }
+
+/** What a withdrawal read returns before migration 218: the column is not there. */
+const POOL_WITHDRAWALS_MISSING = { code: '42703', message: 'column owner_withdrawals.taken_on does not exist' };
 
 /**
  * The owner money reads as one `get_owner_money_bundle` call (migration 150),
@@ -196,7 +227,13 @@ async function readOwnerMoneyBundle(
     { data: bundle.snapshot, error: null },
     rows(bundle.carryovers),
     rows(bundle.investments),
-    [bundle.exchanges ?? [], bundle.dollarExpenses ?? [], rows(bundle.reserveEntries), rows(bundle.reserveExpenses)] as OwnerMoneyReads[3],
+    [
+      bundle.exchanges ?? [],
+      bundle.dollarExpenses ?? [],
+      rows(bundle.reserveEntries),
+      rows(bundle.reserveExpenses),
+      bundle.reserveWithdrawals === undefined ? { data: null, error: POOL_WITHDRAWALS_MISSING } : rows(bundle.reserveWithdrawals),
+    ] as OwnerMoneyReads[3],
   ];
 }
 
@@ -261,7 +298,9 @@ export async function fetchOwnerMoney(
   const carryoversMissing = isMissingDatabaseTable(carryoverRes.error as { code?: string; message?: string } | null, 'owner_profit_carryovers');
   if (carryoverRes.error && !carryoversMissing) throw new Error(carryoverRes.error.message);
   const carryovers = (carryoverRes.data ?? []).map((row) => ({ ...row, amount: Number(row.amount) }));
-  const { reserveEntries, reserveExpenses, exchangeRows, dollarExpenses, reserveSupported } = buildOwnerReserve(clubId, reserveLedgers);
+  const {
+    reserveEntries, reserveExpenses, exchangeRows, dollarExpenses, reserveSupported, reserveWithdrawals, poolWithdrawalsSupported,
+  } = buildOwnerReserve(clubId, reserveLedgers);
   const withCarryovers = (byMonth: AvailableMoneyByMonth) => applyOwnerReserve(
     applyOwnerProfitCarryovers(byMonth, carryovers, currentMonth), reserveEntries, reserveExpenses, currentMonth,
   );
@@ -273,7 +312,8 @@ export async function fetchOwnerMoney(
   const methodById = methodRes
     ? new Map((methodRes.data ?? []).map((row) => [row.id, row.payment_method]))
     : null;
-  const withMethods = (rows: OwnerWithdrawal[]) => rows.map((row) => ({
+  // A reserve withdrawal (218) is no month's profit: the snapshot (124) already leaves it out.
+  const withMethods = (rows: OwnerWithdrawal[]) => rows.filter(isMonthWithdrawal).map((row) => ({
     ...row,
     payment_method: (methodById ? methodById.get(row.id) : row.payment_method) ?? null,
   }));
@@ -285,6 +325,8 @@ export async function fetchOwnerMoney(
     reserveEntries,
     reserveExpenses,
     reserveSupported,
+    reserveWithdrawals,
+    poolWithdrawalsSupported,
   };
 
   if (!snapshotResult.error && snapshotResult.data?.paymentMethodBalancesByMonth) {
@@ -341,6 +383,7 @@ export async function fetchOwnerMoney(
       .from('owner_withdrawals')
       .select('id,club_id,period_month,source,amount,comment,created_by,created_at,updated_at')
       .eq('club_id', clubId)
+      .in('source', ['game_club', 'bar'])
       .lte('period_month', `${currentMonth}-01`)
       .order('period_month', { ascending: false })
       .order('created_at', { ascending: false })

@@ -374,6 +374,21 @@ describe('owner money', () => {
     expect(text(log('owner_withdrawals', 'update', withdrawal, { ...withdrawal }))).toEqual([]);
   });
 
+  it('names collected money or the reserve as where a withdrawal came from (218)', () => {
+    const collected = { ...withdrawal, id: 'w5', paid_from_collected: true, taken_on: '2026-11-20' };
+    expect(text(log('owner_withdrawals', 'insert', null, collected))).toEqual([
+      '💰 Владелец забрал из собранных денег: 3 000 000 сум\nИгровой клуб · Наличные · за ноябрь 2026 · 20 ноября\nJasur: для ремонта дома',
+    ]);
+    const reserve = {
+      id: 'w6', period_month: '2026-11-01', source: 'reserve', payment_method: null, paid_from_collected: false,
+      taken_on: '2026-11-21', amount: 1_200_000, comment: 'забрал домой из резерва',
+    };
+    expect(text(log('owner_withdrawals', 'insert', null, reserve))).toEqual([
+      '💰 Владелец забрал из резерва: 1 200 000 сум\nРезерв · 21 ноября\nJasur: забрал домой из резерва',
+    ]);
+    expect(text(log('owner_withdrawals', 'delete', reserve, null, { by: ADMIN }))[0]).toMatch(/^🗑 Удалено снятие из резерва: 1 200 000 сум\nРезерв · 21 ноября\n/);
+  });
+
   it('tells one "withdraw all" of several methods and the bar as one message', () => {
     const at = '2026-11-24T10:00:00.123456+00:00';
     const part = (id: string, source: string, paymentMethod: string | null, amount: number) => log('owner_withdrawals', 'insert', null, {

@@ -1,12 +1,12 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, CalendarRange, ChevronRight, ShoppingCart, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, CalendarRange, ChevronRight, HandCoins, ShoppingCart, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { Badge, Button, ButtonLink, CategoryIcon, IconButton, IconChip, Modal, TappableSurface, type Tone } from '@/components/PresentationFoundation';
 import { groupReserveActivityByDay, type ReserveActivity } from '@/lib/calculations/ownerReserve';
-import { salaryHistoryHref } from '@/lib/detailLinks';
+import { ownerProfitHref, salaryHistoryHref } from '@/lib/detailLinks';
 import { isKnownExpenseCategory } from '@/lib/expenseCategories';
 import { formatCurrency, formatDateOnly, formatDateShort, formatDateTime, formatUnitCurrency, formatYearMonth, formatDollars } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -22,8 +22,8 @@ interface ReserveHistoryListProps {
   onDelete: (activity: DeletableReserveActivity) => void;
 }
 
-const KIND_ICON = { deposit: ArrowDownToLine, return: ArrowUpFromLine, purchase: ShoppingCart, exchange: ArrowRightLeft } as const;
-const KIND_TONE: Record<ReserveActivity['kind'], Tone> = { deposit: 'primary', return: 'warning', purchase: 'neutral', exchange: 'reserve' };
+const KIND_ICON = { deposit: ArrowDownToLine, return: ArrowUpFromLine, purchase: ShoppingCart, exchange: ArrowRightLeft, withdrawal: HandCoins } as const;
+const KIND_TONE: Record<ReserveActivity['kind'], Tone> = { deposit: 'primary', return: 'warning', purchase: 'neutral', exchange: 'reserve', withdrawal: 'danger' };
 
 const dollars = (value: number) => formatDollars(value);
 
@@ -36,7 +36,9 @@ function useDollarsCountedAs() {
 }
 
 /** Why a row cannot be deleted here, or null when it can. */
-export function reserveLockReason(row: ReserveActivity): 'exchange' | 'collection' | 'salary' | null {
+export function reserveLockReason(row: ReserveActivity): 'exchange' | 'collection' | 'salary' | 'withdrawal' | null {
+  // Taken home by the owner (218): an owner withdrawal, deleted on Owner Profit like any other.
+  if (row.kind === 'withdrawal') return 'withdrawal';
   // A salary paid from the reserve (212) is the payroll entry's own expense: only Salaries deletes it (127).
   if (row.kind === 'purchase' && row.salaryEntryId) return 'salary';
   // A purchase is an expense the reserve paid: deleting it gives the money back to the reserve.
@@ -76,7 +78,7 @@ export function ReserveHistoryList({ activity, methodLabel, busyId, disabled, on
     return row.note ?? t(`kinds.${row.kind}`);
   };
   /** The month whose owner profit the money left (deposit) or joined (return). */
-  const monthOf = (row: ReserveActivity) => (row.kind === 'purchase' || row.kind === 'exchange'
+  const monthOf = (row: ReserveActivity) => (row.kind === 'purchase' || row.kind === 'exchange' || row.kind === 'withdrawal'
     ? null
     : t(row.kind === 'deposit' ? 'fromMonth' : 'toMonth', { month: formatYearMonth(row.entry.period_month.slice(0, 7), locale) }));
 
@@ -226,7 +228,7 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
   const collectionDate = row.kind === 'deposit' ? row.entry.collection_date : null;
 
   const facts: Array<{ label: string; value: ReactNode; hint?: string }> = [];
-  if (month && row.kind !== 'purchase') {
+  if (month && (row.kind === 'deposit' || row.kind === 'return' || row.kind === 'exchange')) {
     facts.push({
       label: t('details.profitMonth'),
       value: formatYearMonth(row.entry.period_month.slice(0, 7), locale),
@@ -234,6 +236,7 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
     });
   }
   if (row.kind === 'purchase' || row.kind === 'exchange') facts.push({ label: t('details.paidOn'), value: formatDateOnly(row.date, locale) });
+  if (row.kind === 'withdrawal') facts.push({ label: t('details.takenOn'), value: formatDateOnly(row.date, locale) });
   if (row.kind === 'exchange') {
     facts.push({ label: t('details.dollars'), value: `${row.direction === 'buy' ? '+' : '−'}${dollars(row.usd)}` });
     facts.push({ label: t('details.sumsPart'), value: `${row.direction === 'buy' ? '−' : '+'}${formatCurrency(row.amount)} ${tc('currency')}` });
@@ -244,7 +247,7 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
   if (collectionDate) facts.push({ label: t('details.collectionDay'), value: formatDateOnly(collectionDate, locale) });
   // The reserve is one pot; where the money came from is kept for reference only.
   // A purchase is paid by the pot itself, in sums or dollars, never by a side's method (155).
-  if (row.kind !== 'exchange') {
+  if (row.kind !== 'exchange' && row.kind !== 'withdrawal') {
     facts.push({
       label: t(row.kind === 'deposit' ? 'details.takenFrom' : row.kind === 'return' ? 'details.returnedTo' : 'details.paidWith'),
       value: row.kind === 'purchase'
@@ -263,7 +266,9 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
       ? t('details.lockedCollection')
       : locked === 'salary'
         ? t('details.lockedSalary')
-        : null;
+        : locked === 'withdrawal'
+          ? t('details.lockedWithdrawal')
+          : null;
 
   return (
     <Modal
@@ -275,6 +280,8 @@ function ReserveEntryDetails({ row, title, month, methodLabel, categoryLabel, bu
         <div className="flex w-full items-center justify-between gap-3">
           {locked === 'salary' ? (
             <ButtonLink href={salaryHistoryHref()} variant="secondary">{t('details.openSalaries')}</ButtonLink>
+          ) : locked === 'withdrawal' ? (
+            <ButtonLink href={ownerProfitHref()} variant="secondary">{t('details.openOwnerProfit')}</ButtonLink>
           ) : !locked ? (
             <Button
               variant="danger"

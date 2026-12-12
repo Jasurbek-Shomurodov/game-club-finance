@@ -16,16 +16,20 @@ import {
   OWNER_WITHDRAWAL_SOURCES,
   type OwnerProfitCarryover,
   type OwnerReserveEntry,
+  type OwnerReserveWithdrawal,
   type OwnerWithdrawal,
   type OwnerWithdrawalPaymentMethod,
   type OwnerWithdrawalSource,
 } from '@/types';
 import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TINTS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
 import { scrollBehavior } from '@/lib/scroll';
+import { withdrawalPool } from '@/lib/calculations/ownerWithdrawalPools';
 
 export type HistoryRow =
   | { kind: 'withdrawal'; id: string; month: string; withdrawal: OwnerWithdrawal }
-  | { kind: 'carryover'; id: string; month: string; carryover: OwnerProfitCarryover };
+  | { kind: 'carryover'; id: string; month: string; carryover: OwnerProfitCarryover }
+  /** Taken from the reserve (218): listed in the month it was taken, counted by no month's profit. */
+  | { kind: 'reserveWithdrawal'; id: string; month: string; withdrawal: OwnerReserveWithdrawal };
 
 /**
  * Investments, reserve entries and cash shortages listed beside withdrawals, so
@@ -73,16 +77,31 @@ function rowSortKey(row: ListRow): string {
   return historyCreatedAt(row);
 }
 
-const rowSource = (row: ListRow): OwnerWithdrawalSource => {
+/** The side a row belongs to; a reserve withdrawal belongs to neither and shows under "All" only. */
+const rowSource = (row: ListRow): OwnerWithdrawalSource | null => {
   if (row.kind === 'investment') return row.source;
   if (row.kind === 'reserve') return row.entry.source;
   if (row.kind === 'shortage') return row.summary.shortage.payment_source;
+  if (row.kind === 'reserveWithdrawal') return null;
   return row.kind === 'withdrawal' ? row.withdrawal.source : row.carryover.source;
 };
 
 
 export function historyCreatedAt(row: HistoryRow): string {
-  return row.kind === 'withdrawal' ? row.withdrawal.created_at : row.carryover.created_at;
+  return row.kind === 'carryover' ? row.carryover.created_at : row.withdrawal.created_at;
+}
+
+/** What the owner took from the reserve in a month (218), by the day it was taken. */
+export function reserveWithdrawnForMonth(rows: readonly Pick<OwnerReserveWithdrawal, 'amount' | 'taken_on'>[], month: string): number {
+  return rows.reduce((sum, row) => (row.taken_on.slice(0, 7) === month ? sum + Number(row.amount) : sum), 0);
+}
+
+/** One withdrawal or carryover as the list and the details show it. */
+function historyEntry(row: HistoryRow) {
+  if (row.kind === 'reserveWithdrawal') {
+    return { source: null, payment_method: null, amount: row.withdrawal.amount, comment: row.withdrawal.comment, created_at: row.withdrawal.created_at };
+  }
+  return row.kind === 'withdrawal' ? row.withdrawal : row.carryover;
 }
 
 interface WithdrawalHistoryProps {
@@ -91,6 +110,8 @@ interface WithdrawalHistoryProps {
   /** The club's current business month (YYYY-MM); only the month before it starts expanded. */
   currentMonth: string;
   withdrawals: readonly OwnerWithdrawal[];
+  /** Taken from the reserve (218): a month card shows their total apart, never in what was withdrawn. */
+  reserveWithdrawals?: readonly OwnerReserveWithdrawal[];
   /** `investments` expenses, shown per month beside what was withdrawn. */
   investments: readonly InvestmentRow[];
   /** Reserve deposits and returns, shown per month as what that month's profit put aside (net). */
@@ -111,6 +132,7 @@ export function WithdrawalHistory({
   rows,
   currentMonth,
   withdrawals,
+  reserveWithdrawals = [],
   investments,
   reserveEntries,
   shortages,
@@ -131,10 +153,13 @@ export function WithdrawalHistory({
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<HistoryRow | null>(null);
 
-  const entry = (row: HistoryRow) => (row.kind === 'withdrawal' ? row.withdrawal : row.carryover);
+  const entry = historyEntry;
   const allRows: ListRow[] = [...rows, ...linkedHistoryRows(investments, reserveEntries, shortages)]
     .sort((a, b) => b.month.localeCompare(a.month) || rowSortKey(b).localeCompare(rowSortKey(a)));
   const visibleRows = filter === 'all' ? allRows : allRows.filter((row) => rowSource(row) === filter);
+  const poolLabel = (row: HistoryRow) => (row.kind === 'reserveWithdrawal'
+    ? t('pools.reserve')
+    : row.kind === 'withdrawal' ? t(`pools.${withdrawalPool(row.withdrawal)}`) : null);
   const months: Array<{ month: string; rows: ListRow[] }> = [];
   for (const row of visibleRows) {
     const last = months.at(-1);
@@ -164,6 +189,8 @@ export function WithdrawalHistory({
       invested: investedBySourceForMonth(investments, month),
       reserved: reservedBySource(month),
       shortage: shortageBySource(month),
+      // Reserve withdrawals belong to no side: shown under "All" only.
+      fromReserve: filter === 'all' ? reserveWithdrawnForMonth(reserveWithdrawals, month) : 0,
     }));
   /** One figure per shown side; under "All" each is marked with its side's dot and named for screen readers. */
   const sideFigures = (totals: Record<OwnerWithdrawalSource, number>) => filterSides.map((source) => (
@@ -206,7 +233,7 @@ export function WithdrawalHistory({
         <div>
           <p className="text-xs font-medium text-gray-500">{t('withdrawnByMonth')}</p>
           <ul className="-mx-1 mt-2 flex gap-2 overflow-x-auto px-1 pb-1">
-            {monthTotals.map(({ month, amount, invested, reserved, shortage }) => {
+            {monthTotals.map(({ month, amount, invested, reserved, shortage, fromReserve }) => {
               const hasRows = months.some((group) => group.month === month);
               return (
                 <li key={month} className="shrink-0">
@@ -240,6 +267,13 @@ export function WithdrawalHistory({
                         <TriangleAlert size={11} aria-hidden="true" />
                         {t('historyMonthShortage')}
                         {sideFigures(shortage)}
+                      </span>
+                    ) : null}
+                    {fromReserve > 0 ? (
+                      <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-gray-500">
+                        <PiggyBank size={11} aria-hidden="true" />
+                        {t('historyMonthFromReserve')}
+                        <span className="font-semibold tabular-nums text-gray-700">{formatCurrency(fromReserve)}</span>
                       </span>
                     ) : null}
                   </TappableSurface>
@@ -377,7 +411,8 @@ export function WithdrawalHistory({
                       if (row.kind === 'investment' || row.kind === 'reserve' || row.kind === 'shortage') {
                         const reserve = row.kind === 'reserve' ? row.entry : null;
                         const shortage = row.kind === 'shortage' ? row.summary.shortage : null;
-                        const source = rowSource(row);
+                        // Investments, reserve entries and shortages always belong to a side.
+                        const source = rowSource(row) as OwnerWithdrawalSource;
                         const amount = reserve ? Number(reserve.amount) : shortage ? Number(shortage.amount) : (row.kind === 'investment' ? row.amount : 0);
                         const isReturn = reserve?.kind === 'return';
                         const ReserveMethodIcon = reserve?.payment_method
@@ -434,8 +469,9 @@ export function WithdrawalHistory({
                         );
                       }
                       const item = entry(row);
-                      const SourceIcon = row.kind === 'carryover' ? CalendarArrowUp : SOURCE_ICONS[item.source];
+                      const SourceIcon = row.kind === 'carryover' ? CalendarArrowUp : item.source ? SOURCE_ICONS[item.source] : PiggyBank;
                       const MethodIcon = item.payment_method ? METHOD_ICONS[item.payment_method] : null;
+                      const fromLabel = poolLabel(row);
                       return (
                         <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
                           <TappableSurface
@@ -445,11 +481,12 @@ export function WithdrawalHistory({
                             className="min-w-0 flex-1 rounded-lg"
                           >
                           <span className="flex items-start gap-3">
-                          <IconChip icon={SourceIcon} tone={row.kind === 'carryover' ? 'neutral' : SOURCE_TONES[item.source]} />
+                          <IconChip icon={SourceIcon} tone={row.kind === 'carryover' ? 'neutral' : item.source ? SOURCE_TONES[item.source] : 'reserve'} />
 
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-gray-900">{t(`sources.${item.source}`)}</span>
+                              <span className="font-semibold text-gray-900">{item.source ? t(`sources.${item.source}`) : tr('kinds.withdrawal')}</span>
+                              {fromLabel ? <Badge size="sm" variant="neutral">{t('fromPool', { pool: fromLabel })}</Badge> : null}
                               {item.payment_method && MethodIcon ? (
                                 <Badge size="sm" variant="outline" icon={<MethodIcon size={12} aria-hidden="true" />}>
                                   {methodLabel(item.payment_method)}
@@ -512,19 +549,27 @@ export function WithdrawalHistory({
 
       {selected ? (() => {
         const item = entry(selected);
-        const facts: Array<{ label: string; value: string }> = [
-          {
+        const facts: Array<{ label: string; value: string }> = [];
+        // A reserve withdrawal is no month's profit.
+        if (selected.kind !== 'reserveWithdrawal') {
+          facts.push({
             label: t('detailsProfitMonth'),
             value: capitalizeFirst(formatYearMonth(selected.month, locale), locale),
-          },
-        ];
+          });
+        }
         if (selected.kind === 'carryover') {
           facts.push({ label: t('detailsMovedTo'), value: capitalizeFirst(formatYearMonth(selected.carryover.to_month.slice(0, 7), locale), locale) });
         }
-        facts.push({
-          label: t('detailsTakenFrom'),
-          value: [t(`sources.${item.source}`), item.payment_method && methodLabel(item.payment_method)].filter(Boolean).join(' · '),
-        });
+        const fromLabel = poolLabel(selected);
+        if (fromLabel) facts.push({ label: t('detailsFrom'), value: fromLabel });
+        const takenOn = selected.kind === 'carryover' ? null : selected.withdrawal.taken_on;
+        if (takenOn) facts.push({ label: t('detailsTakenOn'), value: formatDateOnly(takenOn, locale) });
+        if (item.source) {
+          facts.push({
+            label: t('detailsTakenFrom'),
+            value: [t(`sources.${item.source}`), item.payment_method && methodLabel(item.payment_method)].filter(Boolean).join(' · '),
+          });
+        }
         facts.push({ label: t('detailsMadeOn'), value: formatDateTime(item.created_at, locale) });
         if (selected.kind === 'withdrawal' && selected.withdrawal.updated_at && selected.withdrawal.updated_at !== selected.withdrawal.created_at) {
           facts.push({ label: t('detailsChangedOn'), value: formatDateTime(selected.withdrawal.updated_at, locale) });
@@ -535,7 +580,9 @@ export function WithdrawalHistory({
             open
             onClose={() => setSelected(null)}
             size="md"
-            title={selected.kind === 'carryover' ? t('detailsCarryoverTitle') : t('detailsWithdrawalTitle')}
+            title={selected.kind === 'carryover'
+              ? t('detailsCarryoverTitle')
+              : selected.kind === 'reserveWithdrawal' ? t('detailsReserveWithdrawalTitle') : t('detailsWithdrawalTitle')}
             footer={(
               <div className="flex w-full items-center justify-between gap-3">
                 {isOwner ? (

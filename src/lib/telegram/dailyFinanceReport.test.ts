@@ -957,6 +957,29 @@ describe('summarizeMonthMoney', () => {
     expect(result.withdrawn).toBeUndefined();
     expect(result.reserve.net).toBe(0);
   });
+
+  it('keeps what the owner took from the reserve out of the month withdrawals and gives it its own line (218, TG-R58)', () => {
+    const result = summarizeMonthMoney({
+      month: '2026-11', cashRows: [], expenseRows: [], debtPaymentRows: [],
+      withdrawalRows: [
+        { period_month: '2026-11-01', source: 'game_club', amount: 700_000 },
+        { period_month: '2026-11-01', source: 'reserve', amount: '1200000' },
+        { period_month: '2026-10-01', source: 'reserve', amount: 5 },
+      ],
+    });
+    expect(result.withdrawn).toEqual({ gameClub: 700_000, bar: 0 });
+    expect(result.fromReserve).toBe(1_200_000);
+
+    const empty = {
+      clubName: 'Main Game Club', businessDateLabel: '20 ноября 2026', gameClubIncome: 0, computerIncome: 0, debtIncome: 0,
+      playstationIncome: 0, barSales: 0, barCost: 0, gameClubProfit: 0, barProfit: 0, stockPurchases: 0, gameClubExpenses: 0,
+      barExpenses: 0, gameClubExpenseCategories: [], barExpenseCategories: [], monthToDateRevenue: 0, gameClubMoneyLeft: 0,
+      averageDailyGameClubIncome: 0, barMoneyLeft: 0, inventoryValue: 0, activeDebts: 0,
+    };
+    const message = formatRussianDailyFinanceReport({ ...empty, monthMoney: result });
+    expect(message).toContain('👤 Выведено владельцами: 700 000 UZS\n🏦 Из резерва владельцем: 1 200 000 UZS');
+    expect(formatRussianDailyFinanceReport({ ...empty, monthMoney: { ...result, fromReserve: 0 } })).not.toContain('Из резерва владельцем');
+  });
 });
 
 describe('payments of the day', () => {

@@ -8,6 +8,7 @@ import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/Chart
 import { toDonutSlices, toPaymentMethodSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
+  COLLECTED_TAKEN_KEY,
   COLLECTED_TO_RESERVE_KEY,
   collectedSpendingByCategory,
   type CollectedMethod,
@@ -40,7 +41,7 @@ export function CollectedGlance({ moves, summary, methods, methodLabel, expenseC
   /** Each paid expense's category, by expense id. */
   expenseCategories: ReadonlyMap<string, string>;
   categoryLabel: (category: string) => string;
-  /** A "where it went" slice: an expense category, or `COLLECTED_TO_RESERVE_KEY`. */
+  /** A "where it went" slice: an expense category, `COLLECTED_TO_RESERVE_KEY` or `COLLECTED_TAKEN_KEY`. */
   onSelectSpending: (key: string) => void;
 }) {
   const t = useTranslations('glance.collected');
@@ -61,7 +62,7 @@ export function CollectedGlance({ moves, summary, methods, methodLabel, expenseC
     () => toDonutSlices(
       collectedSpendingByCategory(moves, expenseCategories).map(({ category, value }) => ({
         key: category,
-        label: category === COLLECTED_TO_RESERVE_KEY ? t('toReserve') : categoryLabel(category),
+        label: category === COLLECTED_TO_RESERVE_KEY ? t('toReserve') : category === COLLECTED_TAKEN_KEY ? t('takenByOwner') : categoryLabel(category),
         value,
       })),
       { key: 'other', label: tg('other') },

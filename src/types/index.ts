@@ -221,7 +221,22 @@ export interface OwnerWithdrawal {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** Taken from collected money (218): it also lowered what collected money holds. Absent before 218. */
+  paid_from_collected?: boolean;
+  /** The business day the money left collected money (218); null for a month-profit withdrawal. */
+  taken_on?: string | null;
 }
+
+/**
+ * Money the owner took out of the reserve's sums (218, an `owner_withdrawals`
+ * row with source 'reserve'). It lowers what the reserve holds and is no
+ * month's profit: no earned, withdrawn or left-to-take figure counts it.
+ */
+// A type, not an interface: it is a subset of `owner_withdrawals` columns, not a table of its own.
+export type OwnerReserveWithdrawal = Pick<OwnerWithdrawal, 'id' | 'club_id' | 'amount' | 'comment' | 'period_month' | 'created_by' | 'created_at'> & {
+  /** The business day the money left the reserve; `period_month` is its month's first day. */
+  taken_on: string;
+};
 
 /** Unwithdrawn profit moved from one month into the next (migration 071). */
 export interface OwnerProfitCarryover {

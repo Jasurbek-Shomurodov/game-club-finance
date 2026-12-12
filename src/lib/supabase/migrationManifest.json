@@ -1417,11 +1417,6 @@
       {
         "kind": "constraint",
         "table": "public.owner_withdrawals",
-        "name": "owner_withdrawals_source_check"
-      },
-      {
-        "kind": "constraint",
-        "table": "public.owner_withdrawals",
         "name": "owner_withdrawals_amount_check"
       },
       {
@@ -1465,11 +1460,6 @@
       {
         "kind": "relation",
         "name": "public.idx_owner_withdrawals_club_source_period_month"
-      },
-      {
-        "kind": "trigger",
-        "table": "public.owner_withdrawals",
-        "name": "trg_owner_withdrawal_month_balance"
       },
       {
         "kind": "function",
@@ -4174,11 +4164,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.get_owner_profit_snapshot_with_methods(uuid,date)",
-        "md5": "f13640571a3178b3fdbbfaa1308346f0"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.update_expense_payment_method(uuid,uuid,text)",
         "md5": "a6076fe999be0ead7782040018254d58"
       }
@@ -4595,11 +4580,6 @@
         "kind": "functionBody",
         "signature": "public.reserve_expense_method(text,text)",
         "md5": "02ebb36c9c5e6f342ca641d82dc9e18a"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.owner_reserve_balance(uuid,text,text)",
-        "md5": "49c4912ebcad2e5017d201044fd5aedf"
       },
       {
         "kind": "functionBody",
@@ -5205,11 +5185,6 @@
         "kind": "functionBody",
         "signature": "public.delete_owner_reserve_entry(uuid,uuid)",
         "md5": "d61484127b86de177ae2ed755c580d39"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_owner_money_bundle(uuid,date)",
-        "md5": "1d0f998c195144b3763d64a835ed6f44"
       },
       {
         "kind": "function",
@@ -6132,10 +6107,6 @@
     "probes": [
       {
         "kind": "function",
-        "signature": "public.owner_reserve_balance_on(uuid,text,text,date)"
-      },
-      {
-        "kind": "function",
         "signature": "public.get_owner_reserve_sums_on(uuid,date)"
       }
     ]
@@ -6270,11 +6241,6 @@
         "md5": "1aa282a61472b720323b2a428b5a67a7"
       },
       {
-        "kind": "functionBody",
-        "signature": "public.get_collected_money_moves(uuid,date,date)",
-        "md5": "1fde64ac5d4d197aa147d6ba6fdef9d1"
-      },
-      {
         "kind": "function",
         "signature": "public.stock_purchases_collected_guard()"
       },
@@ -6305,11 +6271,6 @@
         "kind": "constraint",
         "table": "public.owner_reserve_entries",
         "name": "owner_reserve_entries_collected_bar_from_start"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "d91386c39ff7c5c86210ef73a6a164d4"
       }
     ]
   },
@@ -6681,6 +6642,86 @@
       {
         "kind": "function",
         "signature": "public.get_bar_till_breakdown(uuid,date)"
+      }
+    ]
+  },
+  {
+    "file": "218_owner_withdrawals_from_collected_reserve.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.owner_withdrawals",
+        "column": "paid_from_collected"
+      },
+      {
+        "kind": "column",
+        "table": "public.owner_withdrawals",
+        "column": "taken_on"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.owner_withdrawals",
+        "name": "owner_withdrawals_pool_check"
+      },
+      {
+        "kind": "relation",
+        "name": "public.idx_owner_withdrawals_club_pool_taken_on"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.owner_withdrawals",
+        "name": "trg_owner_withdrawal_pool_guard"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.owner_withdrawals",
+        "name": "trg_owner_withdrawal_collected_never_negative"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_owner_profit_snapshot_with_methods(uuid,date)",
+        "md5": "8cdc593f14769a1d47aecc7ba0772f80"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_reserve_balance(uuid,text,text)",
+        "md5": "a92f9377dd9018a8258b9e8d51c254c9"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_owner_money_bundle(uuid,date)",
+        "md5": "6411217d25869e567893d2aab5ce63b9"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "4f7ccf00225bd4a0eaf619c1560e5fe3"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_collected_money_moves(uuid,date,date)",
+        "md5": "fadfd7886006041a9c9495a6e2582b7d"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_reserve_balance_on(uuid,text,text,date)",
+        "md5": "1e5e4f750c122b9264ddcd4716684a72"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_owner_withdrawal_pool()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.owner_withdrawal_collected_never_negative()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.withdraw_owner_money_from_collected(uuid,date,text,numeric,text,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.withdraw_owner_money_from_reserve(uuid,numeric,text)"
       }
     ]
   }

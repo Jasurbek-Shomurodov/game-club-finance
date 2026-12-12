@@ -153,7 +153,7 @@ describe('dollarReserveEntries', () => {
       category: 'rent', comment: null, created_at: '2026-10-31T10:00:00Z',
     };
     const month = reserveForMonth(entries, [rent], '2026-10');
-    expect(month.byMethod.usd).toEqual({ deposited: 21_243_000, returned: 0, spent: 15_000_000 });
+    expect(month.byMethod.usd).toEqual({ deposited: 21_243_000, returned: 0, spent: 15_000_000, taken: 0 });
     expect(reserveBalances(entries, [rent]).game_club.byMethod.usd).toBe(6_243_000);
   });
 
@@ -296,8 +296,9 @@ describe('reserve overview figures', () => {
 
   it('splits what was put in into spent, returned and still held, never below zero', async () => {
     const { reserveFlowSplit } = await import('./ownerReserve');
-    expect(reserveFlowSplit({ deposited: 3_300_000, returned: 200_000, spent: 2_500_000 })).toEqual({ spent: 2_500_000, returned: 200_000, held: 600_000 });
-    expect(reserveFlowSplit({ deposited: 100, returned: 80, spent: 50 }).held).toBe(0);
+    expect(reserveFlowSplit({ deposited: 3_300_000, returned: 200_000, spent: 2_500_000, taken: 0 })).toEqual({ spent: 2_500_000, returned: 200_000, taken: 0, held: 600_000 });
+    expect(reserveFlowSplit({ deposited: 100, returned: 80, spent: 50, taken: 0 }).held).toBe(0);
+    expect(reserveFlowSplit({ deposited: 3_300_000, returned: 200_000, spent: 2_500_000, taken: 400_000 })).toEqual({ spent: 2_500_000, returned: 200_000, taken: 400_000, held: 200_000 });
   });
 });
 
@@ -458,5 +459,45 @@ describe('reserveReturnLimits', () => {
     expect(empty).toMatchObject({ game_club: { cash: 0 }, bar: 0 });
     expect(canReturnFromReserve(empty)).toBe(false);
     expect(canReturnFromReserve(reserveReturnLimits(ledger, 1))).toBe(true);
+  });
+});
+
+describe('reserve withdrawals by the owner (218)', () => {
+  const taken = [{ id: 'took', amount: 150_000, comment: 'took it home for the family', taken_on: '2026-11-20', created_at: '2026-11-20T09:00:00Z' }];
+
+  it('lowers what the reserve holds, in its Game Club cash bucket, and never touches a month', () => {
+    const balances = reserveBalances(entries, purchases, taken);
+    expect(balances.game_club).toMatchObject({ taken: 150_000, held: 150_000 });
+    expect(balances.game_club.byMethod.cash).toBe(150_000);
+    expect(reserveSumsHeld(balances)).toBe(reserveSumsHeld(reserveBalances(entries, purchases)) - 150_000);
+    // applyOwnerReserve has no withdrawals: a month's profit is the same with or without them.
+    const months = { '2026-11': month(500_000) };
+    expect(applyOwnerReserve(months, entries, purchases, '2026-11')['2026-11'].gameClub).toMatchObject({ earned: 3_000_000, available: 3_000_000 });
+    expect(reserveForMonth(entries, purchases, '2026-11', taken).bySource.game_club).toMatchObject({ taken: 150_000, spent: 2_500_000 });
+    expect(reserveForMonth(entries, purchases, '2026-10', taken).bySource.game_club.taken).toBe(0);
+  });
+
+  it('lists it in the history on the day it was taken, as money out of that day', () => {
+    const activity = reserveActivity(entries, purchases, taken);
+    expect(activity[0]).toMatchObject({ kind: 'withdrawal', id: 'took', date: '2026-11-20', amount: 150_000, method: null, note: 'took it home for the family' });
+    expect(groupReserveActivityByDay(activity)[0]).toMatchObject({ date: '2026-11-20', deposited: 0, withdrawn: 150_000 });
+  });
+
+  it('counts it in the series, the month moves, the holdings on a day and the totals', async () => {
+    const { reserveFlowTotals } = await import('./ownerReserve');
+    expect(reserveFlowTotals(reserveActivity(entries, purchases, taken))).toMatchObject({ taken: 150_000, spent: 2_500_000 });
+    const november = reserveMonthlySeries(entries, purchases, '2026-11', taken).at(-1);
+    const without = reserveMonthlySeries(entries, purchases, '2026-11').at(-1);
+    expect(november?.withdrawn).toBe((without?.withdrawn ?? 0) + 150_000);
+    expect(november?.gameClubHeld).toBe((without?.gameClubHeld ?? 0) - 150_000);
+    expect(reserveDailySeries(entries, purchases, '2026-11-21', taken).at(-1)?.held)
+      .toBe((reserveDailySeries(entries, purchases, '2026-11-21').at(-1)?.held ?? 0) - 150_000);
+    expect(reserveMonthMoves(entries, purchases, '2026-11', '2026-11-30', taken).out)
+      .toBe(reserveMonthMoves(entries, purchases, '2026-11', '2026-11-30').out + 150_000);
+    expect(reserveMonthMoves(entries, purchases, '2026-11', '2026-11-19', taken).out)
+      .toBe(reserveMonthMoves(entries, purchases, '2026-11', '2026-11-19').out);
+    const reserve = { reserveEntries: entries, reserveExpenses: purchases, exchangeRows: [], dollarExpenses: [], reserveWithdrawals: taken };
+    expect(reserveHoldingsOn(reserve, '2026-11-20').sums).toBe(reserveHoldingsOn({ ...reserve, reserveWithdrawals: [] }, '2026-11-20').sums - 150_000);
+    expect(reserveHoldingsOn(reserve, '2026-11-19').sums).toBe(reserveHoldingsOn({ ...reserve, reserveWithdrawals: [] }, '2026-11-19').sums);
   });
 });

@@ -329,7 +329,7 @@ export function createDatasetLoader(context: AssistantDataContext) {
         ? outlookPart('reserve', true, async () => {
           const owner = ownerMoneyRead ? await ownerMoneyRead.catch(() => null) : null;
           const data = owner ?? await fetchOwnerReserve(context.supabase, context.clubId, context.businessToday);
-          return data.reserveSupported ? reserveSumsHeld(reserveBalances(data.reserveEntries, data.reserveExpenses)) : NOT_SET_UP;
+          return data.reserveSupported ? reserveSumsHeld(reserveBalances(data.reserveEntries, data.reserveExpenses, data.reserveWithdrawals)) : NOT_SET_UP;
         })
         : null,
     ]);

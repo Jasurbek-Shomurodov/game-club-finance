@@ -3,7 +3,11 @@ import {
   BAR_BALANCE_START,
   adminHolds,
   barCollectable,
+  buildCollectedLedger,
+  COLLECTED_TAKEN_KEY,
   collectedHeldNow,
+  collectedOutOfTill,
+  collectedOutOfTillOn,
   collectedSpendingByCategory,
   collectedMovesFetchStart,
   exceedsCollectedBar,
@@ -412,5 +416,42 @@ describe('collectedSpendingByCategory', () => {
 
   it('is empty when nothing was paid or moved', () => {
     expect(collectedSpendingByCategory([move({ amount: 1_000 })], new Map())).toEqual([]);
+  });
+});
+
+describe('owner withdrawals from collected money (218)', () => {
+  const moves = [
+    move({ method: 'cash', amount: 2_500_000 }),
+    move({ kind: 'expense', id: 'e1', method: 'cash', amount: -500_000 }),
+    move({ kind: 'withdrawal', id: 'w1', date: '2026-11-04', method: 'cash', amount: -1_000_000, createdAt: '2026-11-04T10:00:00Z' }),
+    move({ kind: 'withdrawal', id: 'w2', date: '2026-11-04', method: 'bar', amount: -50_000, createdAt: '2026-11-04T11:00:00Z' }),
+    move({ id: 'r2', method: 'bar', amount: 80_000 }),
+  ];
+
+  it('lowers what collected money holds and counts as taken, per line, the bar apart', () => {
+    const summary = summarizeCollectedMoney(moves);
+    expect(summary.taken).toMatchObject({ cash: 1_000_000, bar: 50_000, total: 1_000_000 });
+    expect(summary.held).toMatchObject({ cash: 1_000_000, bar: 30_000, total: 1_000_000 });
+    expect(collectedHeldNow(moves, '2026-11-30').cash).toBe(1_000_000);
+  });
+
+  it('keeps it out of the till: money left is before owner withdrawals', () => {
+    expect(collectedOutOfTill(moves)).toMatchObject({ cash: 2_000_000, bar: 80_000, total: 2_000_000 });
+    expect(collectedOutOfTillOn(moves, '2026-11-03')).toMatchObject({ cash: 2_000_000 });
+    const left = { cash: 3_000_000, terminal: 0, card: 0, playstation: 0 };
+    const whereabouts = summarizeMoneyWhereabouts({ left, collectedMoves: moves, reserve: { sums: 0, usd: 0 } });
+    // The till keeps its 1 000 000; collected money and the total drop by what the owner took.
+    expect(whereabouts).toMatchObject({ kassa: 1_000_000, collected: 1_000_000, totalSums: 2_000_000 });
+  });
+
+  it('reads it from the RPC, lists it in the ledger and in where the money went', () => {
+    expect(parseCollectedMoneyMoves([{ kind: 'withdrawal', id: 'w9', date: '2026-11-04', method: 'card', amount: '-70', comment: 'home', created_by: 'o', created_at: 'x' }]))
+      .toEqual([{ kind: 'withdrawal', id: 'w9', date: '2026-11-04', method: 'card', amount: -70, comment: 'home', createdBy: 'o', createdAt: 'x' }]);
+    const ledger = buildCollectedLedger(moves);
+    expect(ledger.find((line) => line.id === 'w1')).toMatchObject({ kind: 'withdrawal', cash: -1_000_000, heldAfter: 1_000_000 });
+    expect(collectedSpendingByCategory(moves, new Map([['e1', 'rent']]))).toEqual([
+      { category: COLLECTED_TAKEN_KEY, value: 1_000_000 },
+      { category: 'rent', value: 500_000 },
+    ]);
   });
 });

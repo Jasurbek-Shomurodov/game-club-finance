@@ -117,6 +117,8 @@ const FIELD_KINDS: Record<string, AuditFieldKind> = {
   closing_stock: 'quantity',
   date: 'date',
   entry_date: 'date',
+  // The day an owner withdrawal from collected money or the reserve was taken (218).
+  taken_on: 'date',
   starts_on: 'date',
   ends_on: 'date',
   archived_at: 'dateTime',
@@ -263,7 +265,7 @@ export function auditCurrentRow(log: Pick<EntryAuditLog, 'old_row' | 'new_row'>)
 /** The business date the entry belongs to (not when it was changed). */
 export function auditEntryDate(row: Record<string, unknown> | null): string | null {
   if (!row) return null;
-  for (const field of ['date', 'entry_date', 'period_month', 'from_month']) {
+  for (const field of ['date', 'entry_date', 'taken_on', 'period_month', 'from_month']) {
     const value = row[field];
     if (typeof value === 'string' && value) return value.slice(0, 10);
   }

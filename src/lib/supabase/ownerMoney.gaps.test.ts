@@ -23,7 +23,10 @@ function kind(read: Read): string {
     if (has(read, 'eq', 'payment_method', 'usd')) return 'dollar_expenses';
     return 'expenses';
   }
-  if (read.table === 'owner_withdrawals') return selected(read) === 'id,payment_method' ? 'withdrawal_methods' : 'owner_withdrawals';
+  if (read.table === 'owner_withdrawals') {
+    if (has(read, 'eq', 'source', 'reserve')) return 'reserve_withdrawals';
+    return selected(read) === 'id,payment_method' ? 'withdrawal_methods' : 'owner_withdrawals';
+  }
   return read.table;
 }
 
@@ -37,7 +40,7 @@ function fakeClient(answers: Record<string, Result>, rpcs: Record<string, Result
     const read: Read = { table, calls: [] };
     reads.push(read);
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'or', 'not', 'gte', 'lte', 'order', 'range']) {
+    for (const method of ['select', 'eq', 'in', 'or', 'not', 'gte', 'lte', 'order', 'range']) {
       chain[method] = (...args: unknown[]) => { read.calls.push([method, args]); return chain; };
     }
     chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(answers[kind(read)] ?? ok([])).then(resolve);
@@ -69,7 +72,7 @@ describe('fetchOwnerMoney club scoping', () => {
     await fetchOwnerMoney(supabase, 'club-1', TODAY);
 
     expect(reads.map(kind).sort()).toEqual([
-      'dollar_expenses', 'investments', 'money_exchanges', 'owner_profit_carryovers', 'owner_reserve_entries', 'reserve_expenses',
+      'dollar_expenses', 'investments', 'money_exchanges', 'owner_profit_carryovers', 'owner_reserve_entries', 'reserve_expenses', 'reserve_withdrawals',
     ]);
     for (const read of reads) expect(read.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
     // Carryovers out of a future month do not exist yet for this page.
@@ -393,7 +396,7 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
       withdrawal_methods: none, owner_profit_carryovers: none, owner_reserve_entries: none, reserve_expenses: none, investments: none,
     }, rpcs);
     await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).resolves.toEqual({
-      ...EMPTY_OWNER_MONEY, carryoversSupported: true, methodsSupported: true, reserveSupported: true,
+      ...EMPTY_OWNER_MONEY, carryoversSupported: true, methodsSupported: true, reserveSupported: true, poolWithdrawalsSupported: true,
     });
   });
 

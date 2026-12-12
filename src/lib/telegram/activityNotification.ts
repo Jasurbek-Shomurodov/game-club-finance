@@ -456,6 +456,20 @@ function salaryEntryNotice(change: ActivityChange, lookups: ActivityLookups, by:
 
 const ownerMoneyDetails = (row: Row) => details(source(str(row.source)), str(row.payment_method) && method(str(row.payment_method)), `за ${month(row.period_month)}`);
 
+/**
+ * Where a withdrawal came from (218): the reserve or collected money is named;
+ * an ordinary month-profit withdrawal reads as before.
+ */
+function withdrawalPoolNotice(row: Row): { what: string; detail: string | null } {
+  if (str(row.source) === 'reserve') {
+    return { what: 'из резерва', detail: details('Резерв', str(row.taken_on) && noticeDate(str(row.taken_on))) };
+  }
+  if (row.paid_from_collected === true) {
+    return { what: 'из собранных денег', detail: details(ownerMoneyDetails(row), str(row.taken_on) && noticeDate(str(row.taken_on))) };
+  }
+  return { what: 'прибыль', detail: ownerMoneyDetails(row) };
+}
+
 function withdrawalNotice(change: ActivityChange, _lookups: ActivityLookups, by: string): string | null {
   const row = current(change);
   if (change.action === 'insert' && change.rows.length > 1) {
@@ -469,10 +483,13 @@ function withdrawalNotice(change: ActivityChange, _lookups: ActivityLookups, by:
     );
   }
   if (change.action === 'insert') {
-    return lines(`💰 Владелец забрал прибыль: ${sum(num(row.amount))}`, ownerMoneyDetails(row), authorLine(by, str(row.comment) || null));
+    const pool = withdrawalPoolNotice(row);
+    return lines(`💰 Владелец забрал ${pool.what}: ${sum(num(row.amount))}`, pool.detail, authorLine(by, str(row.comment) || null));
   }
   if (change.action === 'delete') {
-    return lines(`🗑 Удалено снятие прибыли: ${sum(num(row.amount))}`, ownerMoneyDetails(row), commentLine(str(row.comment) || null), `Удалил(а) ${by}`);
+    const pool = withdrawalPoolNotice(row);
+    const title = pool.what === 'прибыль' ? 'Удалено снятие прибыли' : `Удалено снятие ${pool.what}`;
+    return lines(`🗑 ${title}: ${sum(num(row.amount))}`, pool.detail, commentLine(str(row.comment) || null), `Удалил(а) ${by}`);
   }
   const before = change.before!;
   const after = change.after!;

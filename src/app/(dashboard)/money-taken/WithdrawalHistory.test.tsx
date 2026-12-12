@@ -3,10 +3,10 @@ import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
-import type { OwnerReserveEntry, OwnerWithdrawal } from '@/types';
+import type { OwnerReserveEntry, OwnerReserveWithdrawal, OwnerWithdrawal } from '@/types';
 import type { CashShortageSummary } from '@/lib/calculations/cashShortages';
 import type { InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
-import { WithdrawalHistory, linkedHistoryRows, type HistoryRow } from './WithdrawalHistory';
+import { WithdrawalHistory, linkedHistoryRows, reserveWithdrawnForMonth, type HistoryRow } from './WithdrawalHistory';
 
 const withdrawal = (id: string, source: OwnerWithdrawal['source'], amount: number): OwnerWithdrawal => ({
   id, club_id: 'club', period_month: '2026-11-01', source, payment_method: source === 'game_club' ? 'cash' : null,
@@ -34,7 +34,7 @@ const shortage: CashShortageSummary = {
 };
 const rows: HistoryRow[] = withdrawals.map((item) => ({ kind: 'withdrawal', id: item.id, month: '2026-11', withdrawal: item }));
 
-function render(historyRows: HistoryRow[] = rows, shortages?: CashShortageSummary[]) {
+function render(historyRows: HistoryRow[] = rows, shortages?: CashShortageSummary[], reserveWithdrawals: OwnerReserveWithdrawal[] = []) {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages}>
@@ -42,6 +42,7 @@ function render(historyRows: HistoryRow[] = rows, shortages?: CashShortageSummar
           rows={historyRows}
           currentMonth="2026-11"
           withdrawals={withdrawals}
+          reserveWithdrawals={reserveWithdrawals}
           investments={investments}
           reserveEntries={reserveEntries}
           shortages={shortages}
@@ -98,5 +99,32 @@ describe('WithdrawalHistory months', () => {
     expect(html).toContain('Shortage');
     expect(html).toContain('55 000');
     expect(html).toContain('5 entries');
+  });
+});
+
+describe('WithdrawalHistory reserve withdrawals (218)', () => {
+  const fromReserve: OwnerReserveWithdrawal = {
+    id: 'rw1', club_id: 'club', amount: 1_200_000, comment: 'took it home today', taken_on: '2026-11-20',
+    period_month: '2026-11-01', created_by: 'u', created_at: '2026-11-20T10:00:00Z',
+  };
+  const withReserveRow: HistoryRow[] = [...rows, { kind: 'reserveWithdrawal', id: 'rw1', month: '2026-11', withdrawal: fromReserve }];
+
+  it('counts them by the day taken', () => {
+    expect(reserveWithdrawnForMonth([fromReserve], '2026-11')).toBe(1_200_000);
+    expect(reserveWithdrawnForMonth([fromReserve], '2026-10')).toBe(0);
+  });
+
+  it('shows the month\'s "From reserve" apart and keeps it out of what was withdrawn', () => {
+    const html = render(withReserveRow, undefined, [fromReserve]);
+    expect(html).toContain('From reserve');
+    expect(html).toContain('1 200 000');
+    expect(html).toContain('1 400 000');
+    expect(html).not.toContain('2 600 000');
+    // Listed in its month beside the two withdrawals and four linked entries.
+    expect(html).toContain('7 entries');
+  });
+
+  it('shows no "From reserve" line when nothing was taken from the reserve', () => {
+    expect(render()).not.toContain('From reserve');
   });
 });

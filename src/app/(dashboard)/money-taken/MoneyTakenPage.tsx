@@ -62,11 +62,22 @@ import { monthRange, nextYearMonth } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
+import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
+import {
+  WITHDRAWAL_POOLS,
+  collectedWithdrawalDate,
+  collectedWithdrawalLimit,
+  collectedWithdrawalLines,
+  reserveWithdrawalLimit,
+  type WithdrawalPool,
+} from '@/lib/calculations/ownerWithdrawalPools';
+import { BAR_LINE, type CollectedLine } from '@/lib/calculations/collectedMoney';
 import {
   OWNER_WITHDRAWAL_PAYMENT_METHODS,
   OWNER_WITHDRAWAL_SOURCES,
   type OwnerProfitCarryover,
   type OwnerReserveMethod,
+  type OwnerReserveWithdrawal,
   type OwnerWithdrawal,
   type OwnerWithdrawalPaymentMethod,
   type OwnerWithdrawalSource,
@@ -128,6 +139,10 @@ interface BreakdownRow {
 
 const emptyForm = (month: string) => ({
   month,
+  /** Where the money physically comes from (218): month profit, collected money or the reserve. */
+  pool: 'profit' as WithdrawalPool,
+  /** The collected line a withdrawal from collected money names: a Game Club method or the bar. */
+  line: '' as CollectedLine | '',
   source: 'game_club' as MoneySource,
   paymentMethod: '' as OwnerWithdrawalPaymentMethod | '',
   comment: '',
@@ -266,6 +281,8 @@ export default function MoneyTakenPage() {
     reserveEntries,
     reserveExpenses,
     reserveSupported,
+    reserveWithdrawals,
+    poolWithdrawalsSupported,
   } = ownerMoney.data;
   /** Balances failed to load; mutations stay disabled until a successful reload. */
   const { loading, error, reload: loadData } = ownerMoney;
@@ -309,8 +326,8 @@ export default function MoneyTakenPage() {
   const paymentMethodBalances = paymentMethodBalancesByMonth[form.month] ?? emptyMoneyLeftByPaymentMethod;
   const monthlyBalance = balancesByMonth[form.month];
   const monthReserve = useMemo(
-    () => reserveForMonth(reserveEntries, reserveExpenses, form.month),
-    [reserveEntries, reserveExpenses, form.month],
+    () => reserveForMonth(reserveEntries, reserveExpenses, form.month, reserveWithdrawals),
+    [reserveEntries, reserveExpenses, form.month, reserveWithdrawals],
   );
   const monthHasReserve = [monthReserve.bySource.game_club, monthReserve.bySource.bar]
     .some((flow) => flow.deposited !== 0 || flow.returned !== 0 || flow.spent !== 0);
@@ -326,7 +343,9 @@ export default function MoneyTakenPage() {
   const monthHasCarryovers = carryovers.some((row) => (
     row.from_month.slice(0, 7) === form.month || row.to_month.slice(0, 7) === form.month
   ));
-  const usesPaymentMethod = methodsSupported && form.source === 'game_club';
+  // The pool choice appears once migration 218 is applied; before it every withdrawal is month profit.
+  const pool: WithdrawalPool = poolWithdrawalsSupported ? form.pool : 'profit';
+  const usesPaymentMethod = pool === 'profit' && methodsSupported && form.source === 'game_club';
   /** Per method: its own balance, capped by what is left of Game Club profit this month. */
   const methodAvailable = useMemo(() => {
     const gameClubAvailable = Math.max(0, monthlyBalance?.gameClub.available ?? 0);
@@ -340,18 +359,39 @@ export default function MoneyTakenPage() {
     Object.entries(methodAvailable).map(([method, amount]) => [method, wholeSumLimit(amount)]),
   ) as Record<OwnerWithdrawalPaymentMethod, number>, [methodAvailable]);
   // Methods switched off for the club stay selectable only while they still hold money.
-  const pickerMethods = OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => (
+  const pickerMethods = useMemo(() => OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => (
     method === 'playstation'
     || (enabledPaymentMethods as readonly string[]).includes(method)
     || methodWithdrawable[method] > 0
-  ));
+  )), [enabledPaymentMethods, methodWithdrawable]);
   // With methods, "All" takes Game Club money method by method (142), so money
   // held in dollars or in no method is not part of its limit.
-  const allByMethod = methodsSupported && form.source === 'all';
+  const allByMethod = pool === 'profit' && methodsSupported && form.source === 'all';
+  // Collected money is dated: today in the running month, a past month's last day (218).
+  const collectedDate = collectedWithdrawalDate(form.month, businessToday);
+  const poolHoldings = useMoneySourceHoldings({
+    clubId: selectedClubId,
+    date: collectedDate ?? businessToday,
+    isOwner,
+    enabled: isOwner && pool !== 'profit',
+  });
+  const collectedLines = useMemo(() => collectedWithdrawalLines(pickerMethods, collectedDate), [pickerMethods, collectedDate]);
+  const collectedBalances = collectedDate ? poolHoldings.collected.data : null;
+  const barMonthLeft = monthlyBalance?.bar.available ?? 0;
+  /** Per collected line: what collected money holds on the day, never more than the month lets the owner take. */
+  const collectedLimits = useMemo(() => Object.fromEntries(collectedLines.map((line) => [
+    line,
+    collectedWithdrawalLimit(line, collectedBalances, { methods: methodAvailable, bar: barMonthLeft }),
+  ])) as Partial<Record<CollectedLine, number>>, [collectedLines, collectedBalances, methodAvailable, barMonthLeft]);
+  const reserveLimit = reserveWithdrawalLimit(poolHoldings.reserve.data?.sums ?? 0);
   // The form's one limit: the whole sums the choice can give, rounded down, because the
   // bar can hold a fraction and the database refuses anything above it. Every hint,
   // "All" prefill, clamp, check and button below uses this figure.
-  const withdrawable = wholeSumLimit(usesPaymentMethod
+  const withdrawable = wholeSumLimit(pool === 'collected'
+    ? (form.line ? collectedLimits[form.line] ?? 0 : 0)
+    : pool === 'reserve'
+      ? reserveLimit
+      : usesPaymentMethod
     ? (form.paymentMethod ? methodAvailable[form.paymentMethod] : 0)
     : allByMethod
       ? allSourcesWithdrawable(
@@ -369,6 +409,16 @@ export default function MoneyTakenPage() {
       return next === current.paymentMethod ? current : { ...current, paymentMethod: next };
     });
   }, [methodWithdrawable, usesPaymentMethod]);
+
+  // A collected line with nothing to give is never kept selected.
+  useEffect(() => {
+    if (pool !== 'collected') return;
+    setForm((current) => {
+      if (current.line && (collectedLimits[current.line] ?? 0) > 0) return current;
+      const next = collectedLines.find((line) => (collectedLimits[line] ?? 0) > 0) ?? '';
+      return next === current.line ? current : { ...current, line: next };
+    });
+  }, [collectedLimits, collectedLines, pool]);
 
   useEffect(() => {
     setForm((current) => {
@@ -408,7 +458,8 @@ export default function MoneyTakenPage() {
   const amountValue = parseCurrencyInput(form.amount);
   const amountValid = Number.isFinite(amountValue) && amountValue > 0 && amountValue <= withdrawable;
   // Carryovers move money between months of one source (and one Game Club method).
-  const carrySourceSelected = form.source !== 'all' && (form.source !== 'game_club' || Boolean(form.paymentMethod));
+  // Carry and "Put into reserve" move month profit only: never shown for collected money or the reserve.
+  const carrySourceSelected = pool === 'profit' && form.source !== 'all' && (form.source !== 'game_club' || Boolean(form.paymentMethod));
   const canCarry = carryoversSupported && carrySourceSelected && amountValid;
   // The reserve keeps money per source (and Game Club method), like carryovers.
   const canReserve = reserveSupported && carrySourceSelected && amountValid;
@@ -430,11 +481,16 @@ export default function MoneyTakenPage() {
       showToast(t('ownerOnly'), 'error');
       return;
     }
-    if (!Number.isFinite(amount) || amount <= 0 || amount > withdrawable || (usesPaymentMethod && !form.paymentMethod)) {
+    if (!Number.isFinite(amount) || amount <= 0 || amount > withdrawable || (usesPaymentMethod && !form.paymentMethod)
+      || (pool === 'collected' && (!form.line || !collectedDate))) {
       showToast(t('exceedsAvailable'), 'error');
       return;
     }
     if (!note.check(form.comment)) return;
+    if (pool !== 'profit') {
+      await submitPoolWithdrawal(amount);
+      return;
+    }
 
     const operationLoad = currentLoad.current;
     mutationPending.current = true;
@@ -490,6 +546,59 @@ export default function MoneyTakenPage() {
       if (operationLoad !== currentLoad.current) return;
       showToast(t('saveError'), 'error');
       await loadData({ silent: true });
+    } finally {
+      mutationPending.current = false;
+      setSaving(null);
+    }
+  }
+
+  /** A withdrawal from collected money or from the reserve (218): its own RPC, limit and errors. */
+  async function submitPoolWithdrawal(amount: number) {
+    if (!selectedClubId) return;
+    const operationLoad = currentLoad.current;
+    mutationPending.current = true;
+    setSaving('withdraw');
+    const rpcName = pool === 'collected' ? 'withdraw_owner_money_from_collected' : 'withdraw_owner_money_from_reserve';
+    try {
+      const supabase = createClient();
+      const comment = form.comment.trim() || null;
+      const { error: insertError } = pool === 'collected'
+        ? await supabase.rpc(rpcName, {
+          p_club_id: selectedClubId,
+          p_period_month: `${form.month}-01`,
+          p_payment_method: form.line,
+          p_amount: amount,
+          p_comment: comment,
+          p_date: collectedDate,
+        })
+        : await supabase.rpc(rpcName, { p_club_id: selectedClubId, p_amount: amount, p_comment: comment });
+
+      if (!insertError) announceActivity(selectedClubId);
+      if (operationLoad !== currentLoad.current) return;
+      if (insertError) {
+        if (isNoteRequiredError(insertError)) {
+          note.reject(form.comment);
+          return;
+        }
+        showToast(isMissingDatabaseFunction(insertError, rpcName)
+          ? t('poolMigrationRequired')
+          : insertError.hint === 'COLLECTED_INSUFFICIENT'
+            ? t('collectedInsufficient')
+            : insertError.hint === 'reserve_insufficient'
+              ? t('reserveInsufficient')
+              : insertError.code === '23514' ? t('exceedsAvailable') : t('saveError'), 'error');
+        await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
+        return;
+      }
+
+      setForm((current) => ({ ...current, comment: '', amount: '' }));
+      note.reset();
+      showToast(t('saved'), 'success');
+      await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
+    } catch {
+      if (operationLoad !== currentLoad.current) return;
+      showToast(t('saveError'), 'error');
+      await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
     } finally {
       mutationPending.current = false;
       setSaving(null);
@@ -644,17 +753,23 @@ export default function MoneyTakenPage() {
     }
   }
 
-  async function handleDelete(row: OwnerWithdrawal) {
+  /**
+   * Deletes any withdrawal, a reserve one (218) included: the money goes back to
+   * the month, collected money or the reserve it came from.
+   */
+  async function handleDelete(row: OwnerWithdrawal | OwnerReserveWithdrawal, reserveRow = false) {
     if (mutationPending.current || loading || error || row.club_id !== selectedClubId) return;
     if (!selectedClubId || !isOwner) return;
     const loadBeforeConfirm = currentLoad.current;
     const confirmed = await confirm({
       title: tc('delete'),
-      description: t('deleteConfirmDetailed', {
-        amount: currency(row.amount),
-        source: withdrawalSourceLabel(row),
-        month: formatYearMonth(row.period_month.slice(0, 7), locale),
-      }),
+      description: reserveRow
+        ? t('deleteReserveWithdrawalConfirm', { amount: currency(row.amount) })
+        : t('deleteConfirmDetailed', {
+          amount: currency(row.amount),
+          source: withdrawalSourceLabel(row as OwnerWithdrawal),
+          month: formatYearMonth(row.period_month.slice(0, 7), locale),
+        }),
       confirmLabel: tc('delete'),
     });
     // A club switch or reload while the dialog was open makes `row` stale.
@@ -682,7 +797,7 @@ export default function MoneyTakenPage() {
       }
 
       showToast(t('deleted'), 'success');
-      await loadData({ silent: true });
+      await Promise.all([loadData({ silent: true }), poolHoldings.reload({ silent: true })]);
     } catch {
       if (operationLoad !== currentLoad.current) return;
       showToast(t('deleteError'), 'error');
@@ -705,6 +820,11 @@ export default function MoneyTakenPage() {
   const formSourceLabel = withdrawalSourceLabel({
     source: form.source === 'all' ? 'game_club' : form.source,
     payment_method: form.source === 'game_club' && form.paymentMethod ? form.paymentMethod : null,
+  });
+  const lineLabel = (line: CollectedLine) => (line === BAR_LINE ? t('sources.bar') : methodLabel(line));
+  const poolOptions = WITHDRAWAL_POOLS.map((value) => {
+    const Icon = value === 'profit' ? TrendingUp : value === 'collected' ? Wallet : PiggyBank;
+    return { value, label: t(`pools.${value}`), icon: <Icon size={16} aria-hidden="true" /> };
   });
   const sourceOptions = PROFIT_SOURCES.map((source) => {
     const Icon = source === 'all' ? Layers : SOURCE_ICONS[source];
@@ -889,9 +1009,13 @@ export default function MoneyTakenPage() {
     ...carryovers.map((carryover) => ({
       kind: 'carryover' as const, id: carryover.id, month: carryover.from_month.slice(0, 7), carryover,
     })),
+    // A reserve withdrawal (218) is listed in the month it was taken; no month's profit counts it.
+    ...reserveWithdrawals.map((withdrawal) => ({
+      kind: 'reserveWithdrawal' as const, id: withdrawal.id, month: withdrawal.taken_on.slice(0, 7), withdrawal,
+    })),
   ].sort((a, b) => b.month.localeCompare(a.month) || historyCreatedAt(b).localeCompare(historyCreatedAt(a)));
 
-  const reserveHeld = reserveBalances(reserveEntries, reserveExpenses);
+  const reserveHeld = reserveBalances(reserveEntries, reserveExpenses, reserveWithdrawals);
   const reserveActionsDisabled = loading || !!error || reserveBusy !== null || saving !== null;
   // Everything still left of the month on each side; Game Club is split over its methods.
   const depositAllPlan = {
@@ -1290,6 +1414,62 @@ export default function MoneyTakenPage() {
                     className="mb-5"
                   />
                   <div className="space-y-4">
+                    {poolWithdrawalsSupported ? (
+                      <Field
+                        label={t('takenFrom')}
+                        hint={pool === 'collected' ? t('poolCollectedHint') : pool === 'reserve' ? t('poolReserveHint') : undefined}
+                      >
+                        <SegmentedControl label={t('takenFrom')} options={poolOptions} value={pool} onChange={(value) => setField('pool', value)} disabled={loading} />
+                      </Field>
+                    ) : null}
+
+                    {pool === 'collected' ? (
+                      <Field
+                        label={t('collectedLine')}
+                        required
+                        hint={poolHoldings.collected.loading ? tc('loading') : poolHoldings.collected.error ? t('collectedLoadError') : form.line ? (
+                          <>
+                            {t('availableForLine', { line: lineLabel(form.line) })}:{' '}
+                            <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
+                          </>
+                        ) : t('noLineAvailable')}
+                      >
+                        <SegmentedControl
+                          label={t('collectedLine')}
+                          columns="auto"
+                          className={cn('grid-cols-2 sm:grid-cols-4 xl:grid-cols-2', collectedLines.length === 3 ? '2xl:grid-cols-3' : collectedLines.length >= 4 && '2xl:grid-cols-4')}
+                          value={form.line}
+                          onChange={(line) => setField('line', line)}
+                          disabled={loading || poolHoldings.collected.loading}
+                          options={collectedLines.map((line) => ({
+                            value: line,
+                            disabled: (collectedLimits[line] ?? 0) <= 0,
+                            label: (
+                              <span className="flex flex-col items-center py-1 leading-tight">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {line === BAR_LINE ? <SourcePickerIcon source="bar" /> : <MethodPickerIcon method={line} />}
+                                  {lineLabel(line)}
+                                </span>
+                                <span className="mt-0.5 text-xs font-normal tabular-nums opacity-80">{formatCurrency(collectedLimits[line] ?? 0)}</span>
+                              </span>
+                            ),
+                          }))}
+                        />
+                      </Field>
+                    ) : null}
+
+                    {pool === 'reserve' ? (
+                      <p className="text-sm text-gray-600">
+                        {poolHoldings.reserve.loading ? tc('loading') : poolHoldings.reserve.error ? t('reserveLoadError') : (
+                          <>
+                            {t('reserveAvailable')}:{' '}
+                            <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
+                          </>
+                        )}
+                      </p>
+                    ) : null}
+
+                    {pool === 'profit' ? (
                     <Field
                       label={t('source')}
                       hint={usesPaymentMethod ? undefined : (
@@ -1301,6 +1481,7 @@ export default function MoneyTakenPage() {
                     >
                       <SegmentedControl label={t('source')} options={sourceOptions} value={form.source} onChange={(source) => setField('source', source)} disabled={loading} />
                     </Field>
+                    ) : null}
 
                     {usesPaymentMethod ? (
                       <Field
@@ -1341,7 +1522,7 @@ export default function MoneyTakenPage() {
                       label={`${t('amount')} (${tc('currency')})`}
                       htmlFor="withdrawal-amount"
                       required
-                      hint={form.source === 'all' ? t(methodsSupported ? 'allAllocationUnassigned' : 'allAllocation') : undefined}
+                      hint={pool === 'profit' && form.source === 'all' ? t(methodsSupported ? 'allAllocationUnassigned' : 'allAllocation') : undefined}
                       error={form.amount && !amountValid ? t('exceedsAvailable') : undefined}
                     >
                       <div className="flex gap-2">
@@ -1389,7 +1570,7 @@ export default function MoneyTakenPage() {
                       >
                         {amountValid ? t('recordButtonAmount', { amount: currency(amountValue) }) : t('recordButton')}
                       </Button>
-                      {carryoversSupported ? (
+                      {carryoversSupported && pool === 'profit' ? (
                         <>
                           <Button
                             type="button"
@@ -1408,7 +1589,7 @@ export default function MoneyTakenPage() {
                           </p>
                         </>
                       ) : null}
-                      {reserveSupported ? (
+                      {reserveSupported && pool === 'profit' ? (
                         <>
                           <Field label={tr('depositDate')} hint={tr('depositDateHint')}>
                             <DatePicker
@@ -1529,6 +1710,7 @@ export default function MoneyTakenPage() {
                     rows={historyRows}
                     currentMonth={currentMonth}
                     withdrawals={withdrawals}
+                    reserveWithdrawals={reserveWithdrawals}
                     investments={investments}
                     reserveEntries={reserveEntries}
                     shortages={isOwner && !shortageQuery.loading && !shortageQuery.error ? shortageSummaries : undefined}
@@ -1537,10 +1719,13 @@ export default function MoneyTakenPage() {
                     deleteDisabled={loading || !!error || saving !== null || deletingId !== null}
                     methodLabel={methodLabel}
                     deleteLabel={(row) => {
+                      if (row.kind === 'reserveWithdrawal') return `${t('pools.reserve')} · ${currency(row.withdrawal.amount)}`;
                       const entry = row.kind === 'withdrawal' ? row.withdrawal : row.carryover;
                       return `${withdrawalSourceLabel(entry)} · ${currency(entry.amount)}`;
                     }}
-                    onDelete={(row) => void (row.kind === 'withdrawal' ? handleDelete(row.withdrawal) : handleDeleteCarryover(row.carryover))}
+                    onDelete={(row) => void (row.kind === 'withdrawal'
+                      ? handleDelete(row.withdrawal)
+                      : row.kind === 'reserveWithdrawal' ? handleDelete(row.withdrawal, true) : handleDeleteCarryover(row.carryover))}
                   />
                 </Card>
               )}
@@ -1613,5 +1798,10 @@ export default function MoneyTakenPage() {
 
 function MethodPickerIcon({ method }: { method: OwnerWithdrawalPaymentMethod }) {
   const Icon = METHOD_ICONS[method];
+  return <Icon size={14} aria-hidden="true" />;
+}
+
+function SourcePickerIcon({ source }: { source: OwnerWithdrawalSource }) {
+  const Icon = SOURCE_ICONS[source];
   return <Icon size={14} aria-hidden="true" />;
 }

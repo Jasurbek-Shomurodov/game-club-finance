@@ -24,6 +24,7 @@ import {
   Select,
   TableSkeleton,
   TappableSurface,
+  TextLink,
   type BadgeVariant,
   type DataTableColumn,
   metricGridClassName,
@@ -34,6 +35,7 @@ import { chartColors } from '@/components/dashboard/ChartCard';
 import {
   BAR_LINE,
   COLLECTED_METHODS,
+  COLLECTED_TAKEN_KEY,
   COLLECTED_TO_RESERVE_KEY,
   buildCollectedLedgerWithin,
   collectedMovesWithin,
@@ -55,13 +57,14 @@ import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDateTime, pa
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { cn } from '@/lib/utils';
 import { isKnownExpenseCategory } from '@/lib/expenseCategories';
+import { ownerProfitHref } from '@/lib/detailLinks';
 import { CollectedGlance, CollectedGlanceSkeleton, CollectedSplitSkeleton } from './CollectedGlance';
 import { scrollBehavior } from '@/lib/scroll';
 
 type CollectedView = 'collections' | 'ledger';
 type LedgerKindFilter = 'all' | CollectedMoneyMove['kind'];
 
-const KIND_BADGE: Record<CollectedMoneyMove['kind'], BadgeVariant> = { collect: 'success', expense: 'danger', reserve: 'purple' };
+const KIND_BADGE: Record<CollectedMoneyMove['kind'], BadgeVariant> = { collect: 'success', expense: 'danger', reserve: 'purple', withdrawal: 'neutral' };
 
 /**
  * The Collected page's period (migration 169): money collectors took out of
@@ -195,7 +198,7 @@ export default function CollectedTab({
   const filtered = collectorFilter !== null || query !== '' || (view === 'ledger' && (kindFilter !== 'all' || categoryFilter !== null));
   const kindCounts = ledger.reduce<Record<LedgerKindFilter, number>>((counts, row) => ({
     ...counts, [row.kind]: counts[row.kind] + 1, all: counts.all + 1,
-  }), { all: 0, collect: 0, expense: 0, reserve: 0 });
+  }), { all: 0, collect: 0, expense: 0, reserve: 0, withdrawal: 0 });
 
   // The average Game Club collection: a save of bar cash alone takes no part in it.
   const gameClubCollections = summary.collections.filter((group) => group.total !== 0).length;
@@ -314,7 +317,13 @@ export default function CollectedTab({
       key: 'kind',
       header: tv('typeColumn'),
       className: 'w-36 whitespace-nowrap',
-      render: (row) => <Badge size="sm" variant={KIND_BADGE[row.kind]}>{kindLabel(row.kind)}</Badge>,
+      render: (row) => (
+        <span className="flex flex-col items-start gap-1">
+          <Badge size="sm" variant={KIND_BADGE[row.kind]}>{kindLabel(row.kind)}</Badge>
+          {/* The owner took it home (218): the withdrawal itself lives on Owner Profit. */}
+          {row.kind === 'withdrawal' && <TextLink href={ownerProfitHref()} className="text-xs">{tv('openOwnerProfit')}</TextLink>}
+        </span>
+      ),
     },
     { key: 'person', header: tv('byColumn'), className: 'min-w-52', render: personCell },
     ...methodColumns<CollectedLedgerEntry>(true),
@@ -393,7 +402,7 @@ export default function CollectedTab({
         ...lines.map((method) => row[method]), row.total, row.comment ?? '',
       ]),
     };
-    const kindTone = { collect: 'success', expense: 'danger', reserve: 'warning' } as const;
+    const kindTone = { collect: 'success', expense: 'danger', reserve: 'warning', withdrawal: 'muted' } as const;
     const ledger: ExportSheet = {
       name: tv('ledgerTitle'),
       period: period(shownLedger),
@@ -428,11 +437,11 @@ export default function CollectedTab({
     setCategoryFilter(null);
     document.getElementById('collected-list')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
-  /** A "where it went" slice opens the ledger's moves to the reserve, or the payments of one category. */
+  /** A "where it went" slice opens the ledger's moves to the reserve or to the owner, or the payments of one category. */
   const showSpending = (key: string) => {
-    if (key === COLLECTED_TO_RESERVE_KEY) {
+    if (key === COLLECTED_TO_RESERVE_KEY || key === COLLECTED_TAKEN_KEY) {
       setView('ledger');
-      setKindFilter('reserve');
+      setKindFilter(key === COLLECTED_TAKEN_KEY ? 'withdrawal' : 'reserve');
       setCategoryFilter(null);
     } else {
       setView('ledger');
@@ -498,6 +507,10 @@ export default function CollectedTab({
             parts={[
               { key: 'spent', label: tm('paidFromCollected'), value: summary.spent.total, color: chartColors.danger },
               { key: 'reserve', label: tm('movedToReserve'), value: summary.toReserve.total, color: chartColors.purple },
+              // Taken home by the owner as an owner withdrawal (218).
+              ...(summary.taken.total > 0
+                ? [{ key: 'taken', label: tv('takenByOwner'), value: summary.taken.total, color: chartColors.gray }]
+                : []),
               { key: 'held', label: tv('stillHeld'), value: periodHeld.total, color: chartColors.warning },
             ]}
           />
@@ -634,7 +647,8 @@ export default function CollectedTab({
               label={tv('kindFilter')}
               value={kindFilter}
               onChange={changeKindFilter}
-              options={(['all', 'collect', 'expense', 'reserve'] as const).map((kind) => ({
+              // An owner withdrawal (218) is a kind of its own once the period has one.
+              options={(['all', 'collect', 'expense', 'reserve', 'withdrawal'] as const).filter((kind) => kind !== 'withdrawal' || kindCounts.withdrawal > 0).map((kind) => ({
                 value: kind,
                 label: `${kind === 'all' ? tc('all') : kindLabel(kind)} (${kindCounts[kind]})`,
               }))}

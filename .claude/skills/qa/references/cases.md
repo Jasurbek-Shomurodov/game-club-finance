@@ -106,6 +106,8 @@ Telegram group if one is set up.
 | OWN-004 | S1 | Owner profit snapshot matches the month report | Compare Money taken summary with the Monthly report profit | Equal for the same month |
 | OWN-005 | S2 | Notes field keeps line breaks | Enter two lines (approved) | Rendered on two lines |
 | OWN-006 | S1 | Unspent dollars are shown on Money taken | Exchange cash into dollars (approved), open Money taken | Dollars row under the methods shows the UZS moved and dollars held; methods plus dollars equal Game Club profit; dollars are not withdrawable |
+| OWN-009 | S0 | Owner withdrawal from collected money [e2e] | Collect cash, then Owner Profit → Taken from: Collected money, withdraw part of it (approved) | One RPC; the month's left and collected money both drop by it, the till does not; history says "From: Collected money"; deleting it gives both back |
+| OWN-010 | S0 | Owner withdrawal from the reserve [e2e] | Put money into the reserve, then Taken from: Reserve, withdraw part (approved) | The reserve drops; no month's left or withdrawn changes; the month card shows "From reserve"; deleting it gives it back |
 
 ## SAL — salaries and team
 

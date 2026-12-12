@@ -168,6 +168,22 @@ withdrawals) are unchanged, while `available` becomes
 (`applyOwnerProfitCarryovers`). `delete_owner_profit_carryover` refuses when the
 next month has already withdrawn or moved that money.
 
+Migration 218 lets the owner say where a withdrawal physically comes from
+(`ownerWithdrawalPools.ts`):
+
+- **Month profit**: everything above, unchanged.
+- **Collected money** (`withdraw_owner_money_from_collected`,
+  `paid_from_collected`, `taken_on`): an ordinary withdrawal of that month
+  (Game Club by method, or the bar from 2 July 2026) in every month figure, that
+  also lowers collected money on `taken_on` (see Collected money). Its limit is
+  `min(collected held for the line on the day and later, the month's
+  withdrawable for that method or the bar)`, whole sums.
+- **Reserve** (`withdraw_owner_money_from_reserve`, `source = 'reserve'`,
+  no method): money out of the reserve's sums, dated the business today. It is
+  no month's profit: it is never in withdrawn, left, carryovers or salary KPI
+  (`fetchOwnerMoney` keeps it out of `withdrawals`; the database's month and
+  method limits skip it), and lowers only the reserve (see Owner reserve).
+
 ## Planned expenses
 
 `expense_presets` (migration 091) is each club's own list of recurring costs
@@ -287,8 +303,9 @@ that bucket over the dollars held (`reserveDollarRates`); both stay exact
 because a dollar purchase takes out exactly its dollars' cost.
 
 ```text
-reserve held   = deposits - returns - reserve purchases       (per side; per method on Game Club)
-month effect   = - deposits(month) + returns(month) + reserve purchases(month)
+reserve held   = deposits - returns - reserve purchases - owner withdrawals from the reserve
+                 (per side; per method on Game Club; a withdrawal (218) is taken from the Game Club cash bucket)
+month effect   = - deposits(month) + returns(month) + reserve purchases(month)   (owner withdrawals: none)
 ```
 
 `owner_source_earned_for_month`, `owner_payment_method_earned_for_month` and
@@ -332,9 +349,15 @@ collector took out of the admin's till. It is a third place the money sits,
 between the till and the owner reserve; it is still the month's owner profit.
 
 ```text
-till (with the admin) = method money left - collected held
+till (with the admin) = method money left - (collected held + owner withdrawals from collected)
 collected held        = collections - expenses paid from collected - deposits from collected
+                        - owner withdrawals from collected (218)
 ```
+
+Method money left is before owner withdrawals, so an owner withdrawal from
+collected money (218) leaves the till as it was: `collectedOutOfTill` (held +
+taken per line) is what the till derivation subtracts (Reports "With the
+admin", the Telegram till, `summarizeMoneyWhereabouts`).
 
 Both are running balances that start at zero each month, per UZS method, and
 the database keeps both at zero or above on every day (146's rule):

@@ -215,7 +215,7 @@ export interface CollectedFlowDay {
  * Collected money per day, oldest first: what collectors took in against what
  * left the collected money (expenses paid from it and moves to the reserve).
  */
-export function collectedFlowByDay(moves: ReadonlyArray<{ kind: 'collect' | 'expense' | 'reserve'; date: string; amount: number }>): CollectedFlowDay[] {
+export function collectedFlowByDay(moves: ReadonlyArray<{ kind: 'collect' | 'expense' | 'reserve' | 'withdrawal'; date: string; amount: number }>): CollectedFlowDay[] {
   const days = new Map<string, CollectedFlowDay>();
   for (const move of moves) {
     const day = days.get(move.date) ?? { date: move.date, collected: 0, out: 0 };

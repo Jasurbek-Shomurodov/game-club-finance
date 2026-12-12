@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Banknote, CalendarRange, DollarSign, PiggyBank, ShoppingCart, Undo2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ArrowRightLeft, Banknote, CalendarRange, DollarSign, HandCoins, PiggyBank, ShoppingCart, Undo2, X } from 'lucide-react';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ChartCard, ChartEmpty, categoricalColors, chartColors } from '@/components/dashboard/ChartCard';
@@ -83,7 +83,7 @@ const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown'
 
 type ReserveView = 'overview' | 'history';
 type HistoryFilter = ReserveHistoryFilter['kind'];
-const FILTER_KINDS: readonly ReserveActivity['kind'][] = ['deposit', 'return', 'purchase', 'exchange'];
+const FILTER_KINDS: readonly ReserveActivity['kind'][] = ['deposit', 'return', 'purchase', 'withdrawal', 'exchange'];
 const ALL_HISTORY: ReserveHistoryFilter = { kind: 'all' };
 
 export default function ReservePage() {
@@ -147,13 +147,20 @@ export default function ReservePage() {
     selectedClubId && isOwner ? fetchOwnerReserve(createClient(), selectedClubId, businessToday, isCurrent) : EMPTY_OWNER_RESERVE
   ), [businessToday, isOwner, selectedClubId]);
   const query = useClubQuery(load, EMPTY_OWNER_RESERVE);
-  const { reserveEntries, reserveExpenses, exchangeRows, dollarExpenses, reserveSupported } = query.data;
+  const { reserveEntries, reserveExpenses, exchangeRows, dollarExpenses, reserveSupported, reserveWithdrawals } = query.data;
   // A club switch or business-day rollover replaces the loader; a delete confirmed under the old one is stale.
   const currentLoad = useRef(load);
   useEffect(() => { currentLoad.current = load; }, [load]);
 
-  const balances = useMemo(() => reserveBalances(reserveEntries, reserveExpenses), [reserveEntries, reserveExpenses]);
-  const activity = useMemo(() => reserveActivity(reserveEntries, reserveExpenses), [reserveEntries, reserveExpenses]);
+  // What the owner took home from the reserve (218) leaves it like a purchase, and lists in its history.
+  const balances = useMemo(
+    () => reserveBalances(reserveEntries, reserveExpenses, reserveWithdrawals),
+    [reserveEntries, reserveExpenses, reserveWithdrawals],
+  );
+  const activity = useMemo(
+    () => reserveActivity(reserveEntries, reserveExpenses, reserveWithdrawals),
+    [reserveEntries, reserveExpenses, reserveWithdrawals],
+  );
   // The over-time charts follow the period; the totals above them stay all-time.
   const explorerSeries = useMemo(() => reserveExplorerSeries(activity, businessToday, period), [activity, businessToday, period]);
   const periodActivity = useMemo(() => reserveActivityInPeriod(activity, period, businessToday), [activity, period, businessToday]);
@@ -210,6 +217,7 @@ export default function ReservePage() {
   const flowParts = [
     { key: 'spent', label: t('spent'), value: flowSplit.spent, className: toneClasses.reserve.solid },
     { key: 'returned', label: t('returned'), value: flowSplit.returned, className: toneClasses.neutral.solid },
+    { key: 'taken', label: t('taken'), value: flowSplit.taken, className: toneClasses.danger.solid },
     { key: 'held', label: t('stillHeld'), value: flowSplit.held, className: toneClasses.success.solid },
   ].filter((part) => part.value > 0);
   const flowWhole = flowParts.reduce((sum, part) => sum + part.value, 0);
@@ -295,7 +303,7 @@ export default function ReservePage() {
           <Button
             variant="outline"
             size="sm"
-            disabled={actionsDisabled || (balances.game_club.held - balances.game_club.byMethod.usd <= 0 && balances.bar.held <= 0)}
+            disabled={actionsDisabled || sumsHeld <= 0}
             onClick={() => setReservePayOpen(true)}
             icon={<ShoppingCart size={16} aria-hidden="true" />}
           >
@@ -423,10 +431,14 @@ export default function ReservePage() {
                   </Button>
                 ) : null}
               </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className={`mt-4 grid gap-3 ${totals.taken > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
                 <StatTile variant="soft" onClick={() => openHistory({ kind: 'deposit' })} icon={ArrowDownToLine} label={t('putIn')} value={formatCurrency(totals.deposited)} unit={currency} tone="success" />
                 <StatTile variant="soft" onClick={() => openHistory({ kind: 'return' })} icon={ArrowUpFromLine} label={t('returned')} value={formatCurrency(totals.returned)} unit={currency} />
                 <StatTile variant="soft" onClick={() => openHistory({ kind: 'purchase' })} icon={ShoppingCart} label={t('spent')} value={formatCurrency(totals.spent)} unit={currency} />
+                {/* Taken home by the owner (218): shown once there is any, so a reserve without it keeps three tiles. */}
+                {totals.taken > 0 ? (
+                  <StatTile variant="soft" onClick={() => openHistory({ kind: 'withdrawal' })} icon={HandCoins} label={t('taken')} value={formatCurrency(totals.taken)} unit={currency} />
+                ) : null}
               </div>
               {flowWhole > 0 ? (
                 <div className="mt-4">

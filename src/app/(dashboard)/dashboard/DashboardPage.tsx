@@ -267,7 +267,7 @@ export default function DashboardPage({
   const reserveKnown = !reserveQuery.error && reserveData.reserveSupported;
   const reserveHoldings = useMemo(() => reserveHoldingsOn(reserveData, reserveDate), [reserveData, reserveDate]);
   const reserveMoves = useMemo(
-    () => reserveMonthMoves(reserveData.reserveEntries, reserveData.reserveExpenses, month, reserveDate),
+    () => reserveMonthMoves(reserveData.reserveEntries, reserveData.reserveExpenses, month, reserveDate, reserveData.reserveWithdrawals),
     [reserveData, month, reserveDate],
   );
 

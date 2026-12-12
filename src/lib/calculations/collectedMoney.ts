@@ -5,10 +5,14 @@
  * profit). The till is a running balance across the month's days, so a bill
  * paid from three days of cash never reads as a negative day here.
  *
- *   till (still with the admin) = method money left - collected held
+ *   till (still with the admin) = method money left - collected held - taken by the owner
  *   collected held              = collected - paid from collected - moved to reserve
+ *                                 - taken by the owner
  *
- * Money left per method (Reports' cards) is unchanged: it is till + collected.
+ * Money left per method (Reports' cards) is unchanged: it is till + collected
+ * held + what the owner took from collected money (218). Money left is before
+ * owner withdrawals, so an owner withdrawal from collected money leaves it as
+ * it is while it lowers what collected money holds; the till does not move.
  *
  * The bar (migration 201) has its own line, `bar`: its cash collected from the
  * bar till. It is never part of a Game Club figure: every `total` here is the
@@ -46,9 +50,12 @@ export function isCollectedLine(value: unknown): value is CollectedLine {
 
 /** One move of collected money, as get_collected_money_moves returns it. */
 export interface CollectedMoneyMove {
-  /** collect: taken from the till (positive). expense / reserve: paid out of collected money (negative). */
-  kind: 'collect' | 'expense' | 'reserve';
-  /** A collection's request id (its rows share it), an expense id, or a reserve entry id. */
+  /**
+   * collect: taken from the till (positive). expense / reserve: paid out of
+   * collected money (negative). withdrawal: the owner took it home (218, negative).
+   */
+  kind: 'collect' | 'expense' | 'reserve' | 'withdrawal';
+  /** A collection's request id (its rows share it), an expense id, a reserve entry id or an owner withdrawal id. */
   id: string;
   date: string;
   /** A Game Club method, or `bar` for the bar's cash (201). */
@@ -92,8 +99,10 @@ export interface CollectedMoneySummary {
   spent: ByCollectedMethod;
   /** Moved into the owner reserve (positive figures). */
   toReserve: ByCollectedMethod;
+  /** Taken home by the owner as an owner withdrawal (218, positive figures). */
+  taken: ByCollectedMethod;
   /**
-   * Still with the collector: collected - spent - toReserve. Collected money
+   * Still with the collector: collected - spent - toReserve - taken. Collected money
    * resets each month, so for moves spanning months use
    * `summarizeCollectedMoneyThrough`, whose `held` is the last month's alone.
    */
@@ -115,6 +124,7 @@ export function summarizeCollectedMoney(moves: readonly CollectedMoneyMove[]): C
   let collected = NO_COLLECTED_MONEY;
   let spent = NO_COLLECTED_MONEY;
   let toReserve = NO_COLLECTED_MONEY;
+  let taken = NO_COLLECTED_MONEY;
   const groups = new Map<string, CollectionGroup>();
   for (const move of moves) {
     if (move.kind === 'collect') {
@@ -130,16 +140,18 @@ export function summarizeCollectedMoney(moves: readonly CollectedMoneyMove[]): C
       groups.set(move.id, { ...group, ...add(group, move.method, move.amount) });
     } else if (move.kind === 'expense') {
       spent = add(spent, move.method, -move.amount);
+    } else if (move.kind === 'withdrawal') {
+      taken = add(taken, move.method, -move.amount);
     } else {
       toReserve = add(toReserve, move.method, -move.amount);
     }
   }
   const held = LINES.reduce(
-    (sum, method) => add(sum, method, collected[method] - spent[method] - toReserve[method]),
+    (sum, method) => add(sum, method, collected[method] - spent[method] - toReserve[method] - taken[method]),
     NO_COLLECTED_MONEY,
   );
   const collections = [...groups.values()].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  return { collected, spent, toReserve, held, collections };
+  return { collected, spent, toReserve, taken, held, collections };
 }
 
 /**
@@ -188,24 +200,29 @@ export function summarizeCollectedMoneyThrough(
   return { ...summary, held: summarizeCollectedMoney(collectedMovesHeldOn(moves, range.to)).held };
 }
 
-/** What a method still has in the admin's till: its money left minus what collected money holds. */
-export function moneyStillHeld(left: number, collectedHeld: number): number {
-  return left - collectedHeld;
+/**
+ * What a method still has in the admin's till: its money left minus what
+ * collections took out of it (`collectedOutOfTill`: what collected money holds
+ * plus what the owner took home from it, 218).
+ */
+export function moneyStillHeld(left: number, outOfTill: number): number {
+  return left - outOfTill;
 }
 
 /**
  * What each method still has in the admin's till, and all of them together:
  * Reports' "With the admin" card. `left` is each method's money left for the
- * month so far (Reports' method cards), `collectedHeld` what collected money
- * still holds of it over the same days.
+ * month so far (Reports' method cards), `outOfTill` what collections took out
+ * of it over the same days and did not spend or move to the reserve
+ * (`collectedOutOfTill`).
  */
 export function moneyStillHeldByMethod(
   left: Readonly<Record<CollectedMethod, number>>,
-  collectedHeld: ByCollectedMethod,
+  outOfTill: ByCollectedMethod,
 ): ByCollectedMethod {
   // Game Club methods only: the bar's till is not part of "With the admin".
   return COLLECTED_METHODS.reduce(
-    (sum, method) => add(sum, method, moneyStillHeld(left[method], collectedHeld[method])),
+    (sum, method) => add(sum, method, moneyStillHeld(left[method], outOfTill[method])),
     NO_COLLECTED_MONEY,
   );
 }
@@ -224,9 +241,20 @@ export interface MoneyWhereabouts {
   totalSums: number;
 }
 
-/** What collected money still holds per method after `moves` (collected - spent - moved to the reserve). */
+/** What collected money still holds per method after `moves` (collected - spent - moved to the reserve - taken by the owner). */
 export function collectedMoneyHeld(moves: readonly CollectedMoneyMove[]): ByCollectedMethod {
   return summarizeCollectedMoney(moves).held;
+}
+
+/**
+ * What collections took out of the till after `moves` and is not back in any
+ * method's money left: what collected money holds plus what the owner took
+ * home from it (218). Money left is before owner withdrawals, so the till is
+ * money left minus this, never minus `held` alone.
+ */
+export function collectedOutOfTill(moves: readonly CollectedMoneyMove[]): ByCollectedMethod {
+  const { held, taken } = summarizeCollectedMoney(moves);
+  return LINES.reduce((sum, method) => add(sum, method, held[method] + taken[method]), NO_COLLECTED_MONEY);
 }
 
 /**
@@ -240,6 +268,11 @@ export function collectedHeldNow(moves: readonly CollectedMoneyMove[], today: st
   return collectedMoneyHeld(collectedMovesHeldOn(moves, today));
 }
 
+/** `collectedOutOfTill` over the moves `collectedHeldNow` counts on `today`. */
+export function collectedOutOfTillOn(moves: readonly CollectedMoneyMove[], today: string): ByCollectedMethod {
+  return collectedOutOfTill(collectedMovesHeldOn(moves, today));
+}
+
 /** The till, collected money and the reserve as Reports shows them, with their total in sums. */
 export function summarizeMoneyWhereabouts(input: {
   left: Readonly<Record<CollectedMethod, number>>;
@@ -247,7 +280,8 @@ export function summarizeMoneyWhereabouts(input: {
   reserve: { sums: number; usd: number };
 }): MoneyWhereabouts {
   const collected = collectedMoneyHeld(input.collectedMoves);
-  const kassa = moneyStillHeldByMethod(input.left, collected).total;
+  // What the owner took from collected money (218) left money left as it was: it is not in the till.
+  const kassa = moneyStillHeldByMethod(input.left, collectedOutOfTill(input.collectedMoves)).total;
   return {
     kassa,
     collected: collected.total,
@@ -262,7 +296,7 @@ export function parseCollectedMoneyMoves(value: unknown): CollectedMoneyMove[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((raw): CollectedMoneyMove[] => {
     const row = raw as Record<string, unknown> | null;
-    if (!row || (row.kind !== 'collect' && row.kind !== 'expense' && row.kind !== 'reserve')) return [];
+    if (!row || (row.kind !== 'collect' && row.kind !== 'expense' && row.kind !== 'reserve' && row.kind !== 'withdrawal')) return [];
     if (typeof row.id !== 'string' || typeof row.date !== 'string' || !isCollectedLine(row.method)) return [];
     const amount = Number(row.amount);
     if (!Number.isFinite(amount)) return [];
@@ -371,7 +405,7 @@ export function tillSpendableAmount(
   return till === null ? monthLeft : Math.min(monthLeft, till);
 }
 
-/** One line of the collected money ledger: a collect (every method of one save), an expense, or a move to the reserve. */
+/** One line of the collected money ledger: a collect (every method of one save), an expense, a move to the reserve, or an owner withdrawal (218). */
 export interface CollectedLedgerEntry extends ByCollectedMethod {
   kind: CollectedMoneyMove['kind'];
   id: string;
@@ -387,7 +421,7 @@ export interface CollectedLedgerEntry extends ByCollectedMethod {
 
 /**
  * Every move of collected money as ledger lines, newest first. Amounts are
- * signed (a collect adds, an expense or a reserve move takes away) and each
+ * signed (a collect adds, an expense, a reserve move or an owner withdrawal takes away) and each
  * line carries the running balances: Game Club's starts again at zero each
  * month (it resets on the 1st), the bar's never does (204). Both end at the
  * summary's held figures.
@@ -508,11 +542,14 @@ export function periodIsTillBalance(range: { from: string; to: string }, today: 
 
 /** The slice of collected money moved into the reserve. Never an expense category. */
 export const COLLECTED_TO_RESERVE_KEY = 'reserve';
+/** The slice of collected money the owner took home (218). Never an expense category. */
+export const COLLECTED_TAKEN_KEY = 'owner_withdrawal';
 
 /**
  * Where collected Game Club money went, largest first: each expense category
- * it paid (by the expense's category in `categoryById`, `other` when unknown)
- * and one `COLLECTED_TO_RESERVE_KEY` slice for what moved to the reserve.
+ * it paid (by the expense's category in `categoryById`, `other` when unknown),
+ * one `COLLECTED_TO_RESERVE_KEY` slice for what moved to the reserve and one
+ * `COLLECTED_TAKEN_KEY` slice for what the owner took home (218).
  * Counts every move it is given, so pass the period's moves; the bar's (201)
  * are left out, as in every Game Club figure here.
  */
@@ -523,7 +560,9 @@ export function collectedSpendingByCategory(
   const totals = new Map<string, number>();
   for (const move of gameClubCollectedMoves(moves)) {
     if (move.kind === 'collect') continue;
-    const key = move.kind === 'reserve' ? COLLECTED_TO_RESERVE_KEY : categoryById.get(move.id) ?? 'other';
+    const key = move.kind === 'reserve' ? COLLECTED_TO_RESERVE_KEY
+      : move.kind === 'withdrawal' ? COLLECTED_TAKEN_KEY
+        : categoryById.get(move.id) ?? 'other';
     totals.set(key, (totals.get(key) ?? 0) - move.amount);
   }
   return [...totals.entries()]

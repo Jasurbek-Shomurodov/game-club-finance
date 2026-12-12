@@ -22,6 +22,11 @@ interface MethodDaysModalProps {
   /** What collected money (169) still holds of this method, over the same span as `data.left`. */
   taken: number;
   /**
+   * What the owner took home from this method's collected money over the same span (218).
+   * Out of the till like `taken`, but no longer with the collector; 0 or absent when none.
+   */
+  ownerTaken?: number;
+  /**
    * This method's Game Club expenses collected money paid over the period: in
    * `data.left`, but no day's figure counts them (a day shows the till's own money).
    */
@@ -38,7 +43,7 @@ interface MethodDaysModalProps {
  * of it, then the days that moved it, newest first. Tapping a day opens its
  * entries narrowed to that method, so the figures can be traced back.
  */
-export function MethodDaysModal({ method, label, days, data, openingLabel, taken, paidFromCollected, paidFromCollectedLabel, onSelectDay, onClose }: MethodDaysModalProps) {
+export function MethodDaysModal({ method, label, days, data, openingLabel, taken, ownerTaken = 0, paidFromCollected, paidFromCollectedLabel, onSelectDay, onClose }: MethodDaysModalProps) {
   const t = useTranslations('reports');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -92,7 +97,9 @@ export function MethodDaysModal({ method, label, days, data, openingLabel, taken
               { key: 'left', label: t('left'), value: amount(data.left, cn('font-bold', signedClassName(data.left))) },
               // Money left is what the method earned; part of it is already with the collector (169).
               { label: t('takenByCollection'), value: amount(taken) },
-              { label: t('stillInKassa'), value: amount(moneyStillHeld(data.left, taken), cn('font-bold', signedClassName(moneyStillHeld(data.left, taken)))) },
+              // Money left is before owner withdrawals: what the owner took from collected money also left the till.
+              ownerTaken !== 0 && { label: t('takenByOwnerFromCollected'), value: amount(ownerTaken) },
+              { label: t('stillInKassa'), value: amount(moneyStillHeld(data.left, taken + ownerTaken), cn('font-bold', signedClassName(moneyStillHeld(data.left, taken + ownerTaken)))) },
             ]}
           />
         </div>

@@ -711,6 +711,75 @@ test('OWN-008 profit put into the reserve leaves the month, and a purchase paid 
   await expect.poll(() => pageText(page)).toContain(`+${uzs(548_000)} UZS in · −${uzs(300_000)} UZS out this month`);
 });
 
+test('OWN-009 the owner takes money from collected money: collected and the month both drop, and deleting it gives it back', async ({ page }) => {
+  const collected = await restAs(accounts.owner, 'POST', 'rpc/collect_money', {
+    p_club_id: clubs.arcade.id, p_request_id: crypto.randomUUID(), p_date: today, p_amounts: { cash: 1_000_000 }, p_comment: null,
+  });
+  expect(collected.ok).toBe(true);
+  await page.goto('/money-taken');
+  const table = page.getByRole('table').first();
+  const row = name => table.getByRole('row').filter({ hasText: name });
+  await expect(row('Cash')).toContainText(uzs(1_280_000));
+
+  // Collected cash can give the smaller of what was collected and what the month still lets the owner take.
+  await page.getByRole('radio', { name: 'Collected money', exact: true }).click();
+  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
+  await expect(page.getByRole('radio', { name: /Terminal/ })).toBeDisabled();
+  await page.getByLabel('Withdrawal amount (UZS)').fill('400000');
+  await page.locator('#withdrawal-comment').fill('Took collected cash home today');
+  await page.getByRole('button', { name: `Withdraw ${uzs(400_000)} UZS` }).click();
+  await expect(page.getByText('Profit withdrawal recorded.')).toBeVisible();
+
+  // It is this month's withdrawal and it left collected money; the till is not touched.
+  await expect(row('Cash')).toContainText(uzs(880_000));
+  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(600_000));
+  const [saved] = await (await restAs(accounts.owner, 'GET', `owner_withdrawals?select=id,source,payment_method,amount,paid_from_collected,taken_on&club_id=eq.${clubs.arcade.id}`)).json();
+  expect(saved).toMatchObject({ source: 'game_club', payment_method: 'cash', amount: 400000, paid_from_collected: true, taken_on: today });
+  await page.getByRole('listitem').getByRole('button', { name: /^This month/ }).click();
+  await expect(page.getByText('From: Collected money')).toBeVisible();
+
+  const removed = await restAs(accounts.owner, 'DELETE', `owner_withdrawals?id=eq.${saved.id}&club_id=eq.${clubs.arcade.id}`);
+  expect(removed.ok).toBe(true);
+  await page.reload();
+  await expect(row('Cash')).toContainText(uzs(1_280_000));
+  await page.getByRole('radio', { name: 'Collected money', exact: true }).click();
+  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
+});
+
+test('OWN-010 the owner takes money from the reserve: the reserve drops, the month does not, and deleting it gives it back', async ({ page }) => {
+  await page.goto('/money-taken');
+  const table = page.getByRole('table').first();
+  const row = name => table.getByRole('row').filter({ hasText: name });
+  const reserve = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Reserve' }) });
+  await page.getByRole('radio', { name: /Cash/ }).first().click();
+  await page.getByLabel('Withdrawal amount (UZS)').fill('500000');
+  await page.getByRole('button', { name: `Put ${uzs(500_000)} UZS into reserve` }).click();
+  await expect(page.getByText('Money put into the reserve.')).toBeVisible();
+  await expect(row('Cash')).toContainText(uzs(780_000));
+
+  await page.getByRole('radio', { name: 'Reserve', exact: true }).click();
+  await expect(page.getByText('The reserve holds')).toContainText(uzs(500_000));
+  await page.getByLabel('Withdrawal amount (UZS)').fill('200000');
+  await page.locator('#withdrawal-comment').fill('Took reserve money home today');
+  await page.getByRole('button', { name: `Withdraw ${uzs(200_000)} UZS` }).click();
+  await expect(page.getByText('Profit withdrawal recorded.')).toBeVisible();
+
+  // The reserve holds less; no month's profit changes, and the month card shows it apart.
+  await expect(reserve).toContainText(uzs(300_000));
+  await expect(row('Cash')).toContainText(uzs(780_000));
+  const month = page.getByRole('listitem').getByRole('button', { name: /^This month/ });
+  await expect(month).toContainText('From reserve');
+  await expect(month).toContainText(uzs(200_000));
+  const [saved] = await (await restAs(accounts.owner, 'GET', `owner_withdrawals?select=id,source,payment_method,amount,paid_from_collected,taken_on&club_id=eq.${clubs.arcade.id}&source=eq.reserve`)).json();
+  expect(saved).toMatchObject({ source: 'reserve', payment_method: null, amount: 200000, paid_from_collected: false, taken_on: today });
+
+  const removed = await restAs(accounts.owner, 'DELETE', `owner_withdrawals?id=eq.${saved.id}&club_id=eq.${clubs.arcade.id}`);
+  expect(removed.ok).toBe(true);
+  await page.reload();
+  await expect(reserve).toContainText(uzs(500_000));
+  await expect(row('Cash')).toContainText(uzs(780_000));
+});
+
 test('SAL-007 an employee\'s history is its own page, and every salary tab has its own address', async ({ page, context }) => {
   const employeeId = 'e2e00000-0000-4000-8000-00000000c0de';
   await context.addCookies([englishCookie]);

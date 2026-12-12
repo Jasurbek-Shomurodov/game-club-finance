@@ -217,6 +217,8 @@ function collectedMoneyLine(
     { label: 'Собрано', amount: month.collected, color: INK },
     { label: 'Потрачено', amount: month.spent, color: RED },
     { label: 'В резерв', amount: month.toReserve, color: TEAL },
+    // Taken home by the owner (218): a column only in a month that had it.
+    ...(month.taken ? [{ label: 'Владельцу', amount: month.taken, color: INK }] : []),
     { label: 'Осталось', amount: left, color: leftColor },
   ];
   const columnWidth = (width - titleWidth) / figures.length;

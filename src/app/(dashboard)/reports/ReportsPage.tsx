@@ -116,6 +116,8 @@ import {
   collectedHeldNow,
   collectedMovesWithin,
   collectedMoneyHeld,
+  collectedOutOfTill,
+  collectedOutOfTillOn,
   moneyStillHeldByMethod,
   periodIsTillBalance,
   tillBalanceSpan,
@@ -935,7 +937,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     () => collectedMovesWithin(reportRows.collectedMoves, range),
     [range, reportRows.collectedMoves],
   );
-  const collectedByMethod = useMemo(() => collectedMoneyHeld(periodCollectedMoves), [periodCollectedMoves]);
+  // What collections took out of each method's till in the period and did not give back: what collected
+  // money holds plus what the owner took home from it (218), since money left is before owner withdrawals.
+  const collectedByMethod = useMemo(() => collectedOutOfTill(periodCollectedMoves), [periodCollectedMoves]);
+  // What collected money itself still holds of the period's moves: the dialog's "With the collector" line.
+  const collectedHeldByMethod = useMemo(() => collectedMoneyHeld(periodCollectedMoves), [periodCollectedMoves]);
   // Game Club expenses collected money paid in the period: in the cards' money left, on no day's figure.
   const collectedPaidByMethod = useMemo(() => collectedPaidExpensesByMethod(reportRows.expenses), [reportRows.expenses]);
   // Expenses collected money paid (169): the snapshot has no such column, its moves name them.
@@ -949,8 +955,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // month; the Collected page shows the same collected figure for the same period.
   const balanceDay = whereaboutsDay(range, businessToday);
   const moneyWhereabouts = useMemo(() => {
-    const collected = collectedHeldNow(reportRows.tillBalance?.collectedMoves ?? reportRows.collectedMoves, balanceDay);
-    const kassa = moneyStillHeldByMethod(moneyLeftByMethod(reportRows.tillBalance?.methods ?? paymentCardData), collected);
+    const balanceMoves = reportRows.tillBalance?.collectedMoves ?? reportRows.collectedMoves;
+    const collected = collectedHeldNow(balanceMoves, balanceDay);
+    // Money left is before owner withdrawals: what the owner took from collected money (218) is in it, not in the till.
+    const kassa = moneyStillHeldByMethod(moneyLeftByMethod(reportRows.tillBalance?.methods ?? paymentCardData), collectedOutOfTillOn(balanceMoves, balanceDay));
     // "With the admin" shows the Game Club till and the bar till apart and together (owner's choice, slice 6),
     // only when it stands on today; an earlier day is Game Club alone (onBalanceDay is null then).
     // Each method's part of the till and of collected money is listed under its tile (REP-R81).
@@ -2286,7 +2294,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         days={report.days}
         data={methodDays ? paymentCardData[methodDays] : null}
         openingLabel={t('openingBalance')}
-        taken={methodDays ? collectedByMethod[methodDays] : 0}
+        taken={methodDays ? collectedHeldByMethod[methodDays] : 0}
+        ownerTaken={methodDays ? collectedByMethod[methodDays] - collectedHeldByMethod[methodDays] : 0}
         paidFromCollected={methodDays ? collectedPaidByMethod[methodDays] : 0}
         paidFromCollectedLabel={t('collectMoney.paidFromCollected')}
         onSelectDay={(date) => methodDays && setDayBreakdown({ date, figure: methodDays })}

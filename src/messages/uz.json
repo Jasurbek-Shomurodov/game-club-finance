@@ -472,6 +472,7 @@
     "scoreKept": "Foyda bo‘lib qoldi"
   },
   "reports": {
+    "takenByOwnerFromCollected": "Egasi oldi",
     "title": "Hisobotlar",
     "registerExpense": "Xarajat kiritish",
     "registerExpenseShort": "Xarajat",
@@ -743,6 +744,8 @@
       "barNotCountedLink": "Ombor yopilishini ochish"
     },
     "collectedView": {
+      "takenByOwner": "Egasi oldi",
+      "openOwnerProfit": "Egasi foydasini ochish",
       "viewLabel": "Yig‘ilgan pul ko‘rinishi",
       "collections": "Yig‘imlar ({count})",
       "ledger": "Barcha harakatlar ({count})",
@@ -754,6 +757,7 @@
       "heldAfterColumn": "Keyin qoldi",
       "savedAtColumn": "Saqlangan",
       "kind": {
+        "withdrawal": "Egasi oldi",
         "collect": "Yig‘ildi",
         "expense": "Xarajat",
         "reserve": "Zaxiraga"
@@ -1819,6 +1823,29 @@
     "passwordUpdateError": "Parolni saqlab bo‘lmadi. Xatdagi havolani qayta oching."
   },
   "moneyTaken": {
+    "reserveLoadError": "Jamg'armadagi pulni yuklab bo‘lmadi. Qayta urinib ko‘ring.",
+    "takenFrom": "Qayerdan olinadi",
+    "pools": {
+      "profit": "Oy foydasi",
+      "collected": "Yig‘ilgan pul",
+      "reserve": "Jamg'arma"
+    },
+    "poolCollectedHint": "Kassadan allaqachon olingan pul. Bu oy foydasidan yechish hisoblanadi va yig‘ilgan pulni kamaytiradi.",
+    "poolReserveHint": "Jamg'armadagi pul. Hech bir oy foydasi o'zgarmaydi, shuning uchun yuqoridagi oy ahamiyatsiz.",
+    "collectedLine": "Yig‘ilgan pul turi",
+    "collectedLoadError": "Yig‘ilgan pulni yuklab bo‘lmadi. Qayta urinib ko‘ring.",
+    "availableForLine": "Olish mumkin: {line}",
+    "noLineAvailable": "Yig‘ilgan pulda bu oy bera oladigan summa yo‘q.",
+    "reserveAvailable": "Jamg'armada",
+    "poolMigrationRequired": "Yig‘ilgan pul yoki jamg'armadan olish uchun 218-ma'lumotlar bazasi migratsiyasi kerak.",
+    "collectedInsufficient": "O‘sha kuni yig‘ilgan pul bu summadan kam.",
+    "reserveInsufficient": "Jamg'armadagi pul bu summadan kam.",
+    "deleteReserveWithdrawalConfirm": "Jamg'armadan olingan {amount} o'chirilsinmi? Pul jamg'armaga qaytadi.",
+    "historyMonthFromReserve": "Jamg'armadan",
+    "fromPool": "Manba: {pool}",
+    "detailsFrom": "Manba",
+    "detailsTakenOn": "Olingan sana",
+    "detailsReserveWithdrawalTitle": "Jamg'armadan olindi",
     "earnedBeforeWithdrawals": "Pul yechishdan oldingi daromad",
     "clubMethodsBeforeWithdrawals": "O‘yin klubi foydasi to‘lov usullari bo‘yicha ajratilgan: operatsion xarajatlardan keyin topilgan, egasi yechgan va har birida qolgan summa.",
     "playstation": "PlayStation",
@@ -3059,6 +3086,7 @@
       "salary_entries": "Ish haqi to'lovi"
     },
     "fields": {
+      "taken_on": "Olingan sana",
       "date": "Sana",
       "period_month": "Oy",
       "from_month": "Qaysi oydan",
@@ -3128,6 +3156,7 @@
       "usd": "AQSh dollari"
     },
     "sources": {
+      "reserve": "Jamg'arma",
       "bar": "Bar",
       "game_club": "Klub"
     },
@@ -3430,6 +3459,9 @@
     "fromMonth": "{month} foydasidan",
     "toMonth": "{month} foydasiga",
     "details": {
+      "takenOn": "Olingan sana",
+      "lockedWithdrawal": "Egasi foydasida yozilgan. Pulni qaytarish uchun o'sha yerda o'chiring.",
+      "openOwnerProfit": "Egasi foydasini ochish",
       "profitMonth": "Foyda oyi",
       "depositMonthHint": "Shu oydagi egasi foydasidan olingan",
       "returnMonthHint": "Shu oydagi egasi foydasiga qo'shilgan",
@@ -3454,6 +3486,7 @@
     "fromExchange": "Dollarga almashtirilgan; bekor qilish uchun almashtirishni o'chiring",
     "toExchange": "Dollar qayta almashtirildi; pul oyga qaytdi",
     "kinds": {
+      "withdrawal": "Egasi oldi",
       "deposit": "Jamg'armaga qo'yildi",
       "return": "Foydaga qaytarildi",
       "purchase": "Jamg'armadan to'landi",
@@ -3514,6 +3547,7 @@
     "depositAllPartial": "Qo‘yildi: {saved}. Qo‘yilmadi: {failed}."
   },
   "reservePage": {
+    "taken": "Egasi oldi",
     "title": "Jamg'arma",
     "viewSwitcher": "Jamg'arma ko'rinishi",
     "overview": "Umumiy ko'rinish",
@@ -3537,6 +3571,7 @@
     "worthAtLastRate": "Oxirgi kurs bo'yicha: {amount}",
     "exchangesCount": "Jamg'arma ichida {count} ta almashtirish",
     "filter": {
+      "withdrawal": "Olingan",
       "label": "Ko'rsatish",
       "all": "Hammasi",
       "deposit": "Qo'yilgan",
@@ -3673,6 +3708,7 @@
       "allStocked": "Hammasi bor."
     },
     "collected": {
+      "takenByOwner": "Egasi oldi",
       "chartTitle": "Kunlar bo‘yicha inkassatsiya",
       "chartDescription": "Administratordan olingan pul va to‘langan yoki rezervga o‘tkazilgani.",
       "in": "Inkassatsiya qilingan",

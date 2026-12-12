@@ -5,6 +5,7 @@ import {
   OWNER_WITHDRAWAL_PAYMENT_METHODS,
   type OwnerReserveEntry,
   type OwnerReserveMethod,
+  type OwnerReserveWithdrawal,
   type OwnerWithdrawalPaymentMethod,
   type OwnerWithdrawalSource,
 } from '@/types';
@@ -58,14 +59,24 @@ export interface ReserveFlow {
   returned: number;
   /** Purchases the reserve paid for. */
   spent: number;
+  /**
+   * Money the owner took home from the reserve's sums (218). It is no month's
+   * profit, so no month formula reads it; the reserve stores it in its Game
+   * Club cash bucket, as a reserve purchase.
+   */
+  taken: number;
 }
+
+/** A reserve withdrawal (218), as the reserve's figures read it. */
+export type ReserveWithdrawalRow = Pick<OwnerReserveWithdrawal, 'id' | 'amount' | 'comment' | 'taken_on' | 'created_at'>
+  & Partial<Pick<OwnerReserveWithdrawal, 'club_id' | 'period_month' | 'created_by'>>;
 
 export interface MonthReserve {
   bySource: Record<OwnerWithdrawalSource, ReserveFlow>;
   byMethod: Record<OwnerReserveMethod, ReserveFlow>;
 }
 
-const emptyFlow = (): ReserveFlow => ({ deposited: 0, returned: 0, spent: 0 });
+const emptyFlow = (): ReserveFlow => ({ deposited: 0, returned: 0, spent: 0, taken: 0 });
 const methodRecord = <T>(make: () => T) => Object.fromEntries(
   OWNER_RESERVE_METHODS.map((method) => [method, make()]),
 ) as Record<OwnerReserveMethod, T>;
@@ -121,11 +132,16 @@ export function dollarReserveEntries(exchanges: readonly MoneyExchangeRow[], clu
 
 const sideOf = (source: string | null): OwnerWithdrawalSource => (source === 'bar' ? 'bar' : 'game_club');
 
-/** Reserve activity of one YYYY-MM month: deposits and returns by their month, purchases by their date. */
+/**
+ * Reserve activity of one YYYY-MM month: deposits and returns by their month,
+ * purchases by their date, and what the owner took home (218) by the day it was
+ * taken, in the Game Club cash bucket the database keeps it in.
+ */
 export function reserveForMonth(
   entries: readonly OwnerReserveEntry[],
   expenses: readonly ReservePaidExpense[],
   month: string,
+  withdrawals: readonly ReserveWithdrawalRow[] = [],
 ): MonthReserve {
   const result: MonthReserve = { bySource: { game_club: emptyFlow(), bar: emptyFlow() }, byMethod: methodRecord(emptyFlow) };
   for (const entry of entries) {
@@ -141,6 +157,12 @@ export function reserveForMonth(
     result.bySource[sideOf(expense.payment_source)].spent += amount;
     const method = reserveExpenseMethod(expense.payment_source, expense.payment_method);
     if (method) result.byMethod[method].spent += amount;
+  }
+  for (const withdrawal of withdrawals) {
+    if (withdrawal.taken_on.slice(0, 7) !== month) continue;
+    const amount = Number(withdrawal.amount);
+    result.bySource.game_club.taken += amount;
+    result.byMethod.cash.taken += amount;
   }
   return result;
 }
@@ -189,16 +211,20 @@ export function applyOwnerReserve(
 }
 
 export interface ReserveBalance extends ReserveFlow {
-  /** What the reserve holds now: deposited - returned - spent. */
+  /** What the reserve holds now: deposited - returned - spent - taken. */
   held: number;
   /** Game Club only: what each method holds; `usd` is the sums value of the dollars. */
   byMethod: Record<OwnerReserveMethod, number>;
 }
 
-/** What the reserve holds per side, over all time, as owner_reserve_balance does. */
+/**
+ * What the reserve holds per side, over all time, as owner_reserve_balance
+ * does: a withdrawal by the owner (218) leaves the Game Club cash bucket.
+ */
 export function reserveBalances(
   entries: readonly OwnerReserveEntry[],
   expenses: readonly ReservePaidExpense[],
+  withdrawals: readonly ReserveWithdrawalRow[] = [],
 ): Record<OwnerWithdrawalSource, ReserveBalance> {
   const make = (): ReserveBalance => ({ ...emptyFlow(), held: 0, byMethod: methodRecord(() => 0) });
   const result: Record<OwnerWithdrawalSource, ReserveBalance> = { game_club: make(), bar: make() };
@@ -218,6 +244,12 @@ export function reserveBalances(
     const method = reserveExpenseMethod(expense.payment_source, expense.payment_method);
     if (method) side.byMethod[method] -= amount;
   }
+  for (const withdrawal of withdrawals) {
+    const amount = Number(withdrawal.amount);
+    result.game_club.taken += amount;
+    result.game_club.held -= amount;
+    result.game_club.byMethod.cash -= amount;
+  }
   return result;
 }
 
@@ -233,7 +265,12 @@ export type ReserveActivity =
    * exchange's, `amount` the sums, `method` the method the sums passed through.
    * The reserve's total does not change.
    */
-  | { kind: 'exchange'; id: string; date: string; source: 'game_club'; amount: number; method: OwnerReserveMethod | null; note: string | null; createdAt: string; direction: 'buy' | 'sell'; usd: number; rate: number | null; entry: ReserveLedgerEntry };
+  | { kind: 'exchange'; id: string; date: string; source: 'game_club'; amount: number; method: OwnerReserveMethod | null; note: string | null; createdAt: string; direction: 'buy' | 'sell'; usd: number; rate: number | null; entry: ReserveLedgerEntry }
+  /**
+   * Money the owner took home from the reserve's sums (218): `id` is the
+   * owner withdrawal's. It leaves the pot and joins no month's profit.
+   */
+  | { kind: 'withdrawal'; id: string; date: string; source: 'game_club'; amount: number; method: null; note: string | null; createdAt: string; withdrawal: ReserveWithdrawalRow };
 
 /** Exchange ids whose sums half is a reserve entry: the dollars were bought or sold inside the reserve (170). */
 export function pairedExchangeIds(entries: readonly ReserveLedgerEntry[]): Set<string> {
@@ -259,13 +296,15 @@ export function reserveEntryDate(entry: Pick<ReserveLedgerEntry, 'entry_date' | 
 }
 
 /**
- * Every deposit, return, purchase and exchange inside the reserve, newest
- * first. Deposits and returns are dated by the day the money moved. The two
- * halves of an exchange inside the reserve (170) are one row.
+ * Every deposit, return, purchase, exchange inside the reserve and withdrawal
+ * by the owner (218), newest first. Deposits and returns are dated by the day
+ * the money moved, withdrawals by the day they were taken. The two halves of
+ * an exchange inside the reserve (170) are one row.
  */
 export function reserveActivity(
   entries: readonly ReserveLedgerEntry[],
   expenses: readonly ReservePaidExpense[],
+  withdrawals: readonly ReserveWithdrawalRow[] = [],
 ): ReserveActivity[] {
   const paired = pairedExchangeIds(entries);
   const sumsHalf = new Map(entries.flatMap((entry) => (entry.paired_exchange_id ? [[entry.paired_exchange_id, entry] as const] : [])));
@@ -294,6 +333,10 @@ export function reserveActivity(
         ...(expense.salary_entry_id ? { salaryEntryId: expense.salary_entry_id } : {}),
       };
     }),
+    ...withdrawals.map((withdrawal): ReserveActivity => ({
+      kind: 'withdrawal', id: withdrawal.id, date: withdrawal.taken_on.slice(0, 10), source: 'game_club', amount: Number(withdrawal.amount),
+      method: null, note: withdrawal.comment, createdAt: withdrawal.created_at, withdrawal,
+    })),
   ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -303,7 +346,7 @@ export interface ReserveActivityDay {
   rows: ReserveActivity[];
   /** Money that went in that day. */
   deposited: number;
-  /** Money that left that day: returns plus purchases. */
+  /** Money that left that day: returns, purchases and what the owner took home. */
   withdrawn: number;
 }
 
@@ -329,7 +372,7 @@ export interface ReserveMonthRow {
   month: string;
   /** Money put in that month: deposits, dollar exchanges included. */
   deposited: number;
-  /** Money that left: returns to profit plus purchases the reserve paid. */
+  /** Money that left: returns to profit, purchases the reserve paid and what the owner took home (218). */
   withdrawn: number;
   /** What each side holds at the end of the month. */
   gameClubHeld: number;
@@ -345,6 +388,7 @@ export function reserveMonthlySeries(
   entries: readonly ReserveLedgerEntry[],
   expenses: readonly ReservePaidExpense[],
   throughMonth: string,
+  withdrawals: readonly ReserveWithdrawalRow[] = [],
 ): ReserveMonthRow[] {
   // Both halves of an exchange inside the reserve fall in one month and cancel out (170).
   const paired = pairedExchangeIds(entries);
@@ -352,6 +396,7 @@ export function reserveMonthlySeries(
   const months = [
     ...entries.map((entry) => entry.period_month.slice(0, 7)),
     ...expenses.map((expense) => expense.date.slice(0, 7)),
+    ...withdrawals.map((withdrawal) => withdrawal.taken_on.slice(0, 7)),
   ].filter((month) => month <= throughMonth).sort();
   if (months.length === 0) return [];
 
@@ -361,14 +406,15 @@ export function reserveMonthlySeries(
   for (;;) {
     const key = `${year}-${String(month).padStart(2, '0')}`;
     if (key > throughMonth) break;
-    const { bySource } = reserveForMonth(entries, expenses, key);
+    const { bySource } = reserveForMonth(entries, expenses, key, withdrawals);
     for (const side of ['game_club', 'bar'] as const) {
-      held[side] += bySource[side].deposited - bySource[side].returned - bySource[side].spent;
+      held[side] += bySource[side].deposited - bySource[side].returned - bySource[side].spent - bySource[side].taken;
     }
     rows.push({
       month: key,
       deposited: bySource.game_club.deposited + bySource.bar.deposited,
-      withdrawn: bySource.game_club.returned + bySource.game_club.spent + bySource.bar.returned + bySource.bar.spent,
+      withdrawn: bySource.game_club.returned + bySource.game_club.spent + bySource.game_club.taken
+        + bySource.bar.returned + bySource.bar.spent + bySource.bar.taken,
       gameClubHeld: held.game_club,
       barHeld: held.bar,
     });
@@ -405,9 +451,10 @@ export function reserveDailySeries(
   entries: readonly ReserveLedgerEntry[],
   expenses: readonly ReservePaidExpense[],
   throughDate: string,
+  withdrawals: readonly ReserveWithdrawalRow[] = [],
 ): ReserveDayRow[] {
   const change = new Map<string, number>();
-  for (const row of reserveActivity(entries, expenses)) {
+  for (const row of reserveActivity(entries, expenses, withdrawals)) {
     const day = row.date > throughDate ? throughDate : row.date;
     const amount = row.kind === 'deposit' ? row.amount : row.kind === 'exchange' ? 0 : -row.amount;
     change.set(day, (change.get(day) ?? 0) + amount);
@@ -480,8 +527,8 @@ export function reserveDepositParts(
 
 /**
  * What went into and out of the reserve, as its history shows it: deposits,
- * returns to profit and purchases. Exchanges inside the reserve (170) move
- * nothing in or out, so they are counted apart.
+ * returns to profit, purchases and what the owner took home (218). Exchanges
+ * inside the reserve (170) move nothing in or out, so they are counted apart.
  */
 export function reserveFlowTotals(activity: readonly ReserveActivity[]): ReserveFlow & { exchanged: number } {
   const totals = { ...emptyFlow(), exchanged: 0 };
@@ -489,6 +536,7 @@ export function reserveFlowTotals(activity: readonly ReserveActivity[]): Reserve
     if (row.kind === 'deposit') totals.deposited += row.amount;
     else if (row.kind === 'return') totals.returned += row.amount;
     else if (row.kind === 'purchase') totals.spent += row.amount;
+    else if (row.kind === 'withdrawal') totals.taken += row.amount;
     else totals.exchanged += 1;
   }
   return totals;
@@ -502,13 +550,15 @@ export function reserveFlowTotals(activity: readonly ReserveActivity[]): Reserve
  * sold from the till and Game Club purchases paid in dollars are not sums
  * moves. Dollars bought inside the reserve (170) are: the sums paid for them
  * leave the sums (out), and the sums a sale brings in arrive (in).
- * Deposits and returns are dated by the day the money moved.
+ * Deposits and returns are dated by the day the money moved; what the owner
+ * took home (218) leaves the sums on the day it was taken.
  */
 export function reserveMonthMoves(
   entries: readonly ReserveLedgerEntry[],
   expenses: readonly ReservePaidExpense[],
   month: string,
   throughDate: string,
+  withdrawals: readonly ReserveWithdrawalRow[] = [],
 ): { in: number; out: number } {
   const inMonth = (date: string) => date.slice(0, 7) === month && date <= throughDate;
   const moves = { in: 0, out: 0 };
@@ -522,6 +572,9 @@ export function reserveMonthMoves(
     // Paid from the USD account: its dollars, not the sums. Bar-side purchases always draw on the sums.
     if (reserveExpenseMethod(expense.payment_source, expense.payment_method) === 'usd') continue;
     if (inMonth(expense.date)) moves.out += Number(expense.amount);
+  }
+  for (const withdrawal of withdrawals) {
+    if (inMonth(withdrawal.taken_on.slice(0, 10))) moves.out += Number(withdrawal.amount);
   }
   return moves;
 }
@@ -616,8 +669,9 @@ export function reserveSumsHeld(balances: Record<OwnerWithdrawalSource, ReserveB
 /**
  * What the reserve held at the end of `date`, as the Reserve page counts it:
  * its sums as one pot (155) and the dollars of its USD account (143). Only
- * deposits, returns, purchases, exchanges and dollar expenses on or before
- * `date` count, so a later day's moves never show in an earlier day's figure.
+ * deposits, returns, purchases, exchanges, dollar expenses and withdrawals by
+ * the owner (218) on or before `date` count, so a later day's moves never show
+ * in an earlier day's figure.
  */
 export function reserveHoldingsOn(
   reserve: {
@@ -625,6 +679,7 @@ export function reserveHoldingsOn(
     reserveExpenses: readonly ReservePaidExpense[];
     exchangeRows: readonly MoneyExchangeRow[];
     dollarExpenses: readonly DollarExpenseRow[];
+    reserveWithdrawals?: readonly ReserveWithdrawalRow[];
   },
   date: string,
 ): { sums: number; usd: number } {
@@ -632,6 +687,7 @@ export function reserveHoldingsOn(
   const balances = reserveBalances(
     reserve.reserveEntries.filter((entry) => reserveEntryDate(entry) <= date),
     onOrBefore(reserve.reserveExpenses),
+    (reserve.reserveWithdrawals ?? []).filter((withdrawal) => withdrawal.taken_on.slice(0, 10) <= date),
   );
   return {
     sums: reserveSumsHeld(balances),
@@ -648,11 +704,15 @@ export function reserveSpendingByCategory(activity: readonly ReserveActivity[]):
   return [...byCategory.entries()].map(([category, amount]) => ({ category, amount }));
 }
 
-/** Everything put in, as what was spent, sent back to profit and is still held (never below zero). */
-export function reserveFlowSplit(totals: ReserveFlow): { spent: number; returned: number; held: number } {
+/**
+ * Everything put in, as what was spent, sent back to profit, taken home by the
+ * owner (218) and is still held (never below zero).
+ */
+export function reserveFlowSplit(totals: ReserveFlow): { spent: number; returned: number; taken: number; held: number } {
   return {
     spent: totals.spent,
     returned: totals.returned,
-    held: Math.max(0, totals.deposited - totals.spent - totals.returned),
+    taken: totals.taken,
+    held: Math.max(0, totals.deposited - totals.spent - totals.returned - totals.taken),
   };
 }

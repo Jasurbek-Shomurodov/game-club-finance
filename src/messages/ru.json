@@ -472,6 +472,7 @@
     "scoreKept": "Осталось прибылью"
   },
   "reports": {
+    "takenByOwnerFromCollected": "Забрал владелец",
     "title": "Отчёты",
     "registerExpense": "Зарегистрировать расход",
     "registerExpenseShort": "Расход",
@@ -743,6 +744,8 @@
       "barNotCountedLink": "Открыть закрытие склада"
     },
     "collectedView": {
+      "takenByOwner": "Забрал владелец",
+      "openOwnerProfit": "Открыть прибыль владельца",
       "viewLabel": "Вид собранных денег",
       "collections": "Сборы ({count})",
       "ledger": "Все движения ({count})",
@@ -754,6 +757,7 @@
       "heldAfterColumn": "Осталось после",
       "savedAtColumn": "Сохранено",
       "kind": {
+        "withdrawal": "Забрал владелец",
         "collect": "Собрано",
         "expense": "Расход",
         "reserve": "В резерв"
@@ -1819,6 +1823,29 @@
     "passwordUpdateError": "Не удалось сохранить пароль. Откройте ссылку из письма ещё раз."
   },
   "moneyTaken": {
+    "reserveLoadError": "Не удалось загрузить, сколько в резерве. Попробуйте ещё раз.",
+    "takenFrom": "Откуда берём",
+    "pools": {
+      "profit": "Прибыль месяца",
+      "collected": "Собранные деньги",
+      "reserve": "Резерв"
+    },
+    "poolCollectedHint": "Деньги, уже забранные из кассы. Считается выводом прибыли этого месяца и уменьшает собранные деньги.",
+    "poolReserveHint": "Деньги из резерва. Прибыль месяцев не меняется, поэтому месяц выше не важен.",
+    "collectedLine": "Строка собранных денег",
+    "collectedLoadError": "Не удалось загрузить собранные деньги. Попробуйте ещё раз.",
+    "availableForLine": "Можно взять: {line}",
+    "noLineAvailable": "В собранных деньгах нет того, что может дать этот месяц.",
+    "reserveAvailable": "В резерве",
+    "poolMigrationRequired": "Чтобы брать деньги из собранных денег или резерва, нужна миграция базы данных 218.",
+    "collectedInsufficient": "В собранных деньгах на этот день меньше этой суммы.",
+    "reserveInsufficient": "В резерве меньше этой суммы.",
+    "deleteReserveWithdrawalConfirm": "Удалить вывод {amount} из резерва? Деньги вернутся в резерв.",
+    "historyMonthFromReserve": "Из резерва",
+    "fromPool": "Из: {pool}",
+    "detailsFrom": "Источник",
+    "detailsTakenOn": "Дата",
+    "detailsReserveWithdrawalTitle": "Взято из резерва",
     "earnedBeforeWithdrawals": "Доход до снятий",
     "clubMethodsBeforeWithdrawals": "Прибыль клуба разбита по способам оплаты: заработано после операционных расходов, снято владельцем и остаток в каждом.",
     "playstation": "PlayStation",
@@ -3059,6 +3086,7 @@
       "salary_entries": "Выплата зарплаты"
     },
     "fields": {
+      "taken_on": "Дата снятия",
       "date": "Дата",
       "period_month": "Месяц",
       "from_month": "Из месяца",
@@ -3128,6 +3156,7 @@
       "usd": "Доллары США"
     },
     "sources": {
+      "reserve": "Резерв",
       "bar": "Бар",
       "game_club": "Клуб"
     },
@@ -3430,6 +3459,9 @@
     "fromMonth": "Из прибыли за {month}",
     "toMonth": "В прибыль за {month}",
     "details": {
+      "takenOn": "Дата",
+      "lockedWithdrawal": "Записано в прибыли владельца. Удалите там, чтобы вернуть деньги.",
+      "openOwnerProfit": "Открыть прибыль владельца",
       "profitMonth": "Месяц прибыли",
       "depositMonthHint": "Списано из прибыли владельца за этот месяц",
       "returnMonthHint": "Добавлено к прибыли владельца за этот месяц",
@@ -3454,6 +3486,7 @@
     "fromExchange": "Обмен на доллары; чтобы отменить, удалите обмен",
     "toExchange": "Доллары обменяны обратно; деньги вернулись в месяц",
     "kinds": {
+      "withdrawal": "Забрал владелец",
       "deposit": "Отложено в резерв",
       "return": "Возвращено в прибыль",
       "purchase": "Оплачено из резерва",
@@ -3514,6 +3547,7 @@
     "depositAllPartial": "Отложено: {saved}. Не отложено: {failed}."
   },
   "reservePage": {
+    "taken": "Забрал владелец",
     "title": "Накопление",
     "viewSwitcher": "Вид накопления",
     "overview": "Обзор",
@@ -3537,6 +3571,7 @@
     "worthAtLastRate": "По последнему курсу: {amount}",
     "exchangesCount": "{count, plural, one {# обмен} few {# обмена} many {# обменов} other {# обмена}} внутри накопления",
     "filter": {
+      "withdrawal": "Забрано",
       "label": "Показать",
       "all": "Все",
       "deposit": "Внесено",
@@ -3673,6 +3708,7 @@
       "allStocked": "Всё в наличии."
     },
     "collected": {
+      "takenByOwner": "Забрал владелец",
       "chartTitle": "Инкассация по дням",
       "chartDescription": "Взято у администратора против выплаченного или перенесённого в резерв.",
       "in": "Инкассировано",

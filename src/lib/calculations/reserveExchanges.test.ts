@@ -57,7 +57,7 @@ describe('reserve exchanges', () => {
     expect(balances.game_club.byMethod.cash).toBe(10_000_000 - 2_500_000 + 650_000);
 
     const activity = reserveActivity(ledger, []);
-    expect(reserveFlowTotals(activity)).toEqual({ deposited: 11_250_000, returned: 0, spent: 0, exchanged: 2 });
+    expect(reserveFlowTotals(activity)).toEqual({ deposited: 11_250_000, returned: 0, spent: 0, taken: 0, exchanged: 2 });
     const days = groupReserveActivityByDay(activity);
     expect(days.find((day) => day.date === '2026-11-10')).toMatchObject({ deposited: 0, withdrawn: 0 });
     const daily = reserveDailySeries(ledger, [], '2026-11-16');

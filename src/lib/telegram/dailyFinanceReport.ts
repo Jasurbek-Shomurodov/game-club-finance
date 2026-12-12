@@ -29,7 +29,7 @@ import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../c
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { LowStockProduct, LowStockProductInput } from '../calculations/stock';
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
-import { collectedMoneyHeld, moneyStillHeldByMethod, summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
+import { collectedOutOfTill, moneyStillHeldByMethod, summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
 import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
 
 export interface DailyFinanceReportInput {
@@ -151,6 +151,8 @@ export interface DailyFinanceCollectedMoney {
   collected: number;
   spent: number;
   toReserve: number;
+  /** Taken home by the owner as an owner withdrawal (218); absent or 0 when there was none. */
+  taken?: number;
 }
 
 /** A Game Club payment method on the report day. */
@@ -210,8 +212,10 @@ export interface DailyFinanceMonthMoney {
   invested: DailyFinanceBySource;
   /** Money put into the owner reserve this month, money returned from it, and the net. */
   reserve: { deposited: number; returned: number; net: number };
-  /** Owner withdrawals for this month; absent when they could not be read. */
+  /** Owner withdrawals of this month's profit; absent when they could not be read. */
   withdrawn?: DailyFinanceBySource;
+  /** What the owner took from the reserve this month (218): no month's profit, so never in `withdrawn`. */
+  fromReserve?: number;
   /** `salary` expenses this month, both businesses. */
   salaries: number;
 }
@@ -446,8 +450,12 @@ export function summarizeMonthMoney(input: {
     withdrawn: input.withdrawalRows === undefined
       ? undefined
       : bySource(input.withdrawalRows
-        .filter((row) => row.period_month.slice(0, 7) === input.month)
+        .filter((row) => row.period_month.slice(0, 7) === input.month && row.source !== 'reserve')
         .map((row) => ({ payment_source: row.source, amount: row.amount }))),
+    // A reserve row's period_month is the month it was taken (218's check).
+    fromReserve: (input.withdrawalRows ?? [])
+      .filter((row) => row.period_month.slice(0, 7) === input.month && row.source === 'reserve')
+      .reduce((sum, row) => sum + Number(row.amount ?? 0), 0),
     salaries: input.expenseRows
       .filter((row) => row.category === 'salary')
       .reduce((sum, row) => sum + Number(row.amount ?? 0), 0),
@@ -476,6 +484,7 @@ function monthMoneyLines(value: DailyFinanceMonthMoney | undefined): string[] {
     `📈 Инвестировано за месяц: ${money(value.invested.gameClub + value.invested.bar)}`,
     `🏦 В резерв за месяц: ${money(value.reserve.net)} (внесено ${money(value.reserve.deposited)}, возвращено ${money(value.reserve.returned)})`,
     ...(value.withdrawn ? [`👤 Выведено владельцами: ${money(value.withdrawn.gameClub + value.withdrawn.bar)}`] : []),
+    ...(value.fromReserve ? [`🏦 Из резерва владельцем: ${money(value.fromReserve)}`] : []),
     `👥 Зарплаты за месяц: ${money(value.salaries)}`,
   ];
 }
@@ -1058,7 +1067,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
         reserveMoves: movesIn(monthRange),
         collectedDates: rows.collectedDayDates,
         // What "With the admin" holds per method: the days never add up to more.
-        tillHeld: moneyStillHeldByMethod(monthMoney.byMethod, collectedMoneyHeld(rows.collectedMoves)),
+        tillHeld: moneyStillHeldByMethod(monthMoney.byMethod, collectedOutOfTill(rows.collectedMoves)),
       })
       : undefined,
   };
@@ -1069,8 +1078,13 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
  * same moves `moneyWhereabouts.collected` is what is left of.
  */
 function reportCollectedMoney(moves: readonly CollectedMoneyMove[]): DailyFinanceCollectedMoney {
-  const { collected, spent, toReserve } = summarizeCollectedMoney(moves);
-  return { collected: collected.total, spent: spent.total, toReserve: toReserve.total };
+  const { collected, spent, toReserve, taken } = summarizeCollectedMoney(moves);
+  return {
+    collected: collected.total,
+    spent: spent.total,
+    toReserve: toReserve.total,
+    ...(taken.total ? { taken: taken.total } : {}),
+  };
 }
 
 export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput): string {

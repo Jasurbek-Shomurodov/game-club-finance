@@ -6,7 +6,7 @@
 | Area and nav | Owner area (`system-design.md` §1). Its own sidebar item (`RESERVE_PATH`, `navigation.ts`), outside any section; no tab row |
 | Who | Owners only: `featureForPath('/reserve')` is the owner-only `team` feature, so admins and viewers cannot open it even with `owner_profit` or `reserve_deposit` |
 | Code | `src/app/(dashboard)/reserve/` (`ReservePage.tsx`, `ReserveExplorer.tsx`, `ReserveHistoryList.tsx`, `ReserveReturnModal.tsx`, `ReserveExchangeModal.tsx`, `ReserveSkeleton.tsx`), `src/components/owner-reserve/ReserveDepositModal.tsx`, `src/components/expenses/ExpenseModal.tsx`, `src/app/api/reserve/route.ts`, `src/app/api/reserve/exchange/route.ts`, `src/lib/ownerReserveRequests.ts`, `src/lib/supabase/ownerMoney.ts` (`fetchOwnerReserve`), `src/lib/calculations/{ownerReserve,reserveExplorer,moneyExchanges,insights}.ts`, `src/components/charts/BalanceFlowChart.tsx` |
-| Verified against | Commit `4ed28ef`, `2026-11-30`; salary lock (RES-R23, migration 212), `2026-12-08` |
+| Verified against | Commit `4ed28ef`, `2026-11-30`; salary lock (RES-R23, migration 212), `2026-12-08`; owner withdrawals (RES-R42, migration 218), `2026-12-12` |
 
 ## Purpose
 
@@ -38,6 +38,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 | RES-R11 | The figures above "Over time" stay all-time; only the charts follow the period. | `ReservePage.tsx` | `e2e: RES-007` |
 | RES-R12 | A reserve deposit or return dates by `entry_date` (the day the money moved), else the day it was made kept inside its month (`reserveEntryDate`). | `ownerReserve.ts` | `src/lib/calculations/ownerReserve.test.ts` |
 | RES-R13 | A purchase paid from the USD account shows its dollars first and "Counted as N UZS · cost R per $1" beneath (`dollarsCountedAs`); a sums purchase shows sums. | `ReserveHistoryList.tsx` | `src/app/(dashboard)/reserve/ReserveHistoryList.test.tsx` |
+| RES-R42 | What the owner took from the reserve (migration 218, OWN-R60, `owner_withdrawals.source = 'reserve'`, read as `reserveWithdrawals`) lowers the UZS account: the database's `owner_reserve_balance` / `_on` take it from the Game Club cash bucket (so `owner_reserve_sums_held` and reserve purchases see it) and `reserveBalances`, `reserveHoldingsOn`, `reserveMonthMoves` (Dashboard), `reserveActivity` (kind `withdrawal`, dated `taken_on`) and the explorer follow. A "Taken by the owner" tile (opens the history narrowed to it) and split-bar part show when any; "Pay from reserve" is disabled when the sums hold nothing. History rows are "Taken by the owner", locked here (deleted on Owner Profit, with a link there). No month's profit changes (`applyOwnerReserve` ignores it). | `ownerReserve.ts`, `ReservePage.tsx`, `ReserveHistoryList.tsx`, `src/lib/supabase/ownerMoney.ts`, `migrations/218_owner_withdrawals_from_collected_reserve.sql` | `src/lib/calculations/ownerReserve.test.ts`, `src/lib/supabase/ownerWithdrawalPoolsMigration.test.ts`, `e2e: OWN-010` |
 
 ### Period, filters and search
 

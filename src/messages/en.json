@@ -472,6 +472,7 @@
     "scoreKept": "Kept as profit"
   },
   "reports": {
+    "takenByOwnerFromCollected": "Taken by the owner",
     "title": "Reports",
     "registerExpense": "Register Expense",
     "registerExpenseShort": "Expense",
@@ -743,6 +744,8 @@
       "barNotCountedLink": "Open Closing Stock"
     },
     "collectedView": {
+      "takenByOwner": "Taken by the owner",
+      "openOwnerProfit": "Open Owner Profit",
       "viewLabel": "Collected money view",
       "collections": "Collections ({count})",
       "ledger": "All movements ({count})",
@@ -754,6 +757,7 @@
       "heldAfterColumn": "Held after",
       "savedAtColumn": "Saved at",
       "kind": {
+        "withdrawal": "Taken by the owner",
         "collect": "Collected",
         "expense": "Expense",
         "reserve": "To reserve"
@@ -1819,6 +1823,29 @@
     "passwordUpdateError": "Could not save the password. Open the link from the email again."
   },
   "moneyTaken": {
+    "reserveLoadError": "Could not load what the reserve holds. Try again.",
+    "takenFrom": "Taken from",
+    "pools": {
+      "profit": "Month profit",
+      "collected": "Collected money",
+      "reserve": "Reserve"
+    },
+    "poolCollectedHint": "Money already taken out of the till. It counts as this month's withdrawal and lowers what collected money holds.",
+    "poolReserveHint": "Money out of the reserve. No month's profit changes, so the month above does not apply.",
+    "collectedLine": "Collected line",
+    "collectedLoadError": "Could not load collected money. Try again.",
+    "availableForLine": "Can take from {line}",
+    "noLineAvailable": "Collected money holds nothing this month can give.",
+    "reserveAvailable": "The reserve holds",
+    "poolMigrationRequired": "Taking money from collected money or the reserve requires database migration 218.",
+    "collectedInsufficient": "Collected money holds less than this amount on that day.",
+    "reserveInsufficient": "The reserve holds less than this amount.",
+    "deleteReserveWithdrawalConfirm": "Delete this withdrawal of {amount} from the reserve? The money goes back into the reserve.",
+    "historyMonthFromReserve": "From reserve",
+    "fromPool": "From: {pool}",
+    "detailsFrom": "From",
+    "detailsTakenOn": "Taken on",
+    "detailsReserveWithdrawalTitle": "Taken from the reserve",
     "earnedBeforeWithdrawals": "Earned before withdrawals",
     "clubMethodsBeforeWithdrawals": "Game Club profit is split by payment method: earned after operating expenses, withdrawn by the owner, and what is left in each.",
     "playstation": "PlayStation",
@@ -3059,6 +3086,7 @@
       "salary_entries": "Salary payment"
     },
     "fields": {
+      "taken_on": "Taken on",
       "date": "Date",
       "period_month": "Month",
       "from_month": "From month",
@@ -3128,6 +3156,7 @@
       "usd": "US dollars"
     },
     "sources": {
+      "reserve": "Reserve",
       "bar": "Bar",
       "game_club": "Game Club"
     },
@@ -3430,6 +3459,9 @@
     "fromMonth": "From {month} profit",
     "toMonth": "Into {month} profit",
     "details": {
+      "takenOn": "Taken on",
+      "lockedWithdrawal": "Recorded on Owner Profit. Delete it there to put the money back.",
+      "openOwnerProfit": "Open Owner Profit",
       "profitMonth": "Profit month",
       "depositMonthHint": "Taken out of this month's owner profit",
       "returnMonthHint": "Added to this month's owner profit",
@@ -3454,6 +3486,7 @@
     "fromExchange": "Exchanged into dollars; delete the exchange to undo",
     "toExchange": "Dollars exchanged back; the money joined the month",
     "kinds": {
+      "withdrawal": "Taken by the owner",
       "deposit": "Put into reserve",
       "return": "Returned to profit",
       "purchase": "Paid from reserve",
@@ -3514,6 +3547,7 @@
     "depositAllPartial": "Put in: {saved}. Not put in: {failed}."
   },
   "reservePage": {
+    "taken": "Taken by the owner",
     "title": "Reserve",
     "viewSwitcher": "Reserve view",
     "overview": "Overview",
@@ -3537,6 +3571,7 @@
     "worthAtLastRate": "At the last rate: {amount}",
     "exchangesCount": "{count, plural, one {# exchange} other {# exchanges}} inside the reserve",
     "filter": {
+      "withdrawal": "Taken",
       "label": "Show",
       "all": "All",
       "deposit": "Put in",
@@ -3673,6 +3708,7 @@
       "allStocked": "Everything is in stock."
     },
     "collected": {
+      "takenByOwner": "Taken by the owner",
       "chartTitle": "Collected money by day",
       "chartDescription": "Taken from the admin against paid out or moved to the reserve.",
       "in": "Collected",
