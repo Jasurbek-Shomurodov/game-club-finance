@@ -1834,12 +1834,16 @@
       "label": "Где деньги",
       "heldNow": "Сейчас",
       "heldOn": "На {date}",
-      "takenInMonth": "Владелец забрал за {month}: {amount}"
+      "takenInMonth": "Владелец забрал за {month}: {amount}",
+      "profitNotCollected": "Ещё не собрано · осталось забрать за {month}"
     },
     "poolCollectedHint": "Деньги, уже забранные из кассы. Считается выводом прибыли этого месяца и уменьшает собранные деньги.",
     "poolReserveHint": "Деньги из резерва. Прибыль месяцев не меняется, поэтому месяц выше не важен.",
     "collectedLine": "Строка собранных денег",
     "collectedLoadError": "Не удалось загрузить собранные деньги. Попробуйте ещё раз.",
+    "profitCollectedLoadError": "Не удалось загрузить собранные деньги, поэтому прибыль месяца неизвестна. Попробуйте ещё раз.",
+    "allNotWithCollected": "«Все» недоступно, пока часть денег месяца собрана: снимайте клуб по способу оплаты или бар.",
+    "collectedColumn": "В собранных деньгах",
     "availableForLine": "Можно взять: {line}",
     "noLineAvailable": "В собранных деньгах нет того, что может дать этот месяц.",
     "reserveAvailable": "В резерве",
@@ -1857,6 +1861,7 @@
     "playstation": "PlayStation",
     "monthlyWithdrawn": "Снято за месяц",
     "monthlyRemaining": "Остаток после снятий владельца",
+    "monthlyRemainingOutsideCollected": "Осталось, не собрано",
     "migrationRequired": "Для произвольной суммы снятия требуется миграция базы данных 051.",
     "allAllocation": "Сначала используется прибыль клуба, затем бара. Каждая часть записывается отдельно.",
     "amount": "Сумма снятия",
@@ -1950,7 +1955,8 @@
       "withdrawn": "Снято",
       "reserved": "Отложено в резерв",
       "lost": "Потеряно на недостачах",
-      "playstationTaken": "Часть клуба · снято {withdrawn} из {earned}"
+      "playstationTaken": "Часть клуба · снято {withdrawn} из {earned}",
+      "collected": "В собранных деньгах"
     }
   },
   "calendar": {

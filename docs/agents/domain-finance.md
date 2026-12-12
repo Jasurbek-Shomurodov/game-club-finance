@@ -184,6 +184,20 @@ Migration 218 lets the owner say where a withdrawal physically comes from
   (`fetchOwnerMoney` keeps it out of `withdrawals`; the database's month and
   method limits skip it), and lowers only the reserve (see Owner reserve).
 
+The three pools never show the same money. Owner Profit offers month profit
+net of collected money (`monthProfitOutsideCollected`): per line, `max(0, the
+month's withdrawable for the method or the bar - collected held for that line on
+the page's day)` in whole sums, the Game Club side then limited by its month
+balance as before. Game Club collected money starts each month at zero; the
+bar's is one running balance, so it is counted once, oldest month first
+(`barCollectedShareForMonth`). The side cards, method picker, "Take all", carry
+and the single "Put into reserve" use that figure, while collected money is its
+own pool. "All" is not offered while any line of the month holds collected
+money: its RPCs walk each line's whole balance and would book collected money
+as month profit. Earned, withdrawn, `available` and every database limit are unchanged
+(the RPCs still accept up to the month's whole withdrawable), and "Put all in"
+still deposits the whole month left (till first, then collected money).
+
 ## Planned expenses
 
 `expense_presets` (migration 091) is each club's own list of recurring costs

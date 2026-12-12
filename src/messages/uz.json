@@ -1834,12 +1834,16 @@
       "label": "Pul qayerda",
       "heldNow": "Hozir",
       "heldOn": "{date} holatiga",
-      "takenInMonth": "{month} oyida egasi olgan: {amount}"
+      "takenInMonth": "{month} oyida egasi olgan: {amount}",
+      "profitNotCollected": "Hali yig‘ilmagan · {month} uchun olish uchun qolgan"
     },
     "poolCollectedHint": "Kassadan allaqachon olingan pul. Bu oy foydasidan yechish hisoblanadi va yig‘ilgan pulni kamaytiradi.",
     "poolReserveHint": "Jamg'armadagi pul. Hech bir oy foydasi o'zgarmaydi, shuning uchun yuqoridagi oy ahamiyatsiz.",
     "collectedLine": "Yig‘ilgan pul turi",
     "collectedLoadError": "Yig‘ilgan pulni yuklab bo‘lmadi. Qayta urinib ko‘ring.",
+    "profitCollectedLoadError": "Yig‘ilgan pulni yuklab bo‘lmadi, shuning uchun oy foydasi noma’lum. Qayta urinib ko‘ring.",
+    "allNotWithCollected": "Oy pulining bir qismi yig‘ilgan ekan, «Barchasi» o‘chiq: klubdan to‘lov usuli bo‘yicha yoki bardan oling.",
+    "collectedColumn": "Yig‘ilgan pulda",
     "availableForLine": "Olish mumkin: {line}",
     "noLineAvailable": "Yig‘ilgan pulda bu oy bera oladigan summa yo‘q.",
     "reserveAvailable": "Jamg'armada",
@@ -1857,6 +1861,7 @@
     "playstation": "PlayStation",
     "monthlyWithdrawn": "Shu oyda yechilgan",
     "monthlyRemaining": "Egasi pul yechganidan keyingi qoldiq",
+    "monthlyRemainingOutsideCollected": "Qolgan, hali yig‘ilmagan",
     "migrationRequired": "Ixtiyoriy summani olish uchun ma’lumotlar bazasining 051 migratsiyasi talab qilinadi.",
     "allAllocation": "Avval o‘yin klubi, keyin bar foydasi ishlatiladi. Har bir qism alohida qayd etiladi.",
     "amount": "Olinadigan summa",
@@ -1950,7 +1955,8 @@
       "withdrawn": "Yechilgan",
       "reserved": "Zaxiraga qo‘yilgan",
       "lost": "Kamomadlarda yo‘qotilgan",
-      "playstationTaken": "Klub qismi · {earned} dan {withdrawn} yechilgan"
+      "playstationTaken": "Klub qismi · {earned} dan {withdrawn} yechilgan",
+      "collected": "Yig‘ilgan pulda"
     }
   },
   "calendar": {

@@ -1834,12 +1834,16 @@
       "label": "Where the money is",
       "heldNow": "Held now",
       "heldOn": "Held on {date}",
-      "takenInMonth": "Taken by the owner in {month}: {amount}"
+      "takenInMonth": "Taken by the owner in {month}: {amount}",
+      "profitNotCollected": "Not yet collected · left to take in {month}"
     },
     "poolCollectedHint": "Money already taken out of the till. It counts as this month's withdrawal and lowers what collected money holds.",
     "poolReserveHint": "Money out of the reserve. No month's profit changes, so the month above does not apply.",
     "collectedLine": "Collected line",
     "collectedLoadError": "Could not load collected money. Try again.",
+    "profitCollectedLoadError": "Could not load collected money, so month profit is not known. Try again.",
+    "allNotWithCollected": "“All” is off while some of this month's money is collected: take Game Club by method or Bar.",
+    "collectedColumn": "In collected money",
     "availableForLine": "Can take from {line}",
     "noLineAvailable": "Collected money holds nothing this month can give.",
     "reserveAvailable": "The reserve holds",
@@ -1857,6 +1861,7 @@
     "playstation": "PlayStation",
     "monthlyWithdrawn": "Withdrawn this month",
     "monthlyRemaining": "Remaining after owner withdrawals",
+    "monthlyRemainingOutsideCollected": "Left, not yet collected",
     "migrationRequired": "Custom withdrawals require database migration 051. Apply it before recording a withdrawal.",
     "allAllocation": "All uses Game Club profit first, then Bar profit. Each portion is recorded separately.",
     "amount": "Withdrawal amount",
@@ -1950,7 +1955,8 @@
       "withdrawn": "Withdrawn",
       "reserved": "Put into reserve",
       "lost": "Lost to shortages",
-      "playstationTaken": "Part of Game Club · withdrawn {withdrawn} of {earned}"
+      "playstationTaken": "Part of Game Club · withdrawn {withdrawn} of {earned}",
+      "collected": "In collected money"
     }
   },
   "calendar": {

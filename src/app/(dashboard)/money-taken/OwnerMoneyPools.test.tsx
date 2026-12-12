@@ -12,6 +12,8 @@ const profit: ProfitPool = {
   withdrawn: 2_000_000,
   withdrawnShare: 0.5,
   shares: { game_club: 0.8, bar: 0.2 },
+  outsideCollected: true,
+  collectedError: null,
 };
 const collected: CollectedPool = {
   status: 'ready',
@@ -23,14 +25,14 @@ const collected: CollectedPool = {
 };
 const reserve: ReservePool = { sums: 2_600_000, dollars: 80, taken: 200_000 };
 
-function render(props: { collected?: CollectedPool | null; reserve?: ReservePool | null; loading?: boolean }) {
+function render(props: { collected?: CollectedPool | null; reserve?: ReservePool | null; loading?: boolean; profit?: Partial<ProfitPool> }) {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent">
         <OwnerMoneyPools
           loading={props.loading ?? false}
           monthLabel="December 2026"
-          profit={profit}
+          profit={{ ...profit, ...props.profit }}
           collected={props.collected === undefined ? collected : props.collected}
           reserve={props.reserve === undefined ? reserve : props.reserve}
         />
@@ -108,5 +110,24 @@ describe('OwnerMoneyPools', () => {
     expect(html).not.toContain(amount(1_500_000));
     expect(renderToStaticMarkup(<OwnerMoneyPoolsSkeleton />)).toContain('lg:grid-cols-3');
     expect(renderToStaticMarkup(<OwnerMoneyPoolsSkeleton reserve={false} />)).toContain('lg:grid-cols-2');
+  });
+
+  it('says month profit is money not yet collected, and keeps the old subtitle where there is no collected money', () => {
+    expect(render({})).toContain('Not yet collected · left to take in December 2026');
+    const before = render({ profit: { outsideCollected: false } });
+    expect(before).toContain('Left to take · December 2026');
+    expect(before).not.toContain('Not yet collected');
+  });
+
+  it('never shows month profit with collected money still in it while collected money is unknown', () => {
+    const waiting = render({ collected: { status: 'loading' }, profit: { leftToTake: null } });
+    expect(waiting).not.toContain(amount(1_500_000));
+    expect(waiting).toContain(amount(4_000_000));
+    // A failed read offers a retry in the card; when the Collected money card already does, a dash.
+    const failedHidden = render({ collected: null, profit: { leftToTake: null, collectedError: { retrying: false, onRetry: () => undefined } } });
+    expect(failedHidden).toContain('Could not load collected money.');
+    expect(failedHidden).not.toContain(amount(1_500_000));
+    const failedBoth = render({ collected: { status: 'error', retrying: false, onRetry: () => undefined }, profit: { leftToTake: null, collectedError: { retrying: false, onRetry: () => undefined } } });
+    expect(failedBoth.match(/Could not load collected money\./g)).toHaveLength(1);
   });
 });

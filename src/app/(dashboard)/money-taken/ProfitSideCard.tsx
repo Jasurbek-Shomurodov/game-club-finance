@@ -1,13 +1,15 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { CalendarArrowUp, HandCoins, PackageMinus, PiggyBank, TrendingUp, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { CalendarArrowUp, HandCoins, PackageMinus, PiggyBank, TrendingUp, TriangleAlert, Wallet, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   Card,
   IconChip,
   Skeleton,
   SkeletonCard,
+  StatTileRow,
+  TappableSurface,
   metricToneClassName,
   toneClasses,
   toneForAmount,
@@ -23,7 +25,16 @@ import type { OwnerWithdrawalSource } from '@/types';
 /** One side's month on Owner Profit (OWN-R05, OWN-R06). Optional facts are null when they are not shown. */
 export interface ProfitSide {
   source: OwnerWithdrawalSource;
-  available: number;
+  /**
+   * Left to take outside collected money: the side's month balance less the
+   * part of it that sits in collected money (`collected`). Null while collected
+   * money loads or after its read failed: never the figure with it still in.
+   */
+  available: number | null;
+  /** Collected money is still loading (`available` null shows a placeholder, not a dash). */
+  availablePending: boolean;
+  /** The part of what was left that sits in collected money (its own pool); null when unknown or zero. */
+  collected: number | null;
   earned: number;
   withdrawn: number;
   /** Withdrawn as a share of earned, 0-1. */
@@ -36,14 +47,15 @@ export interface ProfitSide {
   writeOffs: number | null;
   /** Carried in (+) or on (−); null when the month has no carryovers or this side none. */
   carried: number | null;
-  /** The PlayStation strip inside the Game Club card; null when it has nothing to show. */
-  playstation: { withdrawable: number; withdrawn: number; earned: number } | null;
+  /** The PlayStation strip inside the Game Club card; null when it has nothing to show. `withdrawable` null while unknown. */
+  playstation: { withdrawable: number | null; withdrawn: number; earned: number } | null;
 }
 
 /** Colour keys tying the split bar to its rows below. */
 const SPLIT_DOTS: Record<string, string> = {
   withdrawn: toneClasses.bar.solid,
   reserved: toneClasses.reserve.solid,
+  collected: toneClasses.warning.solid,
 };
 
 /**
@@ -51,10 +63,11 @@ const SPLIT_DOTS: Record<string, string> = {
  * and what is still left to take. The figures themselves are in the rows
  * below; the bar shows their proportions at a glance.
  */
-function ProfitSplitBar({ withdrawn, reserved, left, label }: { withdrawn: number; reserved: number; left: number; label: string }) {
+function ProfitSplitBar({ withdrawn, reserved, collected, left, label }: { withdrawn: number; reserved: number; collected: number; left: number; label: string }) {
   const parts = [
     { key: 'withdrawn', value: withdrawn, className: toneClasses.bar.solid },
     { key: 'reserved', value: reserved, className: toneClasses.reserve.solid },
+    { key: 'collected', value: collected, className: toneClasses.warning.solid },
     { key: 'left', value: left, className: toneClasses.success.solid },
   ].filter((part) => part.value > 0);
   const whole = parts.reduce((sum, part) => sum + part.value, 0);
@@ -70,13 +83,18 @@ function ProfitSplitBar({ withdrawn, reserved, left, label }: { withdrawn: numbe
 
 /**
  * A side card (Game Club or Bar): amount left, its split bar, then Earned,
- * Withdrawn and the facts that are not zero. The whole card opens the side's
- * money details for the month (`href`, OWN-R38).
+ * Withdrawn and the facts that are not zero. The card opens the side's money
+ * details for the month (`href`, OWN-R38). When part of what was left sits in
+ * collected money, a "Collected" line under it says how much and opens the
+ * Collected page (`collectedHref`), so the card still reads earned − withdrawn
+ * − reserve − collected = left.
  */
-export function ProfitSideCard({ side, loading, href, carriedCell }: {
+export function ProfitSideCard({ side, loading, href, collectedHref, carriedCell }: {
   side: ProfitSide;
   loading: boolean;
   href: string;
+  /** The month's collected ledger; null when the viewer cannot open it (the line stays plain). */
+  collectedHref: string | null;
   /** Renders a carried amount the way the breakdown table does. */
   carriedCell: (amount: number) => ReactNode;
 }) {
@@ -142,8 +160,9 @@ export function ProfitSideCard({ side, loading, href, carriedCell }: {
     });
   }
 
-  return (
-    <Card href={href}>
+  const collected = side.collected !== null && side.collected > 0 ? side.collected : null;
+  const content = (
+    <>
       <div className="flex min-w-0 items-center gap-2.5">
         <IconChip icon={SOURCE_ICONS[side.source]} tone={SOURCE_TONES[side.source]} />
         <div className="min-w-0">
@@ -161,16 +180,34 @@ export function ProfitSideCard({ side, loading, href, carriedCell }: {
         </div>
       ) : (
         <>
-          <p className={cn('mt-4 break-words text-3xl font-bold leading-none tracking-tight tabular-nums', metricToneClassName[toneForAmount(side.available)])}>
-            {formatCurrency(side.available)}
-            <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
-          </p>
-          <ProfitSplitBar
-            withdrawn={side.withdrawn}
-            reserved={Math.max(0, reserved)}
-            left={Math.max(0, side.available)}
-            label={`${t('hero.withdrawn')} ${formatCurrency(side.withdrawn)}, ${t('hero.reserved')} ${formatCurrency(Math.max(0, reserved))}, ${t('hero.leftToTakeShort')} ${formatCurrency(Math.max(0, side.available))}`}
-          />
+          {side.available === null ? (
+            side.availablePending ? (
+              <div className="mt-4" role="status" aria-label={tc('loading')}>
+                <Skeleton className="h-8 w-40 max-w-full" />
+              </div>
+            ) : (
+              <p className="mt-4 text-3xl font-bold leading-none text-gray-400">—</p>
+            )
+          ) : (
+            <p className={cn('mt-4 break-words text-3xl font-bold leading-none tracking-tight tabular-nums', metricToneClassName[toneForAmount(side.available)])}>
+              {formatCurrency(side.available)}
+              <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
+            </p>
+          )}
+          {side.available !== null ? (
+            <ProfitSplitBar
+              withdrawn={side.withdrawn}
+              reserved={Math.max(0, reserved)}
+              collected={collected ?? 0}
+              left={Math.max(0, side.available)}
+              label={[
+                `${t('hero.withdrawn')} ${formatCurrency(side.withdrawn)}`,
+                `${t('hero.reserved')} ${formatCurrency(Math.max(0, reserved))}`,
+                ...(collected ? [`${t('hero.collected')} ${formatCurrency(collected)}`] : []),
+                `${t('hero.leftToTakeShort')} ${formatCurrency(Math.max(0, side.available))}`,
+              ].join(', ')}
+            />
+          ) : null}
           <dl className="mt-4 divide-y divide-gray-100 border-t border-gray-100 text-sm">
             {facts.map((fact) => {
               const FactIcon = fact.icon;
@@ -203,13 +240,43 @@ export function ProfitSideCard({ side, loading, href, carriedCell }: {
                   </p>
                 </div>
               </div>
-              <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(side.playstation.withdrawable)])}>
-                {formatCurrency(side.playstation.withdrawable)}
-              </p>
+              {side.playstation.withdrawable === null ? (
+                side.availablePending
+                  ? <Skeleton className="h-5 w-20 shrink-0" />
+                  : <p className="whitespace-nowrap text-base font-bold text-gray-400">—</p>
+              ) : (
+                <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(side.playstation.withdrawable)])}>
+                  {formatCurrency(side.playstation.withdrawable)}
+                </p>
+              )}
             </div>
           ) : null}
         </>
       )}
+    </>
+  );
+
+  if (loading || collected === null) return <Card href={href}>{content}</Card>;
+
+  // The card's own link and the Collected line are two taps of their own: a link never holds another.
+  return (
+    <Card padding="none" className="overflow-hidden">
+      <TappableSurface href={href} className="rounded-t-2xl p-4 pr-8 sm:p-5 sm:pr-9">{content}</TappableSurface>
+      <div className="border-t border-gray-100 px-2 py-1.5 sm:px-3">
+        <StatTileRow
+          icon={Wallet}
+          accent="warning"
+          label={(
+            <span className="flex items-center gap-1.5">
+              {t('hero.collected')}
+              <span aria-hidden="true" className={cn('h-2 w-2 shrink-0 rounded-sm', SPLIT_DOTS.collected)} />
+            </span>
+          )}
+          value={`${formatCurrency(collected)} ${tc('currency')}`}
+          href={collectedHref ?? undefined}
+          ariaLabel={collectedHref ? `${t('hero.collected')}: ${formatCurrency(collected)} ${tc('currency')}` : undefined}
+        />
+      </div>
     </Card>
   );
 }

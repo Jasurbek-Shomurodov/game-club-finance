@@ -23,15 +23,27 @@ import { reserveHistoryHref, reserveHref } from '@/lib/detailLinks';
 import { cn } from '@/lib/utils';
 import { OWNER_WITHDRAWAL_SOURCES, type OwnerWithdrawalSource } from '@/types';
 
-/** The month's owner profit: what is left to take of both sides, earned and withdrawn (OWN-R10, OWN-R11). */
+/**
+ * The month's owner profit: what is left to take of both sides that is not in
+ * collected money, earned and withdrawn (OWN-R10, OWN-R11).
+ */
 export interface ProfitPool {
-  leftToTake: number;
+  /**
+   * What is left to take outside collected money (`monthProfitOutsideCollected`).
+   * Null while collected money loads or after its read failed: never the figure
+   * with collected money still in it.
+   */
+  leftToTake: number | null;
   earned: number;
   withdrawn: number;
   /** Withdrawn as a share of earned, 0-1. */
   withdrawnShare: number;
-  /** How what is left splits between the sides (`ownerLeftToTake(...).shares`). */
+  /** How what is left splits between the sides (`monthProfitOutsideCollected(...).shares`). */
   shares: Record<OwnerWithdrawalSource, number>;
+  /** The club has collected money on the day, so what is left counts it out: the subtitle says so. */
+  outsideCollected: boolean;
+  /** The collected read failed: a retry in place of the figure. */
+  collectedError: { retrying: boolean; onRetry: () => void } | null;
 }
 
 /**
@@ -86,8 +98,21 @@ export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserv
   return (
     <section aria-label={t('poolRow.label')} className={cn('stagger grid gap-3', poolGridClassName(count))}>
       <Card as="section" aria-label={t('pools.profit')} className="flex flex-col">
-        <PoolHeading icon={Wallet} tone="neutral" title={t('pools.profit')} description={t('hero.leftToTake', { month: monthLabel })} />
-        {loading ? (
+        <PoolHeading
+          icon={Wallet}
+          tone="neutral"
+          title={t('pools.profit')}
+          description={t(profit.outsideCollected ? 'poolRow.profitNotCollected' : 'hero.leftToTake', { month: monthLabel })}
+        />
+        {/* Money in collected money is its own card: until it is known, what is left here is not. */}
+        {!loading && profit.collectedError && collected?.status !== 'error' ? (
+          <LoadErrorAlert className="mt-4" retrying={profit.collectedError.retrying} onRetry={profit.collectedError.onRetry}>
+            {t('collectedLoadError')}
+          </LoadErrorAlert>
+        ) : !loading && profit.collectedError ? (
+          // The Collected money card beside it already offers the retry.
+          <p className="display-tight mt-4 text-[length:var(--type-stat)] leading-none text-gray-400">—</p>
+        ) : loading || profit.leftToTake === null ? (
           <div className="mt-4" role="status" aria-label={tc('loading')}>
             <Skeleton className="h-8 w-48 max-w-full" />
           </div>
@@ -99,7 +124,7 @@ export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserv
         )}
 
         {/* How the amount left splits between the two businesses. */}
-        {!loading && profit.leftToTake > 0 ? (
+        {!loading && profit.leftToTake !== null && profit.leftToTake > 0 ? (
           <div className="mt-4">
             <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
               {OWNER_WITHDRAWAL_SOURCES.map((source) => (
