@@ -21,6 +21,7 @@ import {
 import { formatCurrency, formatCurrencyInput, formatDateOnly, parseCurrencyInput } from '@/lib/formatters';
 import { closingStockHref, dayRange, moneyDetailsHref } from '@/lib/detailLinks';
 import {
+  BAR_COLLECTED_START,
   BAR_LINE,
   COLLECTED_METHODS,
   adminHolds,
@@ -130,7 +131,9 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
     ? (balances?.playstation.till ?? 0) > 0
     : enabledPaymentMethods.includes(method) || (balances?.[method].till ?? 0) > 0);
 
-  const showBar = barCollectable(balances);
+  // No Bar row before bar money can be collected: the database refuses a bar
+  // collection dated earlier, and would refuse the Game Club lines with it.
+  const showBar = date >= BAR_COLLECTED_START && barCollectable(balances);
   const lines: CollectedLine[] = showBar ? [...methods, BAR_LINE] : methods;
 
   // Fill every method with what the kassa holds whenever the day's balances

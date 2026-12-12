@@ -22,7 +22,6 @@
  */
 
 import { wholeSumLimit } from '@/lib/withdrawalInput';
-import { STOCK_PURCHASE_DEDUCTION_START_DATE } from './barMoney';
 
 /** The Game Club payment methods collected money holds. */
 export const COLLECTED_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
@@ -34,11 +33,23 @@ export const BAR_LINE = 'bar' as const;
 export type CollectedLine = CollectedMethod | typeof BAR_LINE;
 
 /**
- * The day the bar till and collected bar money start counting (204), the day
- * the bar till starts counting stock purchases. From it they are one running
- * balance, never reset on the 1st; Game Club money still starts each month at zero.
+ * The day the bar till and collected bar money start counting: the bar's
+ * first day (219; 204 started them on 2 July). From it they are one running
+ * balance, never reset on the 1st; Game Club money still starts each month at
+ * zero. Stock purchases count only from `STOCK_PURCHASE_DEDUCTION_START_DATE`
+ * (2 July: earlier stock was not bought from the till), as owner profit counts
+ * them, so with everything carried and nothing collected the bar till equals
+ * owner profit's bar money. Collected bar money is never dated before 2 July
+ * (the 204 and 218 check constraints).
  */
-export const BAR_BALANCE_START = STOCK_PURCHASE_DEDUCTION_START_DATE;
+export const BAR_BALANCE_START = '2026-07-01';
+
+/**
+ * The first day bar money can be collected: a bar collection, and anything
+ * paid from collected bar money, is never dated earlier (the 204 and 218
+ * check constraints). The Collect form offers no Bar row before it.
+ */
+export const BAR_COLLECTED_START = '2026-07-02';
 
 export function isCollectedMethod(value: unknown): value is CollectedMethod {
   return typeof value === 'string' && (COLLECTED_METHODS as readonly string[]).includes(value);

@@ -2,7 +2,8 @@
  * What the bar till is made of (docs/plans/bar-till-breakdown.md): Reports'
  * "Bar cash left" card shows the bar till now (get_collection_balances, 201),
  * and tapping it lists the till's own flows from the day it starts
- * (`BAR_BALANCE_START`, 2 July 2026) through today, ending in that figure:
+ * (`BAR_BALANCE_START`, 1 July 2026; stock purchases from 2 July) through
+ * today, ending in that figure:
  *
  *   bar till = bar sales
  *            - stock purchases not paid from collected
@@ -13,8 +14,8 @@
  *            - owner bar withdrawals from before collecting (204's cutoff)
  *            - bar collections
  *
- * The flows come from get_bar_till_breakdown (217), which reads them as the
- * till does (204, 205). The till is also floored at zero and capped by later
+ * The flows come from get_bar_till_breakdown (217, 219), which reads them as
+ * the till does (204, 205, 219). The till is also floored at zero and capped by later
  * days, so whatever the lines do not explain shows on an `other` line of its
  * own: the lines always add up to the card's figure.
  */
@@ -25,7 +26,10 @@
  */
 export const BAR_WITHDRAWALS_FROM_TILL_BEFORE = '2026-12-04';
 
-/** The bar till's flows from 2 July 2026 through a day, every amount positive as taken. */
+/**
+ * The bar till's flows from 1 July 2026 (stock purchases from 2 July) through
+ * a day, every amount positive as taken.
+ */
 export interface BarTillFlows {
   sales: number;
   purchases: number;

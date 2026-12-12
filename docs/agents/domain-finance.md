@@ -399,18 +399,22 @@ ticked days, the till's balance at the end of the last ticked day as collected.
 The bar's cash (migration 201) is a collected line of its own, `bar`, beside
 the four Game Club methods, with the same till/collected split. Unlike Game
 Club money, the bar till and bar collected never start again on the 1st
-(migration 204): each is one running balance from 2026-07-02
-(`BAR_BALANCE_START` in `collectedMoney.ts`, the day the bar till starts
-counting stock purchases):
+(migration 204): each is one running balance from 2026-07-01, the bar's
+first day (`BAR_BALANCE_START` in `collectedMoney.ts`; migration 219 moved it
+from 2026-07-02, which had left out that day's sales). Stock purchases count
+only from 2026-07-02 (`STOCK_PURCHASE_DEDUCTION_START_DATE`: opening stock was
+not bought from the till), exactly as owner profit's bar money counts them, so
+with everything carried and nothing collected the bar till equals owner
+profit's bar money left (the month buckets less withdrawals):
 
 ```text
-bar till(day)      = sum from 2026-07-02 through day of
-                       bar sales - stock bought (not paid from collected)
+bar till(day)      = sum from 2026-07-01 through day of
+                       bar sales - stock bought from 2026-07-02 (not paid from collected)
                        - bar expenses (not from the reserve, not from collected)
                        - bar reserve deposits + returns (not from collected, by entry_date)
                        - owner bar withdrawals dated before 2026-12-04 (by the club business date of created_at)
                        - bar collections
-bar collected(day) = sum from 2026-07-02 through day of
+bar collected(day) = sum from 2026-07-01 through day of
                        bar collections - bar expenses paid from collected (cash)
                        - stock purchases paid from collected (cash, 203) - bar deposits from collected
 ```
@@ -426,7 +430,8 @@ counting the withdrawal too would take it out twice.
 Carryovers move no cash and are ignored. The till is therefore no longer one
 month's bar money left: bar money left (Reports, monthly), owner profit, KPI
 and withdrawal limits are unchanged and read none of this. Collected bar money
-is never dated before 2026-07-02 (check constraints, 204). On the client,
+is never dated before 2026-07-02 (check constraints, 204 and 218), so its
+balance holds nothing on 1 July. On the client,
 `collectedMovesHeldOn` and `buildCollectedLedger` count the bar's moves from
 `BAR_BALANCE_START` and Game Club's from the 1st, and the Collected page
 fetches moves from `collectedMovesFetchStart` (one request).

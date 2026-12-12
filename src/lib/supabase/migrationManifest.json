@@ -6638,12 +6638,7 @@
   },
   {
     "file": "217_bar_till_breakdown.sql",
-    "probes": [
-      {
-        "kind": "function",
-        "signature": "public.get_bar_till_breakdown(uuid,date)"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "218_owner_withdrawals_from_collected_reserve.sql",
@@ -6694,11 +6689,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "4f7ccf00225bd4a0eaf619c1560e5fe3"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.get_collected_money_moves(uuid,date,date)",
         "md5": "fadfd7886006041a9c9495a6e2582b7d"
       },
@@ -6722,6 +6712,21 @@
       {
         "kind": "function",
         "signature": "public.withdraw_owner_money_from_reserve(uuid,numeric,text)"
+      }
+    ]
+  },
+  {
+    "file": "219_bar_till_from_first_day.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "126d0f3199f405ddfa38f8840f70b73b"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_bar_till_breakdown(uuid,date)",
+        "md5": "eb8f253855fadd4522a40264d9bdbe8d"
       }
     ]
   }

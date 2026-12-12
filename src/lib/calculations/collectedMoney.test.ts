@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BAR_BALANCE_START,
+  BAR_COLLECTED_START,
   adminHolds,
   barCollectable,
   buildCollectedLedger,
@@ -383,9 +384,12 @@ describe('the bar\'s line carries across months (204)', () => {
   });
 
   it('fetches moves from the bar\'s start, or the month\'s 1st when that is earlier', () => {
-    expect(BAR_BALANCE_START).toBe('2026-07-02');
-    expect(collectedMovesFetchStart('2026-12-15')).toBe('2026-07-02');
-    expect(collectedMovesFetchStart('2026-08-20')).toBe('2026-07-02');
+    // The bar's first day (219); stock purchases still count from 2 July.
+    expect(BAR_BALANCE_START).toBe('2026-07-01');
+    // Bar money is collected only from 2 July (the 204 and 218 check constraints).
+    expect(BAR_COLLECTED_START).toBe('2026-07-02');
+    expect(collectedMovesFetchStart('2026-12-15')).toBe('2026-07-01');
+    expect(collectedMovesFetchStart('2026-08-20')).toBe('2026-07-01');
     expect(collectedMovesFetchStart('2026-07-20')).toBe('2026-07-01');
     expect(collectedMovesFetchStart('2026-07-01')).toBe('2026-07-01');
     expect(collectedMovesFetchStart('2026-05-10')).toBe('2026-05-01');

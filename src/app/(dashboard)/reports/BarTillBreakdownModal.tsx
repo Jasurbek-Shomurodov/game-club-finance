@@ -34,7 +34,7 @@ const NOT_LOADED: Loaded = { flows: null };
 export interface BarTillBreakdownModalProps {
   open: boolean;
   clubId: string | null;
-  /** The club's business today: the breakdown runs from 2 July 2026 through it. */
+  /** The club's business today: the breakdown runs from 1 July 2026 through it. */
   today: string;
   /** The card's figure, the bar till now (get_collection_balances). */
   till: number;
@@ -49,7 +49,7 @@ export interface BarTillBreakdownModalProps {
 
 /**
  * Reports' "Bar cash left" tapped (REP-R88): how the bar till is made, from
- * 2 July 2026 through today, line by line, ending in the card's figure; then
+ * 1 July 2026 through today, line by line, ending in the card's figure; then
  * the picked period's own bar money left, which opens its bar money details.
  */
 export function BarTillBreakdownModal(props: BarTillBreakdownModalProps) {

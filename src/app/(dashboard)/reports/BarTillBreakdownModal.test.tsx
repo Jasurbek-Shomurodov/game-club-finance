@@ -70,7 +70,7 @@ describe('BarTillBreakdownView', () => {
     expect(shown).toContain('Bought after the last stock count');
     expect(shown).toContain(`+${formatCurrency(7_000)}`);
     expect(shown).toContain('Collected from the bar');
-    expect(html).toContain('href="/collected?from=2026-07-02&amp;to=2026-12-12"');
+    expect(html).toContain('href="/collected?from=2026-07-01&amp;to=2026-12-12"');
   });
 
   it('shows the difference the flows do not explain', () => {

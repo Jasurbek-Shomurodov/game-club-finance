@@ -35,8 +35,9 @@ describe('barDayMoney', () => {
     expect(barDayMoney(flows({ purchases: 8_498, counted: false }), '2026-12-03')).toBe(0);
   });
 
-  it('is nothing before the bar till starts (2026-07-02)', () => {
-    expect(barDayMoney(flows({ sales: 500_000 }), '2026-07-01')).toBe(0);
+  it('is nothing before the bar till starts (2026-07-01, the bar\'s first day; 219)', () => {
+    expect(barDayMoney(flows({ sales: 500_000 }), '2026-06-30')).toBe(0);
+    expect(barDayMoney(flows({ sales: 500_000 }), '2026-07-01')).toBe(500_000);
     expect(barDayMoney(flows({ sales: 500_000 }), '2026-07-02')).toBe(500_000);
   });
 
@@ -65,8 +66,8 @@ describe('barDayResult and barDayShortfall', () => {
     expect(barDayResult(flows({ sales: 100_000, purchases: 2_500.75 }), '2026-11-10')).toBe(97_499);
     expect(barDayResult(flows({ purchases: 2_500.75 }), '2026-11-10')).toBe(-2_501);
     expect(barDayShortfall(flows({ purchases: 2_500.75 }), '2026-11-10')).toBe(2_501);
-    expect(barDayResult(shortDay, '2026-07-01')).toBe(0);
-    expect(barDayShortfall(shortDay, '2026-07-01')).toBe(0);
+    expect(barDayResult(shortDay, '2026-06-30')).toBe(0);
+    expect(barDayShortfall(shortDay, '2026-06-30')).toBe(0);
   });
 });
 
