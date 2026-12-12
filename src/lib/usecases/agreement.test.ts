@@ -3,6 +3,7 @@ import { createDatasetLoader } from '@/lib/assistant/loaders';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
 import type { MonthlyReport, MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
+import { buildReserveView } from '@/lib/calculations/reserveView';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
 import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
@@ -10,6 +11,7 @@ import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport'
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
+import { loadReserve, loadReserveSumsOn, type ClubReserve } from './reserve';
 import { loadSalaryOverview } from './salaries';
 import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } from './__tests__/agreementClub';
 
@@ -28,7 +30,11 @@ import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } f
  * `buildDailyFinanceTelegramReport`, the Monthly Report `loadMonthlyReport` (the
  * page's own use case: its rows and reserve moves, one
  * `calculateFinancialReportTotals` per day, the days added up) and the Daily
- * Report `loadDailyReport` for each of the month's days. A page's own
+ * Report `loadDailyReport` for each of the month's days. The reserve: the
+ * Dashboard and Telegram `loadReserve` strictly, the Reserve page and the
+ * assistant's outlook leniently, Owner Profit's card `buildReserveView` over
+ * its own `fetchOwnerMoney` read, Reports (and the expense form)
+ * `loadReserveSumsOn`, the database's two balance RPCs. A page's own
  * rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
@@ -69,10 +75,37 @@ interface Surfaces {
   monthlyDays: MonthlyReport['days'];
   /** The Daily Report of each Monthly Report row's date, in the same order. */
   dailyReports: ClubDailyReport[];
+  /** The Dashboard's Reserve card (useReserve, strict) for the running month. */
+  dashboardReserve: ClubReserve;
+  /** The Reserve page (useReserve, lenient). */
+  reservePage: ClubReserve;
+  /** Owner Profit's Reserve card: buildReserveView over the ledgers its fetchOwnerMoney read carries. */
+  ownerProfitReserve: ReturnType<typeof buildReserveView>;
+  /** The assistant's outlook (its reserveSums row). */
+  assistantOutlook: Record<string, unknown>[];
+  /** Reports' "In the reserve" on the business today (get_owner_reserve_balances, also the expense form's read). */
+  reportsReserveToday: number | null;
+  /** Reports' "In the reserve" for the same day seen from a later business today (get_owner_reserve_sums_on, 195). */
+  reportsReserveOnTheDay: number | null;
+  /** D5: the Reserve page's lenient read when the reserve-purchase read fails, and what the strict read does then. */
+  reservePageOnFailedRead: ClubReserve;
+  strictOnFailedRead: unknown;
 }
 
 let club: AgreementClub;
 let s: Surfaces;
+
+/** The owner's requests, except that the reserve-purchase read (`expenses` filtered on `paid_from_reserve`) fails. */
+const failingReservePurchases: typeof fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.includes('/rest/v1/expenses') && url.includes('paid_from_reserve')) {
+    return new Response(JSON.stringify({ code: 'XX000', message: 'reserve purchases unavailable', details: null, hint: null }), {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+  return fetch(input, init);
+};
 
 async function readTelegram(businessDate: string, now: string) {
   const before = telegramInputs.length;
@@ -99,9 +132,20 @@ beforeAll(async () => {
   if (snapshot.error || !snapshot.data) throw snapshot.error ?? new Error('no dashboard snapshot');
   const dashboard = buildDashboardDataFromSnapshot({ ...ranges, payload: snapshot.data, businessToday: BUSINESS_DATE });
   const loader = createDatasetLoader({ supabase: member, clubId, businessToday: BUSINESS_DATE, role: 'owner', featureAccess: null });
-  const [assistantMoney, assistantSummary] = await Promise.all([
+  const [assistantMoney, assistantSummary, assistantOutlook, dashboardReserve, reservePage, reportsReserveToday, reportsReserveOnTheDay] = await Promise.all([
     loader.load({ dataset: 'money', ...RANGE }),
     loader.load({ dataset: 'summary', ...RANGE }),
+    loader.load({ dataset: 'outlook', ...RANGE }),
+    // The Dashboard in the running month: read through the business today and counted at it.
+    loadReserve(member, clubId, { throughDate: BUSINESS_DATE, asOf: BUSINESS_DATE }, { strict: true }),
+    loadReserve(member, clubId, { throughDate: BUSINESS_DATE }),
+    loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: BUSINESS_DATE }),
+    loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: '2026-12-13' }),
+  ]);
+  const failing = await club.signInOwner(failingReservePurchases);
+  const [reservePageOnFailedRead, strictOnFailedRead] = await Promise.all([
+    loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }),
+    loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }, { strict: true }).then(() => 'read', (error: unknown) => error),
   ]);
   const kpiBase = ledger.monthlyProfit.find((row) => row.period_month.startsWith(MONTH));
   if (!dashboard || !kpiBase) throw new Error('a surface returned nothing for the seeded month');
@@ -122,6 +166,14 @@ beforeAll(async () => {
     monthlyReport: monthly.totals,
     monthlyDays: monthly.days,
     dailyReports,
+    dashboardReserve,
+    reservePage,
+    ownerProfitReserve: buildReserveView(owner, { asOf: BUSINESS_DATE }),
+    assistantOutlook: assistantOutlook.table.rows,
+    reportsReserveToday,
+    reportsReserveOnTheDay,
+    reservePageOnFailedRead,
+    strictOnFailedRead,
   };
 }, 60_000);
 
@@ -131,6 +183,7 @@ afterAll(async () => {
 
 const moneyLine = (line: string) => s.assistantMoney.find((row) => row.line === line) as Record<string, number>;
 const summary = (metric: string) => s.assistantSummary.find((row) => row.metric === metric)?.value as number;
+const outlook = (metric: string) => s.assistantOutlook.find((row) => row.metric === metric)?.value as number;
 const reportsDay = (report: MoneyReport, date: string) => report.days.find((day) => day.date === date)!;
 /**
  * A figure to the tiyin, the finest amount any screen, export or message shows. The club's Chips
@@ -148,6 +201,9 @@ describe('one club, every surface (level 2)', () => {
     expect(s.reports).toMatchObject({ totalCollected: 3_850_000, gameClubLeft: 1_710_000, barSales: 504_000, usd: 10 });
     expect(shown(s.reports.barLeft)).toBe(144_000.1);
     expect(s.salaryMonth).toEqual({ earned: 3_000_000, paid: 900_000, cashOut: 1_100_000 });
+    // The reserve: 400 000 cash put in, the 300 000 purchase it paid; 30 dollars bought with 360 000, 20 spent.
+    expect(s.dashboardReserve.supported).toBe(true);
+    expect(s.dashboardReserve.monthMoves).toEqual({ in: 400_000, out: 300_000 });
   });
 
   /** Each row: one figure, the value every surface that shows it reads today. */
@@ -217,7 +273,25 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Dollars held at the month end',
-      values: { reports: s.reports.usd, telegramReserve: s.telegram.moneyWhereabouts!.reserveUsd },
+      values: {
+        reports: s.reports.usd,
+        telegramReserve: s.telegram.moneyWhereabouts!.reserveUsd,
+        dashboardReserve: s.dashboardReserve.on.usd,
+        reservePage: s.reservePage.dollarsHeld,
+        ownerProfitReserve: s.ownerProfitReserve.dollarsHeld,
+      },
+    },
+    {
+      figure: "The reserve's sums at the month end (its UZS account, without the dollars)",
+      values: {
+        dashboard: s.dashboardReserve.on.sums,
+        reservePage: s.reservePage.sumsHeld,
+        ownerProfitReserve: s.ownerProfitReserve.sumsHeld,
+        assistant: outlook('reserveSums'),
+        telegram: s.telegram.moneyWhereabouts!.reserveSums,
+        reportsAndExpenseForm: s.reportsReserveToday!,
+        reportsOnTheDay: s.reportsReserveOnTheDay!,
+      },
     },
     {
       figure: 'Debts still owed',
@@ -277,6 +351,8 @@ describe('one club, every surface (level 2)', () => {
       'Bar cost of goods sold in the month': 246_999.99,
       'Stock purchases taken off bar money in the month': 319_999.9,
       'Dollars held at the month end': 10,
+      // 400 000 cash put in - the 300 000 purchase it paid; the 360 000 that bought dollars is the USD account's.
+      "The reserve's sums at the month end (its UZS account, without the dollars)": 100_000,
       'Debts still owed': 200_000,
       "The month's salary cash out (the loan too)": 1_100_000,
       'The KPI profit base against Owner Profit: Game Club earned before the reserve paid anything': 1_930_000,
@@ -326,6 +402,12 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
     }),
     difference: -70_000,
   },
+  {
+    id: 'D5',
+    figure: "The reserve's sums when its purchase read fails: the Reserve page (lenient) leaves the 300 000 purchase out, so it shows more than the reserve holds",
+    read: () => ({ a: ['reservePageOnFailedRead', s.reservePageOnFailedRead.sumsHeld], b: ['dashboard', s.dashboardReserve.on.sums] }),
+    difference: 300_000,
+  },
 ];
 
 describe('known differences on the same club (each waits on an owner decision)', () => {
@@ -341,6 +423,13 @@ describe('known differences on the same club (each waits on an owner decision)',
     const perDayOrSql = { monthlyReport: s.monthlyReport.barCashLeft, ownerProfitEarned: s.ownerMonth.bar.earned, kpiBase: s.kpiBase.bar_earned };
     expect(new Set(Object.values(onePass))).toEqual(new Set([144_000.09999999998]));
     expect(new Set(Object.values(perDayOrSql))).toEqual(new Set([144_000.1]));
+  });
+
+  it('D5: on the same failed read the strict reserve read (Dashboard, Telegram) rejects, so they show no figure', () => {
+    expect(s.strictOnFailedRead).toBeInstanceOf(Error);
+    expect((s.strictOnFailedRead as Error).message).toBe('reserve purchases unavailable');
+    // The lenient read still knows the dollars: only the purchases are missing.
+    expect(s.reservePageOnFailedRead).toMatchObject({ supported: true, dollarsHeld: 10 });
   });
 
   it('D4 leaves the month totals the assistant shows alone on this club', () => {

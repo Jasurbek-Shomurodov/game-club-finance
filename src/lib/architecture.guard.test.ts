@@ -163,6 +163,7 @@ const FIGURE_FUNCTIONS = new Set([
   // The day and month report pages' figures (slice 3b): a page gets them from loadDailyReport / loadMonthlyReport.
   'buildDailyReport',
   'buildMonthlyReport',
+  // The reserve's figures (slice 4a): a surface gets them from loadReserve / useReserve, or buildReserveView over ledgers it already read.
   'reserveBalances',
   'reserveHoldingsOn',
   'collectedHeldNow',
@@ -183,16 +184,11 @@ const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/collected/CollectedPage.tsx': 1,
   // Kept on purpose: the day summary is computed from the form's unsaved total (CASH-R08), so it calls the shared formula itself.
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
-  'app/(dashboard)/dashboard/DashboardPage.tsx': 1,
-  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 1,
   'app/(dashboard)/reports/ReportsPage.tsx': 1,
-  'app/(dashboard)/reserve/ReservePage.tsx': 1,
   // Kept on purpose: the direct side of the profit cross-check over today's own table rows (TCHK-R09); the report side is loadDailyReport.
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
-  'lib/assistant/loaders.ts': 1,
   'lib/supabase/ownerMoney.ts': 1,
   'lib/telegram/dailyFinanceReport.ts': 3,
-  'lib/telegram/sendDailyFinanceReport.ts': 1,
 };
 
 // R4: use cases and repositories take the client as an argument; they never build one. No allowance.

@@ -69,6 +69,11 @@ describe('createDatasetLoader: month datasets', () => {
 });
 
 describe('createDatasetLoader: outlook', () => {
+  /** 4 000 000 of Game Club cash set aside in the reserve on 5 November. */
+  const RESERVE_DEPOSIT = {
+    id: 'r1', club_id: 'club-1', source: 'game_club', kind: 'deposit', amount: 4_000_000, payment_method: 'cash',
+    period_month: '2026-11-01', entry_date: '2026-11-05', comment: null, collection_date: null, created_by: 'u1', created_at: '2026-11-05T09:00:00Z',
+  };
   const emptyLedgers = { cashRows: [], stockRows: [], purchaseRows: [], debtRows: [], debtPaymentRows: [], reserveMoves: [], expenseRows: [] };
   const balance = (earned: number, withdrawn: number) => ({ earned, withdrawn, available: earned - withdrawn, overdrawnBy: 0 });
 
@@ -85,17 +90,21 @@ describe('createDatasetLoader: outlook', () => {
       cashRows: [{ id: 'c1', date: '2026-11-02', cash_income: 2_000_000, terminal_income: 0, card_income: 0, playstation_income: 0 }],
     })));
     const reserve = vi.fn(options.reserve ?? (() => Promise.resolve({
-      reserveEntries: [{ id: 'r1', source: 'game_club', kind: 'deposit', amount: 4_000_000, payment_method: 'cash' }],
+      reserveEntries: [RESERVE_DEPOSIT],
       reserveExpenses: [],
       exchangeRows: [],
       dollarExpenses: [],
+      reserveWithdrawals: [],
       reserveSupported: true,
     })));
     const ownerMoney = vi.fn(options.ownerMoney ?? (() => Promise.resolve({
       balancesByMonth: { '2026-11': { gameClub: balance(2_000_000, 500_000), bar: balance(0, 0), hasOverWithdrawal: false, invalidWithdrawals: [] } },
       // Owner Profit's read carries the reserve ledgers too.
-      reserveEntries: [{ id: 'r1', source: 'game_club', kind: 'deposit', amount: 4_000_000, payment_method: 'cash' }],
+      reserveEntries: [RESERVE_DEPOSIT],
       reserveExpenses: [],
+      exchangeRows: [],
+      dollarExpenses: [],
+      reserveWithdrawals: [],
       reserveSupported: true,
     })));
     vi.doMock('@/lib/supabase/analysisLedgers', () => ({ fetchAnalysisLedgers: ledgers }));
@@ -103,7 +112,12 @@ describe('createDatasetLoader: outlook', () => {
       fetchExpensePresets: vi.fn(options.presets ?? (() => Promise.resolve({ presets: [], available: true }))),
       fetchPresetExpenses: vi.fn().mockResolvedValue([]),
     }));
-    vi.doMock('@/lib/supabase/ownerMoney', () => ({ fetchOwnerReserve: reserve, fetchOwnerMoney: ownerMoney }));
+    vi.doMock('@/lib/supabase/ownerMoney', () => ({ fetchOwnerMoney: ownerMoney }));
+    // The reserve's own read (loadReserve) is the repository's lenient one, as the Reserve page's.
+    vi.doMock('@/lib/repositories/reserve', async (importOriginal) => ({
+      ...await importOriginal<typeof import('@/lib/repositories/reserve')>(),
+      fetchReserveLedgersLenient: reserve,
+    }));
     // The period-ledger repository also takes withDollarAmounts from this module.
     vi.doMock('@/lib/supabase/moneyExchanges', async (importOriginal) => ({
       ...await importOriginal<typeof import('@/lib/supabase/moneyExchanges')>(),
@@ -122,7 +136,7 @@ describe('createDatasetLoader: outlook', () => {
   }
 
   function cleanup() {
-    for (const path of ['@/lib/supabase/analysisLedgers', '@/lib/supabase/expensePresets', '@/lib/supabase/ownerMoney', '@/lib/supabase/moneyExchanges', '@/lib/supabase/reserveMoves']) {
+    for (const path of ['@/lib/supabase/analysisLedgers', '@/lib/supabase/expensePresets', '@/lib/supabase/ownerMoney', '@/lib/repositories/reserve', '@/lib/supabase/moneyExchanges', '@/lib/supabase/reserveMoves']) {
       vi.doUnmock(path);
     }
     vi.resetModules();
@@ -214,7 +228,7 @@ describe('createDatasetLoader: outlook', () => {
         featureAccess: null,
         presets: () => Promise.reject(new Error('permission denied for expense_presets')),
         ownerMoney: () => Promise.reject(new Error('connection reset')),
-        reserve: () => Promise.resolve({ reserveEntries: [], reserveExpenses: [], exchangeRows: [], dollarExpenses: [], reserveSupported: false }),
+        reserve: () => Promise.resolve({ reserveEntries: [], reserveExpenses: [], exchangeRows: [], dollarExpenses: [], reserveWithdrawals: [], reserveSupported: false }),
       });
       const result = await loader.load({ dataset: 'outlook' });
       const metrics = result.table.rows.map((row) => row.metric);

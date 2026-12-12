@@ -6,8 +6,8 @@ import { buildUpcomingPayments, usualDayHistoryStart } from '@/lib/calculations/
 import { fetchExpensePresets, fetchPresetExpenses } from '@/lib/supabase/expensePresets';
 import { monthRange, previousYearMonth } from '@/lib/utils';
 import { buildMonthForecast } from '@/lib/calculations/analysisSeries';
-import { reserveBalances, reserveSumsHeld } from '@/lib/calculations/ownerReserve';
-import { fetchOwnerMoney, fetchOwnerReserve } from '@/lib/supabase/ownerMoney';
+import { buildReserveView } from '@/lib/calculations/reserveView';
+import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
 import { sumAvailableMoneyResults } from '@/lib/calculations/availableMoney';
 import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { buildFinancialAnalysis, buildMonthlyAnalysis, type AnalysisLedgers } from '@/lib/calculations/financialAnalysis';
@@ -16,6 +16,7 @@ import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { loadMoneyReport } from '@/lib/usecases/moneyReport';
+import { loadReserve } from '@/lib/usecases/reserve';
 import {
   categoriesTable,
   checksTable,
@@ -238,8 +239,11 @@ export function createDatasetLoader(context: AssistantDataContext) {
       canReadReserve
         ? outlookPart('reserve', true, async () => {
           const owner = ownerMoneyRead ? await ownerMoneyRead.catch(() => null) : null;
-          const data = owner ?? await fetchOwnerReserve(context.supabase, context.clubId, context.businessToday);
-          return data.reserveSupported ? reserveSumsHeld(reserveBalances(data.reserveEntries, data.reserveExpenses, data.reserveWithdrawals)) : NOT_SET_UP;
+          // As the Reserve page reads it (leniently, D5) and shows its UZS account.
+          const reserve = owner
+            ? buildReserveView(owner, { asOf: context.businessToday })
+            : await loadReserve(context.supabase, context.clubId, { throughDate: context.businessToday });
+          return reserve.supported ? reserve.sumsHeld : NOT_SET_UP;
         })
         : null,
     ]);

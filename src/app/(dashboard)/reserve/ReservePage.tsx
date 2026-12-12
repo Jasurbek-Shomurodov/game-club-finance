@@ -31,10 +31,8 @@ import {
   useConfirm,
   useToast,
 } from '@/components/PresentationFoundation';
-import { dollarsForMonth } from '@/lib/calculations/moneyExchanges';
 import {
   reserveActivity,
-  reserveBalances,
   reserveBuyLimits,
   reserveReturnLimits,
   canReturnFromReserve,
@@ -42,7 +40,6 @@ import {
   reserveFlowSplit,
   reserveFlowTotals,
   reserveSpendingByCategory,
-  reserveSumsHeld,
   type ReserveActivity,
 } from '@/lib/calculations/ownerReserve';
 import {
@@ -56,11 +53,9 @@ import {
   type ReservePeriod,
 } from '@/lib/calculations/reserveExplorer';
 import { formatCurrency, formatDateRange, formatDateShort, formatUnitCurrency, formatDollars } from '@/lib/formatters';
-import { createClient } from '@/lib/supabase/client';
-import { EMPTY_OWNER_RESERVE, fetchOwnerReserve } from '@/lib/supabase/ownerMoney';
 import { requestReserveDelete, requestReserveExchangeDelete, requestReservePurchaseDelete } from '@/lib/ownerReserveRequests';
 import { useBusinessToday } from '@/lib/useBusinessToday';
-import { useClubQuery } from '@/lib/useClubQuery';
+import { useReserve } from '@/lib/useReserve';
 import type { OwnerReserveMethod } from '@/types';
 import { ReserveExchangeModal } from './ReserveExchangeModal';
 import { ReserveHistoryList, type DeletableReserveActivity } from './ReserveHistoryList';
@@ -143,20 +138,18 @@ export default function ReservePage() {
     }
   }, [pathname, searchParams, view]);
 
-  const load = useCallback(async (isCurrent: () => boolean) => (
-    selectedClubId && isOwner ? fetchOwnerReserve(createClient(), selectedClubId, businessToday, isCurrent) : EMPTY_OWNER_RESERVE
-  ), [businessToday, isOwner, selectedClubId]);
-  const query = useClubQuery(load, EMPTY_OWNER_RESERVE);
-  const { reserveEntries, reserveExpenses, exchangeRows, dollarExpenses, reserveSupported, reserveWithdrawals } = query.data;
+  // Read leniently (D5): a failed purchase or dollar-expense read leaves that spending out. Only the owner reads it.
+  const query = useReserve(isOwner ? selectedClubId : '', { throughDate: businessToday, asOf: businessToday });
+  const { reserve } = query;
+  const { reserveEntries, reserveExpenses, exchangeRows, reserveWithdrawals } = reserve.ledgers;
+  const reserveSupported = reserve.supported;
   // A club switch or business-day rollover replaces the loader; a delete confirmed under the old one is stale.
-  const currentLoad = useRef(load);
-  useEffect(() => { currentLoad.current = load; }, [load]);
+  const loadKey = `${isOwner ? selectedClubId : ''}:${businessToday}`;
+  const currentLoad = useRef(loadKey);
+  useEffect(() => { currentLoad.current = loadKey; }, [loadKey]);
 
   // What the owner took home from the reserve (218) leaves it like a purchase, and lists in its history.
-  const balances = useMemo(
-    () => reserveBalances(reserveEntries, reserveExpenses, reserveWithdrawals),
-    [reserveEntries, reserveExpenses, reserveWithdrawals],
-  );
+  const { balances } = reserve;
   const activity = useMemo(
     () => reserveActivity(reserveEntries, reserveExpenses, reserveWithdrawals),
     [reserveEntries, reserveExpenses, reserveWithdrawals],
@@ -172,11 +165,12 @@ export default function ReservePage() {
     (key: string | null) => setSelection(key === null ? null : { key, series: explorerSeries }),
     [explorerSeries],
   );
-  const dollarsHeld = useMemo(() => dollarsForMonth(exchangeRows, currentMonth, dollarExpenses).heldUsd, [exchangeRows, currentMonth, dollarExpenses]);
+  // Bought less sold and spent through this month (RES-R07).
+  const { dollarsHeld } = reserve;
 
   const currency = tc('currency');
   // Two pots (155): the sums, whatever side or method they were saved from, and the dollars.
-  const sumsHeld = reserveSumsHeld(balances);
+  const { sumsHeld } = reserve;
   // As the history shows it: exchanges inside the reserve (170) move nothing in or out.
   const totals = useMemo(() => reserveFlowTotals(activity), [activity]);
   const dollarsSumsValue = balances.game_club.byMethod.usd;

@@ -110,7 +110,8 @@ import { BarWriteOffsSection, barWriteOffChargeRow } from './BarWriteOffsSection
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { parseWriteOffReason, summarizeStockWriteOffs, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
-import { planGameClubDepositAll, reserveBalances, reserveForMonth, reserveSumsHeld, reservedNet } from '@/lib/calculations/ownerReserve';
+import { planGameClubDepositAll, reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
+import { buildReserveView } from '@/lib/calculations/reserveView';
 import { requestReserveMove, requestReserveMoveParts } from '@/lib/ownerReserveRequests';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
 import {
@@ -1117,7 +1118,8 @@ export default function MoneyTakenPage() {
     })),
   ].sort((a, b) => b.month.localeCompare(a.month) || historyCreatedAt(b).localeCompare(historyCreatedAt(a)));
 
-  const reserveHeld = reserveBalances(reserveEntries, reserveExpenses, reserveWithdrawals);
+  // The Reserve card's figures, from the reserve ledgers Owner Profit's own read already carries (RES-R06, R07).
+  const reserveNow = buildReserveView(ownerMoney.data, { asOf: businessToday });
   const reserveActionsDisabled = loading || !!error || reserveBusy !== null || saving !== null;
   // Everything of the month's profit left outside collected money on each side (OWN-R31): money
   // sitting in collected money is its own pool and is never offered here. Game Club is split over
@@ -1244,8 +1246,6 @@ export default function MoneyTakenPage() {
             href: collectedHref(monthBounds),
           }
           : null;
-  // US dollars the club holds now; the reserve keeps them (143).
-  const dollarsHeldNow = dollarsForMonth(exchangeRows, currentMonth, dollarExpenses).heldUsd;
   const employeeNames = Object.fromEntries(shortages.employees.map((employee) => [employee.id, employee.name]));
   const shortageActionsDisabled = loading || !!error || shortageQuery.loading || shortageBusy !== null || saving !== null;
   const recoverValue = parseCurrencyInput(recoverInput);
@@ -1361,8 +1361,9 @@ export default function MoneyTakenPage() {
             collected={collectedPool}
             // While balances load the owner's Reserve card keeps its place (support is known only after the load).
             reserve={isOwner && (loading || reserveSupported) ? {
-              sums: reserveSumsHeld(reserveHeld),
-              dollars: dollarsHeldNow,
+              sums: reserveNow.sumsHeld,
+              // US dollars the club holds now; the reserve keeps them (143).
+              dollars: reserveNow.dollarsHeld,
               taken: poolWithdrawalsSupported ? reserveWithdrawnForMonth(reserveWithdrawals, form.month) : null,
             } : null}
           />

@@ -56,9 +56,7 @@ import {
   type DashboardSnapshotPayload,
 } from '@/lib/calculations/dashboardSnapshot';
 import { fetchDashboardSnapshot, fetchDashboardSnapshotFromTables } from '@/lib/supabase/dashboardSnapshot';
-import { EMPTY_OWNER_RESERVE, fetchOwnerReserve } from '@/lib/supabase/ownerMoney';
-import { reserveHoldingsOn, reserveMonthMoves } from '@/lib/calculations/ownerReserve';
-import { useClubQuery } from '@/lib/useClubQuery';
+import { useReserve } from '@/lib/useReserve';
 import {
   markPerformanceRpcAvailable,
   markPerformanceRpcMissing,
@@ -269,20 +267,18 @@ export default function DashboardPage({
   // own, so a slow or failed read never holds up the rest of the page. Strict, like the
   // Telegram report: a partial read would overstate it, so the figure is right or absent.
   const canSeeReserve = canAccessPath(role, featureAccess, '/reserve');
-  const loadReserve = useCallback(
-    (isCurrent: () => boolean) => fetchOwnerReserve(createClient(), selectedClubId, businessToday, isCurrent, { strict: true }),
-    [businessToday, selectedClubId],
-  );
-  const reserveQuery = useClubQuery(Boolean(selectedClubId) && canSeeReserve ? loadReserve : null, EMPTY_OWNER_RESERVE);
   // Today in the running month; a past month ends with its last day, so later moves never show in it.
+  // Another month re-derives the figures from the ledgers already read (read through the business today).
   const reserveDate = isCurrentMonth ? businessToday : range.to;
-  const reserveData = reserveQuery.data;
-  const reserveKnown = !reserveQuery.error && reserveData.reserveSupported;
-  const reserveHoldings = useMemo(() => reserveHoldingsOn(reserveData, reserveDate), [reserveData, reserveDate]);
-  const reserveMoves = useMemo(
-    () => reserveMonthMoves(reserveData.reserveEntries, reserveData.reserveExpenses, month, reserveDate, reserveData.reserveWithdrawals),
-    [reserveData, month, reserveDate],
-  );
+  const reserveQuery = useReserve(selectedClubId, {
+    throughDate: businessToday,
+    asOf: reserveDate,
+    strict: true,
+    enabled: Boolean(selectedClubId) && canSeeReserve,
+  });
+  const reserveKnown = !reserveQuery.error && reserveQuery.reserve.supported;
+  // At the end of reserveDate, and the month's moves through it (reserveDate is always in `month`).
+  const { on: reserveHoldings, monthMoves: reserveMoves } = reserveQuery.reserve;
 
   useEffect(() => {
     if (loading || renderCharts) return;

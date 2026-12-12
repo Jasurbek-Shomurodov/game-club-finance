@@ -121,7 +121,7 @@ import {
 } from '@/lib/calculations/collectedMoney';
 import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
-import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerReserve';
+import { loadReserveSumsOn } from '@/lib/usecases/reserve';
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
 import { reserveDepositParts, type ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
@@ -571,8 +571,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
      * balance when the period reaches today, else the balance on its last day (195).
      */
     async function loadReserveSums(clubId: string): Promise<number | null> {
-      if (balanceDay === businessToday) return (await fetchReserveHoldings(supabase, clubId))?.sums ?? null;
-      return fetchReserveSumsOn(supabase, clubId, balanceDay);
+      return loadReserveSumsOn(supabase, clubId, { day: balanceDay, businessToday });
     }
 
     /**

@@ -263,12 +263,16 @@ is rendered): Reports' `loadReport` (`loadMoneyReport`, then
 its money dataset is `loadMoneyReport` alone), the Dashboard snapshot,
 `loadSalaryOverview`, the KPI profit base, `fetchOwnerMoney`, the Monthly
 Report's `loadMonthlyReport` (and the Daily Report's `loadDailyReport` for each
-of its days, held to the month's rows) and the Telegram report builder (its
+of its days, held to the month's rows), the reserve's `loadReserve` (strict as
+the Dashboard reads it, lenient as the Reserve page does), Owner Profit's
+Reserve card (`buildReserveView` over `fetchOwnerMoney`), the assistant's
+outlook, Reports' `loadReserveSumsOn` and the Telegram report builder (its
 image renderer mocked to capture the figures). Each figure is held to one
 value on every surface and to its pinned number, to the tiyin: one product
 costs a fraction of a sum, and a surface that adds the month in another order
 (per day, or in SQL) can land on the neighbouring double, which is pinned
-under D6. Its own `KNOWN_DIFFERENCES` pins D1-D4 and D6 on the same club. It takes
+under D6. Its own `KNOWN_DIFFERENCES` pins D1-D6 on the same club (D5 with a
+second owner client whose reserve-purchase read fails). It takes
 about a second and replays whatever is in `migrations/`.
 
 **One totals formula.** `buildClubMoney` (`src/lib/calculations/clubMoney.ts`)
@@ -313,6 +317,25 @@ call of their own on purpose: Daily Cash computes its day summary from the
 form's unsaved total (it reads the saved entry and the month glance through
 `src/lib/repositories/dailyCash.ts`), and the test checklist reads today's
 tables itself to cross-check the report path.
+
+**Owner reserve.** `src/lib/repositories/reserve.ts` is the one reader of the
+reserve's ledgers (deposits and returns, the expenses it paid, exchanges and
+dollar expenses, the owner's reserve withdrawals): `fetchReserveLedgers`
+rejects any failed read, `fetchReserveLedgersLenient` leaves failed purchase or
+dollar-expense reads out (decision D5); `fetchOwnerMoney` shapes the same
+ledgers from its bundle with `reserveLedgersFromRows`. `buildReserveView`
+(`calculations/reserveView.ts`) computes every reserve figure once: per-side
+`balances`, the UZS account over every row read (`sumsHeld`) and the USD
+account (`dollarsHeld`) as the Reserve page, Owner Profit's card and the
+assistant show them, and `on` / `monthMoves` at a day (`reserveHoldingsOn`,
+`reserveMonthMoves`) as the Dashboard and Telegram show them; the ledgers are
+read through the business today, so on it the two sums agree (the golden and
+agreement tests hold that). `src/lib/usecases/reserve.ts`: `loadReserve` (the
+Dashboard strictly and the Reserve page leniently through `useReserve`, which
+re-derives another day from the loaded ledgers; the assistant; Telegram
+strictly with the service client) and `loadReserveSumsOn` (Reports' "In the
+reserve" from the database's balance RPCs). Writes (`/api/reserve`, the
+deposit, return, exchange and withdrawal RPCs) are unchanged.
 
 ## Localization
 

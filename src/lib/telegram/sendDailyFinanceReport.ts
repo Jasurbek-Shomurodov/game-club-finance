@@ -1,9 +1,8 @@
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
-import { fetchOwnerReserve } from '@/lib/supabase/ownerMoney';
 import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
-import { reserveHoldingsOn } from '@/lib/calculations/ownerReserve';
+import { loadReserve } from '@/lib/usecases/reserve';
 import type { CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { formatDateOnly } from '../formatters';
@@ -340,8 +339,8 @@ async function getMonthWithdrawalRows(
 /**
  * What "where the money is" needs beyond the report's own ledgers: collected
  * money moves over the month so far (Reports reads the same window) and the
- * reserve's holdings at the end of the report date. The reserve is read from
- * its ledgers, as the Reserve page reads it: get_owner_reserve_balances
+ * reserve's holdings at the end of the report date (`loadReserve`, as the
+ * Dashboard reads it). The reserve is read from its ledgers: get_owner_reserve_balances
  * answers only a signed-in owner, and this runs under the service role. The
  * reserve is read strictly: a failed dollar or purchase read would overstate
  * it, so it drops the lines like any other failure, and so does a database
@@ -357,13 +356,13 @@ export async function getMoneyWhereaboutsRows(
   try {
     const [collectedMoves, reserve] = await Promise.all([
       fetchCollectedMoneyMoves(supabase, clubId, monthStart, businessDate),
-      fetchOwnerReserve(supabase, clubId, businessDate, undefined, { strict: true }),
+      loadReserve(supabase, clubId, { throughDate: businessDate }, { strict: true }),
     ]);
-    if (!reserve.reserveSupported) {
+    if (!reserve.supported) {
       console.error('[telegram/daily-finance] owner reserve not migrated (136); omitting money whereabouts');
       return undefined;
     }
-    return { collectedMoves, reserveHoldings: reserveHoldingsOn(reserve, businessDate) };
+    return { collectedMoves, reserveHoldings: reserve.on };
   } catch (error) {
     console.error('[telegram/daily-finance] money whereabouts unavailable; omitting them:', error);
     return undefined;

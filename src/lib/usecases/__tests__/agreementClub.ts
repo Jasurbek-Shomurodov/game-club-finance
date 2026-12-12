@@ -25,6 +25,11 @@ export interface AgreementClub {
   member: SupabaseClient;
   /** The service-role client, as the Telegram cron reads. */
   service: SupabaseClient;
+  /**
+   * The owner signed in on another client whose requests go through `fetch`,
+   * so a test can make one read fail (decision D5: the strict and lenient reserve reads).
+   */
+  signInOwner(fetch: typeof globalThis.fetch): Promise<SupabaseClient>;
   /** Stops the stand-in's server and closes its PGlite database. */
   close(): Promise<void>;
 }
@@ -125,11 +130,15 @@ export async function startAgreementClub(): Promise<AgreementClub> {
   try {
     await seed(fake);
     const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
-    const member = createClient(fake.url, anonKey, options);
-    const { error } = await member.auth.signInWithPassword({ email: OWNER.email, password: OWNER.password });
-    if (error) throw error;
+    const signIn = async (fetch?: typeof globalThis.fetch) => {
+      const client = createClient(fake.url, anonKey, fetch ? { ...options, global: { fetch } } : options);
+      const { error } = await client.auth.signInWithPassword({ email: OWNER.email, password: OWNER.password });
+      if (error) throw error;
+      return client;
+    };
+    const member = await signIn();
     const service = createClient(fake.url, serviceKey, options);
-    return { clubId: CLUB_ID, member, service, close: () => fake.close() };
+    return { clubId: CLUB_ID, member, service, signInOwner: signIn, close: () => fake.close() };
   } catch (error) {
     await fake.close();
     throw error;
