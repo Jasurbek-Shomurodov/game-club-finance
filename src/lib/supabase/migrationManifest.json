@@ -6674,5 +6674,14 @@
         "signature": "public.record_shortage_charge_deletion_audit()"
       }
     ]
+  },
+  {
+    "file": "217_bar_till_breakdown.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.get_bar_till_breakdown(uuid,date)"
+      }
+    ]
   }
 ]

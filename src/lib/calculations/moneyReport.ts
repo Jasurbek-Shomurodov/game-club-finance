@@ -13,6 +13,7 @@ import { exchangeFlowByMethod, heldDollars, type DollarExpenseRow, type Exchange
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import {
   calculateBarMoney,
+  calculateBarMoneyLeft,
   sumStockPurchaseCost,
   type BarSalesRow,
   type StockPurchaseCostRow,
@@ -102,6 +103,11 @@ export interface MoneyReportDay {
   barSales: number;
   /** Stock bought for the bar that day at cost (`sumStockPurchaseCost`); bar money, never part of `total`. */
   barPurchases: number;
+  /**
+   * Bar money left for the day: `barSales` minus `barPurchases` minus the bar
+   * expenses the reserve did not pay. Reserve moves are per period, not per day.
+   */
+  barLeft: number;
   activities: MoneyReportActivity[];
 }
 
@@ -459,8 +465,11 @@ export function buildMoneyReport(
         .reduce((sum, row) => row.payment_source === 'bar' ? sum + Number(row.amount ?? 0) : sum, 0),
       barSales: barSalesByDate.get(date) ?? 0,
       barPurchases: barPurchasesByDate.get(date) ?? 0,
+      barLeft: 0,
       activities,
     };
+    // Bar money left for the day: a bar purchase the reserve paid took nothing from the bar (156).
+    day.barLeft = calculateBarMoneyLeft(day.barSales - day.barPurchases, dayExpenseRows);
 
     return day;
   });

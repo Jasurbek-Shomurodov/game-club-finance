@@ -130,6 +130,7 @@ describe('money report', () => {
         barExpenses: 900_000,
         barSales: 0,
         barPurchases: 0,
+        barLeft: -900_000,
         activities: [
           {
             id: null,
@@ -331,6 +332,22 @@ describe('money report', () => {
     expect(report.barPurchases).toBe(479_996);
     const byDate = new Map(report.days.map((day) => [day.date, day]));
     expect(byDate.get('2026-12-10')).toMatchObject({ barPurchases: 369_996, total: 1_000, income: 1_000 });
+  });
+
+  it('shows what the bar kept each day: sales less stock bought and the bar expenses the reserve did not pay (REP-R89)', () => {
+    const expense = (id: string, amount: number, extra: Record<string, unknown> = {}) => ({
+      id, date: '2026-12-10', amount, category: 'food_drinks', payment_method: 'cash', payment_source: 'bar' as const,
+      comment: null, created_at: '2026-12-10T09:00:00Z', ...extra,
+    });
+    const report = buildMoneyReport(
+      [{ date: '2026-12-10', cash_income: 2_680_000, terminal_income: 0, card_income: 0 }],
+      [expense('a', 183_900), expense('b', 50_000, { paid_from_reserve: true })],
+      [],
+      [{ date: '2026-12-10', bar_income: 593_000 }],
+      [{ date: '2026-12-10', quantity: 1, cost_price: 4_346_388 }],
+    );
+
+    expect(report.days[0]).toMatchObject({ barLeft: 593_000 - 4_346_388 - 183_900, total: 2_680_000 });
   });
 
   it('leaves purchases the reserve paid out of game-club expenses, so collected minus expenses is money left', () => {

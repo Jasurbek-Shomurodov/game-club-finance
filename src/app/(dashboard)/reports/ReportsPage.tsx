@@ -157,6 +157,7 @@ import { ReportsTabs, type ReportsView } from './ReportsTabs';
 import { ReportsActionButtons, ReportsHeader, reportsPeriodClassName } from './ReportsHeader';
 import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
+import { BarTillBreakdownModal } from './BarTillBreakdownModal';
 import type { DayFigure } from '@/lib/calculations/dayExclusion';
 import {
   activityForPaymentMethods,
@@ -968,6 +969,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     : periodLabel;
   /** The bar till today, as the Collect form shows it; null when it could not be read. */
   const barTillNow = reportRows.barTill.now;
+  /** "Bar cash left" tapped while the till is known: what the till is made of (REP-R88). */
+  const [barTillOpen, setBarTillOpen] = useState(false);
   const [collectDialogOpen, setCollectDialogOpen] = useState(false);
   /** Owner: the reserve deposit form, open with the day and amounts it starts from (none: today, all the till holds). */
   const [reserveDeposit, setReserveDeposit] = useState<{ date?: string; amounts?: ReserveDepositAmounts } | null>(null);
@@ -976,6 +979,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   useEffect(() => {
     currentClubId.current = selectedClubId;
     setSelectedEntry(null);
+    setBarTillOpen(false);
     setSalaryDeletion(null);
     setSalaryDeleteReason('');
     setSalaryDeleteError('');
@@ -1639,6 +1643,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     playstation: t('playstation'),
   };
 
+  /** The whole report's days by date: the bar figures of a day header (REP-R86, R87, R89). */
+  const reportDayByDate = new Map(report.days.map((day) => [day.date, day]));
+
   /** A day header figure that opens its entries; the header row itself stays inert. */
   function dayFigureButton(date: string, figure: DayFigure, children: ReactNode) {
     return (
@@ -1663,6 +1670,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const closed = collectionsByDate.has(day.date);
     // One method chosen: the day's figures are that method's money only, and the per-method chips step aside.
     const methodFigures = methodDayFigures?.get(day.date);
+    // The bar's own figures come from the whole report, never a narrowed one (a category or
+    // source filter drops bar rows); they step aside while a method, a category or Game Club only is chosen.
+    const bar = !methodFigures && categoryFilters.length === 0 && sourceFilter !== 'game_club'
+      ? reportDayByDate.get(day.date)
+      : undefined;
     const figures = methodFigures ?? day;
     const left = methodFigures
       ? { cash: 0, terminal: 0, card: 0, playstation: 0 }
@@ -1685,7 +1697,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           {dayFigureButton(day.date, 'income', <>{t('income')} <Money amount={figures.income} currency={null} className="text-gray-900" /></>)}
           {dayFigureButton(day.date, 'expenses', <>{t('expenses')} <Money amount={figures.gameClubExpenses} currency={null} className="text-gray-900" /></>)}
           {/* The bar's sales that day (its saved stock count), bar money kept apart from the day total; opens the bar's money details for the day. */}
-          {!methodFigures && day.barSales > 0 && (
+          {bar && bar.barSales > 0 && (
             <ButtonLink
               variant="ghost"
               size="sm"
@@ -1693,11 +1705,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               href={moneyDetailsHref('bar', { from: day.date, to: day.date })}
               onClick={(event) => event.stopPropagation()}
             >
-              {t('barSales')} <Money amount={day.barSales} currency={null} className="text-gray-900" />
+              {t('barSales')} <Money amount={bar.barSales} currency={null} className="text-gray-900" />
             </ButtonLink>
           )}
           {/* Stock bought for the bar that day at cost: it comes out of bar money, never the day total. */}
-          {!methodFigures && day.barPurchases > 0 && (
+          {bar && bar.barPurchases > 0 && (
             <ButtonLink
               variant="ghost"
               size="sm"
@@ -1705,10 +1717,22 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               href={moneyDetailsHref('bar', { from: day.date, to: day.date })}
               onClick={(event) => event.stopPropagation()}
             >
-              {t('barPurchases')} <Money amount={day.barPurchases} currency={null} className="text-gray-900" />
+              {t('barPurchases')} <Money amount={bar.barPurchases} currency={null} className="text-gray-900" />
             </ButtonLink>
           )}
           {figures.barExpenses > 0 && dayFigureButton(day.date, 'barExpenses', <>{t('bar')} · {t('expenses')} <Money amount={figures.barExpenses} currency={null} className="text-gray-900" /></>)}
+          {/* What the bar kept that day: its sales less the stock bought and its expenses; bar money, never the day total. */}
+          {bar && (bar.barSales > 0 || bar.barPurchases > 0 || bar.barExpenses > 0) && (
+            <ButtonLink
+              variant="ghost"
+              size="sm"
+              className="min-h-7 gap-1.5 px-2 text-xs font-medium text-gray-600"
+              href={moneyDetailsHref('bar', { from: day.date, to: day.date })}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {t('barLeft')} <Money amount={bar.barLeft} currency={null} className={amountToneClassName(bar.barLeft)} />
+            </ButtonLink>
+          )}
           {paymentCards.filter((card) => left[card.method] !== 0).map(({ method, icon: Icon, label }) => (
             dayFigureButton(day.date, method, (
               <>
@@ -2037,10 +2061,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               tone="success"
               helper={report.barPurchases > 0 ? <>{t('barPurchases')}: <Money amount={report.barPurchases} /></> : undefined}
             />
-            {/* The bar till now (the Collect form's figure, never below zero), the period's own bar money left under it; the period's figure alone when the till is unknown. */}
+            {/* The bar till now (the Collect form's figure, never below zero), the period's own bar money left under it; the period's figure alone when the till is unknown.
+                Known, it opens what the till is made of (REP-R88); unknown, the period's bar money details. */}
             <SummaryCard
               loading={loading}
-              href={moneyDetailsHref('bar', range)}
+              href={barTillNow !== null ? undefined : moneyDetailsHref('bar', range)}
+              onClick={barTillNow !== null ? () => setBarTillOpen(true) : undefined}
               label={t('barCashLeft')}
               value={barTillNow ?? report.barLeft}
               icon={Banknote}
@@ -2238,6 +2264,17 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         activityTypeLabel={activityTypeLabel}
         categoryLabel={categoryLabel}
         onClose={() => setDayBreakdown(null)}
+      />
+
+      <BarTillBreakdownModal
+        open={barTillOpen && barTillNow !== null}
+        clubId={selectedClubId}
+        today={businessToday}
+        till={barTillNow ?? 0}
+        periodLabel={barPeriodLabel}
+        periodLeft={report.barLeft}
+        periodHref={moneyDetailsHref('bar', range)}
+        onClose={() => setBarTillOpen(false)}
       />
 
       <MethodDaysModal
