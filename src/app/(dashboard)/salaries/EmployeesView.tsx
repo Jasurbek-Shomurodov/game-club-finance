@@ -25,7 +25,8 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatPercentShare } from '@/components/charts/chartFormat';
-import { salaryEarnings, salaryOwed, salaryRunningBalances, settledSalaryBalance, shownSalaryBalance, type EmployeeLoanTotals, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import type { SalaryEmployee } from '@/lib/calculations/salaries';
+import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { useSalaryText, type EmployeeRateSummary, type SavingTarget } from './shared';
@@ -39,19 +40,16 @@ const PAYMENT_SOURCES: Record<'game_club' | 'bar', { icon: typeof SIDE_ICONS.bar
 export interface EmployeesViewProps {
   employees: SalaryEmployee[];
   summaries: Map<string, EmployeeRateSummary>;
-  balances: Record<string, SalaryMonth[]>;
   /** The club's current business month (yyyy-MM): the card's figures are this month's. */
   month: string;
-  /** This month's payments through today per employee, split by the profit source they came from. */
-  paidBySource: Record<string, { game_club: number; bar: number }>;
-  /** This month's live advances through today per employee (part of what was paid). */
-  advancesPaid: Record<string, number>;
-  /** What each employee still owes on loans (209) and bar shortages (215); not part of the salary balance. */
-  loans: Record<string, EmployeeLoanTotals>;
-  /** The same debt split into loans and shortages (`outstandingDebtSplit`). */
-  debtSplit: Record<string, { loans: number; shortages: number }>;
-  /** This month's loan repayments taken from salary per employee: part of Paid with no cash from a till. */
-  loanRepaidFromSalary: Record<string, number>;
+  /**
+   * Each employee's salary figures from the salary overview: this month's earnings, paid by
+   * source, advances and repayments from salary, the balances, and what they owe on loans (209)
+   * and bar shortages (215), which is not part of the salary balance.
+   */
+  figures: Record<string, SalaryEmployeeFigures>;
+  /** What deactivated staff are still owed together (the overview's `club.inactiveDue`). */
+  inactiveDue: number;
   loading: boolean;
   loadError: boolean;
   isOwner: boolean;
@@ -62,7 +60,7 @@ export interface EmployeesViewProps {
 }
 
 /** Employee cards: active and upcoming staff first, deactivated staff collapsed below. */
-export function EmployeesView({ employees, summaries, loading, loadError, ...cardProps }: EmployeesViewProps) {
+export function EmployeesView({ employees, summaries, inactiveDue, loading, loadError, ...cardProps }: EmployeesViewProps) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
   if (loading) return <EmployeeCardGridSkeleton />;
@@ -84,8 +82,6 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
   const sorted = [...employees].sort((a, b) => a.name.localeCompare(b.name));
   const live = sorted.filter((employee) => summaries.get(employee.id)?.display?.active);
   const inactive = sorted.filter((employee) => !summaries.get(employee.id)?.display?.active);
-  // Under one sum owed reads as settled and adds nothing.
-  const inactiveDue = inactive.reduce((sum, employee) => sum + salaryOwed(cardProps.balances[employee.id] ?? []), 0);
   const card = (employee: SalaryEmployee) => <EmployeeCard key={employee.id} employee={employee} summary={summaries.get(employee.id)} {...cardProps} />;
 
   return (
@@ -112,8 +108,8 @@ export function EmployeesView({ employees, summaries, loading, loadError, ...car
 }
 
 function EmployeeCard({
-  employee, summary, month, balances, paidBySource, advancesPaid, loans, debtSplit, loanRepaidFromSalary, isOwner, savingTarget, onEdit, onSetActive, onDelete,
-}: Omit<EmployeesViewProps, 'employees' | 'summaries' | 'loading' | 'loadError'> & { employee: SalaryEmployee; summary: EmployeeRateSummary | undefined }) {
+  employee, summary, month, figures, isOwner, savingTarget, onEdit, onSetActive, onDelete,
+}: Omit<EmployeesViewProps, 'employees' | 'summaries' | 'inactiveDue' | 'loading' | 'loadError'> & { employee: SalaryEmployee; summary: EmployeeRateSummary | undefined }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
@@ -122,26 +118,24 @@ function EmployeeCard({
   const rate = summary?.display;
   const status = summary?.status ?? 'inactive';
   const upcoming = status === 'upcoming';
-  const months = balances[employee.id] ?? [];
-  const thisMonth = months.find((row) => row.month === month);
+  const own = salaryEmployeeFigures({ byEmployee: figures }, employee.id);
   // The card shows this month's money. Whatever earlier months left, owed or
   // advanced, carries into this month, so the balance is the month's closing balance.
-  const earnings = salaryEarnings(thisMonth ? [thisMonth] : []);
+  const earnings = own.month.earnings;
   // Under one sum left either way (paying the shown, rounded balance leaves a fraction) reads as settled (0):
   // the label, sign, colour and figure all read the settled value.
-  const totalBalance = shownSalaryBalance(months);
-  const running = salaryRunningBalances(months).find((row) => row.month === month);
-  const carried = running ? settledSalaryBalance(running.carriedIn) : totalBalance;
-  const balance = running ? settledSalaryBalance(running.closing) : totalBalance;
+  const totalBalance = own.balance;
+  const carried = own.month.carriedIn;
+  const balance = own.month.closing;
   const monthLabel = formatYearMonth(month, locale);
   const balanceLabel = t(balance < 0 ? 'monthAdvance' : 'monthBalance', { month: monthLabel });
   const signed = (value: number) => `${value < 0 ? '−' : ''}${currency(Math.abs(value))}`;
   const paidPercent = earnings.earned > 0 ? Math.round((earnings.paid / earnings.earned) * 100) : 0;
   const paidPercentText = formatPercentShare(paidPercent / 100, locale);
   const [showBalance, setShowBalance] = useState(false);
-  const loanLeft = loans[employee.id]?.outstanding ?? 0;
-  const advanced = advancesPaid[employee.id] ?? 0;
-  const paidSources = (['game_club', 'bar'] as const).map((source) => ({ source, amount: paidBySource[employee.id]?.[source] ?? 0 }));
+  const loanLeft = own.loans.outstanding;
+  const advanced = own.month.advancesPaid;
+  const paidSources = (['game_club', 'bar'] as const).map((source) => ({ source, amount: own.month.paidBySource[source] }));
   const breakdown: [string, string, string?][] = [
     [t('earnedBase'), currency(earnings.base)],
     [t('earnedKpi'), currency(earnings.kpi)],
@@ -197,9 +191,9 @@ function EmployeeCard({
               </Link>
             </dd>
             {/* Shortages charged to the employee (215) say so; a loan alone needs no split. */}
-            {(debtSplit[employee.id]?.shortages ?? 0) > 0 && (
+            {own.debt.shortages > 0 && (
               <dd className="col-span-2 mt-0.5 text-right text-xs tabular-nums text-gray-500">
-                {t('owesSplit', { loans: currency(debtSplit[employee.id]?.loans ?? 0), shortages: currency(debtSplit[employee.id]?.shortages ?? 0) })}
+                {t('owesSplit', { loans: currency(own.debt.loans), shortages: currency(own.debt.shortages) })}
               </dd>
             )}
           </div>
@@ -289,10 +283,10 @@ function EmployeeCard({
               <dd className="text-right font-medium tabular-nums text-gray-700">{currency(advanced)}</dd>
             </div>
           )}
-          {(loanRepaidFromSalary[employee.id] ?? 0) > 0 && (
+          {own.month.loanRepaidFromSalary > 0 && (
             <div className="flex items-center justify-between gap-4 py-2 pl-3 text-xs">
               <dt className="text-gray-500">{t('loanRepaidSalaryMonth')}</dt>
-              <dd className="text-right font-medium tabular-nums text-gray-700">{currency(loanRepaidFromSalary[employee.id])}</dd>
+              <dd className="text-right font-medium tabular-nums text-gray-700">{currency(own.month.loanRepaidFromSalary)}</dd>
             </div>
           )}
           <div className="flex items-center justify-between gap-4 pt-3">

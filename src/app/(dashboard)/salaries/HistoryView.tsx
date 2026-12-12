@@ -22,7 +22,8 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { buildSalaryCalendar, shiftYearMonth } from '@/lib/calculations/salaryCalendar';
-import { absentDates, canDeleteSalaryRate, countsAsSalaryPaid, dailyBasePay, isEmployeeLoan, isSalaryAdvance, isShortageCharge, rateInForce, salaryRunningBalances, type SalaryEmployee, type SalaryEntry, type SalaryMonth, type SalaryRate } from '@/lib/calculations/salaries';
+import { canDeleteSalaryRate, countsAsSalaryPaid, isEmployeeLoan, isSalaryAdvance, isShortageCharge, rateInForce, type SalaryEmployee, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
+import { salaryBasePayOn, type SalaryEmployeeFigures, type SalaryHistoryFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
@@ -66,8 +67,10 @@ export interface HistoryViewProps {
   entries: SalaryEntry[];
   /** Who deleted each deleted rate or entry, by user id. */
   deleterNames: Record<string, string>;
-  months: SalaryMonth[];
-  balances: Record<string, SalaryMonth[]>;
+  /** The history's figures from the salary overview: its months with running balances and KPI by day. */
+  history: SalaryHistoryFigures;
+  /** Each employee's figures from the salary overview (their months, for the KPI rows). */
+  figures: Record<string, SalaryEmployeeFigures>;
   loading: boolean;
   loadError: boolean;
   /** Only the owner deletes payments, bonuses, fines and rates (migration 113). */
@@ -82,7 +85,7 @@ export interface HistoryViewProps {
 
 /** Monthly breakdown, transactions and rate history for one employee or the whole club. */
 export function HistoryView({
-  employeeId, historyEmployee, employees, rates, entries, deleterNames, months, balances, loading, loadError, isOwner, saving, today, kindFilter = null, onDelete,
+  employeeId, historyEmployee, employees, rates, entries, deleterNames, history, figures, loading, loadError, isOwner, saving, today, kindFilter = null, onDelete,
 }: HistoryViewProps) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
@@ -102,12 +105,11 @@ export function HistoryView({
     .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at)), [entries, historyEmployee]);
   const staff = useMemo(() => (historyEmployee ? [historyEmployee] : employees), [historyEmployee, employees]);
   // Each day's base pay, summed over the club in the club-wide history; a raise shows from its effective date.
-  const calendarDays = useMemo(() => {
-    const absent = new Map(staff.map((employee) => [employee.id, absentDates(entries, employee.id)]));
-    const earnedOn = (date: string) => staff.reduce((sum, employee) => sum + (dailyBasePay(employee, rates, date, absent.get(employee.id)) ?? 0), 0);
-    const kpiByDay = Object.assign({}, ...months.map((month) => month.kpiByDay));
-    return buildSalaryCalendar(calendarMonth, historyEntries, today, earnedOn, kpiByDay);
-  }, [calendarMonth, historyEntries, entries, today, staff, rates, months]);
+  const earnedOn = useMemo(() => salaryBasePayOn(staff, rates, entries), [staff, rates, entries]);
+  const calendarDays = useMemo(
+    () => buildSalaryCalendar(calendarMonth, historyEntries, today, earnedOn, history.kpiByDay),
+    [calendarMonth, historyEntries, today, earnedOn, history.kpiByDay],
+  );
 
   if (loading) return <SalaryHistoryBodySkeleton />;
   if (employeeId && !loadError && !historyEmployee) return <Card><EmptyState icon={Users} title={t('employeeNotFound')} /></Card>;
@@ -118,7 +120,7 @@ export function HistoryView({
   const percent = (value: number | string) => formatPercentShare(Number(value) / 100, locale, 2);
   // KPI is earned, not recorded: it has no rows once the list is narrowed to a kind of entry.
   const kpiRows = kindFilter ? [] : staff.flatMap((employee) => {
-    const month = balances[employee.id]?.find((row) => row.month === calendarMonth);
+    const month = figures[employee.id]?.months.find((row) => row.month === calendarMonth);
     const amount = selectedDate ? month?.kpiByDay[selectedDate] : month?.kpi;
     return amount ? [{ employeeId: employee.id, amount, rate: selectedDate ? rateInForce(rates, employee.id, selectedDate) : undefined }] : [];
   });
@@ -275,7 +277,7 @@ export function HistoryView({
             }}
             // Every month carries what earlier months left, owed or advanced, one employee's
             // and the club-wide table alike (user's rule, 10 December 2026).
-            data={salaryRunningBalances(months).reverse()}
+            data={[...history.running].reverse()}
             columns={[
               { key: 'month', header: t('month'), render: (month) => formatYearMonth(month.month, locale) },
               { key: 'base', header: t('base'), align: 'right', render: (month) => formatCurrency(month.base) },

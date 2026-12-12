@@ -48,6 +48,14 @@ import {
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { clampWithdrawalInput, wholeSumLimit } from '@/lib/withdrawalInput';
 import { isMissingDatabaseFunction } from '@/lib/supabase/errors';
+import {
+  isSureWithdrawalRefusal,
+  isWithdrawalRequestReusedError,
+  ownerWithdrawalRequestKey,
+  recordOwnerWithdrawal,
+  type OwnerWithdrawalInput,
+  type OwnerWithdrawalResult,
+} from '@/lib/supabase/ownerWithdrawals';
 import { emptyMoneyLeftByPaymentMethod } from '@/lib/calculations/dashboardMetrics';
 import { dollarsForMonth } from '@/lib/calculations/moneyExchanges';
 import {
@@ -187,6 +195,21 @@ export default function MoneyTakenPage() {
     setForm(emptyForm(currentMonth));
   }
   const mutationPending = useRef(false);
+  /**
+   * One request id per form fill (migration 222): a retry of the same withdrawal after a lost
+   * answer reuses it, so the database stores it once; a changed form gets a new one. Freed only
+   * on success or a sure refusal (`releaseWithdrawalRequest`).
+   */
+  const withdrawalRequest = useRef<{ key: string; id: string } | null>(null);
+  function withdrawalRequestId(input: OwnerWithdrawalInput) {
+    const key = ownerWithdrawalRequestKey(input);
+    if (withdrawalRequest.current?.key !== key) withdrawalRequest.current = { key, id: crypto.randomUUID() };
+    return withdrawalRequest.current.id;
+  }
+  /** Saved (a repeat answers as saved too), refused for sure or the id was used for another withdrawal: start afresh. */
+  function releaseWithdrawalRequest(error: OwnerWithdrawalResult['error']) {
+    if (!error || isSureWithdrawalRefusal(error) || isWithdrawalRequestReusedError(error)) withdrawalRequest.current = null;
+  }
   const isOwner = role === 'owner';
   
   // A month the user picked is kept on rollover; the default month follows the business month.
@@ -528,38 +551,21 @@ export default function MoneyTakenPage() {
     }
 
     const operationLoad = currentLoad.current;
+    const clubId = selectedClubId;
+    const comment = form.comment.trim() || null;
+    const input: OwnerWithdrawalInput = usesPaymentMethod
+      ? { kind: 'method', clubId, month: form.month, paymentMethod: form.paymentMethod, amount, comment }
+      : allByMethod
+        ? { kind: 'all_by_method', clubId, month: form.month, amount, comment }
+        : { kind: 'month', clubId, month: form.month, source: form.source, amount, comment };
     mutationPending.current = true;
     setSaving('withdraw');
     try {
-      const supabase = createClient();
-      const rpcName = usesPaymentMethod
-        ? 'withdraw_owner_game_club_money_by_method'
-        : allByMethod ? 'withdraw_owner_money_all_by_method' : 'withdraw_owner_money_for_month';
-      const { error: insertError } = usesPaymentMethod
-        ? await supabase.rpc(rpcName, {
-          p_club_id: selectedClubId,
-          p_period_month: `${form.month}-01`,
-          p_payment_method: form.paymentMethod,
-          p_amount: amount,
-          p_comment: form.comment.trim() || null,
-        })
-        : allByMethod
-          ? await supabase.rpc(rpcName, {
-            p_club_id: selectedClubId,
-            p_period_month: `${form.month}-01`,
-            p_amount: amount,
-            p_comment: form.comment.trim() || null,
-          })
-          : await supabase.rpc(rpcName, {
-            p_club_id: selectedClubId,
-            p_period_month: `${form.month}-01`,
-            p_source: form.source,
-            p_amount: amount,
-            p_comment: form.comment.trim() || null,
-          });
+      const { error: insertError, rpcName } = await recordOwnerWithdrawal(createClient(), input, withdrawalRequestId(input));
 
       // Saved even when the club changed meanwhile; the notice is for the club it was saved in.
-      if (!insertError) announceActivity(selectedClubId);
+      if (!insertError) announceActivity(clubId);
+      releaseWithdrawalRequest(insertError);
       if (operationLoad !== currentLoad.current) return;
       if (insertError) {
         if (isNoteRequiredError(insertError)) {
@@ -578,6 +584,7 @@ export default function MoneyTakenPage() {
       showToast(t('saved'), 'success');
       await loadData({ silent: true });
     } catch {
+      // The answer may have been lost after the withdrawal was stored: the request id is kept for a retry.
       if (operationLoad !== currentLoad.current) return;
       showToast(t('saveError'), 'error');
       await loadData({ silent: true });
@@ -589,26 +596,20 @@ export default function MoneyTakenPage() {
 
   /** A withdrawal from collected money or from the reserve (218): its own RPC, limit and errors. */
   async function submitPoolWithdrawal(amount: number) {
-    if (!selectedClubId) return;
+    if (!selectedClubId || (pool === 'collected' && !collectedDate)) return;
     const operationLoad = currentLoad.current;
+    const clubId = selectedClubId;
+    const comment = form.comment.trim() || null;
+    const input: OwnerWithdrawalInput = pool === 'collected'
+      ? { kind: 'collected', clubId, month: form.month, line: form.line, amount, comment, date: collectedDate ?? '' }
+      : { kind: 'reserve', clubId, amount, comment };
     mutationPending.current = true;
     setSaving('withdraw');
-    const rpcName = pool === 'collected' ? 'withdraw_owner_money_from_collected' : 'withdraw_owner_money_from_reserve';
     try {
-      const supabase = createClient();
-      const comment = form.comment.trim() || null;
-      const { error: insertError } = pool === 'collected'
-        ? await supabase.rpc(rpcName, {
-          p_club_id: selectedClubId,
-          p_period_month: `${form.month}-01`,
-          p_payment_method: form.line,
-          p_amount: amount,
-          p_comment: comment,
-          p_date: collectedDate,
-        })
-        : await supabase.rpc(rpcName, { p_club_id: selectedClubId, p_amount: amount, p_comment: comment });
+      const { error: insertError, rpcName } = await recordOwnerWithdrawal(createClient(), input, withdrawalRequestId(input));
 
-      if (!insertError) announceActivity(selectedClubId);
+      if (!insertError) announceActivity(clubId);
+      releaseWithdrawalRequest(insertError);
       if (operationLoad !== currentLoad.current) return;
       if (insertError) {
         if (isNoteRequiredError(insertError)) {
@@ -631,6 +632,7 @@ export default function MoneyTakenPage() {
       showToast(t('saved'), 'success');
       await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
+      // The answer may have been lost after the withdrawal was stored: the request id is kept for a retry.
       if (operationLoad !== currentLoad.current) return;
       showToast(t('saveError'), 'error');
       await Promise.all([loadData({ silent: true }), reloadHoldings()]);

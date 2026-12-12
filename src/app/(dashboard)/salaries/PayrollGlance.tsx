@@ -12,7 +12,7 @@ import { GlanceStat } from '@/components/charts/GlanceStat';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { toDonutSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { combineSalaryMonths, salaryOwed, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { salaryEmployeeFigures, type SalaryOverview } from '@/lib/calculations/salaryOverview';
 import { monthlyPairs, recentYearMonths } from '@/lib/calculations/pageGlance';
 import { formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';
 
@@ -31,12 +31,9 @@ const MONTHS_SHOWN = 6;
  * Payroll at a glance on the Employees tab: six months of salary earned
  * against paid, who is owed how much now, and what this month's pay is made of.
  */
-export function PayrollGlance({ employees, activeIds, balances, today }: {
-  employees: readonly SalaryEmployee[];
-  /** Employees whose balance counts toward the club's total due. */
-  activeIds: ReadonlySet<string>;
-  balances: Record<string, SalaryMonth[]>;
-  today: string;
+export function PayrollGlance({ overview }: {
+  /** The salary overview: every shown employee's months together, and who is owed what. */
+  overview: SalaryOverview;
 }) {
   const router = useRouter();
   const t = useTranslations('glance.payroll');
@@ -44,13 +41,8 @@ export function PayrollGlance({ employees, activeIds, balances, today }: {
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const currency = tc('currency');
-  const thisMonth = today.slice(0, 7);
-
-  const combined = useMemo(
-    () => combineSalaryMonths(Object.fromEntries(employees.map((employee) => [employee.id, balances[employee.id] ?? []]))),
-    [balances, employees],
-  );
-  const byMonth = useMemo(() => new Map(combined.map((month) => [month.month, month])), [combined]);
+  const { employees, club, month: thisMonth } = overview;
+  const byMonth = useMemo(() => new Map(club.months.map((month) => [month.month, month])), [club.months]);
   const series = useMemo(
     () => monthlyPairs(recentYearMonths(thisMonth, MONTHS_SHOWN), byMonth, (month) => ({ first: month.earned, second: month.paid }))
       .map((row) => ({ date: row.month, label: formatMonthShort(row.month, locale), income: row.first, expenses: row.second })),
@@ -58,15 +50,16 @@ export function PayrollGlance({ employees, activeIds, balances, today }: {
   );
   const owed = useMemo(() => toDonutSlices(
     employees
-      .filter((employee) => activeIds.has(employee.id))
+      .filter((employee) => club.activeIds.has(employee.id))
       // Under one sum owed reads as settled and gets no slice.
-      .map((employee) => ({ key: employee.id, label: employee.name, value: salaryOwed(balances[employee.id] ?? []) })),
+      .map((employee) => ({ key: employee.id, label: employee.name, value: salaryEmployeeFigures(overview, employee.id).owed })),
     { key: 'other', label: tg('other') },
     (employeeId) => router.push(employeeSalaryHref(employeeId)),
-  ), [activeIds, balances, employees, router, tg]);
-  const owedTotal = owed.reduce((sum, slice) => sum + slice.value, 0);
+  ), [club.activeIds, employees, overview, router, tg]);
+  // The slices add up to the club's total due (SAL-R20): the same figure as the headline card.
+  const owedTotal = club.activeDue;
 
-  const current = byMonth.get(thisMonth);
+  const current = club.thisMonth;
   const hasHistory = series.some((row) => row.income > 0 || row.expenses > 0);
   if (!hasHistory && owedTotal === 0) return null;
 

@@ -55,7 +55,7 @@ const uzs = (amount: number) => `${formatCurrency(amount)} UZS`;
 function render(entry: Partial<EntryFormState> = {}, state: Partial<typeof sources.current> = {}) {
   sources.current = { holdings: HOLDINGS, loading: false, error: false, ...state };
   const props: OperationsFormsProps = {
-    employees: [employee], balances: {}, loans: {}, today: '2026-12-08', isOwner: false, loading: false, loadError: false,
+    employees: [employee], figures: {}, today: '2026-12-08', isOwner: false, loading: false, loadError: false,
     savingTarget: null, setupMode: 'new', entrySelected: employee, selectedEmployee: null,
     employeeForm, setEmployeeForm: () => {}, entryForm: { ...entryForm, ...entry }, setEntryForm: () => {},
     entryError: '', employeeError: '', onSetupModeChange: () => {}, onSelectSetupEmployee: () => {}, onOpenEntry: () => {}, onSubmit: () => {},

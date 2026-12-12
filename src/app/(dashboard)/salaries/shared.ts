@@ -1,7 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { DEFAULT_KPI_BASIS, isEmployeeLoan, isSalaryAdvance, type KpiBasis, type SalaryEmployeeStatus, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
+import { DEFAULT_KPI_BASIS, isEmployeeLoan, isSalaryAdvance, type KpiBasis, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
+import type { SalaryRateSummary } from '@/lib/calculations/salaryOverview';
 import { formatCurrency } from '@/lib/formatters';
 import { isSalaryErrorCode, type SalaryErrorCode } from '@/app/api/salaries/errors';
 import { mutateFinanceRequest } from '@/lib/supabase/client';
@@ -41,15 +42,7 @@ export type SavingTarget = 'entry' | 'employee' | 'deactivate' | 'delete';
 export type DeletionTarget = { id: string; employeeId: string; kind: 'entry' | 'rate' | 'employee'; label: string; unpaid?: number; advance?: number };
 
 /** Rate shown for an employee, the rate in force today, and the resulting status. */
-export interface EmployeeRateSummary {
-  current: SalaryRate | undefined;
-  display: SalaryRate | undefined;
-  status: SalaryEmployeeStatus;
-  /** Future date this employee is due to stop accruing, if one is set. */
-  deactivatesOn: string | undefined;
-  /** First day without accrual for an employee who is inactive now. */
-  deactivatedFrom: string | undefined;
-}
+export type EmployeeRateSummary = SalaryRateSummary;
 
 export class SalaryRequestError extends Error {
   constructor(message: string, readonly code: SalaryErrorCode | null) {

@@ -225,6 +225,8 @@ export interface OwnerWithdrawal {
   paid_from_collected?: boolean;
   /** The business day the money left collected money (218); null for a month-profit withdrawal. */
   taken_on?: string | null;
+  /** The Owner Profit form's request id (222), shared by the rows one save wrote; null before 222 and on older calls. */
+  request_id?: string | null;
 }
 
 /**

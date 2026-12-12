@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Banknote, Building2, CalendarCheck, Gift, HandCoins, ShieldAlert, Users, Wallet } from 'lucide-react';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -24,30 +24,14 @@ import {
 } from '@/components/PresentationFoundation';
 import { SalariesSkeleton, salaryHistoryMetricGridClassName, salaryMetricGridClassName } from './SalariesSkeleton';
 import { scrollBehavior } from '@/lib/scroll';
-import { loadSalaries, loadSalaryEntries } from '@/lib/supabase/salaries';
 import {
-  applySalaryPaymentChanges,
-  calculateSalaries,
-  combineSalaryMonths,
-  deactivatedFrom,
   deactivationCancelsRates,
-  displayedRate,
   earliestActivationDate,
   earliestDeactivationDate,
-  employeeLoans,
-  employeeStatus,
-  maxSalaryPayment,
-  rateInForce,
-  salaryAdvancesPaid,
-  salaryEarnings,
-  salaryOwed,
-  salaryPaymentsBySource,
-  scheduledDeactivation,
-  shownSalaryBalance,
   type KpiBasis,
   type SalaryEmployee,
 } from '@/lib/calculations/salaries';
-import { outstandingDebtSplit } from '@/lib/calculations/shortageCharges';
+import { salaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
@@ -56,7 +40,7 @@ import { canAccessFeature } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
-import { useClubQuery } from '@/lib/useClubQuery';
+import { useSalaryOverview } from '@/lib/useSalaryOverview';
 import { mergeUntouchedFields } from '@/lib/formMerge';
 import { EmployeeEditDialog, employeeEditChanges, employeeEditState, withLandedEmployeeChange, type EmployeeEditState } from './EmployeeEditDialog';
 import { EmployeesView } from './EmployeesView';
@@ -68,15 +52,12 @@ import {
   postSalary,
   useSalaryText,
   type DeletionTarget,
-  type EmployeeRateSummary,
   type EntryKind,
   type HistoryKindFilter,
   type SalaryView,
   type SavingTarget,
   type SetupMode,
 } from './shared';
-
-const emptyData: Awaited<ReturnType<typeof loadSalaries>> = { employees: [], rates: [], entries: [], deleterNames: {}, monthlyProfit: [], dailyIncome: [], dailyBarIncome: [] };
 
 const VIEW_PATHS: Record<SalaryView, string> = { employees: '/salaries/employees', operations: '/salaries/operations', history: '/salaries/history' };
 const SALARY_VIEWS = Object.keys(VIEW_PATHS) as SalaryView[];
@@ -136,19 +117,9 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const newEmployeeDraft = useRef<EmployeeFormState | null>(null);
   // What the setup form was last filled with for the selected employee.
   const employeeFormBaseline = useRef<EmployeeFormState | null>(null);
-  // Shared by full loads and the entries-only reload so only the latest lands.
-  const generation = useRef(0);
-  // The loader reads the day through a ref so a rollover does not make it a
-  // new loader (which would show the skeleton and disable the forms).
-  const todayRef = useRef(today);
-  useEffect(() => { todayRef.current = today; }, [today]);
-  const loadAll = useCallback(() => {
-    generation.current += 1;
-    return loadSalaries(clubId, todayRef.current);
-  }, [clubId]);
-  const salaries = useClubQuery(loadAll, emptyData);
-  const { data, setData, loading, reload } = salaries;
-  const loadError = salaries.error;
+  // Every salary figure on the page comes from this one overview (SAL-R16 to R30).
+  // An entry write re-reads only the entries and re-derives it (`reloadEntries`, SAL-R30).
+  const { overview, loading, error: loadError, reload, reloadEntries } = useSalaryOverview(clubId, { throughDate: today, employeeId });
   // When the business day rolls over, dates still on the old day follow it;
   // edited dates are kept. Balances are re-read for the new day in place.
   useBusinessRollover(today, (previousDay, nextDay) => {
@@ -156,62 +127,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
     setEmployeeForm((form) => (form.date === previousDay ? { ...form, date: nextDay } : form));
     void reload({ silent: true });
   });
-  const balances = useMemo(() => calculateSalaries({ ...data, throughDate: today }), [data, today]);
-  // One pass per employee instead of re-filtering every rate on each lookup.
-  const summaries = useMemo(() => new Map<string, EmployeeRateSummary>(data.employees.map((employee) => {
-    const display = displayedRate(data.rates, employee.id, today);
-    return [employee.id, { current: rateInForce(data.rates, employee.id, today), display, status: employeeStatus(employee, display, today), deactivatesOn: scheduledDeactivation(data.rates, employee.id, today), deactivatedFrom: deactivatedFrom(data.rates, employee.id, today) }];
-  })), [data.employees, data.rates, today]);
-  // Hidden employees stay in `data` for the KPI calculation above, which their
-  // fixed pay is part of, but leave every list, total and history.
-  const employees = useMemo(() => data.employees.filter((e) => !e.deleted_at), [data.employees]);
-  const shownRates = useMemo(() => { const ids = new Set(employees.map((e) => e.id)); return data.rates.filter((r) => ids.has(r.employee_id)); }, [data.rates, employees]);
-  const shownEntries = useMemo(() => { const ids = new Set(employees.map((e) => e.id)); return data.entries.filter((e) => ids.has(e.employee_id)); }, [data.entries, employees]);
+  const { ledger, summaries, employees, club, history } = overview;
   const historyEmployee = employees.find((employee) => employee.id === employeeId);
-  const upcomingCount = employees.filter((e) => summaries.get(e.id)?.status === 'upcoming').length;
-  const activeCount = employees.filter((e) => summaries.get(e.id)?.current?.active).length;
-  const activeIds = useMemo(() => new Set(employees.filter((e) => summaries.get(e.id)?.display?.active).map((e) => e.id)), [employees, summaries]);
-  // Deactivated staff keep their balance on their card but stay out of the club's total due.
-  const due = employees
-    .filter((e) => summaries.get(e.id)?.display?.active)
-    // Under one sum owed reads as settled and adds nothing.
-    .reduce((sum, e) => sum + salaryOwed(balances[e.id] ?? []), 0);
-  // Without an employee in the route, history covers the whole club.
-  const historyMonths = useMemo(() => (employeeId
-    ? balances[employeeId] ?? []
-    : combineSalaryMonths(Object.fromEntries(employees.map((e) => [e.id, balances[e.id] ?? []])))), [balances, employeeId, employees]);
-  // Employee cards show the current business month, so their payment split is this month's too.
-  const paidBySource = useMemo(() => salaryPaymentsBySource(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today), [data.entries, today]);
-  // The part of this month's payments made as advances, shown under Paid in the balance modal.
-  const advancesPaid = useMemo(() => salaryAdvancesPaid(data.entries, `${today.slice(0, 7)}-01`, today), [data.entries, today]);
-  // What each employee still owes on loans (209) and bar shortages charged to them (215), through today.
-  const loans = useMemo(() => employeeLoans(data.entries, today), [data.entries, today]);
-  // The same debt split into loans and shortages, repayments taking the oldest first.
-  const debtSplit = useMemo(() => outstandingDebtSplit(data.entries, today), [data.entries, today]);
-  // The part of this month's Paid that was taken from salary to repay a loan: no cash left a till for it.
-  const loanRepaidFromSalary = useMemo(() => Object.fromEntries(Object.entries(employeeLoans(data.entries.filter((entry) => entry.date >= `${today.slice(0, 7)}-01`), today))
-    .map(([id, totals]) => [id, totals.repaidFromSalary])), [data.entries, today]);
-  // This business month's salary cost across the club, history view aside.
-  const thisMonth = historyMonths.find((month) => month.month === today.slice(0, 7));
-
-  // An entry changes only entries and, for payments, the linked salary expense;
-  // that expense's effect on earned profit is applied locally instead of
-  // reloading employees, rates and the whole profit snapshot. It merges into
-  // the query's data, so it stays outside useClubQuery and shares `generation`
-  // with full loads: a newer full load discards it. The write already
-  // succeeded, so a failed refresh falls back to a silent full reload rather
-  // than a page-level load error that would disable the forms.
-  const reloadEntries = useCallback(async () => {
-    const request = ++generation.current;
-    try {
-      const { entries, deleterNames } = await loadSalaryEntries(clubId, today);
-      if (request === generation.current) {
-        setData((previous) => ({ ...previous, entries, deleterNames: { ...previous.deleterNames, ...deleterNames }, monthlyProfit: applySalaryPaymentChanges(previous.monthlyProfit, previous.entries, entries) }));
-      }
-    } catch {
-      if (request === generation.current) await reload({ silent: true });
-    }
-  }, [clubId, reload, setData, today]);
 
   const employeeFormFor = useCallback((employee: SalaryEmployee | null): EmployeeFormState => {
     const rate = employee ? summaries.get(employee.id)?.display : undefined;
@@ -234,13 +151,13 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   // Employees, a pencil edit, a deleted rate) must reach it, or its next save
   // would write the old values back. Fields being typed in are kept.
   useEffect(() => {
-    const employee = selectedEmployee && data.employees.find((row) => row.id === selectedEmployee.id);
+    const employee = selectedEmployee && ledger.employees.find((row) => row.id === selectedEmployee.id);
     if (!employee) return;
     const fresh = employeeFormFor(employee);
     const baseline = employeeFormBaseline.current ?? fresh;
     employeeFormBaseline.current = fresh;
     setEmployeeForm((form) => (form.id === fresh.id ? mergeUntouchedFields(form, baseline, fresh) : form));
-  }, [data.employees, employeeFormFor, selectedEmployee]);
+  }, [ledger.employees, employeeFormFor, selectedEmployee]);
 
   // Forms are rendered inline, so selecting an employee or switching a
   // segmented option never scrolls the page.
@@ -291,27 +208,29 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       setError(tc('invalidAmount'));
       return;
     }
+    // The employee's balance and debts as the page shows them.
+    const target = salaryEmployeeFigures(overview, targetEmployee?.id);
     // Only a plain payment is capped at the balance; an advance is paid before it is earned.
     // The cap is the balance in whole sums, as shown, so the exact shown balance can be paid.
     if (dialog === 'entry' && entryForm.kind === 'payment') {
-      const max = maxSalaryPayment(balances[targetEmployee!.id] ?? []);
+      const max = target.maxPayment;
       if (amount > max) {
         setError(t('paymentExceedsBalance', { max: formatCurrency(max), currency: tc('currency') }));
         return;
       }
     }
-    if (dialog === 'entry' && entryForm.kind === 'loan_repayment' && entryForm.date < (loans[targetEmployee!.id]?.since ?? '')) {
+    if (dialog === 'entry' && entryForm.kind === 'loan_repayment' && entryForm.date < target.loans.since) {
       setError(t('loanRepaymentBeforeLoan'));
       return;
     }
     // A repayment is capped at what the employee owes (loans and bar shortages); taken from salary, also at the salary owed.
     if (dialog === 'entry' && entryForm.kind === 'loan_repayment') {
-      const outstanding = loans[targetEmployee!.id]?.outstanding ?? 0;
+      const outstanding = target.loans.outstanding;
       if (amount > outstanding) {
         setError(t('loanRepaymentExceeds', { max: formatCurrency(outstanding), currency: tc('currency') }));
         return;
       }
-      const max = maxSalaryPayment(balances[targetEmployee!.id] ?? []);
+      const max = target.maxPayment;
       if (entryForm.repaid_from === 'salary' && amount > max) {
         setError(t('loanRepaymentExceedsSalary', { max: formatCurrency(max), currency: tc('currency') }));
         return;
@@ -368,7 +287,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   function openEmployeeEdit(employee: SalaryEmployee) {
     if (!isOwner || saving) return;
     setEditError('');
-    setEmployeeEdit(employeeEditState(employee, summaries.get(employee.id)?.display, { rates: data.rates, today }));
+    setEmployeeEdit(employeeEditState(employee, summaries.get(employee.id)?.display, { rates: ledger.rates, today }));
   }
 
   // Role, salary and KPI are separate owner actions (each logged and announced
@@ -427,10 +346,10 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
     if (mutating.current || !isOwner) return;
     if (active) {
       setActivationError('');
-      setActivation({ employee, date: today, earliest: earliestActivationDate(employee, data.rates, today) });
+      setActivation({ employee, date: today, earliest: earliestActivationDate(employee, ledger.rates, today) });
       return;
     }
-    const earliest = earliestDeactivationDate(employee, data.rates);
+    const earliest = earliestDeactivationDate(employee, ledger.rates);
     setDeactivationError('');
     setDeactivation({ employee, earliest, date: summaries.get(employee.id)?.deactivatesOn ?? (today > earliest ? today : earliest) });
   }
@@ -452,7 +371,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   function deactivationHint(employeeId: string, date: string) {
     const hints = [
       date < today && t('deactivationBackdatedHelp'),
-      deactivationCancelsRates(data.rates, employeeId, date) && t('deactivationCancelsRatesHelp'),
+      deactivationCancelsRates(ledger.rates, employeeId, date) && t('deactivationCancelsRatesHelp'),
     ].filter(Boolean);
     return hints.length > 0 ? hints.join(' ') : undefined;
   }
@@ -479,7 +398,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
 
   function requestEmployeeDeletion(employee: SalaryEmployee) {
     // A settled balance (under one sum either way) is neither unpaid nor an advance.
-    const balance = shownSalaryBalance(balances[employee.id] ?? []);
+    const balance = salaryEmployeeFigures(overview, employee.id).balance;
     requestDeletion({ id: employee.id, employeeId: employee.id, kind: 'employee', label: employee.name, unpaid: balance > 0 ? balance : undefined, advance: balance < 0 ? -balance : undefined });
   }
 
@@ -513,22 +432,18 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const historyDeactivation = historySummary?.deactivatedFrom ? `${t('deactivatedFrom')} ${formatDateOnly(historySummary.deactivatedFrom, locale)}`
     : historySummary?.deactivatesOn ? `${t('deactivatesOn')} ${formatDateOnly(historySummary.deactivatesOn, locale)}` : '';
   const pageTitle = employeeId ? historyEmployee?.name ?? t('history') : t(view === 'employees' ? 'employees' : view === 'history' ? 'history' : 'dailyOperations');
-  // Club-wide due keeps one employee's overpayment from hiding what another is owed.
-  // One employee's negative balance is an advance, shown like on their card.
-  // Under one sum either way reads as settled (0).
-  const dueValue = view === 'history' && employeeId ? shownSalaryBalance(historyMonths) : due;
+  // Club-wide due keeps one employee's overpayment from hiding what another is owed and
+  // leaves deactivated staff out (SAL-R20). One employee's negative balance is an advance,
+  // shown like on their card (SAL-R21). Under one sum either way reads as settled (0).
+  const dueValue = view === 'history' ? history.due : club.activeDue;
   const isAdvance = dueValue < 0;
-  const historyTotals = salaryEarnings(historyMonths);
+  const historyTotals = history.totals;
   // One employee's debt, or every shown employee's on the club-wide history: loans (209) and
   // bar shortages charged to them (215). The card appears once anything was ever owed.
-  const historyLoan = (employeeId ? (historyEmployee ? [historyEmployee] : []) : employees).reduce((sum, employee) => ({
-    given: sum.given + (loans[employee.id]?.given ?? 0),
-    shortagesCharged: sum.shortagesCharged + (loans[employee.id]?.shortagesCharged ?? 0),
-    outstanding: sum.outstanding + (loans[employee.id]?.outstanding ?? 0),
-    owedLoans: sum.owedLoans + (debtSplit[employee.id]?.loans ?? 0),
-    owedShortages: sum.owedShortages + (debtSplit[employee.id]?.shortages ?? 0),
-  }), { given: 0, shortagesCharged: 0, outstanding: 0, owedLoans: 0, owedShortages: 0 });
-  const everOwed = historyLoan.given + historyLoan.shortagesCharged > 0;
+  const historyLoan = history.debt;
+  const everOwed = history.everOwed;
+  // This business month's salary cost (SAL-R22).
+  const thisMonth = history.thisMonth;
   const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
 
   return (
@@ -610,8 +525,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           <MetricCard
             href={view === 'employees' ? undefined : '/salaries/employees'}
             label={t('activeEmployees')}
-            value={String(activeCount)}
-            trendLabel={upcomingCount ? t('upcomingCount', { count: upcomingCount }) : undefined}
+            value={String(club.activeCount)}
+            trendLabel={club.upcomingCount ? t('upcomingCount', { count: club.upcomingCount }) : undefined}
             icon={Users}
             loading={loading}
           />
@@ -649,8 +564,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       {canEdit && view === 'operations' && (
         <OperationsForms
           employees={employees}
-          balances={balances}
-          loans={loans}
+          figures={overview.byEmployee}
           today={today}
           isOwner={isOwner}
           loading={loading}
@@ -675,20 +589,16 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       {view === 'employees' && loading && !loadError && <PayrollGlanceSkeleton />}
 
       {view === 'employees' && !loading && !loadError && (
-        <PayrollGlance employees={employees} activeIds={activeIds} balances={balances} today={today} />
+        <PayrollGlance overview={overview} />
       )}
 
       {view === 'employees' && (
         <EmployeesView
           employees={employees}
           summaries={summaries}
-          month={today.slice(0, 7)}
-          balances={balances}
-          paidBySource={paidBySource}
-          advancesPaid={advancesPaid}
-          loans={loans}
-          debtSplit={debtSplit}
-          loanRepaidFromSalary={loanRepaidFromSalary}
+          month={overview.month}
+          figures={overview.byEmployee}
+          inactiveDue={club.inactiveDue}
           loading={loading}
           loadError={loadError}
           isOwner={isOwner}
@@ -704,11 +614,11 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           employeeId={employeeId}
           historyEmployee={historyEmployee}
           employees={employees}
-          rates={shownRates}
-          entries={shownEntries}
-          deleterNames={data.deleterNames}
-          months={historyMonths}
-          balances={balances}
+          rates={overview.rates}
+          entries={overview.entries}
+          deleterNames={ledger.deleterNames}
+          history={history}
+          figures={overview.byEmployee}
           loading={loading}
           loadError={loadError}
           isOwner={isOwner}

@@ -321,6 +321,26 @@ function recordDoBlockRemovals(r: Recorder, block: string) {
     recordStatement(r, block.slice(match.index, end === -1 ? undefined : end).trim());
   }
   r.dropsOnly = false;
+  recordGuardedConstraints(r, block);
+}
+
+/**
+ * A DO block that adds a constraint only when that same constraint is missing,
+ * `if not exists (... conname = 'x' ...) then alter table t add constraint x ...`,
+ * leaves it in place either way, so the constraint counts as created there.
+ */
+function recordGuardedConstraints(r: Recorder, block: string) {
+  for (const guard of block.matchAll(/\bif\s+not\s+exists\s*\(/gi)) {
+    const open = guard.index + guard[0].length - 1;
+    const condition = balanced(block, open);
+    if (condition === null) continue;
+    const then = /^\s*then\s+(alter\s+table\s[^;]*)/i.exec(block.slice(open + condition.length + 2));
+    const m = then && re(String.raw`^alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(${QNAME})\s+add\s+constraint\s+(${IDENT})`).exec(then[1]);
+    if (!m) continue;
+    const name = ident(m[2]);
+    const names = new RegExp(String.raw`\b(?:conname|constraint_name)\s*=\s*'${name.replace(/[$]/g, '\\$&')}'`, 'i');
+    if (names.test(condition)) r.object('create', { kind: 'constraint', table: qualify(m[1]), name });
+  }
 }
 
 /** Indexes are keyed by name alone (a drop does not name the table) but remember their table. */

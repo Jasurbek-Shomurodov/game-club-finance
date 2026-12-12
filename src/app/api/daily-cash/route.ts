@@ -76,6 +76,8 @@ export async function DELETE(request: Request) {
 const INCOME_FIELDS = ['cashIncome', 'terminalIncome', 'cardIncome', 'playstationIncome'] as const;
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const NOTICE_COLUMNS = 'date, cash_income, terminal_income, card_income, playstation_income, comment';
+/** The page's limit; the table refuses longer comments too (migration 221). */
+const COMMENT_MAX_LENGTH = 300;
 
 type IncomeEntry = IncomeNoticeRow & { comment: string | null };
 
@@ -83,7 +85,9 @@ type IncomeEntry = IncomeNoticeRow & { comment: string | null };
  * Saves a correction to a daily income entry and tells the club group what
  * changed. The update runs as the signed-in user, so RLS decides who may edit
  * (owners always, admins within their edit window); a refused or missing row
- * is a 404 and sends nothing, like a deletion.
+ * is a 404 and sends nothing, like a deletion. An entry whose four incomes
+ * are all zero is saved: it is how a day with no Game Club income is closed
+ * (TG-R56).
  */
 export async function PATCH(request: Request) {
   const supabase = await createClient();
@@ -96,6 +100,7 @@ export async function PATCH(request: Request) {
     || typeof body.date !== 'string' || !isIsoDate(body.date)
     || !INCOME_FIELDS.every((field) => isAmount(body[field]))
     || (body.comment !== null && typeof body.comment !== 'string')
+    || (typeof body.comment === 'string' && body.comment.trim().length > COMMENT_MAX_LENGTH)
   ) return errorResponse('INVALID_REQUEST');
   const clubId = body.clubId;
   const entryId = body.entryId;

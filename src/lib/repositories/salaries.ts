@@ -1,9 +1,16 @@
-import { createClient } from '@/lib/supabase/client';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import type { SalaryDailyIncome, SalaryEmployee, SalaryEntry, SalaryProfitMonth, SalaryRate } from '@/lib/calculations/salaries';
+import type { SalaryLedger } from '@/lib/calculations/salaryOverview';
 
-type Db = ReturnType<typeof createClient>;
+/**
+ * The salary repository: the only reader of the salary tables and the salary
+ * profit RPCs for the Salaries figures. The caller passes the client (browser,
+ * cookie server or service role), so one function serves every surface.
+ */
+export type SalaryDb = Pick<SupabaseClient, 'from' | 'rpc'>;
+type Db = SalaryDb;
 
 type PaidFromMark = { id: string; salary_entry_id: string; paid_from_reserve: boolean; paid_from_collected: boolean };
 
@@ -56,8 +63,12 @@ async function dailyBarIncomeQuery(db: Db, clubId: string, throughDate: string):
   }
 }
 
-export async function loadSalaries(clubId: string, throughDate: string) {
-  const db = createClient();
+/**
+ * The whole salary ledger of a club through `throughDate`. Fails closed: a
+ * failed employees, rates, entries, profit snapshot or deleter-names read
+ * throws instead of showing partial payroll.
+ */
+export async function fetchSalaryLedger(db: Db, clubId: string, throughDate: string): Promise<SalaryLedger> {
   const [employees, rates, entries, profit, dailyBarIncome] = await Promise.all([
     fetchAllRows<SalaryEmployee>(() => db.from('salary_employees').select('*').eq('club_id', clubId).order('id')),
     fetchAllRows<SalaryRate>(() => db.from('salary_rates').select('*').eq('club_id', clubId).order('id')),
@@ -78,8 +89,7 @@ export async function loadSalaries(clubId: string, throughDate: string) {
 }
 
 /** Entries only: after recording or deleting an entry, employees, rates and profit are unchanged. */
-export async function loadSalaryEntries(clubId: string, throughDate: string): Promise<{ entries: SalaryEntry[]; deleterNames: Record<string, string> }> {
-  const db = createClient();
+export async function fetchSalaryEntries(db: Db, clubId: string, throughDate: string): Promise<{ entries: SalaryEntry[]; deleterNames: Record<string, string> }> {
   const result = await entriesQuery(db, clubId, throughDate);
   if (result.error) throw result.error;
   const entries = result.data ?? [];

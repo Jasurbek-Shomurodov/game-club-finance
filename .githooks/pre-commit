@@ -17,6 +17,10 @@ if [ -z "$code" ]; then
   exit 0
 fi
 
+# Listed here, before moving into the snapshot: the snapshot is not the
+# repository, so `git diff --cached` there sees nothing staged.
+staged_src=$(git diff --cached --name-only --diff-filter=ACMR -- 'src/*' | grep -E '\.(ts|tsx|json)$' || true)
+
 . "$(dirname "$0")/snapshot.sh"
 snapshot_index
 cd "$SNAPSHOT"
@@ -35,7 +39,7 @@ if printf '%s\n' "$staged" | grep -Eq "$all_tests"; then
   echo "pre-commit: unit tests (all: a migration or the test setup changed)"
   "$bin/vitest" run
 else
-  src=$(git diff --cached --name-only --diff-filter=ACMR -- 'src/*' | grep -E '\.(ts|tsx|json)$' || true)
+  src=$staged_src
   if [ -n "$src" ]; then
     echo "pre-commit: unit tests related to the staged files"
     # shellcheck disable=SC2086

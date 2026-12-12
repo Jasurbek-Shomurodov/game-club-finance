@@ -158,8 +158,20 @@ describe('PATCH /api/daily-cash', () => {
     expect((await patch({ ...edit, cashIncome: -1 })).status).toBe(400);
     expect((await patch({ ...edit, date: '24.10.2026' })).status).toBe(400);
     expect((await patch({ ...edit, date: '2999-01-01' })).status).toBe(400);
+    expect((await patch({ ...edit, comment: 'x'.repeat(301) })).status).toBe(400);
     expect(updateSpy).not.toHaveBeenCalled();
     expect(mocks.recollect).not.toHaveBeenCalled();
+  });
+
+  it('saves an entry whose four incomes are all zero: it closes a day with no Game Club income (TG-R56)', async () => {
+    const { updateSpy } = mockUpdate();
+    const response = await patch({ ...edit, cashIncome: 0, terminalIncome: 0, cardIncome: 0, playstationIncome: 0, comment: 'nothing today' });
+    expect(response.status).toBe(200);
+    expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({
+      cash_income: 0, terminal_income: 0, card_income: 0, playstation_income: 0,
+    }));
+    // A comment of exactly 300 characters still saves.
+    expect((await patch({ ...edit, comment: 'x'.repeat(300) })).status).toBe(200);
   });
 
   describe('money freed for an earlier closed day', () => {

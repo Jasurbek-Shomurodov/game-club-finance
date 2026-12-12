@@ -39,6 +39,24 @@ describe('migration probes', () => {
     )).toEqual([[{ kind: 'type', name: 'public.r' }, { kind: 'enumValue', type: 'public.r', value: 'b' }], []]);
   });
 
+  it('probes a constraint a DO block adds only when that same constraint is missing', () => {
+    expect(build(
+      'create table t (n int);',
+      `do $$ begin
+         if not exists (select 1 from pg_catalog.pg_constraint where conrelid = 'public.t'::regclass and conname = 't_n_check') then
+           alter table public.t add constraint t_n_check check (n >= 0) not valid;
+         end if;
+         if not exists (select 1 from pg_constraint where conname = 'other') then
+           alter table public.t add constraint t_other check (n < 10);
+         end if;
+         if true then alter table public.t add constraint t_maybe check (n <> 5); end if;
+       end $$;`,
+    )).toEqual([
+      [{ kind: 'relation', name: 'public.t' }, { kind: 'column', table: 'public.t', column: 'n' }],
+      [{ kind: 'constraint', table: 'public.t', name: 't_n_check' }],
+    ]);
+  });
+
   it('probes a function by signature once and by body hash when a later migration redefines it', () => {
     const fn = (body: string) => `create or replace function public.f(p_id uuid, p_at timestamptz default now(), out total numeric(12,2)) returns numeric language sql as $$${body}$$;`;
     expect(build(fn(' select 1 '), '', fn(' select 2 '), fn(' select 2 '))).toEqual([[], [], [], []]);

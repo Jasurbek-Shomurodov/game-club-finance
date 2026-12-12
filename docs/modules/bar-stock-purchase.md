@@ -6,7 +6,7 @@
 | Area and nav | Bar (`system-design.md` §1); tab "Stock Purchase" of the bar tab row (`useSectionTabs('bar')`) |
 | Who | Feature `stock_purchase` (`src/lib/permissions.ts`; owner and admin by default; a viewer without it is redirected). Owner and admin record and delete purchases. A member granted the feature without owner/admin role sees a read-only page |
 | Code | `src/app/(dashboard)/stock-purchase/` (`StockPurchasePage.tsx`, `StockPurchaseSkeleton.tsx`, `loading.tsx`, `page.tsx`); `src/components/stock-purchase/PurchaseHistoryFilters.tsx`, `PurchaseSpendingSummary.tsx`; `src/lib/supabase/stockPurchases.ts`, `src/lib/supabase/products.ts`, `src/lib/supabase/barProductSales.ts`, `src/lib/calculations/purchaseHistory.ts`, `src/lib/calculations/productSales.ts`, `src/lib/calculations/stock.ts`, `src/lib/productWrites.ts`, `src/lib/stockWriteErrors.ts`; `src/lib/supabase/moneyCollections.ts`, `src/lib/calculations/collectedMoney.ts` (paying from collected bar money); `migrations/203_stock_purchases_from_collected_bar.sql` |
-| Verified against | Commit `4ed28ef`, 2026-11-30 |
+| Verified against | Commit `4ed28ef`, 2026-11-30; database feature check (PUR-R46, migration 220), 2026-12-13 |
 
 ## Purpose
 
@@ -81,6 +81,7 @@ Records bar stock bought (units, unit cost, how it was paid) so live stock and t
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | PUR-R34 | Without `stock_purchase` the shell redirects away (viewer default); the database refuses `record_stock_purchase` for a viewer. | `src/lib/permissions.ts`, RPC | `e2e: AUTH-003` |
+| PUR-R46 | The database needs the `stock_purchase` feature too (migration 220, qa 2026-12-12): every `record_stock_purchase` signature (203's overload, which the 120 signature calls, and the 034 signature without a request id) and `delete_stock_purchase` refuse (42501) a caller without it, after the role check: an admin whose Team access leaves Stock Purchase out, and a non-member (whose null role the 034 signature and the delete let through before). Owners always have it. A retried request id still answers its first purchase. | migration 220 (`record_stock_purchase`, `delete_stock_purchase`) | `src/lib/supabase/stockPurchaseFeatureCheckMigration.test.ts` |
 | PUR-R35 | `canWrite` is owner or admin: others get a disabled form, no delete controls and no suggestions. Suggestions also need a stock-count read feature (`canReadStockCounts`). | `StockPurchasePage.tsx` | gap |
 | PUR-R36 | Admins enter each receipt's actual cost; only the owner changes the catalog cost directly (Products). The RPC computes the weighted average; admins cannot rewrite an existing receipt. | RPC `record_stock_purchase`, migration 058 | `src/lib/supabase/costPricePermissions.test.ts` |
 | PUR-R37 | Every read (products, filter catalog, spending, purchases, sales) is `.eq('club_id', selectedClubId)`; rows answering for a previous club are never shown (`clubId` stamped on each result). | `StockPurchasePage.tsx` | `e2e: AUTH-003` (cross-club product read empty) |

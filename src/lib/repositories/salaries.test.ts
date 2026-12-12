@@ -3,14 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Result = { data: unknown; error: unknown };
 type Call = [string, unknown[]];
 
-const state = vi.hoisted(() => ({ db: null as unknown }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => state.db }));
-
 import { isSalaryAdvance } from '@/lib/calculations/salaries';
-import { loadSalaries, loadSalaryEntries } from './salaries';
+import { fetchSalaryEntries, fetchSalaryLedger, type SalaryDb } from './salaries';
+
+// The repository takes the client as an argument: these fakes are passed in, nothing is mocked.
+const state = { db: null as unknown };
+const client = () => state.db as SalaryDb;
 
 /**
- * A browser client whose every `from(table)` starts a fresh chainable read that
+ * A client whose every `from(table)` starts a fresh chainable read that
  * records its filters and resolves to `tables[table]` (an empty page by default).
  * The profit snapshot RPC resolves to `rpcResult`; any other RPC to `rpcs[name]`
  * (nothing by default), or throws it when it is an Error.
@@ -47,10 +48,10 @@ const deletedEntryB = { id: 'entry-3', employee_id: 'emp-1', date: '2026-10-07',
 
 beforeEach(() => { state.db = null; });
 
-describe('loadSalaries', () => {
+describe('fetchSalaryLedger', () => {
   it('scopes every table read to the club and limits entries to the through date', async () => {
     const db = fakeDb({});
-    await loadSalaries('club-1', '2026-10-25');
+    await fetchSalaryLedger(client(), 'club-1', '2026-10-25');
 
     const ledgerReads = db.reads.filter((read) => read.table !== 'profiles');
     expect(ledgerReads.map((read) => read.table).sort()).toEqual(['expenses', 'salary_employees', 'salary_entries', 'salary_rates']);
@@ -67,7 +68,7 @@ describe('loadSalaries', () => {
 
   it('asks the profit snapshot and daily bar income RPCs for the same club and date', async () => {
     const db = fakeDb({});
-    await loadSalaries('club-1', '2026-10-25');
+    await fetchSalaryLedger(client(), 'club-1', '2026-10-25');
     expect(db.rpc).toHaveBeenCalledTimes(2);
     expect(db.rpc).toHaveBeenCalledWith('get_salary_profit_snapshot', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
     expect(db.rpc).toHaveBeenCalledWith('get_salary_daily_bar_income', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
@@ -76,7 +77,7 @@ describe('loadSalaries', () => {
   it('returns the daily bar income rows (214)', async () => {
     const rows = [{ date: '2026-10-05', amount: 120_000 }, { date: '2026-10-06', amount: 80_000 }];
     fakeDb({}, { data: {}, error: null }, { get_salary_daily_bar_income: { data: rows, error: null } });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ dailyBarIncome: rows });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ dailyBarIncome: rows });
   });
 
   it.each([
@@ -86,7 +87,7 @@ describe('loadSalaries', () => {
     ['a thrown request', new Error('network down')],
   ])('has no daily bar income, and still loads the page, on %s', async (_label, result) => {
     fakeDb({ salary_employees: { data: [employee], error: null } }, { data: {}, error: null }, { get_salary_daily_bar_income: result });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ employees: [employee], dailyBarIncome: [] });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ employees: [employee], dailyBarIncome: [] });
   });
 
   it('returns the rows with the RPC month balances and daily income', async () => {
@@ -101,7 +102,7 @@ describe('loadSalaries', () => {
       { data: { monthlyBalances, dailyGameClubIncome }, error: null },
     );
 
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toEqual({
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toEqual({
       employees: [employee],
       rates: [liveRate],
       entries: [liveEntry],
@@ -115,16 +116,16 @@ describe('loadSalaries', () => {
   it('defaults month balances and daily income to empty when the RPC payload lacks them', async () => {
     // Before migration 134 the payload has no dailyGameClubIncome.
     fakeDb({}, { data: { monthlyBalances: [{ period_month: '2026-10-01' }] }, error: null });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({
       monthlyProfit: [{ period_month: '2026-10-01' }],
       dailyIncome: [],
     });
 
     fakeDb({}, { data: {}, error: null });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ monthlyProfit: [], dailyIncome: [] });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ monthlyProfit: [], dailyIncome: [] });
 
     fakeDb({}, { data: null, error: null });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toEqual({
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toEqual({
       employees: [], rates: [], entries: [], deleterNames: {}, monthlyProfit: [], dailyIncome: [], dailyBarIncome: [],
     });
   });
@@ -136,7 +137,7 @@ describe('loadSalaries', () => {
   ])('throws a failed %s read instead of showing partial payroll', async (table) => {
     const error = { code: '42501', message: `denied ${table}` };
     const db = fakeDb({ [table]: { data: null, error } });
-    await expect(loadSalaries('club-1', '2026-10-25')).rejects.toBe(error);
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).rejects.toBe(error);
     // Nothing is looked up after a failure.
     expect(db.readsOf('profiles')).toEqual([]);
   });
@@ -144,7 +145,7 @@ describe('loadSalaries', () => {
   it('throws a failed profit snapshot', async () => {
     const error = { code: 'XX000', message: 'snapshot failed' };
     fakeDb({ salary_entries: { data: [deletedEntryA], error: null } }, { data: null, error });
-    await expect(loadSalaries('club-1', '2026-10-25')).rejects.toBe(error);
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).rejects.toBe(error);
   });
 
   it('names the people who deleted rates and entries, asking for each id once', async () => {
@@ -154,7 +155,7 @@ describe('loadSalaries', () => {
       profiles: { data: [{ id: 'user-a', full_name: '  Aziz Karimov ' }, { id: 'user-b', full_name: 'Bek' }], error: null },
     });
 
-    const result = await loadSalaries('club-1', '2026-10-25');
+    const result = await fetchSalaryLedger(client(), 'club-1', '2026-10-25');
 
     // user-a deleted a rate and an entry: one id, not two.
     expect(db.readsOf('profiles')).toEqual([[['select', ['id,full_name']], ['in', ['id', ['user-a', 'user-b']]]]]);
@@ -166,12 +167,12 @@ describe('loadSalaries', () => {
       salary_entries: { data: [deletedEntryA, deletedEntryB, { ...deletedEntryB, id: 'entry-4', deleted_by: 'user-c' }], error: null },
       profiles: { data: [{ id: 'user-a', full_name: '   ' }, { id: 'user-b', full_name: null }, { id: 'user-c', full_name: 'Sardor' }], error: null },
     });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ deleterNames: { 'user-c': 'Sardor' } });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ deleterNames: { 'user-c': 'Sardor' } });
   });
 
   it('has no names when the profiles read returns nothing', async () => {
     fakeDb({ salary_entries: { data: [deletedEntryA], error: null }, profiles: { data: null, error: null } });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ deleterNames: {} });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ deleterNames: {} });
   });
 
   it('does not read profiles when nothing was deleted', async () => {
@@ -179,25 +180,25 @@ describe('loadSalaries', () => {
       salary_rates: { data: [liveRate, { id: 'rate-3' }], error: null },
       salary_entries: { data: [liveEntry, { ...liveEntry, id: 'entry-9', deleted_by: '' }], error: null },
     });
-    await expect(loadSalaries('club-1', '2026-10-25')).resolves.toMatchObject({ deleterNames: {} });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ deleterNames: {} });
     expect(db.readsOf('profiles')).toEqual([]);
   });
 
   it('throws a failed profiles read', async () => {
     const error = { code: '42501', message: 'profiles denied' };
     fakeDb({ salary_entries: { data: [deletedEntryA], error: null }, profiles: { data: null, error } });
-    await expect(loadSalaries('club-1', '2026-10-25')).rejects.toBe(error);
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).rejects.toBe(error);
   });
 });
 
-describe('loadSalaryEntries', () => {
+describe('fetchSalaryEntries', () => {
   it('reads only the club entries through the date, with their deleters', async () => {
     const db = fakeDb({
       salary_entries: { data: [liveEntry, deletedEntryA], error: null },
       profiles: { data: [{ id: 'user-a', full_name: 'Aziz' }], error: null },
     });
 
-    await expect(loadSalaryEntries('club-1', '2026-10-25')).resolves.toEqual({
+    await expect(fetchSalaryEntries(client(), 'club-1', '2026-10-25')).resolves.toEqual({
       entries: [liveEntry, deletedEntryA],
       deleterNames: { 'user-a': 'Aziz' },
     });
@@ -224,7 +225,7 @@ describe('loadSalaryEntries', () => {
         { id: 'expense-2', salary_entry_id: 'entry-6', paid_from_reserve: false, paid_from_collected: true },
       ], error: null },
     });
-    const { entries } = await loadSalaryEntries('club-1', '2026-10-25');
+    const { entries } = await fetchSalaryEntries(client(), 'club-1', '2026-10-25');
     expect(entries).toEqual([
       liveEntry,
       { ...reserve, paid_from_reserve: true, paid_from_collected: false },
@@ -246,13 +247,13 @@ describe('loadSalaryEntries', () => {
       salary_entries: { data: [liveEntry], error: null },
       expenses: { data: null, error: { code: '42501', message: 'denied' } },
     });
-    await expect(loadSalaryEntries('club-1', '2026-10-25')).resolves.toEqual({ entries: [liveEntry], deleterNames: {} });
+    await expect(fetchSalaryEntries(client(), 'club-1', '2026-10-25')).resolves.toEqual({ entries: [liveEntry], deleterNames: {} });
   });
 
   it('reads is_advance with every column, so a database before migration 197 simply has no advances', async () => {
     const advance = { ...liveEntry, id: 'entry-7', kind: 'payment', is_advance: true };
     const db = fakeDb({ salary_entries: { data: [advance, liveEntry], error: null } });
-    const { entries } = await loadSalaryEntries('club-1', '2026-10-25');
+    const { entries } = await fetchSalaryEntries(client(), 'club-1', '2026-10-25');
     // select('*') never names the column, so it cannot fail where the column is missing.
     expect(db.readsOf('salary_entries')[0]).toContainEqual(['select', ['*']]);
     expect(entries.map((entry) => isSalaryAdvance(entry))).toEqual([true, false]);
@@ -260,14 +261,14 @@ describe('loadSalaryEntries', () => {
 
   it('returns no entries and reads no profiles for an empty ledger', async () => {
     const db = fakeDb({});
-    await expect(loadSalaryEntries('club-1', '2026-10-25')).resolves.toEqual({ entries: [], deleterNames: {} });
+    await expect(fetchSalaryEntries(client(), 'club-1', '2026-10-25')).resolves.toEqual({ entries: [], deleterNames: {} });
     expect(db.readsOf('profiles')).toEqual([]);
   });
 
   it('throws a failed entries read', async () => {
     const error = { code: '42501', message: 'denied' };
     fakeDb({ salary_entries: { data: null, error } });
-    await expect(loadSalaryEntries('club-1', '2026-10-25')).rejects.toBe(error);
+    await expect(fetchSalaryEntries(client(), 'club-1', '2026-10-25')).rejects.toBe(error);
   });
 
   it('reads every page of a long ledger', async () => {
@@ -296,7 +297,7 @@ describe('loadSalaryEntries', () => {
       }),
     };
 
-    const result = await loadSalaryEntries('club-1', '2026-10-25');
+    const result = await fetchSalaryEntries(client(), 'club-1', '2026-10-25');
 
     expect(result.entries).toHaveLength(1_001);
     expect(calls[1]).toContainEqual(['range', [1_000, 1_999]]);

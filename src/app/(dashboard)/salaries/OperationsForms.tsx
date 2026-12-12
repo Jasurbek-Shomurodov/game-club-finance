@@ -21,7 +21,8 @@ import {
   StatTile,
   Textarea,
 } from '@/components/PresentationFoundation';
-import { KPI_BASES, salaryBalanceAfterPayment, settledSalaryBalance, shownSalaryBalance, type EmployeeLoanTotals, type KpiBasis, type SalaryEmployee, type SalaryMonth } from '@/lib/calculations/salaries';
+import { KPI_BASES, salaryBalanceAfterPayment, settledSalaryBalance, type KpiBasis, type SalaryEmployee } from '@/lib/calculations/salaries';
+import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
 import {
@@ -69,9 +70,8 @@ export type FormDialog = 'entry' | 'employee';
 
 export interface OperationsFormsProps {
   employees: SalaryEmployee[];
-  balances: Record<string, SalaryMonth[]>;
-  /** What each employee with a loan still owes (migration 209). */
-  loans: Record<string, EmployeeLoanTotals>;
+  /** Each employee's salary figures from the salary overview: the balance, and what they owe on loans (209) and bar shortages (215). */
+  figures: Record<string, SalaryEmployeeFigures>;
   today: string;
   isOwner: boolean;
   loading: boolean;
@@ -104,7 +104,7 @@ export function OperationsForms(props: OperationsFormsProps) {
 }
 
 function OperationForm({
-  dialog, employees, balances, loans, today, isOwner, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
+  dialog, employees, figures, today, isOwner, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
   employeeForm, setEmployeeForm, entryForm, setEntryForm, entryError, employeeError,
   onSetupModeChange, onSelectSetupEmployee, onOpenEntry, onSubmit,
 }: OperationsFormsProps & { dialog: FormDialog }) {
@@ -300,21 +300,21 @@ function OperationForm({
   }
 
   function renderEntryFields() {
-    const months = balances[selected?.id ?? ''] ?? [];
+    const own = salaryEmployeeFigures({ byEmployee: figures }, selected?.id);
     // Under one sum either way reads as settled (0), as on the employee's card.
-    const balance = shownSalaryBalance(months);
+    const balance = own.balance;
     // An advance shows where the balance lands once it is recorded (usually an advance, shown unsigned).
     // Under one sum either way it lands settled.
     const typedAmount = parseCurrencyInput(entryForm.amount);
     const after = entryForm.kind === 'advance' && selected && Number.isFinite(typedAmount) && typedAmount > 0
-      ? settledSalaryBalance(salaryBalanceAfterPayment(months, typedAmount))
+      ? settledSalaryBalance(salaryBalanceAfterPayment(own.months, typedAmount))
       : null;
     const loanKind = entryForm.kind === 'loan' || entryForm.kind === 'loan_repayment';
     return (
       <>
         {/* A negative balance is an advance, named and shown without a sign as on the employee's card. A loan form shows what is still owed on loans instead. */}
         {loanKind
-          ? <StatTile className="sm:col-span-2" variant="soft" label={t('loanOutstanding')} value={formatCurrency(loans[selected?.id ?? '']?.outstanding ?? 0)} unit={tc('currency')} tone="warning" />
+          ? <StatTile className="sm:col-span-2" variant="soft" label={t('loanOutstanding')} value={formatCurrency(own.loans.outstanding)} unit={tc('currency')} tone="warning" />
           : <StatTile className="sm:col-span-2" variant="soft" label={t(balance < 0 ? 'advance' : 'balance')} value={formatCurrency(Math.abs(balance))} unit={tc('currency')} tone="primary" />}
         {entryForm.kind !== 'absence' && (
           <Field
@@ -334,7 +334,7 @@ function OperationForm({
           </Field>
         )}
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
-          <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && (loans[selected?.id ?? '']?.since ?? '') > (selected?.joined_on ?? '') ? loans[selected!.id].since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
+          <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && own.loans.since > (selected?.joined_on ?? '') ? own.loans.since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
         {/* A loan leaves the money like a payment; it is not salary. */}
         {paysOut && (
