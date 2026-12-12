@@ -13,6 +13,7 @@ import { exchangeFlowByMethod, heldDollars, type DollarExpenseRow, type Exchange
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import {
   calculateBarMoney,
+  sumStockPurchaseCost,
   type BarSalesRow,
   type StockPurchaseCostRow,
 } from './barMoney';
@@ -99,6 +100,8 @@ export interface MoneyReportDay {
   barExpenses: number;
   /** Bar sales of the day's saved stock count; bar money, never part of `income` or `total`. */
   barSales: number;
+  /** Stock bought for the bar that day at cost (`sumStockPurchaseCost`); bar money, never part of `total`. */
+  barPurchases: number;
   activities: MoneyReportActivity[];
 }
 
@@ -121,6 +124,8 @@ export interface MoneyReport {
   barExpenses: number;
   /** Bar sales of the period's saved stock counts; never added to Game Club figures. */
   barSales: number;
+  /** Stock bought for the bar in the period at cost, as bar money left deducts it. */
+  barPurchases: number;
   /**
    * Game-club money collected minus the expenses it paid, minus what it put into
    * the owner reserve (156). The reserve is the owner's own money: dollars bought
@@ -382,6 +387,10 @@ export function buildMoneyReport(
   for (const row of barSalesRows) {
     barSalesByDate.set(row.date, (barSalesByDate.get(row.date) ?? 0) + Number(row.bar_income ?? 0));
   }
+  const barPurchasesByDate = new Map<string, number>();
+  for (const row of stockPurchaseRows) {
+    barPurchasesByDate.set(row.date, (barPurchasesByDate.get(row.date) ?? 0) + sumStockPurchaseCost([row]));
+  }
   const dates = Array.from(new Set([
     ...cashRows.map((row) => row.date),
     ...expenseRows.map((row) => row.date),
@@ -449,6 +458,7 @@ export function buildMoneyReport(
       barExpenses: dayExpenseRows
         .reduce((sum, row) => row.payment_source === 'bar' ? sum + Number(row.amount ?? 0) : sum, 0),
       barSales: barSalesByDate.get(date) ?? 0,
+      barPurchases: barPurchasesByDate.get(date) ?? 0,
       activities,
     };
 
@@ -462,6 +472,7 @@ export function buildMoneyReport(
     gameClubReservePaidExpenses,
     barExpenses,
     barSales: barMoney.barSales,
+    barPurchases: barMoney.stockPurchaseCost,
     gameClubLeft,
     barLeft,
     paymentMethods,

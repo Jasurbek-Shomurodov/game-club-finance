@@ -69,6 +69,7 @@ function emptyDay(date: string): MoneyReportDay {
     gameClubExpenses: 0,
     barExpenses: 0,
     barSales: 0,
+    barPurchases: 0,
     activities: [],
   };
 }

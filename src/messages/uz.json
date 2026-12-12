@@ -488,6 +488,7 @@
     "bar": "Bar",
     "barCashLeft": "Barda qolgan pul",
     "barSales": "Bar savdosi",
+    "barPurchases": "Bar xaridi",
     "takenByCollection": "Yig‘uvchida",
     "stillInKassa": "Admin qo‘lida qolgan",
     "openingBalance": "Oy boshidan qolgan",

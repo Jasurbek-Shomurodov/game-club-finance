@@ -1696,6 +1696,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               {t('barSales')} <Money amount={day.barSales} currency={null} className="text-gray-900" />
             </ButtonLink>
           )}
+          {/* Stock bought for the bar that day at cost: it comes out of bar money, never the day total. */}
+          {!methodFigures && day.barPurchases > 0 && (
+            <ButtonLink
+              variant="ghost"
+              size="sm"
+              className="min-h-7 gap-1.5 px-2 text-xs font-medium text-gray-600"
+              href={moneyDetailsHref('bar', { from: day.date, to: day.date })}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {t('barPurchases')} <Money amount={day.barPurchases} currency={null} className="text-gray-900" />
+            </ButtonLink>
+          )}
           {figures.barExpenses > 0 && dayFigureButton(day.date, 'barExpenses', <>{t('bar')} · {t('expenses')} <Money amount={figures.barExpenses} currency={null} className="text-gray-900" /></>)}
           {paymentCards.filter((card) => left[card.method] !== 0).map(({ method, icon: Icon, label }) => (
             dayFigureButton(day.date, method, (
@@ -2015,7 +2027,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               icon={CircleDollarSign}
               tone={toneForAmount(report.gameClubLeft, 'default')}
             />
-            {/* The bar's sales in the period (its saved stock counts), bar money never added to the Game Club figures. */}
+            {/* The bar's sales in the period (its saved stock counts), and the stock bought for it under them; bar money never added to the Game Club figures. */}
             <SummaryCard
               loading={loading}
               href={moneyDetailsHref('bar', range)}
@@ -2023,6 +2035,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               value={report.barSales}
               icon={SIDE_ICONS.bar}
               tone="success"
+              helper={report.barPurchases > 0 ? <>{t('barPurchases')}: <Money amount={report.barPurchases} /></> : undefined}
             />
             {/* The bar till now (the Collect form's figure, never below zero), the period's own bar money left under it; the period's figure alone when the till is unknown. */}
             <SummaryCard

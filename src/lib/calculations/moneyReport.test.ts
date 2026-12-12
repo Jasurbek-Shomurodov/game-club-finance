@@ -129,6 +129,7 @@ describe('money report', () => {
         gameClubExpenses: 400_000,
         barExpenses: 900_000,
         barSales: 0,
+        barPurchases: 0,
         activities: [
           {
             id: null,
@@ -312,6 +313,24 @@ describe('money report', () => {
     const byDate = new Map(report.days.map((day) => [day.date, day]));
     expect(byDate.get('2026-12-10')).toMatchObject({ barSales: 500, income: 1_000, total: 1_000 });
     expect(byDate.get('2026-12-11')).toMatchObject({ barSales: 400, income: 2_000, total: 2_000 });
+  });
+
+  it('shows the stock bought for the bar in the period and on each day, at cost, apart from the day total (REP-R87)', () => {
+    const report = buildMoneyReport(
+      [{ date: '2026-12-10', cash_income: 1_000, terminal_income: 0, card_income: 0 }],
+      [],
+      [],
+      [],
+      [
+        { date: '2026-12-10', quantity: 12, cost_price: 10_833 },
+        { date: '2026-12-10', quantity: 24, cost_price: 10_000 },
+        { date: '2026-12-11', quantity: 10, cost_price: 11_000 },
+      ],
+    );
+
+    expect(report.barPurchases).toBe(479_996);
+    const byDate = new Map(report.days.map((day) => [day.date, day]));
+    expect(byDate.get('2026-12-10')).toMatchObject({ barPurchases: 369_996, total: 1_000, income: 1_000 });
   });
 
   it('leaves purchases the reserve paid out of game-club expenses, so collected minus expenses is money left', () => {
