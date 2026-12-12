@@ -59,6 +59,7 @@ import {
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   buildFilteredMoneyReport,
+  collectedPaidBarPurchases,
   buildMoneyReport,
   buildMultiFilteredMoneyReport,
   withCollectedPaidExpenses,
@@ -787,6 +788,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     reportRows.stockPurchases,
     reportRows.exchanges,
     reportRows.reserveMoves,
+    // Stock collected bar money paid never left the bar till: a day's "Bar left" leaves it out.
+    collectedPaidBarPurchases(reportRows.collectedMoves, reportRows.expenses),
   ), [reportRows]);
   /**
    * The methods of each income entry that are in the reserve, by entry id:

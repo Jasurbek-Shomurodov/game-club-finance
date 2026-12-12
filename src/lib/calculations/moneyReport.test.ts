@@ -5,6 +5,7 @@ import {
   buildMoneyReport,
   buildMultiFilteredMoneyReport,
   collapseCategoryFilters,
+  collectedPaidBarPurchases,
   collectedPaidExpensesByMethod,
   expandCategoryFilters,
   dollarsHeldAtPeriodEnd,
@@ -348,6 +349,38 @@ describe('money report', () => {
     );
 
     expect(report.days[0]).toMatchObject({ barLeft: 593_000 - 4_346_388 - 183_900, total: 2_680_000 });
+  });
+
+  it('leaves what collected bar money paid out of the day\'s bar left: it never left the bar till (REP-R89)', () => {
+    const expense = (id: string, amount: number, extra: Record<string, unknown> = {}) => ({
+      id, date: '2026-12-10', amount, category: 'food_drinks', payment_method: 'cash', payment_source: 'bar' as const,
+      comment: null, created_at: '2026-12-10T09:00:00Z', ...extra,
+    });
+    const expenses = withCollectedPaidExpenses([expense('till', 30_000), expense('paid', 70_000)], [{ kind: 'expense', id: 'paid' }]);
+    const moves = [
+      { kind: 'expense', id: 'paid', date: '2026-12-10', method: 'bar', amount: -70_000 },
+      { kind: 'expense', id: 'purchase-1', date: '2026-12-10', method: 'bar', amount: -240_000 },
+      { kind: 'expense', id: 'club-expense', date: '2026-12-10', method: 'cash', amount: -5_000 },
+      { kind: 'collect', id: 'c', date: '2026-12-10', method: 'bar', amount: 500_000 },
+    ];
+    const purchases = collectedPaidBarPurchases(moves, expenses);
+    expect(purchases).toEqual([{ date: '2026-12-10', amount: 240_000 }]);
+
+    const report = buildMoneyReport(
+      [{ date: '2026-12-10', cash_income: 1_000, terminal_income: 0, card_income: 0 }],
+      expenses,
+      [],
+      [{ date: '2026-12-10', bar_income: 600_000 }],
+      [{ date: '2026-12-10', quantity: 24, cost_price: 10_000 }, { date: '2026-12-10', quantity: 10, cost_price: 11_000 }],
+      [],
+      [],
+      purchases,
+    );
+
+    // Sales 600 000 − till-paid stock 110 000 − till-paid expense 30 000; the lists still name everything.
+    expect(report.days[0]).toMatchObject({ barLeft: 460_000, barPurchases: 350_000, barExpenses: 100_000 });
+    // The period's bar money left still counts them: collected money is bar money too.
+    expect(report.barLeft).toBe(600_000 - 350_000 - 100_000);
   });
 
   it('leaves purchases the reserve paid out of game-club expenses, so collected minus expenses is money left', () => {

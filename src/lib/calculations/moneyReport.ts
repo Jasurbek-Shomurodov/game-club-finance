@@ -14,6 +14,7 @@ import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserve
 import {
   calculateBarMoney,
   calculateBarMoneyLeft,
+  STOCK_PURCHASE_DEDUCTION_START_DATE,
   sumStockPurchaseCost,
   type BarSalesRow,
   type StockPurchaseCostRow,
@@ -104,8 +105,10 @@ export interface MoneyReportDay {
   /** Stock bought for the bar that day at cost (`sumStockPurchaseCost`); bar money, never part of `total`. */
   barPurchases: number;
   /**
-   * Bar money left for the day: `barSales` minus `barPurchases` minus the bar
-   * expenses the reserve did not pay. Reserve moves are per period, not per day.
+   * The bar till's money left for the day: `barSales` minus `barPurchases` minus
+   * the bar expenses, leaving out what the reserve paid and what collected bar
+   * money paid (stock or expenses: it never left the till, owner's rule 12 Dec
+   * 2026). Reserve moves are per period, not per day.
    */
   barLeft: number;
   activities: MoneyReportActivity[];
@@ -158,6 +161,27 @@ export interface MoneyReportDebtPaymentRow extends DebtPaymentValueRow {
   created_by?: string | null;
   /** The recording member's name; absent when the author was not looked up. */
   creator_name?: string | null;
+}
+
+/** A stock purchase collected bar money paid (203): its day and cost. */
+export interface CollectedPaidBarPurchase {
+  date: string;
+  amount: number;
+}
+
+/**
+ * The stock purchases collected bar money paid, from collected money's moves:
+ * its `expense` moves on the bar line that are not one of the given expenses
+ * (`get_collected_money_moves` lists both kinds as `expense`, 203).
+ */
+export function collectedPaidBarPurchases(
+  collectedMoves: readonly { kind: string; id: string; date: string; method: string; amount: number }[],
+  expenseRows: readonly Pick<ExpenseRow, 'id'>[],
+): CollectedPaidBarPurchase[] {
+  const expenseIds = new Set(expenseRows.map((row) => row.id));
+  return collectedMoves
+    .filter((move) => move.kind === 'expense' && move.method === 'bar' && !expenseIds.has(move.id))
+    .map((move) => ({ date: move.date, amount: Math.abs(Number(move.amount ?? 0)) }));
 }
 
 export interface MoneyReportBarSalesRow extends BarSalesRow {
@@ -369,6 +393,7 @@ export function buildMoneyReport(
   stockPurchaseRows: StockPurchaseCostRow[] = [],
   exchangeRows: MoneyExchangeRow[] = [],
   reserveMoves: readonly ReserveMove[] = [],
+  collectedPaidBarPurchases: readonly CollectedPaidBarPurchase[] = [],
 ): MoneyReport {
   const paymentMethods = buildPaymentMethods(cashRows, expenseRows, debtPaymentRows, exchangeRows, reserveMoves);
   const usd = heldDollars(exchangeRows, expenseRows);
@@ -392,6 +417,11 @@ export function buildMoneyReport(
   const barSalesByDate = new Map<string, number>();
   for (const row of barSalesRows) {
     barSalesByDate.set(row.date, (barSalesByDate.get(row.date) ?? 0) + Number(row.bar_income ?? 0));
+  }
+  const collectedPaidPurchasesByDate = new Map<string, number>();
+  for (const row of collectedPaidBarPurchases) {
+    if (row.date < STOCK_PURCHASE_DEDUCTION_START_DATE) continue;
+    collectedPaidPurchasesByDate.set(row.date, (collectedPaidPurchasesByDate.get(row.date) ?? 0) + Math.abs(Number(row.amount ?? 0)));
   }
   const barPurchasesByDate = new Map<string, number>();
   for (const row of stockPurchaseRows) {
@@ -469,7 +499,11 @@ export function buildMoneyReport(
       activities,
     };
     // Bar money left for the day: a bar purchase the reserve paid took nothing from the bar (156).
-    day.barLeft = calculateBarMoneyLeft(day.barSales - day.barPurchases, dayExpenseRows);
+    // The bar till's own money that day: what collected bar money paid (201, 203) never left the till.
+    day.barLeft = calculateBarMoneyLeft(
+      day.barSales - day.barPurchases + (collectedPaidPurchasesByDate.get(date) ?? 0),
+      dayExpenseRows.filter((row) => !isCollectedPaidExpense(row)),
+    );
 
     return day;
   });
@@ -543,11 +577,12 @@ export function buildMultiFilteredMoneyReport(
   stockPurchaseRows: StockPurchaseCostRow[] = [],
   exchangeRows: MoneyExchangeRow[] = [],
   reserveMoves: readonly ReserveMove[] = [],
+  collectedPaidBarPurchases: readonly CollectedPaidBarPurchase[] = [],
 ): MoneyReport {
   const filters = new Set(categoryFilters);
   if (filters.size === 0 || filters.has('all')) {
     // Reserve moves only belong to the whole picture; a filtered view shows its own rows.
-    return buildMoneyReport(cashRows, expenseRows, debtPaymentRows, barSalesRows, stockPurchaseRows, exchangeRows, reserveMoves);
+    return buildMoneyReport(cashRows, expenseRows, debtPaymentRows, barSalesRows, stockPurchaseRows, exchangeRows, reserveMoves, collectedPaidBarPurchases);
   }
   const categories = new Set(
     categoryFilters.flatMap((filter) => (filter.startsWith('expense:') ? [filter.slice('expense:'.length)] : [])),
@@ -571,6 +606,7 @@ export function buildFilteredMoneyReport(
   stockPurchaseRows: StockPurchaseCostRow[] = [],
   exchangeRows: MoneyExchangeRow[] = [],
   reserveMoves: readonly ReserveMove[] = [],
+  collectedPaidBarPurchases: readonly CollectedPaidBarPurchase[] = [],
 ): MoneyReport {
   return buildMultiFilteredMoneyReport(
     cashRows,
@@ -581,6 +617,7 @@ export function buildFilteredMoneyReport(
     stockPurchaseRows,
     exchangeRows,
     reserveMoves,
+    collectedPaidBarPurchases,
   );
 }
 
