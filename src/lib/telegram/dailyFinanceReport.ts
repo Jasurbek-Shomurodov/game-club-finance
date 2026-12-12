@@ -1,5 +1,5 @@
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
-import { formatCurrency, formatDateOnly, formatDollars } from '../formatters';
+import { formatCurrency, formatDateOnly, formatDateShort, formatDollars } from '../formatters';
 import {
   calculateAverageDailyIncome,
   calculateDashboardTotals,
@@ -29,7 +29,8 @@ import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../c
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { LowStockProduct, LowStockProductInput } from '../calculations/stock';
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
-import { summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
+import { collectedMoneyHeld, moneyStillHeldByMethod, summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
+import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -136,6 +137,13 @@ export interface DailyFinanceReportInput {
    * when the moves could not be read.
    */
   collectedMoney?: DailyFinanceCollectedMoney;
+  /**
+   * This month's closed days not ticked collected whose Game Club money is
+   * still with the admin (`listUncollectedDays`), oldest first. Empty: every
+   * day is collected. Absent when the ticks or the collected moves could not
+   * be read; the report then says nothing about them.
+   */
+  uncollectedDays?: UncollectedDay[];
 }
 
 /** The month's collected money in three totals (`summarizeCollectedMoney`'s Game Club totals). */
@@ -379,6 +387,12 @@ export interface DailyFinanceReportRows {
    * dollars; omitted when it could not be read (no "where the money is").
    */
   reserveHoldings?: { sums: number; usd: number };
+  /**
+   * The days ticked collected (`daily_cash_collections`) from the month's
+   * first day through the report date; omitted when they could not be read
+   * (no uncollected days).
+   */
+  collectedDayDates?: readonly string[];
 }
 
 /** The month-end forecast as the report shows it (the same projection as Financial analysis). */
@@ -1032,6 +1046,21 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
       ? summarizeMoneyWhereabouts({ left: monthMoney.byMethod, collectedMoves: rows.collectedMoves, reserve: rows.reserveHoldings })
       : undefined,
     collectedMoney: rows.collectedMoves ? reportCollectedMoney(rows.collectedMoves) : undefined,
+    uncollectedDays: rows.collectedMoves && rows.collectedDayDates
+      ? listUncollectedDays({
+        from: monthRange.from,
+        to: rows.businessDate,
+        cashRows: rows.monthCashRows ?? rows.cashRows,
+        expenseRows: rows.monthExpenseRows ?? rows.expenseRows,
+        debtPaymentRows: monthDebtPaymentRows,
+        exchangeRows: rows.monthExchangeRows,
+        collectedMoves: rows.collectedMoves,
+        reserveMoves: movesIn(monthRange),
+        collectedDates: rows.collectedDayDates,
+        // What "With the admin" holds per method: the days never add up to more.
+        tillHeld: moneyStillHeldByMethod(monthMoney.byMethod, collectedMoneyHeld(rows.collectedMoves)),
+      })
+      : undefined,
   };
 }
 
@@ -1090,6 +1119,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     ...promoGiveawayLines(input.promoGiveaways),
     ...stockWriteOffLines(input.stockWriteOffs, input.stockShortageCharges),
     ...stockCorrectionLines(input.stockCorrections),
+    ...(input.uncollectedDays ? ['', ...uncollectedDayLines(input.uncollectedDays)] : []),
     ...moneyCheckLines(input.moneyChecks),
     ...lowStockLines(input.lowStockProducts),
     ...(input.internetPaymentDueDate ? ['', internetPaymentLine(input.internetPaymentDueDate)] : []),
@@ -1099,6 +1129,35 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
 /** Sums, plus the dollars beside them when there are any (never converted). */
 function moneyWithDollars(sums: number, usd: number): string {
   return usd === 0 ? money(sums) : `${money(sums)} + ${formatDollars(usd)}`;
+}
+
+/** Most uncollected days listed one per line; the rest are counted (keeps the caption under Telegram's 1024 characters). */
+export const REPORT_UNCOLLECTED_DAYS_MAX = 10;
+
+/** "1 день", "3 дня", "12 дней". */
+function daysLabel(count: number): string {
+  const tens = count % 100;
+  const ones = count % 10;
+  const word = tens >= 11 && tens <= 14 ? 'дней' : ones === 1 ? 'день' : ones >= 2 && ones <= 4 ? 'дня' : 'дней';
+  return `${count} ${word}`;
+}
+
+/**
+ * The month's days whose money is not collected yet: their count and sum,
+ * then each day, oldest first (the longest waiting at the top); "all
+ * collected" when there are none, nothing when they could not be read.
+ */
+function uncollectedDayLines(days: UncollectedDay[] | undefined): string[] {
+  if (!days) return [];
+  if (days.length === 0) return ['✅ Все дни собраны'];
+  const total = days.reduce((sum, day) => sum + day.amount, 0);
+  const shown = days.slice(0, REPORT_UNCOLLECTED_DAYS_MAX);
+  const rest = days.length - shown.length;
+  return [
+    `⏳ Не собрано: ${daysLabel(days.length)}, ${money(total)}`,
+    ...shown.map((day) => `  • ${formatDateShort(day.date, 'ru')}: ${money(day.amount)}`),
+    ...(rest > 0 ? [`  • и ещё ${daysLabel(rest)}`] : []),
+  ];
 }
 
 /** "Where the money is": the admin's till, collected money, the reserve and all of it. */
@@ -1120,6 +1179,7 @@ function moneyWhereaboutsLines(value: MoneyWhereabouts | undefined): string[] {
 export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReportInput): string {
   return [
     ...moneyWhereaboutsLines(input.moneyWhereabouts),
+    ...uncollectedDayLines(input.uncollectedDays),
     ...(input.monthMoney
       ? [`📈 Инвестировано за месяц: ${money(input.monthMoney.invested.gameClub + input.monthMoney.invested.bar)}`]
       : []),

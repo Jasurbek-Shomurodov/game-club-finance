@@ -204,14 +204,48 @@ describe('buildDailyFinanceTelegramReport where the money is', () => {
       '💼 Собрано: 400 000 UZS',
       '🏦 В резерве: 500 000 UZS',
       '💰 Всего денег: 1 500 000 UZS',
+      // 3 Sep is closed and not ticked: its 1 000 000 is capped by what the admin holds.
+      '⏳ Не собрано: 1 день, 600 000 UZS',
+      '  • 3 сентября: 600 000 UZS',
       '📈 Инвестировано за месяц: 0 UZS',
     ]);
+    expect(report.message).toContain('⏳ Не собрано: 1 день, 600 000 UZS');
+    expect(queries).toContainEqual(expect.objectContaining({
+      table: 'daily_cash_collections',
+      filters: ['club_id=club', 'date>=2026-09-01', 'date<=2026-09-03'],
+    }));
     expect(report.caption).not.toMatch(/Ежедневный финансовый отчёт|Рабочий день|Заканчивается/);
     expect(report.caption.length).toBeLessThanOrEqual(TELEGRAM_CAPTION_MAX_LENGTH);
     // The full text report keeps its own header.
     expect(report.message.split('\n')[0]).toBe('📊 Ежедневный финансовый отчёт');
     // The reserve is read from its ledgers, scoped to the club.
     expect(queries).toContainEqual(expect.objectContaining({ table: 'owner_reserve_entries', filters: ['club_id=club'] }));
+  });
+
+  it('says every day is collected when the closed days are ticked', async () => {
+    const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, {
+      ...tableRows,
+      daily_cash_collections: [{ date: '2026-09-03' }],
+    }, {
+      get_collected_money_moves: { data: collectedMoves, error: null },
+    });
+    const report = await buildDailyFinanceTelegramReport(client, { businessDate: '2026-09-03', chatId: '-1001', clubId: 'club' });
+
+    expect(report.caption).toContain('✅ Все дни собраны');
+    expect(report.caption).not.toContain('Не собрано');
+  });
+
+  it('leaves the uncollected days out, never the report, when the ticks cannot be read', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, tableRows, {
+      get_collected_money_moves: { data: collectedMoves, error: null },
+    }, (query) => (query.table === 'daily_cash_collections' ? { code: '42501', message: 'permission denied' } : null));
+    const report = await buildDailyFinanceTelegramReport(client, { businessDate: '2026-09-03', chatId: '-1001', clubId: 'club' });
+
+    expect(report.caption).toContain('👛 У администратора: 600 000 UZS');
+    expect(report.caption).not.toMatch(/Не собрано|Все дни собраны/);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('collected days unavailable'), 'permission denied');
+    errorSpy.mockRestore();
   });
 
   it('still builds the report, without those lines, when collected money cannot be read', async () => {
@@ -221,7 +255,7 @@ describe('buildDailyFinanceTelegramReport where the money is', () => {
     });
     const report = await buildDailyFinanceTelegramReport(client, { businessDate: '2026-09-03', chatId: '-1001', clubId: 'club' });
 
-    expect(report.caption).not.toMatch(/У администратора|Собрано|В резерве|Всего денег/);
+    expect(report.caption).not.toMatch(/У администратора|Собрано|В резерве|Всего денег|Не собрано|Все дни собраны/);
     expect(report.message).toContain('📊 Ежедневный финансовый отчёт');
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('money whereabouts unavailable'), expect.anything());
     errorSpy.mockRestore();

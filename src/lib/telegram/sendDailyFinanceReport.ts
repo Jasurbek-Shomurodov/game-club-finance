@@ -370,6 +370,31 @@ export async function getMoneyWhereaboutsRows(
   }
 }
 
+/**
+ * The days ticked collected (096) from the month's first day through the
+ * report date, for the uncollected days. A failure drops those lines, never
+ * the report, and never lists every day as uncollected.
+ */
+export async function getCollectedDayDates(
+  supabase: SupabaseClient,
+  clubId: string,
+  monthStart: string,
+  businessDate: string,
+): Promise<string[] | undefined> {
+  const { data, error } = await fetchAllRows<{ date: string }>(() => supabase
+    .from('daily_cash_collections')
+    .select('date')
+    .eq('club_id', clubId)
+    .gte('date', monthStart)
+    .lte('date', businessDate)
+    .order('date', { ascending: true }) as never);
+  if (error) {
+    console.error('[telegram/daily-finance] collected days unavailable; omitting uncollected days:', error.message);
+    return undefined;
+  }
+  return (data ?? []).map((row) => row.date);
+}
+
 /** The club's business-day start hour, or null when it cannot be read; read once per report. */
 async function getClubBusinessDayStartHourOrNull(supabase: SupabaseClient, clubId: string): Promise<number | null> {
   try {
@@ -623,7 +648,7 @@ export async function buildDailyFinanceTelegramReport(
       .order('date', { ascending: true })
       .order('id', { ascending: true }),
   );
-  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, laterDebtPaymentRes, debtRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows] = await Promise.all([
+  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, laterDebtPaymentRes, debtRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates] = await Promise.all([
     getClub(supabase, clubId),
     windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
@@ -658,6 +683,7 @@ export async function buildDailyFinanceTelegramReport(
     getCurrentBusinessDateOrNull(businessDayStartHourPromise, now),
     getEnabledPaymentMethods(supabase, clubId),
     getMoneyWhereaboutsRows(supabase, clubId, monthStart, businessDate),
+    getCollectedDayDates(supabase, clubId, monthStart, businessDate),
   ]);
 
   const firstError = [
@@ -750,6 +776,7 @@ export async function buildDailyFinanceTelegramReport(
     enabledPaymentMethods,
     collectedMoves: whereaboutsRows?.collectedMoves,
     reserveHoldings: whereaboutsRows?.reserveHoldings,
+    collectedDayDates,
   });
   let imagePng: Buffer | null = null;
   try {

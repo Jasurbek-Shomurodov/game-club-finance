@@ -12,6 +12,7 @@ import {
   monthStartIso,
   previousComparableMonthRangeIso,
   REPORT_MONEY_CHECK_MAX,
+  REPORT_UNCOLLECTED_DAYS_MAX,
   reportDayMoneyChecks,
   reportMoneyCheckText,
   runningDailyAverage,
@@ -48,6 +49,30 @@ describe('formatRussianDailyFinanceReport', () => {
       inventoryValue: 0,
       activeDebts: 0,
     })).toBe('');
+  });
+
+  it('lists the uncollected days oldest first, counts those past the limit and keeps the caption short', () => {
+    const empty = {
+      clubName: 'Main Game Club', businessDateLabel: '27 декабря 2026', gameClubIncome: 0, computerIncome: 0, debtIncome: 0,
+      playstationIncome: 0, barSales: 0, barCost: 0, gameClubProfit: 0, barProfit: 0, stockPurchases: 0, gameClubExpenses: 0,
+      barExpenses: 0, gameClubExpenseCategories: [], barExpenseCategories: [], monthToDateRevenue: 0, gameClubMoneyLeft: 0,
+      averageDailyGameClubIncome: 0, barMoneyLeft: 0, inventoryValue: 0, activeDebts: 0,
+    };
+    const days = Array.from({ length: 12 }, (_, index) => ({
+      date: `2026-12-${String(index + 1).padStart(2, '0')}`,
+      amount: 1_000_000,
+      byMethod: { cash: 1_000_000 },
+    }));
+    const lines = formatRussianDailyFinanceReportCaption({ ...empty, uncollectedDays: days }).split('\n');
+    expect(lines[0]).toBe('⏳ Не собрано: 12 дней, 12 000 000 UZS');
+    expect(lines[1]).toBe('  • 1 декабря: 1 000 000 UZS');
+    expect(lines).toHaveLength(REPORT_UNCOLLECTED_DAYS_MAX + 2);
+    expect(lines.at(-1)).toBe('  • и ещё 2 дня');
+    expect(formatRussianDailyFinanceReportCaption({ ...empty, uncollectedDays: days.slice(0, 1) }))
+      .toBe('⏳ Не собрано: 1 день, 1 000 000 UZS\n  • 1 декабря: 1 000 000 UZS');
+    expect(formatRussianDailyFinanceReportCaption({ ...empty, uncollectedDays: [] })).toBe('✅ Все дни собраны');
+    expect(formatRussianDailyFinanceReport({ ...empty, uncollectedDays: days.slice(0, 5) }))
+      .toContain('\n\n⏳ Не собрано: 5 дней, 5 000 000 UZS\n');
   });
 
   it('formats the saved Russian Telegram daily finance template', () => {
