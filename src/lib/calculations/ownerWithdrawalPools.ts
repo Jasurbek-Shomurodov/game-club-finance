@@ -11,7 +11,7 @@
  */
 
 import { wholeSumLimit } from '@/lib/withdrawalInput';
-import { BAR_BALANCE_START, BAR_LINE, COLLECTED_METHODS, type CollectedLine, type CollectionBalances } from './collectedMoney';
+import { BAR_BALANCE_START, BAR_COLLECTED_START, BAR_LINE, COLLECTED_METHODS, type CollectedLine, type CollectionBalances } from './collectedMoney';
 import { allSourcesWithdrawable, ownerLeftToTake } from './ownerProfitSnapshot';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawal, type OwnerWithdrawalPaymentMethod, type OwnerWithdrawalSource } from '@/types';
 
@@ -58,7 +58,13 @@ export function collectedWithdrawalLines(
  * What one collected line can give the owner: what collected money holds on
  * the day and every later one (get_collection_balances, already the database's
  * own limit), never more than the month still lets the owner take from that
- * method or the bar, in whole sums. Unknown balances give nothing.
+ * method or the bar, in whole sums: exactly what migration 218 enforces. The
+ * bar is not capped by the month's share of collected bar money
+ * (`barCollectedShareForMonth`): that share only decides what Month profit
+ * shows as in collected money, and the page offers what the database accepts
+ * (qa 2026-12-12). Each withdrawal is still one month's: the database refuses one
+ * above the month's left, and once it is booked the month's left, and with it
+ * both pools' offers, goes down. Unknown balances give nothing.
  */
 export function collectedWithdrawalLimit(
   line: CollectedLine | '',
@@ -120,31 +126,139 @@ export function profitLeftOutsideCollected(left: number, held: number): number {
   return wholeSumLimit(Math.max(0, positive - held));
 }
 
+/** The first month bar money can be collected in (`BAR_COLLECTED_START`): no earlier month has a share. */
+const BAR_COLLECTED_START_MONTH = BAR_COLLECTED_START.slice(0, 7);
+
+/** The YYYY-MM month after `month`. */
+function nextMonth(month: string): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return monthNumber === 12 ? `${year + 1}-01` : `${year}-${String(monthNumber + 1).padStart(2, '0')}`;
+}
+
 /**
- * The part of collected bar money that belongs to `month`. The bar's collected
- * money is one running balance that never starts again on the 1st (204), so it
- * is counted once, oldest month first: walking the months from the day it
- * starts (`BAR_BALANCE_START`) up to `month`, each month's bar gives up
- * min(max(0, its bar left), what is still unassigned after earlier months took
- * their share). With 5 000 000 collected and October 5 000 000, November
- * 3 000 000 and December 2 000 000 left, October holds it all and November and
- * December keep their whole bar profit. `collectedBar` is what collected bar
- * money holds on the selected month's day (`collectedWithdrawalDate`).
+ * The part of collected bar money that belongs to `month` (what Month profit
+ * shows as in collected money; never the collected bar limit,
+ * `collectedWithdrawalLimit`). The bar's collected money is one running balance
+ * that never starts again on the 1st (204), so it is counted once, oldest month
+ * first: walking the months from the first one bar money can be collected in
+ * (`BAR_COLLECTED_START`) up to `month`,
+ *
+ *   share(M) = max(0, min(max(0, M's bar left), unassigned, takeable(M) − earlier shares))
+ *
+ * where `takeable(M)` is the collected bar money held from M's withdrawal day
+ * (`collectedWithdrawalDate`) on, which is what get_collection_balances gives
+ * for the bar on that day and what the database lets M take from Collected (218
+ * dates a collected withdrawal inside its month and
+ * assert_collected_never_negative checks that day and every later one), and
+ * `unassigned` is the balance held on the business today (`heldToday`) less the
+ * shares already given. A month never counts as collected what it could never
+ * take from Collected: money collected after an older month closed belongs to a
+ * later month, and money an older month's share already counts is not counted
+ * again (qa 2026-12-12). Months missing from `takeableByMonth` take nothing.
+ * Example: October 2 000 000, November 1 000 000 and December 3 000 000 left,
+ * 3 000 000 collected on 10 December (takeable 0, 0, 3 000 000): shares 0, 0
+ * and 3 000 000.
  */
-export function barCollectedShareForMonth(
-  barLeftByMonth: Readonly<Record<string, number>>,
-  collectedBar: number,
-  month: string,
-): number {
-  let unassigned = Math.max(0, collectedBar);
-  const start = BAR_BALANCE_START.slice(0, 7);
-  const months = [...new Set([...Object.keys(barLeftByMonth), month])].filter((key) => key >= start && key <= month).sort();
+export function barCollectedShareForMonth(input: {
+  /** Each month's bar left (`available`), keyed YYYY-MM. */
+  barLeftByMonth: Readonly<Record<string, number>>;
+  /** Each month's takeable collected bar money (see above), keyed YYYY-MM. */
+  takeableByMonth: Readonly<Record<string, number>>;
+  /** Collected bar money held on the business today. */
+  heldToday: number;
+  month: string;
+}): number {
+  const { barLeftByMonth, takeableByMonth, month } = input;
+  const held = Math.max(0, input.heldToday);
+  let given = 0;
+  const months = [...new Set([...Object.keys(barLeftByMonth), month])]
+    .filter((key) => key >= BAR_COLLECTED_START_MONTH && key <= month)
+    .sort();
   for (const key of months) {
-    const share = Math.min(Math.max(0, barLeftByMonth[key] ?? 0), unassigned);
+    const takeable = Math.max(0, takeableByMonth[key] ?? 0) - given;
+    const share = Math.max(0, Math.min(Math.max(0, barLeftByMonth[key] ?? 0), held - given, takeable));
     if (key === month) return share;
-    unassigned -= share;
+    given += share;
   }
   return 0;
+}
+
+/**
+ * The days collected balances are read on for the bar's share of `month`
+ * (`barCollectedShareForMonth`), besides the month's own withdrawal day
+ * (`collectedWithdrawalDate`, read for everything else): each earlier month's
+ * withdrawal day from the first month bar money can be collected in, for its
+ * takeable, and the business today when the month's own day is an earlier one.
+ * Nothing for a month before bar money can be collected, or after today's.
+ */
+export function barShareReadDates(month: string, businessToday: string): { months: { month: string; date: string }[]; today: string | null } {
+  const ownDate = collectedWithdrawalDate(month, businessToday);
+  if (!ownDate || month < BAR_COLLECTED_START_MONTH) return { months: [], today: null };
+  const months: { month: string; date: string }[] = [];
+  for (let key = BAR_COLLECTED_START_MONTH; key < month; key = nextMonth(key)) {
+    months.push({ month: key, date: collectedWithdrawalDate(key, businessToday) ?? businessToday });
+  }
+  return { months, today: ownDate === businessToday ? null : businessToday };
+}
+
+/** Collected bar money per earlier month's withdrawal day and on today (`barShareReadDates`); null where a read had nothing. */
+export interface BarShareReads {
+  takeableByMonth: Record<string, number>;
+  /** Null when the month's own day is today: its own read is today's. */
+  heldToday: number | null;
+}
+
+/**
+ * What collected money holds for one month's lines (Owner Profit's month
+ * profit, side cards and breakdown; not the collected limits,
+ * `collectedWithdrawalLimit`): each Game Club method as read on the month's own
+ * day (`onDay`, on `collectedWithdrawalDate`: its collected money starts each
+ * month at zero), and the bar's share of its running balance
+ * (`barCollectedShareForMonth`), from the month's own read (its takeable, and
+ * today's balance when its day is today) and `barReads` for the earlier months
+ * and today. Unknown `onDay` or `barReads` gives null, never zeros.
+ */
+export function collectedHeldForMonth(input: {
+  onDay: CollectedHeldByLine | null;
+  barReads: BarShareReads | null;
+  /** Each month's bar left (`available`), keyed YYYY-MM. */
+  barLeftByMonth: Readonly<Record<string, number>>;
+  month: string;
+}): CollectedHeldByLine | null {
+  const { onDay, barReads, month } = input;
+  if (!onDay || !barReads) return null;
+  const bar = barCollectedShareForMonth({
+    barLeftByMonth: input.barLeftByMonth,
+    takeableByMonth: { ...barReads.takeableByMonth, [month]: onDay.bar },
+    heldToday: barReads.heldToday ?? onDay.bar,
+    month,
+  });
+  return { ...onDay, bar };
+}
+
+/**
+ * The part of the Game Club's month left that sits in collected money, counted
+ * once for every figure (Month profit, the side card, the breakdown row, the
+ * picker): min(max(0, the side's left), the sum over its methods of
+ * min(max(0, the method's left), what collected money holds for it)). An
+ * overdrawn method lends nothing and takes nothing, and the part is never more
+ * than the side has left, so the side's left less it is never made negative
+ * (qa 2026-12-12). Without methods (before 142): all of its collected money, up
+ * to its left. A method's left may be its raw remaining or already capped by
+ * the side's left (`availableForPaymentMethod`): the outer cap gives the same.
+ */
+export function gameClubCollectedPart(input: {
+  gameClub: number;
+  methods: Readonly<Partial<Record<OwnerWithdrawalPaymentMethod, number>>> | null;
+  held: CollectedHeldByLine;
+}): number {
+  const inMethods = input.methods
+    ? OWNER_WITHDRAWAL_PAYMENT_METHODS.reduce(
+      (sum, method) => sum + Math.min(Math.max(0, input.methods?.[method] ?? 0), Math.max(0, input.held[method])),
+      0,
+    )
+    : COLLECTED_METHODS.reduce((sum, method) => sum + Math.max(0, input.held[method]), 0);
+  return Math.min(Math.max(0, input.gameClub), inMethods);
 }
 
 /** Whether any line of the month holds collected money (the bar by its own month's share). */
@@ -161,11 +275,12 @@ export interface CollectedSplit {
 /**
  * The breakdown table's and side cards' split of each line (OWN-R05, OWN-R07):
  * per Game Club method, collected = min(max(0, the method's own left), its
- * collected money) and left = its left − collected; the Game Club row is the
- * sum of its methods' collected figures (its whole collected money without
- * methods, never more than its left), the bar likewise against its own month's
- * share. The rows then add up. The method picker keeps its capped limit
- * (`monthProfitOutsideCollected`).
+ * collected money) and left = its left − collected; the Game Club row's
+ * collected is `gameClubCollectedPart` (its methods' collected figures, never
+ * more than the side has left), so its left is never pushed below zero and is
+ * the same figure Month profit counts (qa 2026-12-12); the bar likewise against
+ * its own month's share. An overdrawn side keeps its own figure and loses
+ * nothing. The method picker keeps its capped limit (`monthProfitOutsideCollected`).
  */
 export function collectedBreakdown(input: {
   /** Each Game Club method's own month left (`gameClubWithdrawalsByMethod`); null before migration 142. */
@@ -179,13 +294,14 @@ export function collectedBreakdown(input: {
     return { collected, left: left - collected };
   };
   const methods = Object.fromEntries(OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => [method, { collected: 0, left: 0 }])) as Record<OwnerWithdrawalPaymentMethod, CollectedSplit>;
-  let gameClubCollected: number;
   if (input.methods) {
     for (const row of input.methods) methods[row.method] = split(row.available, input.held[row.method]);
-    gameClubCollected = input.methods.reduce((sum, row) => sum + methods[row.method].collected, 0);
-  } else {
-    gameClubCollected = split(input.gameClub, COLLECTED_METHODS.reduce((sum, method) => sum + input.held[method], 0)).collected;
   }
+  const gameClubCollected = gameClubCollectedPart({
+    gameClub: input.gameClub,
+    methods: input.methods ? Object.fromEntries(input.methods.map((row) => [row.method, row.available])) : null,
+    held: input.held,
+  });
   return {
     methods,
     game_club: { collected: gameClubCollected, left: input.gameClub - gameClubCollected },
@@ -200,9 +316,12 @@ export function visibleCollected<T>(value: T, canSeeCollected: boolean): T | nul
 
 /** Month profit net of collected money: what the "Month profit" pool holds and lets the owner take. */
 export interface MonthProfitOutsideCollected {
-  /** Per Game Club method: what the method can give outside collected money. */
+  /** Per Game Club method: what the method can give outside collected money, never more than `gameClub`. */
   methods: Record<OwnerWithdrawalPaymentMethod, number>;
-  /** What the Game Club side can give: its methods' figures, never more than its month balance (OWN-R10). */
+  /**
+   * What the Game Club side can give: its left less its collected part (`gameClubCollectedPart`),
+   * never more than its methods' figures together (OWN-R10).
+   */
   gameClub: number;
   bar: number;
   /** What "All" can give: the two sides, each from zero. */
@@ -218,9 +337,13 @@ export interface MonthProfitOutsideCollected {
  * Collected money never show the same sums (owner, 12 Dec 2026). Per line:
  * `profitLeftOutsideCollected(line left, collected held for the line)`; each
  * Game Club method against the same method's collected money, the bar against
- * the bar's. The Game Club side is then limited the way OWN-R10 limits it
- * (`allSourcesWithdrawable` of the reduced methods and its month balance), and
- * the total is what the reduced lines can give together. The accounting
+ * its month's share (`collectedHeldForMonth`). The Game Club side is its left
+ * less its collected part counted once (`gameClubCollectedPart`, the figure its
+ * card and breakdown row show, never below zero), still limited the way OWN-R10
+ * limits it (`allSourcesWithdrawable` of the reduced methods), and no method
+ * offers more than the side (qa 2026-12-12). The total is what the reduced lines
+ * can give together. `inCollected.methods` is each method's own collected
+ * reduction, before that cap. The accounting
  * figures (earned, withdrawn, available) and the database's own limits are
  * untouched: this is what the page offers from month profit.
  *
@@ -243,6 +366,9 @@ export function monthProfitOutsideCollected(input: {
   const methodsInCollected = zeroMethods();
   let gameClubBefore: number;
   let gameClub: number;
+  // The side's left less its collected part, counted once (`gameClubCollectedPart`): the same
+  // figure the Game Club card and the breakdown row show, never below zero (qa 2026-12-12).
+  const sideOutside = profitLeftOutsideCollected(input.gameClub, gameClubCollectedPart({ gameClub: input.gameClub, methods: input.methods, held }));
   if (input.methods) {
     for (const method of OWNER_WITHDRAWAL_PAYMENT_METHODS) {
       const left = Math.max(0, input.methods[method] ?? 0);
@@ -250,11 +376,14 @@ export function monthProfitOutsideCollected(input: {
       methodsInCollected[method] = left - methods[method];
     }
     gameClubBefore = allSourcesWithdrawable(OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => input.methods?.[method] ?? 0), input.gameClub, 0);
-    gameClub = allSourcesWithdrawable(Object.values(methods), input.gameClub, 0);
+    // What the reduced methods can give (dollars and unassigned stay out), never more than the side's figure.
+    gameClub = Math.min(allSourcesWithdrawable(Object.values(methods), input.gameClub, 0), sideOutside);
+    // No method offers more than the side has left outside collected money.
+    for (const method of OWNER_WITHDRAWAL_PAYMENT_METHODS) methods[method] = Math.min(methods[method], gameClub);
   } else {
     // No methods (before 142): the side against all of its collected money.
     gameClubBefore = Math.max(0, input.gameClub);
-    gameClub = profitLeftOutsideCollected(input.gameClub, COLLECTED_METHODS.reduce((sum, method) => sum + held[method], 0));
+    gameClub = sideOutside;
   }
   const bar = profitLeftOutsideCollected(input.bar, held.bar);
   const { total, shares } = ownerLeftToTake({ gameClub, bar });

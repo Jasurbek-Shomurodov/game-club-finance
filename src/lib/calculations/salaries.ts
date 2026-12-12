@@ -469,6 +469,42 @@ export function salaryBalanceAfterPayment(months: SalaryMonth[], amount: number)
   return money(salaryBalance(months) - amount);
 }
 
+/** A `salary` expense as the salary cash-out figure reads it. */
+export interface SalaryExpenseRow {
+  date: string;
+  category: string;
+  amount: number | string | null;
+}
+
+/**
+ * Salary cash out of a month (yyyy-MM): every `salary` expense dated in it,
+ * Game Club and Bar, whichever money paid it (the till, the reserve or
+ * collected money), an advance and a loan to an employee too. The one
+ * definition of the cash that left as salary; the Telegram report's
+ * "Зарплаты за месяц" shows it. It is neither the Salaries page's paid
+ * (`countsAsSalaryPaid`: no loans, plus debt repaid from salary) nor its
+ * earned (the accrual); the three differ on purpose until the owner decides
+ * D1 (docs/plans/unified-repositories-use-cases.md). Summed as stored, not
+ * rounded, as the report has always summed it.
+ */
+export function salaryCashOutForMonth(expenseRows: readonly SalaryExpenseRow[], month: string): number {
+  return expenseRows
+    .filter((row) => row.category === 'salary' && row.date.slice(0, 7) === month)
+    .reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+}
+
+/**
+ * The `salary` expenses the salary entries wrote: every live payment (an
+ * advance and a loan too) has one of its amount on its date (059), deleted
+ * with it (113). A bonus, fine, absence, debt repayment or shortage charge
+ * moves no cash and has none.
+ */
+export function salaryExpensesOfEntries(entries: readonly SalaryEntry[]): SalaryExpenseRow[] {
+  return entries
+    .filter((entry) => !entry.deleted_at && entry.kind === 'payment')
+    .map((entry) => ({ date: entry.date, category: 'salary', amount: entry.amount }));
+}
+
 /** Live advances per employee dated from `fromDate` through `throughDate` (both inclusive). */
 export function salaryAdvancesPaid(entries: SalaryEntry[], fromDate: string, throughDate: string): Record<string, number> {
   const result: Record<string, number> = {};

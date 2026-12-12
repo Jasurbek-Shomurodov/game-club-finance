@@ -95,3 +95,67 @@ export async function fetchSalaryEntries(db: Db, clubId: string, throughDate: st
   const entries = result.data ?? [];
   return { entries, deleterNames: await loadDeleterNames(db, entries) };
 }
+
+/**
+ * The salary entry and employee behind a salary payment's expense, read
+ * within the club (Reports deletes a salary payment through its entry). Null
+ * for an old payment without a linked entry; a failed read throws, since it
+ * is not a payment without an entry.
+ */
+export async function fetchSalaryPaymentRecord(db: Db, clubId: string, expenseId: string): Promise<{ entryId: string; employeeId: string } | null> {
+  const { data: expense, error: expenseError } = await db
+    .from('expenses')
+    .select('salary_entry_id')
+    .eq('club_id', clubId)
+    .eq('id', expenseId)
+    .maybeSingle();
+  if (expenseError) throw expenseError;
+  const entryId = (expense as { salary_entry_id?: string | null } | null)?.salary_entry_id;
+  if (!entryId) return null;
+  const { data: entry, error: entryError } = await db
+    .from('salary_entries')
+    .select('employee_id')
+    .eq('club_id', clubId)
+    .eq('id', entryId)
+    .maybeSingle();
+  if (entryError) throw entryError;
+  const employeeId = (entry as { employee_id?: string | null } | null)?.employee_id;
+  return employeeId ? { entryId, employeeId } : null;
+}
+
+/*
+ * Lookups for the salary route's writes (`src/app/api/salaries/route.ts`):
+ * one row of the club by id, to describe a change in its notice, to tell a
+ * retry from a new record, or to find where a record was announced. Unlike a
+ * `fetchX`, each returns the Supabase result (`{ data, error }`) as it is, so
+ * the route keeps deciding which failure stops a write and which is ignored.
+ */
+
+/** A looked-up row: the columns asked for, typed by the caller where it reads them. */
+type LookupRow = Record<string, unknown>;
+
+/** One employee of the club (`salary_employees`), with the named columns. */
+export function lookupSalaryEmployee<Row = LookupRow>(db: Db, clubId: string, employeeId: string, columns: string) {
+  return db.from('salary_employees').select(columns).eq('club_id', clubId).eq('id', employeeId).maybeSingle<Row>();
+}
+
+/** One salary entry of the club, live or deleted, with the named columns. */
+export function lookupSalaryEntry<Row = LookupRow>(db: Db, clubId: string, entryId: string, columns: string) {
+  return db.from('salary_entries').select(columns).eq('club_id', clubId).eq('id', entryId).maybeSingle<Row>();
+}
+
+/** One salary rate of the club, live or deleted, with the named columns. */
+export function lookupSalaryRate<Row = LookupRow>(db: Db, clubId: string, rateId: string, columns: string) {
+  return db.from('salary_rates').select(columns).eq('club_id', clubId).eq('id', rateId).maybeSingle<Row>();
+}
+
+/** The employee's most recently saved live rate (id and saved time); the payroll RPCs return the employee id, not the rate. */
+export function lookupLatestSalaryRate(db: Db, clubId: string, employeeId: string) {
+  return db.from('salary_rates').select('id, created_at').eq('club_id', clubId).eq('employee_id', employeeId)
+    .is('deleted_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+}
+
+/** The `salary` expense a payment, advance or loan wrote under this entry id (every column). */
+export function lookupSalaryPaymentExpense(db: Db, clubId: string, entryId: string) {
+  return db.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();
+}

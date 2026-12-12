@@ -4,7 +4,17 @@ type Result = { data: unknown; error: unknown };
 type Call = [string, unknown[]];
 
 import { isSalaryAdvance } from '@/lib/calculations/salaries';
-import { fetchSalaryEntries, fetchSalaryLedger, type SalaryDb } from './salaries';
+import {
+  fetchSalaryEntries,
+  fetchSalaryLedger,
+  fetchSalaryPaymentRecord,
+  lookupLatestSalaryRate,
+  lookupSalaryEmployee,
+  lookupSalaryEntry,
+  lookupSalaryPaymentExpense,
+  lookupSalaryRate,
+  type SalaryDb,
+} from './salaries';
 
 // The repository takes the client as an argument: these fakes are passed in, nothing is mocked.
 const state = { db: null as unknown };
@@ -304,5 +314,91 @@ describe('fetchSalaryEntries', () => {
     // The second page is still the same club and date window.
     expect(calls[1]).toContainEqual(['eq', ['club_id', 'club-1']]);
     expect(calls[1]).toContainEqual(['lte', ['date', '2026-10-25']]);
+  });
+});
+
+/** A client for one-row reads: each `from(table)` records its chain and `maybeSingle()` resolves to `rows[table]`. */
+function singleRowDb(rows: Record<string, Result>) {
+  const reads: Array<{ table: string; calls: Call[] }> = [];
+  const db = {
+    rpc: vi.fn(),
+    from: vi.fn((table: string) => {
+      const calls: Call[] = [];
+      reads.push({ table, calls });
+      const chain: Record<string, unknown> = {};
+      for (const method of ['select', 'eq', 'is', 'order', 'limit']) {
+        chain[method] = (...args: unknown[]) => { calls.push([method, args]); return chain; };
+      }
+      chain.maybeSingle = () => { calls.push(['maybeSingle', []]); return Promise.resolve(rows[table] ?? { data: null, error: null }); };
+      return chain;
+    }),
+  };
+  return { db: db as unknown as SalaryDb, reads };
+}
+
+describe('fetchSalaryPaymentRecord', () => {
+  it('reads the expense\'s entry, then the entry\'s employee, both within the club', async () => {
+    const { db, reads } = singleRowDb({
+      expenses: { data: { salary_entry_id: 'entry-1' }, error: null },
+      salary_entries: { data: { employee_id: 'emp-1' }, error: null },
+    });
+    await expect(fetchSalaryPaymentRecord(db, 'club-1', 'expense-1')).resolves.toEqual({ entryId: 'entry-1', employeeId: 'emp-1' });
+    expect(reads).toEqual([
+      { table: 'expenses', calls: [['select', ['salary_entry_id']], ['eq', ['club_id', 'club-1']], ['eq', ['id', 'expense-1']], ['maybeSingle', []]] },
+      { table: 'salary_entries', calls: [['select', ['employee_id']], ['eq', ['club_id', 'club-1']], ['eq', ['id', 'entry-1']], ['maybeSingle', []]] },
+    ]);
+  });
+
+  it('is null for a payment without a linked entry, or an entry without an employee', async () => {
+    const unlinked = singleRowDb({ expenses: { data: { salary_entry_id: null }, error: null } });
+    await expect(fetchSalaryPaymentRecord(unlinked.db, 'club-1', 'expense-1')).resolves.toBeNull();
+    expect(unlinked.reads.map((read) => read.table)).toEqual(['expenses']);
+    const missing = singleRowDb({ expenses: { data: null, error: null } });
+    await expect(fetchSalaryPaymentRecord(missing.db, 'club-1', 'expense-1')).resolves.toBeNull();
+    const noEmployee = singleRowDb({ expenses: { data: { salary_entry_id: 'entry-1' }, error: null }, salary_entries: { data: null, error: null } });
+    await expect(fetchSalaryPaymentRecord(noEmployee.db, 'club-1', 'expense-1')).resolves.toBeNull();
+  });
+
+  it.each(['expenses', 'salary_entries'])('throws a failed %s read: it is not a payment without an entry', async (table) => {
+    const error = { code: '42501', message: 'denied' };
+    const { db } = singleRowDb({ expenses: { data: { salary_entry_id: 'entry-1' }, error: null }, [table]: { data: null, error } });
+    await expect(fetchSalaryPaymentRecord(db, 'club-1', 'expense-1')).rejects.toBe(error);
+  });
+});
+
+describe('the salary route\'s lookups', () => {
+  it('read one row of the club by id with the named columns, and hand back the result as it is', async () => {
+    const error = { code: '42703', message: 'column is_loan does not exist' };
+    const { db, reads } = singleRowDb({
+      salary_employees: { data: { name: 'Izzat' }, error: null },
+      salary_entries: { data: null, error },
+      salary_rates: { data: { effective_date: '2026-10-01' }, error: null },
+      expenses: { data: { id: 'expense-1', paid_from_reserve: true }, error: null },
+    });
+    // The route decides what a failure means: nothing here throws.
+    await expect(lookupSalaryEmployee(db, 'club-1', 'emp-1', 'name')).resolves.toEqual({ data: { name: 'Izzat' }, error: null });
+    await expect(lookupSalaryEntry(db, 'club-1', 'entry-1', 'kind, is_loan')).resolves.toEqual({ data: null, error });
+    await expect(lookupSalaryRate(db, 'club-1', 'rate-1', 'effective_date')).resolves.toEqual({ data: { effective_date: '2026-10-01' }, error: null });
+    await expect(lookupSalaryPaymentExpense(db, 'club-1', 'entry-1')).resolves.toEqual({ data: { id: 'expense-1', paid_from_reserve: true }, error: null });
+    expect(reads).toEqual([
+      { table: 'salary_employees', calls: [['select', ['name']], ['eq', ['club_id', 'club-1']], ['eq', ['id', 'emp-1']], ['maybeSingle', []]] },
+      { table: 'salary_entries', calls: [['select', ['kind, is_loan']], ['eq', ['club_id', 'club-1']], ['eq', ['id', 'entry-1']], ['maybeSingle', []]] },
+      { table: 'salary_rates', calls: [['select', ['effective_date']], ['eq', ['club_id', 'club-1']], ['eq', ['id', 'rate-1']], ['maybeSingle', []]] },
+      { table: 'expenses', calls: [['select', ['*']], ['eq', ['club_id', 'club-1']], ['eq', ['salary_entry_id', 'entry-1']], ['maybeSingle', []]] },
+    ]);
+  });
+
+  it('finds the employee\'s newest live rate', async () => {
+    const { db, reads } = singleRowDb({ salary_rates: { data: { id: 'rate-2', created_at: '2026-11-01T10:00:00Z' }, error: null } });
+    await expect(lookupLatestSalaryRate(db, 'club-1', 'emp-1')).resolves.toEqual({ data: { id: 'rate-2', created_at: '2026-11-01T10:00:00Z' }, error: null });
+    expect(reads[0].calls).toEqual([
+      ['select', ['id, created_at']],
+      ['eq', ['club_id', 'club-1']],
+      ['eq', ['employee_id', 'emp-1']],
+      ['is', ['deleted_at', null]],
+      ['order', ['created_at', { ascending: false }]],
+      ['limit', [1]],
+      ['maybeSingle', []],
+    ]);
   });
 });

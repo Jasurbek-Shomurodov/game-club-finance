@@ -11,7 +11,9 @@ import {
   maxSalaryPayment,
   rateInForce,
   salaryAdvancesPaid,
+  salaryCashOutForMonth,
   salaryEarnings,
+  salaryExpensesOfEntries,
   salaryOwed,
   salaryPaymentsBySource,
   salaryRunningBalances,
@@ -156,6 +158,26 @@ export interface SalaryClubFigures {
   months: SalaryMonth[];
   /** The overview's month among `months`, if any. */
   thisMonth: SalaryMonth | undefined;
+  /** The overview's month in the three meanings "salary of the month" has. */
+  monthSalary: SalaryMonthMoney;
+}
+
+/**
+ * "Salary of the month" means three things, each named once (V1 and D1 in
+ * docs/plans/unified-repositories-use-cases.md): no surface may show one of
+ * them under another's name.
+ */
+export interface SalaryMonthMoney {
+  /** Accrued for the month: base + KPI + bonus - fine of the shown employees (`thisMonth.earned`). */
+  earned: number;
+  /** Paid as salary in the month by the shown employees: payments and advances, no loans, plus debt repaid from salary (`countsAsSalaryPaid`). */
+  paid: number;
+  /**
+   * Cash that left as salary in the month (`salaryCashOutForMonth`, what the
+   * Telegram report shows): every live payment's salary expense, advances and
+   * loans too, of every employee, hidden ones included, since the money left either way.
+   */
+  cashOut: number;
 }
 
 export interface SalaryOverview {
@@ -275,6 +297,7 @@ export function buildSalaryOverview(ledger: SalaryLedger, params: SalaryOverview
     .filter((employee) => !summaries.get(employee.id)?.display?.active)
     .reduce((sum, employee) => sum + figuresOf(employee.id).owed, 0);
   const clubMonths = combineSalaryMonths(Object.fromEntries(employees.map((employee) => [employee.id, balances[employee.id] ?? []])));
+  const clubThisMonth = clubMonths.find((row) => row.month === month);
   const club: SalaryClubFigures = {
     activeCount: employees.filter((employee) => summaries.get(employee.id)?.current?.active).length,
     upcomingCount: employees.filter((employee) => summaries.get(employee.id)?.status === 'upcoming').length,
@@ -282,7 +305,12 @@ export function buildSalaryOverview(ledger: SalaryLedger, params: SalaryOverview
     activeDue,
     inactiveDue,
     months: clubMonths,
-    thisMonth: clubMonths.find((row) => row.month === month),
+    thisMonth: clubThisMonth,
+    monthSalary: {
+      earned: clubThisMonth?.earned ?? 0,
+      paid: clubThisMonth?.paid ?? 0,
+      cashOut: salaryCashOutForMonth(salaryExpensesOfEntries(ledger.entries.filter((entry) => entry.date <= monthThrough)), month),
+    },
   };
 
   // Without an employee the history covers the whole club.

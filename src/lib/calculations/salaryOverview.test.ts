@@ -13,7 +13,9 @@ import {
   rateInForce,
   salaryAdvancesPaid,
   salaryBalance,
+  salaryCashOutForMonth,
   salaryEarnings,
+  salaryExpensesOfEntries,
   salaryOwed,
   salaryPaymentsBySource,
   salaryRunningBalances,
@@ -412,5 +414,33 @@ describe('withSalaryEntries: the optimistic update after a write (SAL-R30)', () 
       expect(after.byEmployee.aziz.totals.paid).toBe(before.byEmployee.aziz.totals.paid + 400_000);
       expect(after.ledger.deleterNames).toEqual({ 'user-a': 'Aziz Karimov', 'user-b': 'Bek', 'user-c': 'Sardor' });
     }
+  });
+});
+
+describe('the month\'s salary in its three meanings (V1)', () => {
+  it('names earned, paid and cash out apart: November through 20 November', () => {
+    const { club } = buildSalaryOverview(ledger, { throughDate: TODAY });
+    expect(club.monthSalary.earned).toBe(club.thisMonth!.earned);
+    expect(club.monthSalary.paid).toBe(club.thisMonth!.paid);
+    // Paid: payments and advances of the shown staff, plus debt repaid from salary (Bobur 200 000, Dilnoza 20 000).
+    expect(club.monthSalary.paid).toBe(400_000 + 700_000 + 200_000 + 1_000_000 + 900_000 + 20_000 + 666_666);
+    // Cash out: every live payment's salary expense; no repayment, the deleted payment left out.
+    expect(club.monthSalary.cashOut).toBe(400_000 + 700_000 + 1_000_000 + 900_000 + 666_666);
+    expect(club.monthSalary.cashOut).toBe(salaryCashOutForMonth(salaryExpensesOfEntries(entries), '2026-11'));
+  });
+
+  it('cash out counts a loan and a hidden employee\'s payment, which paid leaves out (October)', () => {
+    const { club } = buildSalaryOverview(ledger, { throughDate: TODAY, month: '2026-10' });
+    // Bobur 1 000 000 + 500 000 (bar) + 300 000 (reserve) + 600 000 (a loan); Aziz 2 500 000; Zafar 600 000; Gulnora (hidden) 800 000.
+    expect(club.monthSalary.cashOut).toBe(6_300_000);
+    expect(club.monthSalary.paid).toBe(club.thisMonth!.paid);
+    expect(club.monthSalary.paid).toBe(1_000_000 + 500_000 + 300_000 + 2_500_000 + 600_000);
+  });
+
+  it('a payment dated after the business date is not cash out yet, and an empty ledger has none', () => {
+    const later = { ...ledger, entries: [...entries, entry('aziz', '2026-11-25', 'payment', 5_000_000)] };
+    expect(buildSalaryOverview(later, { throughDate: TODAY }).club.monthSalary.cashOut)
+      .toBe(buildSalaryOverview(ledger, { throughDate: TODAY }).club.monthSalary.cashOut);
+    expect(buildSalaryOverview(EMPTY_SALARY_LEDGER, { throughDate: TODAY }).club.monthSalary).toEqual({ earned: 0, paid: 0, cashOut: 0 });
   });
 });

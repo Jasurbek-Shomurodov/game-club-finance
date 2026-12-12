@@ -72,8 +72,9 @@ import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import {
   NOTHING_COLLECTED,
   WITHDRAWAL_POOLS,
-  barCollectedShareForMonth,
+  barShareReadDates,
   collectedBreakdown,
+  collectedHeldForMonth,
   monthHoldsCollected,
   visibleCollected,
   collectedHeldByLine,
@@ -84,6 +85,7 @@ import {
   collectedWithdrawnForMonth,
   monthProfitOutsideCollected,
   reserveWithdrawalLimit,
+  type BarShareReads,
   type WithdrawalPool,
 } from '@/lib/calculations/ownerWithdrawalPools';
 import { BAR_BALANCE_START, BAR_LINE, type CollectedLine, type CollectionBalances } from '@/lib/calculations/collectedMoney';
@@ -169,6 +171,9 @@ const emptyForm = (month: string) => ({
 });
 
 const EMPTY_WRITE_OFFS: StockWriteOffCountRow[] = [];
+
+/** The bar's share needs no read besides the month's own (its month is the first, and its day is today). */
+const NO_BAR_SHARE_READS: BarShareReads = { takeableByMonth: {}, heldToday: null };
 
 /** Withdrawn as a share of what was earned, 0-1, never above the whole. */
 function withdrawnShare(withdrawn: number, earned: number) {
@@ -371,31 +376,59 @@ export default function MoneyTakenPage() {
     selectedClubId && collectedDate ? fetchCollectionBalances(createClient(), selectedClubId, collectedDate) : null
   ), [collectedDate, selectedClubId]);
   const collectedQuery = useClubQuery<CollectionBalances | null>(loadCollected, null);
+  // The bar's share of its running collected balance (`barCollectedShareForMonth`) also needs what
+  // each earlier month could take from Collected (its own withdrawal day's read) and, for a past
+  // month, today's balance: read together, in parallel (qa 2026-12-12). Only Month profit's figures
+  // wait for these; the Collected card and the collected lines need the month's own read alone.
+  // One read per month since July 2026: a candidate for one RPC later.
+  const barShareDates = useMemo(() => barShareReadDates(form.month, businessToday), [businessToday, form.month]);
+  const loadBarShare = useMemo(() => {
+    if (!selectedClubId || (barShareDates.months.length === 0 && !barShareDates.today)) return null;
+    return async (): Promise<BarShareReads> => {
+      const supabase = createClient();
+      const barHeld = async (date: string) => collectedHeldByLine(await fetchCollectionBalances(supabase, selectedClubId, date))?.bar ?? 0;
+      const [heldToday, takeable] = await Promise.all([
+        barShareDates.today ? barHeld(barShareDates.today) : null,
+        Promise.all(barShareDates.months.map(({ date }) => barHeld(date))),
+      ]);
+      return { heldToday, takeableByMonth: Object.fromEntries(barShareDates.months.map(({ month }, index) => [month, takeable[index]])) };
+    };
+  }, [barShareDates, selectedClubId]);
+  const barShareQuery = useClubQuery<BarShareReads | null>(loadBarShare, null);
   const reloadCollected = collectedQuery.reload;
+  const reloadBarShare = barShareQuery.reload;
   const reloadReserveHoldings = poolHoldings.reload;
-  /** After a save that may move collected money or the reserve: both, silently. */
+  /** After a save that may move collected money or the reserve: all of them, silently. */
   const reloadHoldings = useCallback(
-    () => Promise.all([reloadReserveHoldings({ silent: true }), reloadCollected({ silent: true })]),
-    [reloadCollected, reloadReserveHoldings],
+    () => Promise.all([reloadReserveHoldings({ silent: true }), reloadCollected({ silent: true }), reloadBarShare({ silent: true })]),
+    [reloadBarShare, reloadCollected, reloadReserveHoldings],
   );
   const collectedLines = useMemo(() => collectedWithdrawalLines(pickerMethods, collectedDate), [pickerMethods, collectedDate]);
   const collectedBalances = collectedDate ? collectedQuery.data : null;
   // Month profit is what is NOT in collected money (the owner, 12 Dec 2026): the two pools never
-  // show the same sums. Until collected money is known (loading, or its read failed) month profit
-  // is unknown too; with no collected money to read (before 169) it stays what it was.
+  // show the same sums. Until collected money is known (the month's own read and the bar share's
+  // reads: loading, or one failed) month profit is unknown too; with no collected money to read
+  // (before 169) it stays what it was.
   const collectedStatus: 'none' | 'loading' | 'error' | 'ready' = !collectedDate
     ? 'none'
-    : collectedQuery.loading ? 'loading' : collectedQuery.error ? 'error' : collectedBalances ? 'ready' : 'none';
-  // What collected money holds for this month's lines: each Game Club method as read (it starts
-  // each month at zero), and the bar's share of its running balance, counted once, oldest month
-  // first (`barCollectedShareForMonth`). Null while unknown; nothing at all before 169.
+    : collectedQuery.loading || barShareQuery.loading
+      ? 'loading'
+      : collectedQuery.error || barShareQuery.error ? 'error' : collectedBalances ? 'ready' : 'none';
+  const barShareReads = loadBarShare ? barShareQuery.data : NO_BAR_SHARE_READS;
+  // What collected money holds for this month's lines: each Game Club method as read on the
+  // month's day (it starts each month at zero), and the bar's share of its running balance,
+  // counted once, oldest month first, never more than the month could take from Collected
+  // (`collectedHeldForMonth`). Null while unknown; nothing at all before 169.
   const monthCollected = useMemo(() => {
     if (collectedStatus === 'none') return NOTHING_COLLECTED;
-    const held = collectedStatus === 'ready' ? collectedHeldByLine(collectedBalances) : null;
-    if (!held) return null;
-    const barLeftByMonth = Object.fromEntries(Object.entries(balancesByMonth).map(([month, balance]) => [month, balance.bar.available]));
-    return { ...held, bar: barCollectedShareForMonth(barLeftByMonth, held.bar, form.month) };
-  }, [balancesByMonth, collectedBalances, collectedStatus, form.month]);
+    if (collectedStatus !== 'ready') return null;
+    return collectedHeldForMonth({
+      onDay: collectedHeldByLine(collectedBalances),
+      barReads: barShareReads,
+      barLeftByMonth: Object.fromEntries(Object.entries(balancesByMonth).map(([month, balance]) => [month, balance.bar.available])),
+      month: form.month,
+    });
+  }, [balancesByMonth, barShareReads, collectedBalances, collectedStatus, form.month]);
   /** Some line of the month really holds collected money (OWN-R61's subtitle, the table column, "All"). */
   const monthHasCollected = monthHoldsCollected(monthCollected);
   const profitOutside = useMemo(() => monthProfitOutsideCollected({
@@ -416,7 +449,11 @@ export default function MoneyTakenPage() {
     profitOutside ? wholeSumLimit(profitOutside.methods[method]) : 0,
   ])) as Record<OwnerWithdrawalPaymentMethod, number>, [profitOutside]);
   const barMonthLeft = monthlyBalance?.bar.available ?? 0;
-  /** Per collected line: what collected money holds on the day, never more than the month lets the owner take. */
+  /**
+   * Per collected line: what collected money holds on the day, never more than the month lets the
+   * owner take (the database's own limit, 218). The bar is not capped by the month's share: that
+   * would strand money collected after an older month closed (qa 2026-12-12).
+   */
   const collectedLimits = useMemo(() => Object.fromEntries(collectedLines.map((line) => [
     line,
     collectedWithdrawalLimit(line, collectedBalances, { methods: methodAvailable, bar: barMonthLeft }),
@@ -879,8 +916,9 @@ export default function MoneyTakenPage() {
     if (key === 'method:unassigned') return `/money-taken#withdrawal-history`;
     return sideDetailsHref('game_club');
   };
-  // Each row split from its own left (`collectedBreakdown`): the rows add up, and the side
-  // cards read the same split. Unknown while collected money is.
+  // Each row split from its own left (`collectedBreakdown`); the Game Club row's collected part is
+  // counted once (`gameClubCollectedPart`), the same figure Month profit and the side card use, so
+  // its left is never pushed below zero. Unknown while collected money is.
   const collectedSplit = monthCollected ? collectedBreakdown({
     methods: methodsSupported ? methodBreakdown.methods : null,
     gameClub: monthlyBalance?.gameClub.available ?? 0,
@@ -1178,8 +1216,15 @@ export default function MoneyTakenPage() {
       : null,
   }));
 
-  // One retry for every figure that waits on collected money.
-  const collectedRetry = { retrying: collectedQuery.refreshing || collectedQuery.loading, onRetry: () => void collectedQuery.reload() };
+  // One retry for every figure that waits on collected money: whichever read failed (the month's
+  // own, which the Collected card also shows, or the bar share's, which only Month profit needs).
+  const collectedRetry = {
+    retrying: collectedQuery.refreshing || collectedQuery.loading || barShareQuery.refreshing || barShareQuery.loading,
+    onRetry: () => {
+      if (collectedQuery.error) void collectedQuery.reload();
+      if (barShareQuery.error) void barShareQuery.reload();
+    },
+  };
   // The pool row's Collected card: whoever may open /collected; unknown balances are never shown as zero,
   // and before 169 (no balances to read) the card is left out.
   const collectedHeld = collectedHeldBySide(collectedBalances);

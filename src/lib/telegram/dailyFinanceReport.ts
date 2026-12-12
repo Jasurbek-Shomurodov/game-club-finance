@@ -31,6 +31,7 @@ import type { LowStockProduct, LowStockProductInput } from '../calculations/stoc
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
 import { collectedOutOfTill, moneyStillHeldByMethod, summarizeCollectedMoney, summarizeMoneyWhereabouts, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
 import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
+import { salaryCashOutForMonth } from '../calculations/salaries';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -216,7 +217,7 @@ export interface DailyFinanceMonthMoney {
   withdrawn?: DailyFinanceBySource;
   /** What the owner took from the reserve this month (218): no month's profit, so never in `withdrawn`. */
   fromReserve?: number;
-  /** `salary` expenses this month, both businesses. */
+  /** Salary cash out of the month, both businesses (`salaryCashOutForMonth`: every `salary` expense, loans and advances too). */
   salaries: number;
 }
 
@@ -456,9 +457,7 @@ export function summarizeMonthMoney(input: {
     fromReserve: (input.withdrawalRows ?? [])
       .filter((row) => row.period_month.slice(0, 7) === input.month && row.source === 'reserve')
       .reduce((sum, row) => sum + Number(row.amount ?? 0), 0),
-    salaries: input.expenseRows
-      .filter((row) => row.category === 'salary')
-      .reduce((sum, row) => sum + Number(row.amount ?? 0), 0),
+    salaries: salaryCashOutForMonth(input.expenseRows, input.month),
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryEarnings, salaryPaymentsBySource, salaryOwed, salaryRunningBalances, scheduledDeactivation, settledSalaryBalance, shownSalaryBalance, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryCashOutForMonth, salaryEarnings, salaryExpensesOfEntries, salaryPaymentsBySource, salaryOwed, salaryRunningBalances, scheduledDeactivation, settledSalaryBalance, shownSalaryBalance, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 import { formatCurrency } from '@/lib/formatters';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
@@ -727,5 +727,46 @@ describe('leftovers carry into the next month', () => {
     const months = [month('2026-10', 10.105), month('2026-11', -5.1)];
     expect(salaryRunningBalances(months).at(-1)?.closing).toBe(salaryBalance(months));
     expect(salaryRunningBalances([])).toEqual([]);
+  });
+});
+
+describe('salary cash out of a month (V1, D1)', () => {
+  const expense = (date: string, amount: number | string | null, category = 'salary') => ({ date, amount, category });
+
+  it('adds every salary expense dated in the month, whatever it paid or came from, and nothing else', () => {
+    const rows = [
+      expense('2026-09-01', 1000), // a payment
+      expense('2026-09-15', 250), // an advance or a loan: cash left all the same
+      expense('2026-09-30', '125.5'), // amounts may arrive as numeric strings
+      expense('2026-09-20', null),
+      expense('2026-08-31', 9999), // last month
+      expense('2026-10-01', 9999), // next month
+      expense('2026-09-10', 9999, 'utilities'),
+    ];
+    expect(salaryCashOutForMonth(rows, '2026-09')).toBe(1375.5);
+    expect(salaryCashOutForMonth(rows, '2026-07')).toBe(0);
+    expect(salaryCashOutForMonth([], '2026-09')).toBe(0);
+  });
+
+  it('the expenses the entries wrote: one per live payment (advances and loans too), of its amount on its date', () => {
+    const entries: SalaryEntry[] = [
+      entry('payment', 500, '2026-09-05'),
+      { ...entry('payment', 300, '2026-09-06'), is_advance: true },
+      { ...entry('payment', 200, '2026-09-07'), is_loan: true },
+      { ...entry('payment', 700, '2026-09-08'), deleted_at: '2026-09-09T00:00:00Z' },
+      entry('bonus', 100, '2026-09-08'),
+      entry('fine', 50, '2026-09-08'),
+      entry('absence', 0, '2026-09-08'),
+      { ...entry('loan_repayment', 80, '2026-09-09'), loan_repaid_from: 'salary' },
+      entry('shortage_charge', 40, '2026-09-09'),
+    ];
+    expect(salaryExpensesOfEntries(entries)).toEqual([
+      expense('2026-09-05', 500),
+      expense('2026-09-06', 300),
+      expense('2026-09-07', 200),
+    ]);
+    // Cash out counts the loan; paid counts the repayment from salary instead.
+    expect(salaryCashOutForMonth(salaryExpensesOfEntries(entries), '2026-09')).toBe(1000);
+    expect(entries.filter((row) => !row.deleted_at && countsAsSalaryPaid(row)).reduce((sum, row) => sum + row.amount, 0)).toBe(880);
   });
 });

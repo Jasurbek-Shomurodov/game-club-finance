@@ -30,7 +30,8 @@ import {
   summarizeMoneyWhereabouts,
   type CollectedMoneyMove,
 } from './collectedMoney';
-import { countsAsSalaryPaid, type SalaryEntry } from './salaries';
+import { salaryCashOutForMonth, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { buildSalaryOverview, EMPTY_SALARY_LEDGER } from './salaryOverview';
 import { calculateOutstandingDebtsAsOf, summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
 
 /**
@@ -322,6 +323,17 @@ const salaryEntries: SalaryEntry[] = [
   // Paid back from salary: no cash moves and no expense, but it counts as salary paid.
   salaryEntry('se4', '2026-07-28', 100_000, { kind: 'loan_repayment', loan_repaid_from: 'salary', payment_method: null }),
 ];
+const salaryEmployee: SalaryEmployee = { id: 'employee-1', club_id: 'club', name: 'Employee', job_title: 'Admin', joined_on: '2026-07-01' };
+const salaryRate: SalaryRate = { id: 'rate-1', employee_id: 'employee-1', effective_date: '2026-07-01', salary_type: 'monthly', amount: 3_000_000, kpi_percent: 0, active: true };
+/**
+ * The Salaries page's month (V1): earned, paid and cash out, each named once.
+ * The KPI's profit base against Owner Profit's earned needs the
+ * `get_salary_profit_snapshot` and owner-money RPCs, so it waits for the level-2 harness.
+ */
+const salaryMonth = buildSalaryOverview(
+  { ...EMPTY_SALARY_LEDGER, employees: [salaryEmployee], rates: [salaryRate], entries: salaryEntries },
+  { throughDate: TODAY },
+).club.monthSalary;
 
 const exchangeDay = '2026-07-10';
 const reportsExchangeDay = moneyReport.days.find((day) => day.date === exchangeDay)!;
@@ -344,9 +356,9 @@ const reportsDay = (date: string) => moneyReport.days.find((day) => day.date ===
 const KNOWN_DIFFERENCES: { id: string; figure: string; a: [string, number]; b: [string, number]; difference: number }[] = [
   {
     id: 'D1',
-    figure: 'Salaries of the month: Telegram counts every salary expense (a loan too); Salaries counts what is paid as salary (a loan repaid from salary too)',
-    a: ['telegram', telegramMonth.salaries],
-    b: ['salariesPaid', salaryEntries.filter(countsAsSalaryPaid).reduce((sum, entry) => sum + entry.amount, 0)],
+    figure: 'Salaries of the month: Telegram shows the cash out (every salary expense, a loan too); Salaries shows what is paid as salary (a loan repaid from salary too)',
+    a: ['telegramCashOut', salaryCashOutForMonth(expenseRows, '2026-07')],
+    b: ['salariesPaid', salaryMonth.paid],
     difference: 200_000,
   },
   {
@@ -397,6 +409,13 @@ describe('known differences (each waits on an owner decision)', () => {
   it.each(KNOWN_DIFFERENCES)('$id: $figure', ({ a, b, difference }) => {
     expect(difference).not.toBe(0);
     expect(a[1] - b[1]).toBe(difference);
+  });
+
+  it('D1: Telegram\'s salaries and the salary overview\'s cash out are one figure, from the expenses or from the entries that wrote them', () => {
+    expect({ telegram: telegramMonth.salaries, telegramCashOut: salaryCashOutForMonth(expenseRows, '2026-07'), salariesCashOut: salaryMonth.cashOut })
+      .toEqual({ telegram: 1_800_000, telegramCashOut: 1_800_000, salariesCashOut: 1_800_000 });
+    // Earned is a third meaning: the month's accrual, never shown as either.
+    expect(salaryMonth.earned).toBe(3_000_000);
   });
 
   it('D2: on a day without exchanges Reports and Telegram agree on every method', () => {

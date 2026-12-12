@@ -3,6 +3,13 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { expenseTookGameClubTill } from '@/lib/calculations/closedDayRecollect';
 import { KPI_BASES, type KpiBasis } from '@/lib/calculations/salaries';
 import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
+import {
+  lookupLatestSalaryRate,
+  lookupSalaryEmployee,
+  lookupSalaryEntry,
+  lookupSalaryPaymentExpense,
+  lookupSalaryRate,
+} from '@/lib/repositories/salaries';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { createClient } from '@/lib/supabase/server';
 import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
@@ -61,7 +68,7 @@ function paidFromOf(body: Body, paid: boolean): 'reserve' | 'collected' | null {
  * never stops the delete.
  */
 async function tillPaymentDate(supabase: SupabaseClient, clubId: string, entryId: string): Promise<string | null> {
-  const { data, error } = await supabase.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();
+  const { data, error } = await lookupSalaryPaymentExpense(supabase, clubId, entryId);
   if (error || !data || typeof data.date !== 'string') return null;
   return expenseTookGameClubTill(data) ? data.date : null;
 }
@@ -72,7 +79,7 @@ async function tillPaymentDate(supabase: SupabaseClient, clubId: string, entryId
  * expense reads as the till, as before 212.
  */
 async function paidOutsideTill(supabase: SupabaseClient, clubId: string, entryId: string): Promise<boolean> {
-  const { data, error } = await supabase.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();
+  const { data, error } = await lookupSalaryPaymentExpense(supabase, clubId, entryId);
   if (error || !data) return false;
   return data.paid_from_reserve === true || data.paid_from_collected === true;
 }
@@ -121,7 +128,7 @@ async function notify(
   if (!chatId || !botToken) return false;
   try {
     const [{ data: employee }, addedBy, branch, { data: club }] = await Promise.all([
-      supabase.from('salary_employees').select('name').eq('club_id', clubId).eq('id', employeeId).maybeSingle(),
+      lookupSalaryEmployee<{ name: string | null }>(supabase, clubId, employeeId, 'name'),
       actorName(supabase, user),
       // notify() only runs after the payroll RPC succeeded for this club.
       toStaff ? branchLabel(clubId) : null,
@@ -147,8 +154,7 @@ async function notify(
 
 /** The employee's most recently saved live rate; the payroll RPCs return the employee id, not the rate. */
 async function latestRate(supabase: SupabaseClient, clubId: string, employeeId: string): Promise<RateVersion | null> {
-  const { data } = await supabase.from('salary_rates').select('id, created_at').eq('club_id', clubId).eq('employee_id', employeeId)
-    .is('deleted_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const { data } = await lookupLatestSalaryRate(supabase, clubId, employeeId);
   return (data as RateVersion | null) ?? null;
 }
 
@@ -211,7 +217,7 @@ export async function POST(request: Request) {
         const kpiOptions = kpiSettings(body);
         // Only picks the notification title; the RPC itself decides insert vs update.
         const [{ data: existing, error: lookupError }, before] = await Promise.all([
-          supabase.from('salary_employees').select('id').eq('club_id', clubId).eq('id', employeeId).maybeSingle(),
+          lookupSalaryEmployee(supabase, clubId, employeeId, 'id'),
           latestRate(supabase, clubId, employeeId),
         ]);
         if (lookupError) return fail('employee_lookup', lookupError);
@@ -248,8 +254,7 @@ export async function POST(request: Request) {
         const role = text(body.jobTitle, 120);
         if (!role) throw new BadRequest();
         // Read only to describe the change in the group notification.
-        const { data: existing, error: lookupError } = await supabase.from('salary_employees').select('job_title')
-          .eq('club_id', clubId).eq('id', employeeId).maybeSingle();
+        const { data: existing, error: lookupError } = await lookupSalaryEmployee<{ job_title: string | null }>(supabase, clubId, employeeId, 'job_title');
         if (lookupError) return fail('employee_lookup', lookupError);
         rpcResult = await supabase.rpc('change_salary_employee_role', { p_club_id: clubId, p_employee_id: employeeId, p_job_title: role });
         const previousRole = typeof existing?.job_title === 'string' ? existing.job_title.trim() : '';
@@ -330,7 +335,7 @@ export async function POST(request: Request) {
           // Migration 077 reports that atomically; older databases need a read first.
           const recorded = await supabase.rpc('record_salary_entry_with_status', entryParams);
           if (recorded.error && isMissingDatabaseFunction(recorded.error, 'record_salary_entry_with_status')) {
-            const { data: existing, error: lookupError } = await supabase.from('salary_entries').select('id').eq('club_id', clubId).eq('id', body.requestId).maybeSingle();
+            const { data: existing, error: lookupError } = await lookupSalaryEntry(supabase, clubId, body.requestId, 'id');
             if (lookupError) return fail('entry_lookup', lookupError);
             rpcResult = await supabase.rpc('record_salary_entry', entryParams);
             created = !existing;
@@ -356,10 +361,11 @@ export async function POST(request: Request) {
         const reason = text(body.reason, 500);
         if (!isId(body.recordId) || (body.kind !== 'entry' && body.kind !== 'rate') || !reason) throw new BadRequest();
         // Read what is being deleted first, only to describe it in the group notification.
-        const entryLookup = (columns: string) => supabase.from('salary_entries').select(columns).eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
+        const recordId = body.recordId;
+        const entryLookup = (columns: string) => lookupSalaryEntry(supabase, clubId, recordId, columns);
         let lookup = body.kind === 'entry'
           ? await entryLookup('kind, amount, date, deleted_at, is_advance, is_loan')
-          : await supabase.from('salary_rates').select('effective_date, deleted_at').eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
+          : await lookupSalaryRate(supabase, clubId, recordId, 'effective_date, deleted_at');
         // Before migration 197 there is no is_advance column, and no advance to name.
         // Before migration 209 there is no is_loan column, and no loan to name.
         if (body.kind === 'entry' && isMissingDatabaseColumn(lookup.error, 'is_loan')) lookup = await entryLookup('kind, amount, date, deleted_at, is_advance');
@@ -378,8 +384,9 @@ export async function POST(request: Request) {
         }
         // Where the record was announced; read separately so databases before migration 090 still delete.
         // The stored chat id is not trusted: only a message in the chat this notice goes to is replied to.
-        const coordinates = await supabase.from(body.kind === 'entry' ? 'salary_entries' : 'salary_rates')
-          .select('telegram_chat_id, telegram_message_id').eq('club_id', clubId).eq('id', body.recordId).maybeSingle();
+        const coordinates = await (body.kind === 'entry' ? lookupSalaryEntry : lookupSalaryRate)(
+          supabase, clubId, recordId, 'telegram_chat_id, telegram_message_id',
+        );
         if (notification) {
           replyToMessageId = messageToReplyToIn(
             noticeChat(clubId, notification).chatId, coordinates.error ? null : coordinates.data as TelegramMessageCoordinates | null,

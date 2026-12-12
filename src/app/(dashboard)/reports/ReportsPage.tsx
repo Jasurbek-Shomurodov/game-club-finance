@@ -151,6 +151,7 @@ import {
 } from '@/lib/calculations/entryCollect';
 import { fetchEntryReserveMarks } from '@/lib/supabase/entryReserveMarks';
 import { fetchSalaryExpenseKinds, type SalaryExpenseKind } from '@/lib/supabase/salaryExpenseKinds';
+import { fetchSalaryPaymentRecord } from '@/lib/repositories/salaries';
 import { fetchEntryCollectMarks } from '@/lib/supabase/entryCollectMarks';
 import { requestCollectByMethod, type MoneyCollectionErrorCode } from '@/lib/moneyCollectionRequests';
 import { entryReserveRequestId } from '@/lib/entryReserveRequestId';
@@ -342,30 +343,6 @@ function isSalaryPayment(activity: MoneyReportActivity): boolean {
   return activity.source === 'expense' && activity.category === 'salary';
 }
 
-/** The salary entry and employee behind a salary payment's expense, read within the club. */
-async function salaryPaymentRecord(clubId: string, expenseId: string): Promise<{ entryId: string; employeeId: string } | null> {
-  const supabase = createClient();
-  const { data: expense, error: expenseError } = await supabase
-    .from('expenses')
-    .select('salary_entry_id')
-    .eq('club_id', clubId)
-    .eq('id', expenseId)
-    .maybeSingle();
-  // A failed read is an error, not a payment without an entry.
-  if (expenseError) throw expenseError;
-  const entryId = (expense as { salary_entry_id?: string | null } | null)?.salary_entry_id;
-  if (!entryId) return null;
-  const { data: entry, error: entryError } = await supabase
-    .from('salary_entries')
-    .select('employee_id')
-    .eq('club_id', clubId)
-    .eq('id', entryId)
-    .maybeSingle();
-  if (entryError) throw entryError;
-  const employeeId = (entry as { employee_id?: string | null } | null)?.employee_id;
-  return employeeId ? { entryId, employeeId } : null;
-}
-
 /** A `?source` filter from a money-flow link: only expenses paid from that side's money. */
 function requestedSourceFilter(source: string | undefined): ExpenseSourceFilter {
   return source === 'game_club' || source === 'bar' ? source : null;
@@ -490,7 +467,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     if (!salaryExpenseId || !selectedClubId) return;
     let cancelled = false;
     void (async () => {
-      const record = await salaryPaymentRecord(selectedClubId, salaryExpenseId);
+      const record = await fetchSalaryPaymentRecord(createClient(), selectedClubId, salaryExpenseId);
       if (record && !cancelled) setSalaryLink({ expenseId: salaryExpenseId, href: employeeSalaryHref(record.employeeId) });
     })().catch(() => undefined);
     return () => { cancelled = true; };
@@ -1095,7 +1072,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       deletePending.current = true;
       setDeletingKey(`${activity.source}:${expenseId}`);
       try {
-        const record = await salaryPaymentRecord(clubId, expenseId);
+        const record = await fetchSalaryPaymentRecord(createClient(), clubId, expenseId);
         if (currentClubId.current !== clubId) return;
         if (!record) {
           // An old payment without a linked salary entry: the entry sheet links to Salaries.

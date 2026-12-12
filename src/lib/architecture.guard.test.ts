@@ -71,7 +71,7 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 4,
   'app/(dashboard)/products/ProductsPage.tsx': 4,
   'app/(dashboard)/promotions/PromotionsPage.tsx': 3,
-  'app/(dashboard)/reports/ReportsPage.tsx': 9,
+  'app/(dashboard)/reports/ReportsPage.tsx': 7,
   'app/(dashboard)/settings/ExpensePresetsSection.tsx': 1,
   'app/(dashboard)/settings/SettingsPageClient.tsx': 6,
   'app/(dashboard)/showcase/BrandSettingsCard.tsx': 1,
@@ -144,7 +144,6 @@ const R2_ALLOWED: Record<string, number> = {
   'app/api/money-collections/route.ts': 1,
   'app/api/reserve/exchange/route.ts': 1,
   'app/api/reserve/route.ts': 2,
-  'app/api/salaries/route.ts': 7,
   'app/api/stock-shortage-charges/route.ts': 2,
   'app/api/stock-write-offs/route.ts': 1,
 };
