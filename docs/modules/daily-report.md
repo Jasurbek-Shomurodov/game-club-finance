@@ -5,7 +5,7 @@
 | Routes | `/daily-report`, `?date=YYYY-MM-DD` (read once on open) |
 | Area and nav | Money. Sidebar item "Reports"; the "Day" tab of the Reports tab row (`SECTION_TABS.reports` in `navigation.ts`: closeout, write-offs, collected, day, month). Command palette page `dailyReport`. |
 | Who | Feature `reports` (owners; admins and viewers by default). Read-only page. |
-| Code | `src/app/(dashboard)/daily-report/` (`page.tsx`, `DailyReportPage.tsx`, `DailyReportSkeleton.tsx`, `loading.tsx`); `src/app/(dashboard)/reports/ReportsTabs.tsx`; `src/components/reports/ReportTotals.tsx`; `src/components/financial-analysis/PaymentDetails.tsx`; `src/lib/calculations/dailyReport.ts` (over `clubMoney.ts`, `buildClubMoney`); `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` |
+| Code | `src/app/(dashboard)/daily-report/` (`page.tsx`, `DailyReportPage.tsx`, `DailyReportSkeleton.tsx`, `loading.tsx`); `src/app/(dashboard)/reports/ReportsTabs.tsx`; `src/components/reports/ReportTotals.tsx`; `src/components/financial-analysis/PaymentDetails.tsx`; `src/lib/useClubMoney.ts` (`useDailyReport`); `src/lib/usecases/clubMoney.ts` (`loadDailyReport`); `src/lib/calculations/dailyReportView.ts` (`buildDailyReport`), `dailyReport.ts` (over `clubMoney.ts`, `buildClubMoney`); `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` |
 | Verified against | Commit `4ed28ef`, 2026-11-30 |
 
 ## Purpose
@@ -32,7 +32,7 @@ Note: `docs/plans/daily-report-payment-methods.md` is about the Telegram daily r
 |---|---|---|---|
 | DR-R06 | Game Club Income (the manual-income card) = `calculateManualIncome(cashEntry)` (cash + terminal + card + PlayStation), 0 without an entry. | `calculations/dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts` |
 | DR-R07 | Debt income = `sumDebtIncome` of the day's new debt rows: principal of debts added, not debt payments. | `dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts`, `e2e: DEBT-007` |
-| DR-R08 | Every other card comes from one `calculateFinancialReportTotals` call: Game Club expenses (expenses not paid by the bar), Game Club profit (income + debt income - Game Club expenses), Bar sales, Cost of goods sold (`barCost`), Bar expenses (`payment_source = 'bar'`), Bar profit (sales - cost - bar expenses; purchases excluded), Inventory purchases (`stockPurchaseCost`), Bar cash left (`calculateBarMoneyLeft`, counts purchases and the day's bar reserve moves). | `dailyReport.ts`, `clubMoney.ts` | `src/lib/calculations/dailyReport.test.ts`, `qa: REP-001` |
+| DR-R08 | Every other card comes from one `calculateFinancialReportTotals` call (in `buildDailyReport`): Game Club expenses (expenses not paid by the bar), Game Club profit (income + debt income - Game Club expenses), Bar sales, Cost of goods sold (`barCost`), Bar expenses (`payment_source = 'bar'`), Bar profit (sales - cost - bar expenses; purchases excluded), Inventory purchases (`stockPurchaseCost`), Bar cash left (`calculateBarMoneyLeft`, counts purchases and the day's bar reserve moves). | `dailyReportView.ts`, `dailyReport.ts`, `clubMoney.ts` | `src/lib/calculations/dailyReport.test.ts`, `src/lib/calculations/dailyReportView.test.ts`, `qa: REP-001` |
 | DR-R09 | The Game Club and the bar are never added together; accounting profit and bar cash left are separate figures. | `dailyReport.ts`, `ReportTotals.tsx` | `src/lib/calculations/dailyReport.test.ts` |
 | DR-R10 | Stock table rows show each count's `sold_quantity`, `bar_income`, `bar_cost`, `bar_profit`; the footer shows `barUnitsSold`, `barSales`, `barCost`, `barGrossProfit` from the same totals. | `DailyReportPage.tsx` | `src/lib/calculations/dailyReport.test.ts` |
 | DR-R11 | Card tones: income figures ink (default), expense, cost and purchase figures danger, profit and cash left signed by amount (`toneForAmount`); every card's icon tile takes its group's business accent (`club` for the game club, `bar` for the bar). | `ReportTotals.tsx` | `src/components/reports/ReportTotals.test.tsx` |
@@ -46,7 +46,7 @@ Note: `docs/plans/daily-report-payment-methods.md` is about the Telegram daily r
 | DR-R14 | `?date=YYYY-MM-DD` (validated by `isoDateParam`) opens that day once, only if not after business today; the picker does not write the URL back. | `DailyReportPage.tsx` | `e2e: DEBT-007` |
 | DR-R15 | `useBusinessPeriod`: on a club switch or a business-day rollover a date left on the old today follows to the new today; a deliberately picked date stays (unless the club changed). | `useBusinessPeriod.ts`, `businessPeriod.ts` | `src/lib/businessPeriod.test.ts` |
 | DR-R16 | Reports tabs open on this day: Reports views and Collected take `from=to=date`, Month takes the date's month (`reportsTabHref`). | `ReportsTabs.tsx`, `detailLinks.ts` | `src/lib/detailLinks.test.ts`, `e2e: NAV-001` |
-| DR-R17 | Data: `loadFinanceReportRows(club, date, date, 'day')` (snapshot RPC with per-product stock counts, table-read fallback) and `fetchReserveMoves(club, date, date)`, loaded together. | `financeReportSnapshot.ts` | `src/lib/supabase/financeReportSnapshot.test.ts` |
+| DR-R17 | Data: `useDailyReport` → `loadDailyReport(club, date)`, which reads `loadFinanceReportRows(club, date, date, 'day')` (snapshot RPC with per-product stock counts, table-read fallback) and `fetchReserveMoves(club, date, date)` together and builds the day with `buildDailyReport`; only the latest request lands. | `useClubMoney.ts`, `usecases/clubMoney.ts`, `financeReportSnapshot.ts` | `src/lib/supabase/financeReportSnapshot.test.ts`, `src/lib/usecases/clubMoney.test.ts`, `src/lib/useClubMoney.test.ts` |
 
 ### Actions and forms
 
@@ -79,7 +79,7 @@ Note: `docs/plans/daily-report-payment-methods.md` is about the Telegram daily r
 |---|---|---|---|
 | DR-R28 | Loading: `DailyReportSkeleton` (4 + 6 metric cards, method tiles, stock table, expenses list), used by `loading.tsx`, the Suspense fallback and the in-page loading state. | `DailyReportSkeleton.tsx` | gap |
 | DR-R29 | Load error: `LoadErrorAlert` with retry; no figures shown. | `DailyReportPage.tsx` | gap |
-| DR-R30 | Empty: "no data" state when the day has no cash entry, stock count, purchase, expense, debt income or bar reserve move (a bar reserve move alone still shows the report). | `DailyReportPage.tsx` | gap |
+| DR-R30 | Empty: "no data" state when the day has no cash entry, stock count, purchase, expense, debt income or bar reserve move (a bar reserve move alone still shows the report). | `DailyReportPage.tsx`, `hasData` in `dailyReportView.ts` | `src/lib/calculations/dailyReportView.test.ts` (the rule) / gap (the rendered state) |
 | DR-R31 | Money via `MetricMoney`, `Money`, `formatCurrency` with thousands separators and "UZS"; quantities via `formatNumber`; gross profit signed. | `DailyReportPage.tsx` | gap |
 | DR-R32 | The page fits 375 px with no horizontal scroll. | `DailyReportPage.tsx` | `e2e: UI-001` |
 

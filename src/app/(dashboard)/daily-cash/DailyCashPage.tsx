@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
+import { fetchDailyCashEntry } from '@/lib/repositories/dailyCash';
 import { createClient } from '@/lib/supabase/client';
 import { calculateFinancialReportTotals, calculateManualIncome } from '@/lib/calculations/dailyReport';
 import { canAccessFeature, canAccessPath, canReadFinanceReportSnapshot, canReadFinancialTotals, canReadStockCounts } from '@/lib/permissions';
@@ -113,8 +114,6 @@ function formatRemaining(ms: number): string {
   const seconds = Math.floor((safe % 60_000) / 1000);
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
-
-const DAILY_CASH_COLUMNS = 'id,club_id,date,cash_income,terminal_income,card_income,playstation_income,comment,created_by,created_at,updated_at';
 
 function entryToForm(entry: DailyCashEntry): CashFormData {
   return {
@@ -229,19 +228,14 @@ export default function DailyCashPage() {
     // block entering the day's cash.
     const summaryPromise = loadDailyCashSummary(supabase, selectedClubId, date, canSeeNetProfit, { snapshot: summaryFromSnapshot })
       .then((summary) => ({ summary, failed: false }), () => ({ summary: null, failed: true }));
-    const { data, error: fetchError } = await supabase
-      .from('daily_cash_entries')
-      .select(DAILY_CASH_COLUMNS)
-      .eq('club_id', selectedClubId)
-      .eq('date', date)
-      .maybeSingle();
-
-    if (fetchError) {
+    let cashEntry: DailyCashEntry | null;
+    try {
+      cashEntry = await fetchDailyCashEntry(supabase, selectedClubId, date);
+    } catch (fetchError) {
       if (isCurrent()) setForm(emptyForm(date));
       throw fetchError;
     }
 
-    const cashEntry = data as DailyCashEntry | null;
     const [summaryResult, profileResult] = await Promise.all([
       summaryPromise,
       cashEntry?.created_by

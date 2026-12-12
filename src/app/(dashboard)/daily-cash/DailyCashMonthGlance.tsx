@@ -19,6 +19,7 @@ import {
   type DailyCashGlanceEntry,
   type DailyCashMethod,
 } from '@/lib/calculations/pageGlance';
+import { fetchDailyCashGlanceRows } from '@/lib/repositories/dailyCash';
 import { createClient } from '@/lib/supabase/client';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -30,7 +31,6 @@ const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown'
   loading: () => <DonutSkeleton />,
 });
 
-const COLUMNS = 'date,cash_income,terminal_income,card_income,playstation_income';
 const MISSING_SHOWN = 10;
 
 interface MonthRows {
@@ -70,16 +70,7 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
     void version;
     if (!clubId) return EMPTY;
     const supabase = createClient();
-    // Two months are at most 62 rows: well inside one response.
-    const { data, error } = await supabase
-      .from('daily_cash_entries')
-      .select(COLUMNS)
-      .eq('club_id', clubId)
-      .gte('date', monthRange(previousMonth).from)
-      .lte('date', monthRange(yearMonth).to)
-      .order('date', { ascending: true });
-    if (error) throw error;
-    const rows = (data ?? []) as DailyCashGlanceEntry[];
+    const rows = await fetchDailyCashGlanceRows(supabase, clubId, monthRange(previousMonth).from, monthRange(yearMonth).to);
     return {
       current: rows.filter((row) => row.date.startsWith(yearMonth)),
       previous: rows.filter((row) => row.date.startsWith(previousMonth)),

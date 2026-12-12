@@ -5,7 +5,7 @@
 | Routes | `/monthly-report`, `?month=YYYY-MM` (read once on open) |
 | Area and nav | Money. Sidebar item "Reports"; the "Month" tab of the Reports tab row (`SECTION_TABS.reports`). Command palette page `monthlyReport`. |
 | Who | Feature `reports` (owners; admins and viewers by default). Read-only apart from the export download. |
-| Code | `src/app/(dashboard)/monthly-report/` (`page.tsx`, `MonthlyReportPage.tsx`, `MonthlyReportSkeleton.tsx`, `loading.tsx`); `src/app/(dashboard)/reports/ReportsTabs.tsx`; `src/components/reports/ReportTotals.tsx`; `src/components/ExportButton.tsx`; `src/lib/sheetExport.ts`; `src/lib/calculations/dailyReport.ts` (over `clubMoney.ts`, `buildClubMoney`); `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` |
+| Code | `src/app/(dashboard)/monthly-report/` (`page.tsx`, `MonthlyReportPage.tsx`, `MonthlyReportSkeleton.tsx`, `loading.tsx`); `src/app/(dashboard)/reports/ReportsTabs.tsx`; `src/components/reports/ReportTotals.tsx`; `src/components/ExportButton.tsx`; `src/lib/sheetExport.ts`; `src/lib/useClubMoney.ts` (`useMonthlyReport`); `src/lib/usecases/clubMoney.ts` (`loadMonthlyReport`); `src/lib/calculations/monthlyReport.ts` (`buildMonthlyReport`), `dailyReport.ts` (over `clubMoney.ts`, `buildClubMoney`); `src/lib/supabase/financeReportSnapshot.ts`, `reserveMoves.ts`; `src/lib/detailLinks.ts` |
 | Verified against | Commit `4ed28ef`, 2026-11-30 |
 
 ## Purpose
@@ -21,14 +21,14 @@ What the business month earned, day by day: the Game Club and the bar side by si
 | MR-R01 | `ReportsHeader` (as on Reports, REP-R01) titled "Monthly Report", the Reports tab row (Month active), the Reports actions Collect money, Register Expense and Exchange (`ReportsActions`, for who may use them; toast and silent reload after a save), then Export and a month picker on the right. | `MonthlyReportPage.tsx`, `../reports/ReportsHeader.tsx` | `e2e: NAV-001` |
 | MR-R02 | Month totals as two groups via `ReportTotals`: "Game Club" with 4 cards (Game club collections, Debt Income, Game club expenses, Game club profit) and "Bar" with 6 cards (Bar Sales, Cost of Goods Sold, Bar Expenses, Bar profit, Inventory Purchases, Bar Cash Left) with the bar cash note. | `ReportTotals.tsx` | gap |
 | MR-R03 | A day-by-day table (sticky header, sticky date column, min width 1460 px, scrolls sideways on phones): Date, Game club collections, Debt Income, Game club expenses, Game club profit, Bar Sales, Cost of Goods Sold, Bar Expenses, Bar profit, Inventory Purchases, Bar Cash Left; then a Totals footer row. | `MonthlyReportPage.tsx` | gap |
-| MR-R04 | One row per date with any cash entry, stock total, purchase, expense, new debt or bar reserve move; newest date first. Days with nothing get no row. | `buildDayRows` in `MonthlyReportPage.tsx` | gap |
+| MR-R04 | One row per date with any cash entry, stock total, purchase, expense, new debt or bar reserve move; newest date first. Days with nothing get no row. | `buildMonthlyReport` in `calculations/monthlyReport.ts` | `src/lib/calculations/monthlyReport.test.ts`, `src/lib/usecases/agreement.test.ts` |
 
 ### Figures and formulas
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| MR-R05 | Each row: manual income = `calculateManualIncome` of the day's entry; debt income = `sumDebtIncome` of the day's new debts (principal, not payments); all other columns from `calculateFinancialReportTotals` over that day's stock totals, purchases, expenses and bar reserve moves. | `calculations/dailyReport.ts`, `clubMoney.ts` | `src/lib/calculations/dailyReport.test.ts` |
-| MR-R06 | Month totals (cards and footer) are the plain sum of the day rows, so the month equals the sum of its daily reports. | `MonthlyReportPage.tsx` | `src/lib/calculations/dailyReport.test.ts` ("add up over days"), `qa: REP-002` |
+| MR-R05 | Each row: manual income = `calculateManualIncome` of the day's entry; debt income = `sumDebtIncome` of the day's new debts (principal, not payments); all other columns from `calculateFinancialReportTotals` over that day's stock totals, purchases, expenses and bar reserve moves. | `calculations/monthlyReport.ts`, `dailyReport.ts`, `clubMoney.ts` | `src/lib/calculations/dailyReport.test.ts`, `src/lib/calculations/monthlyReport.test.ts` |
+| MR-R06 | Month totals (cards and footer) are the plain sum of the day rows, so the month equals the sum of its daily reports. | `buildMonthlyReport` in `calculations/monthlyReport.ts` | `src/lib/calculations/monthlyReport.test.ts`, `src/lib/usecases/agreement.test.ts` (every row equals that day's `loadDailyReport`), `qa: REP-002` |
 | MR-R07 | Game club expenses exclude bar-paid expenses; Bar profit = sales - cost of goods - bar expenses (purchases excluded); Bar cash left subtracts purchases and net bar deposits into the reserve (156). Game Club and bar never added together. | `dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts` |
 | MR-R08 | Month Game club profit matches the owner profit snapshot for the same month. | `dailyReport.ts` | `qa: OWN-004` |
 | MR-R09 | Table colours: debt income warning; expenses, cost and purchases danger; profit and cash left green when >= 0, red below. Card tones as in `ReportTotals`. | `MonthlyReportPage.tsx` | gap |
@@ -41,7 +41,7 @@ What the business month earned, day by day: the Game Club and the bar side by si
 | MR-R11 | `?month=YYYY-MM` (validated by `yearMonthParam`) opens that month once, only if not after the business month; the picker does not write the URL back. | `MonthlyReportPage.tsx` | gap |
 | MR-R12 | `useBusinessPeriod`: on a club switch or a business-month rollover a month left on the old current month follows; a picked month stays. | `useBusinessPeriod.ts` | `src/lib/businessPeriod.test.ts` |
 | MR-R13 | Reports tabs open on this month cut at today (`rangeThrough(monthRange(month), businessToday)`): Day opens the range's last day, Collected and Reports views take the range. | `ReportsTabs.tsx`, `detailLinks.ts` | `e2e: NAV-001`, `src/lib/detailLinks.test.ts` |
-| MR-R14 | Data: `loadFinanceReportRows(club, from, to, 'range')` (snapshot RPC with stock totals, table-read fallback) and `fetchReserveMoves(club, from, to)` for `monthRange(month)`. | `financeReportSnapshot.ts` | `src/lib/supabase/financeReportSnapshot.test.ts` |
+| MR-R14 | Data: `useMonthlyReport` → `loadMonthlyReport(club, monthRange(month))`, which reads `loadFinanceReportRows(club, from, to, 'range')` (snapshot RPC with stock totals, table-read fallback) and `fetchReserveMoves(club, from, to)` together and builds the month with `buildMonthlyReport`; only the latest request lands. | `useClubMoney.ts`, `usecases/clubMoney.ts`, `financeReportSnapshot.ts` | `src/lib/supabase/financeReportSnapshot.test.ts`, `src/lib/usecases/clubMoney.test.ts`, `src/lib/useClubMoney.test.ts` |
 
 ### Actions and forms
 
@@ -86,7 +86,7 @@ What the business month earned, day by day: the Game Club and the bar side by si
 
 ## Test coverage gaps
 
-1. MR-R04 / R05 / R06: unit test of `buildDayRows` (currently a page-local function) for row inclusion, newest-first order and month totals equal to the sum of daily totals.
+1. Closed 2026-12-13: MR-R04 / R05 / R06 are unit tested in `monthlyReport.test.ts` (golden against the old page code) and held to the Daily Report on one database club in `usecases/agreement.test.ts`.
 2. MR-R17 to R23: e2e that each card and a table row open their targets, and are plain for a member without the target page.
 3. MR-R15 / R16: unit test of the exported sheet's columns, bands and totals row.
 4. MR-R10 / R11: e2e that `?month` opens that month and a future month is ignored.

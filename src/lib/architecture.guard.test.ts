@@ -65,8 +65,8 @@ function countDatabaseCalls(text: string): number {
 const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/bar-money-details/BarMoneyDetailsPage.tsx': 3,
   'app/(dashboard)/closing-stock/ClosingStockPage.tsx': 2,
-  'app/(dashboard)/daily-cash/DailyCashMonthGlance.tsx': 1,
-  'app/(dashboard)/daily-cash/DailyCashPage.tsx': 2,
+  // The new day's insert (a write, CASH-R26); the day's entry is read through repositories/dailyCash.ts.
+  'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
   'app/(dashboard)/debts/DebtsPage.tsx': 6,
   'app/(dashboard)/game-club-money-details/GameClubMoneyDetailsPage.tsx': 3,
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 4,
@@ -79,6 +79,7 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/showcase/games/GameLibraryPage.tsx': 3,
   'app/(dashboard)/stock-purchase/StockPurchasePage.tsx': 4,
   'app/(dashboard)/team/useTeamMembers.ts': 6,
+  // Kept on purpose: the checklist reads today's tables itself to cross-check the daily report's path (TCHK-R09).
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 6,
   'app/(dashboard)/write-offs/WriteOffsPage.tsx': 1,
   'components/expense-presets/useExpensePresetForm.tsx': 3,
@@ -159,6 +160,9 @@ const FIGURE_FUNCTIONS = new Set([
   'buildMoneyReport',
   // Reports' whole-period report over buildMoneyReport (slice 2): a page gets it from loadMoneyReport.
   'buildPeriodMoneyReport',
+  // The day and month report pages' figures (slice 3b): a page gets them from loadDailyReport / loadMonthlyReport.
+  'buildDailyReport',
+  'buildMonthlyReport',
   'reserveBalances',
   'reserveHoldingsOn',
   'collectedHeldNow',
@@ -177,13 +181,13 @@ function countFigureImports(text: string): number {
 
 const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/collected/CollectedPage.tsx': 1,
+  // Kept on purpose: the day summary is computed from the form's unsaved total (CASH-R08), so it calls the shared formula itself.
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
-  'app/(dashboard)/daily-report/DailyReportPage.tsx': 1,
   'app/(dashboard)/dashboard/DashboardPage.tsx': 1,
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 1,
-  'app/(dashboard)/monthly-report/MonthlyReportPage.tsx': 1,
   'app/(dashboard)/reports/ReportsPage.tsx': 1,
   'app/(dashboard)/reserve/ReservePage.tsx': 1,
+  // Kept on purpose: the direct side of the profit cross-check over today's own table rows (TCHK-R09); the report side is loadDailyReport.
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
   'lib/assistant/loaders.ts': 1,
   'lib/supabase/ownerMoney.ts': 1,

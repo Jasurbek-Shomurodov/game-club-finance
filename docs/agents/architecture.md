@@ -237,7 +237,7 @@ file imports anything from a `__tests__` folder):
 |---|---|
 | R1 | `.from(...)` or `.rpc(...)` appears outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` |
 | R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself |
-| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
+| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
 
 R1-R3 have an allowance per file for today's code. It is a ratchet: a file
@@ -262,12 +262,14 @@ is rendered): Reports' `loadReport` (`loadMoneyReport`, then
 `withMoneyReportAuthors`), the assistant's datasets (`createDatasetLoader`;
 its money dataset is `loadMoneyReport` alone), the Dashboard snapshot,
 `loadSalaryOverview`, the KPI profit base, `fetchOwnerMoney`, the Monthly
-Report's month (`loadFinanceReportRows` and `fetchReserveMoves`, then
-`calculateFinancialReportTotals` per day, added up) and the Telegram report
-builder (its image renderer mocked to capture the figures). Each figure
-is held to one value on every surface and to its pinned number; its own
-`KNOWN_DIFFERENCES` pins D1-D4 on the same club. It takes about a second and
-replays whatever is in `migrations/`.
+Report's `loadMonthlyReport` (and the Daily Report's `loadDailyReport` for each
+of its days, held to the month's rows) and the Telegram report builder (its
+image renderer mocked to capture the figures). Each figure is held to one
+value on every surface and to its pinned number, to the tiyin: one product
+costs a fraction of a sum, and a surface that adds the month in another order
+(per day, or in SQL) can land on the neighbouring double, which is pinned
+under D6. Its own `KNOWN_DIFFERENCES` pins D1-D4 and D6 on the same club. It takes
+about a second and replays whatever is in `migrations/`.
 
 **One totals formula.** `buildClubMoney` (`src/lib/calculations/clubMoney.ts`)
 computes a period's Game Club and Bar money from its rows once: income,
@@ -295,6 +297,22 @@ whereabouts day, null before 047). The Reports page gets its whole-period
 report and till balance only from these; it builds the category- and
 method-filtered reports from the same rows. Reports reads both options, the
 assistant neither (decision D4).
+
+**Day and month reports.** `src/lib/usecases/clubMoney.ts` reads a period's
+report rows (`loadFinanceReportRows`, the snapshot RPC or its table fallback)
+and its reserve moves (`fetchReserveMoves`) together, then builds the Daily
+Report with `buildDailyReport` (`calculations/dailyReportView.ts`: the day's
+records, manual and debt income, one `calculateFinancialReportTotals`, the
+empty-day rule) or the Monthly Report with `buildMonthlyReport`
+(`calculations/monthlyReport.ts`: one row per active day, newest first, and
+totals that are the sum of the rows): `loadDailyReport` and
+`loadMonthlyReport`. The pages read them through `useDailyReport` and
+`useMonthlyReport` (`src/lib/useClubMoney.ts`); the test checklist's report
+side calls `loadDailyReport` with the server client. Two pages keep a figure
+call of their own on purpose: Daily Cash computes its day summary from the
+form's unsaved total (it reads the saved entry and the month glance through
+`src/lib/repositories/dailyCash.ts`), and the test checklist reads today's
+tables itself to cross-check the report path.
 
 ## Localization
 

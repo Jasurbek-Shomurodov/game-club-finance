@@ -17,6 +17,7 @@ export const OWNER = { id: id(1), email: 'agreement-owner@example.test', passwor
 export const CLUB_ID = id(2);
 const COLA = id(3);
 const EMPLOYEE = id(4);
+const CHIPS = id(5);
 
 export interface AgreementClub {
   clubId: string;
@@ -40,7 +41,9 @@ type Tx = { query: (sql: string, params?: unknown[]) => Promise<unknown> };
  * a terminal expense, 400 000 cash into the reserve and a 300 000 purchase the
  * reserve paid, 360 000 cash exchanged for 30 dollars on 10 November and 20 of them spent,
  * 500 000 cash collected and 70 000 of it spent, a salary payment and a loan.
- * Bar: sales on three days, a stock purchase before the counts and one after them, and a bar-paid expense.
+ * Bar: Cola sales on three days, a stock purchase before the counts and one after them, and a bar-paid expense;
+ * Chips at fractional unit costs (a purchase at 2 333.33 averaged into 60 at 2 500, so it sells at 2 444.4433...),
+ * so every surface sums costs that have no exact binary value.
  */
 async function seed(fake: Fake) {
   await fake.addUser(OWNER);
@@ -67,6 +70,16 @@ async function seed(fake: Fake) {
       values ($1, $2, $3, $4, 0, $5, $6, 10000, 5000, $7, $8, $9, $10)`,
     [CLUB_ID, date, COLA, previous, closing, sold, Number(sold) * 10_000, Number(sold) * 5_000, Number(sold) * 5_000, OWNER.id]);
   }
+
+  // Chips at fractional unit costs: 60 in stock at 2 500, 30 bought on 4 November at 2 333.33, which the
+  // purchase trigger averages into the catalog cost (2 444.4433..., Postgres numeric), and 9 sold on
+  // 10 November at that cost, as the closing count stores it.
+  await q(`insert into public.products (id, club_id, name, category, sale_price, cost_price, current_stock, low_stock_threshold, is_active, tracks_inventory)
+    values ($1, $2, 'Chips', 'snacks', 6000, 2500, 60, 5, true, true)`, [CHIPS, CLUB_ID]);
+  await q(`insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values ($1, '2026-11-04', $2, 30, 2333.33)`, [CLUB_ID, CHIPS]);
+  await q(`insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit, created_by)
+    select $1, '2026-11-10', id, 90, 0, 81, 9, 6000, cost_price, 54000, 9 * cost_price, 54000 - 9 * cost_price, $3 from public.products where id = $2`,
+  [CLUB_ID, CHIPS, OWNER.id]);
 
   const expense = (n: number, date: string, amount: number, category: string, method: string, source: string, extra: Record<string, unknown> = {}) => q(
     `insert into public.expenses (id, club_id, date, amount, category, payment_method, payment_source, comment, created_by, paid_from_reserve, paid_from_collected, usd_amount, usd_rate)

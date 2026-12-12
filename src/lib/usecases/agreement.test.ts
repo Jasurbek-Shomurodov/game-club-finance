@@ -1,15 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatasetLoader } from '@/lib/assistant/loaders';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
-import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome, type FinancialReportTotals } from '@/lib/calculations/dailyReport';
+import type { MonthlyReport, MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
-import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
-import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
+import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
 import { loadSalaryOverview } from './salaries';
 import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } from './__tests__/agreementClub';
@@ -26,14 +25,16 @@ import { BUSINESS_DATE, MONTH, RANGE, startAgreementClub, type AgreementClub } f
  * `loadMoneyReport` alone (through `createDatasetLoader`), the Dashboard
  * `fetchDashboardSnapshot` and `buildDashboardDataFromSnapshot`, Salaries
  * `loadSalaryOverview`, Owner Profit `fetchOwnerMoney`, Telegram
- * `buildDailyFinanceTelegramReport`, the Monthly Report `loadFinanceReportRows`
- * and `fetchReserveMoves` with `calculateFinancialReportTotals` per day (the
- * Daily Report and Daily Cash read one day the same way). A page's own
+ * `buildDailyFinanceTelegramReport`, the Monthly Report `loadMonthlyReport` (the
+ * page's own use case: its rows and reserve moves, one
+ * `calculateFinancialReportTotals` per day, the days added up) and the Daily
+ * Report `loadDailyReport` for each of the month's days. A page's own
  * rendering is not run.
  *
- * The club and its November are in __tests__/agreementClub.ts. Where two
- * surfaces really disagree today the difference is pinned in KNOWN_DIFFERENCES
- * with the owner's decision id (section 5 of the plan).
+ * The club and its November are in __tests__/agreementClub.ts; one of its
+ * products costs a fraction of a sum, so figures are compared to the tiyin
+ * (`shown`). Where two surfaces really disagree today the difference is pinned
+ * in KNOWN_DIFFERENCES with the owner's decision id (section 5 of the plan).
  */
 
 const telegramInputs: DailyFinanceReportInput[] = [];
@@ -64,41 +65,14 @@ interface Surfaces {
   ownerMonth: Awaited<ReturnType<typeof fetchOwnerMoney>>['balancesByMonth'][string];
   telegram: DailyFinanceReportInput;
   telegramExchangeDay: DailyFinanceReportInput;
-  monthlyReport: Omit<FinancialReportTotals, 'barUnitsSold' | 'barGrossProfit'>;
+  monthlyReport: MonthlyReportTotals;
+  monthlyDays: MonthlyReport['days'];
+  /** The Daily Report of each Monthly Report row's date, in the same order. */
+  dailyReports: ClubDailyReport[];
 }
 
 let club: AgreementClub;
 let s: Surfaces;
-
-/**
- * The Monthly Report's month: its rows and reserve moves, one
- * `calculateFinancialReportTotals` per day (a day's first cash entry, its new
- * debts and its bar reserve moves), and the days added up, as the page does.
- */
-async function readMonthlyReport() {
-  const [rows, reserveMoves] = await Promise.all([
-    loadFinanceReportRows(club.member, club.clubId, RANGE.from, RANGE.to, 'range'),
-    fetchReserveMoves(club.member, club.clubId, RANGE.from, RANGE.to),
-  ]);
-  if (!rows.data) throw rows.error ?? new Error('no finance report rows');
-  const data = rows.data;
-  const on = <T extends { date: string }>(items: readonly T[], date: string) => items.filter((item) => item.date === date);
-  const barMoves = reserveMoves.filter((move) => move.source === 'bar');
-  const dates = [...new Set([data.cashRows, data.stockTotalRows, data.purchaseRows, data.expenseRows, data.debtRows, barMoves].flatMap((items) => items.map((item) => item.date)))];
-  const days = dates.map((date) => {
-    const cashEntry = on(data.cashRows, date)[0];
-    return calculateFinancialReportTotals({
-      manualIncome: cashEntry ? calculateManualIncome(cashEntry) : 0,
-      debtIncome: sumDebtIncome(on(data.debtRows, date)),
-      stockRows: on(data.stockTotalRows, date),
-      purchaseRows: on(data.purchaseRows, date),
-      expenseRows: on(data.expenseRows, date),
-      reserveMoves: on(barMoves, date),
-    });
-  });
-  const keys = ['manualIncome', 'debtIncome', 'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'barSales', 'barCost', 'stockPurchaseCost', 'barExpenses', 'barCashLeft', 'barProfit'] as const;
-  return Object.fromEntries(keys.map((key) => [key, days.reduce((sum, day) => sum + day[key], 0)])) as Surfaces['monthlyReport'];
-}
 
 async function readTelegram(businessDate: string, now: string) {
   const before = telegramInputs.length;
@@ -131,6 +105,9 @@ beforeAll(async () => {
   ]);
   const kpiBase = ledger.monthlyProfit.find((row) => row.period_month.startsWith(MONTH));
   if (!dashboard || !kpiBase) throw new Error('a surface returned nothing for the seeded month');
+  // What the Monthly Report page reads and shows (useMonthlyReport), and the Daily Report (useDailyReport) of each of its days.
+  const monthly = await loadMonthlyReport(member, clubId, RANGE);
+  const dailyReports = await Promise.all(monthly.days.map((day) => loadDailyReport(member, clubId, day.date)));
   s = {
     reports: reports.report,
     assistantReport: assistantReport.report,
@@ -142,7 +119,9 @@ beforeAll(async () => {
     ownerMonth: owner.balancesByMonth[MONTH],
     telegram: await readTelegram(BUSINESS_DATE, '2026-12-01T03:00:00Z'),
     telegramExchangeDay: await readTelegram(EXCHANGE_DAY, '2026-11-11T03:00:00Z'),
-    monthlyReport: await readMonthlyReport(),
+    monthlyReport: monthly.totals,
+    monthlyDays: monthly.days,
+    dailyReports,
   };
 }, 60_000);
 
@@ -153,12 +132,21 @@ afterAll(async () => {
 const moneyLine = (line: string) => s.assistantMoney.find((row) => row.line === line) as Record<string, number>;
 const summary = (metric: string) => s.assistantSummary.find((row) => row.metric === metric)?.value as number;
 const reportsDay = (report: MoneyReport, date: string) => report.days.find((day) => day.date === date)!;
+/**
+ * A figure to the tiyin, the finest amount any screen, export or message shows. The club's Chips
+ * cost a fraction of a sum, so a surface that adds the period's rows in another order (per day, or
+ * in SQL) can land on the neighbouring double; that last binary digit is pinned under D6 below,
+ * and every other difference still fails here.
+ */
+const shown = (amount: number | undefined) => Math.round(Number(amount) * 100) / 100;
 
 describe('one club, every surface (level 2)', () => {
   it('reads the seeded month on every surface', () => {
     // 3 850 000 taken in (cash, terminal, card, PlayStation and a debt payment), 1 710 000 left after
-    // expenses, the reserve and the exchange; the bar's 450 000 sales less 250 000 stock and 40 000 bar-paid.
-    expect(s.reports).toMatchObject({ totalCollected: 3_850_000, gameClubLeft: 1_710_000, barSales: 450_000, barLeft: 160_000, usd: 10 });
+    // expenses, the reserve and the exchange; the bar's 504 000 sales (450 000 Cola, 54 000 Chips) less
+    // 319 999.90 stock (250 000 Cola, 30 Chips at 2 333.33) and 40 000 bar-paid.
+    expect(s.reports).toMatchObject({ totalCollected: 3_850_000, gameClubLeft: 1_710_000, barSales: 504_000, usd: 10 });
+    expect(shown(s.reports.barLeft)).toBe(144_000.1);
     expect(s.salaryMonth).toEqual({ earned: 3_000_000, paid: 900_000, cashOut: 1_100_000 });
   });
 
@@ -256,18 +244,27 @@ describe('one club, every surface (level 2)', () => {
   ];
 
   it('every surface shows one number for each figure', () => {
-    for (const { figure, values } of agreements()) {
-      const [first] = Object.values(values);
-      expect({ figure, values }).toEqual({ figure, values: Object.fromEntries(Object.keys(values).map((surface) => [surface, first])) });
-    }
+    const disagreements = agreements().filter(({ values }) => new Set(Object.values(values).map(shown)).size > 1);
+    expect(disagreements).toEqual([]);
+  });
+
+  it("every Monthly Report row is that day's Daily Report (MR-R06: the month is the sum of its days)", () => {
+    expect(s.monthlyDays.map((day) => day.date)).toEqual(['2026-11-26', '2026-11-25', '2026-11-21', '2026-11-20', '2026-11-18', '2026-11-16', '2026-11-15', '2026-11-12', '2026-11-10', '2026-11-08', '2026-11-04', '2026-11-03', '2026-11-02']);
+    const keys = ['manualIncome', 'barSales', 'debtIncome', 'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'barCost', 'stockPurchaseCost', 'barExpenses', 'barCashLeft', 'barProfit'] as const;
+    const asDay = (report: ClubDailyReport) => Object.fromEntries(keys.map((key) => [key, report.totals[key]]));
+    // The page shows the cards' manual and debt income from the report itself; the totals carry the same two.
+    expect(s.dailyReports.map((report) => [report.manualIncome, report.debtIncome])).toEqual(s.dailyReports.map((report) => [report.totals.manualIncome, report.totals.debtIncome]));
+    expect(s.dailyReports.map(asDay)).toEqual(s.monthlyDays.map((day) => Object.fromEntries(keys.map((key) => [key, day[key]]))));
   });
 
   it('pins the numbers, so a figure every surface gets wrong together still fails', () => {
-    expect(Object.fromEntries(agreements().map(({ figure, values }) => [figure, Object.values(values)[0]]))).toEqual({
+    expect(Object.fromEntries(agreements().map(({ figure, values }) => [figure, shown(Object.values(values)[0])]))).toEqual({
       'Game Club money left in the month': 1_710_000,
-      'Bar money left in the month': 160_000,
-      'Bar sales in the month': 450_000,
-      'Bar profit in the month': 185_000,
+      // 504 000 sales - 319 999.90 stock bought - 40 000 bar-paid.
+      'Bar money left in the month': 144_000.1,
+      'Bar sales in the month': 504_000,
+      // 504 000 sales - 246 999.99 cost (225 000 Cola, 9 Chips at 2 444.4433...) - 40 000 bar-paid.
+      'Bar profit in the month': 217_000.01,
       'Game Club income in the month': 4_050_000,
       'Game Club profit in the month': 2_130_000,
       'Money left in cash in the month': 450_000,
@@ -277,8 +274,8 @@ describe('one club, every surface (level 2)', () => {
       // 4 050 000 income - 2 130 000 profit: the reserve's purchase and the dollar one are Game Club expenses too.
       'Game Club expenses in the month (every one the Bar did not pay)': 1_920_000,
       'Bar expenses in the month': 40_000,
-      'Bar cost of goods sold in the month': 225_000,
-      'Stock purchases taken off bar money in the month': 250_000,
+      'Bar cost of goods sold in the month': 246_999.99,
+      'Stock purchases taken off bar money in the month': 319_999.9,
       'Dollars held at the month end': 10,
       'Debts still owed': 200_000,
       "The month's salary cash out (the loan too)": 1_100_000,
@@ -336,6 +333,14 @@ describe('known differences on the same club (each waits on an owner decision)',
     const { a, b } = read();
     expect(difference).not.toBe(0);
     expect(a[1] - b[1]).toBe(difference);
+  });
+
+  it('D6: bar money left differs below the tiyin between the surfaces that add the month in one pass and those that add it per day or in SQL', () => {
+    // 504 000 - 319 999.9 - 40 000 in doubles is 144 000.09999999998; adding the days (or Postgres numeric) gives 144 000.1.
+    const onePass = { reports: s.reports.barLeft, assistant: moneyLine('bar').left, dashboard: s.dashboard.barIncome, telegram: s.telegram.barMoneyLeft };
+    const perDayOrSql = { monthlyReport: s.monthlyReport.barCashLeft, ownerProfitEarned: s.ownerMonth.bar.earned, kpiBase: s.kpiBase.bar_earned };
+    expect(new Set(Object.values(onePass))).toEqual(new Set([144_000.09999999998]));
+    expect(new Set(Object.values(perDayOrSql))).toEqual(new Set([144_000.1]));
   });
 
   it('D4 leaves the month totals the assistant shows alone on this club', () => {

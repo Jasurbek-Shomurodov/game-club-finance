@@ -2,10 +2,9 @@
 
 // Route: /monthly-report
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ReportsTabs } from '../reports/ReportsTabs';
 import { ReportsActions, ReportsHeader } from '../reports/ReportsHeader';
@@ -24,110 +23,14 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { monthRange, yearMonthParam } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
-import { useClubQuery } from '@/lib/useClubQuery';
+import { useMonthlyReport } from '@/lib/useClubMoney';
 import { capitalizeFirst, formatCurrency, formatDate, formatYearMonth } from '@/lib/formatters';
-import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome } from '@/lib/calculations/dailyReport';
 import { canAccessPath } from '@/lib/permissions';
-import { loadFinanceReportRows, type FinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
-import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
-import type { ReserveMove } from '@/lib/calculations/reserveMoves';
+import type { MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import { BarChart2 } from 'lucide-react';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
 import { dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, rangeThrough, reportsHref } from '@/lib/detailLinks';
-
-interface DayRow {
-  date: string;
-  manualIncome: number;
-  barSales: number;
-  debtIncome: number;
-  /** Entered income plus debt income. */
-  gameClubIncome: number;
-  gameClubExpenses: number;
-  gameClubProfit: number;
-  barCost: number;
-  stockPurchaseCost: number;
-  barExpenses: number;
-  barCashLeft: number;
-  barProfit: number;
-}
-
-type DayTotals = Omit<DayRow, 'date'>;
-
-const emptyTotals: DayTotals = {
-  manualIncome: 0,
-  barSales: 0,
-  debtIncome: 0,
-  gameClubIncome: 0,
-  gameClubExpenses: 0,
-  gameClubProfit: 0,
-  barCost: 0,
-  stockPurchaseCost: 0,
-  barExpenses: 0,
-  barCashLeft: 0,
-  barProfit: 0,
-};
-
-function groupRowsByDate<T extends { date: string }>(items: T[]): Map<string, T[]> {
-  const grouped = new Map<string, T[]>();
-  for (const item of items) {
-    const rows = grouped.get(item.date);
-    if (rows) rows.push(item);
-    else grouped.set(item.date, [item]);
-  }
-  return grouped;
-}
-
-/**
- * One report row per date that has any cash, stock, purchase, expense, debt or
- * bar reserve activity, newest first. Bar cash left counts the day's owner
- * reserve moves (156), so the month adds up to the dashboard's figure.
- */
-function buildDayRows(data: FinanceReportRows, reserveMoves: readonly ReserveMove[]): DayRow[] {
-  const cashByDate = groupRowsByDate(data.cashRows);
-  const stockByDate = groupRowsByDate(data.stockTotalRows);
-  const purchasesByDate = groupRowsByDate(data.purchaseRows);
-  const expensesByDate = groupRowsByDate(data.expenseRows);
-  const debtsByDate = groupRowsByDate(data.debtRows);
-  const barReserveByDate = groupRowsByDate(reserveMoves.filter((move) => move.source === 'bar'));
-  const datesSet = new Set<string>([
-    ...cashByDate.keys(),
-    ...stockByDate.keys(),
-    ...purchasesByDate.keys(),
-    ...expensesByDate.keys(),
-    ...debtsByDate.keys(),
-    ...barReserveByDate.keys(),
-  ]);
-  const dates = Array.from(datesSet).sort().reverse();
-
-  return dates.map((date) => {
-    const cashEntry = cashByDate.get(date)?.[0];
-    const manualIncome = cashEntry ? calculateManualIncome(cashEntry) : 0;
-    const debtIncome = sumDebtIncome(debtsByDate.get(date) ?? []);
-    const totals = calculateFinancialReportTotals({
-      manualIncome,
-      debtIncome,
-      stockRows: stockByDate.get(date) ?? [],
-      purchaseRows: purchasesByDate.get(date) ?? [],
-      expenseRows: expensesByDate.get(date) ?? [],
-      reserveMoves: barReserveByDate.get(date) ?? [],
-    });
-    return {
-      date,
-      manualIncome,
-      barSales: totals.barSales,
-      debtIncome,
-      gameClubIncome: totals.gameClubIncome,
-      gameClubExpenses: totals.gameClubExpenses,
-      gameClubProfit: totals.gameClubProfit,
-      barCost: totals.barCost,
-      stockPurchaseCost: totals.stockPurchaseCost,
-      barExpenses: totals.barExpenses,
-      barCashLeft: totals.barCashLeft,
-      barProfit: totals.barProfit,
-    };
-  });
-}
 
 export default function MonthlyReportPage() {
   const t = useTranslations('monthlyReport');
@@ -151,45 +54,19 @@ export default function MonthlyReportPage() {
     if (linked && linked <= businessYearMonth) setMonth(linked);
   }, [businessYearMonth, setMonth]);
 
-  const loadRows = useCallback(async () => {
-    if (!selectedClubId) return [];
-    const { from, to } = monthRange(month);
-    const supabase = createClient();
-    const [result, reserveMoves] = await Promise.all([
-      loadFinanceReportRows(supabase, selectedClubId, from, to, 'range'),
-      fetchReserveMoves(supabase, selectedClubId, from, to),
-    ]);
-    if (!result.data) throw new Error(result.error?.message);
-    return buildDayRows(result.data, reserveMoves);
-  }, [month, selectedClubId]);
-  const report = useClubQuery<DayRow[]>(loadRows, []);
+  // The month's day rows and totals (newest day first; totals are the sum of the rows).
+  const report = useMonthlyReport(selectedClubId, month);
   const { showToast, toastElement } = useToast();
-  const rows = report.data;
+  const { days: rows, totals } = report.data;
   const loading = report.loading;
   const loadError = report.error;
 
-  const totals = useMemo(
-    () => rows.reduce<DayTotals>((sum, row) => ({
-      manualIncome: sum.manualIncome + row.manualIncome,
-      barSales: sum.barSales + row.barSales,
-      debtIncome: sum.debtIncome + row.debtIncome,
-      gameClubIncome: sum.gameClubIncome + row.gameClubIncome,
-      gameClubExpenses: sum.gameClubExpenses + row.gameClubExpenses,
-      gameClubProfit: sum.gameClubProfit + row.gameClubProfit,
-      barCost: sum.barCost + row.barCost,
-      stockPurchaseCost: sum.stockPurchaseCost + row.stockPurchaseCost,
-      barExpenses: sum.barExpenses + row.barExpenses,
-      barCashLeft: sum.barCashLeft + row.barCashLeft,
-      barProfit: sum.barProfit + row.barProfit,
-    }), emptyTotals),
-    [rows],
-  );
   const currency = tc('currency');
 
   /** The table as shown: one row per day, then the totals row. */
   function exportMonth(): ExportFile {
     // Bar costs are weighted averages with long fractions: two decimals are plenty in a file.
-    const cells = (row: DayTotals) => [
+    const cells = (row: MonthlyReportTotals) => [
       row.manualIncome, row.debtIncome, row.gameClubExpenses, row.gameClubProfit, row.barSales,
       row.barCost, row.barExpenses, row.barProfit, row.stockPurchaseCost, row.barCashLeft,
     ].map((amount) => Math.round(amount * 100) / 100);

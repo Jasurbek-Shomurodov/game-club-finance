@@ -2,10 +2,9 @@
 
 // Route: /daily-report
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { useClub } from '@/components/layout/DashboardShell';
 import { ReportsTabs } from '../reports/ReportsTabs';
 import { ReportsActions, ReportsHeader } from '../reports/ReportsHeader';
@@ -28,31 +27,15 @@ import { ReportTotals } from '@/components/reports/ReportTotals';
 import { DailyReportSkeleton } from './DailyReportSkeleton';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
-import { useClubQuery } from '@/lib/useClubQuery';
+import { useDailyReport } from '@/lib/useClubMoney';
 import { formatCurrency, formatNumber } from '@/lib/formatters';
 import { isoDateParam } from '@/lib/utils';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PaymentDetails } from '@/components/financial-analysis/PaymentDetails';
-import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome } from '@/lib/calculations/dailyReport';
 import { canAccessPath } from '@/lib/permissions';
-import { loadFinanceReportRows, type FinanceStockCountRow } from '@/lib/supabase/financeReportSnapshot';
-import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
-import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { ChevronRight, FileText } from 'lucide-react';
-import type { DailyCashEntry, Expense, StockPurchase } from '@/types';
+import type { Expense } from '@/types';
 import { closingStockHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
-
-interface DailyReportData {
-  cashEntry: DailyCashEntry | null;
-  stockCounts: FinanceStockCountRow[];
-  stockPurchases: StockPurchase[];
-  expenses: Expense[];
-  debtIncome: number;
-  /** The day's owner reserve moves (156): bar cash left counts them as the dashboard does. */
-  reserveMoves: ReserveMove[];
-}
-
-const EMPTY_REPORT: DailyReportData = { cashEntry: null, stockCounts: [], stockPurchases: [], expenses: [], debtIncome: 0, reserveMoves: [] };
 
 export default function DailyReportPage() {
   const t = useTranslations('dailyReport');
@@ -76,43 +59,13 @@ export default function DailyReportPage() {
     if (linked && linked <= businessToday) setDate(linked);
   }, [businessToday, setDate]);
 
-  const loadReport = useCallback(async () => {
-    if (!selectedClubId) return EMPTY_REPORT;
-    const supabase = createClient();
-    const [result, reserveMoves] = await Promise.all([
-      loadFinanceReportRows(supabase, selectedClubId, date, date, 'day'),
-      fetchReserveMoves(supabase, selectedClubId, date, date),
-    ]);
-    if (!result.data) throw new Error(result.error?.message);
-    return {
-      cashEntry: result.data.cashRows[0] ?? null,
-      stockCounts: result.data.stockCountRows,
-      stockPurchases: result.data.purchaseRows,
-      expenses: result.data.expenseRows,
-      debtIncome: sumDebtIncome(result.data.debtRows),
-      reserveMoves,
-    };
-  }, [date, selectedClubId]);
-  const report = useClubQuery<DailyReportData>(loadReport, EMPTY_REPORT);
+  // The day's records and every card's figure (one calculateFinancialReportTotals over them).
+  const report = useDailyReport(selectedClubId, date);
   const { showToast, toastElement } = useToast();
-  const { cashEntry, stockCounts, stockPurchases, expenses, debtIncome, reserveMoves } = report.data;
+  const { cashEntry, stockCounts, expenses, manualIncome, debtIncome, totals: reportTotals, hasData } = report.data;
   const loading = report.loading;
   const loadError = report.error;
 
-  const manualIncome = cashEntry ? calculateManualIncome(cashEntry) : 0;
-
-  const reportTotals = calculateFinancialReportTotals({
-    manualIncome,
-    debtIncome,
-    stockRows: stockCounts,
-    purchaseRows: stockPurchases,
-    expenseRows: expenses,
-    reserveMoves,
-  });
-
-  // A bar reserve move alone still changes the day's bar cash left.
-  const hasBarReserveMove = reserveMoves.some((move) => move.source === 'bar');
-  const hasData = cashEntry !== null || stockCounts.length > 0 || stockPurchases.length > 0 || expenses.length > 0 || debtIncome > 0 || hasBarReserveMove;
   const currency = tc('currency');
   const expenseLabel = (category: string) => (te.has(`categories.${category}`) ? te(`categories.${category}` as Parameters<typeof te>[0]) : category);
 

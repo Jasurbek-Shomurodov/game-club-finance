@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fetchDailyCashEntry, fetchDailyCashGlanceRows, type DailyCashDb } from './dailyCash';
+
+type Call = [string, unknown[]];
+
+/**
+ * The Daily Cash page's two reads, moved out of the page unchanged: the same
+ * table, columns, club and date filters and order as `DailyCashPage.tsx` and
+ * `DailyCashMonthGlance.tsx` sent on 13 December 2026 (HEAD 40fbf0f), and the
+ * database error thrown as it came.
+ */
+function fakeDb(result: { data: unknown; error: unknown }) {
+  const calls: Call[] = [];
+  const chain: Record<string, unknown> = {};
+  for (const method of ['select', 'eq', 'gte', 'lte', 'order']) {
+    chain[method] = (...args: unknown[]) => { calls.push([method, args]); return chain; };
+  }
+  chain.maybeSingle = (...args: unknown[]) => { calls.push(['maybeSingle', args]); return Promise.resolve(result); };
+  chain.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
+  const from = vi.fn(() => chain);
+  return { db: { from } as unknown as DailyCashDb, from, calls };
+}
+
+const ENTRY = { id: 'cash-1', club_id: 'club-1', date: '2026-11-20', cash_income: 500_000, terminal_income: 0, card_income: 0, playstation_income: 0 };
+
+describe('fetchDailyCashEntry', () => {
+  it("reads the club's one entry for the date with the page's columns", async () => {
+    const { db, from, calls } = fakeDb({ data: ENTRY, error: null });
+    await expect(fetchDailyCashEntry(db, 'club-1', '2026-11-20')).resolves.toBe(ENTRY);
+    expect(from).toHaveBeenCalledWith('daily_cash_entries');
+    expect(calls).toEqual([
+      ['select', ['id,club_id,date,cash_income,terminal_income,card_income,playstation_income,comment,created_by,created_at,updated_at']],
+      ['eq', ['club_id', 'club-1']],
+      ['eq', ['date', '2026-11-20']],
+      ['maybeSingle', []],
+    ]);
+  });
+
+  it('gives null for a day without an entry and throws the database error as it came', async () => {
+    await expect(fetchDailyCashEntry(fakeDb({ data: null, error: null }).db, 'club-1', '2026-11-20')).resolves.toBeNull();
+    const failure = { code: '42501', message: 'permission denied' };
+    await expect(fetchDailyCashEntry(fakeDb({ data: null, error: failure }).db, 'club-1', '2026-11-20')).rejects.toBe(failure);
+  });
+});
+
+describe('fetchDailyCashGlanceRows', () => {
+  it("reads the club's amounts between the two dates, oldest first", async () => {
+    const rows = [{ date: '2026-10-01', cash_income: 1, terminal_income: 2, card_income: 3, playstation_income: null }];
+    const { db, from, calls } = fakeDb({ data: rows, error: null });
+    await expect(fetchDailyCashGlanceRows(db, 'club-1', '2026-10-01', '2026-11-30')).resolves.toBe(rows);
+    expect(from).toHaveBeenCalledWith('daily_cash_entries');
+    expect(calls).toEqual([
+      ['select', ['date,cash_income,terminal_income,card_income,playstation_income']],
+      ['eq', ['club_id', 'club-1']],
+      ['gte', ['date', '2026-10-01']],
+      ['lte', ['date', '2026-11-30']],
+      ['order', ['date', { ascending: true }]],
+    ]);
+  });
+
+  it('reads no data as no rows and throws the database error as it came', async () => {
+    await expect(fetchDailyCashGlanceRows(fakeDb({ data: null, error: null }).db, 'club-1', '2026-10-01', '2026-11-30')).resolves.toEqual([]);
+    const failure = { code: '57014', message: 'timeout' };
+    await expect(fetchDailyCashGlanceRows(fakeDb({ data: null, error: failure }).db, 'club-1', '2026-10-01', '2026-11-30')).rejects.toBe(failure);
+  });
+});

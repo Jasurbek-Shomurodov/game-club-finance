@@ -5,7 +5,6 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { getDashboardBootstrap } from '@/lib/supabase/dashboardBootstrap';
-import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import { relatedClub } from '@/lib/supabase/memberships';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { Badge, ButtonLink, Card, EmptyState, InlineAlert, PageHeader } from '@/components/PresentationFoundation';
@@ -14,6 +13,7 @@ import { debtsWithInvalidBalance } from '@/lib/calculations/debt';
 import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
 import { DASHBOARD_PATH } from '@/lib/routes';
+import { EMPTY_DAILY_REPORT, loadDailyReport } from '@/lib/usecases/clubMoney';
 
 interface CheckResult {
   name: string;
@@ -96,8 +96,11 @@ export default async function TestChecklistPage() {
       .select('id,amount,paid_amount,remaining_amount')
       .eq('club_id', clubId)
       .order('id')),
-    // The rows the daily report itself uses (snapshot RPC, or its fallback).
-    loadFinanceReportRows(supabase, clubId, today, today, 'day'),
+    // The daily report itself (its snapshot rows, or their fallback, and its totals).
+    loadDailyReport(supabase, clubId, today).then(
+      (dailyReport) => ({ dailyReport, error: null }),
+      (error: unknown) => ({ dailyReport: null, error: error instanceof Error ? error : new Error(String(error)) }),
+    ),
   ]);
 
   const queryError = cashRes.error ?? stockRes.error ?? purchaseRes.error ?? expenseRes.error ?? todayDebtRes.error ?? debtRes.error ?? reportRes.error;
@@ -177,7 +180,9 @@ export default async function TestChecklistPage() {
   });
 
   // Accounting net profit from today's table rows must equal the figure the
-  // daily report computes from its own snapshot rows.
+  // daily report computes from its own snapshot rows (`loadDailyReport`, the
+  // page's own use case). Profit does not read the reserve moves the report
+  // also loads, so the direct side needs none.
   const directTotals = calculateFinancialReportTotals({
     manualIncome: cashEntry ? calculateManualIncome(cashEntry) : 0,
     debtIncome: sumAmounts(todayDebtRes.data ?? []),
@@ -185,15 +190,7 @@ export default async function TestChecklistPage() {
     purchaseRows,
     expenseRows,
   });
-  const report = reportRes.data;
-  const reportCash = report?.cashRows[0];
-  const reportTotals = calculateFinancialReportTotals({
-    manualIncome: reportCash ? calculateManualIncome(reportCash) : 0,
-    debtIncome: sumAmounts(report?.debtRows ?? []),
-    stockRows: report?.stockCountRows ?? [],
-    purchaseRows: report?.purchaseRows ?? [],
-    expenseRows: report?.expenseRows ?? [],
-  });
+  const reportTotals = (reportRes.dailyReport ?? EMPTY_DAILY_REPORT).totals;
   checks.push({
     name: t('netProfit'),
     pass: Math.abs(directTotals.gameClubProfit - reportTotals.gameClubProfit) <= 1

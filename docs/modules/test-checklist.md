@@ -5,7 +5,7 @@
 | Routes | `/test-checklist` (no query parameters) |
 | Area and nav | Manage; no nav item. Opened from the command palette ("System sanity checks", search words "sanity checks diagnostic data") |
 | Who | Owners only. The shell maps the path to the owner-only `team` feature (`featureForPath`), so other roles are sent to their default page; the server page itself redirects to `/dashboard` when the user owns no active club, and to `/login` without a session |
-| Code | `src/app/(dashboard)/test-checklist/` (`TestChecklistPage.tsx` server component, `TestChecklistSkeleton.tsx`, `loading.tsx`, `page.tsx`); `src/lib/calculations/dailyReport.ts` (`calculateManualIncome`, `calculateFinancialReportTotals` over `clubMoney.ts`), `debt.ts` (`debtsWithInvalidBalance`); `src/lib/supabase/financeReportSnapshot.ts` (`loadFinanceReportRows`), `dashboardBootstrap.ts`; `src/lib/commands.ts` |
+| Code | `src/app/(dashboard)/test-checklist/` (`TestChecklistPage.tsx` server component, `TestChecklistSkeleton.tsx`, `loading.tsx`, `page.tsx`); `src/lib/calculations/dailyReport.ts` (`calculateManualIncome`, `calculateFinancialReportTotals` over `clubMoney.ts`), `debt.ts` (`debtsWithInvalidBalance`); `src/lib/usecases/clubMoney.ts` (`loadDailyReport`, the Daily Report's own use case over `src/lib/supabase/financeReportSnapshot.ts` and `reserveMoves.ts`); `src/lib/supabase/dashboardBootstrap.ts`; `src/lib/commands.ts` |
 | Verified against | Commit `4ed28ef`, `2026-11-30` |
 
 ## Purpose
@@ -31,7 +31,7 @@ Does today's data for this club add up: seven quick consistency checks an owner 
 | TCHK-R06 | Negative sold: no stock count row today has `sold_quantity < 0`; explanation gives the row count or the failing count. Link `/closing-stock`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |
 | TCHK-R07 | Bar income: each row's `bar_income` equals `sold_quantity × sale_price` within 1 UZS. Link `/closing-stock`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |
 | TCHK-R08 | Bar profit: each row's `bar_profit` equals `bar_income − bar_cost` within 1 UZS. Link `/closing-stock`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |
-| TCHK-R09 | Net profit: `calculateFinancialReportTotals` from today's table rows equals the same function over the daily report's own rows (`loadFinanceReportRows(..., 'day')`), for game club profit and bar profit separately, within 1 UZS; explanation shows both pairs. Link `/daily-report`. | `TestChecklistPage.tsx`, `dailyReport.ts` | `e2e: SYS-001`, `src/lib/calculations/dailyReport.test.ts` |
+| TCHK-R09 | Net profit: `calculateFinancialReportTotals` from today's table rows (read by the page itself, on purpose, to cross-check the report path) equals the daily report's own totals (`loadDailyReport`: its `loadFinanceReportRows(..., 'day')` rows and reserve moves, read together with the checklist's other reads; reserve moves never change profit), for game club profit and bar profit separately, within 1 UZS; explanation shows both pairs. Link `/daily-report`. | `TestChecklistPage.tsx`, `usecases/clubMoney.ts`, `dailyReport.ts` | `e2e: SYS-001`, `src/lib/calculations/dailyReport.test.ts`, `src/lib/usecases/clubMoney.test.ts` |
 | TCHK-R10 | Debts: no debt of the club (all, paid ones included) has an invalid balance (`debtsWithInvalidBalance`). Link `/debts`. | `TestChecklistPage.tsx`, `debt.ts` | `e2e: SYS-001`, `src/lib/calculations/debt.test.ts` |
 | TCHK-R11 | Expenses: no expense today has an amount ≤ 0. Link `/reports`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |
 
@@ -60,7 +60,7 @@ Does today's data for this club add up: seven quick consistency checks an owner 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | TCHK-R17 | Route placeholder `TestChecklistSkeleton`: club line, summary banner and one card per check. | `TestChecklistSkeleton.tsx`, `loading.tsx` | gap |
-| TCHK-R18 | A failed query is never shown as a failed check: the page shows an `EmptyState` (load error title and description) with a Retry link to `/test-checklist`, and logs the error. | `TestChecklistPage.tsx` | gap |
+| TCHK-R18 | A failed query (the daily report's included) is never shown as a failed check: the page shows an `EmptyState` (load error title and description) with a Retry link to `/test-checklist`, and logs the error. | `TestChecklistPage.tsx` | gap |
 | TCHK-R19 | Numbers use `formatNumber` with the currency label, the date `formatDateOnly` in the app locale; copy in en, ru, uz. | `TestChecklistPage.tsx` | `e2e: SYS-001` (amount text) |
 
 ## Links into this page
