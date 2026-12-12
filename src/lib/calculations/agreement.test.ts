@@ -1,0 +1,410 @@
+import { describe, expect, it } from 'vitest';
+import type { OwnerReserveEntry } from '@/types';
+import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome } from './dailyReport';
+import {
+  calculateDashboardTotals,
+  calculateGameClubDayByPaymentMethod,
+  calculateInventoryValue,
+  calculateInventoryValueFromLatestStockCounts,
+  type DailyCashRow,
+  type DebtPaymentValueRow,
+  type ExpenseRow,
+  type InventorySnapshotRow,
+  type ProductValueRow,
+  type StockCountRow,
+  type StockPurchaseCostRow,
+} from './dashboardMetrics';
+import { buildMoneyReport, dollarsHeldAtPeriodEnd, moneyLeftByMethod } from './moneyReport';
+import { analysisTotals } from './financialAnalysis';
+import { buildDashboardDaySummary } from './dashboardDay';
+import { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './dashboardSnapshot';
+import { dollarReserveEntries, reserveBalances, reserveHoldingsOn, reserveSumsHeld, type ReservePaidExpense } from './ownerReserve';
+import { isReservePaidExpense, type ReserveMove } from './reserveMoves';
+import { dollarsForMonth, exchangeNetByMethod, heldDollars, type MoneyExchangeRow } from './moneyExchanges';
+import {
+  collectedHeldNow,
+  collectedMovesWithin,
+  collectedOutOfTillOn,
+  moneyStillHeldByMethod,
+  summarizeCollectedMoneyThrough,
+  summarizeMoneyWhereabouts,
+  type CollectedMoneyMove,
+} from './collectedMoney';
+import { countsAsSalaryPaid, type SalaryEntry } from './salaries';
+import { calculateOutstandingDebtsAsOf, summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
+
+/**
+ * Level 1 of the cross-surface agreement test (docs/plans/unified-repositories-use-cases.md, 3.6):
+ * one in-memory month of rows, and every formula that claims the same figure
+ * returns the same number. Where two formulas really disagree today, the
+ * difference is pinned in KNOWN_DIFFERENCES with the owner's decision id
+ * (section 5 of the plan), so settling one means changing this test.
+ *
+ * The month is July 2026 so both boundary days are in it: 2026-07-01, the bar
+ * till's first day (219), and 2026-07-02, the first day stock purchases come
+ * off bar money (STOCK_PURCHASE_DEDUCTION_START_DATE).
+ */
+const MONTH = { from: '2026-07-01', to: '2026-07-31' };
+const TODAY = '2026-07-31';
+const at = (date: string) => `${date}T12:00:00Z`;
+
+const cashRows: DailyCashRow[] = [
+  { date: '2026-07-01', cash_income: 800_000, terminal_income: 300_000, card_income: 100_000, playstation_income: 60_000 },
+  { date: '2026-07-02', cash_income: 700_000, terminal_income: 240_000, card_income: 160_000, playstation_income: 40_000 },
+  { date: '2026-07-10', cash_income: 1_000_000, terminal_income: 400_000, card_income: 200_000, playstation_income: 80_000 },
+  { date: '2026-07-20', cash_income: 600_000, terminal_income: 200_000, card_income: 120_000, playstation_income: 0 },
+];
+
+const stockRows: StockCountRow[] = [
+  { date: '2026-07-01', bar_income: 957_000, bar_cost: 520_000, bar_profit: 437_000, sold_quantity: 120 },
+  { date: '2026-07-02', bar_income: 410_000, bar_cost: 230_000, bar_profit: 180_000, sold_quantity: 55 },
+  { date: '2026-07-20', bar_income: 380_000, bar_cost: 200_000, bar_profit: 180_000, sold_quantity: 50 },
+];
+
+/** The 1 July purchase is before the deduction start and takes nothing from bar money. */
+const purchaseRows: StockPurchaseCostRow[] = [
+  { date: '2026-07-01', quantity: 24, cost_price: 5_000 },
+  { date: '2026-07-02', quantity: 40, cost_price: 6_000 },
+  { date: '2026-07-20', quantity: 30, cost_price: 7_000 },
+];
+
+const expense = (id: string, date: string, amount: number, extra: Partial<ExpenseRow>): ExpenseRow => ({
+  id, date, amount, category: 'other', payment_source: 'game_club', payment_method: 'cash', comment: null, created_at: at(date), ...extra,
+});
+
+const expenseRows: ExpenseRow[] = [
+  // Payroll: a payment, an advance and a loan (the loan's cash left the till too).
+  expense('s1', '2026-07-05', 1_000_000, { category: 'salary' }),
+  expense('s2', '2026-07-12', 500_000, { category: 'salary', payment_method: 'card' }),
+  expense('s3', '2026-07-14', 300_000, { category: 'salary' }),
+  expense('e1', '2026-07-02', 150_000, { category: 'utilities' }),
+  expense('e2', '2026-07-10', 90_000, { category: 'internet', payment_method: 'terminal' }),
+  expense('e3', '2026-07-10', 25_000, { category: 'repair', payment_method: 'playstation' }),
+  expense('e5', '2026-07-16', 800_000, { category: 'equipment', paid_from_reserve: true }),
+  expense('e6', '2026-07-18', 70_000, { category: 'cleaning', paid_from_collected: true }),
+  expense('e7', '2026-07-20', 250_000, { category: 'equipment', payment_method: 'usd', usd_amount: 20, usd_rate: 12_500 }),
+  expense('e4', '2026-07-15', 60_000, { category: 'supplies', payment_source: 'bar' }),
+  expense('e8', '2026-07-21', 90_000, { category: 'equipment', payment_source: 'bar', paid_from_reserve: true }),
+  expense('e9', '2026-07-22', 40_000, { category: 'supplies', payment_source: 'bar', paid_from_collected: true }),
+];
+
+const debts: DashboardDebtRow[] = [
+  { id: 'd0', date: '2026-06-20', amount: 400_000, remaining_amount: 0, status: 'paid' },
+  { id: 'd1', date: '2026-07-01', amount: 300_000, remaining_amount: 200_000, status: 'partial' },
+  { id: 'd2', date: '2026-07-20', amount: 150_000, remaining_amount: 150_000, status: 'unpaid' },
+];
+const monthDebts = debts.filter((debt) => debt.date >= MONTH.from && debt.date <= MONTH.to);
+const debtPayments: (DebtPaymentValueRow & LaterDebtPaymentRow)[] = [
+  { debt_id: 'd0', date: '2026-07-02', amount: 400_000, payment_method: 'terminal' },
+  { debt_id: 'd1', date: '2026-07-15', amount: 100_000, payment_method: 'cash' },
+];
+
+const exchanges: MoneyExchangeRow[] = [
+  { id: 'x0', date: '2026-06-15', from_method: 'cash', to_method: 'usd', from_amount: 600_000, to_amount: 50, rate: 12_000, created_at: at('2026-06-15') },
+  { id: 'x1', date: '2026-07-10', from_method: 'cash', to_method: 'terminal', from_amount: 50_000, to_amount: 50_000, rate: null, created_at: at('2026-07-10') },
+  { id: 'x2', date: '2026-07-10', from_method: 'cash', to_method: 'usd', from_amount: 1_200_000, to_amount: 100, rate: 12_000, created_at: at('2026-07-10') },
+];
+const monthExchanges = exchanges.filter((row) => row.date >= MONTH.from);
+const dollarExpenses = expenseRows.filter((row) => row.payment_method === 'usd');
+
+const reserveEntry = (id: string, extra: Partial<OwnerReserveEntry>): OwnerReserveEntry => ({
+  id, club_id: 'club', kind: 'deposit', period_month: '2026-07-01', source: 'game_club', payment_method: 'cash', amount: 0,
+  comment: null, collection_date: null, created_by: 'owner', created_at: at(extra.entry_date ?? '2026-07-01'), ...extra,
+});
+const reserveEntries: OwnerReserveEntry[] = [
+  reserveEntry('r1', { period_month: '2026-06-01', entry_date: '2026-06-30', amount: 1_000_000 }),
+  reserveEntry('r2', { entry_date: '2026-07-25', payment_method: 'terminal', amount: 500_000 }),
+  reserveEntry('r3', { entry_date: '2026-07-25', source: 'bar', payment_method: null, amount: 200_000 }),
+  reserveEntry('r4', { entry_date: '2026-07-28', kind: 'return', payment_method: 'card', amount: 100_000 }),
+];
+const reserveLedger = [...reserveEntries, ...dollarReserveEntries(exchanges, 'club')];
+const reserveExpenses: ReservePaidExpense[] = expenseRows.filter(isReservePaidExpense).map((row) => ({
+  id: row.id, date: row.date, amount: row.amount, payment_source: row.payment_source ?? null, payment_method: row.payment_method ?? null,
+  category: row.category, comment: row.comment, created_at: row.created_at, usd_amount: row.usd_amount, usd_rate: row.usd_rate,
+}));
+const reserveWithdrawals = [{ id: 'w-reserve', amount: 50_000, comment: null, taken_on: '2026-07-29', created_at: at('2026-07-29') }];
+
+/** The month's moves as get_reserve_moves returns them (162): entries by their day, and dollar exchanges as `usd`. */
+const reserveMoves: ReserveMove[] = [
+  ...reserveEntries.map((entry) => ({
+    date: entry.entry_date ?? entry.period_month, source: entry.source, method: entry.payment_method,
+    amount: entry.kind === 'deposit' ? entry.amount : -entry.amount,
+  })),
+  ...exchanges.filter((row) => row.to_method === 'usd' || row.from_method === 'usd').map((row) => ({
+    date: row.date, source: 'game_club' as const, method: 'usd',
+    amount: row.to_method === 'usd' ? Number(row.from_amount) : -Number(row.to_amount),
+  })),
+].filter((move) => move.date >= MONTH.from && move.date <= MONTH.to);
+
+const collectedMove = (id: string, kind: CollectedMoneyMove['kind'], date: string, method: CollectedMoneyMove['method'], amount: number): CollectedMoneyMove => ({
+  id, kind, date, method, amount, comment: null, createdBy: 'collector', createdAt: at(date),
+});
+const collectedMoves: CollectedMoneyMove[] = [
+  // June's Game Club money holds nothing in July (it starts each month at zero).
+  collectedMove('c0', 'collect', '2026-06-20', 'cash', 999_000),
+  collectedMove('c1', 'collect', '2026-07-01', 'cash', 300_000),
+  collectedMove('c2', 'collect', '2026-07-02', 'bar', 200_000),
+  collectedMove('c3', 'collect', '2026-07-10', 'cash', 400_000),
+  collectedMove('c3', 'collect', '2026-07-10', 'terminal', 100_000),
+  collectedMove('e6', 'expense', '2026-07-18', 'cash', -70_000),
+  collectedMove('e9', 'expense', '2026-07-22', 'bar', -40_000),
+  collectedMove('w-collected', 'withdrawal', '2026-07-29', 'cash', -50_000),
+];
+
+// --- Each surface's figures, computed the way that surface computes them today. ---
+
+/** Dashboard, Telegram's month totals and Financial Analysis. */
+const dashboard = calculateDashboardTotals(cashRows, stockRows, purchaseRows, expenseRows, [], monthDebts, debtPayments, debts, reserveMoves);
+const analysis = analysisTotals({ cashRows, stockRows, purchaseRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments, reserveMoves });
+/** Daily and Monthly Report, Daily Cash. */
+const report = calculateFinancialReportTotals({
+  manualIncome: cashRows.reduce((sum, row) => sum + calculateManualIncome(row), 0),
+  debtIncome: sumDebtIncome(monthDebts),
+  stockRows,
+  purchaseRows,
+  expenseRows,
+  reserveMoves,
+});
+/** Reports, the assistant and the money-details pages. */
+const moneyReport = buildMoneyReport(
+  cashRows.map((row) => ({ ...row })),
+  expenseRows.map((row) => ({ ...row })),
+  debtPayments,
+  stockRows,
+  purchaseRows,
+  monthExchanges,
+  reserveMoves,
+);
+/** Telegram's "money of the month". */
+const telegramMonth = summarizeMonthMoney({
+  month: '2026-07',
+  cashRows,
+  expenseRows,
+  debtPaymentRows: debtPayments,
+  exchangeRows: monthExchanges,
+  reserveMoves,
+});
+const reserveToday = reserveHoldingsOn(
+  { reserveEntries: reserveLedger, reserveExpenses, exchangeRows: exchanges, dollarExpenses, reserveWithdrawals },
+  TODAY,
+);
+const monthCollectedMoves = collectedMovesWithin(collectedMoves, MONTH);
+const telegramWhereabouts = summarizeMoneyWhereabouts({ left: telegramMonth.byMethod, collectedMoves: monthCollectedMoves, reserve: reserveToday });
+const reportsCollectedNow = collectedHeldNow(collectedMoves, TODAY);
+const reportsKassa = moneyStillHeldByMethod(moneyLeftByMethod(moneyReport.paymentMethods), collectedOutOfTillOn(collectedMoves, TODAY));
+const collectedPage = summarizeCollectedMoneyThrough(collectedMoves, MONTH);
+const sumOf = (values: object) => (Object.values(values) as number[]).reduce((sum, value) => sum + value, 0);
+const sumDebts = (rows: readonly { remaining_amount: number }[]) => rows.reduce((sum, row) => sum + row.remaining_amount, 0);
+const daySummaries = [...new Set([...cashRows, ...stockRows, ...expenseRows, ...monthDebts].map((row) => row.date))]
+  .map((date) => buildDashboardDaySummary({ cashRows, stockRows, expenseRows, debtRows: monthDebts }, date));
+
+const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
+  {
+    figure: 'Game Club income (collections + new debts)',
+    values: { dashboard: dashboard.gameClubIncome, analysis: analysis.gameClubIncome, reports: report.gameClubIncome, dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.income, 0) },
+  },
+  {
+    figure: 'Game Club expenses (every one the Bar did not pay)',
+    values: { dashboard: dashboard.gameClubExpenses, analysis: analysis.gameClubExpenses, reports: report.gameClubExpenses, moneyReport: moneyReport.gameClubAllExpenses, dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.expenses, 0) },
+  },
+  {
+    figure: 'Game Club profit',
+    values: { dashboard: dashboard.gameClubProfit, analysis: analysis.gameClubProfit, reports: report.gameClubProfit, dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.profit, 0) },
+  },
+  {
+    figure: 'Game Club money collected (collections + debt payments)',
+    values: { dashboard: dashboard.gameClubIncome - dashboard.debtIncome + dashboard.debtPaymentsCollected, moneyReport: moneyReport.totalCollected },
+  },
+  {
+    figure: 'Game Club money left',
+    values: { dashboard: dashboard.gameClubMoneyLeft, analysis: analysis.gameClubMoneyLeft, moneyReport: moneyReport.gameClubLeft, telegramByMethod: sumOf(telegramMonth.byMethod) },
+  },
+  ...(['cash', 'terminal', 'card', 'playstation'] as const).map((method) => ({
+    figure: `Game Club money left: ${method}`,
+    values: { moneyReport: moneyReport.paymentMethods[method].left, telegram: telegramMonth.byMethod[method] },
+  })),
+  {
+    figure: 'Bar sales',
+    values: { dashboard: dashboard.barSales, analysis: analysis.barSales, reports: report.barSales, moneyReport: moneyReport.barSales, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.sales, 0) },
+  },
+  {
+    figure: 'Bar cost of goods sold',
+    values: { dashboard: dashboard.barCost, reports: report.barCost, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.cost, 0) },
+  },
+  {
+    figure: 'Bar expenses',
+    values: { dashboard: dashboard.barExpenses, reports: report.barExpenses, moneyReport: moneyReport.barExpenses, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.expenses, 0) },
+  },
+  {
+    figure: 'Bar profit',
+    values: { dashboard: dashboard.barProfit, analysis: analysis.barProfit, reports: report.barProfit, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.profit, 0) },
+  },
+  {
+    figure: 'Stock purchases taken off bar money',
+    values: { dashboard: dashboard.stockPurchaseCost, reports: report.stockPurchaseCost, moneyReport: moneyReport.barPurchases },
+  },
+  {
+    figure: 'Bar money left',
+    values: { dashboard: dashboard.barIncome, analysis: analysis.barIncome, reports: report.barCashLeft, moneyReport: moneyReport.barLeft },
+  },
+  ...['2026-06-30', '2026-07-10', TODAY].map((asOf) => ({
+    figure: `Debts open at the end of ${asOf}`,
+    values: {
+      dashboard: sumDebts(debtsOpenAsOf(debts, debtPayments, asOf)),
+      telegram: calculateOutstandingDebtsAsOf(debts, debtPayments, asOf),
+    },
+  })),
+  {
+    figure: 'Debts open today',
+    values: { dashboardHeadline: dashboard.activeDebts, debtsOpenAsOf: sumDebts(debtsOpenAsOf(debts, debtPayments, TODAY)) },
+  },
+  {
+    figure: 'Reserve sums held today',
+    values: {
+      reservePage: reserveSumsHeld(reserveBalances(reserveLedger, reserveExpenses, reserveWithdrawals)),
+      dashboardAndTelegram: reserveToday.sums,
+    },
+  },
+  {
+    figure: 'Reserve dollars held today',
+    values: {
+      dashboardAndTelegram: reserveToday.usd,
+      heldDollars: heldDollars(exchanges, dollarExpenses),
+      dollarsForMonth: dollarsForMonth(exchanges, '2026-07', dollarExpenses).heldUsd,
+      reportsPeriodEnd: dollarsHeldAtPeriodEnd(exchanges.filter((row) => row.date < MONTH.from), [], moneyReport.usd),
+    },
+  },
+  {
+    figure: 'Game Club collected money held today',
+    values: { reports: reportsCollectedNow.total, collectedPage: collectedPage.held.total, telegram: telegramWhereabouts.collected },
+  },
+  {
+    figure: 'Bar collected money held today',
+    values: { reports: reportsCollectedNow.bar, collectedPage: collectedPage.held.bar },
+  },
+  {
+    figure: 'Game Club till (with the admin) today',
+    values: { reports: reportsKassa.total, telegram: telegramWhereabouts.kassa },
+  },
+];
+
+describe('cross-surface agreement, level 1 (July 2026)', () => {
+  it('the fixture carries the boundary days as each formula reads them', () => {
+    // 2026-07-01's 120 000 purchase is before the deduction start; 07-02 and 07-20 count.
+    expect(report.stockPurchaseCost).toBe(450_000);
+    // The bar's first day sells into bar money.
+    expect(report.barSales).toBe(1_747_000);
+    expect(report.gameClubIncome).toBe(5_450_000);
+    expect(report.gameClubExpenses).toBe(3_185_000);
+    // 1 747 000 sales - 450 000 stock - 100 000 bar-paid (not the reserve's 90 000) - 200 000 into the reserve.
+    expect(report.barCashLeft).toBe(997_000);
+    // 5 000 000 + 500 000 debt payments - 2 135 000 till-and-collected expenses - 1 600 000 into the reserve.
+    expect(moneyReport.gameClubLeft).toBe(1_765_000);
+    expect(reserveToday).toEqual({ sums: 660_000, usd: 130 });
+    expect(reportsCollectedNow).toMatchObject({ total: 680_000, bar: 160_000 });
+  });
+
+  it.each(AGREEMENTS)('$figure', ({ values }) => {
+    const [first] = Object.values(values);
+    expect(values).toEqual(Object.fromEntries(Object.keys(values).map((surface) => [surface, first])));
+  });
+});
+
+// --- Known differences: real disagreements today, each waiting on an owner decision. ---
+
+const salaryEntry = (id: string, date: string, amount: number, extra: Partial<SalaryEntry>): SalaryEntry => ({
+  id, employee_id: 'employee-1', date, kind: 'payment', amount, comment: 'July', payment_method: 'cash', payment_source: 'game_club', created_at: at(date), ...extra,
+});
+const salaryEntries: SalaryEntry[] = [
+  salaryEntry('se1', '2026-07-05', 1_000_000, {}),
+  salaryEntry('se2', '2026-07-12', 500_000, { is_advance: true, payment_method: 'card' }),
+  salaryEntry('se3', '2026-07-14', 300_000, { is_loan: true }),
+  // Paid back from salary: no cash moves and no expense, but it counts as salary paid.
+  salaryEntry('se4', '2026-07-28', 100_000, { kind: 'loan_repayment', loan_repaid_from: 'salary', payment_method: null }),
+];
+
+const exchangeDay = '2026-07-10';
+const reportsExchangeDay = moneyReport.days.find((day) => day.date === exchangeDay)!;
+const telegramExchangeDay = calculateGameClubDayByPaymentMethod(exchangeDay, cashRows, expenseRows, debtPayments);
+const inventoryProducts: ProductValueRow[] = [
+  { current_stock: 8, cost_price: 10_000 },
+  { current_stock: 30, cost_price: 5_000 },
+];
+const inventoryCounts: InventorySnapshotRow[] = [
+  { product_id: 'cola', date: '2026-07-30', closing_stock: 10, cost_price: 10_000 },
+  { product_id: 'chips', date: '2026-07-30', closing_stock: 25, cost_price: 5_000 },
+];
+const dashboardDay = (date: string) => daySummaries.find((day) => day.date === date)!;
+const reportsDay = (date: string) => moneyReport.days.find((day) => day.date === date)!;
+
+/**
+ * `a` and `b` are two surfaces' values of one figure; `difference` is a - b today.
+ * Closing a decision makes the two agree, so its row must move to AGREEMENTS.
+ */
+const KNOWN_DIFFERENCES: { id: string; figure: string; a: [string, number]; b: [string, number]; difference: number }[] = [
+  {
+    id: 'D1',
+    figure: 'Salaries of the month: Telegram counts every salary expense (a loan too); Salaries counts what is paid as salary (a loan repaid from salary too)',
+    a: ['telegram', telegramMonth.salaries],
+    b: ['salariesPaid', salaryEntries.filter(countsAsSalaryPaid).reduce((sum, entry) => sum + entry.amount, 0)],
+    difference: 200_000,
+  },
+  {
+    id: 'D2',
+    figure: `A day's cash left (${exchangeDay}): Reports counts that day's exchanges, Telegram and the owner bot do not`,
+    a: ['reports', reportsExchangeDay.cash],
+    b: ['telegram', telegramExchangeDay.cash.net],
+    difference: exchangeNetByMethod(monthExchanges.filter((row) => row.date === exchangeDay)).cash,
+  },
+  {
+    id: 'D2',
+    figure: `A day's terminal left (${exchangeDay}): the same exchange day`,
+    a: ['reports', reportsExchangeDay.terminal],
+    b: ['telegram', telegramExchangeDay.terminal.net],
+    difference: 50_000,
+  },
+  {
+    id: 'D3',
+    figure: "Today's stock value: the Dashboard counts live stock, Telegram the last closing count",
+    a: ['dashboard', calculateInventoryValue(inventoryProducts)],
+    b: ['telegram', calculateInventoryValueFromLatestStockCounts(inventoryCounts, TODAY)],
+    difference: 5_000,
+  },
+  {
+    id: 'D7',
+    figure: 'Debts open when the rows repeat a debt: debtsOpenAsOf counts it once, Telegram twice (latent: the Telegram reader never repeats a row today)',
+    a: ['dashboard', sumDebts(debtsOpenAsOf([debts[1], debts[1], debts[2]], [], TODAY))],
+    b: ['telegram', calculateOutstandingDebtsAsOf([debts[1], debts[1], debts[2]], [], TODAY)],
+    difference: -200_000,
+  },
+  {
+    id: 'D8',
+    figure: "A day's Game Club income (2026-07-01): the Dashboard's day sheet counts new debt principal, the Reports day counts debt payments received",
+    a: ['dashboardDay', dashboardDay('2026-07-01').gameClub.income],
+    b: ['reportsDay', reportsDay('2026-07-01').income],
+    difference: 300_000,
+  },
+  {
+    id: 'D8',
+    figure: "A day's Game Club income (2026-07-02): the same split the other way",
+    a: ['dashboardDay', dashboardDay('2026-07-02').gameClub.income],
+    b: ['reportsDay', reportsDay('2026-07-02').income],
+    difference: -400_000,
+  },
+];
+
+describe('known differences (each waits on an owner decision)', () => {
+  it.each(KNOWN_DIFFERENCES)('$id: $figure', ({ a, b, difference }) => {
+    expect(difference).not.toBe(0);
+    expect(a[1] - b[1]).toBe(difference);
+  });
+
+  it('D2: on a day without exchanges Reports and Telegram agree on every method', () => {
+    for (const day of moneyReport.days.filter((row) => row.date !== exchangeDay)) {
+      const telegram = calculateGameClubDayByPaymentMethod(day.date, cashRows, expenseRows, debtPayments);
+      expect({ date: day.date, cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation }).toEqual({
+        date: day.date, cash: telegram.cash.net, terminal: telegram.terminal.net, card: telegram.card.net, playstation: telegram.playstation.net,
+      });
+    }
+  });
+});

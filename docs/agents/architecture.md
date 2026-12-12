@@ -179,6 +179,81 @@ feature gate and `src/lib/calculations/financialAnalysis.ts`.
 Do not copy a financial formula into a page to avoid importing a calculation.
 That creates divergent dashboard, report, and Telegram totals.
 
+## Repositories and use cases
+
+The owner's rule (13 December 2026): each figure is read from the database in
+one place and computed in one place, and every page, API route, the Telegram
+report and the assistant use that one result, so no two screens show
+different numbers for the same thing. The migration plan, its slices and the
+open decisions are in `docs/plans/unified-repositories-use-cases.md`.
+
+```text
+src/lib/supabase/        clients, pagination, errors, read cache, auth retry
+src/lib/repositories/    the only code that names a table or RPC to read figure inputs
+src/lib/calculations/    pure formulas
+src/lib/usecases/        load through repositories, compute through calculations: one typed result per figure family
+src/lib/use<Family>.ts   thin useClubQuery wrappers for client pages
+```
+
+Until the last slice the existing readers in `src/lib/supabase/<area>.ts`
+count as repositories; a reader moves to `src/lib/repositories/` only in the
+slice that changes its signature or merges it with another.
+
+**Repository** `fetchX(db: SupabaseClient, clubId, params)`:
+
+- Takes the client as an argument and never imports `client.ts`, `server.ts`
+  or `service.ts`, so one function serves the browser, the cookie server
+  client and the service-role client of the cron routes.
+- Owns the table or RPC name, the select list, the `club_id` filter, date
+  bounds, ordering, `fetchAllRows` and the migration fallback (one fallback
+  per RPC; invariant 8 still applies).
+- Returns one normalised row type per ledger (an expense always carries
+  `paid_from_reserve`, `paid_from_collected`, `usd_amount` and
+  `salary_entry_id`, read a second time when a snapshot RPC omits them).
+- Throws on error unless its name says otherwise (`fetchXLenient`). A new
+  read-only RPC goes into `READ_ONLY_RPCS` in `src/lib/supabase/readCache.ts`.
+
+**Use case** `loadX(db, clubId, params, opts?: { isCurrent?, access? })` in
+`src/lib/usecases/<family>.ts`:
+
+- Repositories plus a pure `buildX(rows, params): XResult` in
+  `src/lib/calculations/<family>View.ts`, so a page that changes rows
+  optimistically re-derives the result without a refetch.
+- `XResult` names every figure of the family once; Game Club and Bar are
+  always separate fields.
+- `access` says what the member may read, so a member without a feature gets
+  a partial result instead of an error (precedent: `loadDailyCashSummary`).
+- Never imports from `src/app`, `src/components`, React or a client factory.
+
+**Hook** `src/lib/use<Family>.ts` wraps `loadX(createClient(), clubId, params,
+{ isCurrent })` in `useClubQuery`. The server page, API routes, the Telegram
+cron and the assistant call `loadX` with their own client.
+
+**Guard.** `src/lib/architecture.guard.test.ts` scans `src/**` (tests
+excluded):
+
+| Rule | Fails when |
+|---|---|
+| R1 | `.from(...)` or `.rpc(...)` appears outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` |
+| R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself |
+| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildMoneyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `summarizeMoneyWhereabouts`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
+| R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
+
+R1-R3 have an allowance per file for today's code. It is a ratchet: a file
+that breaks a rule more often, or a new file that breaks it, fails; a file
+that improves fails too until its number is lowered (or its line removed),
+so the allowance always matches the tree and only goes down. Never raise it:
+move the read into a repository or the computation into a use case instead.
+The last slice empties the allowances and turns R3 into an ESLint error.
+
+**Agreement test.** `src/lib/calculations/agreement.test.ts` feeds one
+in-memory month (July 2026, so the 1 and 2 July boundary days are in it) to
+every formula that claims the same figure and asserts they return the same
+number. Real disagreements sit in its `KNOWN_DIFFERENCES` table with the
+owner's decision id, asserted as different, so settling one means moving its
+row into the agreements. A level-2 test on a seeded PGlite database follows
+with the first period-ledger repository.
+
 ## Localization
 
 `next-intl` uses `src/messages/en.json`, `ru.json`, and `uz.json`. The application

@@ -130,6 +130,14 @@ There is no admin subdomain locally:
   keyframe, a palette or a one-off hover effect to a page.
 - Keep business logic pure and tested under `src/lib`; components should mainly
   coordinate queries, state, and rendering.
+- A new figure read goes through a repository (`src/lib/repositories`, or a
+  reader in `src/lib/supabase` until it moves; it takes the client as an
+  argument) and a use case (`src/lib/usecases`), which every page, API route,
+  the Telegram report and the assistant share. Pages and components never
+  call `.from()`/`.rpc()` or a figure formula such as `buildMoneyReport`
+  themselves. `src/lib/architecture.guard.test.ts` holds today's exceptions
+  as an allowance that only goes down; see "Repositories and use cases" in
+  `docs/agents/architecture.md`.
 - Build UI from `@/components/PresentationFoundation`: `Button`/`IconButton`
   for actions, `Field` + `Input`/`CurrencyInput`/`Select`/`Textarea` for forms,
   `Card`/`SectionHeading`/`PageHeader` for structure, `InlineAlert`/`useToast`
