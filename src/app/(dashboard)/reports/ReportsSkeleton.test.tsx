@@ -29,6 +29,11 @@ describe('ReportsSkeleton', () => {
     expect(shortTiles(html)).toBe(0);
   });
 
+  it('draws five summary figures over the closeout, Bar sales among them', () => {
+    const html = render();
+    expect(html).toContain('lg:grid-cols-5');
+  });
+
   it('draws the Write-offs tab as the owner\'s ledger: five figures with "Charged to staff", the chart row and the table', () => {
     const html = render('writeOffs');
     expect(html).toContain('lg:grid-cols-5');

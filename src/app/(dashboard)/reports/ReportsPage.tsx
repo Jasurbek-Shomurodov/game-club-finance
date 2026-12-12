@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
+import { SIDE_ICONS } from '@/components/sideIcons';
+import { moneyTilesGridClassName } from './ReportsSkeleton';
 import {
   Banknote,
   Check,
@@ -53,7 +55,6 @@ import {
   type DataTableColumn,
   type FilterMenuOption,
   type MetricTone,
-  metricGridClassName,
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
@@ -1683,6 +1684,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         <span className="flex flex-1 flex-wrap items-center gap-x-0.5 font-normal">
           {dayFigureButton(day.date, 'income', <>{t('income')} <Money amount={figures.income} currency={null} className="text-gray-900" /></>)}
           {dayFigureButton(day.date, 'expenses', <>{t('expenses')} <Money amount={figures.gameClubExpenses} currency={null} className="text-gray-900" /></>)}
+          {/* The bar's sales that day (its saved stock count), bar money kept apart from the day total; opens the bar's money details for the day. */}
+          {!methodFigures && day.barSales > 0 && (
+            <ButtonLink
+              variant="ghost"
+              size="sm"
+              className="min-h-7 gap-1.5 px-2 text-xs font-medium text-gray-600"
+              href={moneyDetailsHref('bar', { from: day.date, to: day.date })}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {t('barSales')} <Money amount={day.barSales} currency={null} className="text-gray-900" />
+            </ButtonLink>
+          )}
           {figures.barExpenses > 0 && dayFigureButton(day.date, 'barExpenses', <>{t('bar')} · {t('expenses')} <Money amount={figures.barExpenses} currency={null} className="text-gray-900" /></>)}
           {paymentCards.filter((card) => left[card.method] !== 0).map(({ method, icon: Icon, label }) => (
             dayFigureButton(day.date, method, (
@@ -1982,7 +1995,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       )}
       {hasReportsAccess && !loadFailed && view === 'closeout' && (
         <>
-          <section className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')}>
+          <section className={moneyTilesGridClassName(5)}>
             <SummaryCard loading={loading} onClick={() => showCloseout(['money_in'], null)} label={t('totalCollected')} value={report.totalCollected} icon={WalletCards} tone="success" />
             {/* Every Game Club expense, as on the Dashboard, so its list adds up to it; the reserve's part took no Game Club money. */}
             <SummaryCard
@@ -2001,6 +2014,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               value={report.gameClubLeft}
               icon={CircleDollarSign}
               tone={toneForAmount(report.gameClubLeft, 'default')}
+            />
+            {/* The bar's sales in the period (its saved stock counts), bar money never added to the Game Club figures. */}
+            <SummaryCard
+              loading={loading}
+              href={moneyDetailsHref('bar', range)}
+              label={t('barSales')}
+              value={report.barSales}
+              icon={SIDE_ICONS.bar}
+              tone="success"
             />
             {/* The bar till now (the Collect form's figure, never below zero), the period's own bar money left under it; the period's figure alone when the till is unknown. */}
             <SummaryCard

@@ -97,6 +97,8 @@ export interface MoneyReportDay {
   gameClubExpenses: number;
   /** Expenses paid from bar money; they reduce bar cash, not `total`. */
   barExpenses: number;
+  /** Bar sales of the day's saved stock count; bar money, never part of `income` or `total`. */
+  barSales: number;
   activities: MoneyReportActivity[];
 }
 
@@ -117,6 +119,8 @@ export interface MoneyReport {
   gameClubReservePaidExpenses: number;
   /** Expenses paid from bar money. */
   barExpenses: number;
+  /** Bar sales of the period's saved stock counts; never added to Game Club figures. */
+  barSales: number;
   /**
    * Game-club money collected minus the expenses it paid, minus what it put into
    * the owner reserve (156). The reserve is the owner's own money: dollars bought
@@ -371,8 +375,13 @@ export function buildMoneyReport(
     (sum, row) => (row.payment_source === 'bar' && isReservePaidExpense(row) ? sum + Number(row.amount ?? 0) : sum),
     0,
   );
-  const barLeft = calculateBarMoney(barSalesRows, stockPurchaseRows).barMoney - barExpenses + barReservePaid
+  const barMoney = calculateBarMoney(barSalesRows, stockPurchaseRows);
+  const barLeft = barMoney.barMoney - barExpenses + barReservePaid
     - reservedNetBy(reserveMoves, 'bar');
+  const barSalesByDate = new Map<string, number>();
+  for (const row of barSalesRows) {
+    barSalesByDate.set(row.date, (barSalesByDate.get(row.date) ?? 0) + Number(row.bar_income ?? 0));
+  }
   const dates = Array.from(new Set([
     ...cashRows.map((row) => row.date),
     ...expenseRows.map((row) => row.date),
@@ -439,6 +448,7 @@ export function buildMoneyReport(
       gameClubExpenses: sumGameClubPaidExpenses(dayExpenseRows),
       barExpenses: dayExpenseRows
         .reduce((sum, row) => row.payment_source === 'bar' ? sum + Number(row.amount ?? 0) : sum, 0),
+      barSales: barSalesByDate.get(date) ?? 0,
       activities,
     };
 
@@ -451,6 +461,7 @@ export function buildMoneyReport(
     gameClubAllExpenses: gameClubExpenses + gameClubReservePaidExpenses,
     gameClubReservePaidExpenses,
     barExpenses,
+    barSales: barMoney.barSales,
     gameClubLeft,
     barLeft,
     paymentMethods,

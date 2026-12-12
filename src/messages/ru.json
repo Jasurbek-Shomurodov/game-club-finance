@@ -487,6 +487,7 @@
     "expenses": "Расходы",
     "bar": "Бар",
     "barCashLeft": "Остаток денег бара",
+    "barSales": "Продажи бара",
     "takenByCollection": "У инкассатора",
     "stillInKassa": "Осталось у админа",
     "openingBalance": "С начала месяца",

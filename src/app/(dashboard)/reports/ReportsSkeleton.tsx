@@ -116,7 +116,8 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
   }
   return (
     <div className="space-y-5">
-      <MetricGridSkeleton count={4} className={cn(metricGridClassName, 'sm:grid-cols-2 xl:grid-cols-4')} />
+      {/* Collected, Game Club expenses, Game Club left, Bar sales and Bar cash left. */}
+      <MetricGridSkeleton count={5} className={moneyTilesGridClassName(5)} />
       <MoneyTilesCardSkeleton count={whereabouts} description tall action={whereabouts === 3} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <InOutChartCardSkeleton />

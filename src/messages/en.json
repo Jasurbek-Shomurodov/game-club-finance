@@ -487,6 +487,7 @@
     "expenses": "Expenses",
     "bar": "Bar",
     "barCashLeft": "Bar cash left",
+    "barSales": "Bar sales",
     "takenByCollection": "With the collector",
     "stillInKassa": "Still with the admin",
     "openingBalance": "From earlier this month",
