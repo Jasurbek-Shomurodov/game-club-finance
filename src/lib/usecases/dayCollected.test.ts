@@ -6,7 +6,6 @@ const DATE = '2026-12-08';
 describe('summarizeCollectedDay', () => {
   it('counts each method, the bar apart from the club and the debts paid that day', () => {
     const money = summarizeCollectedDay({
-      enabledPaymentMethods: ['cash', 'terminal', 'card'],
       cashRows: [{ date: DATE, cash_income: 1_200_000, terminal_income: 800_000, card_income: 0, playstation_income: 150_000 }],
       debtPaymentRows: [
         { date: DATE, amount: 100_000, payment_method: 'cash' },
@@ -19,7 +18,6 @@ describe('summarizeCollectedDay', () => {
       methods: [
         { method: 'cash', amount: 1_200_000 },
         { method: 'terminal', amount: 800_000 },
-        { method: 'card', amount: 0 },
         { method: 'playstation', amount: 150_000 },
       ],
       gameClubTotal: 2_150_000,
@@ -29,10 +27,10 @@ describe('summarizeCollectedDay', () => {
     });
   });
 
-  it('leaves out PlayStation without takings and a disabled method without money; an empty day is all zero', () => {
-    const money = summarizeCollectedDay({ enabledPaymentMethods: ['cash', 'terminal'], cashRows: [], debtPaymentRows: [], stockRows: [] });
+  it('leaves out every method that took nothing; an empty day is all zero', () => {
+    const money = summarizeCollectedDay({ cashRows: [], debtPaymentRows: [], stockRows: [] });
     expect(money).toEqual({
-      methods: [{ method: 'cash', amount: 0 }, { method: 'terminal', amount: 0 }],
+      methods: [],
       gameClubTotal: 0,
       barSales: 0,
       debtPaymentsTotal: 0,

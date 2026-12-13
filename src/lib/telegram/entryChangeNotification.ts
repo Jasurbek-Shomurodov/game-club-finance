@@ -152,9 +152,10 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
 
 /**
  * A business date was ticked as collected in Reports, which closes the day.
- * With the day's money (`loadCollectedDayMoney`) it lists every Game Club
- * method, the club total, the bar's sales on their own line (never added to
- * the club) and the debt payments received that day; without it (the read
+ * With the day's money (`loadCollectedDayMoney`) it lists the club total, each
+ * Game Club method, the bar's sales on their own line (never added to
+ * the club) and the debt payments received that day, leaving out every line
+ * whose amount is 0 (owner's ask, 13 Dec 2026); without it (the read
  * failed) only the first line goes.
  */
 export function buildDayCollectedNotice(isoDate: string, collectedBy: string, money?: CollectedDayMoney | null): string {
@@ -162,12 +163,11 @@ export function buildDayCollectedNotice(isoDate: string, collectedBy: string, mo
   if (!money) return title;
   return lines(
     title,
-    `🎮 Клуб: ${sum(money.gameClubTotal)}`,
-    ...money.methods.map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
-    `🍺 Бар: ${sum(money.barSales)}`,
-    `🤝 Погашено долгов: ${sum(money.debtPaymentsTotal)}${money.debtPayments.length > 0
-      ? ` (${money.debtPayments.map((line) => `${methodLabel(line.method)} ${formatCurrency(line.amount)}`).join(' · ')})`
-      : ''}`,
+    money.gameClubTotal !== 0 && `🎮 Клуб: ${sum(money.gameClubTotal)}`,
+    ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
+    money.barSales !== 0 && `🍺 Бар: ${sum(money.barSales)}`,
+    money.debtPaymentsTotal !== 0
+      && `🤝 Погашено долгов: ${sum(money.debtPaymentsTotal)} (${money.debtPayments.map((line) => `${methodLabel(line.method)} ${formatCurrency(line.amount)}`).join(' · ')})`,
   );
 }
 

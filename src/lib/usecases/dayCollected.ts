@@ -7,8 +7,6 @@ import {
   type DebtPaymentValueRow,
 } from '@/lib/calculations/dashboardMetrics';
 import { fetchOwnerBotDayLedgers } from '@/lib/repositories/periodLedgers';
-import type { EntryPaymentMethod } from '@/types';
-import { getEnabledPaymentMethods } from './telegramReport';
 
 /**
  * The money of one closed business day, for the club group's
@@ -16,7 +14,7 @@ import { getEnabledPaymentMethods } from './telegramReport';
  * takings per payment method as Daily Cash entered them, the bar's sales
  * from the day's closing stock, and the debt payments received that day by
  * method. The reads are the owner bot's day ledgers (`fetchOwnerBotDayLedgers`,
- * scoped to the club and the date) and the club's enabled methods, so the
+ * scoped to the club and the date), so the
  * notice, the owner bot and the 08:00 report count the day the same way.
  */
 
@@ -30,7 +28,7 @@ export interface DayMoneyLine {
 }
 
 export interface CollectedDayMoney {
-  /** The club's enabled methods (PlayStation only when it took money), then any other method that took money. */
+  /** Each method that took money that day, in the order cash, terminal, card, PlayStation. */
   methods: DayMoneyLine[];
   /** Every Game Club method together: the day's Game Club income. Never includes the bar. */
   gameClubTotal: number;
@@ -43,7 +41,6 @@ export interface CollectedDayMoney {
 }
 
 export interface CollectedDayMoneyRows {
-  enabledPaymentMethods: readonly EntryPaymentMethod[];
   cashRows: DailyCashRow[];
   debtPaymentRows: DebtPaymentValueRow[];
   stockRows: BarSalesRow[];
@@ -58,9 +55,8 @@ export function summarizeCollectedDay(rows: CollectedDayMoneyRows): CollectedDay
     card: takings.cardIncome,
     playstation: takings.playstationIncome,
   };
-  const methods = METHOD_ORDER
-    .filter((method) => byMethod[method] !== 0 || (method !== 'playstation' && rows.enabledPaymentMethods.includes(method)))
-    .map((method) => ({ method, amount: byMethod[method] }));
+  // Only methods that took money: a 0 line is left out (owner's ask, 13 Dec 2026).
+  const methods = METHOD_ORDER.filter((method) => byMethod[method] !== 0).map((method) => ({ method, amount: byMethod[method] }));
 
   const paid: Record<DayMoneyMethod, number> = { cash: 0, terminal: 0, card: 0, playstation: 0 };
   for (const row of rows.debtPaymentRows) paid[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
@@ -77,7 +73,6 @@ export function summarizeCollectedDay(rows: CollectedDayMoneyRows): CollectedDay
 
 /** Reads and counts one business day of the club. Throws when a ledger cannot be read. */
 export async function loadCollectedDayMoney(db: SupabaseClient, clubId: string, date: string): Promise<CollectedDayMoney> {
-  const enabledPaymentMethods = await getEnabledPaymentMethods(db, clubId);
   const { cashRows, debtPaymentRows, stockRows } = await fetchOwnerBotDayLedgers(db, clubId, date);
-  return summarizeCollectedDay({ enabledPaymentMethods, cashRows, debtPaymentRows, stockRows });
+  return summarizeCollectedDay({ cashRows, debtPaymentRows, stockRows });
 }
