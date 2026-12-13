@@ -275,13 +275,19 @@ outlook, Reports' `loadReserveSumsOn`, collected money and the till (Reports'
 Collected page's `loadCollectedMoney` and `buildCollectedView`, the balances
 RPC as the Collect, expense and salary forms read it (`moneySourceHeld`),
 Owner Profit's `collectedHeldForMonth` with `loadBarShareReads`, the bar till
-breakdown and the owner money bot's /today) and the Telegram report builder
+breakdown and the owner money bot's /today), debts (the Debts page's
+`loadDebts` with `buildDebtsView` and its dated card, the Dashboard for the
+month and for November seen from December, the command palette's
+`fetchCommandSearchData`, the assistant's debts table and the Telegram
+report's `loadDebtsAsOf`) and the Telegram report builder
 (its image renderer mocked to capture the figures). Each figure is held to one
 value on every surface and to its pinned number, to the tiyin: one product
 costs a fraction of a sum, and a surface that adds the month in another order
 (per day, or in SQL) can land on the neighbouring double, which is pinned
-under D6. Its own `KNOWN_DIFFERENCES` pins D1-D6 on the same club (D5 with a
-second owner client whose reserve-purchase read fails), and
+under D6. Its own `KNOWN_DIFFERENCES` pins D1-D8 on the same club (D5 with a
+second owner client whose reserve-purchase read fails; D7 with the Telegram
+report's debt rows read twice; D8 on the day the debt was written and the day
+part of it was paid), and
 `BY_DESIGN_DIFFERENCES` pins B1: on an earlier day Reports shows the till and
 collected money at the end of that day, while `get_collection_balances` (and
 the owner bot) gives what they can still give from that day on. It takes
@@ -396,9 +402,34 @@ Profit through `useOwnerProfit`, Financial Analysis' owner money, the
 assistant's outlook). The Dashboard and the owner money bot show no month
 owner profit; the Salary KPI base stays `get_salary_profit_snapshot` (SQL,
 `fetchSalaryLedger`), held to Owner Profit by the agreement test; the
-Telegram report still reads the month's withdrawals itself (slice 5b).
+Telegram report reads the month's withdrawals through
+`fetchMonthOwnerWithdrawals` (logged and left out when the read fails).
 Writes (owner withdrawals and their request ids, carryovers, the limits of
 migrations 218 and 222) are unchanged.
+
+**Debts.** `src/lib/repositories/debts.ts` is the one reader of the debt ledgers for figures about debts still owed (the period snapshots, the test checklist's cross-check and the creator-name lookups read on their own): the Debts page's ledger, payments after a
+day, payment dates and one debt's payments (`fetchDebts`,
+`fetchDebtPaymentsAfter`, `fetchDebtPaymentDates`, `fetchDebtPayments`), the
+Dashboard's past-month extras and table fallback (`fetchPaidDebtsByIds`, 100
+ids a read, and `fetchDebtBalanceRows`), the Telegram report's debts
+(`fetchReportDebtRows`: the window's, the open and the later-paid ones, read
+once each), Daily Cash's fallback (`fetchDebtAmountsOn`), the command palette's
+debtors (`fetchOpenDebtorRows`) and the assistant's debts table
+(`fetchDebtRecords`). `src/lib/calculations/debtsView.ts` computes what is
+still owed once: `buildDebtsView` (the Debts page's lists, cards, person
+totals, oldest open debt and the over-30-days count), `debtsStillOwed` (the
+Dashboard's active debts: today's open rows, or `debtsOpenAsOf` at a past
+month's end), `calculateOutstandingDebtsAsOf` (the Telegram figure, which does
+not drop a repeated row: D7) and `namedDebtors` (the palette);
+`buildDebtsPeriodView` (`debtPeriod.ts`) gives the Debts page's dated card.
+`src/lib/usecases/debts.ts`: `loadDebts` (through `useDebts`),
+`loadDebtPaymentsAfter`, `loadDebtPaidDates`, `loadDebtPayments`,
+`loadDebtsAsOf` (Telegram: later payments, then the debts they touch),
+`loadDebtors` and `loadDebtRecords`. Debt income for a day or a period (new
+principal) and debt payments received stay in the period-ledger reads (the
+snapshots, `sumDebtIncome`); the Dashboard's day sheet counts the first and
+Reports' day the second (D8). The two inserts (a debt, a payment) stay on the
+Debts page; the ledgers are append-only and no write changed.
 
 ## Localization
 

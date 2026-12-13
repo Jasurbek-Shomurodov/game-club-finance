@@ -33,6 +33,7 @@ import { summarizeCollectedMoney, type CollectedMoneyMove, type MoneyWhereabouts
 import { buildMoneyWhereabouts } from '../calculations/moneyWhereaboutsView';
 import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
 import { salaryCashOutForMonth } from '../calculations/salaries';
+import { calculateOutstandingDebtsAsOf } from '../calculations/debtsView';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -826,33 +827,8 @@ export function previousComparableMonthRangeIso(date: string): { from: string; t
   return { from: `${prefix}-01`, to: `${prefix}-${String(comparableDay).padStart(2, '0')}` };
 }
 
-/**
- * Customer debt still owed at the end of `businessDate`. Debts recorded later
- * are excluded, and payments recorded later are added back to the live
- * remaining balance (the payment ledger is append-only and the database keeps
- * `remaining_amount` in step with it), so recovery runs for past dates show
- * that day's balance rather than today's.
- */
-export function calculateOutstandingDebtsAsOf(
-  debtRows: DailyFinanceReportDebtRow[],
-  laterPaymentRows: DailyFinanceReportLaterDebtPaymentRow[],
-  businessDate: string,
-): number {
-  const laterPaidByDebt = laterPaymentRows.reduce((map, payment) => {
-    if (payment.date > businessDate) {
-      map.set(payment.debt_id, (map.get(payment.debt_id) ?? 0) + Number(payment.amount ?? 0));
-    }
-    return map;
-  }, new Map<string, number>());
-
-  return debtRows.reduce((sum, debt) => {
-    if (debt.date && debt.date > businessDate) return sum;
-    const liveRemaining = debt.status === 'paid' ? 0 : Number(debt.remaining_amount ?? 0);
-    const outstanding = liveRemaining + (debt.id ? laterPaidByDebt.get(debt.id) ?? 0 : 0);
-    const principal = debt.amount === undefined ? Number.POSITIVE_INFINITY : Number(debt.amount);
-    return sum + Math.max(0, Math.min(outstanding, principal));
-  }, 0);
-}
+/** Customer debt still owed at the end of a day: the one formula, in the debts view (TG-R26). */
+export { calculateOutstandingDebtsAsOf };
 
 export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): DailyFinanceReportInput {
   const monthRange = { from: monthStartIso(rows.businessDate), to: rows.businessDate };

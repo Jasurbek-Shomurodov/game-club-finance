@@ -8,18 +8,17 @@ import type {
   StockCountRow,
 } from '@/lib/calculations/dashboardMetrics';
 import type {
-  DashboardDebtRow,
   DashboardSnapshotPayload,
   DashboardSnapshotRanges,
   DashboardStockPurchaseRow,
   InventoryCatalogRow,
-  LaterDebtPaymentRow,
 } from '@/lib/calculations/dashboardSnapshot';
 import { latestCountPerProduct, productsNeedingEarlierCounts } from '@/lib/calculations/dashboardSnapshot';
 import { fetchExpenseLedgerRows } from './analysisLedgers';
 import { isMissingDatabaseFunction } from './errors';
 import { fetchAllRows } from './pagination';
 import { fetchReserveMoves } from './reserveMoves';
+import { fetchDebtBalanceRows, fetchDebtPaymentsAfter, fetchPaidDebtsByIds } from '@/lib/repositories/debts';
 
 type Ranges = Pick<DashboardSnapshotRanges, 'range' | 'previousRange' | 'inventoryComparisonRange'> & Partial<Pick<DashboardSnapshotRanges, 'period'>>;
 
@@ -124,31 +123,9 @@ async function fetchEarlierInventoryRows(
  * (the snapshot already holds every debt still open).
  */
 async function fetchLaterDebtRows(supabase: SupabaseClient, clubId: string, monthEnd: string): Promise<SnapshotExtras> {
-  const payments = await fetchAllRows<LaterDebtPaymentRow>(() =>
-    supabase
-      .from('debt_payments')
-      .select('id,debt_id,date,amount')
-      .eq('club_id', clubId)
-      .gt('date', monthEnd)
-      .order('date', { ascending: true })
-      .order('id', { ascending: true }),
-  );
-  if (payments.error) throw payments.error;
-  const laterDebtPayments = payments.data ?? [];
+  const laterDebtPayments = await fetchDebtPaymentsAfter(supabase, clubId, monthEnd);
   const debtIds = [...new Set(laterDebtPayments.map((payment) => payment.debt_id))];
-  const debts = await Promise.all(chunked(debtIds).map((ids) => fetchAllRows<DashboardDebtRow>(() =>
-    supabase
-      .from('new_debts')
-      .select('id,person_name,date,amount,remaining_amount,status')
-      .eq('club_id', clubId)
-      .eq('status', 'paid')
-      .lte('date', monthEnd)
-      .in('id', ids)
-      .order('id', { ascending: true }),
-  )));
-  const failed = debts.find((result) => result.error);
-  if (failed?.error) throw failed.error;
-  return { laterDebtPayments, laterPaidDebts: debts.flatMap((result) => result.data ?? []) };
+  return { laterDebtPayments, laterPaidDebts: await fetchPaidDebtsByIds(supabase, clubId, debtIds, monthEnd) };
 }
 
 /** Deactivated, not deleted products that still hold stock: they count in the current stock value. */
@@ -315,14 +292,7 @@ export async function fetchDashboardSnapshotFromTables(
     fetchExpenseLedgerRows(supabase, clubId, { from: financeFrom, to: financeTo }),
     fetchActiveProductsOrdered(supabase, clubId),
     // Every debt: unpaid ones feed the active-debt total whatever their date.
-    fetchAllRows<DashboardDebtRow>(() =>
-      supabase
-        .from('new_debts')
-        .select('id,date,amount,remaining_amount,status')
-        .eq('club_id', clubId)
-        .order('date', { ascending: true })
-        .order('id', { ascending: true }),
-    ),
+    fetchDebtBalanceRows(supabase, clubId),
     fetchAllRows<DebtPaymentValueRow>(() =>
       supabase
         .from('debt_payments')

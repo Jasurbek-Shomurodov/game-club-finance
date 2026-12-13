@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { summarizeDebtors } from '@/lib/calculations/dashboardAttention';
+import { loadDebtors } from '@/lib/usecases/debts';
 import { fetchAllRows } from './pagination';
 
 export interface CommandSearchData {
@@ -26,15 +26,11 @@ export async function fetchCommandSearchData(
       ? fetchAllRows<{ name: string; is_deleted?: boolean | null }>(() => supabase
         .from('products').select('name,is_deleted').eq('club_id', clubId).order('name').order('id'))
       : null,
-    include.debts
-      ? fetchAllRows<{ person_name: string | null; date: string; remaining_amount: number; status: string }>(() => supabase
-        .from('new_debts').select('person_name,date,remaining_amount,status').eq('club_id', clubId).neq('status', 'paid').order('id'))
-      : null,
+    // Who still owes, through the debts use case (`namedDebtors`, the Dashboard's debtors rule).
+    include.debts ? loadDebtors(supabase, clubId) : null,
   ]);
   return {
     products: products?.error ? [] : (products?.data ?? []).filter((row) => row.is_deleted !== true).map((row) => row.name),
-    debtors: debts?.error ? [] : summarizeDebtors(debts?.data ?? [])
-      .filter((debtor) => debtor.name)
-      .map((debtor) => ({ name: debtor.name, remaining: debtor.remaining })),
+    debtors: debts ?? [],
   };
 }

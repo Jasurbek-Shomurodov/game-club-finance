@@ -430,6 +430,8 @@ Remaining page reads move or are documented as non-finance exemptions;
 | D4 | Assistant money report: apply dollar amounts and collected-paid marking like Reports? | Assistant vs Reports |
 | D5 | Reserve page: fail when a reserve ledger cannot be read, as Dashboard and Telegram do, instead of a partial figure? | Reserve, Owner Profit |
 | D6 | One rounding rule for money (2 decimals vs whole sums)? | all |
+| D7 | A debt row read twice: `debtsOpenAsOf` counts it once, Telegram's `calculateOutstandingDebtsAsOf` twice (latent, no such rows today). One rule? | 6 |
+| D8 | A day's Game Club income: the Dashboard day sheet counts a debt written that day, Reports' day counts the debt payments received. Which should a day show? | 3, 6 |
 
 ## 6. Cross-cutting risks
 

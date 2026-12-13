@@ -3,6 +3,8 @@ import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
 import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
 import { loadReserve } from '@/lib/usecases/reserve';
+import { fetchMonthOwnerWithdrawals } from '@/lib/repositories/ownerProfit';
+import { loadDebtsAsOf } from '@/lib/usecases/debts';
 import type { CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { formatDateOnly } from '../formatters';
@@ -35,7 +37,6 @@ import type {
   DailyFinanceGiveawayRow,
   DailyFinanceShortageCharges,
   DailyFinanceWriteOffRow,
-  DailyFinanceReportLaterDebtPaymentRow,
   DailyFinanceWithdrawalRow,
 } from './dailyFinanceReport';
 
@@ -323,12 +324,7 @@ async function getMonthWithdrawalRows(
   clubId: string,
   monthStart: string,
 ): Promise<DailyFinanceWithdrawalRow[] | undefined> {
-  const { data, error } = await fetchAllRows<DailyFinanceWithdrawalRow>(() => supabase
-    .from('owner_withdrawals')
-    .select('id,period_month,source,amount')
-    .eq('club_id', clubId)
-    .eq('period_month', monthStart)
-    .order('id', { ascending: true }));
+  const { data, error } = await fetchMonthOwnerWithdrawals(supabase, clubId, monthStart);
   if (error) {
     console.error('[telegram/daily-finance] owner withdrawals unavailable:', error.message);
     return undefined;
@@ -563,40 +559,6 @@ function inRange<T extends { date: string }>(rows: T[], from: string, to: string
   return rows.filter((row) => row.date >= from && row.date <= to);
 }
 
-/**
- * Debts that can affect the report: those recorded in the comparison window
- * (debt income), those still open on the report date, and paid ones whose
- * payments landed after it (so an as-of rerun shows that day's balance).
- * The whole ledger is never read; it only grows.
- */
-async function getDebtRows(
-  supabase: SupabaseClient,
-  clubId: string,
-  businessDate: string,
-  windowFrom: string,
-  laterPaidDebtIds: string[],
-): Promise<{ data: DailyFinanceReportDebtRow[] | null; error: unknown }> {
-  const debts = () => supabase
-    .from('new_debts')
-    .select('id,date,amount,remaining_amount,status')
-    .eq('club_id', clubId)
-    .lte('date', businessDate);
-  const paged = (query: ReturnType<typeof debts>) =>
-    fetchAllRows<DailyFinanceReportDebtRow>(() => query.order('id', { ascending: true }) as never);
-  const results = await Promise.all([
-    paged(debts().gte('date', windowFrom)),
-    paged(debts().neq('status', 'paid')),
-    ...(laterPaidDebtIds.length > 0 ? [paged(debts().in('id', laterPaidDebtIds))] : []),
-  ]);
-  const error = results.find((result) => result.error)?.error ?? null;
-  if (error) return { data: null, error };
-  const byId = new Map<string, DailyFinanceReportDebtRow>();
-  for (const result of results) {
-    for (const row of result.data ?? []) if (row.id) byId.set(row.id, row);
-  }
-  return { data: Array.from(byId.values()), error: null };
-}
-
 export async function buildDailyFinanceTelegramReport(
   supabase: SupabaseClient,
   {
@@ -638,16 +600,7 @@ export async function buildDailyFinanceTelegramReport(
   const inventoryProductsPromise = getInventoryProductRows(supabase, clubId);
   // The money checks' current day and the warehouse value's deletion days both use it.
   const businessDayStartHourPromise = getClubBusinessDayStartHourOrNull(supabase, clubId);
-  const laterDebtPaymentsPromise = fetchAllRows<DailyFinanceReportLaterDebtPaymentRow>(() =>
-    supabase
-      .from('debt_payments')
-      .select('id,debt_id,date,amount')
-      .eq('club_id', clubId)
-      .gt('date', businessDate)
-      .order('date', { ascending: true })
-      .order('id', { ascending: true }),
-  );
-  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, laterDebtPaymentRes, debtRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates] = await Promise.all([
+  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates] = await Promise.all([
     getClub(supabase, clubId),
     windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
@@ -661,16 +614,10 @@ export async function buildDailyFinanceTelegramReport(
     // The method and reserve flag keep reserve purchases out of money left (156).
     windowed<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['date', 'id']),
     windowed<DailyFinanceReportDebtPaymentRow>('debt_payments', 'id,date,amount,payment_method', ['date', 'id']),
-    laterDebtPaymentsPromise,
-    laterDebtPaymentsPromise.then((later) => (later.error
-      ? { data: null, error: later.error }
-      : getDebtRows(
-        supabase,
-        clubId,
-        businessDate,
-        windowFrom,
-        Array.from(new Set((later.data ?? []).map((payment) => payment.debt_id))),
-      ))),
+    // Debts that can affect the report: those recorded in the comparison window
+    // (debt income), those still open on the report date, and paid ones whose
+    // payments landed after it (so an as-of rerun shows that day's balance).
+    loadDebtsAsOf(supabase, clubId, { asOf: businessDate, addedFrom: windowFrom }),
     getLowStockProductRows(supabase, clubId),
     getPromoGiveawayRows(supabase, clubId, businessDate),
     getStockWriteOffRows(supabase, clubId, businessDate),
@@ -691,8 +638,7 @@ export async function buildDailyFinanceTelegramReport(
     purchaseRes.error,
     expenseRes.error,
     debtPaymentRes.error,
-    laterDebtPaymentRes.error,
-    debtRes.error,
+    debtsRes.error,
   ].find(Boolean);
 
   if (firstError) throw firstError;
@@ -705,6 +651,7 @@ export async function buildDailyFinanceTelegramReport(
   const purchaseRows = (purchaseRes.data ?? []) as StockPurchaseCostRow[];
   const expenseRows = (expenseRes.data ?? []) as ExpenseRow[];
   const debtPaymentRows = (debtPaymentRes.data ?? []) as DailyFinanceReportDebtPaymentRow[];
+  const debtRows: DailyFinanceReportDebtRow[] = debtsRes.data?.debts ?? [];
   // Each product's latest count on or before the report date and on or before
   // the end of the comparison month, however old: products last counted before
   // the window get their earlier counts read too.
@@ -748,9 +695,9 @@ export async function buildDailyFinanceTelegramReport(
     previousMonthDebtPaymentRows: previous(debtPaymentRows),
     previousMonthInventoryRows: inventoryHistory.filter((row) => row.date <= previousMonthRange.to),
     inventoryRows: inventoryHistory,
-    debtRows: (debtRes.data ?? []) as DailyFinanceReportDebtRow[],
+    debtRows,
     debtPaymentRows: month(debtPaymentRows),
-    laterDebtPaymentRows: (laterDebtPaymentRes.data ?? []) as DailyFinanceReportLaterDebtPaymentRow[],
+    laterDebtPaymentRows: debtsRes.data?.laterPayments ?? [],
     lowStockProductRows,
     giveawayRows,
     writeOffRows,
@@ -765,7 +712,7 @@ export async function buildDailyFinanceTelegramReport(
       stockRows,
       purchaseRows,
       expenseRows,
-      debtRows: (debtRes.data ?? []) as DailyFinanceReportDebtRow[],
+      debtRows,
       debtPaymentRows,
       reserveMoves,
     },

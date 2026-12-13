@@ -3,6 +3,9 @@ import { createDatasetLoader } from '@/lib/assistant/loaders';
 import { barTillBreakdown } from '@/lib/calculations/barTillBreakdown';
 import { COLLECTED_METHODS, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
+import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
+import { buildDebtsPeriodView } from '@/lib/calculations/debtPeriod';
+import { buildDebtsView, calculateOutstandingDebtsAsOf, debtsOpenAsOf } from '@/lib/calculations/debtsView';
 import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
 import { buildCollectedView, buildPeriodMoneyWhereabouts, type MoneyWhereaboutsView } from '@/lib/calculations/moneyWhereaboutsView';
 import { barShareReadDates, collectedHeldByLine, collectedHeldForMonth, type CollectedHeldByLine } from '@/lib/calculations/ownerWithdrawalPools';
@@ -13,6 +16,7 @@ import { withdrawnBySourceForMonth } from '@/lib/calculations/ownerProfitSnapsho
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
+import { fetchCommandSearchData } from '@/lib/supabase/commandSearch';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
 import { fetchExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
@@ -21,6 +25,7 @@ import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport'
 import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/actions';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
+import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
 import { loadOwnerProfit } from './ownerProfit';
 import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
@@ -58,7 +63,12 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * Collect, expense and salary forms read it (`fetchCollectionBalances`,
  * `moneySourceHeld`), Owner Profit's collected lines (`collectedHeldForMonth`
  * with `loadBarShareReads`), the bar till breakdown and the owner money bot's
- * /today. A page's own rendering is not run.
+ * /today. Debts still owed: the Dashboard (its total, its debtors list, and
+ * November seen from December through `debtsOpenAsOf`), the Debts page
+ * (`loadDebts`, `buildDebtsView`, its dated card over `loadDebtPaymentsAfter`),
+ * the command palette (`fetchCommandSearchData`), the assistant's debts table
+ * and Telegram (`loadDebtsAsOf` with the service client), with D7 and D8
+ * pinned. A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
@@ -84,6 +94,9 @@ const EXCHANGE_DAY = '2026-11-10';
 const COLLECTED_SPEND_DAY = '2026-11-21';
 /** A day before the cleaning bill, the salary (25 November) and the loan (26 November): B1. */
 const EARLIER_DAY = '2026-11-20';
+/** The day the 300 000 debt was written, and the day 100 000 of it was paid back (D8). */
+const DEBT_DAY = '2026-11-08';
+const DEBT_PAYMENT_DAY = '2026-11-14';
 
 interface Surfaces {
   reports: MoneyReport;
@@ -143,6 +156,23 @@ interface Surfaces {
   reportsWhereaboutsEarlierDay: MoneyWhereaboutsView;
   balancesEarlierDay: CollectionBalances;
   ownerBotEarlierDay: OwnerBotDayState;
+  /** The Dashboard's whole read of the month (its debtors list and day sheets, D8). */
+  dashboardData: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>;
+  /** The Dashboard on November seen from December (a past month: debts open at its end, from the debts repository). */
+  dashboardLastMonth: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>['totals'];
+  /** The Debts page: its cards over the whole ledger (`loadDebts`, `buildDebtsView`). */
+  debtsPage: ReturnType<typeof buildDebtsView>;
+  /** The Debts page's dated card: `?asOf` the business today and 10 November, `?from&to` the month and the debt's day. */
+  debtsOpenOnToday: number;
+  debtsOpenOnExchangeDay: number;
+  debtsAddedInMonth: number;
+  debtsAddedOnDebtDay: number;
+  /** The command palette's debtors (`fetchCommandSearchData` through `loadDebtors`). */
+  commandPaletteDebtors: { name: string; remaining: number }[];
+  /** The assistant's debts table (open debts, `loadDebtRecords`). */
+  assistantDebts: Record<string, unknown>[];
+  /** What the Telegram report read its debts from (`loadDebtsAsOf` with the service client), for D7. */
+  telegramDebtRows: DebtsAsOfRows;
 }
 
 let club: AgreementClub;
@@ -222,6 +252,21 @@ beforeAll(async () => {
     openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: EARLIER_DAY }),
   ]);
   if (!balances || !balancesEarlierDay || !barFlows || whereaboutsReads.barTill.now === null) throw new Error('collected money could not be read');
+  // Debts, as each surface reads them.
+  const lastMonthRanges = getDashboardSnapshotRanges('2026-12-13', MONTH);
+  const [debtLedger, laterThanToday, laterThanExchangeDay, commandSearch, assistantDebts, lastMonthSnapshot, telegramDebts] = await Promise.all([
+    loadDebts(member, clubId),
+    loadDebtPaymentsAfter(member, clubId, BUSINESS_DATE),
+    loadDebtPaymentsAfter(member, clubId, EXCHANGE_DAY),
+    fetchCommandSearchData(member, clubId, { products: false, debts: true }),
+    loader.load({ dataset: 'debts' }),
+    fetchDashboardSnapshot(member, clubId, lastMonthRanges),
+    loadDebtsAsOf(club.service, clubId, { asOf: BUSINESS_DATE, addedFrom: '2026-10-01' }),
+  ]);
+  if (lastMonthSnapshot.error || !lastMonthSnapshot.data || !telegramDebts.data) throw new Error('debts could not be read');
+  const dashboardLastMonth = buildDashboardDataFromSnapshot({ ...lastMonthRanges, payload: lastMonthSnapshot.data, businessToday: '2026-12-13' });
+  if (!dashboardLastMonth) throw new Error('no dashboard for the past month');
+  const periodTotal = (...args: Parameters<typeof buildDebtsPeriodView>) => buildDebtsPeriodView(...args)!.total;
   const ownerProfitCollected = collectedHeldForMonth({
     onDay: collectedHeldByLine(balances),
     barReads: barShareReads,
@@ -292,6 +337,16 @@ beforeAll(async () => {
     }),
     balancesEarlierDay,
     ownerBotEarlierDay,
+    dashboardData: dashboard,
+    dashboardLastMonth: dashboardLastMonth.totals,
+    debtsPage: buildDebtsView(debtLedger, { today: BUSINESS_DATE }),
+    debtsOpenOnToday: periodTotal(debtLedger, laterThanToday, { kind: 'openOn', asOf: BUSINESS_DATE }),
+    debtsOpenOnExchangeDay: periodTotal(debtLedger, laterThanExchangeDay, { kind: 'openOn', asOf: EXCHANGE_DAY }),
+    debtsAddedInMonth: periodTotal(debtLedger, [], { kind: 'added', ...RANGE }),
+    debtsAddedOnDebtDay: periodTotal(debtLedger, [], { kind: 'added', from: DEBT_DAY, to: DEBT_DAY }),
+    commandPaletteDebtors: commandSearch.debtors,
+    assistantDebts: assistantDebts.table.rows,
+    telegramDebtRows: telegramDebts.data,
   };
 }, 60_000);
 
@@ -310,6 +365,10 @@ const reportsDay = (report: MoneyReport, date: string) => report.days.find((day)
  * and every other difference still fails here.
  */
 const shown = (amount: number | undefined) => Math.round(Number(amount) * 100) / 100;
+const sumOf = (rows: readonly { remaining?: unknown; remaining_amount?: unknown; remainingAmount?: unknown }[]) =>
+  rows.reduce<number>((sum, row) => sum + Number(row.remaining ?? row.remaining_amount ?? row.remainingAmount ?? 0), 0);
+/** The Dashboard's day sheet (DashboardDayDetails) of a day of the month. */
+const dashboardDay = (date: string) => buildDashboardDaySummary(s.dashboardData.ledgers, date);
 
 describe('one club, every surface (level 2)', () => {
   it('reads the seeded month on every surface', () => {
@@ -475,7 +534,39 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Debts still owed',
-      values: { dashboard: s.dashboard.activeDebts, telegram: s.telegram.activeDebts },
+      values: {
+        dashboard: s.dashboard.activeDebts,
+        dashboardDebtors: sumOf(s.dashboardData.debtors),
+        // November seen from December: the debts open at its end (debtsOpenAsOf over the later payments).
+        dashboardLastMonth: s.dashboardLastMonth.activeDebts,
+        telegram: s.telegram.activeDebts,
+        debtsPage: s.debtsPage.summary.outstandingTotal,
+        debtsPagePersonTotals: [...s.debtsPage.personTotals.values()].reduce((sum, person) => sum + person.remaining, 0),
+        debtsPageOpenOnToday: s.debtsOpenOnToday,
+        commandPalette: sumOf(s.commandPaletteDebtors),
+        assistant: sumOf(s.assistantDebts),
+      },
+    },
+    {
+      figure: `Debts still owed at the end of ${EXCHANGE_DAY} (before the 100 000 payment)`,
+      values: { telegram: s.telegramExchangeDay.activeDebts, debtsPageOpenOn: s.debtsOpenOnExchangeDay },
+    },
+    {
+      figure: 'New debts in the month (the Monthly Report and the Debts page it links to)',
+      values: {
+        monthlyReport: s.monthlyReport.debtIncome,
+        dashboard: s.dashboard.debtIncome,
+        dailyReports: s.dailyReports.reduce((sum, report) => sum + report.debtIncome, 0),
+        debtsPageAdded: s.debtsAddedInMonth,
+      },
+    },
+    {
+      figure: `New debts on ${DEBT_DAY} (the Daily Report and the Debts page it links to)`,
+      values: {
+        dailyReport: s.dailyReports[s.monthlyDays.findIndex((day) => day.date === DEBT_DAY)].debtIncome,
+        dashboardDaySheet: dashboardDay(DEBT_DAY).gameClub.income,
+        debtsPageAdded: s.debtsAddedOnDebtDay,
+      },
     },
     {
       figure: "The month's salary cash out (the loan too)",
@@ -590,7 +681,11 @@ describe('one club, every surface (level 2)', () => {
       'Dollars held at the month end': 10,
       // 400 000 cash put in - the 300 000 purchase it paid; the 360 000 that bought dollars is the USD account's.
       "The reserve's sums at the month end (its UZS account, without the dollars)": 100_000,
+      // 300 000 written on 8 November, 100 000 paid back on 14 November.
       'Debts still owed': 200_000,
+      [`Debts still owed at the end of ${EXCHANGE_DAY} (before the 100 000 payment)`]: 300_000,
+      'New debts in the month (the Monthly Report and the Debts page it links to)': 300_000,
+      [`New debts on ${DEBT_DAY} (the Daily Report and the Debts page it links to)`]: 300_000,
       // 500 000 cash collected on 10 November - the 70 000 cleaning bill it paid.
       'Game Club collected money held today': 430_000,
       'Collected money held in cash today': 430_000,
@@ -663,6 +758,30 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
       b: ['reports', reportsDay(s.reports, COLLECTED_SPEND_DAY).cash],
     }),
     difference: -70_000,
+  },
+  {
+    id: 'D7',
+    figure: "Debts still owed when the Telegram report's own rows are read twice: debtsOpenAsOf counts the debt once, the Telegram formula twice (latent: its reader gives each debt once)",
+    read: () => {
+      const twice = [...s.telegramDebtRows.debts, ...s.telegramDebtRows.debts] as Parameters<typeof debtsOpenAsOf>[0];
+      return {
+        a: ['debtsOpenAsOf', sumOf(debtsOpenAsOf(twice, s.telegramDebtRows.laterPayments, BUSINESS_DATE))],
+        b: ['telegram', calculateOutstandingDebtsAsOf(twice, s.telegramDebtRows.laterPayments, BUSINESS_DATE)],
+      };
+    },
+    difference: -200_000,
+  },
+  {
+    id: 'D8',
+    figure: `A day's Game Club income (${DEBT_DAY}): the Dashboard's day sheet counts the 300 000 debt written, Reports has no money that day`,
+    read: () => ({ a: ['dashboardDay', dashboardDay(DEBT_DAY).gameClub.income], b: ['reportsDay', reportsDay(s.reports, DEBT_DAY)?.income ?? 0] }),
+    difference: 300_000,
+  },
+  {
+    id: 'D8',
+    figure: `A day's Game Club income (${DEBT_PAYMENT_DAY}): Reports counts the 100 000 paid back, the Dashboard's day sheet nothing`,
+    read: () => ({ a: ['dashboardDay', dashboardDay(DEBT_PAYMENT_DAY).gameClub.income], b: ['reportsDay', reportsDay(s.reports, DEBT_PAYMENT_DAY)?.income ?? 0] }),
+    difference: -100_000,
   },
   {
     id: 'D5',

@@ -3,7 +3,7 @@
 // month's active debts) open these, so the list behind the figure is the one shown.
 
 import { isoDateParam } from '@/lib/utils';
-import { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './dashboardSnapshot';
+import { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
 import { calculateRemainingDebt } from './debt';
 
 export type DebtsPeriodFilter =
@@ -71,4 +71,17 @@ export function debtsOpenOn<T extends PeriodDebt>(
     .map((open) => ({ debt: byId.get(open.id) ?? open, remaining: Number(open.remaining_amount) || 0 }))
     .sort((a, b) => b.remaining - a.remaining || b.debt.date.localeCompare(a.debt.date));
   return { rows, total: rows.reduce((sum, row) => sum + row.remaining, 0) };
+}
+
+/**
+ * The dated view `filter` asks for (the Debts page's `?from&to` or `?asOf`),
+ * or null for the plain page. Open on a day needs the payments dated after it.
+ */
+export function buildDebtsPeriodView<T extends PeriodDebt>(
+  debts: readonly T[],
+  laterPayments: readonly LaterDebtPaymentRow[],
+  filter: DebtsPeriodFilter | null,
+): DebtsPeriodView<T> | null {
+  if (!filter) return null;
+  return filter.kind === 'added' ? debtsAddedInRange(debts, filter) : debtsOpenOn(debts, laterPayments, filter.asOf);
 }

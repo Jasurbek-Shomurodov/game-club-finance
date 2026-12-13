@@ -30,7 +30,8 @@ import type { OwnerProfitCarryover, OwnerReserveEntry, OwnerReserveWithdrawal, O
  * and the raw ledgers on an older database), the carryovers, investments and
  * the reserve's ledgers (shaped by the reserve repository); the use case
  * (`src/lib/usecases/ownerProfit.ts`) turns them into `OwnerMoneyData`.
- * `fetchStockWriteOffRows` reads the month's bar write-offs Owner Profit lists.
+ * `fetchStockWriteOffRows` reads the month's bar write-offs Owner Profit lists;
+ * `fetchMonthOwnerWithdrawals` the month's withdrawals the Telegram report sums.
  * The caller passes the client (browser, cookie server or service role).
  */
 export type OwnerProfitDb = SupabaseClient;
@@ -286,4 +287,31 @@ export async function fetchStockWriteOffRows(
     .returns<StockWriteOffCountRow[]>());
   if (error) throw error;
   return data;
+}
+
+/** An owner withdrawal of a month as the Telegram report reads it (TG-R27, TG-R58). */
+export interface MonthOwnerWithdrawalRow {
+  id: string;
+  period_month: string;
+  source: string;
+  amount: number | string;
+}
+
+/**
+ * Every owner withdrawal whose `period_month` is `monthStart` (month profit,
+ * collected money and the reserve alike), in id order, read page by page.
+ * Gives the read's `{ data, error }` as it came, so the Telegram report decides
+ * itself what a failure means (it leaves the lines out and still sends).
+ */
+export function fetchMonthOwnerWithdrawals(
+  supabase: OwnerProfitDb,
+  clubId: string,
+  monthStart: string,
+) {
+  return fetchAllRows<MonthOwnerWithdrawalRow>(() => supabase
+    .from('owner_withdrawals')
+    .select('id,period_month,source,amount')
+    .eq('club_id', clubId)
+    .eq('period_month', monthStart)
+    .order('id', { ascending: true }));
 }

@@ -23,57 +23,12 @@ import {
 } from './dashboardMetrics';
 import type { AnalysisLedgers } from './financialAnalysis';
 import { summarizeDebtors, type DashboardDebtor } from './dashboardAttention';
-import { getDebtStatus } from './debt';
+import { debtsStillOwed, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
 import { monthRange, previousYearMonth } from '@/lib/utils';
 import type { ReserveMove } from './reserveMoves';
 
-export interface DashboardDebtRow {
-  id: string;
-  person_name?: string;
-  date: string;
-  amount: number;
-  remaining_amount: number;
-  status: string;
-}
-
-/** A debt payment dated after a past month, for rebuilding that month's closing debt balances. */
-export interface LaterDebtPaymentRow {
-  debt_id: string;
-  date: string;
-  amount: number;
-}
-
-/**
- * Debts as they stood at the end of `asOf`: each debt dated on or before it,
- * with its live remaining balance plus the payments dated after it (the
- * payment ledger is append-only and the database keeps `remaining_amount` in
- * step with it), capped at the principal. Debts paid off by then are left out.
- * `debts` may repeat a debt; the first row of each id counts.
- */
-export function debtsOpenAsOf<T extends DashboardDebtRow>(
-  debts: readonly T[],
-  laterPayments: readonly LaterDebtPaymentRow[],
-  asOf: string,
-): T[] {
-  const paidLater = new Map<string, number>();
-  for (const payment of laterPayments) {
-    if (payment.date <= asOf) continue;
-    paidLater.set(payment.debt_id, (paidLater.get(payment.debt_id) ?? 0) + Number(payment.amount ?? 0));
-  }
-  const seen = new Set<string>();
-  const open: T[] = [];
-  for (const debt of debts) {
-    if (seen.has(debt.id)) continue;
-    seen.add(debt.id);
-    if (debt.date > asOf) continue;
-    const amount = Number(debt.amount ?? 0);
-    const liveRemaining = debt.status === 'paid' ? 0 : Number(debt.remaining_amount ?? 0);
-    const remaining = Math.max(0, Math.min(amount, liveRemaining + (paidLater.get(debt.id) ?? 0)));
-    if (remaining <= 0) continue;
-    open.push({ ...debt, remaining_amount: remaining, status: getDebtStatus(amount, amount - remaining) });
-  }
-  return open;
-}
+// The debt rows and the as-of rule live in the debts view; re-exported for the snapshot's readers.
+export { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
 
 /** A catalog row as the stock value needs it: deactivated and deleted products included. */
 export interface InventoryCatalogRow {
@@ -309,8 +264,8 @@ export function buildDashboardDataFromSnapshot({
   const previousDebts = rowsInRange(payload.debtRows, previousRange);
   // A past month shows the debts open at its end, not today's.
   const activeDebts = period === 'lastMonth'
-    ? debtsOpenAsOf([...payload.debtRows, ...(payload.laterPaidDebts ?? [])], payload.laterDebtPayments ?? [], range.to)
-    : payload.debtRows.filter((debt) => debt.status !== 'paid');
+    ? debtsStillOwed([...payload.debtRows, ...(payload.laterPaidDebts ?? [])], { day: range.to, laterPayments: payload.laterDebtPayments ?? [] })
+    : debtsStillOwed(payload.debtRows);
   const inventoryComparisonRows = rowsInRange(payload.inventoryRows, inventoryComparisonRange);
   // Every count the values may need: the snapshot's windows plus older latest counts.
   const inventoryRows = [...payload.inventoryRows, ...(payload.earlierInventoryRows ?? [])];

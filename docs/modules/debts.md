@@ -5,8 +5,8 @@
 | Routes | `/debts`, `/debts?from=YYYY-MM-DD&to=YYYY-MM-DD` (debts added in a range), `/debts?asOf=YYYY-MM-DD` (debts open at the end of a day), `/debts?search=<name>` |
 | Area and nav | Money area (`system-design.md` §1). Its own sidebar item "Debts" and bottom bar item; no tab row |
 | Who | Feature `debts` (`permissions.ts`): owners, admins and viewers by role default. Owners and admins add debts and accept payments (`canManageDebts`); viewers read only. Nobody edits or deletes |
-| Code | `src/app/(dashboard)/debts/` (`DebtsPage.tsx`, `DebtsPeriodCard.tsx`, `DebtsSkeleton.tsx`), `src/lib/calculations/debt.ts`, `src/lib/calculations/debtPeriod.ts`, `src/lib/validation/index.ts` (`getDebtDateIssue`, `validateDebtPayment`), `src/lib/supabase/debtPayments.ts`, `src/components/ExportButton.tsx`, `src/lib/sheetExport.ts` |
-| Verified against | Commit `4ed28ef`, `2026-11-30` |
+| Code | `src/app/(dashboard)/debts/` (`DebtsPage.tsx`, `DebtsPeriodCard.tsx`, `DebtsSkeleton.tsx`), `src/lib/useDebts.ts`, `src/lib/usecases/debts.ts` (`loadDebts`, `loadDebtPaymentsAfter`, `loadDebtPaidDates`, `loadDebtPayments`), `src/lib/repositories/debts.ts` (every read of `new_debts` and `debt_payments`), `src/lib/calculations/debtsView.ts` (`buildDebtsView`, `debtsOpenAsOf`), `src/lib/calculations/debt.ts`, `src/lib/calculations/debtPeriod.ts` (`buildDebtsPeriodView`), `src/lib/validation/index.ts` (`getDebtDateIssue`, `validateDebtPayment`), `src/lib/supabase/debtPayments.ts`, `src/components/ExportButton.tsx`, `src/lib/sheetExport.ts` |
+| Verified against | Commit `4ed28ef`, `2026-11-30`; reads through the debts repository and use case (slice 6 of `docs/plans/unified-repositories-use-cases.md`, no figure changed), `2026-12-13` |
 
 ## Purpose
 
@@ -32,18 +32,18 @@ record a new debt or a payment against one.
 | DEBT-R06 | Debts (`new_debts`) and payments (`debt_payments`) are append-only: the page offers no edit and no delete of a debt or a payment anywhere (list, details, payment modal), and sends no update or delete request. | `DebtsPage.tsx` | `e2e: DEBT-001`, `qa: DEBT-002` |
 | DEBT-R07 | A payment is one insert into `debt_payments`; the database trigger updates the parent's `paid_amount`, `remaining_amount` and `status`. The page never writes the parent after a payment. | `DebtsPage.tsx` | `e2e: DEBT-001`, `qa: DEBT-001` |
 | DEBT-R08 | A new debt is inserted with `paid_amount` 0 (default), `remaining_amount` = amount, `status` `unpaid`, category `other`, `created_by` = the user verified with `auth.getUser()`. | `DebtsPage.tsx` | `e2e: DEBT-001`, `src/lib/supabase/debtCreatedByMigration.test.ts` |
-| DEBT-R09 | The "open on a day" view rebuilds each debt's balance from today's balance plus the payments dated after that day (`debtsOpenOn`); it never changes stored history. | `debtPeriod.ts` | `src/lib/calculations/debtPeriod.test.ts`, `qa: DEBT-007` |
+| DEBT-R09 | The "open on a day" view rebuilds each debt's balance from today's balance plus the payments dated after that day (`debtsOpenOn` over `debtsOpenAsOf`, the Dashboard's rule; the later payments through `loadDebtPaymentsAfter`); it never changes stored history. | `debtPeriod.ts`, `debtsView.ts`, `usecases/debts.ts` | `src/lib/calculations/debtPeriod.test.ts`, `src/lib/usecases/debts.golden.test.ts`, `qa: DEBT-007` |
 
 ### Figures and formulas
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| DEBT-R10 | Summary cards are `summarizeDebts(all debts)`: Outstanding (what is owed on every debt not `paid`, never negative), Debtors (distinct people by `debtPersonKey`, case and spacing ignored) with the oldest open debt's age and the overdue count ("N over 30 days": debts over 30 days old, `isOverdueDebtAge`, the same rule as the row badge), Paid back (everything paid on open and paid debts). Search never changes them. | `debt.ts` | `src/lib/calculations/debt.test.ts`, `qa: DEBT-005` |
+| DEBT-R10 | Summary cards are `summarizeDebts(all debts)`: Outstanding (what is owed on every debt not `paid`, never negative), Debtors (distinct people by `debtPersonKey`, case and spacing ignored) with the oldest open debt's age and the overdue count ("N over 30 days": debts over 30 days old, `isOverdueDebtAge`, the same rule as the row badge), Paid back (everything paid on open and paid debts). Search never changes them. All of them, both lists, person totals and ages come from one `buildDebtsView(all debts, { today })`. | `debtsView.ts`, `debt.ts` | `src/lib/calculations/debt.test.ts`, `src/lib/calculations/debtsView.test.ts`, `src/lib/usecases/debts.golden.test.ts`, `src/lib/usecases/agreement.test.ts`, `qa: DEBT-005` |
 | DEBT-R11 | Remaining is `calculateRemainingDebt(amount, paid_amount)` (clamped at 0); status is `getDebtStatus`. | `debt.ts` | `src/lib/calculations/debt.test.ts` |
-| DEBT-R12 | Person total is `openDebtsByPerson(unpaid)` keyed by `debtPersonKey`. | `debt.ts` | `src/lib/calculations/debt.test.ts` |
-| DEBT-R13 | Age is `debtAgeDays(date, businessToday)`, whole days, never negative. | `debt.ts` | `src/lib/calculations/debt.test.ts` |
+| DEBT-R12 | Person total is `openDebtsByPerson(unpaid)` keyed by `debtPersonKey` (`buildDebtsView`'s `personTotals`). | `debt.ts`, `debtsView.ts` | `src/lib/calculations/debt.test.ts` |
+| DEBT-R13 | Age is `debtAgeDays(date, businessToday)`, whole days, never negative (`buildDebtsView`'s `oldestAgeDays` and `overdueCount` for the Debtors card). | `debt.ts`, `debtsView.ts` | `src/lib/calculations/debt.test.ts` |
 | DEBT-R14 | A debt is outstanding until its status is `paid`; a fully paid debt moves from Outstanding to Paid. | `DebtsPage.tsx` | `qa: DEBT-004` |
-| DEBT-R15 | Dated card: `?from&to` lists debts dated in the range, paid or not, newest first, with what each still owes now; its total is the principal added (`debtsAddedInRange`). `?asOf` lists debts open at the end of that day with what each owed then; its total is what was owed (`debtsOpenOn`). | `debtPeriod.ts`, `DebtsPeriodCard.tsx` | `e2e: DEBT-007`, `src/lib/calculations/debtPeriod.test.ts` |
+| DEBT-R15 | Dated card: `?from&to` lists debts dated in the range, paid or not, newest first, with what each still owes now; its total is the principal added (`debtsAddedInRange`). `?asOf` lists debts open at the end of that day with what each owed then; its total is what was owed (`debtsOpenOn`). Both through `buildDebtsPeriodView`. | `debtPeriod.ts`, `DebtsPeriodCard.tsx` | `e2e: DEBT-007`, `src/lib/calculations/debtPeriod.test.ts` |
 
 ### Period, filters and search
 
@@ -82,7 +82,7 @@ record a new debt or a payment against one.
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | DEBT-R32 | Viewers see the lists, details and Export but no Add Debt, Accept payment or "+" buttons; RLS refuses a viewer's insert. | `DebtsPage.tsx` | `e2e: AUTH-003` |
-| DEBT-R33 | Every read and insert is scoped to the selected `club_id`; reads use `fetchAllRows` so totals pass the 1,000-row cap. | `DebtsPage.tsx` | `e2e: AUTH-002` |
+| DEBT-R33 | Every read and insert is scoped to the selected `club_id`; reads use `fetchAllRows` so totals pass the 1,000-row cap. The reads are the debts repository's (`fetchDebts`, `fetchDebtPaymentsAfter`, `fetchDebtPaymentDates`, `fetchDebtPayments`) through `usecases/debts.ts`; the two inserts stay on the page. | `DebtsPage.tsx`, `src/lib/repositories/debts.ts` | `e2e: AUTH-002`, `src/lib/repositories/debts.test.ts` |
 
 ### Telegram and side effects
 

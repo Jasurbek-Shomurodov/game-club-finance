@@ -67,7 +67,8 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/closing-stock/ClosingStockPage.tsx': 2,
   // The new day's insert (a write, CASH-R26); the day's entry is read through repositories/dailyCash.ts.
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
-  'app/(dashboard)/debts/DebtsPage.tsx': 6,
+  // The two inserts (writes: a debt and a payment, DEBT-R07, DEBT-R08); every read goes through usecases/debts.ts.
+  'app/(dashboard)/debts/DebtsPage.tsx': 2,
   'app/(dashboard)/game-club-money-details/GameClubMoneyDetailsPage.tsx': 3,
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 3,
   'app/(dashboard)/products/ProductsPage.tsx': 4,
@@ -87,7 +88,7 @@ const R1_ALLOWED: Record<string, number> = {
   'components/layout/usePendingTeamCount.ts': 3,
   'components/stock-adjustments/StockAdjustmentsLedger.tsx': 1,
   'lib/assistant/access.ts': 1,
-  'lib/assistant/loaders.ts': 2,
+  'lib/assistant/loaders.ts': 1,
   'lib/closedDayCollect.ts': 2,
   'lib/googleBusiness/reviewDigestRows.ts': 6,
   'lib/googleBusiness/server.ts': 3,
@@ -102,7 +103,7 @@ const R1_ALLOWED: Record<string, number> = {
   'lib/telegram/ownerBot/morning.ts': 2,
   'lib/telegram/reportDelivery.ts': 3,
   'lib/telegram/reportSchedule.ts': 2,
-  'lib/telegram/sendDailyFinanceReport.ts': 14,
+  'lib/telegram/sendDailyFinanceReport.ts': 11,
 };
 
 // R2: an API route reads a finance ledger only through a repository.

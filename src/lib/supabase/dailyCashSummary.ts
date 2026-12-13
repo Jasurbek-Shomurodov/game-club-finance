@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { FinancialReportInput, FinancialReportStockRow, FinancialReportExpenseRow } from '@/lib/calculations/dailyReport';
 import { fetchFinanceReportSnapshot } from './financeReportSnapshot';
 import { fetchAllRows } from './pagination';
+import { sumDebtIncome } from '@/lib/calculations/clubMoney';
+import { fetchDebtAmountsOn } from '@/lib/repositories/debts';
 
 export type DailyCashSummary = Omit<FinancialReportInput, 'manualIncome'>;
 export const emptyDailyCashSummary: DailyCashSummary = { stockRows: [], expenseRows: [], purchaseRows: [], debtIncome: 0 };
@@ -30,7 +32,7 @@ export async function loadDailyCashSummary(
         stockRows: snapshot.data.stockTotalRows,
         expenseRows: snapshot.data.expenseRows,
         purchaseRows: [],
-        debtIncome: snapshot.data.debtRows.reduce((sum, row) => sum + Number(row.amount), 0),
+        debtIncome: sumDebtIncome(snapshot.data.debtRows),
       };
     }
     // Compatibility path while migration 049 is being deployed: the table reads below.
@@ -40,13 +42,12 @@ export async function loadDailyCashSummary(
       .select('bar_income,bar_cost').eq('club_id', clubId).eq('date', date).order('id')),
     includeProfit ? fetchAllRows<FinancialReportExpenseRow>(() => db.from('expenses')
       .select('amount,payment_source').eq('club_id', clubId).eq('date', date).order('id')) : null,
-    includeProfit ? fetchAllRows<{ amount: number }>(() => db.from('new_debts')
-      .select('amount').eq('club_id', clubId).eq('date', date).order('id')) : null,
+    includeProfit ? fetchDebtAmountsOn(db, clubId, date) : null,
   ]);
   const error = [stock.error, expenses?.error, debts?.error].find(Boolean);
   if (error) throw new Error(error.message);
   return {
     stockRows: stock.data ?? [], expenseRows: expenses?.data ?? [], purchaseRows: [],
-    debtIncome: (debts?.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0),
+    debtIncome: sumDebtIncome(debts?.data ?? []),
   };
 }

@@ -17,6 +17,7 @@ import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { loadMoneyReport } from '@/lib/usecases/moneyReport';
 import { loadReserve } from '@/lib/usecases/reserve';
+import { loadDebtRecords } from '@/lib/usecases/debts';
 import {
   categoriesTable,
   checksTable,
@@ -35,7 +36,6 @@ import {
   RANGED_DATASETS,
   type AssistantDataset,
   type DataTable,
-  type DebtInputRow,
   type StockInputRow,
 } from './datasets';
 import { datasetLinks, moneyCheckLinks, outlookLinks, upcomingLinks, type AssistantLink, type LinkAccess } from './links';
@@ -312,18 +312,7 @@ export function createDatasetLoader(context: AssistantDataContext) {
         return { table: stockTable(result.data ?? []) };
       }
       case 'debts': {
-        const status = query.debtStatus ?? 'open';
-        const result = await fetchAllRows<DebtInputRow>(() => {
-          let request = context.supabase
-            .from('new_debts')
-            .select('person_name,date,amount,paid_amount,status,comment')
-            .eq('club_id', context.clubId);
-          if (status === 'open') request = request.neq('status', 'paid');
-          if (status === 'paid') request = request.eq('status', 'paid');
-          return request.order('date', { ascending: true }).order('id', { ascending: true });
-        });
-        if (result.error) throw new Error(result.error.message);
-        return { table: debtsTable(result.data ?? []) };
+        return { table: debtsTable(await loadDebtRecords(context.supabase, context.clubId, query.debtStatus ?? 'open')) };
       }
       case 'checks':
       case 'upcoming':

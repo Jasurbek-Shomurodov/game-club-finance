@@ -56,8 +56,9 @@ import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
 import { debtPaymentIsRecorded } from '@/lib/supabase/debtPayments';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
+import { useDebts } from '@/lib/useDebts';
+import { loadDebtPaidDates, loadDebtPayments, loadDebtPaymentsAfter } from '@/lib/usecases/debts';
 import { usePageSearch, useQuickAction } from '@/lib/quickActions';
-import { fetchAllRows } from '@/lib/supabase/pagination';
 import { formatCurrency, formatDate, formatDateTime, formatNumber, parseCurrencyInput } from '@/lib/formatters';
 import { dayRange, reportsHref } from '@/lib/detailLinks';
 import Link from 'next/link';
@@ -69,17 +70,14 @@ import {
   debtPersonKey,
   getDebtStatus,
   isNewDebtor,
-  latestPaymentDateByDebt,
-  openDebtsByPerson,
   OVERDUE_DEBT_DAYS,
   isOverdueDebtAge,
   sortOpenDebts,
   suggestDebtors,
-  summarizeDebts,
   type OpenDebtSort,
 } from '@/lib/calculations/debt';
-import { debtsAddedInRange, debtsOpenOn, debtsPeriodFilterFromParams } from '@/lib/calculations/debtPeriod';
-import type { LaterDebtPaymentRow } from '@/lib/calculations/dashboardSnapshot';
+import { buildDebtsPeriodView, debtsPeriodFilterFromParams } from '@/lib/calculations/debtPeriod';
+import { buildDebtsView, type LaterDebtPaymentRow } from '@/lib/calculations/debtsView';
 import { getDebtDateIssue, validateDebtPayment } from '@/lib/validation';
 import { ChevronRight, CircleCheck, HandCoins, Plus, Users, Wallet } from 'lucide-react';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
@@ -88,9 +86,6 @@ import { defaultPaymentMethod } from '@/lib/paymentMethods';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import type { NewDebt, DebtPayment, EntryPaymentMethod } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
-
-const DEBT_COLUMNS = 'id,club_id,person_name,date,amount,paid_amount,remaining_amount,category,comment,status,created_by,created_at,updated_at';
-const DEBT_PAYMENT_COLUMNS = 'id,club_id,debt_id,date,amount,payment_method,comment,created_at';
 
 type DebtStatusVariant = 'danger' | 'warning' | 'success';
 
@@ -204,25 +199,8 @@ export default function DebtsPage() {
     setError('');
   }, [selectedClubId]);
 
-  const loadDebts = useCallback(async (isCurrent: () => boolean) => {
-    if (!selectedClubId) return [];
-    try {
-      const supabase = createClient();
-      // Every debt counts toward the totals, so read past the 1,000-row response cap.
-      const { data, error: fetchError } = await fetchAllRows<NewDebt>(() => supabase
-        .from('new_debts')
-        .select(DEBT_COLUMNS)
-        .eq('club_id', selectedClubId)
-        .order('date', { ascending: false })
-        .order('id'));
-      if (fetchError) throw fetchError;
-      return data ?? [];
-    } catch (fetchError) {
-      if (isCurrent()) console.error('Failed to load debts', fetchError);
-      throw fetchError;
-    }
-  }, [selectedClubId]);
-  const { data: debts, loading, error: loadError, reload: reloadDebts } = useClubQuery<NewDebt[]>(loadDebts, []);
+  // Every debt counts toward the totals: the whole ledger, through the debts use case.
+  const { data: debts, loading, error: loadError, reload: reloadDebts } = useDebts(selectedClubId);
 
   const paidAmountsKey = useMemo(() => `${debts.length}:${debts.reduce((sum, debt) => sum + (Number(debt.paid_amount) || 0), 0)}`, [debts]);
   // The debts the later payments must be read for: a payment recorded here changes the paid
@@ -231,19 +209,12 @@ export default function DebtsPage() {
   // Open on a past day: today's balances plus the payments dated after it rebuild that day's (append-only ledger).
   const loadLaterPayments = useCallback(async (): Promise<LaterPaymentsRead> => {
     if (!selectedClubId || !openOnDate || !laterPaymentsKey) return EMPTY_LATER_PAYMENTS;
-    const supabase = createClient();
-    const { data, error: fetchError } = await fetchAllRows<LaterDebtPaymentRow>(() => supabase
-      .from('debt_payments')
-      .select('debt_id,date,amount')
-      .eq('club_id', selectedClubId)
-      .gt('date', openOnDate)
-      .order('date', { ascending: true })
-      .order('id'));
-    if (fetchError) {
+    try {
+      return { key: laterPaymentsKey, rows: await loadDebtPaymentsAfter(createClient(), selectedClubId, openOnDate) };
+    } catch (fetchError) {
       console.error('Failed to load later debt payments', fetchError);
       throw fetchError;
     }
-    return { key: laterPaymentsKey, rows: data ?? [] };
   }, [selectedClubId, openOnDate, laterPaymentsKey]);
   // Read once the debts are in, so the first load is not followed by a second one.
   const laterPayments = useClubQuery<LaterPaymentsRead>(laterPaymentsKey ? loadLaterPayments : null, EMPTY_LATER_PAYMENTS);
@@ -254,18 +225,12 @@ export default function DebtsPage() {
   const paidDebtsKey = debts.filter((d) => d.status === 'paid').map((d) => d.id).join(',');
   const loadPaidDates = useCallback(async () => {
     if (!selectedClubId) return {};
-    const supabase = createClient();
-    const { data, error: fetchError } = await fetchAllRows<Pick<DebtPayment, 'debt_id' | 'date'>>(() => supabase
-      .from('debt_payments')
-      .select('debt_id,date')
-      .eq('club_id', selectedClubId)
-      .order('date', { ascending: false })
-      .order('id'));
-    if (fetchError) {
+    try {
+      return await loadDebtPaidDates(createClient(), selectedClubId);
+    } catch (fetchError) {
       console.error('Failed to load debt paid dates', fetchError);
       throw fetchError;
     }
-    return latestPaymentDateByDebt(data ?? []);
     // paidDebtsKey is a dependency so a newly paid debt gets its date.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedClubId, paidDebtsKey]);
@@ -280,22 +245,9 @@ export default function DebtsPage() {
     setPaymentsError('');
 
     try {
-      const supabase = createClient();
-      const { data, error: fetchError } = await fetchAllRows<DebtPayment>(() => supabase
-        .from('debt_payments')
-        .select(DEBT_PAYMENT_COLUMNS)
-        .eq('club_id', clubId)
-        .eq('debt_id', debtId)
-        .order('date', { ascending: false })
-        .order('created_at', { ascending: false })
-        .order('id'));
+      const data = await loadDebtPayments(createClient(), clubId, debtId);
       if (requestId !== paymentsRequestSequence.current) return;
-      if (fetchError) {
-        console.error('Failed to load debt payments', fetchError);
-        setPaymentsError(t('paymentsLoadError'));
-        return;
-      }
-      setPayments(data ?? []);
+      setPayments(data);
     } catch (fetchError) {
       if (requestId !== paymentsRequestSequence.current) return;
       console.error('Failed to load debt payments', fetchError);
@@ -502,8 +454,10 @@ export default function DebtsPage() {
   }
 
   const activeDebt = payDebtId ? debts.find((d) => d.id === payDebtId) : null;
-  const unpaid = useMemo(() => debts.filter((d) => d.status !== 'paid'), [debts]);
-  const paid = useMemo(() => debts.filter((d) => d.status === 'paid'), [debts]);
+  // Every figure of the page from one place: the totals, both lists, each person's total and the ages.
+  const view = useMemo(() => buildDebtsView(debts, { today: businessToday }), [debts, businessToday]);
+  const { unpaid, paid, personTotals, oldestUnpaid, overdueCount } = view;
+  const { outstandingTotal, debtorCount, paidTotal } = view.summary;
   // A debt paid off folds out of Outstanding and grows into Paid.
   // The search narrows both lists; the totals above always describe every debt.
   const searchQuery = search.trim().toLocaleLowerCase();
@@ -518,8 +472,7 @@ export default function DebtsPage() {
   const matchingRemaining = unpaidMatching.reduce((sum, debt) => sum + remainingFor(debt), 0);
   const unpaidSorted = useMemo(() => sortOpenDebts(unpaidMatching, sort), [unpaidMatching, sort]);
   const unpaidShown = useListPresence(unpaidSorted, debtKey);
-  // A person with several open debts sees their whole balance on each of them.
-  const personTotals = useMemo(() => openDebtsByPerson(unpaid), [unpaid]);
+  // A person with several open debts sees their whole balance on each of them (`personTotals`).
   // People already in the ledger whose name matches what is typed in the add-debt form.
   const debtorSuggestions = useMemo(
     () => (addOpen ? suggestDebtors(debts, addForm.person_name) : []),
@@ -529,8 +482,6 @@ export default function DebtsPage() {
     () => addOpen && isNewDebtor(debts, addForm.person_name),
     [addOpen, debts, addForm.person_name],
   );
-  const oldestUnpaid = unpaid.reduce<NewDebt | null>((oldest, debt) => (!oldest || debt.date < oldest.date ? debt : oldest), null);
-  const overdueCount = unpaid.filter((debt) => isOverdueDebtAge(debtAgeDays(debt.date, businessToday))).length;
   const sortOptions: SegmentedOption<OpenDebtSort>[] = [
     { value: 'newest', label: t('sortNewest') },
     { value: 'largest', label: t('sortLargest') },
@@ -554,13 +505,10 @@ export default function DebtsPage() {
     if (!showPaid) scrollToSection('debts-paid');
     setShowPaid((value) => !value);
   };
-  const { outstandingTotal, debtorCount, paidTotal } = useMemo(() => summarizeDebts(debts), [debts]);
-  const periodView = useMemo(() => {
-    if (!periodFilter) return null;
-    return periodFilter.kind === 'added'
-      ? debtsAddedInRange(debts, periodFilter)
-      : debtsOpenOn(debts, laterPayments.data.rows, periodFilter.asOf);
-  }, [debts, laterPayments.data, periodFilter]);
+  const periodView = useMemo(
+    () => buildDebtsPeriodView(debts, laterPayments.data.rows, periodFilter),
+    [debts, laterPayments.data, periodFilter],
+  );
   /** Every debt, open ones first as on the page, with what is still owed. */
   function exportDebts(): ExportFile {
     const statusTone = { unpaid: 'danger', partial: 'warning', paid: 'success' } as const;
@@ -667,7 +615,7 @@ export default function DebtsPage() {
               selected={unpaid.length > 0 && sort === 'oldest'}
               helper={oldestUnpaid ? (
                 <>
-                  {t('oldestDebt', { count: debtAgeDays(oldestUnpaid.date, businessToday) })}
+                  {t('oldestDebt', { count: view.oldestAgeDays ?? 0 })}
                   {overdueCount > 0 && ` · ${t('overdueCount', { count: overdueCount, days: OVERDUE_DEBT_DAYS })}`}
                 </>
               ) : undefined}
