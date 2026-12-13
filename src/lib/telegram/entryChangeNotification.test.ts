@@ -118,6 +118,21 @@ describe('entry change notices', () => {
 
   it('announces a collected or reopened day on one line', () => {
     expect(buildDayCollectedNotice('2026-11-14', 'Owner')).toBe('✅ День собран: 14 ноября · Owner');
+    expect(buildDayCollectedNotice('2026-11-14', 'Owner', {
+      methods: [{ method: 'cash', amount: 1_000_000 }, { method: 'terminal', amount: 500_000 }, { method: 'card', amount: 0 }],
+      gameClubTotal: 1_500_000,
+      barSales: 300_000,
+      debtPaymentsTotal: 70_000,
+      debtPayments: [{ method: 'cash', amount: 50_000 }, { method: 'card', amount: 20_000 }],
+    }).replace(/\s/g, ' ')).toBe([
+      '✅ День собран: 14 ноября · Owner',
+      '🎮 Клуб: 1 500 000 UZS',
+      '💵 Наличные: 1 000 000 UZS',
+      '🏧 Терминал: 500 000 UZS',
+      '💳 Карта: 0 UZS',
+      '🍺 Бар: 300 000 UZS',
+      '🤝 Погашено долгов: 70 000 UZS (Наличные 50 000 · Карта 20 000)',
+    ].join(' '));
     expect(buildDayUncollectedNotice('2026-11-14', 'Owner')).toBe('↩️ День снова открыт: 14 ноября · Owner');
   });
 });

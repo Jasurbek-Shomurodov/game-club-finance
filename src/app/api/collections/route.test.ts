@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  loadCollectedDayMoney: vi.fn(),
   afterTasks: [] as Promise<unknown>[],
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 vi.mock('@/lib/telegram/sendDailyFinanceReport', () => ({ sendTelegramMessage: mocks.sendTelegramMessage }));
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ service: true }) }));
+vi.mock('@/lib/usecases/dayCollected', () => ({ loadCollectedDayMoney: mocks.loadCollectedDayMoney }));
 
 import { DELETE, POST } from './route';
 
@@ -88,6 +91,36 @@ describe('/api/collections', () => {
     vi.stubEnv('TELEGRAM_MAIN_CLUB_ID', CLUB);
     vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', '-1001');
     mocks.sendTelegramMessage.mockResolvedValue({});
+    mocks.loadCollectedDayMoney.mockResolvedValue(null);
+  });
+
+  it('lists the day\'s money by method, the bar and the debts paid in the day-closed notice', async () => {
+    mockSupabase();
+    mocks.loadCollectedDayMoney.mockResolvedValue({
+      methods: [{ method: 'cash', amount: 1_200_000 }, { method: 'terminal', amount: 800_000 }, { method: 'card', amount: 0 }],
+      gameClubTotal: 2_000_000,
+      barSales: 450_000,
+      debtPaymentsTotal: 150_000,
+      debtPayments: [{ method: 'cash', amount: 150_000 }],
+    });
+    await call(POST, { clubId: CLUB, date: DATE });
+    expect(mocks.loadCollectedDayMoney).toHaveBeenCalledWith({ service: true }, CLUB, DATE);
+    const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
+    expect(text.split('\n')[0]).toBe('✅ День собран: 12 октября · Izzatilla');
+    expect(text).toMatch(/🎮 Клуб: 2.000.000 UZS/);
+    expect(text).toMatch(/💵 Наличные: 1.200.000 UZS/);
+    expect(text).toMatch(/🍺 Бар: 450.000 UZS/);
+    expect(text).toMatch(/🤝 Погашено долгов: 150.000 UZS/);
+  });
+
+  it('still sends the day-closed line when the day\'s money cannot be read', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockSupabase();
+    mocks.loadCollectedDayMoney.mockRejectedValue(new Error('down'));
+    await call(POST, { clubId: CLUB, date: DATE });
+    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toBe('✅ День собран: 12 октября · Izzatilla');
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('ticks the date as the user and tells the club group', async () => {

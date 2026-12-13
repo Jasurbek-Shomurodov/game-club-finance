@@ -1,5 +1,6 @@
 import { formatCurrency } from '../formatters';
 import type { ExchangeMethod } from '../calculations/moneyExchanges';
+import type { CollectedDayMoney, DayMoneyMethod } from '../usecases/dayCollected';
 import { targetChatId } from './clubChat';
 import { exchangeAmounts, exchangeMethods, exchangeReserveNote } from './exchangeNotification';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
@@ -142,9 +143,32 @@ export function buildIncomeChangedNotice(
   );
 }
 
-/** A business date was ticked as collected in Reports, which closes the day. */
-export function buildDayCollectedNotice(isoDate: string, collectedBy: string): string {
-  return `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
+const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
+  cash: '💵 Наличные',
+  terminal: '🏧 Терминал',
+  card: '💳 Карта',
+  playstation: '🕹 PlayStation',
+};
+
+/**
+ * A business date was ticked as collected in Reports, which closes the day.
+ * With the day's money (`loadCollectedDayMoney`) it lists every Game Club
+ * method, the club total, the bar's sales on their own line (never added to
+ * the club) and the debt payments received that day; without it (the read
+ * failed) only the first line goes.
+ */
+export function buildDayCollectedNotice(isoDate: string, collectedBy: string, money?: CollectedDayMoney | null): string {
+  const title = `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
+  if (!money) return title;
+  return lines(
+    title,
+    `🎮 Клуб: ${sum(money.gameClubTotal)}`,
+    ...money.methods.map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
+    `🍺 Бар: ${sum(money.barSales)}`,
+    `🤝 Погашено долгов: ${sum(money.debtPaymentsTotal)}${money.debtPayments.length > 0
+      ? ` (${money.debtPayments.map((line) => `${methodLabel(line.method)} ${formatCurrency(line.amount)}`).join(' · ')})`
+      : ''}`,
+  );
 }
 
 /**

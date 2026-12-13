@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/service';
 import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
 import { isMissingDatabaseTable } from '@/lib/supabase/errors';
 import { deleteMoneyCollection, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
@@ -13,6 +14,7 @@ import {
 } from '@/lib/calculations/dayReopen';
 import { actorName } from '@/lib/telegram/actorName';
 import { lookupDayCollections } from '@/lib/repositories/entryLookups';
+import { loadCollectedDayMoney } from '@/lib/usecases/dayCollected';
 import {
   buildDayCollectedNotice,
   buildDayUncollectedNotice,
@@ -79,7 +81,15 @@ export async function POST(request: Request) {
   if (ticked || hasMethodSums(taken)) {
     after(async () => {
       const actor = await actorName(supabase, user);
-      if (ticked) await sendClubNotice(clubId, buildDayCollectedNotice(date, actor), { date, action: 'collected' });
+      if (ticked) {
+        // The service role reads the day, so a collector whose role cannot read every ledger still
+        // sends the full figures; the RPC above already checked the user may close this club's day.
+        const money = await Promise.resolve().then(() => loadCollectedDayMoney(createServiceClient(), clubId, date)).catch((readError: unknown) => {
+          console.error('[collections] day money read failed', { clubId, date, error: readError instanceof Error ? readError.message : String(readError) });
+          return null;
+        });
+        await sendClubNotice(clubId, buildDayCollectedNotice(date, actor, money), { date, action: 'collected' });
+      }
       if (hasMethodSums(taken)) {
         await sendClubNotice(clubId, buildMoneyCollectedNotice(date, taken, actor, null), { date, action: 'money_collected' });
       }
