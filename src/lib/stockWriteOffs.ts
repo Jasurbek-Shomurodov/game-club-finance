@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN } from './calculations/stock';
+import { fetchSavedAdjustment } from './repositories/inventory';
 import {
   normalizeStockAdjustment,
   normalizeStockCount,
@@ -425,13 +426,7 @@ export async function readSavedStockAdjustment(
   productId: string,
 ): Promise<SavedStockAdjustmentState | null> {
   try {
-    const { data, error } = await client
-      .from('daily_stock_counts')
-      .select('adjustment_quantity, adjustment_reason, adjustment_recorded_at')
-      .eq('club_id', clubId)
-      .eq('date', date)
-      .eq('product_id', productId)
-      .maybeSingle();
+    const { data, error } = await fetchSavedAdjustment(client, clubId, { date, productId });
     return error ? null : savedStockAdjustmentState(data);
   } catch {
     return null;

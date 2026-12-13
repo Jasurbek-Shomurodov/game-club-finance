@@ -64,6 +64,7 @@ function countDatabaseCalls(text: string): number {
 
 const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/bar-money-details/BarMoneyDetailsPage.tsx': 3,
+  // The two writes (save_closing_stock_counts and record_stock_write_off, CLS); its reads go through src/lib/closingStock.ts and the stock readers.
   'app/(dashboard)/closing-stock/ClosingStockPage.tsx': 2,
   // The new day's insert (a write, CASH-R26); the day's entry is read through repositories/dailyCash.ts.
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
@@ -71,6 +72,7 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/debts/DebtsPage.tsx': 2,
   'app/(dashboard)/game-club-money-details/GameClubMoneyDetailsPage.tsx': 3,
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 3,
+  // The product edits (writes: update, insert and its pre-sort_order retry, the soft delete); the catalog and its sales are read through repositories.
   'app/(dashboard)/products/ProductsPage.tsx': 4,
   'app/(dashboard)/promotions/PromotionsPage.tsx': 3,
   'app/(dashboard)/settings/ExpensePresetsSection.tsx': 1,
@@ -78,21 +80,20 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/showcase/BrandSettingsCard.tsx': 1,
   'app/(dashboard)/showcase/ShowcasePage.tsx': 4,
   'app/(dashboard)/showcase/games/GameLibraryPage.tsx': 3,
-  'app/(dashboard)/stock-purchase/StockPurchasePage.tsx': 4,
+  // delete_stock_purchase (a write, PUR); the history, spending, filter catalog and sales are read through usecases/inventory.ts.
+  'app/(dashboard)/stock-purchase/StockPurchasePage.tsx': 1,
   'app/(dashboard)/team/useTeamMembers.ts': 6,
   // Kept on purpose: the checklist reads today's tables itself to cross-check the daily report's path (TCHK-R09).
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 6,
+  // record_stock_write_off (a write, WO); the ledger is read through usecases/inventory.ts.
   'app/(dashboard)/write-offs/WriteOffsPage.tsx': 1,
   'components/expense-presets/useExpensePresetForm.tsx': 3,
   'components/layout/DashboardShell.tsx': 1,
   'components/layout/usePendingTeamCount.ts': 3,
-  'components/stock-adjustments/StockAdjustmentsLedger.tsx': 1,
   'lib/assistant/access.ts': 1,
-  'lib/assistant/loaders.ts': 1,
   'lib/closedDayCollect.ts': 2,
   'lib/googleBusiness/reviewDigestRows.ts': 6,
   'lib/googleBusiness/server.ts': 3,
-  'lib/stockWriteOffs.ts': 1,
   'lib/telegram/activityDelivery.ts': 4,
   'lib/telegram/actorName.ts': 1,
   'lib/telegram/branchLabel.ts': 2,
@@ -103,7 +104,7 @@ const R1_ALLOWED: Record<string, number> = {
   'lib/telegram/ownerBot/morning.ts': 2,
   'lib/telegram/reportDelivery.ts': 3,
   'lib/telegram/reportSchedule.ts': 2,
-  'lib/telegram/sendDailyFinanceReport.ts': 11,
+  'lib/telegram/sendDailyFinanceReport.ts': 6,
 };
 
 // R2: an API route reads a finance ledger only through a repository.
@@ -147,7 +148,6 @@ const R2_ALLOWED: Record<string, number> = {
   'app/api/reserve/exchange/route.ts': 1,
   'app/api/reserve/route.ts': 2,
   'app/api/stock-shortage-charges/route.ts': 2,
-  'app/api/stock-write-offs/route.ts': 1,
 };
 
 // R3: the figure functions are called by use cases (and formulas), never by pages, components or other readers.
@@ -187,7 +187,7 @@ const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
   // Kept on purpose: the direct side of the profit cross-check over today's own table rows (TCHK-R09); the report side is loadDailyReport.
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
-  'lib/telegram/dailyFinanceReport.ts': 2,
+  'lib/telegram/dailyFinanceReport.ts': 1,
 };
 
 // R4: use cases and repositories take the client as an argument; they never build one. No allowance.

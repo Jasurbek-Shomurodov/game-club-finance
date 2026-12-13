@@ -11,6 +11,8 @@ import { buildCollectedView, buildPeriodMoneyWhereabouts, type MoneyWhereaboutsV
 import { barShareReadDates, collectedHeldByLine, collectedHeldForMonth, type CollectedHeldByLine } from '@/lib/calculations/ownerWithdrawalPools';
 import type { MonthlyReport, MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
+import type { ProductSalesRow } from '@/lib/calculations/productSales';
+import { summarizePurchaseSpending, type PurchaseSpendingSummary } from '@/lib/calculations/purchaseHistory';
 import { buildOwnerProfitHistory, buildOwnerProfitMonth, type OwnerProfitHistory, type OwnerProfitMonth } from '@/lib/calculations/ownerProfitView';
 import { withdrawnBySourceForMonth } from '@/lib/calculations/ownerProfitSnapshot';
 import { buildReserveView } from '@/lib/calculations/reserveView';
@@ -26,6 +28,7 @@ import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
+import { loadProductSales, loadPurchaseSpendingRows } from './inventory';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
 import { loadOwnerProfit } from './ownerProfit';
 import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
@@ -68,7 +71,16 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * (`loadDebts`, `buildDebtsView`, its dated card over `loadDebtPaymentsAfter`),
  * the command palette (`fetchCommandSearchData`), the assistant's debts table
  * and Telegram (`loadDebtsAsOf` with the service client), with D7 and D8
- * pinned. A page's own rendering is not run.
+ * pinned. The bar stock: the stock value at November's end on the Dashboard
+ * (November seen from December, and December's "last month" comparison) and
+ * in Telegram, with D3 (the running month's live value) pinned; units sold,
+ * sales and cost of goods per product as Products and Stock Purchase read them
+ * (`loadProductSales`) and as the assistant's product_sales table gives them;
+ * stock purchases on Stock Purchase (`loadPurchaseSpendingRows`,
+ * `summarizePurchaseSpending`) for the month and for a day, against Reports,
+ * the Dashboard, the Monthly and Daily Report and Telegram's day; low stock on
+ * the Dashboard, in Telegram and in the assistant's stock table. A page's own
+ * rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
@@ -94,6 +106,8 @@ const EXCHANGE_DAY = '2026-11-10';
 const COLLECTED_SPEND_DAY = '2026-11-21';
 /** A day before the cleaning bill, the salary (25 November) and the loan (26 November): B1. */
 const EARLIER_DAY = '2026-11-20';
+/** The day 30 Chips were bought at 2 333.33 (69 999.90): a day's stock purchases. */
+const PURCHASE_DAY = '2026-11-04';
 /** The day the 300 000 debt was written, and the day 100 000 of it was paid back (D8). */
 const DEBT_DAY = '2026-11-08';
 const DEBT_PAYMENT_DAY = '2026-11-14';
@@ -173,6 +187,19 @@ interface Surfaces {
   assistantDebts: Record<string, unknown>[];
   /** What the Telegram report read its debts from (`loadDebtsAsOf` with the service client), for D7. */
   telegramDebtRows: DebtsAsOfRows;
+  /** The Dashboard of December (the running month on 13 December): its "last month" stock value is November's. */
+  dashboardDecember: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>;
+  /** Sales per product in November as Products and Stock Purchase read them (`loadProductSales`). */
+  productSales: ProductSalesRow[];
+  /** The assistant's product_sales table for November. */
+  assistantProductSales: Record<string, unknown>[];
+  /** The assistant's stock table. */
+  assistantStock: Record<string, unknown>[];
+  /** Stock Purchase's spending card for November and for the purchase day (`loadPurchaseSpendingRows`). */
+  purchaseSpendingMonth: PurchaseSpendingSummary;
+  purchaseSpendingDay: PurchaseSpendingSummary;
+  /** The Telegram report of the purchase day. */
+  telegramPurchaseDay: DailyFinanceReportInput;
 }
 
 let club: AgreementClub;
@@ -266,6 +293,20 @@ beforeAll(async () => {
   if (lastMonthSnapshot.error || !lastMonthSnapshot.data || !telegramDebts.data) throw new Error('debts could not be read');
   const dashboardLastMonth = buildDashboardDataFromSnapshot({ ...lastMonthRanges, payload: lastMonthSnapshot.data, businessToday: '2026-12-13' });
   if (!dashboardLastMonth) throw new Error('no dashboard for the past month');
+  // The bar stock, as each surface reads it.
+  const decemberRanges = getDashboardSnapshotRanges('2026-12-13');
+  const purchaseScope = (bounds: { from: string; to: string }) => ({ bounds, productIds: null, paymentMethods: null, search: null });
+  const [decemberSnapshot, productSales, assistantProductSales, assistantStock, purchasesMonth, purchasesDay] = await Promise.all([
+    fetchDashboardSnapshot(member, clubId, decemberRanges),
+    loadProductSales(member, clubId, RANGE),
+    loader.load({ dataset: 'product_sales', ...RANGE }),
+    loader.load({ dataset: 'stock' }),
+    loadPurchaseSpendingRows(member, clubId, purchaseScope(RANGE)),
+    loadPurchaseSpendingRows(member, clubId, purchaseScope({ from: PURCHASE_DAY, to: PURCHASE_DAY })),
+  ]);
+  if (decemberSnapshot.error || !decemberSnapshot.data || purchasesMonth.error || purchasesDay.error) throw new Error('the bar stock could not be read');
+  const dashboardDecember = buildDashboardDataFromSnapshot({ ...decemberRanges, payload: decemberSnapshot.data, businessToday: '2026-12-13' });
+  if (!dashboardDecember) throw new Error('no dashboard for December');
   const periodTotal = (...args: Parameters<typeof buildDebtsPeriodView>) => buildDebtsPeriodView(...args)!.total;
   const ownerProfitCollected = collectedHeldForMonth({
     onDay: collectedHeldByLine(balances),
@@ -347,6 +388,13 @@ beforeAll(async () => {
     commandPaletteDebtors: commandSearch.debtors,
     assistantDebts: assistantDebts.table.rows,
     telegramDebtRows: telegramDebts.data,
+    dashboardDecember,
+    productSales,
+    assistantProductSales: assistantProductSales.table.rows,
+    assistantStock: assistantStock.table.rows,
+    purchaseSpendingMonth: summarizePurchaseSpending(purchasesMonth.data ?? []),
+    purchaseSpendingDay: summarizePurchaseSpending(purchasesDay.data ?? []),
+    telegramPurchaseDay: await readTelegram(PURCHASE_DAY, '2026-11-05T03:00:00Z'),
   };
 }, 60_000);
 
@@ -369,6 +417,12 @@ const sumOf = (rows: readonly { remaining?: unknown; remaining_amount?: unknown;
   rows.reduce<number>((sum, row) => sum + Number(row.remaining ?? row.remaining_amount ?? row.remainingAmount ?? 0), 0);
 /** The Dashboard's day sheet (DashboardDayDetails) of a day of the month. */
 const dashboardDay = (date: string) => buildDashboardDaySummary(s.dashboardData.ledgers, date);
+/** A column of one of the assistant's tables, added up. */
+const columnSum = (rows: readonly Record<string, unknown>[], key: string) => rows.reduce<number>((sum, row) => sum + Number(row[key] ?? 0), 0);
+/** A field of `loadProductSales`' rows, added up. */
+const salesSum = (key: 'sold_quantity' | 'bar_income' | 'bar_cost') => s.productSales.reduce<number>((sum, row) => sum + Number(row[key] ?? 0), 0);
+/** The Daily Report of a day of the month. */
+const dailyReport = (date: string) => s.dailyReports[s.monthlyDays.findIndex((day) => day.date === date)];
 
 describe('one club, every surface (level 2)', () => {
   it('reads the seeded month on every surface', () => {
@@ -411,7 +465,24 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Bar sales in the month',
-      values: { reports: s.reports.barSales, assistant: summary('barSales'), dashboard: s.dashboard.barSales, telegram: s.telegram.monthBarSales, monthlyReport: s.monthlyReport.barSales },
+      values: {
+        reports: s.reports.barSales,
+        assistant: summary('barSales'),
+        dashboard: s.dashboard.barSales,
+        telegram: s.telegram.monthBarSales,
+        monthlyReport: s.monthlyReport.barSales,
+        // Products and Stock Purchase (loadProductSales), the assistant's product_sales table.
+        productSales: salesSum('bar_income'),
+        assistantProductSales: columnSum(s.assistantProductSales, 'barSales'),
+      },
+    },
+    {
+      figure: 'Units sold in the month',
+      values: {
+        productSales: salesSum('sold_quantity'),
+        assistantProductSales: columnSum(s.assistantProductSales, 'soldQuantity'),
+        dashboard: s.dashboardData.ledgers.stockRows.reduce((sum, row) => sum + Number(row.sold_quantity ?? 0), 0),
+      },
     },
     {
       figure: 'Bar profit in the month',
@@ -443,11 +514,52 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Bar cost of goods sold in the month',
-      values: { dashboard: s.dashboard.barCost, monthlyReport: s.monthlyReport.barCost },
+      values: {
+        dashboard: s.dashboard.barCost,
+        monthlyReport: s.monthlyReport.barCost,
+        productSales: salesSum('bar_cost'),
+        assistantProductSales: columnSum(s.assistantProductSales, 'barCost'),
+      },
+    },
+    {
+      figure: `Bar cost of goods sold on ${EXCHANGE_DAY}`,
+      values: { telegram: s.telegramExchangeDay.barCost, dailyReport: dailyReport(EXCHANGE_DAY).totals.barCost },
     },
     {
       figure: 'Stock purchases taken off bar money in the month',
-      values: { reports: s.reports.barPurchases, dashboard: s.dashboard.stockPurchaseCost, monthlyReport: s.monthlyReport.stockPurchaseCost },
+      values: {
+        reports: s.reports.barPurchases,
+        dashboard: s.dashboard.stockPurchaseCost,
+        monthlyReport: s.monthlyReport.stockPurchaseCost,
+        stockPurchase: s.purchaseSpendingMonth.total,
+        stockPurchaseByMonth: s.purchaseSpendingMonth.byMonth.find((group) => group.key === MONTH)?.total ?? 0,
+      },
+    },
+    {
+      figure: `Stock purchases on ${PURCHASE_DAY}`,
+      values: {
+        telegram: s.telegramPurchaseDay.stockPurchases,
+        dailyReport: dailyReport(PURCHASE_DAY).totals.stockPurchaseCost,
+        stockPurchase: s.purchaseSpendingDay.total,
+        stockPurchaseByDay: s.purchaseSpendingMonth.byDay.find((group) => group.key === PURCHASE_DAY)?.total ?? 0,
+      },
+    },
+    {
+      figure: 'Stock value at the end of November (each product\'s last closing count)',
+      values: {
+        // November seen from December, and December's "last month" comparison.
+        dashboardLastMonth: s.dashboardLastMonth.inventoryValue,
+        dashboardDecemberComparison: s.dashboardDecember.inventoryComparisonValue,
+        telegram: s.telegram.inventoryValue,
+      },
+    },
+    {
+      figure: 'Products low on stock',
+      values: {
+        dashboard: s.dashboardData.lowStockCount,
+        telegram: s.telegram.lowStockProducts!.length,
+        assistant: s.assistantStock.filter((row) => row.stockLevel !== 'ok').length,
+      },
     },
     {
       figure: 'Dollars held at the month end',
@@ -665,6 +777,8 @@ describe('one club, every surface (level 2)', () => {
       // 504 000 sales - 319 999.90 stock bought - 40 000 bar-paid.
       'Bar money left in the month': 144_000.1,
       'Bar sales in the month': 504_000,
+      // Cola 20 + 15 + 10, Chips 9.
+      'Units sold in the month': 54,
       // 504 000 sales - 246 999.99 cost (225 000 Cola, 9 Chips at 2 444.4433...) - 40 000 bar-paid.
       'Bar profit in the month': 217_000.01,
       'Game Club income in the month': 4_050_000,
@@ -677,7 +791,14 @@ describe('one club, every surface (level 2)', () => {
       'Game Club expenses in the month (every one the Bar did not pay)': 1_920_000,
       'Bar expenses in the month': 40_000,
       'Bar cost of goods sold in the month': 246_999.99,
+      // 15 Cola at 5 000 and 9 Chips at the averaged 2 444.4433...
+      [`Bar cost of goods sold on ${EXCHANGE_DAY}`]: 96_999.99,
       'Stock purchases taken off bar money in the month': 319_999.9,
+      [`Stock purchases on ${PURCHASE_DAY}`]: 69_999.9,
+      // Cola 95 at 5 000 (20 November), Chips 81 at 2 444.4433... (10 November).
+      'Stock value at the end of November (each product\'s last closing count)': 672_999.91,
+      // Cola holds 100 and Chips 60, both over their threshold of 5.
+      'Products low on stock': 0,
       'Dollars held at the month end': 10,
       // 400 000 cash put in - the 300 000 purchase it paid; the 360 000 that bought dollars is the USD account's.
       "The reserve's sums at the month end (its UZS account, without the dollars)": 100_000,

@@ -279,7 +279,14 @@ breakdown and the owner money bot's /today), debts (the Debts page's
 `loadDebts` with `buildDebtsView` and its dated card, the Dashboard for the
 month and for November seen from December, the command palette's
 `fetchCommandSearchData`, the assistant's debts table and the Telegram
-report's `loadDebtsAsOf`) and the Telegram report builder
+report's `loadDebtsAsOf`), the bar stock (the stock value at November's end on
+the Dashboard, seen from December and as December's comparison, and in
+Telegram; units sold, sales and cost of goods through `loadProductSales` and
+the assistant's product_sales table; stock purchases on Stock Purchase through
+`loadPurchaseSpendingRows` for the month and a day, against Reports, the
+Dashboard, the Monthly and Daily Report and Telegram's day; low stock on the
+Dashboard, in Telegram and in the assistant's stock table) and the Telegram
+report builder
 (its image renderer mocked to capture the figures). Each figure is held to one
 value on every surface and to its pinned number, to the tiyin: one product
 costs a fraction of a sum, and a surface that adds the month in another order
@@ -430,6 +437,39 @@ principal) and debt payments received stay in the period-ledger reads (the
 snapshots, `sumDebtIncome`); the Dashboard's day sheet counts the first and
 Reports' day the second (D8). The two inserts (a debt, a payment) stay on the
 Debts page; the ledgers are append-only and no write changed.
+
+**Inventory.** `src/lib/calculations/inventoryView.ts` computes the bar's
+stock value once, on one of two bases that are never mixed (decision D3, still
+open): `buildInventoryValue({ basis: 'live' })` is the catalog's current stock
+at its current cost (the Dashboard's running month), `{ basis: 'counted' }`
+each product's latest saved closing count on or before a day, however old, at
+the cost saved with it (a past month on the Dashboard, its "last month"
+comparison, and the Telegram report). Saved counts are read as saved, never
+recomputed. The same file holds the one `productsNeedingEarlierCounts` (the
+products whose latest count is older than the window a surface read),
+`latestCountPerProduct` and the Dashboard's `lowStockAlertCount`.
+`src/lib/repositories/inventory.ts` holds the stock reads that sat in a page,
+a component or a report: the catalog behind the stock value and its older
+counts (`fetchInventoryCatalog`, `fetchCountsBefore`, 100 ids a read), the
+Dashboard fallback's counts and active catalog, the deactivated products still
+holding stock, the low-stock rows and the assistant's stock list, a day's
+giveaways and adjustments (Telegram), the write-off ledger
+(`fetchStockAdjustmentRows`), one product's saved adjustment
+(`fetchSavedAdjustment`: Write-offs and Closing Stock before a save, the
+write-off notice route after it) and Stock Purchase's history page, spending
+rows and filter catalog. `src/lib/usecases/inventory.ts`:
+`loadEarlierInventoryCounts` (the Dashboard keeps each product's latest, the
+Telegram report every one; each keeps its own failure rule),
+`loadProductSales` (Products and Stock Purchase, over
+`supabase/barProductSales.ts`), `loadStockAdjustments` (Write-offs and
+Reports' Write-offs tab), `loadStockProducts` (the assistant) and Stock
+Purchase's `loadPurchasePage`, `loadPurchaseSpendingRows`,
+`loadPurchaseFilterProducts`. The closing sheet, the opening balances and the
+catalog lists keep their readers in `src/lib/supabase`
+(`closingStockQueries.ts`, `stockOpeningBalances.ts`, `products.ts`,
+`commandSearch.ts`). No write moved: `save_closing_stock_counts`,
+`record_stock_write_off`, `record_stock_purchase`, `delete_stock_purchase` and
+the product edits stay where they are.
 
 ## Localization
 

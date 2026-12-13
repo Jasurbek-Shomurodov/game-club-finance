@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { canAccessFeature } from '@/lib/permissions';
 import type { UserRole } from '@/types';
+import { fetchSavedAdjustment } from '@/lib/repositories/inventory';
 import { parseSavedStockAdjustmentState, rowStockAdjustment, savedStockAdjustmentState, stockAdjustmentStateChanged } from '@/lib/stockWriteOffs';
 import { actorName } from '@/lib/telegram/actorName';
 import { sendClubNotice } from '@/lib/telegram/entryChangeNotification';
@@ -45,13 +46,7 @@ export async function POST(request: Request) {
     return Response.json({ failure: 'forbidden' }, { status: 403 });
   }
 
-  const { data: count, error } = await supabase
-    .from('daily_stock_counts')
-    .select('adjustment_quantity, adjustment_reason, adjustment_recorded_at, cost_price, products(name)')
-    .eq('club_id', clubId)
-    .eq('date', date)
-    .eq('product_id', productId)
-    .maybeSingle();
+  const { data: count, error } = await fetchSavedAdjustment(supabase, clubId, { date, productId, withProduct: true });
   if (error) {
     console.error('[stock-write-offs] lookup failed', { clubId, productId, date, error: error.message });
     return Response.json({ failure: 'failed' }, { status: 500 });

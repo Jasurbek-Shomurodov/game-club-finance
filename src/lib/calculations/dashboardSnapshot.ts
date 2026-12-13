@@ -1,9 +1,7 @@
 import type { Product } from '@/types';
 import {
   buildPeriodTrend,
-  calculateDashboardInventoryValue,
   calculateDashboardTotals,
-  calculateInventoryValueFromLatestStockCounts,
   emptyDashboardTotals,
   getDashboardComparisonRange,
   getDashboardRange,
@@ -24,57 +22,12 @@ import {
 import type { AnalysisLedgers } from './financialAnalysis';
 import { summarizeDebtors, type DashboardDebtor } from './dashboardAttention';
 import { debtsStillOwed, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
+import { buildInventoryValue, lowStockAlertCount } from './inventoryView';
 import { monthRange, previousYearMonth } from '@/lib/utils';
 import type { ReserveMove } from './reserveMoves';
 
 // The debt rows and the as-of rule live in the debts view; re-exported for the snapshot's readers.
 export { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
-
-/** A catalog row as the stock value needs it: deactivated and deleted products included. */
-export interface InventoryCatalogRow {
-  id: string;
-  tracks_inventory?: boolean | null;
-  deleted_at?: string | null;
-}
-
-function dayBefore(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  day.setUTCDate(day.getUTCDate() - 1);
-  return day.toISOString().slice(0, 10);
-}
-
-/**
- * Products with no count in the comparison window that may still hold stock
- * value at its end: their latest count is older (a deactivated product is
- * never counted again). Untracked products and ones deleted before the window
- * (stock is zero from the deletion day; the extra day covers the business-day
- * start hour) are left out. The same rule as the Telegram report.
- */
-export function productsNeedingEarlierCounts(
-  catalog: readonly InventoryCatalogRow[],
-  windowRows: ReadonlyArray<{ product_id: string; date: string }>,
-  window: { from: string; to: string },
-): string[] {
-  const covered = new Set(
-    windowRows.filter((row) => row.date >= window.from && row.date <= window.to).map((row) => row.product_id),
-  );
-  const deletedBefore = dayBefore(window.from);
-  return catalog
-    .filter((product) => product.tracks_inventory !== false
-      && !(product.deleted_at && product.deleted_at.slice(0, 10) < deletedBefore)
-      && !covered.has(product.id))
-    .map((product) => product.id);
-}
-
-/** Each product's latest count by date; on a tie the first row seen stays. */
-export function latestCountPerProduct(rows: readonly InventorySnapshotRow[]): InventorySnapshotRow[] {
-  const latest = new Map<string, InventorySnapshotRow>();
-  for (const row of rows) {
-    const found = latest.get(row.product_id);
-    if (!found || row.date > found.date) latest.set(row.product_id, row);
-  }
-  return [...latest.values()];
-}
 
 export interface DashboardStockPurchaseRow extends StockPurchaseCostRow {
   id: string;
@@ -270,13 +223,14 @@ export function buildDashboardDataFromSnapshot({
   // Every count the values may need: the snapshot's windows plus older latest counts.
   const inventoryRows = [...payload.inventoryRows, ...(payload.earlierInventoryRows ?? [])];
 
+  // Stock value counts deactivated products too; the restock list below does not.
+  const valueProducts = [...payload.products, ...(payload.inactiveStockProducts ?? [])];
   const liveTotals = calculateDashboardTotals(
     cashRows,
     stockRows,
     purchaseRows,
     expenseRows,
-    // Stock value counts deactivated products too; the restock list below does not.
-    [...payload.products, ...(payload.inactiveStockProducts ?? [])],
+    valueProducts,
     rangeDebts,
     debtPaymentRows,
     activeDebts,
@@ -284,13 +238,11 @@ export function buildDashboardDataFromSnapshot({
   );
   const totals = {
     ...liveTotals,
-    inventoryValue: calculateDashboardInventoryValue(
-      period,
-      liveTotals.inventoryValue,
-      inventoryRows,
-      range,
-      businessDayStartHour,
-    ),
+    // The running month shows live stock; a past month each product's latest count on or before its
+    // end, however old: a deactivated product is never counted again but still holds its stock (D3).
+    inventoryValue: period === 'lastMonth'
+      ? buildInventoryValue({ basis: 'counted', rows: inventoryRows, asOf: range.to, businessDayStartHour })
+      : buildInventoryValue({ basis: 'live', products: valueProducts }),
   };
   const previousTotals = calculateDashboardTotals(
     previousCashRows,
@@ -341,17 +293,10 @@ export function buildDashboardDataFromSnapshot({
     previousTotals,
     comparison,
     // Each product's latest count on or before last month's end, however old (as the Telegram report).
-    inventoryComparisonValue: calculateInventoryValueFromLatestStockCounts(
-      inventoryRows.filter((row) => row.date <= inventoryComparisonRange.to),
-      inventoryComparisonRange.to,
-      businessDayStartHour,
-    ),
+    inventoryComparisonValue: buildInventoryValue({ basis: 'counted', rows: inventoryRows, asOf: inventoryComparisonRange.to, businessDayStartHour }),
     hasInventoryComparisonData: inventoryComparisonRows.length > 0,
     trend: buildPeriodTrend(range, cashRows, stockRows, rangeDebts),
-    lowStockCount: payload.products.filter(
-      (product) => product.tracks_inventory !== false
-        && product.current_stock <= (product.low_stock_threshold ?? 5),
-    ).length,
+    lowStockCount: lowStockAlertCount(payload.products),
     stockProducts: payload.products.map((product) => ({
       id: product.id,
       name: product.name,

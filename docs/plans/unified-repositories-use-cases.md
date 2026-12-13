@@ -408,6 +408,15 @@ assistant, command search.
 'live' | 'counted' })`; one `productsNeedingEarlierCounts`. Each surface
 passes the basis it uses today (D3).
 
+Built as: the basis is chosen in the pure `buildInventoryValue`
+(`calculations/inventoryView.ts`), because both surfaces already hold the rows
+(the Dashboard snapshot, the Telegram window) and a `loadInventoryValue` would
+read them again; the use case gives what they lacked, `loadEarlierInventoryCounts`.
+The slice also moved the other stock reads that sat in pages, components and
+the report (the write-off ledger, saved adjustments, Stock Purchase's history,
+spending and filter catalog, the assistant's stock list, Telegram's low-stock,
+giveaway and write-off rows) into `repositories/inventory.ts`.
+
 ### Slices 8a and 8b: Telegram and owner bot ledger reads
 
 Replace `windowed()` table reads and `ownerBot/day.ts:60-63` with
@@ -432,6 +441,7 @@ Remaining page reads move or are documented as non-finance exemptions;
 | D6 | One rounding rule for money (2 decimals vs whole sums)? | all |
 | D7 | A debt row read twice: `debtsOpenAsOf` counts it once, Telegram's `calculateOutstandingDebtsAsOf` twice (latent, no such rows today). One rule? | 6 |
 | D8 | A day's Game Club income: the Dashboard day sheet counts a debt written that day, Reports' day counts the debt payments received. Which should a day show? | 3, 6 |
+| D9 | Low stock: the Dashboard's alert count (`lowStockAlertCount`: `current_stock <= low_stock_threshold ?? 5`) and the low-stock list (`listLowStockProducts`: Telegram, the assistant, the restock list; any product at or below zero, an unreadable threshold read as 5) agree on every threshold of 0 and up, but not for an out-of-stock product with a negative threshold or a non-numeric threshold (latent, no such rows today). One rule? | 7 |
 
 ## 6. Cross-cutting risks
 

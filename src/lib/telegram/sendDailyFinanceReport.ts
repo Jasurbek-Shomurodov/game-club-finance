@@ -5,6 +5,9 @@ import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
 import { loadReserve } from '@/lib/usecases/reserve';
 import { fetchMonthOwnerWithdrawals } from '@/lib/repositories/ownerProfit';
 import { loadDebtsAsOf } from '@/lib/usecases/debts';
+import { loadEarlierInventoryCounts } from '@/lib/usecases/inventory';
+import { fetchAdjustmentRowsOn, fetchGiveawayRowsOn, fetchInventoryCatalog, fetchLowStockProductRows } from '@/lib/repositories/inventory';
+import type { InventoryCatalogRow } from '@/lib/calculations/inventoryView';
 import type { CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { formatDateOnly } from '../formatters';
@@ -184,16 +187,9 @@ export async function getLowStockProductRows(
   clubId: string,
 ): Promise<LowStockProductInput[] | undefined> {
   try {
-    const { data, error } = await fetchAllRows<LowStockProductInput>(() =>
-      supabase
-        .from('products')
-        .select('name,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted')
-        .eq('club_id', clubId)
-        .eq('is_active', true)
-        .order('id', { ascending: true }),
-    );
+    const { data, error } = await fetchLowStockProductRows(supabase, clubId);
     if (error) throw error;
-    return (data ?? []) as LowStockProductInput[];
+    return data ?? [];
   } catch (error) {
     console.error('[telegram/daily-finance] low-stock products unavailable; omitting section:', error);
     return undefined;
@@ -255,17 +251,9 @@ export async function getPromoGiveawayRows(
   businessDate: string,
 ): Promise<DailyFinanceGiveawayRow[] | undefined> {
   try {
-    const { data, error } = await fetchAllRows<DailyFinanceGiveawayRow>(() =>
-      supabase
-        .from('daily_stock_counts')
-        .select('product_id,giveaway_quantity,giveaway_cost,products(name),promotions(name)')
-        .eq('club_id', clubId)
-        .eq('date', businessDate)
-        .gt('giveaway_quantity', 0)
-        .order('product_id', { ascending: true }),
-    );
+    const { data, error } = await fetchGiveawayRowsOn(supabase, clubId, businessDate);
     if (error) throw error;
-    return (data ?? []) as DailyFinanceGiveawayRow[];
+    return data ?? [];
   } catch (error) {
     console.error('[telegram/daily-finance] promo giveaways unavailable; omitting section:', error);
     return undefined;
@@ -282,17 +270,9 @@ export async function getStockWriteOffRows(
   businessDate: string,
 ): Promise<DailyFinanceWriteOffRow[] | undefined> {
   try {
-    const { data, error } = await fetchAllRows<DailyFinanceWriteOffRow>(() =>
-      supabase
-        .from('daily_stock_counts')
-        .select('product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
-        .eq('club_id', clubId)
-        .eq('date', businessDate)
-        .neq('adjustment_quantity', 0)
-        .order('product_id', { ascending: true }),
-    );
+    const { data, error } = await fetchAdjustmentRowsOn(supabase, clubId, businessDate);
     if (error) throw error;
-    return (data ?? []) as DailyFinanceWriteOffRow[];
+    return data ?? [];
   } catch (error) {
     console.error('[telegram/daily-finance] stock write-offs unavailable; omitting section:', error);
     return undefined;
@@ -467,88 +447,31 @@ async function getClub(supabase: SupabaseClient, clubId: string): Promise<ClubRo
 /** One stock-count row carrying both the sales and the inventory columns. */
 type StockWindowRow = StockCountRow & InventorySnapshotRow;
 
-/** A catalog row as the warehouse value needs it: archived and deleted products included. */
-export interface InventoryProductRow {
-  id: string;
-  tracks_inventory?: boolean | null;
-  deleted_at?: string | null;
-}
-
-/** Product ids per `.in()` read, so the request URL stays short. */
-const PRODUCT_ID_CHUNK = 100;
-
 /**
- * Products whose latest count on or before `asOf` is older than the window
- * the report already read (from `windowFrom`). The warehouse value takes
- * each product's latest count, so a product counted only before the window
- * (archived, or counted rarely) would otherwise drop out. Products that hold
- * no stock value on `asOf` are left out: untracked ones, and ones deleted
- * well before the window (their stock is zero from the deletion day on; the
- * extra day covers the business-day start hour).
- */
-export function productsNeedingEarlierCounts(
-  products: readonly InventoryProductRow[],
-  windowRows: ReadonlyArray<{ product_id: string; date: string }>,
-  windowFrom: string,
-  asOf: string,
-): string[] {
-  const covered = new Set(windowRows.filter((row) => row.date <= asOf).map((row) => row.product_id));
-  const deletedBefore = addDaysIso(windowFrom, -1);
-  return products
-    .filter((product) => product.tracks_inventory !== false
-      && !(product.deleted_at && product.deleted_at.slice(0, 10) < deletedBefore)
-      && !covered.has(product.id))
-    .map((product) => product.id);
-}
-
-/**
- * Every saved count before `before` for the given products, so the warehouse
- * value sees each product's latest count however old. A failure keeps the
- * value to the counts already read; it never blocks the report.
+ * The counts before the report window the warehouse value needs, so it sees
+ * each product's latest count however old (`loadEarlierInventoryCounts`, every
+ * one read oldest first). A failure keeps the value to the counts already
+ * read; it never blocks the report.
  */
 async function getEarlierInventoryRows(
   supabase: SupabaseClient,
   clubId: string,
-  productIds: string[],
-  before: string,
+  catalog: Promise<InventoryCatalogRow[]>,
+  windowRows: ReadonlyArray<{ product_id: string; date: string }>,
+  window: { from: string; to: string },
 ): Promise<InventorySnapshotRow[]> {
-  if (productIds.length === 0) return [];
   try {
-    const chunks: string[][] = [];
-    for (let index = 0; index < productIds.length; index += PRODUCT_ID_CHUNK) {
-      chunks.push(productIds.slice(index, index + PRODUCT_ID_CHUNK));
-    }
-    const results = await Promise.all(chunks.map((ids) => fetchAllRows<InventorySnapshotRow>(() =>
-      supabase
-        .from('daily_stock_counts')
-        .select('product_id,date,closing_stock,cost_price,products(tracks_inventory,deleted_at)')
-        .eq('club_id', clubId)
-        .in('product_id', ids)
-        .lt('date', before)
-        .order('date', { ascending: true })
-        .order('product_id', { ascending: true }),
-    )));
-    const error = results.find((result) => result.error)?.error;
-    if (error) throw error;
-    return results.flatMap((result) => (result.data ?? []) as InventorySnapshotRow[]);
+    return await loadEarlierInventoryCounts(supabase, clubId, { catalog, windowRows, window, latestOnly: false });
   } catch (error) {
     console.error('[telegram/daily-finance] earlier stock counts unavailable; using the report window only:', error);
     return [];
   }
 }
 
-/** The club's whole catalog for the warehouse value; a failure reads no earlier counts. */
-async function getInventoryProductRows(supabase: SupabaseClient, clubId: string): Promise<InventoryProductRow[]> {
+/** The club's whole catalog for the warehouse value (`fetchInventoryCatalog`); a failure reads no earlier counts. */
+async function getInventoryProductRows(supabase: SupabaseClient, clubId: string): Promise<InventoryCatalogRow[]> {
   try {
-    const { data, error } = await fetchAllRows<InventoryProductRow>(() =>
-      supabase
-        .from('products')
-        .select('id,tracks_inventory,deleted_at')
-        .eq('club_id', clubId)
-        .order('id', { ascending: true }),
-    );
-    if (error) throw error;
-    return (data ?? []) as InventoryProductRow[];
+    return await fetchInventoryCatalog(supabase, clubId);
   } catch (error) {
     console.error('[telegram/daily-finance] products unavailable; using the report window only for stock value:', error);
     return [];
@@ -658,8 +581,9 @@ export async function buildDailyFinanceTelegramReport(
   const earlierInventoryRows = await getEarlierInventoryRows(
     supabase,
     clubId,
-    productsNeedingEarlierCounts(await inventoryProductsPromise, incomeStockRows, incomeFrom, previousMonthRange.to),
-    incomeFrom,
+    inventoryProductsPromise,
+    incomeStockRows,
+    { from: incomeFrom, to: previousMonthRange.to },
   );
   const inventoryHistory: InventorySnapshotRow[] = [...earlierInventoryRows, ...incomeStockRows];
   const day = <T extends { date: string }>(rows: T[]) => inRange(rows, businessDate, businessDate);

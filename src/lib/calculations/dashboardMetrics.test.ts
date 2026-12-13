@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { buildInventoryValue } from './inventoryView';
 import {
   withRunningDailyAverages,
   buildDailySalesLines,
   buildPeriodTrend,
   calculateAverageDailyIncome,
   calculateAverageWeeklyIncome,
-  calculateDashboardInventoryValue,
   calculateDashboardTotals,
   calculateGameClubDayByPaymentMethod,
   calculateGameClubMoneyLeftByPaymentMethod,
@@ -296,7 +296,7 @@ describe('dashboard metrics', () => {
     expect(calculateInventoryValueFromLatestStockCounts(upTo('2026-11-22'), '2026-11-22')).toBe(136_000);
     expect(calculateInventoryValueFromLatestStockCounts(rows, '2026-11-23')).toBe(40_000);
     expect(calculateInventoryValueFromLatestStockCounts(rows, '2026-11-30')).toBe(40_000);
-    expect(calculateDashboardInventoryValue('lastMonth', 0, rows, { from: '2026-11-01', to: '2026-11-30' })).toBe(40_000);
+    expect(buildInventoryValue({ basis: 'counted', rows, asOf: '2026-11-30' })).toBe(40_000);
   });
 
   it('dates a deletion in Tashkent time, not UTC', () => {
@@ -317,7 +317,7 @@ describe('dashboard metrics', () => {
     }];
     expect(calculateInventoryValueFromLatestStockCounts(rows, '2026-11-23', 6)).toBe(0);
     expect(calculateInventoryValueFromLatestStockCounts(rows, '2026-11-22', 6)).toBe(5_000);
-    expect(calculateDashboardInventoryValue('lastMonth', 0, rows, { from: '2026-11-01', to: '2026-11-23' }, 6)).toBe(0);
+    expect(buildInventoryValue({ basis: 'counted', rows, asOf: '2026-11-23', businessDayStartHour: 6 })).toBe(0);
     // A midnight start keeps it on the 24th.
     expect(calculateInventoryValueFromLatestStockCounts(rows, '2026-11-23', 0)).toBe(5_000);
   });
@@ -336,8 +336,8 @@ describe('dashboard metrics', () => {
     ];
     const july = { from: '2026-07-01', to: '2026-07-31' };
 
-    expect(calculateDashboardInventoryValue('month', 99_000, rows, july)).toBe(99_000);
-    expect(calculateDashboardInventoryValue('lastMonth', 99_000, rows, july)).toBe(55_500);
+    // The month's end leaves out the 1 August count; the running month's live value is the Dashboard's (dashboardSnapshot.test.ts).
+    expect(buildInventoryValue({ basis: 'counted', rows, asOf: july.to })).toBe(55_500);
   });
 
   it('excludes made-to-order products from current and historical inventory value', () => {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ExpenseRow } from '../calculations/dashboardMetrics';
+import { productsNeedingEarlierCounts } from '../calculations/inventoryView';
 import {
   buildDailyFinanceTelegramReport,
   dailyReportRunDateIso,
@@ -11,7 +12,6 @@ import {
   getPromoGiveawayRows,
   getReportMoneyChecks,
   nextDailyReportBusinessDateIso,
-  productsNeedingEarlierCounts,
   sendTelegramMessage,
   sendTelegramPhoto,
   sendTelegramPhotoAlbum,
@@ -359,7 +359,7 @@ describe('buildDailyFinanceTelegramReport shortages charged to employees (215)',
   });
 });
 
-describe('productsNeedingEarlierCounts', () => {
+describe('productsNeedingEarlierCounts (the report window, as the report reads it)', () => {
   const windowRows = [
     { product_id: 'cola', date: '2026-08-10' },
     { product_id: 'chips', date: '2026-09-02' },
@@ -376,7 +376,7 @@ describe('productsNeedingEarlierCounts', () => {
       { id: 'gone', tracks_inventory: true, deleted_at: '2026-06-01T09:00:00Z' },
       // Deleted inside the window: still worth something before that day.
       { id: 'later-gone', tracks_inventory: true, deleted_at: '2026-08-20T09:00:00Z' },
-    ], windowRows, '2026-07-09', '2026-08-31')).toEqual(['chips', 'archived', 'later-gone']);
+    ], windowRows, { from: '2026-07-09', to: '2026-08-31' })).toEqual(['chips', 'archived', 'later-gone']);
   });
 });
 

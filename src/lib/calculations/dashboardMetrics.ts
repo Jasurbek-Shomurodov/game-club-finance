@@ -766,24 +766,6 @@ export function calculateInventoryValueFromLatestStockCounts(
   );
 }
 
-export function calculateDashboardInventoryValue(
-  period: DashboardPeriod,
-  liveInventoryValue: number,
-  rows: InventorySnapshotRow[],
-  range: { from: string; to: string },
-  businessDayStartHour = 0,
-): number {
-  if (period !== 'lastMonth') return liveInventoryValue;
-
-  // Each product's latest count on or before the month's end, however old: a deactivated
-  // product is never counted again but still holds its stock.
-  return calculateInventoryValueFromLatestStockCounts(
-    rows.filter((row) => row.date <= range.to),
-    range.to,
-    businessDayStartHour,
-  );
-}
-
 export function percentChange(current: number, previous: number): number | null {
   if (!previous) return null;
   return Math.round(((current - previous) / Math.abs(previous)) * 100);

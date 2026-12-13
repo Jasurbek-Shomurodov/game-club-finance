@@ -8,7 +8,6 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
 import { runWithJwtTimingRetry } from '@/lib/supabase/authRetry';
-import { fetchAllRows } from '@/lib/supabase/pagination';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
@@ -49,7 +48,13 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { canAccessFeature, canReadStockCounts } from '@/lib/permissions';
-import { fetchBarProductSales } from '@/lib/supabase/barProductSales';
+import {
+  loadProductSales,
+  loadPurchaseFilterProducts,
+  loadPurchasePage,
+  loadPurchaseSpendingRows,
+} from '@/lib/usecases/inventory';
+import type { StockPurchaseWithProduct } from '@/lib/repositories/inventory';
 import {
   buildProductSalesSummary,
   buildPurchaseSuggestions,
@@ -116,16 +121,14 @@ import {
 } from '@/lib/calculations/purchaseHistory';
 import { PurchaseHistoryFilterBar } from '@/components/stock-purchase/PurchaseHistoryFilters';
 import { PurchaseSpendingSummary } from '@/components/stock-purchase/PurchaseSpendingSummary';
-import { PAYMENT_METHODS, type EntryPaymentMethod, type Product, type StockPurchase } from '@/types';
+import { PAYMENT_METHODS, type EntryPaymentMethod, type Product } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
 import { SIDE_ICONS } from '@/components/sideIcons';
 
 const PURCHASES_PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
 
-interface PurchaseWithProduct extends StockPurchase {
-  products: { name: string; sale_price?: number | null } | null;
-}
+type PurchaseWithProduct = StockPurchaseWithProduct;
 
 function parseQuantity(value: string) {
   const parsed = parseInt(value, 10);
@@ -159,31 +162,6 @@ interface SpendingRows {
   rows: PurchaseSpendingRow[];
 }
 const EMPTY_SPENDING: SpendingRows = { clubId: null, rows: [] };
-
-/** The filter calls both purchase queries apply; each returns the same builder. */
-interface FilterablePurchaseRequest<Self> {
-  gte(column: string, value: string): Self;
-  lte(column: string, value: string): Self;
-  in(column: string, values: readonly string[]): Self;
-  or(filters: string): Self;
-}
-
-interface PurchaseScope {
-  bounds: { from: string; to: string } | null;
-  productIds: string[] | null;
-  paymentMethods: string[] | null;
-  /** The text search's `or` filter, or null when there is no search. */
-  search: string | null;
-}
-
-function narrowPurchases<R extends FilterablePurchaseRequest<R>>(request: R, scope: PurchaseScope): R {
-  let next = request;
-  if (scope.bounds) next = next.gte('date', scope.bounds.from).lte('date', scope.bounds.to);
-  if (scope.productIds) next = next.in('product_id', scope.productIds);
-  if (scope.paymentMethods) next = next.in('payment_method', scope.paymentMethods);
-  if (scope.search) next = next.or(scope.search);
-  return next;
-}
 
 /** Where a purchase's money came from: the bar till, or collected bar money (203). */
 type PurchasePaidFrom = 'till' | 'collected';
@@ -295,12 +273,7 @@ export default function StockPurchasePage() {
   const fetchFilterProducts = useCallback(async (): Promise<PurchaseFilterProduct[]> => {
     if (!selectedClubId) return NO_FILTER_PRODUCTS;
     const supabase = createClient();
-    const result = await runWithJwtTimingRetry(supabase, async () => fetchAllRows<PurchaseFilterProduct>(() => supabase
-      .from('products')
-      .select('id, name, category')
-      .eq('club_id', selectedClubId)
-      .order('name', { ascending: true })
-      .order('id', { ascending: true })));
+    const result = await runWithJwtTimingRetry(supabase, async () => loadPurchaseFilterProducts(supabase, selectedClubId));
     if (result.error) throw new Error(result.error.message);
     return result.data ?? NO_FILTER_PRODUCTS;
   }, [selectedClubId]);
@@ -361,10 +334,7 @@ export default function StockPurchasePage() {
     const { search, none } = await resolveSearch(supabase, selectedClubId, isCurrent);
     if (none) return { clubId: selectedClubId, rows: [] };
     // Every matching row, past Supabase's 1,000-row cap, so the totals are whole.
-    const result = await runWithJwtTimingRetry(supabase, async () => fetchAllRows<PurchaseSpendingRow>(() => narrowPurchases(
-      supabase.from('stock_purchases').select('date, quantity, cost_price').eq('club_id', selectedClubId),
-      { ...purchaseScope, search },
-    ).order('date', { ascending: false }).order('id', { ascending: false })));
+    const result = await runWithJwtTimingRetry(supabase, async () => loadPurchaseSpendingRows(supabase, selectedClubId, { ...purchaseScope, search }));
     if (result.error) throw new Error(result.error.message);
     return { clubId: selectedClubId, rows: result.data ?? [] };
   }, [purchaseScope, resolveSearch, selectedClubId]);
@@ -383,19 +353,10 @@ export default function StockPurchasePage() {
 
     const { data, error, count } = await runWithJwtTimingRetry(
       supabase,
-      async () => narrowPurchases(
-        supabase
-          .from('stock_purchases')
-          .select('*, products(name, sale_price)', { count: 'exact' })
-          .eq('club_id', selectedClubId),
-        { ...purchaseScope, search },
-      )
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .range(from, to),
+      async () => loadPurchasePage(supabase, selectedClubId, { ...purchaseScope, search }, { from, to }),
     );
     if (error) throw new Error(error.message);
-    return { clubId: selectedClubId, rows: (data as PurchaseWithProduct[]) ?? [], count: count ?? 0 };
+    return { clubId: selectedClubId, rows: data ?? [], count: count ?? 0 };
   }, [purchasePage, purchaseScope, resolveSearch, selectedClubId]);
   const purchasesQuery = useClubQuery(waitingForFilterProducts ? null : fetchPurchases, EMPTY_PURCHASE_PAGE);
   // A club switch clears the list at once; paging keeps the old rows dimmed.
@@ -453,7 +414,7 @@ export default function StockPurchasePage() {
   // the pace comes from. A failed sales read just leaves the suggestions out.
   const canSuggest = canWrite && canReadStockCounts(role, featureAccess);
   const loadSales = useCallback(async (): Promise<ProductSalesRow[]> => (
-    fetchBarProductSales(createClient(), selectedClubId, salesPeriodStart(businessToday, SUGGESTION_SALES_DAYS), businessToday)
+    loadProductSales(createClient(), selectedClubId, { from: salesPeriodStart(businessToday, SUGGESTION_SALES_DAYS), to: businessToday })
   ), [selectedClubId, businessToday]);
   const salesQuery = useClubQuery(selectedClubId && canSuggest ? loadSales : null, NO_SALES);
   const salesSummary = useMemo(

@@ -47,7 +47,7 @@ import {
 } from '@/lib/supabase/shortageCharges';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { createClient } from '@/lib/supabase/client';
-import { fetchAllRows } from '@/lib/supabase/pagination';
+import { loadStockAdjustments } from '@/lib/usecases/inventory';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { cn } from '@/lib/utils';
 import { formatCurrency, formatDateOnly, formatDateShort, formatNumber } from '@/lib/formatters';
@@ -133,17 +133,8 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     if (!clubId) return EMPTY;
     // refreshKey only re-runs the load; the query itself does not use it.
     void refreshKey;
-    const { data, error } = await fetchAllRows<StockWriteOffCountRow>(() => createClient()
-      .from('daily_stock_counts')
-      .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${canCharge ? 'sale_price,' : ''}products(name)`)
-      .eq('club_id', clubId)
-      .gte('date', from)
-      .lte('date', to)
-      .neq('adjustment_quantity', 0)
-      .order('date', { ascending: false })
-      .order('product_id', { ascending: true }));
-    if (error) throw error;
-    return data ?? EMPTY;
+    // The ledger's counts (`loadStockAdjustments`); the saved sale price only where a shortage can be charged.
+    return loadStockAdjustments(createClient(), clubId, { from, to, withSalePrice: canCharge });
   }, [clubId, from, to, refreshKey, canCharge]);
   const query = useClubQuery(clubId ? load : null, EMPTY);
   const summary = useMemo(() => summarizeStockAdjustments(query.data), [query.data]);

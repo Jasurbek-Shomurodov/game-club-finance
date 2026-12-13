@@ -3,10 +3,9 @@ import {
   buildDashboardDataFromSnapshot,
   debtsOpenAsOf,
   getDashboardSnapshotRanges,
-  latestCountPerProduct,
-  productsNeedingEarlierCounts,
   type DashboardSnapshotPayload,
 } from './dashboardSnapshot';
+import { latestCountPerProduct, productsNeedingEarlierCounts } from './inventoryView';
 
 const product = {
   id: 'cola',

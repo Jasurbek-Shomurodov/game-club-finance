@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { buildInventoryValue } from './inventoryView';
 import {
   buildPeriodTrend,
   calculateAverageDailyIncome,
   projectRangeIncome,
-  calculateDashboardInventoryValue,
   calculateDashboardTotals,
   calculateGameClubMoneyLeftByPaymentMethod,
   calculateInventoryValue,
@@ -232,12 +232,9 @@ describe('inventory value', () => {
     expect(calculateInventoryValueFromLatestStockCounts(rows, '2026-10-02')).toBe(57);
   });
 
-  it('uses last month counts only for the last-month period', () => {
-    const september = { from: '2026-09-01', to: '2026-09-30' };
+  it('values the counts on or before the month end only (a past month on the Dashboard)', () => {
     // Within September p6's latest count is 3 x 7.
-    expect(calculateDashboardInventoryValue('lastMonth', 12_345, rows, september)).toBe(71);
-    expect(calculateDashboardInventoryValue('month', 12_345, rows, september)).toBe(12_345);
-    expect(calculateDashboardInventoryValue('custom', 12_345, rows, september)).toBe(12_345);
+    expect(buildInventoryValue({ basis: 'counted', rows, asOf: '2026-09-30' })).toBe(71);
   });
 });
 

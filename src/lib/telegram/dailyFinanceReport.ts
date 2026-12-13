@@ -5,7 +5,6 @@ import {
   calculateDashboardTotals,
   calculateGameClubDayByPaymentMethod,
   calculateGameClubMoneyLeftByPaymentMethod,
-  calculateInventoryValueFromLatestStockCounts,
   getAverageIncomeDayCounts,
   percentChange,
   sumGameClubRows,
@@ -34,6 +33,7 @@ import { buildMoneyWhereabouts } from '../calculations/moneyWhereaboutsView';
 import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
 import { salaryCashOutForMonth } from '../calculations/salaries';
 import { calculateOutstandingDebtsAsOf } from '../calculations/debtsView';
+import { buildInventoryValue } from '../calculations/inventoryView';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -909,18 +909,17 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     previousAverageDayCount,
   );
   const businessDayStartHour = rows.businessDayStartHour ?? 0;
-  const previousInventoryValue = calculateInventoryValueFromLatestStockCounts(
-    rows.previousMonthInventoryRows ?? [],
-    previousMonthRange.to,
+  // Each product's latest closing count on or before the day, however old (`counted`: D3, the Dashboard's
+  // running month shows live stock instead).
+  const previousInventoryValue = buildInventoryValue({
+    basis: 'counted',
+    rows: rows.previousMonthInventoryRows ?? [],
+    asOf: previousMonthRange.to,
     businessDayStartHour,
-  );
+  });
   const inventoryValue = rows.inventoryRows === undefined
     ? dailyTotals.inventoryValue
-    : calculateInventoryValueFromLatestStockCounts(
-      rows.inventoryRows.filter((row) => row.date <= rows.businessDate),
-      rows.businessDate,
-      businessDayStartHour,
-    );
+    : buildInventoryValue({ basis: 'counted', rows: rows.inventoryRows, asOf: rows.businessDate, businessDayStartHour });
   const averageDailyGameClubIncome = calculateAverageDailyIncome(
     monthTotals.gameClubIncome,
     averageRevenueDayCount,

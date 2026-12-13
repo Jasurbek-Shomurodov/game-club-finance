@@ -56,7 +56,7 @@ import { moneyDetailsHref, stockPurchaseHref } from '@/lib/detailLinks';
 import { canAccessPath } from '@/lib/permissions';
 import { groupByCategory } from '@/lib/productSections';
 import { buildProductSalesSummary, salesPeriodStart, type ProductSalesRow } from '@/lib/calculations/productSales';
-import { fetchBarProductSales } from '@/lib/supabase/barProductSales';
+import { loadProductSales } from '@/lib/usecases/inventory';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { cn } from '@/lib/utils';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -139,7 +139,7 @@ export default function ProductsPage() {
   // Sales only decorate the catalog: a failed read leaves the columns empty.
   const fetchSales = useCallback(async (): Promise<ProductSalesRow[]> => {
     if (!selectedClubId) return NO_SALES;
-    return fetchBarProductSales(createClient(), selectedClubId, salesPeriodStart(businessToday, SALES_PERIOD_DAYS), businessToday);
+    return loadProductSales(createClient(), selectedClubId, { from: salesPeriodStart(businessToday, SALES_PERIOD_DAYS), to: businessToday });
   }, [selectedClubId, businessToday]);
   const salesQuery = useClubQuery(fetchSales, NO_SALES);
   const sales = useMemo(() => buildProductSalesSummary(products, salesQuery.data), [products, salesQuery.data]);

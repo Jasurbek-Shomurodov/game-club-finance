@@ -14,10 +14,10 @@ import { buildFinancialAnalysis, buildMonthlyAnalysis, type AnalysisLedgers } fr
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
 import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
-import { fetchAllRows } from '@/lib/supabase/pagination';
 import { loadMoneyReport } from '@/lib/usecases/moneyReport';
 import { loadReserve } from '@/lib/usecases/reserve';
 import { loadDebtRecords } from '@/lib/usecases/debts';
+import { loadStockProducts } from '@/lib/usecases/inventory';
 import {
   categoriesTable,
   checksTable,
@@ -36,7 +36,6 @@ import {
   RANGED_DATASETS,
   type AssistantDataset,
   type DataTable,
-  type StockInputRow,
 } from './datasets';
 import { datasetLinks, moneyCheckLinks, outlookLinks, upcomingLinks, type AssistantLink, type LinkAccess } from './links';
 import { clampMonths, resolveMonth, resolveRange, trendWindow } from './ranges';
@@ -301,16 +300,8 @@ export function createDatasetLoader(context: AssistantDataContext) {
         if (result.error || !result.data) throw new Error(result.error?.message ?? 'Product sales read failed');
         return { table: productSalesTable(result.data.stockCountRows), period: range };
       }
-      case 'stock': {
-        const result = await fetchAllRows<StockInputRow>(() => context.supabase
-          .from('products')
-          .select('name,category,sale_price,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted')
-          .eq('club_id', context.clubId)
-          .order('name', { ascending: true })
-          .order('id', { ascending: true }));
-        if (result.error) throw new Error(result.error.message);
-        return { table: stockTable(result.data ?? []) };
-      }
+      case 'stock':
+        return { table: stockTable(await loadStockProducts(context.supabase, context.clubId)) };
       case 'debts': {
         return { table: debtsTable(await loadDebtRecords(context.supabase, context.clubId, query.debtStatus ?? 'open')) };
       }
