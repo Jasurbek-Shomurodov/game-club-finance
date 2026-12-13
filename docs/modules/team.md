@@ -5,7 +5,7 @@
 | Routes | `/team`. No query parameters. |
 | Area and nav | Manage. Sidebar item "Team" (owners only) with the pending-requests count badge; tab row Team, Edit history (`SECTION_TABS.team`: `/team`, `/history`). Also in the command palette for owners. |
 | Who | Owners of the selected club only: `team` is an `ownerOnly` feature in `src/lib/permissions.ts`, so `canAccessPath` blocks other roles and the page itself shows "access denied" to them. |
-| Code | `src/app/(dashboard)/team/` (`TeamPageClient.tsx`, `useTeamMembers.ts`, `MemberAccessPanel.tsx`, `PendingRequestCard.tsx`, `AddAccessControls.tsx`, `TeamSkeleton.tsx`), `src/app/api/team/reject/route.ts`, `src/lib/team.ts`, `src/lib/permissions.ts`, `src/components/layout/usePendingTeamCount.ts`, `src/lib/activityNotices.ts` |
+| Code | `src/app/(dashboard)/team/` (`TeamPageClient.tsx`, `useTeamMembers.ts`, `MemberAccessPanel.tsx`, `PendingRequestCard.tsx`, `AddAccessControls.tsx`, `TeamSkeleton.tsx`), `src/app/api/team/reject/route.ts`, `src/lib/team.ts`, `src/lib/permissions.ts`, `src/components/layout/usePendingTeamCount.ts`, `src/lib/activityNotices.ts`; `src/lib/repositories/team.ts` (`fetchTeamRows`, `fetchPendingAccessCount`: the page's rows and the badge's count) |
 | Verified against | Commit `4ed28ef`, `2026-11-30` |
 
 ## Purpose

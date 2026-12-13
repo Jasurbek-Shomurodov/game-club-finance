@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AssistantError } from 'hoggish-assistant/server';
 import { createClient } from '@/lib/supabase/server';
-import { relatedClub } from '@/lib/supabase/memberships';
+import { fetchClubMembershipAccess, relatedClub } from '@/lib/supabase/memberships';
 import { canAccessFeature } from '@/lib/permissions';
 import type { Club, ClubMembership } from '@/types';
 import { ASSISTANT_LOCALES, type AssistantLocale } from './locales';
@@ -34,12 +34,7 @@ export async function authorizeAssistant(context: unknown): Promise<AssistantAcc
   if (!parsed.success) throw new AssistantError('INVALID_REQUEST');
   const { clubId, locale } = parsed.data;
 
-  const { data: membership, error } = await supabase
-    .from('club_memberships')
-    .select('role,feature_access,clubs(name,business_day_start_hour)')
-    .eq('club_id', clubId)
-    .eq('user_id', user.id)
-    .maybeSingle<Pick<ClubMembership, 'role' | 'feature_access' | 'clubs'>>();
+  const { data: membership, error } = await fetchClubMembershipAccess(supabase, clubId, user.id);
   if (error) {
     console.error('[assistant] membership lookup failed', { clubId, message: error.message });
     throw new AssistantError('SERVER_ERROR');

@@ -1,14 +1,6 @@
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { formatCurrency, formatDateOnly, formatDateShort, formatDollars } from '../formatters';
-import {
-  calculateAverageDailyIncome,
-  calculateDashboardTotals,
-  calculateGameClubDayByPaymentMethod,
-  calculateGameClubMoneyLeftByPaymentMethod,
-  getAverageIncomeDayCounts,
-  percentChange,
-  sumGameClubRows,
-} from '../calculations/dashboardMetrics';
+import { calculateGameClubMoneyLeftByPaymentMethod, sumGameClubRows } from '../calculations/dashboardMetrics';
 import type {
   DailyCashRow,
   ExpenseRow,
@@ -17,23 +9,19 @@ import type {
   StockPurchaseCostRow,
   ProductValueRow,
 } from '../calculations/dashboardMetrics';
-import { listLowStockProducts, STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN, stockWriteOffQuantity } from '../calculations/stock';
+import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN, stockWriteOffQuantity } from '../calculations/stock';
 import type { AnalysisLedgers } from '../calculations/financialAnalysis';
 import type { MoneyExchangeRow } from '../calculations/moneyExchanges';
 import type { MoneyLeftByPaymentMethod, PaymentMethodDayFlow } from '../calculations/dashboardMetrics';
-import { normalizePaymentMethods } from '../paymentMethods';
 import type { EntryPaymentMethod } from '@/types';
-import { buildDrillSankey, type DrillSankey } from '../calculations/sankeyDrill';
+import type { DrillSankey } from '../calculations/sankeyDrill';
 import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../calculations/analysisSeries';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { LowStockProduct, LowStockProductInput } from '../calculations/stock';
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
-import { summarizeCollectedMoney, type CollectedMoneyMove, type MoneyWhereabouts } from '../calculations/collectedMoney';
-import { buildMoneyWhereabouts } from '../calculations/moneyWhereaboutsView';
-import { listUncollectedDays, type UncollectedDay } from '../calculations/uncollectedDays';
+import type { CollectedMoneyMove, MoneyWhereabouts } from '../calculations/collectedMoney';
+import type { UncollectedDay } from '../calculations/uncollectedDays';
 import { salaryCashOutForMonth } from '../calculations/salaries';
-import { calculateOutstandingDebtsAsOf } from '../calculations/debtsView';
-import { buildInventoryValue } from '../calculations/inventoryView';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -664,7 +652,7 @@ function expenseName(row: ExpenseRow): string {
   return RUSSIAN_EXPENSE_CATEGORY_LABELS[row.category] ?? row.category;
 }
 
-function summarizeExpenseCategories(
+export function summarizeExpenseCategories(
   rows: ExpenseRow[],
   paymentSource: 'game_club' | 'bar',
 ): DailyFinanceExpenseCategory[] {
@@ -825,243 +813,6 @@ export function previousComparableMonthRangeIso(date: string): { from: string; t
   const prefix = `${previousMonthStart.getUTCFullYear()}-${String(previousMonthStart.getUTCMonth() + 1).padStart(2, '0')}`;
 
   return { from: `${prefix}-01`, to: `${prefix}-${String(comparableDay).padStart(2, '0')}` };
-}
-
-/** Customer debt still owed at the end of a day: the one formula, in the debts view (TG-R26). */
-export { calculateOutstandingDebtsAsOf };
-
-export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): DailyFinanceReportInput {
-  const monthRange = { from: monthStartIso(rows.businessDate), to: rows.businessDate };
-  const previousMonthRange = previousComparableMonthRangeIso(rows.businessDate);
-  const dailyDebtRows = rows.debtRows.filter((row) => row.date === rows.businessDate);
-  const monthDebtRows = rows.debtRows.filter(
-    (row) => Boolean(row.date && row.date >= monthRange.from && row.date <= monthRange.to),
-  );
-  const dailyDebtPaymentRows = (rows.debtPaymentRows ?? []).filter(
-    (row) => row.date === rows.businessDate,
-  );
-  const monthDebtPaymentRows = (rows.debtPaymentRows ?? []).filter(
-    (row) => row.date >= monthRange.from && row.date <= monthRange.to,
-  );
-  const movesIn = (range: { from: string; to: string }) => (rows.reserveMoves ?? [])
-    .filter((move) => move.date >= range.from && move.date <= range.to);
-  const dailyTotals = calculateDashboardTotals(
-    rows.cashRows,
-    rows.stockRows,
-    rows.stockPurchaseRows,
-    rows.expenseRows,
-    rows.productRows ?? [],
-    dailyDebtRows,
-    dailyDebtPaymentRows,
-    rows.debtRows,
-    movesIn({ from: rows.businessDate, to: rows.businessDate }),
-  );
-  const monthTotals = calculateDashboardTotals(
-    rows.monthCashRows ?? rows.cashRows,
-    rows.monthStockRows ?? rows.stockRows,
-    rows.monthStockPurchaseRows ?? rows.stockPurchaseRows,
-    rows.monthExpenseRows ?? rows.expenseRows,
-    [],
-    monthDebtRows,
-    monthDebtPaymentRows,
-    rows.debtRows,
-    movesIn(monthRange),
-  );
-  const previousMonthDebtRows = rows.debtRows.filter((row) =>
-    Boolean(row.date && row.date >= previousMonthRange.from && row.date <= previousMonthRange.to));
-  const previousMonthTotals = calculateDashboardTotals(
-    rows.previousMonthCashRows ?? [],
-    rows.previousMonthStockRows ?? [],
-    rows.previousMonthStockPurchaseRows ?? [],
-    rows.previousMonthExpenseRows ?? [],
-    [],
-    previousMonthDebtRows,
-    rows.previousMonthDebtPaymentRows ?? [],
-    rows.debtRows,
-    movesIn(previousMonthRange),
-  );
-  // Same day counts as the dashboard and financial analysis (latest cash entry or new debt).
-  const averageRevenueDayCount = getAverageIncomeDayCounts(monthRange, {
-    cashRows: rows.monthCashRows ?? rows.cashRows,
-    debtRows: monthDebtRows,
-    stockRows: [],
-  }).gameClub;
-  const previousAverageDayCount = getAverageIncomeDayCounts(previousMonthRange, {
-    cashRows: rows.previousMonthCashRows ?? [],
-    debtRows: previousMonthDebtRows,
-    stockRows: [],
-  }).gameClub;
-  // The bar counts its days through its own latest closing count, as on the dashboard.
-  const barDayCount = getAverageIncomeDayCounts(monthRange, {
-    cashRows: [],
-    debtRows: [],
-    stockRows: rows.monthStockRows ?? rows.stockRows,
-  }).bar;
-  const previousBarDayCount = getAverageIncomeDayCounts(previousMonthRange, {
-    cashRows: [],
-    debtRows: [],
-    stockRows: rows.previousMonthStockRows ?? [],
-  }).bar;
-  const averageDailyBarSales = calculateAverageDailyIncome(monthTotals.barSales, barDayCount);
-  const previousAverageDailyBarSales = calculateAverageDailyIncome(previousMonthTotals.barSales, previousBarDayCount);
-  const previousAverageDailyGameClubIncome = calculateAverageDailyIncome(
-    previousMonthTotals.gameClubIncome,
-    previousAverageDayCount,
-  );
-  const businessDayStartHour = rows.businessDayStartHour ?? 0;
-  // Each product's latest closing count on or before the day, however old (`counted`: D3, the Dashboard's
-  // running month shows live stock instead).
-  const previousInventoryValue = buildInventoryValue({
-    basis: 'counted',
-    rows: rows.previousMonthInventoryRows ?? [],
-    asOf: previousMonthRange.to,
-    businessDayStartHour,
-  });
-  const inventoryValue = rows.inventoryRows === undefined
-    ? dailyTotals.inventoryValue
-    : buildInventoryValue({ basis: 'counted', rows: rows.inventoryRows, asOf: rows.businessDate, businessDayStartHour });
-  const averageDailyGameClubIncome = calculateAverageDailyIncome(
-    monthTotals.gameClubIncome,
-    averageRevenueDayCount,
-  );
-  const monthToDateRevenue = monthTotals.gameClubIncome;
-  // PlayStation money over the same counted days as the club's daily average.
-  const averageDailyPlaystationIncome = calculateAverageDailyIncome(monthTotals.playstationIncome, averageRevenueDayCount);
-  const previousAverageDailyPlaystationIncome = calculateAverageDailyIncome(
-    previousMonthTotals.playstationIncome,
-    previousAverageDayCount,
-  );
-  const monthLedgers: AnalysisLedgers = {
-    cashRows: rows.monthCashRows ?? rows.cashRows,
-    stockRows: rows.monthStockRows ?? rows.stockRows,
-    purchaseRows: rows.monthStockPurchaseRows ?? rows.stockPurchaseRows,
-    expenseRows: rows.monthExpenseRows ?? rows.expenseRows,
-    debtRows: monthDebtRows,
-    debtPaymentRows: monthDebtPaymentRows,
-  };
-  const monthMoney = summarizeMonthMoney({
-    month: monthRange.from.slice(0, 7),
-    cashRows: rows.monthCashRows ?? rows.cashRows,
-    expenseRows: rows.monthExpenseRows ?? rows.expenseRows,
-    debtPaymentRows: monthDebtPaymentRows,
-    exchangeRows: rows.monthExchangeRows,
-    reserveMoves: movesIn(monthRange),
-    withdrawalRows: rows.withdrawalRows,
-  });
-  // Where the money is at the end of the report date, counted as Reports counts it (`buildMoneyWhereabouts`).
-  const whereabouts = rows.collectedMoves
-    ? buildMoneyWhereabouts({ day: rows.businessDate, left: monthMoney.byMethod, collectedMoves: rows.collectedMoves, reserve: rows.reserveHoldings ?? null })
-    : undefined;
-
-  return {
-    clubName: rows.clubName,
-    businessDateLabel: rows.businessDateLabel,
-    gameClubIncome: dailyTotals.gameClubIncome,
-    computerIncome: dailyTotals.computerIncome,
-    debtIncome: dailyTotals.debtIncome,
-    debtPaymentsReceived: dailyTotals.debtPaymentsCollected,
-    playstationIncome: dailyTotals.playstationIncome,
-    barSales: dailyTotals.barSales,
-    barCost: dailyTotals.barCost,
-    gameClubProfit: dailyTotals.gameClubIncome - dailyTotals.gameClubExpenses,
-    barProfit: dailyTotals.barSales - dailyTotals.barCost - dailyTotals.barExpenses,
-    stockPurchases: dailyTotals.stockPurchaseCost,
-    gameClubExpenses: dailyTotals.gameClubExpenses,
-    barExpenses: dailyTotals.barExpenses,
-    gameClubExpenseCategories: summarizeExpenseCategories(rows.expenseRows, 'game_club'),
-    barExpenseCategories: summarizeExpenseCategories(rows.expenseRows, 'bar'),
-    monthToDateRevenue,
-    gameClubMoneyLeft: monthTotals.gameClubMoneyLeft,
-    averageDailyGameClubIncome,
-    barMoneyLeft: monthTotals.barIncome,
-    inventoryValue,
-    averageDailyGameClubIncomeChange: percentChange(
-      averageDailyGameClubIncome,
-      previousAverageDailyGameClubIncome,
-    ),
-    barMoneyLeftChange: percentChange(monthTotals.barIncome, previousMonthTotals.barIncome),
-    inventoryValueChange: percentChange(inventoryValue, previousInventoryValue),
-    activeDebts: calculateOutstandingDebtsAsOf(
-      rows.debtRows,
-      rows.laterDebtPaymentRows ?? [],
-      rows.businessDate,
-    ),
-    monthBarSales: monthTotals.barSales,
-    monthGameClubProfit: monthTotals.gameClubIncome - monthTotals.gameClubExpenses,
-    monthBarProfit: monthTotals.barSales - monthTotals.barCost - monthTotals.barExpenses,
-    monthGameClubSankey: buildDrillSankey({ kind: 'gameClub' }, monthLedgers),
-    monthBarSankey: buildDrillSankey({ kind: 'bar' }, monthLedgers),
-    monthDailyGameClubIncome: buildDailyGameClubIncomeSeries(
-      rows.monthCashRows ?? rows.cashRows,
-      monthDebtRows,
-      monthRange,
-    ),
-    monthPlaystationIncome: monthTotals.playstationIncome,
-    averageDailyPlaystationIncome,
-    averageDailyPlaystationIncomeChange: percentChange(averageDailyPlaystationIncome, previousAverageDailyPlaystationIncome),
-    averageDailyBarSales,
-    averageDailyBarSalesChange: percentChange(averageDailyBarSales, previousAverageDailyBarSales),
-    monthDailyPlaystationIncome: buildDailyPlaystationIncomeSeries(rows.monthCashRows ?? rows.cashRows, monthRange),
-    lowStockProducts: rows.lowStockProductRows === undefined
-      ? undefined
-      : listLowStockProducts(rows.lowStockProductRows),
-    promoGiveaways: rows.giveawayRows === undefined
-      ? undefined
-      : summarizePromoGiveaways(rows.giveawayRows),
-    stockWriteOffs: rows.writeOffRows === undefined
-      ? undefined
-      : summarizeStockWriteOffsForReport(rows.writeOffRows),
-    stockCorrections: rows.writeOffRows === undefined
-      ? undefined
-      : summarizeStockCorrectionsForReport(rows.writeOffRows),
-    stockShortageCharges: rows.shortageCharges?.names.length ? rows.shortageCharges : undefined,
-    internetPaymentDueDate: rows.sendDate
-      ? internetPaymentDueDate(rows.sendDate, rows.internetPaymentDay)
-      : null,
-    monthMoney,
-    monthForecast: rows.forecastLedgers
-      ? buildReportMonthForecast(rows.businessDate, rows.forecastLedgers)
-      : undefined,
-    moneyChecks: rows.moneyChecks === undefined
-      ? undefined
-      : reportDayMoneyChecks(rows.moneyChecks, rows.businessDate),
-    dayByMethod: selectDayPaymentMethods(
-      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? []),
-      rows.enabledPaymentMethods ?? normalizePaymentMethods(undefined),
-    ),
-    // The till is each method's money left this month (Reports' cards) less what collections took out of it.
-    moneyWhereabouts: whereabouts?.summary ?? undefined,
-    collectedMoney: rows.collectedMoves ? reportCollectedMoney(rows.collectedMoves) : undefined,
-    uncollectedDays: rows.collectedMoves && whereabouts && rows.collectedDayDates
-      ? listUncollectedDays({
-        from: monthRange.from,
-        to: rows.businessDate,
-        cashRows: rows.monthCashRows ?? rows.cashRows,
-        expenseRows: rows.monthExpenseRows ?? rows.expenseRows,
-        debtPaymentRows: monthDebtPaymentRows,
-        exchangeRows: rows.monthExchangeRows,
-        collectedMoves: rows.collectedMoves,
-        reserveMoves: movesIn(monthRange),
-        collectedDates: rows.collectedDayDates,
-        // What "With the admin" holds per method: the days never add up to more.
-        tillHeld: whereabouts.tillByMethod,
-      })
-      : undefined,
-  };
-}
-
-/**
- * The month's collected money for the month image: the Game Club totals of the
- * same moves `moneyWhereabouts.collected` is what is left of.
- */
-function reportCollectedMoney(moves: readonly CollectedMoneyMove[]): DailyFinanceCollectedMoney {
-  const { collected, spent, toReserve, taken } = summarizeCollectedMoney(moves);
-  return {
-    collected: collected.total,
-    spent: spent.total,
-    toReserve: toReserve.total,
-    ...(taken.total ? { taken: taken.total } : {}),
-  };
 }
 
 export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput): string {

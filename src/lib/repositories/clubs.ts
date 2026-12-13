@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
 import { normalizeBusinessDayStartHour } from '@/lib/utils';
@@ -12,7 +12,8 @@ import type { EntryPaymentMethod } from '@/types';
  * move (13 December 2026, HEAD af742e9c), unchanged: one `clubs` row by id,
  * the same columns. The caller passes the client (the service role in the
  * crons and the bot). Nothing here writes; the settings page keeps its own
- * reads and writes.
+ * writes and reads its internet payment day through
+ * `fetchClubInternetPaymentDaySetting` (slice 9).
  */
 export type ClubsDb = Pick<SupabaseClient, 'from'>;
 
@@ -59,6 +60,25 @@ export async function fetchClubInternetPaymentDay(db: ClubsDb, clubId: string): 
   if (error) throw error;
   const day = Number((data as { internet_payment_day?: unknown } | null)?.internet_payment_day);
   return Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
+}
+
+/**
+ * The saved internet payment day as Settings shows it: the column as stored
+ * (null when unset), or the read's error, which Settings tells apart itself (a
+ * missing column before the migration hides the field; anything else is a
+ * failure). Moved from `SettingsPageClient.tsx` without a change (slice 9).
+ */
+export async function fetchClubInternetPaymentDaySetting(
+  db: ClubsDb,
+  clubId: string,
+): Promise<{ day: number | null; error: null } | { day: null; error: PostgrestError }> {
+  const { data, error } = await db
+    .from('clubs')
+    .select('internet_payment_day')
+    .eq('id', clubId)
+    .single();
+  if (error) return { day: null, error };
+  return { day: (data as { internet_payment_day?: number | null }).internet_payment_day ?? null, error: null };
 }
 
 /** The club's enabled payment methods, normalised (`normalizePaymentMethods`). Throws a failed read. */

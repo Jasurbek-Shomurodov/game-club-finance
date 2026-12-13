@@ -2,43 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
-import { fetchAllRows } from '@/lib/supabase/pagination';
-import { countPendingRequests, TEAM_CHANGED_EVENT } from '@/lib/team';
-
-type PendingProfileRow = { id: string; access_rejected_at?: string | null };
+import { fetchPendingAccessCount } from '@/lib/repositories/team';
+import { TEAM_CHANGED_EVENT } from '@/lib/team';
 
 /** Focus and visibility re-counts are skipped while a recent count is this fresh. */
 const FOCUS_REFRESH_MIN_INTERVAL_MS = 60_000;
 
-async function loadPendingCount() {
-  const supabase = createClient();
-  // Migration 149 counts in the database; the same rows, without downloading them.
-  const counted = await supabase.rpc('count_pending_access_requests');
-  if (!counted.error) return Number(counted.data ?? 0);
-  if (!isMissingDatabaseFunction(counted.error, 'count_pending_access_requests')) return null;
-
-  // Compatibility path until migration 149 reaches the database.
-  const profiles = (columns: string) => fetchAllRows<PendingProfileRow>(() => supabase
-    .from('profiles')
-    .select(columns)
-    .order('id') as never);
-
-  const [initialProfileRes, membershipRes] = await Promise.all([
-    profiles('id, access_rejected_at'),
-    fetchAllRows<{ user_id: string }>(() => supabase
-      .from('club_memberships')
-      .select('user_id')
-      .order('user_id')
-      .order('club_id')),
-  ]);
-  // Before 072 there is no rejection mark; every member-less profile is pending.
-  const profileRes = isMissingDatabaseColumn(initialProfileRes.error, 'access_rejected_at')
-    ? await profiles('id')
-    : initialProfileRes;
-  if (profileRes.error || membershipRes.error) return null;
-  return countPendingRequests(profileRes.data ?? [], membershipRes.data ?? []);
-}
+const loadPendingCount = async () => fetchPendingAccessCount(createClient());
 
 /**
  * Number of open access requests (people with no club access who were not

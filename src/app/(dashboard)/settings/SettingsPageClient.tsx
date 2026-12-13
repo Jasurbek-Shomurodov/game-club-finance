@@ -27,6 +27,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
 import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
+import { fetchClubInternetPaymentDaySetting } from '@/lib/repositories/clubs';
 import { useClub } from '@/components/layout/DashboardShell';
 import { useSignOut } from '@/components/layout/useSignOut';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
@@ -128,11 +129,7 @@ export function SettingsPageClient() {
     let cancelled = false;
 
     void (async () => {
-      const { data, error } = await createClient()
-        .from('clubs')
-        .select('internet_payment_day')
-        .eq('id', clubId)
-        .single();
+      const { day, error } = await fetchClubInternetPaymentDaySetting(createClient(), clubId);
       if (cancelled) return;
       if (error) {
         if (!isMissingDatabaseColumn(error, 'internet_payment_day')) {
@@ -142,7 +139,6 @@ export function SettingsPageClient() {
         setInternetPaymentDayState('unavailable');
         return;
       }
-      const day = (data as { internet_payment_day?: number | null }).internet_payment_day ?? null;
       setInternetPaymentDay(day);
       setSavedInternetPaymentDay(day);
       setInternetPaymentDayState('ready');

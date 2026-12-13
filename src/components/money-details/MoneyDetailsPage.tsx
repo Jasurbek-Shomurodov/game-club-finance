@@ -97,14 +97,6 @@ const DailyInOutChart = dynamic(
   { ssr: false, loading: () => <InOutChartSkeleton height={200} /> },
 );
 
-export function inRangeQuery<T extends { gte: (column: string, value: string) => T; lte: (column: string, value: string) => T }>(
-  query: T,
-  from: string,
-  to: string,
-): T {
-  return query.gte('date', from).lte('date', to);
-}
-
 const COLLECTED_ICONS: Record<MoneyDetailCollectedKey, LucideIcon> = {
   barSales: SIDE_ICONS.bar,
   cash: Banknote,

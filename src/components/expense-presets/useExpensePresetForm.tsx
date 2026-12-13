@@ -19,6 +19,7 @@ import { useClub } from '@/components/layout/DashboardShell';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { PAYMENT_METHODS, type EntryPaymentMethod } from '@/types';
 import { createClient } from '@/lib/supabase/client';
+import { fetchPresetTermsLocked } from '@/lib/supabase/expensePresets';
 import { announceActivity } from '@/lib/activityNotices';
 
 const SOURCES: ExpensePresetSource[] = ['game_club', 'bar'];
@@ -98,13 +99,7 @@ export function useExpensePresetForm({ clubId, presets, enabled, onSaved }: {
 
   /** Whether any expense already counts against the preset; on a failed read the fields stay locked. */
   async function checkTermsLocked(presetId: string) {
-    const { data, error } = await createClient()
-      .from('expenses')
-      .select('id')
-      .eq('club_id', clubId)
-      .eq('preset_id', presetId)
-      .limit(1);
-    const termsLocked = Boolean(error) || (data?.length ?? 0) > 0;
+    const termsLocked = await fetchPresetTermsLocked(createClient(), clubId, presetId);
     setForm((current) => (current?.id === presetId ? { ...current, termsLocked } : current));
   }
 

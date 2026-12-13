@@ -10,6 +10,7 @@ import { buildExchangeDeletedNotice, sendClubNotice } from '@/lib/telegram/entry
 import { notifyExchange, type ExchangeRow } from '@/lib/telegram/exchangeDelivery';
 import { isIsoDate } from '@/lib/telegram/sendDailyFinanceReport';
 import { exchangeErrorCode, exchangeErrorResponse } from './errors';
+import { lookupMoneyExchange, lookupMoneyExchangeForNotice } from '@/lib/repositories/entryLookups';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
@@ -54,12 +55,7 @@ export async function POST(request: Request) {
   if (recorded.error) return failure('record', context, recorded.error);
   const status = (Array.isArray(recorded.data) ? recorded.data[0] : recorded.data) as { created?: boolean } | null;
 
-  const { data: exchange, error: lookupError } = await supabase
-    .from('money_exchanges')
-    .select('*')
-    .eq('club_id', body.clubId)
-    .eq('id', body.id)
-    .maybeSingle();
+  const { data: exchange, error: lookupError } = await lookupMoneyExchange(supabase, body.clubId, body.id);
   if (lookupError) return failure('lookup', context, lookupError);
   if (!exchange) return exchangeErrorResponse('NOT_FOUND');
 
@@ -79,12 +75,7 @@ export async function DELETE(request: Request) {
   const exchangeId = body.exchangeId;
   const context = { clubId, exchangeId };
 
-  const { data: exchange, error: lookupError } = await supabase
-    .from('money_exchanges')
-    .select('date, from_method, to_method, from_amount, to_amount, comment, telegram_chat_id, telegram_message_id')
-    .eq('club_id', clubId)
-    .eq('id', exchangeId)
-    .maybeSingle();
+  const { data: exchange, error: lookupError } = await lookupMoneyExchangeForNotice(supabase, clubId, exchangeId);
   if (lookupError) return failure('lookup', context, lookupError);
   if (!exchange) return exchangeErrorResponse('NOT_FOUND');
 

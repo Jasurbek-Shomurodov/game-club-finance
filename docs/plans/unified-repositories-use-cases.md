@@ -10,6 +10,13 @@ Line numbers are from the tree on 13 December 2026 (HEAD `e133ff9`). The
 builder re-greps each call site before editing; the QA-fix slices
 (`docs/plans/qa-2026-12-12-fixes.md`) touch some of the same files.
 
+## Status (13 December 2026)
+
+Done. Slices 0, 1a, 1b, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6, 7, 8a and 8b shipped
+(f2441794 to 67e2790d); slices 3c and 9 close the plan. The open decisions
+of section 5 (D1 to D9) and the by-design difference B1 stay pinned in the
+agreement tests, not resolved.
+
 ## 0. Summary
 
 - The codebase already has an informal repository layer
@@ -361,11 +368,20 @@ fixture.
 `DailyReportPage.tsx:79-112`, `MonthlyReportPage.tsx`, `DailyCashPage.tsx`
 reads, `DailyCashMonthGlance.tsx:75`, `TestChecklistPage.tsx`.
 
-### Slice 3c: money details and analysis ledgers (about 400 lines)
+### Slice 3c: money details and analysis ledgers (about 400 lines) — done
 
 Money-details pages and `fetchAnalysisLedgers` callers go through
 `loadClubMoney` / `periodLedgers.ts`; page fallbacks deleted in favour of the
 repository fallback.
+
+Built as (with slice 9): `repositories/moneyDetails.ts` holds both pages'
+reads (the snapshot with their sections, the reserve moves, and the table
+fallback before 049, moved verbatim, so the fallback still leaves out
+`paid_from_reserve` as before: finding S2 of 30 November is not fixed here)
+and `usecases/moneyDetails.ts` (`loadGameClubMoneyDetails`,
+`loadBarMoneyDetails`) builds the rows. `fetchAnalysisLedgers` already sits in
+the repository layer (`src/lib/supabase/analysisLedgers.ts`) and its callers
+were moved in slices 5a and 8a.
 
 ### Slice 4a: reserve (about 450 lines)
 
@@ -424,10 +440,39 @@ Replace `windowed()` table reads and `ownerBot/day.ts:60-63` with
 unchanged. Check first whether the snapshot RPCs refuse the service role; if
 so the repository's table path is the service-role path.
 
-### Slice 9: close the ratchet (about 300 lines)
+### Slice 9: close the ratchet (about 300 lines) — done
 
 Remaining page reads move or are documented as non-finance exemptions;
 `ALLOWED` maps emptied; the ESLint rule on.
+
+Built as: every read an allowance held moved into the repository layer, each
+proven by a golden test against the old code copied verbatim
+(`repositories/slice9Reads.golden.test.ts`, `usecases/moneyDetails.golden.test.ts`):
+the money-details pages (slice 3c), the expense plan's terms lock, the closed
+days `closedDayCollect.ts` collects again, Settings' internet payment day, the
+Team page's rows, the Team badge's count, the shell's own profile, the
+assistant's access check, the API routes' lookups around their writes
+(`repositories/entryLookups.ts`, so R2 has no allowance) and the shortage
+charge notice's rows. The Telegram report's figure builder
+(`buildDailyFinanceReportInput`) moved to `usecases/telegramReportFigures.ts`,
+held by the Telegram golden test with the old builder as its oracle, and
+`sendDailyFinanceReport.ts` no longer re-exports the use case's getters. The
+guard's R1 is now an exact list of the writes outside the repository layer
+(file by file, call by call) plus three kept reads (the test checklist's
+cross-check, TCHK-R09; the Google integration's digest store and access
+checks); R3 adds `debtsStillOwed`, `calculateOutstandingDebtsAsOf`,
+`buildInventoryValue`, `lowStockAlertCount`, `buildOwnerProfitBalances` and
+`buildMoneyWhereabouts` and keeps Daily Cash (CASH-R08) and the test checklist.
+The view builders pages re-derive from rows they hold (`buildDebtsView`,
+`buildReserveView`, `buildOwnerProfitMonth`, `buildOwnerProfitHistory`,
+`buildPeriodMoneyWhereabouts`, `periodCollectedMoney`, `buildCollectedView`,
+`buildSalaryOverview`) and `namedDebtors` and `salaryCashOutForMonth` stay
+off the list (adding them would need new allowances). ESLint
+(`eslint.config.mjs`) flags a `.from().select()` chain, a read RPC and an R3
+figure import outside the allowed layers, with the guard's exceptions. The
+closing sheet, opening balances, product lists, command palette and Dashboard
+snapshot (with its table fallback) already read through `src/lib/supabase`
+readers, which count as repositories.
 
 ## 5. Decisions for the owner (each changes a displayed number)
 

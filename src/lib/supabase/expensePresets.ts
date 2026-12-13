@@ -56,3 +56,17 @@ export async function fetchPresetExpenses(
   }
   return (data ?? []).map((row) => ({ date: row.date, amount: Number(row.amount ?? 0), preset_id: row.preset_id }));
 }
+
+/**
+ * Whether any expense already counts against the preset, so its terms are
+ * locked. Fails closed: an unreadable answer locks them too.
+ */
+export async function fetchPresetTermsLocked(supabase: SupabaseClient, clubId: string, presetId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('expenses')
+    .select('id')
+    .eq('club_id', clubId)
+    .eq('preset_id', presetId)
+    .limit(1);
+  return Boolean(error) || (data?.length ?? 0) > 0;
+}

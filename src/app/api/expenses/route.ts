@@ -15,6 +15,7 @@ import { isIsoDate, sendTelegramMessage } from '@/lib/telegram/sendDailyFinanceR
 import { serverTodayIso } from '@/lib/utils';
 import { EXPENSE_PAYMENT_METHODS, type Expense, type ExpensePaymentMethod } from '@/types';
 import { expenseErrorCode, expenseErrorResponse } from './errors';
+import { lookupExpense } from '@/lib/repositories/entryLookups';
 
 const PAYMENT_SOURCES = ['game_club', 'bar'] as const;
 /** A reserve purchase in sums (155) is stored in cash: the column needs a method, the reserve has none. */
@@ -252,12 +253,7 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (error) return failure('insert', context, error);
     if (!data) {
-      const { data: existing, error: existingError } = await supabase
-        .from('expenses')
-        .select('*')
-        .eq('club_id', body.clubId)
-        .eq('id', body.id)
-        .maybeSingle();
+      const { data: existing, error: existingError } = await lookupExpense(supabase, body.clubId, body.id);
       if (existingError) return failure('retry lookup', context, existingError);
       if (!existing || !sameExpense(existing, row)) return expenseErrorResponse('REQUEST_CONFLICT');
       return Response.json({ expense: existing, created: false, notificationQueued: false }, { status: 200 });
@@ -294,12 +290,8 @@ export async function DELETE(request: Request) {
   if (membershipError) return failure('membership lookup', context, membershipError);
   if (membership?.role !== 'owner') return expenseErrorResponse('FORBIDDEN');
 
-  const { data: expense, error: expenseError } = await supabase
-    .from('expenses')
-    .select('*') // Includes the optional salary link; also works before migration 059.
-    .eq('club_id', clubId)
-    .eq('id', expenseId)
-    .maybeSingle();
+  // Every column: includes the optional salary link; also works before migration 059.
+  const { data: expense, error: expenseError } = await lookupExpense(supabase, clubId, expenseId);
 
   if (expenseError) return failure('lookup', context, expenseError);
   if (!expense) return expenseErrorResponse('NOT_FOUND');
@@ -378,12 +370,7 @@ export async function PATCH(request: Request) {
     return expenseErrorResponse('INVALID_REQUEST');
   }
 
-  const { data: expense, error: expenseError } = await supabase
-    .from('expenses')
-    .select('*')
-    .eq('club_id', clubId)
-    .eq('id', expenseId)
-    .maybeSingle();
+  const { data: expense, error: expenseError } = await lookupExpense(supabase, clubId, expenseId);
   if (expenseError) return failure('lookup', context, expenseError);
   if (!expense) return expenseErrorResponse('NOT_FOUND');
   // A shortage's expense mirrors its shortage and is never corrected on its own (135).

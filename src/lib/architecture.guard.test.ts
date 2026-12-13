@@ -7,11 +7,15 @@ import { describe, expect, it } from 'vitest';
  * (a use case); see "Repositories and use cases" in
  * docs/agents/architecture.md and docs/plans/unified-repositories-use-cases.md.
  *
- * Today's tree predates that, so each rule has an allowance: the files that
- * break it now and how many times. The allowance is a ratchet. A file that
- * breaks a rule more often, or a new file that breaks it, fails. A file that
- * breaks it less often fails too until its allowance is lowered (or removed
- * at zero), so the numbers only ever go down and always match the tree.
+ * Slice 9 closed the ratchet. R1 lists, file by file and call by call, the
+ * writes that stay outside the repository layer and the few reads kept there
+ * on purpose (each with its reason); a file's database calls must match its
+ * lists exactly, so a new read fails wherever it is written. R2 has no
+ * allowance. R3 keeps two files that call a figure formula on purpose. The
+ * R2 and R3 allowances are a ratchet: a file that breaks a rule more often,
+ * or a new file that breaks it, fails; a file that breaks it less often fails
+ * too until its allowance is lowered (or removed at zero). The ESLint rule in
+ * eslint.config.mjs flags the same reads and figure imports in the editor.
  */
 const SRC = join(__dirname, '..');
 
@@ -51,62 +55,158 @@ function importsOf(text: string): { names: string[]; typeOnly: boolean; source: 
 // R1: a table or RPC is named only in the repository layer (and API routes, which write).
 const R1_HOMES = ['lib/repositories/', 'lib/supabase/', 'app/api/'];
 
-/** `.from(...)` and `.rpc(...)` calls on a Supabase client; `Array.from`, `Buffer.from` and storage buckets are not. */
-function countDatabaseCalls(text: string): number {
-  let count = 0;
-  for (const match of text.matchAll(/([\w$\])]*)\s*\.(from|rpc)\(/g)) {
-    const receiver = match[1];
-    if (/^[A-Z]/.test(receiver) || receiver === 'storage') continue;
-    count += 1;
+/** Where a `.from(`/`.rpc(` call's argument list ends (its matching parenthesis, skipping strings). */
+function closingParen(text: string, open: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (char === '\\') index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') quote = char;
+    else if (char === '(') depth += 1;
+    else if (char === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
   }
-  return count;
+  return text.length;
 }
 
-const R1_ALLOWED: Record<string, number> = {
-  'app/(dashboard)/bar-money-details/BarMoneyDetailsPage.tsx': 3,
-  // The two writes (save_closing_stock_counts and record_stock_write_off, CLS); its reads go through src/lib/closingStock.ts and the stock readers.
-  'app/(dashboard)/closing-stock/ClosingStockPage.tsx': 2,
-  // The new day's insert (a write, CASH-R26); the day's entry is read through repositories/dailyCash.ts.
-  'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
-  // The two inserts (writes: a debt and a payment, DEBT-R07, DEBT-R08); every read goes through usecases/debts.ts.
-  'app/(dashboard)/debts/DebtsPage.tsx': 2,
-  'app/(dashboard)/game-club-money-details/GameClubMoneyDetailsPage.tsx': 3,
-  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 3,
-  // The product edits (writes: update, insert and its pre-sort_order retry, the soft delete); the catalog and its sales are read through repositories.
-  'app/(dashboard)/products/ProductsPage.tsx': 4,
-  'app/(dashboard)/promotions/PromotionsPage.tsx': 3,
-  'app/(dashboard)/settings/ExpensePresetsSection.tsx': 1,
-  'app/(dashboard)/settings/SettingsPageClient.tsx': 6,
-  'app/(dashboard)/showcase/BrandSettingsCard.tsx': 1,
-  'app/(dashboard)/showcase/ShowcasePage.tsx': 4,
-  'app/(dashboard)/showcase/games/GameLibraryPage.tsx': 3,
-  // delete_stock_purchase (a write, PUR); the history, spending, filter catalog and sales are read through usecases/inventory.ts.
-  'app/(dashboard)/stock-purchase/StockPurchasePage.tsx': 1,
-  'app/(dashboard)/team/useTeamMembers.ts': 6,
-  // Kept on purpose: the checklist reads today's tables itself to cross-check the daily report's path (TCHK-R09).
-  'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 6,
-  // record_stock_write_off (a write, WO); the ledger is read through usecases/inventory.ts.
-  'app/(dashboard)/write-offs/WriteOffsPage.tsx': 1,
-  'components/expense-presets/useExpensePresetForm.tsx': 3,
-  'components/layout/DashboardShell.tsx': 1,
-  'components/layout/usePendingTeamCount.ts': 3,
-  'lib/assistant/access.ts': 1,
-  'lib/closedDayCollect.ts': 2,
-  'lib/googleBusiness/reviewDigestRows.ts': 6,
-  'lib/googleBusiness/server.ts': 3,
-  // The notice queue's writes (claim_activity_notices, release_activity_notices, expire_activity_notices: TG-R38, TG-R43); the names it mentions are read through repositories/telegram.ts.
-  'lib/telegram/activityDelivery.ts': 3,
-  // set_money_exchange_telegram_message (a write: the exchange's message id).
-  'lib/telegram/exchangeDelivery.ts': 1,
-  // owner_bot_redeem_link_code_limited (a write: linking, TG-R47); the link and club reads go through repositories/ownerBot.ts.
-  'lib/telegram/ownerBot/accounts.ts': 1,
-  // The day's state machine (owner_bot_today, owner_bot_button, owner_bot_pick, ...) through one `call`, and owner_bot_prompt_sent: the bot's write path (TG-R48 to TG-R52).
-  'lib/telegram/ownerBot/actions.ts': 2,
-  // The morning message's claim, finish and release (rpcOrThrow, a write: TG-R39); the owners are read through repositories/ownerBot.ts.
-  'lib/telegram/ownerBot/morning.ts': 1,
-  // The delivery ledger's writes (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.
-  'lib/telegram/reportDelivery.ts': 3,
+/**
+ * Every `.from(...)` and `.rpc(...)` call on a Supabase client, as
+ * `<table>.<first chained method>` (`expenses.select`, `products.update`) or
+ * `rpc <name>`; a table or function named by a variable keeps the expression
+ * (`table.update`, `rpc name`). `Array.from`, `Buffer.from` and storage
+ * buckets are not calls on the database.
+ */
+/** Receivers whose `.from(` is not a database call. Any other name, capitalised or not, counts as a client. */
+const NOT_DATABASE = new Set(['Array', 'Buffer', 'Object', 'Promise', 'Uint8Array', 'Uint8ClampedArray', 'Float64Array', 'Set', 'Map', 'storage']);
+
+function databaseCalls(text: string): string[] {
+  const calls: string[] = [];
+  for (const match of text.matchAll(/([\w$\])]*)\s*\.(from|rpc)\(/g)) {
+    const receiver = match[1];
+    if (NOT_DATABASE.has(receiver)) continue;
+    const open = (match.index ?? 0) + match[0].length - 1;
+    const close = closingParen(text, open);
+    const args = text.slice(open + 1, close);
+    const name = /^\s*['"`](\w+)['"`]/.exec(args)?.[1] ?? args.split(',')[0].trim();
+    if (match[2] === 'rpc') {
+      calls.push(`rpc ${name}`);
+      continue;
+    }
+    const method = /^\s*\.\s*(\w+)/.exec(text.slice(close + 1))?.[1] ?? '';
+    calls.push(`${name}.${method}`);
+  }
+  return calls;
+}
+
+/** RPCs that only read (the browser read cache's list, `READ_ONLY_RPCS` in src/lib/supabase/readCache.ts). */
+const READ_ONLY_RPCS = new Set(
+  [...readFileSync(join(SRC, 'lib/supabase/readCache.ts'), 'utf8').matchAll(/^\s*'(\w+)',$/gm)].map((match) => match[1]),
+);
+
+/** A call that changes data: an insert, update, upsert or delete, or an RPC the read cache does not list as a read. */
+function isWrite(call: string): boolean {
+  if (call.startsWith('rpc ')) {
+    const name = call.slice(4);
+    // The same prefixes ESLint treats as read RPCs, so a read cannot be listed as a write.
+    return !READ_ONLY_RPCS.has(name) && !/^(get|count|list|current)_/.test(name);
+  }
+  return /\.(insert|update|upsert|delete)$/.test(call);
+}
+
+/**
+ * R1 writes: every database call outside the repository layer is one of these
+ * writes, listed per file call by call and checked exactly, so a new read
+ * (or a new write) in any of these files fails until it is moved or listed.
+ * Writes stay where they are: each is the page's or module's own save, with
+ * its own error handling. Reads go through a repository; there is no read
+ * allowance except the few kept below.
+ */
+const R1_WRITES: Record<string, string[]> = {
+  // save_closing_stock_counts (the day's count, CLS) and record_stock_write_off (a write-off from the sheet).
+  'app/(dashboard)/closing-stock/ClosingStockPage.tsx': ['rpc save_closing_stock_counts', 'rpc record_stock_write_off'],
+  // The new day's insert (CASH-R26); the day's entry is read through repositories/dailyCash.ts.
+  'app/(dashboard)/daily-cash/DailyCashPage.tsx': ['daily_cash_entries.insert'],
+  // A new debt and a debt payment (DEBT-R07, DEBT-R08); every read goes through usecases/debts.ts.
+  'app/(dashboard)/debts/DebtsPage.tsx': ['new_debts.insert', 'debt_payments.insert'],
+  // Carrying a month's profit over, undoing it, and deleting a withdrawal (OWN).
+  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': ['rpc carry_owner_profit_to_next_month', 'rpc delete_owner_profit_carryover', 'owner_withdrawals.delete'],
+  // A product's edit, its insert and the pre-sort_order retry of the insert, and the soft delete.
+  'app/(dashboard)/products/ProductsPage.tsx': ['products.update', 'products.insert', 'products.insert', 'products.update'],
+  // A promotion's edit, insert and delete.
+  'app/(dashboard)/promotions/PromotionsPage.tsx': ['promotions.update', 'promotions.insert', 'promotions.delete'],
+  // Archiving an expense plan.
+  'app/(dashboard)/settings/ExpensePresetsSection.tsx': ['expense_presets.update'],
+  // A new club (create_club_with_owner) and the club's details, business-day start, payment methods and internet payment day.
+  'app/(dashboard)/settings/SettingsPageClient.tsx': ['rpc create_club_with_owner', 'clubs.update', 'clubs.update', 'clubs.update', 'clubs.update'],
+  // The showcase brand's save.
+  'app/(dashboard)/showcase/BrandSettingsCard.tsx': ['showcase_brands.upsert'],
+  // The showcase settings' save and an editor item's update, insert and delete (its table picked by the item's kind).
+  'app/(dashboard)/showcase/ShowcasePage.tsx': ['club_showcases.upsert', 'table.update', 'table.insert', 'EDITOR_TABLE[editor.kind].delete'],
+  // The game library's additions and removals, and a new game.
+  'app/(dashboard)/showcase/games/GameLibraryPage.tsx': ['showcase_games.insert', 'showcase_games.delete', 'showcase_games.insert'],
+  // delete_stock_purchase (PUR); the history, spending, filter catalog and sales are read through usecases/inventory.ts.
+  'app/(dashboard)/stock-purchase/StockPurchasePage.tsx': ['rpc delete_stock_purchase'],
+  // Granting access, changing a role, removing access and saving page access; the rows are read through repositories/team.ts.
+  'app/(dashboard)/team/useTeamMembers.ts': ['club_memberships.insert', 'club_memberships.update', 'club_memberships.delete', 'club_memberships.update'],
+  // record_stock_write_off (WO); the ledger is read through usecases/inventory.ts.
+  'app/(dashboard)/write-offs/WriteOffsPage.tsx': ['rpc record_stock_write_off'],
+  // An expense plan's edit and insert; its terms lock is read through supabase/expensePresets.ts.
+  'components/expense-presets/useExpensePresetForm.tsx': ['expense_presets.update', 'expense_presets.insert'],
+  // collect_money for a closed day; the till and the closed days are read through the repositories.
+  'lib/closedDayCollect.ts': ['rpc collect_money'],
+  // The review digest's completion, resend and release marks.
+  'lib/googleBusiness/reviewDigestRows.ts': ['google_review_digests.update', 'google_review_digests.update', 'google_review_digests.update'],
+  // The notice queue (release, claim and expire: TG-R38, TG-R43); the names it mentions are read through repositories/telegram.ts.
+  'lib/telegram/activityDelivery.ts': ['rpc release_activity_notices', 'rpc claim_activity_notices', 'rpc expire_activity_notices'],
+  // The exchange's message id.
+  'lib/telegram/exchangeDelivery.ts': ['rpc set_money_exchange_telegram_message'],
+  // Linking a Telegram account (TG-R47); the link and club reads go through repositories/ownerBot.ts.
+  'lib/telegram/ownerBot/accounts.ts': ['rpc owner_bot_redeem_link_code_limited'],
+  // The owner bot's state machine through one `call` (owner_bot_today, which inserts and renews the day's button rows,
+  // owner_bot_button, owner_bot_pick, owner_bot_ask_amount, owner_bot_answer_amount, owner_bot_confirm_any,
+  // owner_bot_undo_any: TG-R48 to TG-R52) and owner_bot_prompt_sent. owner_bot_button only reads, but it shares
+  // `call`'s error mapping with the writes, so it stays with them.
+  'lib/telegram/ownerBot/actions.ts': ['rpc name', 'rpc owner_bot_prompt_sent'],
+  // The morning message's claim, finish and release through rpcOrThrow (TG-R39); the owners are read through repositories/ownerBot.ts.
+  'lib/telegram/ownerBot/morning.ts': ['rpc name'],
+  // The delivery ledger (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.
+  'lib/telegram/reportDelivery.ts': ['rpc begin_telegram_report_dispatch', 'rpc claim_telegram_report_delivery', 'rpc complete_telegram_report_delivery'],
 };
+
+/** The calls of a dynamic name: `rpc name` is a write through a shared helper, never a read. */
+const DYNAMIC_WRITES = new Set(['rpc name', 'table.update', 'table.insert', 'EDITOR_TABLE[editor.kind].delete']);
+
+/**
+ * R1 reads kept outside the repository layer on purpose, each with its reason,
+ * checked exactly like the writes. None reads a figure for a screen.
+ */
+const R1_READS_KEPT: Record<string, string[]> = {
+  // The test checklist reads today's tables itself to cross-check the daily report's path (TCHK-R09).
+  'app/(dashboard)/test-checklist/TestChecklistPage.tsx': [
+    'daily_cash_entries.select',
+    'daily_stock_counts.select',
+    'stock_purchases.select',
+    'expenses.select',
+    'new_debts.select',
+    'new_debts.select',
+  ],
+  // The Google review digest's own store (no figure): its reads sit beside the writes above in one module, which
+  // the review-reply cron, the daily report and their tests use (and mock) as one.
+  'lib/googleBusiness/reviewDigestRows.ts': ['google_review_digests.select', 'google_review_digests.select', 'google_review_digests.select'],
+  // The Google routes' authorization (current_user_club_role and current_user_can_access_club_feature, as the
+  // signed-in user) and the connection row with its encrypted refresh token, read through a service client the
+  // module builds itself; a repository may not build a client (R4). No figure.
+  'lib/googleBusiness/server.ts': ['rpc current_user_club_role', 'rpc current_user_can_access_club_feature', 'google_business_connections.select'],
+};
+
+const sorted = (calls: readonly string[]) => [...calls].sort();
 
 // R2: an API route reads a finance ledger only through a repository.
 const FINANCE_LEDGERS = [
@@ -140,16 +240,8 @@ function countLedgerReads(text: string): number {
   return count;
 }
 
-const R2_ALLOWED: Record<string, number> = {
-  'app/api/collections/route.ts': 1,
-  'app/api/daily-cash/route.ts': 2,
-  'app/api/exchanges/route.ts': 2,
-  'app/api/expenses/route.ts': 3,
-  'app/api/money-collections/route.ts': 1,
-  'app/api/reserve/exchange/route.ts': 1,
-  'app/api/reserve/route.ts': 2,
-  'app/api/stock-shortage-charges/route.ts': 2,
-};
+// No allowance: every API route's ledger lookup goes through a repository (slice 9: repositories/entryLookups.ts).
+const R2_ALLOWED: Record<string, number> = {};
 
 // R3: the figure functions are called by use cases (and formulas), never by pages, components or other readers.
 const R3_HOMES = ['lib/usecases/', 'lib/calculations/'];
@@ -173,6 +265,15 @@ const FIGURE_FUNCTIONS = new Set([
   'collectedOutOfTillOn',
   'calculateAvailableMoneyByMonth',
   'debtsOpenAsOf',
+  // Debts (slice 6): what is still owed and the Telegram report's debts as of a day.
+  'debtsStillOwed',
+  'calculateOutstandingDebtsAsOf',
+  // The stock value, live or counted, and the low-stock count (slice 7).
+  'buildInventoryValue',
+  'lowStockAlertCount',
+  // Owner profit's balances (slice 5a) and where the money is on a day (slice 4b).
+  'buildOwnerProfitBalances',
+  'buildMoneyWhereabouts',
 ]);
 const isFigureFunction = (name: string) => FIGURE_FUNCTIONS.has(name) || name.startsWith('calculateInventoryValue');
 
@@ -188,7 +289,6 @@ const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
   // Kept on purpose: the direct side of the profit cross-check over today's own table rows (TCHK-R09); the report side is loadDailyReport.
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
-  'lib/telegram/dailyFinanceReport.ts': 1,
 };
 
 // R4: use cases and repositories take the client as an argument; they never build one. No allowance.
@@ -229,12 +329,6 @@ function ratchet(counts: Record<string, number>, allowed: Record<string, number>
 
 const RULES = [
   {
-    id: 'R1',
-    what: 'a .from()/.rpc() call outside src/lib/repositories, src/lib/supabase and src/app/api',
-    counts: countsOver({ exempt: R1_HOMES }, countDatabaseCalls),
-    allowed: R1_ALLOWED,
-  },
-  {
     id: 'R2',
     what: 'an API route reading a finance ledger table itself',
     counts: countsOver({ scope: ['app/api/'] }, countLedgerReads),
@@ -254,6 +348,32 @@ function testOnlyImports(text: string): string[] {
 }
 
 describe('repositories and use cases', () => {
+  const outside = FILES.filter(({ file }) => !under(file, R1_HOMES));
+
+  it('R1: outside src/lib/repositories, src/lib/supabase and src/app/api a file calls the database only for its listed writes and kept reads', () => {
+    const offenders = outside
+      .map(({ file, text }) => ({ file, calls: sorted(databaseCalls(text)) }))
+      .filter(({ file, calls }) => JSON.stringify(calls) !== JSON.stringify(sorted([...(R1_WRITES[file] ?? []), ...(R1_READS_KEPT[file] ?? [])])))
+      .map(({ file, calls }) => `${file}: ${calls.join(', ') || 'no database call'}`);
+    expect(offenders).toEqual([]);
+  });
+
+  it('R1: every listed write is a write and every kept read a read, in a file outside the repository layer', () => {
+    const misfiled = [
+      ...Object.entries(R1_WRITES).flatMap(([file, calls]) => calls
+        .filter((call) => !isWrite(call) && !DYNAMIC_WRITES.has(call))
+        .map((call) => `${file}: ${call} is listed as a write`)),
+      // A kept table call must be a select; a kept RPC is a lookup the read cache need not list (an access check).
+      ...Object.entries(R1_READS_KEPT).flatMap(([file, calls]) => calls
+        .filter((call) => !call.startsWith('rpc ') && !call.endsWith('.select'))
+        .map((call) => `${file}: ${call} is listed as a read`)),
+      ...[...Object.keys(R1_WRITES), ...Object.keys(R1_READS_KEPT)]
+        .filter((file) => under(file, R1_HOMES) || !FILES.some((entry) => entry.file === file))
+        .map((file) => `${file}: not a file outside the repository layer`),
+    ];
+    expect(misfiled).toEqual([]);
+  });
+
   for (const rule of RULES) {
     it(`${rule.id}: no file adds ${rule.what}`, () => {
       expect(ratchet(rule.counts, rule.allowed).over).toEqual([]);
@@ -278,16 +398,23 @@ describe('repositories and use cases', () => {
 });
 
 describe('architecture guard matchers', () => {
-  it('R1 counts Supabase calls across lines and skips Array.from, Buffer.from and storage buckets', () => {
+  it('R1 names Supabase calls across lines and skips Array.from, Buffer.from and storage buckets', () => {
     const text = [
       "const { data } = await supabase",
       "  .from('expenses')",
       "  .select('id');",
       "await db.rpc('get_money_report_snapshot', args);",
       "await supabase.from(table).select(columns);",
+      "await createClient().from('products').update({ name: f('x)') }).eq('id', id);",
+      "await supabase.rpc(name, args);",
       "Array.from(rows); Buffer.from(`Bearer ${secret}`); supabase.storage.from(BUCKET).upload(path);",
     ].join('\n');
-    expect(countDatabaseCalls(text)).toBe(3);
+    expect(databaseCalls(text)).toEqual(['expenses.select', 'rpc get_money_report_snapshot', 'table.select', 'products.update', 'rpc name']);
+  });
+
+  it('R1 tells writes from reads: inserts, updates, upserts, deletes and RPCs the read cache does not list', () => {
+    expect(['expenses.insert', 'products.update', 'showcase_brands.upsert', 'owner_withdrawals.delete', 'rpc collect_money'].every(isWrite)).toBe(true);
+    expect(['expenses.select', 'rpc get_money_report_snapshot', 'rpc count_pending_access_requests'].some(isWrite)).toBe(false);
   });
 
   it('R2 counts ledger reads, including a table picked by a ternary, but not writes or other tables', () => {

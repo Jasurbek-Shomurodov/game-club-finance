@@ -25,7 +25,8 @@ import { collectedMovesWithin, type CollectedMoneyMove } from './collectedMoney'
 import { buildCollectedView, buildMoneyWhereabouts } from './moneyWhereaboutsView';
 import { salaryCashOutForMonth, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 import { buildSalaryOverview, EMPTY_SALARY_LEDGER } from './salaryOverview';
-import { calculateOutstandingDebtsAsOf, summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
+import { calculateOutstandingDebtsAsOf } from './debtsView';
+import { summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
 
 /**
  * Level 1 of the cross-surface agreement test (docs/plans/unified-repositories-use-cases.md, 3.6):

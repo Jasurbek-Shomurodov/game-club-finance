@@ -7,9 +7,6 @@ import {
   dailyReportRunDateIso,
   DAILY_REPORT_UTC_HOUR,
   getClubBusinessDayStartHour,
-  getEnabledPaymentMethods,
-  getLowStockProductRows,
-  getPromoGiveawayRows,
   getReportMoneyChecks,
   nextDailyReportBusinessDateIso,
   sendTelegramMessage,
@@ -19,6 +16,7 @@ import {
   TELEGRAM_MESSAGE_MAX_LENGTH,
   truncateTelegramText,
 } from './sendDailyFinanceReport';
+import { getEnabledPaymentMethods, getLowStockProductRows, getPromoGiveawayRows } from '@/lib/usecases/telegramReport';
 
 vi.mock('./dailyFinanceReportImage', () => ({
   renderDailyFinanceReportPng: vi.fn().mockResolvedValue(null),

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingDatabaseTable } from './errors';
 import { fetchAllRows } from './pagination';
 import { fetchProfileNames } from './profileNames';
+import { monthRange } from '@/lib/utils';
 
 /** A business date a collector ticked as collected (096). */
 export interface DailyCashCollection {
@@ -57,4 +58,35 @@ export async function fetchIsDateCollected(supabase: SupabaseClient, clubId: str
     throw error;
   }
   return Boolean(data);
+}
+
+/**
+ * The club's closed days (096) from the 1st of each month of `dates` through
+ * the latest of those dates in it. Before migration 096 nothing is closed.
+ */
+export async function fetchClosedDaysUpTo(supabase: SupabaseClient, clubId: string, dates: string[]): Promise<string[]> {
+  const latestByMonth = new Map<string, string>();
+  for (const date of dates) {
+    const month = date.slice(0, 7);
+    const latest = latestByMonth.get(month);
+    if (!latest || date > latest) latestByMonth.set(month, date);
+  }
+  const closed: string[] = [];
+  for (const [month, latest] of latestByMonth) {
+    const { data, error } = await supabase
+      .from('daily_cash_collections')
+      .select('date')
+      .eq('club_id', clubId)
+      .gte('date', monthRange(month).from)
+      .lte('date', latest)
+      .order('date', { ascending: true });
+    if (error) {
+      if (isMissingDatabaseTable(error, 'daily_cash_collections')) return [];
+      throw new Error(error.message);
+    }
+    for (const row of (data ?? []) as Array<{ date?: unknown }>) {
+      if (typeof row.date === 'string') closed.push(row.date);
+    }
+  }
+  return closed;
 }

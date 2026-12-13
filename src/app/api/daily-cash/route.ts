@@ -8,6 +8,7 @@ import { actorName } from '@/lib/telegram/actorName';
 import { buildIncomeChangedNotice, buildIncomeDeletedNotice, sendClubNotice, type IncomeNoticeRow } from '@/lib/telegram/entryChangeNotification';
 import { isIsoDate } from '@/lib/telegram/sendDailyFinanceReport';
 import { serverTodayIso } from '@/lib/utils';
+import { lookupDailyCashEntryIncomes, lookupDailyCashEntryWithComment } from '@/lib/repositories/entryLookups';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
@@ -43,12 +44,7 @@ export async function DELETE(request: Request) {
   const clubId = body.clubId;
   const entryId = body.entryId;
 
-  const { data: entry, error } = await supabase
-    .from('daily_cash_entries')
-    .select('date, cash_income, terminal_income, card_income, playstation_income')
-    .eq('club_id', clubId)
-    .eq('id', entryId)
-    .maybeSingle();
+  const { data: entry, error } = await lookupDailyCashEntryIncomes(supabase, clubId, entryId);
   if (error) {
     console.error('[daily-cash] lookup failed', { clubId, entryId, code: error.code, error: error.message });
     return errorResponse('SERVER_ERROR');
@@ -75,7 +71,6 @@ export async function DELETE(request: Request) {
 
 const INCOME_FIELDS = ['cashIncome', 'terminalIncome', 'cardIncome', 'playstationIncome'] as const;
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const NOTICE_COLUMNS = 'date, cash_income, terminal_income, card_income, playstation_income, comment';
 /** The page's limit; the table refuses longer comments too (migration 221). */
 const COMMENT_MAX_LENGTH = 300;
 
@@ -109,7 +104,7 @@ export async function PATCH(request: Request) {
 
   const [{ data: club, error: clubError }, { data: before, error: lookupError }] = await Promise.all([
     supabase.from('clubs').select('business_day_start_hour').eq('id', clubId).maybeSingle(),
-    supabase.from('daily_cash_entries').select(NOTICE_COLUMNS).eq('club_id', clubId).eq('id', entryId).maybeSingle(),
+    lookupDailyCashEntryWithComment(supabase, clubId, entryId),
   ]);
   if (clubError || lookupError) {
     console.error('[daily-cash] lookup failed', { ...context, error: (clubError ?? lookupError)?.message });

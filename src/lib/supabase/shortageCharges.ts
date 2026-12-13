@@ -287,3 +287,23 @@ export function shortageChargeErrorCode(error: { code?: string | null; message?:
   if (/^invalid /i.test(message)) return 'invalid';
   return 'failed';
 }
+
+/**
+ * What a new charge's staff notice tells (`/api/stock-shortage-charges`, slice 9
+ * of docs/plans/unified-repositories-use-cases.md): the employee's name, the
+ * charge's stock lines and the employee's debts and repayments, read together
+ * with the owner's client. Each result is returned as read; the notice leaves
+ * out what it cannot read. Moved from the route without a change.
+ */
+export function fetchShortageChargeNoticeRows(supabase: SupabaseClient, clubId: string, chargeId: string, employeeId: string) {
+  return Promise.all([
+    supabase.from('salary_employees').select('name').eq('club_id', clubId).eq('id', employeeId).maybeSingle(),
+    fetchAllRows<{ stock_date: string; product_id: string; units: number | string }>(() => supabase
+      .from('stock_shortage_charge_lines').select('stock_date,product_id,units')
+      .eq('club_id', clubId).eq('charge_id', chargeId).order('stock_date').order('product_id')),
+    fetchAllRows<SalaryEntry>(() => supabase
+      .from('salary_entries').select(DEBT_ENTRY_COLUMNS)
+      .eq('club_id', clubId).eq('employee_id', employeeId).is('deleted_at', null)
+      .or(DEBT_ENTRY_FILTER).order('id')),
+  ]);
+}

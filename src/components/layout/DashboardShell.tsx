@@ -17,6 +17,7 @@ import { Button, Card, EmptyState, IconButton, InlineAlert, PageSkeleton, Picker
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { createClient } from '@/lib/supabase/client';
 import { loadUserMemberships, relatedClub, SELECTED_CLUB_COOKIE } from '@/lib/supabase/memberships';
+import { fetchOwnProfile } from '@/lib/repositories/team';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { PAYMENT_METHODS, type Club, type ClubMembership, type EntryPaymentMethod, type UserRole } from '@/types';
 import {
@@ -349,11 +350,7 @@ export function DashboardShell({
     // A failed membership read throws: it must not look like "no memberships"
     // (which would show the pending-approval screen to an existing member).
     const [profileRes, membershipRows] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('full_name, role')
-        .eq('id', session.user.id)
-        .maybeSingle(),
+      fetchOwnProfile(supabase, session.user.id),
       loadUserMemberships(supabase, session.user.id),
     ]);
 

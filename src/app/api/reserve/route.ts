@@ -18,6 +18,7 @@ import {
   type ReserveNoticePart,
 } from '@/lib/telegram/reserveNotification';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, OWNER_WITHDRAWAL_SOURCES, type OwnerWithdrawalPaymentMethod, type OwnerWithdrawalSource } from '@/types';
+import { lookupReserveEntry, lookupReserveEntryDate } from '@/lib/repositories/entryLookups';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -145,12 +146,7 @@ async function tillDepositDate(
   entry: { kind?: unknown; source?: unknown; payment_method?: unknown },
 ): Promise<string | null> {
   if (entry.kind !== 'deposit' || entry.source !== 'game_club' || !isGameClubTillMethod(entry.payment_method)) return null;
-  const { data, error } = await supabase
-    .from('owner_reserve_entries')
-    .select('entry_date, from_collected')
-    .eq('club_id', clubId)
-    .eq('id', entryId)
-    .maybeSingle();
+  const { data, error } = await lookupReserveEntryDate(supabase, clubId, entryId);
   if (error || !data || data.from_collected === true || typeof data.entry_date !== 'string') return null;
   return data.entry_date;
 }
@@ -166,12 +162,7 @@ export async function DELETE(request: Request) {
   const clubId = body.clubId;
   const entryId = body.entryId;
 
-  const { data: entry, error: lookupError } = await supabase
-    .from('owner_reserve_entries')
-    .select('kind, period_month, source, payment_method, amount, comment')
-    .eq('club_id', clubId)
-    .eq('id', entryId)
-    .maybeSingle();
+  const { data: entry, error: lookupError } = await lookupReserveEntry(supabase, clubId, entryId);
   if (lookupError) {
     console.error('[reserve] lookup failed', { clubId, entryId, error: lookupError.message });
     return refuse('failed');

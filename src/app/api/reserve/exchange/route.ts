@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { exchangeInReserve, type ReserveErrorCode } from '@/lib/supabase/ownerReserve';
 import { notifyExchange, type ExchangeRow } from '@/lib/telegram/exchangeDelivery';
 import { isIsoDate } from '@/lib/telegram/sendDailyFinanceReport';
+import { lookupMoneyExchange } from '@/lib/repositories/entryLookups';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
@@ -72,12 +73,7 @@ export async function POST(request: Request) {
   if (result.created) {
     const exchangeId = body.id;
     after(async () => {
-      const { data: exchange, error } = await supabase
-        .from('money_exchanges')
-        .select('*')
-        .eq('club_id', clubId)
-        .eq('id', exchangeId)
-        .maybeSingle();
+      const { data: exchange, error } = await lookupMoneyExchange(supabase, clubId, exchangeId);
       if (error || !exchange) {
         console.error('[reserve/exchange] lookup for the notice failed', { clubId, exchangeId, error: error?.message });
         return;

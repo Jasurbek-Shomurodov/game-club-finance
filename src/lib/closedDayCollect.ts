@@ -3,12 +3,10 @@ import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { closedDaysToRecollect } from '@/lib/calculations/closedDayRecollect';
 import { dayCloseCollectAmounts, hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
-import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
-import { isMissingDatabaseTable } from '@/lib/supabase/errors';
+import { fetchClosedDaysUpTo, fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildMoneyCollectedNotice, sendClubNotice } from '@/lib/telegram/entryChangeNotification';
-import { monthRange } from '@/lib/utils';
 
 /** What closing a day collected, whole sums by method, and whether the collect was refused or failed. */
 export interface DayCloseCollectResult {
@@ -70,37 +68,6 @@ export interface RecollectedDay {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * The club's closed days (096) from the 1st of each month of `dates` through
- * the latest of those dates in it. Before migration 096 nothing is closed.
- */
-async function fetchClosedDaysUpTo(supabase: SupabaseClient, clubId: string, dates: string[]): Promise<string[]> {
-  const latestByMonth = new Map<string, string>();
-  for (const date of dates) {
-    const month = date.slice(0, 7);
-    const latest = latestByMonth.get(month);
-    if (!latest || date > latest) latestByMonth.set(month, date);
-  }
-  const closed: string[] = [];
-  for (const [month, latest] of latestByMonth) {
-    const { data, error } = await supabase
-      .from('daily_cash_collections')
-      .select('date')
-      .eq('club_id', clubId)
-      .gte('date', monthRange(month).from)
-      .lte('date', latest)
-      .order('date', { ascending: true });
-    if (error) {
-      if (isMissingDatabaseTable(error, 'daily_cash_collections')) return [];
-      throw new Error(error.message);
-    }
-    for (const row of (data ?? []) as Array<{ date?: unknown }>) {
-      if (typeof row.date === 'string') closed.push(row.date);
-    }
-  }
-  return closed;
-}
 
 /**
  * Collects money that came back to the Game Club till on `dates` (a deleted

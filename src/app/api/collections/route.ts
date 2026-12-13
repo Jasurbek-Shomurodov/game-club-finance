@@ -12,6 +12,7 @@ import {
   type MethodSums,
 } from '@/lib/calculations/dayReopen';
 import { actorName } from '@/lib/telegram/actorName';
+import { lookupDayCollections } from '@/lib/repositories/entryLookups';
 import {
   buildDayCollectedNotice,
   buildDayUncollectedNotice,
@@ -115,12 +116,7 @@ async function returnDayCollections(
   clubId: string,
   date: string,
 ): Promise<DayCollectionsResult> {
-  const { data, error } = await supabase
-    .from('money_collections')
-    .select('request_id, payment_method, amount')
-    .eq('club_id', clubId)
-    .eq('date', date)
-    .order('created_at', { ascending: true });
+  const { data, error } = await lookupDayCollections(supabase, clubId, date);
   if (error) {
     // Before migration 169 nothing has been collected.
     if (isMissingDatabaseTable(error, 'money_collections')) return { returned: {}, kept: {}, failed: {}, lookupFailed: false };

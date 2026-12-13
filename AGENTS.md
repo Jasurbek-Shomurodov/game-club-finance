@@ -130,13 +130,17 @@ There is no admin subdomain locally:
   keyframe, a palette or a one-off hover effect to a page.
 - Keep business logic pure and tested under `src/lib`; components should mainly
   coordinate queries, state, and rendering.
-- A new figure read goes through a repository (`src/lib/repositories`, or a
-  reader in `src/lib/supabase` until it moves; it takes the client as an
-  argument) and a use case (`src/lib/usecases`), which every page, API route,
-  the Telegram report and the assistant share. Pages and components never
-  call `.from()`/`.rpc()` or a figure formula such as `buildMoneyReport`
-  themselves. `src/lib/architecture.guard.test.ts` holds today's exceptions
-  as an allowance that only goes down; see "Repositories and use cases" in
+- Figures are read through repositories and use cases: a read goes through a
+  repository (`src/lib/repositories`, or a reader in `src/lib/supabase`; it
+  takes the client as an argument) and a figure through a use case
+  (`src/lib/usecases`), shared by every page, API route, the Telegram report
+  and the assistant. Pages, components and Telegram modules never call
+  `.from()`/`.rpc()` reads or figure formulas such as `buildMoneyReport`
+  themselves; an API route reads the finance ledgers only through a repository
+  (its own sign-in, membership and name lookups stay in the route); writes
+  stay where they are, listed in
+  `src/lib/architecture.guard.test.ts`, and ESLint flags a stray read or
+  figure import. See "Repositories and use cases" in
   `docs/agents/architecture.md`.
 - Build UI from `@/components/PresentationFoundation`: `Button`/`IconButton`
   for actions, `Field` + `Input`/`CurrencyInput`/`Select`/`Textarea` for forms,

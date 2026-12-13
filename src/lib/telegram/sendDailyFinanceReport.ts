@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchClubBusinessDayStartHour } from '@/lib/repositories/clubs';
 import { loadDailyFinanceReportReads } from '@/lib/usecases/telegramReport';
+import { buildDailyFinanceReportInput } from '@/lib/usecases/telegramReportFigures';
 import { formatDateOnly } from '../formatters';
 import { serverTodayIso } from '../utils';
 import {
-  buildDailyFinanceReportInput,
   formatRussianDailyFinanceReportCaption,
   formatRussianDailyFinanceReport,
   formatRussianStockAdjustmentsCaption,
@@ -136,19 +136,6 @@ export function truncateTelegramText(text: string, maxLength = TELEGRAM_MESSAGE_
   if (lineBreak > end * 0.8) end = lineBreak;
   return `${text.slice(0, end)}${marker}`;
 }
-
-// The report's best-effort reads moved to its use case (src/lib/usecases/telegramReport.ts,
-// slice 8a); their names stay importable from here.
-export {
-  getCollectedDayDates,
-  getEnabledPaymentMethods,
-  getInternetPaymentDay,
-  getLowStockProductRows,
-  getMoneyWhereaboutsRows,
-  getPromoGiveawayRows,
-  getShortageChargesOfDay,
-  getStockWriteOffRows,
-} from '@/lib/usecases/telegramReport';
 
 /**
  * The money checks for the report date ("Worth checking"), from ledgers the

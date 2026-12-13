@@ -59,3 +59,19 @@ export async function loadUserMemberships(supabase: SupabaseClient, userId: stri
     omit.add(missing);
   }
 }
+
+/**
+ * A member's role and page access in one club, with the club's name and
+ * business-day start: the assistant's access check (moved from
+ * `lib/assistant/access.ts` without a change, slice 9 of
+ * docs/plans/unified-repositories-use-cases.md). The caller decides what a
+ * failed read means.
+ */
+export function fetchClubMembershipAccess(supabase: SupabaseClient, clubId: string, userId: string) {
+  return supabase
+    .from('club_memberships')
+    .select('role,feature_access,clubs(name,business_day_start_hour)')
+    .eq('club_id', clubId)
+    .eq('user_id', userId)
+    .maybeSingle<Pick<ClubMembership, 'role' | 'feature_access' | 'clubs'>>();
+}

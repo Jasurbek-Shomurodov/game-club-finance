@@ -1,14 +1,12 @@
 import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import type { SalaryEntry } from '@/lib/calculations/salaries';
 import {
   SHORTAGE_CHARGE_MAX_COMMENT as MAX_COMMENT,
   SHORTAGE_CHARGE_MAX_LINES as MAX_LINES,
   SHORTAGE_CHARGE_MAX_PEOPLE as MAX_SHARES,
   outstandingDebtSplit,
 } from '@/lib/calculations/shortageCharges';
-import { fetchAllRows } from '@/lib/supabase/pagination';
-import { DEBT_ENTRY_COLUMNS, DEBT_ENTRY_FILTER, shortageChargeErrorCode, type ShortageChargeErrorCode } from '@/lib/supabase/shortageCharges';
+import { fetchShortageChargeNoticeRows, shortageChargeErrorCode, type ShortageChargeErrorCode } from '@/lib/supabase/shortageCharges';
 import { createClient } from '@/lib/supabase/server';
 import { actorName } from '@/lib/telegram/actorName';
 import { branchLabel } from '@/lib/telegram/branchLabel';
@@ -133,16 +131,7 @@ async function announce(
   const [by, branch] = await Promise.all([actorName(supabase, user), staff ? branchLabel(clubId, '[telegram/shortage-charge]') : null]);
   for (const charge of charges) {
     try {
-      const [{ data: employee }, lines, debts] = await Promise.all([
-        supabase.from('salary_employees').select('name').eq('club_id', clubId).eq('id', charge.employeeId).maybeSingle(),
-        fetchAllRows<{ stock_date: string; product_id: string; units: number | string }>(() => supabase
-          .from('stock_shortage_charge_lines').select('stock_date,product_id,units')
-          .eq('club_id', clubId).eq('charge_id', charge.chargeId).order('stock_date').order('product_id')),
-        fetchAllRows<SalaryEntry>(() => supabase
-          .from('salary_entries').select(DEBT_ENTRY_COLUMNS)
-          .eq('club_id', clubId).eq('employee_id', charge.employeeId).is('deleted_at', null)
-          .or(DEBT_ENTRY_FILTER).order('id')),
-      ]);
+      const [{ data: employee }, lines, debts] = await fetchShortageChargeNoticeRows(supabase, clubId, charge.chargeId, charge.employeeId);
       const chargeLines = lines.data ?? [];
       const dates = chargeLines.map((line) => String(line.stock_date).slice(0, 10)).sort();
       // Shortages only: the staff group must not learn about anyone's loans.

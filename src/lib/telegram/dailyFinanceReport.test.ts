@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { calculateOutstandingDebtsAsOf } from '@/lib/calculations/debtsView';
+import { buildDailyFinanceReportInput } from '@/lib/usecases/telegramReportFigures';
 import {
-  buildDailyFinanceReportInput,
   buildDailyGameClubIncomeSeries,
   buildDailyPlaystationIncomeSeries,
-  calculateOutstandingDebtsAsOf,
   formatRussianDailyFinanceReportCaption,
   formatRussianDailyFinanceReport,
   formatRussianStockAdjustmentsCaption,

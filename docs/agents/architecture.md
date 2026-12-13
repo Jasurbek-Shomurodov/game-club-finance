@@ -195,9 +195,11 @@ src/lib/usecases/        load through repositories, compute through calculations
 src/lib/use<Family>.ts   thin useClubQuery wrappers for client pages
 ```
 
-Until the last slice the existing readers in `src/lib/supabase/<area>.ts`
-count as repositories; a reader moves to `src/lib/repositories/` only in the
-slice that changes its signature or merges it with another.
+The existing readers in `src/lib/supabase/<area>.ts` count as repositories;
+a reader moves to `src/lib/repositories/` only in the slice that changes its
+signature or merges it with another. New readers go to
+`src/lib/repositories/` (or beside their area's reader in
+`src/lib/supabase/`).
 
 **Repository** `fetchX(db: SupabaseClient, clubId, params)`:
 
@@ -235,17 +237,48 @@ file imports anything from a `__tests__` folder):
 
 | Rule | Fails when |
 |---|---|
-| R1 | `.from(...)` or `.rpc(...)` appears outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` |
-| R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself |
-| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `collectedOutOfTillOn`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
+| R1 | a file outside `src/lib/repositories`, `src/lib/supabase` and `src/app/api` calls `.from(...)` or `.rpc(...)` other than its listed writes (`R1_WRITES`) and kept reads (`R1_READS_KEPT`), matched call by call (`expenses.select`, `products.update`, `rpc collect_money`) |
+| R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself (no allowance: the routes' lookups around their writes are in `src/lib/repositories/entryLookups.ts`) |
+| R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `collectedOutOfTillOn`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `debtsStillOwed`, `calculateOutstandingDebtsAsOf`, `buildInventoryValue`, `lowStockAlertCount`, `buildOwnerProfitBalances`, `buildMoneyWhereabouts`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
 
-R1-R3 have an allowance per file for today's code. It is a ratchet: a file
-that breaks a rule more often, or a new file that breaks it, fails; a file
-that improves fails too until its number is lowered (or its line removed),
-so the allowance always matches the tree and only goes down. Never raise it:
-move the read into a repository or the computation into a use case instead.
-The last slice empties the allowances and turns R3 into an ESLint error.
+Slice 9 closed the ratchet. Writes stay where they are: `R1_WRITES` lists
+each page's or module's own saves (inserts, updates, upserts, deletes and
+write RPCs, with the owner bot's state machine through its one `call`),
+checked exactly, so a new read in any of those files fails. `R1_READS_KEPT`
+holds the only reads left outside the repository layer, each with its reason:
+the test checklist's direct cross-check (TCHK-R09), and the Google
+integration's review-digest store and access checks (no figure; the
+connection read uses a service client the module builds itself, which a
+repository may not). R3's allowance keeps Daily Cash's day summary over the
+form's unsaved total (CASH-R08) and the test checklist's direct cross-check.
+Never add to the lists to make a read pass: move the read into a repository
+or the computation into a use case instead.
+
+The pure view builders a page re-derives from rows it already holds after an
+optimistic change (section "Use case" above) are not in R3's list:
+`buildDebtsView` (Debts), `buildReserveView` (Owner Profit, `useReserve`,
+the assistant), `buildOwnerProfitMonth` (Owner Profit),
+`buildOwnerProfitHistory` (Financial Analysis), `buildPeriodMoneyWhereabouts`
+and `periodCollectedMoney` (Reports), `buildCollectedView` (Collected),
+`buildSalaryOverview` (`useSalaryOverview`), `namedDebtors` (the command
+palette's reader) and `salaryCashOutForMonth` (the Telegram report's month
+money).
+
+**ESLint.** `eslint.config.mjs` flags the same things in the editor, with the
+guard's exceptions: a `.from(...).select(...)` chain or a read RPC
+(`get_*`, `count_*`, `list_*`, `current_*`) outside the repository layer
+(`no-restricted-syntax`), and an import of an R3 figure function from a
+`calculations/` module outside the use cases and formulas
+(`no-restricted-imports`). The guard stays the full check (it also sees
+reads the lint selectors cannot, such as a query built over several
+statements).
+
+**Money details.** `src/lib/repositories/moneyDetails.ts` reads the rows
+behind Game Club money and Bar money details (`get_finance_report_snapshot`
+with the page's sections, and the period's reserve moves, with the table
+fallback before 049), and `src/lib/usecases/moneyDetails.ts`
+(`loadGameClubMoneyDetails`, `loadBarMoneyDetails`) builds their day rows.
 
 **Agreement test.** `src/lib/calculations/agreement.test.ts` feeds one
 in-memory month (July 2026, so the 1 and 2 July boundary days are in it) to
@@ -485,10 +518,13 @@ is read from the tables by `fetchReportWindowLedgers` in
 window ledgers, the club, its debts, the reserve moves and the money
 exchanges still fail the report.
 `sendDailyFinanceReport.ts` keeps the windows, the slicing for the day, the
-month and the comparison month, `buildDailyFinanceReportInput`, the renderers
-and the transport, and re-exports the getters under their old names
+month and the comparison month, the renderers and the transport
 (`getClubBusinessDayStartHour` is `fetchClubBusinessDayStartHour` of
-`repositories/clubs.ts`). `repositories/clubs.ts` holds the club row reads
+`repositories/clubs.ts`); the getters are imported from the use case. The
+report's figures are `buildDailyFinanceReportInput` in
+`src/lib/usecases/telegramReportFigures.ts` (slice 9), over the shared
+formulas; `telegram/dailyFinanceReport.ts` keeps the wording, sections and
+section helpers. `repositories/clubs.ts` holds the club row reads
 (name, start hour, internet payment day, payment methods, the branch label's
 two names), `repositories/telegram.ts` the delivery ledger's settled dates
 and the activity notices' name lookups, `repositories/dailyCash.ts` the

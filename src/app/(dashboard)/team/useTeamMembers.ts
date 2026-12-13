@@ -3,88 +3,36 @@
 import { useCallback, useMemo } from 'react';
 import { announceActivity } from '@/lib/activityNotices';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
-import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
-import { fetchAllRows } from '@/lib/supabase/pagination';
+import { fetchTeamRows, type TeamData } from '@/lib/repositories/team';
 import { useClubQuery } from '@/lib/useClubQuery';
-import {
-  buildTeamMembers,
-  notifyTeamChanged,
-  type TeamMembershipRow,
-  type TeamProfileRow,
-} from '@/lib/team';
+import { buildTeamMembers, notifyTeamChanged } from '@/lib/team';
 import type { FeatureKey } from '@/lib/permissions';
 import type { Club, UserRole } from '@/types';
 
-const PROFILE_COLUMNS = 'id, full_name, email, role, created_at, updated_at';
-
 export type RejectResult = 'rejected' | 'has_access' | 'gone' | 'error';
-
-interface TeamData {
-  profiles: TeamProfileRow[];
-  memberships: TeamMembershipRow[];
-  hasFeatureAccess: boolean;
-}
 
 const EMPTY_TEAM: TeamData = { profiles: [], memberships: [], hasFeatureAccess: true };
 
 /**
  * Team data for the owner's team page and its writes.
  *
- * RLS (074) limits the reads to the caller's own profile, people who share a
- * club with them, and open access requests; memberships to the caller's clubs.
- * Every readable membership is loaded, so a teammate from a club the caller
- * does not own is never mistaken for an access request; `buildTeamMembers` lists
- * only those in `managedClubs` (active clubs the caller owns).
+ * The rows come from `fetchTeamRows` (`repositories/team.ts`: RLS 074 limits
+ * them to the caller's own profile, people who share a club with them, and
+ * open access requests); `buildTeamMembers` lists only those in
+ * `managedClubs` (active clubs the caller owns).
  *
  * Every write reports whether a row was actually changed: RLS silently skips
  * rows the caller may not touch, which must not look like success.
  */
 export function useTeamMembers({ enabled, managedClubs }: { enabled: boolean; managedClubs: ReadonlyArray<Pick<Club, 'id' | 'name'>> }) {
-  const fetchTeam = useCallback(async (): Promise<TeamData> => {
-    const supabase = createClient();
-    const profiles = (columns: string) => fetchAllRows<TeamProfileRow>(() => supabase
-      .from('profiles')
-      .select(columns)
-      .order('full_name', { ascending: true })
-      .order('id', { ascending: true }) as never);
-    const memberships = (columns: string) => fetchAllRows<TeamMembershipRow>(() => supabase
-      .from('club_memberships')
-      .select(columns)
-      .order('club_id', { ascending: true })
-      .order('user_id', { ascending: true }) as never);
-
-    let [profileRes, membershipRes] = await Promise.all([
-      profiles(`${PROFILE_COLUMNS}, access_rejected_at`),
-      memberships('club_id, user_id, role, feature_access'),
-    ]);
-
-    // Before 072 there is no rejection mark; every member-less profile is pending.
-    // Before feature_access, members keep their role defaults. Both
-    // compatibility retries run together rather than one after the other.
-    const hasRejectionMark = !isMissingDatabaseColumn(profileRes.error, 'access_rejected_at');
-    const hasFeatureAccess = !isMissingDatabaseColumn(membershipRes.error, 'feature_access');
-    [profileRes, membershipRes] = await Promise.all([
-      hasRejectionMark ? profileRes : profiles(PROFILE_COLUMNS),
-      hasFeatureAccess ? membershipRes : memberships('club_id, user_id, role'),
-    ]);
-
-    const error = profileRes.error ?? membershipRes.error;
-    if (error) throw new Error(error.message);
-    return {
-      profiles: profileRes.data ?? [],
-      memberships: membershipRes.data ?? [],
-      hasFeatureAccess,
-    };
-  }, []);
-
   const loadTeam = useCallback(async (isCurrent: () => boolean) => {
     try {
-      return await fetchTeam();
+      return await fetchTeamRows(createClient());
     } catch (loadError) {
       if (isCurrent()) console.error('Failed to load team', loadError);
       throw loadError;
     }
-  }, [fetchTeam]);
+  }, []);
   const team = useClubQuery(enabled ? loadTeam : null, EMPTY_TEAM);
   const { reload: load, setData: setTeam } = team;
   const { profiles: profileRows, memberships: membershipRows, hasFeatureAccess: featureAccessAvailable } = team.data;

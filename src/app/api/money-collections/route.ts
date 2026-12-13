@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildMoneyCollectedNotice, sendClubNotice } from '@/lib/telegram/entryChangeNotification';
+import { lookupStoredCollection } from '@/lib/repositories/entryLookups';
 import {
   COLLECTED_METHODS,
   isCollectedLine,
@@ -72,13 +73,7 @@ async function storedAmount(
   part: CollectPart,
 ): Promise<number | null> {
   try {
-    const { data, error } = await supabase
-      .from('money_collections')
-      .select('amount')
-      .eq('club_id', clubId)
-      .eq('request_id', part.requestId)
-      .eq('payment_method', part.method)
-      .maybeSingle();
+    const { data, error } = await lookupStoredCollection(supabase, clubId, part.requestId, part.method);
     const amount = Number((data as { amount?: unknown } | null)?.amount);
     return !error && data && Number.isFinite(amount) ? amount : null;
   } catch {

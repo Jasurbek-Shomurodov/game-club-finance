@@ -30,7 +30,6 @@ import type { ActivityAuditRow, ActivityLookups, ShortageLookup } from '@/lib/te
 import { actorName } from '@/lib/telegram/actorName';
 import { branchLabel } from '@/lib/telegram/branchLabel';
 import {
-  buildDailyFinanceReportInput,
   formatRussianDailyFinanceReport,
   formatRussianDailyFinanceReportCaption,
   monthStartIso,
@@ -54,6 +53,7 @@ import { run, type Failure, type Read, type Row, type StandInData } from './__te
 import { loadDebtsAsOf } from './debts';
 import { loadEarlierInventoryCounts } from './inventory';
 import { loadReserve } from './reserve';
+import { oldBuildDailyFinanceReportInput } from './__tests__/oldDailyFinanceReportInput';
 
 /**
  * Golden test for the Telegram report's remaining reads moving into the
@@ -67,7 +67,10 @@ import { loadReserve } from './reserve';
  * generated clubs (some with a failing read) the new code sends the same reads
  * in the same order with the same arguments, logs the same lines, and hands
  * the renderer the same report input, message and caption; when a read fails
- * the report, it fails with the same error.
+ * the report, it fails with the same error. Since slice 9 the oracle builds
+ * its report input with the figures as they stood at HEAD 67e2790d
+ * (`__tests__/oldDailyFinanceReportInput.ts`), so the same run also holds
+ * `buildDailyFinanceReportInput`'s move to `usecases/telegramReportFigures.ts`.
  */
 
 const rendered: DailyFinanceReportInput[] = [];
@@ -414,7 +417,7 @@ async function oldBuildDailyFinanceTelegramReport(
   });
 
   const businessDayStartHour = (await businessDayStartHourPromise) ?? 0;
-  const input = buildDailyFinanceReportInput({
+  const input = oldBuildDailyFinanceReportInput({
     clubName: clubRes.name,
     businessDate,
     businessDateLabel: formatDateOnly(businessDate, 'ru'),
