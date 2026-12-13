@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchDailyCashEntryDates } from '@/lib/repositories/dailyCash';
+import { fetchSettledScheduledReportDates } from '@/lib/repositories/telegram';
 import { serverTodayIso } from '@/lib/utils';
 import { addDaysIso, DAILY_REPORT_UTC_HOUR, dailyReportRunDateIso } from './sendDailyFinanceReport';
 
@@ -41,7 +43,8 @@ export function scheduledReportCandidates(now: Date, businessDayStartHour: numbe
 
 /**
  * The given business dates the club has closed: a daily cash entry exists for
- * them (an all-zero entry counts). Throws when the read fails.
+ * them (an all-zero entry counts), read by `fetchDailyCashEntryDates`.
+ * Throws when the read fails.
  */
 export async function closedBusinessDates(
   supabase: SupabaseClient,
@@ -49,19 +52,14 @@ export async function closedBusinessDates(
   dates: string[],
 ): Promise<Set<string>> {
   if (dates.length === 0) return new Set();
-  const { data, error } = await supabase
-    .from('daily_cash_entries')
-    .select('date')
-    .eq('club_id', clubId)
-    .in('date', dates);
-  if (error) throw error;
-  return new Set((data ?? []).map((row: { date: string }) => String(row.date).slice(0, 10)));
+  return new Set(await fetchDailyCashEntryDates(supabase, clubId, dates));
 }
 
 /**
  * The given business dates whose scheduled report for this target is settled:
  * delivered (`sent`) or quarantined (`manual_review`), so an automatic run must
- * not touch them again. Throws when the read fails.
+ * not touch them again (`fetchSettledScheduledReportDates`). Throws when the
+ * read fails.
  */
 export async function settledScheduledDates(
   supabase: SupabaseClient,
@@ -70,16 +68,5 @@ export async function settledScheduledDates(
   dates: string[],
 ): Promise<Set<string>> {
   if (dates.length === 0) return new Set();
-  const { data, error } = await supabase
-    .from('telegram_report_deliveries')
-    .select('business_date')
-    .eq('club_id', clubId)
-    .eq('target_key', targetKey)
-    .eq('delivery_key', 'scheduled')
-    .in('business_date', dates)
-    .in('status', ['sent', 'manual_review']);
-  if (error) throw error;
-  return new Set(
-    (data ?? []).map((row: { business_date: string }) => String(row.business_date).slice(0, 10)),
-  );
+  return new Set(await fetchSettledScheduledReportDates(supabase, { clubId, targetKey, dates }));
 }

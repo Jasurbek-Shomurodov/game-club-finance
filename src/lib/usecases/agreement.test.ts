@@ -25,6 +25,8 @@ import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
 import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/actions';
+import { fetchOwnerBotDayOn } from '@/lib/telegram/ownerBot/day';
+import type { OwnerBotDay } from '@/lib/telegram/ownerBot/texts';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
@@ -79,8 +81,11 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * stock purchases on Stock Purchase (`loadPurchaseSpendingRows`,
  * `summarizePurchaseSpending`) for the month and for a day, against Reports,
  * the Dashboard, the Monthly and Daily Report and Telegram's day; low stock on
- * the Dashboard, in Telegram and in the assistant's stock table. A page's own
- * rendering is not run.
+ * the Dashboard, in Telegram and in the assistant's stock table. A day's
+ * payment lines and bar sales: the owner money bot's day message
+ * (`fetchOwnerBotDayOn`, the service client), Telegram's "Оплаты за день", the
+ * Daily Report and the Dashboard's day sheet, with D2 pinned for the bot too.
+ * A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
@@ -170,6 +175,9 @@ interface Surfaces {
   reportsWhereaboutsEarlierDay: MoneyWhereaboutsView;
   balancesEarlierDay: CollectionBalances;
   ownerBotEarlierDay: OwnerBotDayState;
+  /** The owner bot's day message (`fetchOwnerBotDayOn`, the service client, slice 8b): its per-method day lines and bar sales, on the purchase day and on the exchange day. */
+  ownerBotMessage: OwnerBotDay;
+  ownerBotMessageExchangeDay: OwnerBotDay;
   /** The Dashboard's whole read of the month (its debtors list and day sheets, D8). */
   dashboardData: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>;
   /** The Dashboard on November seen from December (a past month: debts open at its end, from the debts repository). */
@@ -320,6 +328,11 @@ beforeAll(async () => {
   // What the Monthly Report page reads and shows (useMonthlyReport), and the Daily Report (useDailyReport) of each of its days.
   const monthly = await loadMonthlyReport(member, clubId, RANGE);
   const dailyReports = await Promise.all(monthly.days.map((day) => loadDailyReport(member, clubId, day.date)));
+  // The owner bot's day message, as /today and the morning message read it (the service role).
+  const [ownerBotMessage, ownerBotMessageExchangeDay] = await Promise.all([
+    fetchOwnerBotDayOn(club.service, { id: clubId, name: 'Agreement club' }, PURCHASE_DAY),
+    fetchOwnerBotDayOn(club.service, { id: clubId, name: 'Agreement club' }, EXCHANGE_DAY),
+  ]);
   s = {
     reports: reports.report,
     assistantReport: assistantReport.report,
@@ -378,6 +391,8 @@ beforeAll(async () => {
     }),
     balancesEarlierDay,
     ownerBotEarlierDay,
+    ownerBotMessage,
+    ownerBotMessageExchangeDay,
     dashboardData: dashboard,
     dashboardLastMonth: dashboardLastMonth.totals,
     debtsPage: buildDebtsView(debtLedger, { today: BUSINESS_DATE }),
@@ -521,6 +536,34 @@ describe('one club, every surface (level 2)', () => {
         assistantProductSales: columnSum(s.assistantProductSales, 'barCost'),
       },
     },
+    ...([[PURCHASE_DAY, 'telegramPurchaseDay', 'ownerBotMessage'], [EXCHANGE_DAY, 'telegramExchangeDay', 'ownerBotMessageExchangeDay']] as const).flatMap(([day, telegram, ownerBot]) => [
+      {
+        figure: `Bar sales on ${day}`,
+        values: {
+          telegram: s[telegram].barSales,
+          ownerBotMessage: s[ownerBot].barSales,
+          // The Monthly Report lists only days with entries; the Daily Report of a day it lists.
+          ...(dailyReport(s[ownerBot].businessDate) ? { dailyReport: dailyReport(s[ownerBot].businessDate).totals.barSales } : {}),
+          dashboardDay: dashboardDay(s[ownerBot].businessDate).bar.sales,
+        },
+      },
+      // The day's payments (Telegram's "Оплаты за день" and the owner bot's day lines): the same methods, the same nets.
+      {
+        figure: `The day's payment methods on ${day}`,
+        values: {
+          telegram: s[telegram].dayByMethod!.length,
+          ownerBotMessage: s[ownerBot].methods.length,
+          sameMethods: s[telegram].dayByMethod!.every((row, index) => row.method === s[ownerBot].methods[index]?.method) ? s[ownerBot].methods.length : -1,
+        },
+      },
+      ...(['cash', 'terminal', 'card', 'playstation'] as const).map((method) => ({
+        figure: `The day's ${method} net on ${day}`,
+        values: {
+          telegram: s[telegram].dayByMethod!.find((row) => row.method === method)?.net ?? 0,
+          ownerBotMessage: s[ownerBot].methods.find((row) => row.method === method)?.net ?? 0,
+        },
+      })),
+    ]),
     {
       figure: `Bar cost of goods sold on ${EXCHANGE_DAY}`,
       values: { telegram: s.telegramExchangeDay.barCost, dailyReport: dailyReport(EXCHANGE_DAY).totals.barCost },
@@ -791,6 +834,22 @@ describe('one club, every surface (level 2)', () => {
       'Game Club expenses in the month (every one the Bar did not pay)': 1_920_000,
       'Bar expenses in the month': 40_000,
       'Bar cost of goods sold in the month': 246_999.99,
+      // The owner bot's day message and Telegram's day lines. 4 November: no daily cash, the 120 000
+      // cleaning bill paid in cash, no bar sales.
+      [`Bar sales on ${PURCHASE_DAY}`]: 0,
+      [`The day's payment methods on ${PURCHASE_DAY}`]: 3,
+      [`The day's cash net on ${PURCHASE_DAY}`]: -120_000,
+      [`The day's terminal net on ${PURCHASE_DAY}`]: 0,
+      [`The day's card net on ${PURCHASE_DAY}`]: 0,
+      [`The day's playstation net on ${PURCHASE_DAY}`]: 0,
+      // 10 November: 800 000 cash, 300 000 terminal and 50 000 PlayStation taken in, no expense off
+      // the till (the 360 000 that went into dollars is left out: D2); 15 Cola at 10 000 and 9 Chips at 6 000.
+      [`Bar sales on ${EXCHANGE_DAY}`]: 204_000,
+      [`The day's payment methods on ${EXCHANGE_DAY}`]: 4,
+      [`The day's cash net on ${EXCHANGE_DAY}`]: 800_000,
+      [`The day's terminal net on ${EXCHANGE_DAY}`]: 300_000,
+      [`The day's card net on ${EXCHANGE_DAY}`]: 0,
+      [`The day's playstation net on ${EXCHANGE_DAY}`]: 50_000,
       // 15 Cola at 5 000 and 9 Chips at the averaged 2 444.4433...
       [`Bar cost of goods sold on ${EXCHANGE_DAY}`]: 96_999.99,
       'Stock purchases taken off bar money in the month': 319_999.9,
@@ -855,6 +914,15 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
     figure: `A day's cash left (${EXCHANGE_DAY}): Telegram leaves out the 360 000 that day went into dollars, Reports counts it`,
     read: () => ({
       a: ['telegram', s.telegramExchangeDay.dayByMethod!.find((row) => row.method === 'cash')!.net],
+      b: ['reports', reportsDay(s.reports, EXCHANGE_DAY).cash],
+    }),
+    difference: 360_000,
+  },
+  {
+    id: 'D2',
+    figure: `A day's cash left (${EXCHANGE_DAY}): the owner bot's day message counts it as Telegram does (the same functions), so it leaves out the 360 000 too`,
+    read: () => ({
+      a: ['ownerBotMessage', s.ownerBotMessageExchangeDay.methods.find((row) => row.method === 'cash')!.net],
       b: ['reports', reportsDay(s.reports, EXCHANGE_DAY).cash],
     }),
     difference: 360_000,

@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { StockPurchaseCostRow } from '@/lib/calculations/barMoney';
-import type { ExpenseRow } from '@/lib/calculations/dashboardMetrics';
+import type { BarSalesRow, StockPurchaseCostRow } from '@/lib/calculations/barMoney';
+import type {
+  DailyCashRow,
+  DebtPaymentValueRow,
+  ExpenseRow,
+  InventorySnapshotRow,
+  StockCountRow,
+} from '@/lib/calculations/dashboardMetrics';
 import {
   withCollectedPaidExpenses,
   type MoneyReportBarSalesRow,
@@ -11,7 +17,7 @@ import type { MoneyReportLedgers } from '@/lib/calculations/moneyReportView';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
 import { fetchDollarExpenses, fetchMoneyExchanges, withDollarAmounts } from '@/lib/supabase/moneyExchanges';
-import { fetchAllRows } from '@/lib/supabase/pagination';
+import { fetchAllRows, type PagedQueryResult } from '@/lib/supabase/pagination';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 
@@ -164,4 +170,113 @@ export async function withMoneyReportCreatorNames<T extends Pick<MoneyReportLedg
     ? { ...row, creator_name: row.created_by ? names.get(row.created_by) ?? null : null }
     : row));
   return { ...rows, cash: named(rows.cash), expenses: named(rows.expenses), exchanges: named(rows.exchanges) };
+}
+
+// ---- The Telegram report's window (service role) ------------------------------------------------
+
+/**
+ * The cron reads under the service role, which `get_money_report_snapshot`
+ * refuses (it needs `auth.uid()`, 156), so the Telegram report reads the
+ * tables (docs/plans/unified-repositories-use-cases.md, slice 8a). Its columns
+ * differ from the snapshot's (expenses carry `paid_from_reserve` and
+ * `paid_from_collected`, stock counts their closing stock and product), so
+ * these are its own reads, sent as before the move (HEAD af742e9c).
+ */
+export interface ReportWindowLedgerResults {
+  /** Daily cash from `incomeFrom` (the money checks' weeks reach back further than the window). */
+  cash: PagedQueryResult<DailyCashRow>;
+  /** Stock counts from `incomeFrom`, with both the sales and the inventory columns. */
+  stock: PagedQueryResult<StockCountRow & InventorySnapshotRow>;
+  purchases: PagedQueryResult<StockPurchaseCostRow>;
+  expenses: PagedQueryResult<ExpenseRow>;
+  debtPayments: PagedQueryResult<DebtPaymentValueRow>;
+}
+
+/**
+ * The report's five ledgers, each read once (every page of it) through `to`:
+ * daily cash and stock counts from `incomeFrom`, stock purchases, expenses and
+ * debt payments from `from`; each ordered by date (then a unique key), so
+ * paging is stable. The reads start together, in this order. Each read's
+ * result is given as it came, error included: the report fails on the first
+ * of them in this order, after its other reads.
+ */
+export async function fetchReportWindowLedgers(
+  db: PeriodLedgerDb,
+  clubId: string,
+  { from, incomeFrom, to }: { from: string; incomeFrom: string; to: string },
+): Promise<ReportWindowLedgerResults> {
+  const windowed = <T extends { date: string }>(table: string, columns: string, orderBy: string[], since = from) =>
+    fetchAllRows<T>(() => {
+      let query = db
+        .from(table)
+        .select(columns)
+        .eq('club_id', clubId)
+        .gte('date', since)
+        .lte('date', to);
+      for (const column of orderBy) query = query.order(column, { ascending: true });
+      return query as never;
+    });
+  const [cash, stock, purchases, expenses, debtPayments] = await Promise.all([
+    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
+    // (club_id, date, product_id) is unique, so the ordering pages stably.
+    windowed<StockCountRow & InventorySnapshotRow>(
+      'daily_stock_counts',
+      'product_id,date,bar_income,bar_profit,bar_cost,sold_quantity,closing_stock,cost_price,products(tracks_inventory,deleted_at)',
+      ['date', 'product_id'],
+      incomeFrom,
+    ),
+    windowed<StockPurchaseCostRow>('stock_purchases', 'id,date,quantity,cost_price', ['date', 'id']),
+    // The method and reserve flag keep reserve purchases out of money left (156).
+    windowed<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['date', 'id']),
+    windowed<DebtPaymentValueRow>('debt_payments', 'id,date,amount,payment_method', ['date', 'id']),
+  ]);
+  return { cash, stock, purchases, expenses, debtPayments };
+}
+
+// ---- The owner bot's day (service role) -------------------------------------------------------
+
+/** One business day of the four ledgers the owner bot's day message counts. */
+export interface OwnerBotDayLedgers {
+  cashRows: DailyCashRow[];
+  expenseRows: ExpenseRow[];
+  debtPaymentRows: DebtPaymentValueRow[];
+  stockRows: BarSalesRow[];
+}
+
+/**
+ * The owner bot's day (docs/plans/owner-money-bot.md): one business date of
+ * daily cash, expenses, debt payments and bar sales, every page of each, read
+ * by the service role from the tables (`get_money_report_snapshot` answers only
+ * a signed-in owner). The reads start together, in this order; the first
+ * failure in this order is thrown once all four are in.
+ */
+export async function fetchOwnerBotDayLedgers(
+  db: PeriodLedgerDb,
+  clubId: string,
+  businessDate: string,
+): Promise<OwnerBotDayLedgers> {
+  const onDay = <T,>(table: string, columns: string, orderBy: string[]) => fetchAllRows<T>(() => {
+    let query = db.from(table).select(columns).eq('club_id', clubId).eq('date', businessDate);
+    for (const column of orderBy) query = query.order(column, { ascending: true });
+    return query as never;
+  });
+
+  const [cash, expenses, debtPayments, stock] = await Promise.all([
+    // One entry per club and date (014).
+    onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date']),
+    // The method, source and reserve flag decide which method an expense left (156).
+    onDay<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['id']),
+    onDay<DebtPaymentValueRow & { id: string }>('debt_payments', 'id,date,amount,payment_method', ['id']),
+    // (club_id, date, product_id) is unique, so the ordering pages stably.
+    onDay<BarSalesRow & { product_id: string }>('daily_stock_counts', 'product_id,date,bar_income', ['product_id']),
+  ]);
+  const error = [cash.error, expenses.error, debtPayments.error, stock.error].find(Boolean);
+  if (error) throw error;
+
+  return {
+    cashRows: cash.data ?? [],
+    expenseRows: expenses.data ?? [],
+    debtPaymentRows: debtPayments.data ?? [],
+    stockRows: stock.data ?? [],
+  };
 }

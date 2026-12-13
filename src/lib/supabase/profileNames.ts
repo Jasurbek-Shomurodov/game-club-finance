@@ -58,3 +58,14 @@ export async function fetchProfileNames(
   }
   return names;
 }
+
+/**
+ * One user's `profiles.full_name` when it is a string, else null. Lenient: a
+ * failed read gives null too, as the club-group notices' "added by" name
+ * (`actorName`) has always read it; never cached, so a rename shows at once.
+ */
+export async function fetchProfileFullNameLenient(supabase: ProfileReader, userId: string): Promise<string | null> {
+  const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', userId).maybeSingle();
+  const fullName = (profile as { full_name?: unknown } | null)?.full_name;
+  return typeof fullName === 'string' ? fullName : null;
+}

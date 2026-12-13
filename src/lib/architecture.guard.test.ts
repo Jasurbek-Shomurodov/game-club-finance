@@ -94,17 +94,18 @@ const R1_ALLOWED: Record<string, number> = {
   'lib/closedDayCollect.ts': 2,
   'lib/googleBusiness/reviewDigestRows.ts': 6,
   'lib/googleBusiness/server.ts': 3,
-  'lib/telegram/activityDelivery.ts': 4,
-  'lib/telegram/actorName.ts': 1,
-  'lib/telegram/branchLabel.ts': 2,
+  // The notice queue's writes (claim_activity_notices, release_activity_notices, expire_activity_notices: TG-R38, TG-R43); the names it mentions are read through repositories/telegram.ts.
+  'lib/telegram/activityDelivery.ts': 3,
+  // set_money_exchange_telegram_message (a write: the exchange's message id).
   'lib/telegram/exchangeDelivery.ts': 1,
-  'lib/telegram/ownerBot/accounts.ts': 3,
+  // owner_bot_redeem_link_code_limited (a write: linking, TG-R47); the link and club reads go through repositories/ownerBot.ts.
+  'lib/telegram/ownerBot/accounts.ts': 1,
+  // The day's state machine (owner_bot_today, owner_bot_button, owner_bot_pick, ...) through one `call`, and owner_bot_prompt_sent: the bot's write path (TG-R48 to TG-R52).
   'lib/telegram/ownerBot/actions.ts': 2,
-  'lib/telegram/ownerBot/day.ts': 1,
-  'lib/telegram/ownerBot/morning.ts': 2,
+  // The morning message's claim, finish and release (rpcOrThrow, a write: TG-R39); the owners are read through repositories/ownerBot.ts.
+  'lib/telegram/ownerBot/morning.ts': 1,
+  // The delivery ledger's writes (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.
   'lib/telegram/reportDelivery.ts': 3,
-  'lib/telegram/reportSchedule.ts': 2,
-  'lib/telegram/sendDailyFinanceReport.ts': 6,
 };
 
 // R2: an API route reads a finance ledger only through a repository.

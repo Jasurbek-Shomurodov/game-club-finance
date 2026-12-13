@@ -6,14 +6,10 @@ import {
   type DebtPaymentValueRow,
   type ExpenseRow,
 } from '../../calculations/dashboardMetrics';
-import { fetchAllRows } from '../../supabase/pagination';
+import { loadOwnerBotDayRows } from '@/lib/usecases/ownerBot';
 import type { EntryPaymentMethod } from '@/types';
 import { selectDayPaymentMethods } from '../dailyFinanceReport';
-import {
-  getClubBusinessDayStartHour,
-  getEnabledPaymentMethods,
-  previousClubBusinessDateIso,
-} from '../sendDailyFinanceReport';
+import { getClubBusinessDayStartHour, previousClubBusinessDateIso } from '../sendDailyFinanceReport';
 import type { OwnerBotClub } from './accounts';
 import type { OwnerBotDay } from './texts';
 
@@ -58,32 +54,15 @@ export async function fetchOwnerBotDay(supabase: SupabaseClient, club: OwnerBotC
  * button press redraws the day its message was for, not today's.
  */
 export async function fetchOwnerBotDayOn(supabase: SupabaseClient, club: OwnerBotClub, businessDate: string): Promise<OwnerBotDay> {
-  const enabledPaymentMethods = await getEnabledPaymentMethods(supabase, club.id);
-  const onDay = <T,>(table: string, columns: string, orderBy: string[]) => fetchAllRows<T>(() => {
-    let query = supabase.from(table).select(columns).eq('club_id', club.id).eq('date', businessDate);
-    for (const column of orderBy) query = query.order(column, { ascending: true });
-    return query as never;
-  });
-
-  const [cash, expenses, debtPayments, stock] = await Promise.all([
-    // One entry per club and date (014).
-    onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date']),
-    // The method, source and reserve flag decide which method an expense left (156).
-    onDay<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['id']),
-    onDay<DebtPaymentValueRow & { id: string }>('debt_payments', 'id,date,amount,payment_method', ['id']),
-    // (club_id, date, product_id) is unique, so the ordering pages stably.
-    onDay<BarSalesRow & { product_id: string }>('daily_stock_counts', 'product_id,date,bar_income', ['product_id']),
-  ]);
-  const error = [cash.error, expenses.error, debtPayments.error, stock.error].find(Boolean);
-  if (error) throw error;
-
+  // The day's reads, through the repositories (src/lib/usecases/ownerBot.ts).
+  const rows = await loadOwnerBotDayRows(supabase, club.id, businessDate);
   return summarizeOwnerBotDay({
     clubName: club.name,
     businessDate,
-    enabledPaymentMethods,
-    cashRows: cash.data ?? [],
-    expenseRows: expenses.data ?? [],
-    debtPaymentRows: debtPayments.data ?? [],
-    stockRows: stock.data ?? [],
+    enabledPaymentMethods: rows.enabledPaymentMethods,
+    cashRows: rows.cashRows,
+    expenseRows: rows.expenseRows,
+    debtPaymentRows: rows.debtPaymentRows,
+    stockRows: rows.stockRows,
   });
 }

@@ -471,6 +471,41 @@ catalog lists keep their readers in `src/lib/supabase`
 `record_stock_write_off`, `record_stock_purchase`, `delete_stock_purchase` and
 the product edits stay where they are.
 
+**Telegram report and owner money bot.** Nothing in `src/lib/telegram` reads a
+table or calls a read RPC itself any more. The daily report's reads are
+`loadDailyFinanceReportReads` in `src/lib/usecases/telegramReport.ts`, with
+the report's best-effort getters (low stock, giveaways, write-offs, shortage
+charges, the internet payment day, enabled payment methods, the month's
+withdrawals, money whereabouts, collected days, the start hour, the older
+stock counts), each with its log line and the part it leaves out on a
+failure. The cron runs on the service client, which
+`get_money_report_snapshot` refuses, so the report's window of five ledgers
+is read from the tables by `fetchReportWindowLedgers` in
+`repositories/periodLedgers.ts` (the service-role path), as before; the
+window ledgers, the club, its debts, the reserve moves and the money
+exchanges still fail the report.
+`sendDailyFinanceReport.ts` keeps the windows, the slicing for the day, the
+month and the comparison month, `buildDailyFinanceReportInput`, the renderers
+and the transport, and re-exports the getters under their old names
+(`getClubBusinessDayStartHour` is `fetchClubBusinessDayStartHour` of
+`repositories/clubs.ts`). `repositories/clubs.ts` holds the club row reads
+(name, start hour, internet payment day, payment methods, the branch label's
+two names), `repositories/telegram.ts` the delivery ledger's settled dates
+and the activity notices' name lookups, `repositories/dailyCash.ts` the
+closed days and the collected days. The owner bot's day message reads
+through `loadOwnerBotDayRows` (`usecases/ownerBot.ts`: the report's payment
+methods, then `fetchOwnerBotDayLedgers` of `repositories/periodLedgers.ts`),
+its account reads (link, owned clubs, a club's owners) through
+`repositories/ownerBot.ts`. Writes stay with their callers: the delivery
+ledger (`reportDelivery.ts`), the notice queue (`activityDelivery.ts`), the
+exchange's message id, linking, the morning message's claims and the bot's
+day state machine (`ownerBot/actions.ts`, whose `owner_bot_today` and
+`owner_bot_button` run through the same `call` as its writes). Telegram's
+owner withdrawals are still read by `fetchMonthOwnerWithdrawals`, not
+`loadOwnerProfit`. Golden tests (`usecases/telegramReport.golden.test.ts`,
+`usecases/ownerBot.golden.test.ts`) hold the reads, their order, their log
+lines and the report input to the code before the move.
+
 ## Localization
 
 `next-intl` uses `src/messages/en.json`, `ru.json`, and `uz.json`. The application

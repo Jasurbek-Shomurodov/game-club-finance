@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DailyCashGlanceEntry } from '@/lib/calculations/pageGlance';
+import { fetchAllRows, type PagedQueryResult } from '@/lib/supabase/pagination';
 import type { DailyCashEntry } from '@/types';
 
 /**
@@ -7,7 +8,8 @@ import type { DailyCashEntry } from '@/types';
  * (docs/plans/unified-repositories-use-cases.md, slice 3b). The caller passes
  * its own client; each read is scoped to the club and throws the database's
  * error as it came. Writes stay where they are (the page's insert, the
- * `/api/daily-cash` route).
+ * `/api/daily-cash` route). Slice 8a added the Telegram report's two date
+ * reads (which days are closed, which are ticked collected), sent as before.
  */
 export type DailyCashDb = Pick<SupabaseClient, 'from'>;
 
@@ -42,4 +44,40 @@ export async function fetchDailyCashGlanceRows(db: DailyCashDb, clubId: string, 
     .order('date', { ascending: true });
   if (error) throw error;
   return (data ?? []) as DailyCashGlanceEntry[];
+}
+
+/**
+ * Which of `dates` the club has closed: those with a daily cash entry (an
+ * all-zero entry counts), each as YYYY-MM-DD. The scheduled Telegram report
+ * waits for it (`closedBusinessDates`). Throws a failed read.
+ */
+export async function fetchDailyCashEntryDates(db: DailyCashDb, clubId: string, dates: string[]): Promise<string[]> {
+  const { data, error } = await db
+    .from('daily_cash_entries')
+    .select('date')
+    .eq('club_id', clubId)
+    .in('date', dates);
+  if (error) throw error;
+  return (data ?? []).map((row: { date: string }) => String(row.date).slice(0, 10));
+}
+
+/**
+ * The days ticked collected (096) between two dates, oldest first, as the
+ * read's result: the Telegram report leaves its uncollected days out when it
+ * fails (`getCollectedDayDates`), so the error is given, not thrown, and a
+ * database before 096 gives its error too (never "nothing collected").
+ */
+export function fetchCollectedDayDateRows(
+  db: DailyCashDb,
+  clubId: string,
+  from: string,
+  to: string,
+): Promise<PagedQueryResult<{ date: string }>> {
+  return fetchAllRows<{ date: string }>(() => db
+    .from('daily_cash_collections')
+    .select('date')
+    .eq('club_id', clubId)
+    .gte('date', from)
+    .lte('date', to)
+    .order('date', { ascending: true }) as never);
 }

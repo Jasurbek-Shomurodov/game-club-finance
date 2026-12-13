@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchOwnerTelegramClubs, fetchOwnerTelegramLinked } from '@/lib/repositories/ownerBot';
 
 /**
  * Who is writing to the owner bot, through the service-role functions of
@@ -20,15 +21,9 @@ export interface OwnerBotClub {
   name: string;
 }
 
-/** Whether this Telegram account is linked to an app user (owner_telegram_links, read by the service role). */
+/** Whether this Telegram account is linked to an app user (owner_telegram_links, read by the service role through repositories/ownerBot.ts). */
 export async function isOwnerBotTelegramLinked(supabase: SupabaseClient, telegramUserId: number): Promise<boolean> {
-  const { data, error } = await supabase
-    .from('owner_telegram_links')
-    .select('user_id')
-    .eq('telegram_user_id', telegramUserId)
-    .maybeSingle();
-  if (error) throw error;
-  return data !== null;
+  return fetchOwnerTelegramLinked(supabase, telegramUserId);
 }
 
 /**
@@ -50,11 +45,7 @@ export async function redeemOwnerBotLinkCode(
   return data;
 }
 
-/** The active clubs the user linked to this Telegram account owns, by name. */
+/** The active clubs the user linked to this Telegram account owns, by name (repositories/ownerBot.ts). */
 export async function fetchOwnerBotClubs(supabase: SupabaseClient, telegramUserId: number): Promise<OwnerBotClub[]> {
-  const { data, error } = await supabase.rpc('owner_bot_owner_clubs', { p_telegram_user_id: telegramUserId });
-  if (error) throw error;
-  return ((data ?? []) as Array<{ id: unknown; name: unknown }>)
-    .filter((row) => typeof row.id === 'string')
-    .map((row) => ({ id: row.id as string, name: typeof row.name === 'string' && row.name ? row.name : '—' }));
+  return fetchOwnerTelegramClubs(supabase, telegramUserId);
 }

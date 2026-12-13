@@ -190,6 +190,18 @@ Corrections send no instant group notice when saved
 (`shouldNotifyStockAdjustment`; `/api/stock-write-offs` also skips them); they
 appear only in this album. Write-offs still send their instant notice.
 
+## Where the reads are
+
+Every read of the report is `loadDailyFinanceReportReads` in
+`src/lib/usecases/telegramReport.ts`, over the repositories, on the service
+client and filtered by the target's club. `get_money_report_snapshot` answers
+only a signed-in owner, so the five ledgers of the report's window are read
+from their tables (`fetchReportWindowLedgers` in
+`src/lib/repositories/periodLedgers.ts`). A failed window ledger, club, debts,
+reserve moves or money exchanges read fails the report before anything is
+sent (a missing reserve function or exchanges table is tolerated); every other read is best effort
+and leaves its part out with its own log line.
+
 ## Low-stock section
 
 The report lists active, inventory-tracked products that are out of stock or at
@@ -446,6 +458,8 @@ Relevant coverage includes:
 - `src/lib/telegram/dailyFinanceReportDeployment.test.ts`
 - `src/lib/telegram/reportRecoveryCron.test.ts`
 - `src/app/api/cron/daily-finance-report/route.test.ts`
+- `src/lib/usecases/telegramReport.golden.test.ts` (every read of the report, its order, its log lines and the report input, against the code before the reads moved into `usecases/telegramReport.ts`)
+- `src/lib/usecases/agreement.test.ts` (the report's figures against the pages, on one seeded club)
 
 Run the full quality checks after transport, ledger, deployment, font, route, or
 financial-report changes.

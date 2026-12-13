@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchClubOwnerTelegramIds } from '@/lib/repositories/ownerBot';
 import { sendTelegramMessage, TelegramSendError } from '../sendDailyFinanceReport';
 import { openOwnerBotDay } from './actions';
 import { fetchOwnerBotDayOn } from './day';
@@ -40,12 +41,9 @@ function describe(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 500);
 }
 
+/** The club's owners who linked the bot (repositories/ownerBot.ts). */
 async function ownerTelegramIds(supabase: SupabaseClient, clubId: string): Promise<number[]> {
-  const { data, error } = await supabase.rpc('owner_bot_club_owner_telegram_ids', { p_club_id: clubId });
-  if (error) throw error;
-  return ((data ?? []) as Array<{ telegram_user_id: unknown } | number>)
-    .map((row) => Number(typeof row === 'object' && row !== null ? row.telegram_user_id : row))
-    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  return fetchClubOwnerTelegramIds(supabase, clubId);
 }
 
 async function rpcOrThrow(supabase: SupabaseClient, name: string, args: Record<string, unknown>) {

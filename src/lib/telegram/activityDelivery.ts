@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchActivityLookupRows, type ActivityLookupTable } from '@/lib/repositories/telegram';
 import { fetchProfileNames } from '../supabase/profileNames';
 import {
   buildActivityNotices,
@@ -61,21 +62,24 @@ function referenced(rows: readonly ActivityAuditRow[], field: string): string[] 
 
 async function namesById(
   supabase: Reader,
-  table: string,
-  columns: string,
+  table: ActivityLookupTable,
   clubId: string,
   ids: string[],
 ): Promise<Array<Record<string, unknown>>> {
   if (ids.length === 0) return [];
-  const { data, error } = await supabase.from(table).select(columns).eq('club_id', clubId).in('id', ids);
+  const { data, error } = await fetchActivityLookupRows(supabase, table, clubId, ids);
   if (error) {
     console.error('[telegram/activity] lookup failed', { clubId, table, error: error.message });
     return [];
   }
-  return (data ?? []) as unknown as Array<Record<string, unknown>>;
+  return data ?? [];
 }
 
-/** The people, products, employees, debts and shortages the rows mention. Failed reads leave names out. */
+/**
+ * The people, products, employees, debts and shortages the rows mention, read
+ * through `fetchProfileNames` and `fetchActivityLookupRows`. Failed reads
+ * leave names out.
+ */
 export async function loadActivityLookups(supabase: Reader, clubId: string, rows: readonly ActivityAuditRow[]): Promise<ActivityLookups> {
   const userIds = [...new Set([
     ...rows.map((row) => row.changed_by),
@@ -87,10 +91,10 @@ export async function loadActivityLookups(supabase: Reader, clubId: string, rows
       console.error('[telegram/activity] lookup failed', { clubId, table: 'profiles', error: errorMessage(error) });
       return new Map<string, string | null>();
     }),
-    namesById(supabase, 'products', 'id, name', clubId, referenced(rows, 'product_id')),
-    namesById(supabase, 'salary_employees', 'id, name', clubId, referenced(rows, 'employee_id')),
-    namesById(supabase, 'new_debts', 'id, person_name', clubId, referenced(rows, 'debt_id')),
-    namesById(supabase, 'cash_shortages', 'id, amount, date, created_at', clubId, referenced(rows, 'cash_shortage_id')),
+    namesById(supabase, 'products', clubId, referenced(rows, 'product_id')),
+    namesById(supabase, 'salary_employees', clubId, referenced(rows, 'employee_id')),
+    namesById(supabase, 'new_debts', clubId, referenced(rows, 'debt_id')),
+    namesById(supabase, 'cash_shortages', clubId, referenced(rows, 'cash_shortage_id')),
   ]);
 
   const named = (list: Array<Record<string, unknown>>, field: string) => new Map(
