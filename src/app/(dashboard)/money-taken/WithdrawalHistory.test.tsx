@@ -6,7 +6,8 @@ import messages from '@/messages/en.json';
 import type { OwnerReserveEntry, OwnerReserveWithdrawal, OwnerWithdrawal } from '@/types';
 import type { CashShortageSummary } from '@/lib/calculations/cashShortages';
 import type { InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
-import { WithdrawalHistory, linkedHistoryRows, reserveWithdrawnForMonth, type HistoryRow } from './WithdrawalHistory';
+import { reserveWithdrawnForMonth } from '@/lib/calculations/ownerReserve';
+import { WithdrawalHistory, linkedHistoryRows, type HistoryRow } from './WithdrawalHistory';
 
 const withdrawal = (id: string, source: OwnerWithdrawal['source'], amount: number): OwnerWithdrawal => ({
   id, club_id: 'club', period_month: '2026-11-01', source, payment_method: source === 'game_club' ? 'cash' : null,

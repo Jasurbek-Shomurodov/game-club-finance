@@ -261,11 +261,14 @@ calls through supabase-js the functions each surface calls itself (no page
 is rendered): Reports' `loadReport` (`loadMoneyReport`, then
 `withMoneyReportAuthors`), the assistant's datasets (`createDatasetLoader`;
 its money dataset is `loadMoneyReport` alone), the Dashboard snapshot,
-`loadSalaryOverview`, the KPI profit base, `fetchOwnerMoney`, the Monthly
+`loadSalaryOverview`, the KPI profit base, Owner Profit's `loadOwnerProfit`
+(its month through `buildOwnerProfitMonth`, its History tab's
+`withdrawnBySourceForMonth`, Financial Analysis' `buildOwnerProfitHistory`),
+the Monthly
 Report's `loadMonthlyReport` (and the Daily Report's `loadDailyReport` for each
 of its days, held to the month's rows), the reserve's `loadReserve` (strict as
 the Dashboard reads it, lenient as the Reserve page does), Owner Profit's
-Reserve card (`buildReserveView` over `fetchOwnerMoney`), the assistant's
+Reserve card (`buildReserveView` over `loadOwnerProfit`), the assistant's
 outlook, Reports' `loadReserveSumsOn`, collected money and the till (Reports'
 "Where the money is" through `readMoneyWhereabouts` and
 `buildPeriodMoneyWhereabouts` for the month and for a span from mid-month, the
@@ -331,7 +334,7 @@ tables itself to cross-check the report path.
 reserve's ledgers (deposits and returns, the expenses it paid, exchanges and
 dollar expenses, the owner's reserve withdrawals): `fetchReserveLedgers`
 rejects any failed read, `fetchReserveLedgersLenient` leaves failed purchase or
-dollar-expense reads out (decision D5); `fetchOwnerMoney` shapes the same
+dollar-expense reads out (decision D5); the owner profit repository shapes the same
 ledgers from its bundle with `reserveLedgersFromRows`. `buildReserveView`
 (`calculations/reserveView.ts`) computes every reserve figure once: per-side
 `balances`, the UZS account over every row read (`sumsHeld`) and the USD
@@ -371,6 +374,31 @@ Collect forms read `fetchCollectionBalances` directly (through
 the owner money bot reads the same balances inside `owner_bot_today`. Writes
 (collect, move to reserve, owner withdrawals and their request ids, the limits
 of migrations 203, 218, 219 and 222) are unchanged.
+
+**Owner profit.** `src/lib/repositories/ownerProfit.ts` is the one reader of
+what Owner Profit's figures come from: `fetchOwnerProfitLedgers` reads the
+bundle (`get_owner_money_bundle`, 150), falling back to the snapshot RPCs
+(076, 050 with its withdrawal-methods read) and on a database before 050 to
+the raw ledgers, with the carryovers, investments and the reserve's ledgers
+(`reserveLedgersFromRows`); `fetchStockWriteOffRows` reads the month's bar
+write-offs the page lists. `src/lib/calculations/ownerProfitView.ts` computes
+every owner profit figure once: `buildOwnerProfitBalances` (each month's
+balances with carryovers then the reserve applied, the method balances with
+exchanges, month-profit withdrawals with their methods), `buildOwnerProfitMonth`
+(one month as Owner Profit shows it: the side cards, the breakdown, Month
+profit outside collected money, "Put all in", what was taken from collected
+money and the reserve), `profitWithdrawable` and `collectedLineLimits` (the
+form's limits), `ownerProfitCollected` (what collected money holds for the
+month's lines), `buildOwnerProfitHistory` (Financial Analysis' all-time totals,
+month series and withdrawals) and `ownerProfitMonthBalance` (the assistant's
+outlook month). `src/lib/usecases/ownerProfit.ts`: `loadOwnerProfit` (Owner
+Profit through `useOwnerProfit`, Financial Analysis' owner money, the
+assistant's outlook). The Dashboard and the owner money bot show no month
+owner profit; the Salary KPI base stays `get_salary_profit_snapshot` (SQL,
+`fetchSalaryLedger`), held to Owner Profit by the agreement test; the
+Telegram report still reads the month's withdrawals itself (slice 5b).
+Writes (owner withdrawals and their request ids, carryovers, the limits of
+migrations 218 and 222) are unchanged.
 
 ## Localization
 

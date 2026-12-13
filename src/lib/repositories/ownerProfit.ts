@@ -1,72 +1,65 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchAllRows } from './pagination';
-import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
-import { withExchangesByMonth, type MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
-import {
-  calculateAvailableMoneyByMonth,
-  type AvailableMoneyByMonth,
-} from '@/lib/calculations/availableMoney';
-import {
-  applyOwnerProfitCarryovers,
-  buildOwnerProfitSnapshot,
-  gameClubMoneyLeftByPaymentMethodByMonth,
-  type InvestmentRow,
-  type OwnerProfitSnapshotPayload,
-} from '@/lib/calculations/ownerProfitSnapshot';
+import { fetchAllRows } from '@/lib/supabase/pagination';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from '@/lib/supabase/errors';
+import type { MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
+import type { InvestmentRow, OwnerProfitSnapshotPayload } from '@/lib/calculations/ownerProfitSnapshot';
+import type { OwnerProfitBalanceRows, OwnerProfitLedgerRows } from '@/lib/calculations/ownerProfitView';
 import type { StockPurchaseCostRow } from '@/lib/calculations/barMoney';
-import { applyOwnerReserve, type ReservePaidExpense } from '@/lib/calculations/ownerReserve';
+import type { ReservePaidExpense } from '@/lib/calculations/ownerReserve';
+import type { StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import {
-  EMPTY_RESERVE_LEDGERS,
   readReserveLedgerRows,
   reserveLedgersFromRows,
   type ReserveLedgerRows,
   type ReserveLedgers,
-} from '@/lib/repositories/reserve';
-import type { DollarExpense } from './moneyExchanges';
+} from './reserve';
+import type { DollarExpense } from '@/lib/supabase/moneyExchanges';
 import type {
   DailyCashRow,
   DebtPaymentValueRow,
   ExpenseRow,
-  MoneyLeftByPaymentMethod,
   StockCountRow,
 } from '@/lib/calculations/dashboardMetrics';
 import type { OwnerProfitCarryover, OwnerReserveEntry, OwnerReserveWithdrawal, OwnerWithdrawal, OwnerWithdrawalPaymentMethod } from '@/types';
+
+/**
+ * The owner profit repository (docs/plans/unified-repositories-use-cases.md,
+ * slice 5a): the only reader of what Owner Profit's figures are
+ * computed from. `fetchOwnerProfitLedgers` reads every month's balances
+ * (the bundle RPC `get_owner_money_bundle`, falling back to the snapshot RPCs
+ * and the raw ledgers on an older database), the carryovers, investments and
+ * the reserve's ledgers (shaped by the reserve repository); the use case
+ * (`src/lib/usecases/ownerProfit.ts`) turns them into `OwnerMoneyData`.
+ * `fetchStockWriteOffRows` reads the month's bar write-offs Owner Profit lists.
+ * The caller passes the client (browser, cookie server or service role).
+ */
+export type OwnerProfitDb = SupabaseClient;
 
 interface WithdrawalMethodRow {
   id: string;
   payment_method: OwnerWithdrawalPaymentMethod;
 }
 
-/**
- * Every month's owner profit, and the reserve's ledgers (`ReserveLedgers`,
- * read and shaped by the reserve repository, `src/lib/repositories/reserve.ts`).
- */
-export interface OwnerMoneyData extends ReserveLedgers {
-  balancesByMonth: AvailableMoneyByMonth;
-  paymentMethodBalancesByMonth: Record<string, MoneyLeftByPaymentMethod>;
-  withdrawals: OwnerWithdrawal[];
+/** What the use case builds `OwnerMoneyData` from. */
+export interface OwnerProfitLedgers {
+  /** The month balances' source: the snapshot RPC's payload, or the raw ledgers on a database before 050. */
+  balances: OwnerProfitBalanceRows;
+  /**
+   * Each withdrawal's payment method by id, read apart from a 050 snapshot
+   * (before migration 076); null when the snapshot's rows carry it.
+   */
+  withdrawalMethods: ReadonlyMap<string, OwnerWithdrawalPaymentMethod> | null;
+  /** Carryovers (071), amounts as numbers; empty before 071. */
   carryovers: OwnerProfitCarryover[];
   /** `investments` expenses; empty for a viewer who cannot read expenses. */
   investments: InvestmentRow[];
+  /** The reserve's ledgers, read and shaped by the reserve repository. */
+  reserve: ReserveLedgers;
   /** Migration 071 is applied: unwithdrawn profit can be moved to the next month. */
   carryoversSupported: boolean;
   /** Migration 066 is applied: Game Club withdrawals record a payment method. */
   methodsSupported: boolean;
 }
-
-export const EMPTY_OWNER_MONEY: OwnerMoneyData = {
-  ...EMPTY_RESERVE_LEDGERS,
-  balancesByMonth: {},
-  paymentMethodBalancesByMonth: {},
-  withdrawals: [],
-  carryovers: [],
-  investments: [],
-  carryoversSupported: false,
-  methodsSupported: false,
-};
-
-/** Only these withdrawals are a month's profit; a 'reserve' row (218) never is. */
-const isMonthWithdrawal = (row: Pick<OwnerWithdrawal, 'source'>) => row.source === 'game_club' || row.source === 'bar';
 
 type RowsResult<T> = { data: T[] | null; error: { code?: string; message: string } | null };
 type SnapshotResult = { data: unknown; error: { code?: string; message: string } | null };
@@ -98,7 +91,7 @@ const POOL_WITHDRAWALS_MISSING = { code: '42703', message: 'column owner_withdra
  * usable, whatever the reason: the caller then makes the separate reads.
  */
 async function readOwnerMoneyBundle(
-  supabase: SupabaseClient,
+  supabase: OwnerProfitDb,
   args: { p_club_id: string; p_through_date: string },
 ): Promise<OwnerMoneyReads | null> {
   const { data, error } = await supabase.rpc('get_owner_money_bundle', args);
@@ -121,16 +114,16 @@ async function readOwnerMoneyBundle(
 
 /**
  * Reads every month's owner profit balances, withdrawals and carryovers for one
- * club through `businessToday`. Uses the owner profit snapshot RPC and falls
- * back to the raw ledgers while its migration is being deployed. A superseded
- * load (`isCurrent` false) stops early and returns the empty value.
+ * club through `businessToday`. Uses the owner money bundle (150) and falls
+ * back to the snapshot RPCs and the raw ledgers while a migration is being
+ * deployed. A superseded load (`isCurrent` false) stops early and returns null.
  */
-export async function fetchOwnerMoney(
-  supabase: SupabaseClient,
+export async function fetchOwnerProfitLedgers(
+  supabase: OwnerProfitDb,
   clubId: string,
   businessToday: string,
   isCurrent: () => boolean = () => true,
-): Promise<OwnerMoneyData> {
+): Promise<OwnerProfitLedgers | null> {
   const currentMonth = businessToday.slice(0, 7);
 
   const snapshotArgs = { p_club_id: clubId, p_through_date: businessToday };
@@ -138,7 +131,7 @@ export async function fetchOwnerMoney(
   // (not deployed yet, or one of its reads refused) falls back to the separate
   // reads, which decide for themselves what the page can do without.
   const bundle = await readOwnerMoneyBundle(supabase, snapshotArgs);
-  if (!isCurrent()) return EMPTY_OWNER_MONEY;
+  if (!isCurrent()) return null;
   const [snapshotWithMethods, carryoverRes, investmentRes, reserveLedgers] = bundle ?? await Promise.all([
     // Migration 076: the snapshot's withdrawal rows carry their payment method.
     supabase.rpc('get_owner_profit_snapshot_with_methods', snapshotArgs),
@@ -159,7 +152,7 @@ export async function fetchOwnerMoney(
   ]);
 
   // A superseded load stops early; useClubQuery discards whatever it returns.
-  if (!isCurrent()) return EMPTY_OWNER_MONEY;
+  if (!isCurrent()) return null;
 
   // Before migration 076, read the 050 snapshot and the withdrawal methods separately.
   const snapshotHasMethods = !isMissingDatabaseFunction(snapshotWithMethods.error, 'get_owner_profit_snapshot_with_methods');
@@ -174,55 +167,34 @@ export async function fetchOwnerMoney(
         .not('payment_method', 'is', null)
         .order('id')),
     ]);
-  if (!isCurrent()) return EMPTY_OWNER_MONEY;
+  if (!isCurrent()) return null;
 
   // Before migration 071 there is nothing to carry: balances stay per month.
   const carryoversMissing = isMissingDatabaseTable(carryoverRes.error as { code?: string; message?: string } | null, 'owner_profit_carryovers');
   if (carryoverRes.error && !carryoversMissing) throw new Error(carryoverRes.error.message);
   const carryovers = (carryoverRes.data ?? []).map((row) => ({ ...row, amount: Number(row.amount) }));
-  const {
-    reserveEntries, reserveExpenses, exchangeRows, dollarExpenses, reserveSupported, reserveWithdrawals, poolWithdrawalsSupported,
-  } = reserveLedgersFromRows(clubId, reserveLedgers);
-  const withCarryovers = (byMonth: AvailableMoneyByMonth) => applyOwnerReserve(
-    applyOwnerProfitCarryovers(byMonth, carryovers, currentMonth), reserveEntries, reserveExpenses, currentMonth,
-  );
+  const reserve = reserveLedgersFromRows(clubId, reserveLedgers);
 
   // Before migration 066 there is no payment_method column: keep every
   // withdrawal unassigned and record new ones by source only.
   const methodsMissing = isMissingDatabaseColumn(methodRes?.error as { code?: string; message?: string } | null, 'payment_method');
   if (methodRes?.error && !methodsMissing) throw new Error(methodRes.error.message);
-  const methodById = methodRes
+  const withdrawalMethods = methodRes
     ? new Map((methodRes.data ?? []).map((row) => [row.id, row.payment_method]))
     : null;
-  // A reserve withdrawal (218) is no month's profit: the snapshot (124) already leaves it out.
-  const withMethods = (rows: OwnerWithdrawal[]) => rows.filter(isMonthWithdrawal).map((row) => ({
-    ...row,
-    payment_method: (methodById ? methodById.get(row.id) : row.payment_method) ?? null,
-  }));
   // Investments are context for the history, not balances: a failed read hides them instead of the page.
   const investments = investmentRes.error ? [] : (investmentRes.data ?? []);
-  const supported = {
+  const common = {
+    withdrawalMethods,
+    carryovers,
+    investments,
+    reserve,
     carryoversSupported: !carryoversMissing,
     methodsSupported: !methodsMissing,
-    reserveEntries,
-    reserveExpenses,
-    reserveSupported,
-    reserveWithdrawals,
-    poolWithdrawalsSupported,
   };
 
-  if (!snapshotResult.error && snapshotResult.data?.paymentMethodBalancesByMonth) {
-    const snapshot = buildOwnerProfitSnapshot(snapshotResult.data as OwnerProfitSnapshotPayload);
-    return {
-      balancesByMonth: withCarryovers(snapshot.byMonth),
-      paymentMethodBalancesByMonth: withExchangesByMonth(snapshot.paymentMethodBalancesByMonth, exchangeRows),
-      withdrawals: withMethods(snapshot.withdrawals),
-      carryovers,
-      exchangeRows,
-      dollarExpenses,
-      investments,
-      ...supported,
-    };
+  if (!snapshotResult.error && (snapshotResult.data as { paymentMethodBalancesByMonth?: unknown } | null)?.paymentMethodBalancesByMonth) {
+    return { balances: { kind: 'snapshot', payload: snapshotResult.data as OwnerProfitSnapshotPayload }, ...common };
   }
 
   if (snapshotResult.error && (snapshotHasMethods || !isMissingDatabaseFunction(snapshotResult.error, 'get_owner_profit_snapshot'))) {
@@ -281,30 +253,37 @@ export async function fetchOwnerMoney(
   ].find(Boolean);
   if (firstError) throw new Error(firstError.message);
 
-  const withdrawalRows = withdrawalRes.data ?? [];
-  const nextLedgerRows = {
+  const rows: OwnerProfitLedgerRows = {
     cashRows: cashRes.data ?? [],
     stockRows: stockRes.data ?? [],
     purchaseRows: purchaseRes.data ?? [],
     expenseRows: expenseRes.data ?? [],
     debtPaymentRows: debtPaymentRes.data ?? [],
-    withdrawalRows,
+    withdrawalRows: withdrawalRes.data ?? [],
   };
-  return {
-    balancesByMonth: withCarryovers(calculateAvailableMoneyByMonth({
-      ...nextLedgerRows,
-      throughDate: businessToday,
-    })),
-    paymentMethodBalancesByMonth: withExchangesByMonth(gameClubMoneyLeftByPaymentMethodByMonth(
-      nextLedgerRows.cashRows,
-      nextLedgerRows.expenseRows,
-      nextLedgerRows.debtPaymentRows,
-    ), exchangeRows),
-    withdrawals: withMethods(withdrawalRows),
-    carryovers,
-    exchangeRows,
-    dollarExpenses,
-    investments,
-    ...supported,
-  };
+  return { balances: { kind: 'ledgers', rows }, ...common };
+}
+
+/**
+ * The bar write-offs of `range` Owner Profit lists (OWN-R17): the month's
+ * closing counts with a negative adjustment, newest first, with the product's
+ * name. Owner-only by the page; throws on a failed read.
+ */
+export async function fetchStockWriteOffRows(
+  supabase: OwnerProfitDb,
+  clubId: string,
+  { from, to }: { from: string; to: string },
+): Promise<StockWriteOffCountRow[] | null> {
+  const { data, error } = await fetchAllRows<StockWriteOffCountRow>(() => supabase
+    .from('daily_stock_counts')
+    .select('date,product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
+    .eq('club_id', clubId)
+    .gte('date', from)
+    .lte('date', to)
+    .lt('adjustment_quantity', 0)
+    .order('date', { ascending: false })
+    .order('product_id', { ascending: true })
+    .returns<StockWriteOffCountRow[]>());
+  if (error) throw error;
+  return data;
 }

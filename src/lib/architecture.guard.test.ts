@@ -69,7 +69,7 @@ const R1_ALLOWED: Record<string, number> = {
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
   'app/(dashboard)/debts/DebtsPage.tsx': 6,
   'app/(dashboard)/game-club-money-details/GameClubMoneyDetailsPage.tsx': 3,
-  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 4,
+  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': 3,
   'app/(dashboard)/products/ProductsPage.tsx': 4,
   'app/(dashboard)/promotions/PromotionsPage.tsx': 3,
   'app/(dashboard)/settings/ExpensePresetsSection.tsx': 1,
@@ -186,7 +186,6 @@ const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': 1,
   // Kept on purpose: the direct side of the profit cross-check over today's own table rows (TCHK-R09); the report side is loadDailyReport.
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
-  'lib/supabase/ownerMoney.ts': 1,
   'lib/telegram/dailyFinanceReport.ts': 2,
 };
 

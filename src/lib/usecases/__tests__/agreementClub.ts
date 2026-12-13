@@ -125,6 +125,9 @@ async function seed(fake: Fake) {
     // After the last closing count: live stock is now 50 000 above the counted value (D3).
     await tx.query(`select public.record_stock_purchase(p_request_id => $1, p_club_id => $2, p_date => '2026-11-25', p_product_id => $3, p_quantity => 10,
       p_cost_price => 5000, p_sale_price => 10000, p_payment_method => 'cash', p_comment => 'Agreement fixture restock', p_paid_from_collected => false)`, [id(32), CLUB_ID, COLA]);
+    // The owner takes month profit: 200 000 of Game Club terminal money and 40 000 of the bar's (222, with request ids).
+    await tx.query(`select public.withdraw_owner_game_club_money_by_method($1, '2026-11-01', 'terminal', 200000, 'Agreement fixture owner withdrawal', $2)`, [CLUB_ID, id(33)]);
+    await tx.query(`select public.withdraw_owner_money_for_month($1, '2026-11-01', 'bar', 40000, 'Agreement fixture owner withdrawal', $2)`, [CLUB_ID, id(34)]);
   });
 }
 

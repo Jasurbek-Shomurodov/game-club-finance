@@ -112,7 +112,10 @@ describe('createDatasetLoader: outlook', () => {
       fetchExpensePresets: vi.fn(options.presets ?? (() => Promise.resolve({ presets: [], available: true }))),
       fetchPresetExpenses: vi.fn().mockResolvedValue([]),
     }));
-    vi.doMock('@/lib/supabase/ownerMoney', () => ({ fetchOwnerMoney: ownerMoney }));
+    vi.doMock('@/lib/usecases/ownerProfit', async (importOriginal) => ({
+      ...await importOriginal<typeof import('@/lib/usecases/ownerProfit')>(),
+      loadOwnerProfit: ownerMoney,
+    }));
     // The reserve's own read (loadReserve) is the repository's lenient one, as the Reserve page's.
     vi.doMock('@/lib/repositories/reserve', async (importOriginal) => ({
       ...await importOriginal<typeof import('@/lib/repositories/reserve')>(),
@@ -136,7 +139,7 @@ describe('createDatasetLoader: outlook', () => {
   }
 
   function cleanup() {
-    for (const path of ['@/lib/supabase/analysisLedgers', '@/lib/supabase/expensePresets', '@/lib/supabase/ownerMoney', '@/lib/repositories/reserve', '@/lib/supabase/moneyExchanges', '@/lib/supabase/reserveMoves']) {
+    for (const path of ['@/lib/supabase/analysisLedgers', '@/lib/supabase/expensePresets', '@/lib/usecases/ownerProfit', '@/lib/repositories/reserve', '@/lib/supabase/moneyExchanges', '@/lib/supabase/reserveMoves']) {
       vi.doUnmock(path);
     }
     vi.resetModules();
@@ -149,7 +152,7 @@ describe('createDatasetLoader: outlook', () => {
       const result = await loader.load({ dataset: 'outlook', from: '2026-09-01', to: '2026-09-30' });
       expect(ledgers).toHaveBeenCalledWith(expect.anything(), 'club-1', { from: '2026-10-01', to: '2026-11-24' });
       expect(ownerMoney).toHaveBeenCalledTimes(1);
-      expect(ownerMoney).toHaveBeenCalledWith(expect.anything(), 'club-1', '2026-11-24');
+      expect(ownerMoney).toHaveBeenCalledWith(expect.anything(), 'club-1', { businessToday: '2026-11-24' });
       // The reserve comes from Owner Profit's read, not a second one.
       expect(reserve).not.toHaveBeenCalled();
       expect(result.period).toEqual({ from: '2026-11-01', to: '2026-11-24' });

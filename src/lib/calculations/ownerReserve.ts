@@ -71,6 +71,11 @@ export interface ReserveFlow {
 export type ReserveWithdrawalRow = Pick<OwnerReserveWithdrawal, 'id' | 'amount' | 'comment' | 'taken_on' | 'created_at'>
   & Partial<Pick<OwnerReserveWithdrawal, 'club_id' | 'period_month' | 'created_by'>>;
 
+/** What the owner took from the reserve in a month (218), by the day it was taken. */
+export function reserveWithdrawnForMonth(rows: readonly Pick<OwnerReserveWithdrawal, 'amount' | 'taken_on'>[], month: string): number {
+  return rows.reduce((sum, row) => (row.taken_on.slice(0, 7) === month ? sum + Number(row.amount) : sum), 0);
+}
+
 export interface MonthReserve {
   bySource: Record<OwnerWithdrawalSource, ReserveFlow>;
   byMethod: Record<OwnerReserveMethod, ReserveFlow>;

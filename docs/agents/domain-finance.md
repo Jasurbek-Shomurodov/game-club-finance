@@ -60,7 +60,7 @@ progress). **Overall** covers every month since the club's first ledger row:
 each side's all-time profit, month-by-month history (`buildMonthlyAnalysis`,
 `buildOverallSummary`) and, for users with `owner_profit` access, each side's
 owner profit earned, withdrawn and left to take, summed over the months by
-`sumAvailableMoneyResults` from the same `fetchOwnerMoney` read as Owner Profit.
+`sumAvailableMoneyResults` from the same `loadOwnerProfit` read as Owner Profit.
 Owner profit is cash-based, so its "earned" differs from accounting profit.
 Its all-time left to take (`sumOwnerBalances`) counts money carried out of the
 current month: the receiving month is not listed until it arrives.
@@ -182,7 +182,7 @@ Migration 218 lets the owner say where a withdrawal physically comes from
 - **Reserve** (`withdraw_owner_money_from_reserve`, `source = 'reserve'`,
   no method): money out of the reserve's sums, dated the business today. It is
   no month's profit: it is never in withdrawn, left, carryovers or salary KPI
-  (`fetchOwnerMoney` keeps it out of `withdrawals`; the database's month and
+  (`buildOwnerProfitBalances` keeps it out of `withdrawals`; the database's month and
   method limits skip it), and lowers only the reserve (see Owner reserve).
 
 The three pools never show the same money. Owner Profit offers month profit

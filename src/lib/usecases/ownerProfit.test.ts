@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { EMPTY_OWNER_MONEY, fetchOwnerMoney } from './ownerMoney';
+import { EMPTY_OWNER_MONEY, loadOwnerProfit } from './ownerProfit';
 
 /** A chainable query that records its filters and resolves to `result`. */
 function query(result: { data: unknown; error: unknown }) {
@@ -31,7 +31,7 @@ function client(tables: Record<string, ReturnType<typeof query>>, rpc: (name: st
   } as unknown as SupabaseClient;
 }
 
-describe('fetchOwnerMoney', () => {
+describe('loadOwnerProfit', () => {
   it('reads monthly balances from the owner profit snapshot, scoped to the club', async () => {
     const carryovers = query({
       data: [{ id: 'c1', from_month: '2026-09-01', to_month: '2026-10-01', source: 'bar', payment_method: null, amount: '100' }],
@@ -39,7 +39,7 @@ describe('fetchOwnerMoney', () => {
     });
     const supabase = client({ owner_profit_carryovers: carryovers }, () => ({ data: snapshotPayload, error: null }));
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', '2026-10-25');
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' });
 
     expect(supabase.rpc).toHaveBeenCalledWith('get_owner_profit_snapshot_with_methods', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
     expect(carryovers.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
@@ -54,27 +54,27 @@ describe('fetchOwnerMoney', () => {
   it('reads investment expenses for the club and hides them when the read fails', async () => {
     const investments = query({ data: [{ date: '2026-10-03', amount: '2000', payment_source: 'bar' }], error: null });
     const supabase = client({ expenses: investments }, () => ({ data: snapshotPayload, error: null }));
-    const result = await fetchOwnerMoney(supabase, 'club-1', '2026-10-25');
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' });
     expect(investments.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
     expect(investments.calls).toContainEqual(['eq', ['category', 'investments']]);
     expect(result.investments).toEqual([{ date: '2026-10-03', amount: '2000', payment_source: 'bar' }]);
 
     const failing = client({ expenses: query({ data: null, error: { message: 'denied' } }) }, () => ({ data: snapshotPayload, error: null }));
-    await expect(fetchOwnerMoney(failing, 'club-1', '2026-10-25')).resolves.toMatchObject({ investments: [] });
+    await expect(loadOwnerProfit(failing, 'club-1', { businessToday: '2026-10-25' })).resolves.toMatchObject({ investments: [] });
   });
 
   it('stops early when the load is superseded', async () => {
     const supabase = client({}, () => ({ data: snapshotPayload, error: null }));
-    await expect(fetchOwnerMoney(supabase, 'club-1', '2026-10-25', () => false)).resolves.toBe(EMPTY_OWNER_MONEY);
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' }, { isCurrent: () => false })).resolves.toBe(EMPTY_OWNER_MONEY);
   });
 
   it('throws a snapshot error that is not a missing function', async () => {
     const supabase = client({}, () => ({ data: null, error: { code: '42501', message: 'permission denied' } }));
-    await expect(fetchOwnerMoney(supabase, 'club-1', '2026-10-25')).rejects.toThrow('permission denied');
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' })).rejects.toThrow('permission denied');
   });
 });
 
-describe('fetchOwnerMoney from the bundle (migration 150)', () => {
+describe('loadOwnerProfit from the bundle (migration 150)', () => {
   const bundle = {
     snapshot: snapshotPayload,
     carryovers: [{ id: 'c1', from_month: '2026-09-01', to_month: '2026-10-01', source: 'bar', payment_method: null, amount: 100 }],
@@ -88,7 +88,7 @@ describe('fetchOwnerMoney from the bundle (migration 150)', () => {
   it('builds the same balances from one request and reads no table', async () => {
     const supabase = client({}, (name) => (name === 'get_owner_money_bundle' ? { data: bundle, error: null } : { data: null, error: { message: 'unexpected' } }));
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', '2026-10-25');
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' });
 
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
     expect(supabase.rpc).toHaveBeenCalledWith('get_owner_money_bundle', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
@@ -106,11 +106,11 @@ describe('fetchOwnerMoney from the bundle (migration 150)', () => {
   it('takes reserve withdrawals from the bundle (218), and none from an older bundle', async () => {
     const took = { id: 'w1', club_id: 'club-1', amount: 30, comment: 'took it home today', taken_on: '2026-10-20', period_month: '2026-10-01', created_by: 'u1', created_at: 'x' };
     const rpc = (data: unknown) => (name: string) => (name === 'get_owner_money_bundle' ? { data, error: null } : { data: null, error: { message: 'unexpected' } });
-    const result = await fetchOwnerMoney(client({}, rpc({ ...bundle, reserveWithdrawals: [took] })), 'club-1', '2026-10-25');
+    const result = await loadOwnerProfit(client({}, rpc({ ...bundle, reserveWithdrawals: [took] })), 'club-1', { businessToday: '2026-10-25' });
     expect(result).toMatchObject({ poolWithdrawalsSupported: true, reserveWithdrawals: [took] });
     // A reserve withdrawal is no month's profit: October's bar is as without it.
     expect(result.balancesByMonth['2026-10'].bar.available).toBe(200);
-    await expect(fetchOwnerMoney(client({}, rpc(bundle)), 'club-1', '2026-10-25'))
+    await expect(loadOwnerProfit(client({}, rpc(bundle)), 'club-1', { businessToday: '2026-10-25' }))
       .resolves.toMatchObject({ poolWithdrawalsSupported: false, reserveWithdrawals: [] });
   });
 
@@ -122,13 +122,13 @@ describe('fetchOwnerMoney from the bundle (migration 150)', () => {
     const supabase = client({}, (name) => (name === 'get_owner_money_bundle'
       ? { data: { ...bundle, snapshot: { ...snapshotPayload, withdrawalRows: rows } }, error: null }
       : { data: null, error: { message: 'unexpected' } }));
-    expect((await fetchOwnerMoney(supabase, 'club-1', '2026-10-25')).withdrawals.map((row) => row.id)).toEqual(['w1']);
+    expect((await loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' })).withdrawals.map((row) => row.id)).toEqual(['w1']);
   });
 
   it('makes the separate reads when the bundle is missing or fails', async () => {
     for (const error of [{ code: 'PGRST202', message: 'Could not find the function public.get_owner_money_bundle' }, { code: '42501', message: 'permission denied for table expenses' }]) {
       const supabase = client({}, (name) => (name === 'get_owner_money_bundle' ? { data: null, error } : { data: snapshotPayload, error: null }));
-      const result = await fetchOwnerMoney(supabase, 'club-1', '2026-10-25');
+      const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: '2026-10-25' });
       expect(supabase.rpc).toHaveBeenCalledWith('get_owner_profit_snapshot_with_methods', { p_club_id: 'club-1', p_through_date: '2026-10-25' });
       expect(supabase.from).toHaveBeenCalledWith('owner_profit_carryovers');
       expect(result.balancesByMonth['2026-09'].gameClub.available).toBe(600);

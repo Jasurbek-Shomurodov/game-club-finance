@@ -39,12 +39,14 @@ import { cn } from '@/lib/utils';
 import { canAccessPath } from '@/lib/permissions';
 import { createClient } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
-import { EMPTY_OWNER_MONEY, fetchOwnerMoney, type OwnerMoneyData } from '@/lib/supabase/ownerMoney';
+import { useOwnerProfit } from '@/lib/useOwnerProfit';
 import {
-  availableForPaymentMethod,
-  carryoversForMonth,
-  gameClubWithdrawalsByMethod,
-} from '@/lib/calculations/ownerProfitSnapshot';
+  buildOwnerProfitMonth,
+  collectedLineLimits,
+  ownerProfitCollected,
+  profitWithdrawable as monthProfitWithdrawable,
+  type OwnerProfitBreakdownLine,
+} from '@/lib/calculations/ownerProfitView';
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { clampWithdrawalInput, wholeSumLimit } from '@/lib/withdrawalInput';
 import { isMissingDatabaseFunction } from '@/lib/supabase/errors';
@@ -56,8 +58,6 @@ import {
   type OwnerWithdrawalInput,
   type OwnerWithdrawalResult,
 } from '@/lib/supabase/ownerWithdrawals';
-import { emptyMoneyLeftByPaymentMethod } from '@/lib/calculations/dashboardMetrics';
-import { dollarsForMonth } from '@/lib/calculations/moneyExchanges';
 import {
   formatCurrency,
   formatCurrencyInput,
@@ -70,20 +70,12 @@ import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import {
-  NOTHING_COLLECTED,
   WITHDRAWAL_POOLS,
   barShareReadDates,
-  collectedBreakdown,
-  collectedHeldForMonth,
-  monthHoldsCollected,
   visibleCollected,
-  collectedHeldByLine,
   collectedHeldBySide,
   collectedWithdrawalDate,
-  collectedWithdrawalLimit,
   collectedWithdrawalLines,
-  collectedWithdrawnForMonth,
-  monthProfitOutsideCollected,
   reserveWithdrawalLimit,
   type BarShareReads,
   type WithdrawalPool,
@@ -102,16 +94,15 @@ import {
   type OwnerWithdrawalSource,
 } from '@/types';
 import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
-import { WithdrawalHistory, historyCreatedAt, reserveWithdrawnForMonth, type HistoryRow } from './WithdrawalHistory';
+import { WithdrawalHistory, historyCreatedAt, type HistoryRow } from './WithdrawalHistory';
 import { OwnerMoneyPools, type CollectedPool } from './OwnerMoneyPools';
 import { ProfitSideCard, type ProfitSide } from './ProfitSideCard';
 import { CashShortagesSection } from './CashShortagesSection';
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
 import { BarWriteOffsSection, barWriteOffChargeRow } from './BarWriteOffsSection';
-import { fetchAllRows } from '@/lib/supabase/pagination';
+import { fetchStockWriteOffRows } from '@/lib/repositories/ownerProfit';
 import { parseWriteOffReason, summarizeStockWriteOffs, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
-import { planGameClubDepositAll, reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { requestReserveMove, requestReserveMoveParts } from '@/lib/ownerReserveRequests';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
@@ -136,27 +127,15 @@ type MoneySource = OwnerWithdrawalSource | 'all';
 
 const PROFIT_SOURCES: readonly MoneySource[] = ['all', ...OWNER_WITHDRAWAL_SOURCES];
 
-/** One line of the breakdown table: a profit source, or a payment method under the club. */
-interface BreakdownRow {
-  key: string;
+/**
+ * One line of the breakdown table: its figures (`buildOwnerProfitMonth`, OWN-R07) with the
+ * label, icon, hint and reserve badge the page gives it.
+ */
+interface BreakdownRow extends OwnerProfitBreakdownLine {
   label: string;
-  /** null when the row has no earnings of its own (withdrawals without a method). */
-  earned: number | null;
-  /** Net money carried in from the previous month (+) or on to the next (−). */
-  carried: number;
-  /** Net money put into the owner reserve this month. */
-  reserved: number;
-  withdrawn: number;
-  /** The part of what is left that sits in collected money; null on rows collected money has no line for. */
-  collected: number | null;
-  /** What is left outside collected money; null when it is unknown or the row has none of its own. */
-  available: number | null;
-  nested?: boolean;
   hint?: string;
   /** A short reserve badge under the label (the dollars row: "$425 in the reserve"). */
   reserveBadge?: string;
-  /** Show "—" instead of 0 in the money cells: a zero there means nothing, not an amount. */
-  dashZeros?: boolean;
   icon?: LucideIcon;
 }
 
@@ -176,11 +155,6 @@ const EMPTY_WRITE_OFFS: StockWriteOffCountRow[] = [];
 
 /** The bar's share needs no read besides the month's own (its month is the first, and its day is today). */
 const NO_BAR_SHARE_READS: BarShareReads = { takeableByMonth: {}, heldToday: null };
-
-/** Withdrawn as a share of what was earned, 0-1, never above the whole. */
-function withdrawnShare(withdrawn: number, earned: number) {
-  return earned > 0 ? Math.min(1, withdrawn / earned) : 0;
-}
 
 export default function MoneyTakenPage() {
   const t = useTranslations('moneyTaken');
@@ -224,10 +198,7 @@ export default function MoneyTakenPage() {
     setForm((current) => (current.month === previousMonth ? { ...current, month: nextMonth } : current));
   });
 
-  const loadOwnerMoney = useCallback(async (isCurrent: () => boolean): Promise<OwnerMoneyData> => (
-    selectedClubId ? fetchOwnerMoney(createClient(), selectedClubId, businessToday, isCurrent) : EMPTY_OWNER_MONEY
-  ), [businessToday, selectedClubId]);
-  const ownerMoney = useClubQuery(loadOwnerMoney, EMPTY_OWNER_MONEY);
+  const ownerMoney = useOwnerProfit(selectedClubId, businessToday);
   // Shortages are owner-only (RLS); other roles never load them.
   const loadShortages = useCallback(async (): Promise<CashShortageData> => (
     selectedClubId && isOwner ? fetchCashShortages(createClient(), selectedClubId) : EMPTY_CASH_SHORTAGES
@@ -237,18 +208,7 @@ export default function MoneyTakenPage() {
   // so the month's loss is visible beside what the owner can take. Owner-only, like the tool.
   const loadWriteOffs = useCallback(async (): Promise<StockWriteOffCountRow[]> => {
     if (!selectedClubId || !isOwner) return EMPTY_WRITE_OFFS;
-    const { from, to } = monthRange(form.month);
-    const { data, error: writeOffError } = await fetchAllRows<StockWriteOffCountRow>(() => createClient()
-      .from('daily_stock_counts')
-      .select('date,product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
-      .eq('club_id', selectedClubId)
-      .gte('date', from)
-      .lte('date', to)
-      .lt('adjustment_quantity', 0)
-      .order('date', { ascending: false })
-      .order('product_id', { ascending: true }));
-    if (writeOffError) throw writeOffError;
-    return data ?? EMPTY_WRITE_OFFS;
+    return (await fetchStockWriteOffRows(createClient(), selectedClubId, monthRange(form.month))) ?? EMPTY_WRITE_OFFS;
   }, [form.month, isOwner, selectedClubId]);
   const writeOffQuery = useClubQuery(loadWriteOffs, EMPTY_WRITE_OFFS);
   // Only shortage/expired write-offs reach bar cost; older free-text corrections ("other") do not.
@@ -283,16 +243,12 @@ export default function MoneyTakenPage() {
   const recoverRequestId = useRef<string | null>(null);
   const {
     balancesByMonth,
-    paymentMethodBalancesByMonth,
     withdrawals,
     carryovers,
-    exchangeRows,
-    dollarExpenses,
     investments,
     carryoversSupported,
     methodsSupported,
     reserveEntries,
-    reserveExpenses,
     reserveSupported,
     reserveWithdrawals,
     poolWithdrawalsSupported,
@@ -301,10 +257,11 @@ export default function MoneyTakenPage() {
   const { loading, error, reload: loadData } = ownerMoney;
   // A club switch or business-day rollover replaces the loader; a mutation or
   // confirm dialog that started under the previous one is stale.
-  const currentLoad = useRef(loadOwnerMoney);
+  const { loadKey } = ownerMoney;
+  const currentLoad = useRef(loadKey);
   useEffect(() => {
-    currentLoad.current = loadOwnerMoney;
-  }, [loadOwnerMoney]);
+    currentLoad.current = loadKey;
+  }, [loadKey]);
 
   const withdrawalMonths = useMemo(() => {
     const groups = new Map<string, OwnerWithdrawal[]>();
@@ -317,47 +274,9 @@ export default function MoneyTakenPage() {
     return [...groups.entries()].sort(([a], [b]) => b.localeCompare(a));
   }, [withdrawals]);
 
-  const paymentMethodBalances = paymentMethodBalancesByMonth[form.month] ?? emptyMoneyLeftByPaymentMethod;
-  const monthlyBalance = balancesByMonth[form.month];
-  const monthReserve = useMemo(
-    () => reserveForMonth(reserveEntries, reserveExpenses, form.month, reserveWithdrawals),
-    [reserveEntries, reserveExpenses, form.month, reserveWithdrawals],
-  );
-  const monthHasReserve = [monthReserve.bySource.game_club, monthReserve.bySource.bar]
-    .some((flow) => flow.deposited !== 0 || flow.returned !== 0 || flow.spent !== 0);
-  const methodBreakdown = useMemo(
-    () => gameClubWithdrawalsByMethod(paymentMethodBalances, withdrawals, form.month, carryovers, monthReserve),
-    [paymentMethodBalances, withdrawals, form.month, carryovers, monthReserve],
-  );
-  const monthDollars = useMemo(
-    () => dollarsForMonth(exchangeRows, form.month, dollarExpenses),
-    [exchangeRows, form.month, dollarExpenses],
-  );
-  const monthCarried = useMemo(() => carryoversForMonth(carryovers, form.month), [carryovers, form.month]);
-  const monthHasCarryovers = carryovers.some((row) => (
-    row.from_month.slice(0, 7) === form.month || row.to_month.slice(0, 7) === form.month
-  ));
   // The pool choice appears once migration 218 is applied; before it every withdrawal is month profit.
   const pool: WithdrawalPool = poolWithdrawalsSupported ? form.pool : 'profit';
   const usesPaymentMethod = pool === 'profit' && methodsSupported && form.source === 'game_club';
-  /** Per method: its own balance, capped by what is left of Game Club profit this month. */
-  const methodAvailable = useMemo(() => {
-    const gameClubAvailable = Math.max(0, monthlyBalance?.gameClub.available ?? 0);
-    return Object.fromEntries(methodBreakdown.methods.map((row) => [
-      row.method,
-      availableForPaymentMethod(row.available, gameClubAvailable),
-    ])) as Record<OwnerWithdrawalPaymentMethod, number>;
-  }, [methodBreakdown, monthlyBalance]);
-  /** What the form offers per method: the whole sums each can give (a balance can hold a fraction). */
-  const methodWithdrawable = useMemo(() => Object.fromEntries(
-    Object.entries(methodAvailable).map(([method, amount]) => [method, wholeSumLimit(amount)]),
-  ) as Record<OwnerWithdrawalPaymentMethod, number>, [methodAvailable]);
-  // Methods switched off for the club stay selectable only while they still hold money.
-  const pickerMethods = useMemo(() => OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => (
-    method === 'playstation'
-    || (enabledPaymentMethods as readonly string[]).includes(method)
-    || methodWithdrawable[method] > 0
-  )), [enabledPaymentMethods, methodWithdrawable]);
   // With methods, "All" takes Game Club money method by method (142), so money
   // held in dollars or in no method is not part of its limit.
   const allByMethod = pool === 'profit' && methodsSupported && form.source === 'all';
@@ -397,7 +316,6 @@ export default function MoneyTakenPage() {
     () => Promise.all([reloadReserveHoldings({ silent: true }), reloadCollected({ silent: true }), reloadBarShare({ silent: true })]),
     [reloadBarShare, reloadCollected, reloadReserveHoldings],
   );
-  const collectedLines = useMemo(() => collectedWithdrawalLines(pickerMethods, collectedDate), [pickerMethods, collectedDate]);
   const collectedBalances = collectedDate ? collectedQuery.data : null;
   // Month profit is what is NOT in collected money (the owner, 12 Dec 2026): the two pools never
   // show the same sums. Until collected money is known (the month's own read and the bar share's
@@ -413,58 +331,64 @@ export default function MoneyTakenPage() {
   // month's day (it starts each month at zero), and the bar's share of its running balance,
   // counted once, oldest month first, never more than the month could take from Collected
   // (`collectedHeldForMonth`). Null while unknown; nothing at all before 169.
-  const monthCollected = useMemo(() => {
-    if (collectedStatus === 'none') return NOTHING_COLLECTED;
-    if (collectedStatus !== 'ready') return null;
-    return collectedHeldForMonth({
-      onDay: collectedHeldByLine(collectedBalances),
-      barReads: barShareReads,
-      barLeftByMonth: Object.fromEntries(Object.entries(balancesByMonth).map(([month, balance]) => [month, balance.bar.available])),
-      month: form.month,
-    });
-  }, [balancesByMonth, barShareReads, collectedBalances, collectedStatus, form.month]);
-  /** Some line of the month really holds collected money (OWN-R61's subtitle, the table column, "All"). */
-  const monthHasCollected = monthHoldsCollected(monthCollected);
-  const profitOutside = useMemo(() => monthProfitOutsideCollected({
-    gameClub: monthlyBalance?.gameClub.available ?? 0,
-    bar: monthlyBalance?.bar.available ?? 0,
-    methods: methodsSupported ? methodAvailable : null,
-    held: monthCollected,
-  }), [methodAvailable, methodsSupported, monthCollected, monthlyBalance]);
+  const monthCollected = useMemo(() => ownerProfitCollected({
+    status: collectedStatus,
+    balances: collectedBalances,
+    barReads: barShareReads,
+    balancesByMonth,
+    month: form.month,
+  }), [balancesByMonth, barShareReads, collectedBalances, collectedStatus, form.month]);
+  // Every figure of the month, computed once (`buildOwnerProfitMonth`): the side cards, the
+  // breakdown, Month profit outside collected money (OWN-R10), the form's per-method limits
+  // and "Put all in". The accounting figures are the month's balance; the database's own
+  // limits are unchanged (`availableMoney.ts`).
+  const monthView = useMemo(
+    () => buildOwnerProfitMonth(ownerMoney.data, { month: form.month, collected: monthCollected }),
+    [form.month, monthCollected, ownerMoney.data],
+  );
+  const {
+    dollars: monthDollars,
+    hasReserve: monthHasReserve,
+    hasCarryovers: monthHasCarryovers,
+    methodWithdrawable,
+    outside: profitOutside,
+    outsideMethodWithdrawable: profitMethodWithdrawable,
+    holdsCollected: monthHasCollected,
+  } = monthView;
+  // Methods switched off for the club stay selectable only while they still hold money.
+  const pickerMethods = useMemo(() => OWNER_WITHDRAWAL_PAYMENT_METHODS.filter((method) => (
+    method === 'playstation'
+    || (enabledPaymentMethods as readonly string[]).includes(method)
+    || methodWithdrawable[method] > 0
+  )), [enabledPaymentMethods, methodWithdrawable]);
+  const collectedLines = useMemo(() => collectedWithdrawalLines(pickerMethods, collectedDate), [pickerMethods, collectedDate]);
   // "All" is one RPC that walks every line against its whole balance (142), or takes Game Club
   // first (withdraw_owner_money_for_month), so it would book collected money as month profit:
   // while some of the month's money is collected it is not offered (Game Club by method or Bar).
   const allBlocked = monthHasCollected;
   /** Month profit is waiting for collected money, or could not count it out: nothing is offered from it. */
   const profitUnknown = profitOutside === null;
-  /** What the month-profit method picker offers per method: outside collected money, in whole sums. */
-  const profitMethodWithdrawable = useMemo(() => Object.fromEntries(OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => [
-    method,
-    profitOutside ? wholeSumLimit(profitOutside.methods[method]) : 0,
-  ])) as Record<OwnerWithdrawalPaymentMethod, number>, [profitOutside]);
-  const barMonthLeft = monthlyBalance?.bar.available ?? 0;
   /**
    * Per collected line: what collected money holds on the day, never more than the month lets the
    * owner take (the database's own limit, 218). The bar is not capped by the month's share: that
    * would strand money collected after an older month closed (qa 2026-12-12).
    */
-  const collectedLimits = useMemo(() => Object.fromEntries(collectedLines.map((line) => [
-    line,
-    collectedWithdrawalLimit(line, collectedBalances, { methods: methodAvailable, bar: barMonthLeft }),
-  ])) as Partial<Record<CollectedLine, number>>, [collectedLines, collectedBalances, methodAvailable, barMonthLeft]);
+  const collectedLimits = useMemo(
+    () => collectedLineLimits(monthView, collectedLines, collectedBalances),
+    [collectedLines, collectedBalances, monthView],
+  );
   const reserveLimit = reserveWithdrawalLimit(poolHoldings.reserve.data?.sums ?? 0);
   // The form's one limit: the whole sums the choice can give, rounded down, because the
   // bar can hold a fraction and the database refuses anything above it. Every hint,
   // "All" prefill, clamp, check and button below uses this figure. From month profit it is
   // what is left outside collected money (`monthProfitOutsideCollected`); the database's
   // own limit is unchanged (`availableMoney.ts`).
-  const profitWithdrawable = !profitOutside
-    ? 0
-    : usesPaymentMethod
-      ? (form.paymentMethod ? profitOutside.methods[form.paymentMethod] : 0)
-      : allByMethod || form.source === 'all'
-        ? (allBlocked ? 0 : profitOutside.total)
-        : form.source === 'bar' ? profitOutside.bar : profitOutside.gameClub;
+  const profitWithdrawable = monthProfitWithdrawable(monthView, {
+    source: form.source,
+    usesPaymentMethod,
+    allByMethod,
+    paymentMethod: form.paymentMethod,
+  });
   const withdrawable = wholeSumLimit(pool === 'collected'
     ? (form.line ? collectedLimits[form.line] ?? 0 : 0)
     : pool === 'reserve'
@@ -518,30 +442,6 @@ export default function MoneyTakenPage() {
     });
   }, [limitUnknown, withdrawable]);
 
-  // The game club and the bar are separate businesses: each shows its own figures.
-  // Owner Profit alone also shows their total, at the owner's request.
-  const headlineSources = (['game_club', 'bar'] as const).map((source) => {
-    const balance = source === 'game_club' ? monthlyBalance?.gameClub : monthlyBalance?.bar;
-    return {
-      source,
-      earned: balance?.earned ?? 0,
-      withdrawn: balance?.withdrawn ?? 0,
-      available: balance?.available ?? 0,
-      carried: monthCarried.bySource[source],
-    };
-  });
-  // PlayStation money is part of Game Club profit; its own card follows it without adding to the total.
-  const playstationProfit = methodBreakdown.methods.find((row) => row.method === 'playstation') ?? null;
-  // Earned and withdrawn add both sides (the owner-approved exception); what is
-  // left is what "All" lets the owner take outside collected money: each side
-  // from zero, and the Game Club's part limited to what its payment methods hold
-  // when it is taken by method (`monthProfitOutsideCollected`, OWN-R10).
-  const overall = headlineSources.reduce(
-    (sum, side) => ({ ...sum, earned: sum.earned + side.earned, withdrawn: sum.withdrawn + side.withdrawn }),
-    { earned: 0, withdrawn: 0 },
-  );
-  // The PlayStation card shows what the form lets the owner take from it: capped by Game Club money, outside collected money.
-  const playstationWithdrawable = profitUnknown ? null : profitMethodWithdrawable.playstation;
   const amountValue = parseCurrencyInput(form.amount);
   const amountValid = !limitUnknown && Number.isFinite(amountValue) && amountValue > 0 && amountValue <= withdrawable;
   // Carryovers move money between months of one source (and one Game Club method).
@@ -910,79 +810,23 @@ export default function MoneyTakenPage() {
     if (key === 'method:unassigned') return `/money-taken#withdrawal-history`;
     return sideDetailsHref('game_club');
   };
-  // Each row split from its own left (`collectedBreakdown`); the Game Club row's collected part is
-  // counted once (`gameClubCollectedPart`), the same figure Month profit and the side card use, so
-  // its left is never pushed below zero. Unknown while collected money is.
-  const collectedSplit = monthCollected ? collectedBreakdown({
-    methods: methodsSupported ? methodBreakdown.methods : null,
-    gameClub: monthlyBalance?.gameClub.available ?? 0,
-    bar: monthlyBalance?.bar.available ?? 0,
-    held: monthCollected,
-  }) : null;
-  const breakdownRows: BreakdownRow[] = [
-    {
-      key: 'game_club',
-      label: t('sources.game_club'),
-      icon: SOURCE_ICONS.game_club,
-      earned: monthlyBalance?.gameClub.earned ?? 0,
-      carried: monthCarried.bySource.game_club,
-      reserved: reservedNet(monthReserve.bySource.game_club),
-      withdrawn: monthlyBalance?.gameClub.withdrawn ?? 0,
-      collected: collectedSplit?.game_club.collected ?? null,
-      available: collectedSplit?.game_club.left ?? null,
-    },
-    ...methodBreakdown.methods.map((row) => ({
-      key: `method:${row.method}`,
-      label: methodLabel(row.method),
-      icon: METHOD_ICONS[row.method],
-      earned: row.earned,
-      carried: row.carried,
-      reserved: row.reserved,
-      withdrawn: row.withdrawn,
-      collected: collectedSplit?.methods[row.method].collected ?? null,
-      available: collectedSplit?.methods[row.method].left ?? null,
-      nested: true,
-    })),
-    ...(methodBreakdown.unassignedWithdrawn > 0 ? [{
-      key: 'method:unassigned',
-      label: t('unassignedMethod'),
-      icon: METHOD_ICONS.unassigned,
-      earned: null,
-      carried: 0,
-      reserved: 0,
-      withdrawn: methodBreakdown.unassignedWithdrawn,
-      collected: null,
-      available: null,
-      nested: true,
-      hint: t('unassignedMethodHint'),
-    }] : []),
-    // Dollars go straight into the reserve (143), and the reserve pays dollar expenses.
-    ...(monthDollars.usd !== 0 || monthDollars.heldUsd !== 0 ? [{
-      key: 'method:usd',
+  // Each line's figures come from the month view (`buildOwnerProfitMonth`, OWN-R07): each row split
+  // from its own left (`collectedBreakdown`), the Game Club row's collected part counted once
+  // (`gameClubCollectedPart`), unknown while collected money is. The page gives each its label.
+  const breakdownRows: BreakdownRow[] = monthView.breakdown.map((line) => {
+    if (line.kind === 'side') {
+      const source = line.source ?? 'game_club';
+      return { ...line, label: t(`sources.${source}`), icon: SOURCE_ICONS[source] };
+    }
+    if (line.kind === 'method' && line.method) return { ...line, label: methodLabel(line.method), icon: METHOD_ICONS[line.method] };
+    if (line.kind === 'unassigned') return { ...line, label: t('unassignedMethod'), icon: METHOD_ICONS.unassigned, hint: t('unassignedMethodHint') };
+    return {
+      ...line,
       label: t('dollars'),
       icon: METHOD_ICONS.usd,
-      earned: monthDollars.uzs + monthReserve.byMethod.usd.spent,
-      carried: 0,
-      reserved: reservedNet(monthReserve.byMethod.usd),
-      withdrawn: 0,
-      collected: null,
-      available: monthDollars.uzs + monthReserve.byMethod.usd.spent - reservedNet(monthReserve.byMethod.usd),
-      nested: true,
       reserveBadge: t('dollarsHint', { held: formatDollars(monthDollars.heldUsd) }),
-      dashZeros: true,
-    }] : []),
-    {
-      key: 'bar',
-      label: t('sources.bar'),
-      icon: SOURCE_ICONS.bar,
-      earned: monthlyBalance?.bar.earned ?? 0,
-      carried: monthCarried.bySource.bar,
-      reserved: reservedNet(monthReserve.bySource.bar),
-      withdrawn: monthlyBalance?.bar.withdrawn ?? 0,
-      collected: collectedSplit?.bar.collected ?? null,
-      available: collectedSplit?.bar.left ?? null,
-    },
-  ];
+    };
+  });
   // The Collected column shows once some line holds collected money, to whoever may open
   // /collected; the last column is then what is left outside it, as the cards above say.
   const showCollectedColumn = monthHasCollected && canSeeCollected;
@@ -1117,19 +961,7 @@ export default function MoneyTakenPage() {
   // Everything of the month's profit left outside collected money on each side (OWN-R31): money
   // sitting in collected money is its own pool and is never offered here. Game Club is split over
   // its methods; nothing is offered while collected money is unknown.
-  const depositAllPlan = {
-    game_club: profitOutside
-      ? planGameClubDepositAll(
-        methodBreakdown.methods.map((row) => ({ method: row.method, available: profitOutside.methods[row.method] ?? 0 })),
-        profitOutside.gameClub,
-      )
-      : [],
-    bar: profitOutside ? wholeSumLimit(profitOutside.bar) : 0,
-  };
-  const depositAllAmounts: Record<OwnerWithdrawalSource, number> = {
-    game_club: depositAllPlan.game_club.reduce((sum, row) => sum + row.amount, 0),
-    bar: depositAllPlan.bar,
-  };
+  const { plan: depositAllPlan, amounts: depositAllAmounts } = monthView.depositAll;
 
   /** Puts everything left of the selected month on one side into the reserve. */
   async function handleDepositAll(source: OwnerWithdrawalSource) {
@@ -1190,25 +1022,14 @@ export default function MoneyTakenPage() {
   const shortageSummaries = summarizeCashShortages(shortages.shortages, shortages.recoveries);
   const monthShortages = cashShortageTotalsForMonth(shortageSummaries, form.month);
 
-  // Each side's card (OWN-R05): the optional facts are null when they are not shown.
-  const sideCards: ProfitSide[] = headlineSources.map((side) => ({
-    source: side.source,
-    // What was left, less the part of it that sits in collected money (its own pool); the part
-    // itself only for whoever may open /collected.
-    available: collectedSplit ? collectedSplit[side.source].left : null,
+  // Each side's card (OWN-R05): the month view's figures; the optional facts are null when they are not shown.
+  const sideCards: ProfitSide[] = monthView.sideCards.map((side) => ({
+    ...side,
     availablePending: collectedStatus === 'loading',
-    collected: collectedSplit ? visibleCollected(collectedSplit[side.source].collected, canSeeCollected) : null,
-    earned: side.earned,
-    withdrawn: side.withdrawn,
-    withdrawnShare: withdrawnShare(side.withdrawn, side.earned),
-    reserved: reservedNet(monthReserve.bySource[side.source]),
+    // The part of what was left that sits in collected money, only for whoever may open /collected.
+    collected: side.collected === null ? null : visibleCollected(side.collected, canSeeCollected),
     lost: monthShortages[side.source].amount > 0 ? monthShortages[side.source].lost : null,
     writeOffs: side.source === 'bar' && writeOffSummary.total.cost > 0 ? writeOffSummary.total.cost : null,
-    carried: monthHasCarryovers && side.carried !== 0 ? side.carried : null,
-    playstation: side.source === 'game_club' && playstationProfit
-      && (playstationProfit.earned !== 0 || playstationProfit.withdrawn !== 0 || playstationProfit.available !== 0)
-      ? { withdrawable: playstationWithdrawable, withdrawn: playstationProfit.withdrawn, earned: playstationProfit.earned }
-      : null,
   }));
 
   // One retry for every figure that waits on collected money: whichever read failed (the month's
@@ -1234,7 +1055,7 @@ export default function MoneyTakenPage() {
             status: 'ready',
             held: collectedHeld,
             showBar: collectedDate >= BAR_BALANCE_START,
-            taken: poolWithdrawalsSupported ? collectedWithdrawnForMonth(withdrawals, form.month) : null,
+            taken: poolWithdrawalsSupported ? monthView.collectedTaken : null,
             heldOn: collectedDate === businessToday ? null : { date: formatDateOnly(collectedDate, locale), month: formatYearMonth(form.month, locale) },
             href: collectedHref(monthBounds),
           }
@@ -1343,12 +1164,7 @@ export default function MoneyTakenPage() {
             loading={loading}
             monthLabel={formatYearMonth(form.month, locale)}
             profit={{
-              leftToTake: profitOutside?.total ?? null,
-              earned: overall.earned,
-              withdrawn: overall.withdrawn,
-              withdrawnShare: withdrawnShare(overall.withdrawn, overall.earned),
-              shares: { game_club: profitOutside?.shares[0] ?? 0, bar: profitOutside?.shares[1] ?? 0 },
-              outsideCollected: monthHasCollected,
+              ...monthView.profitPool,
               collectedError: collectedStatus === 'error' ? collectedRetry : null,
             }}
             collected={collectedPool}
@@ -1357,7 +1173,7 @@ export default function MoneyTakenPage() {
               sums: reserveNow.sumsHeld,
               // US dollars the club holds now; the reserve keeps them (143).
               dollars: reserveNow.dollarsHeld,
-              taken: poolWithdrawalsSupported ? reserveWithdrawnForMonth(reserveWithdrawals, form.month) : null,
+              taken: poolWithdrawalsSupported ? monthView.reserveTaken : null,
             } : null}
           />
 

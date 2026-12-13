@@ -11,7 +11,7 @@ import type { OwnerReserveEntry, OwnerReserveWithdrawal } from '@/types';
  * slice 4a): the only reader of the reserve's ledgers, its deposits and
  * returns, the expenses it paid, the dollars of its USD account and what the
  * owner took home from it. The caller passes the client (browser, cookie
- * server or service role). Owner Profit's `fetchOwnerMoney` reads the same
+ * server or service role). Owner Profit's owner profit repository (`fetchOwnerProfitLedgers`) reads the same
  * ledgers in its bundle and turns them into these fields with
  * `reserveLedgersFromRows`, so every surface reads the reserve one way.
  *

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
+import { loadOwnerProfit } from '@/lib/usecases/ownerProfit';
 import { fetchReserveLedgers, fetchReserveLedgersLenient } from './reserve';
 
 /**
@@ -84,14 +84,14 @@ describe.each([
     expect(result.reserveExpenses).toEqual([{ ...purchase, amount: 120 }]);
   });
 
-  it('agrees with the reserve fields of fetchOwnerMoney', async () => {
+  it('agrees with the reserve fields of Owner Profit\'s read (loadOwnerProfit)', async () => {
     const tables = () => ({
       owner_reserve_entries: query({ data: [entry], error: null }),
       expenses: query({ data: [purchase], error: null }),
     });
     const rpc = () => ({ data: snapshotPayload, error: null });
     const reserve = await read(client(tables(), rpc), 'club-1', '2026-10-25');
-    const money = await fetchOwnerMoney(client(tables(), rpc), 'club-1', '2026-10-25');
+    const money = await loadOwnerProfit(client(tables(), rpc), 'club-1', { businessToday: '2026-10-25' });
     expect(reserve).toEqual({
       reserveEntries: money.reserveEntries,
       reserveExpenses: money.reserveExpenses,

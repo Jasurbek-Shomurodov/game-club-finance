@@ -11,7 +11,7 @@ import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { useCollectedPaidExpenseIds } from './useCollectedPaidExpenseIds';
-import { EMPTY_OWNER_MONEY, fetchOwnerMoney, type OwnerMoneyData } from '@/lib/supabase/ownerMoney';
+import { EMPTY_OWNER_MONEY, loadOwnerProfit, type OwnerMoneyData } from '@/lib/usecases/ownerProfit';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -29,13 +29,12 @@ import {
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty } from '@/components/dashboard/ChartCard';
 import { percentChange } from '@/lib/calculations/dashboardMetrics';
-import { sumOwnerBalances } from '@/lib/calculations/ownerProfitSnapshot';
+import { buildOwnerProfitHistory } from '@/lib/calculations/ownerProfitView';
 import {
   buildCalendarHeatmap,
   buildCategorySeries,
   buildMonthForecast,
   buildYearOverYear,
-  buildOwnerMonthSeries,
   buildPeriodSeries,
   buildProfitMonths,
   buildWeekdayPattern,
@@ -139,7 +138,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
 
   const loadOwnerMoney = useCallback(async (isCurrent: () => boolean): Promise<OwnerMoneyData & { clubId: string } | null> => {
     if (!selectedClubId || !showOwnerProfit) return null;
-    const data = await fetchOwnerMoney(createClient(), selectedClubId, businessToday, isCurrent);
+    const data = await loadOwnerProfit(createClient(), selectedClubId, { businessToday }, { isCurrent });
     return { ...data, clubId: selectedClubId };
   }, [businessToday, selectedClubId, showOwnerProfit]);
   const ownerQuery = useClubQuery(loadOwnerMoney, null);
@@ -187,23 +186,23 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
     bar: buildProfitMonths(months, 'bar'),
   }), [months]);
 
-  const { balancesByMonth, carryovers } = ownerMoney ?? EMPTY_OWNER_MONEY;
-  const ownerTotals = useMemo(
-    () => sumOwnerBalances(balancesByMonth, carryovers, businessToday.slice(0, 7)),
-    [balancesByMonth, businessToday, carryovers],
+  // Owner money through the business month (`buildOwnerProfitHistory`, FA-R20): all-time per side, each month's series and withdrawals.
+  const ownerHistory = useMemo(
+    () => buildOwnerProfitHistory(ownerMoney ?? EMPTY_OWNER_MONEY, businessToday.slice(0, 7)),
+    [businessToday, ownerMoney],
   );
-  const ownerMonths = useMemo(() => buildOwnerMonthSeries(balancesByMonth), [balancesByMonth]);
+  const { totals: ownerTotals, months: ownerMonths, withdrawnByMonth } = ownerHistory;
 
   const tableRows = useMemo<MonthTableRow[]>(() => months
     .map((row) => {
-      const balance = balancesByMonth[row.month.slice(0, 7)];
+      const withdrawn = withdrawnByMonth[row.month.slice(0, 7)];
       return {
         ...row,
-        gameClubWithdrawn: ownerMoney ? balance?.gameClub.withdrawn ?? 0 : null,
-        barWithdrawn: ownerMoney ? balance?.bar.withdrawn ?? 0 : null,
+        gameClubWithdrawn: ownerMoney ? withdrawn?.gameClub ?? 0 : null,
+        barWithdrawn: ownerMoney ? withdrawn?.bar ?? 0 : null,
       };
     })
-    .reverse(), [balancesByMonth, months, ownerMoney]);
+    .reverse(), [months, ownerMoney, withdrawnByMonth]);
 
   const categoryDetail = useMemo(
     () => (drawerCategory ? buildCategoryDetail(drawerCategory, history.ledgers.expenseRows, [], analysis.topCategories) : null),

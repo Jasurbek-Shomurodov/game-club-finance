@@ -5,7 +5,7 @@ import { CalendarArrowUp, CalendarDays, ChevronDown, ChevronRight, Clock, Histor
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { Badge, Button, EmptyState, IconButton, IconChip, Modal, SectionHeading, SegmentedControl, TappableSurface, toneClasses } from '@/components/PresentationFoundation';
-import { reserveForMonth, reservedNet } from '@/lib/calculations/ownerReserve';
+import { reserveForMonth, reservedNet, reserveWithdrawnForMonth } from '@/lib/calculations/ownerReserve';
 import { cashShortageTotalsForMonth, type CashShortageSummary } from '@/lib/calculations/cashShortages';
 import { SHORTAGE_METHOD_ICONS } from '@/components/cash-shortages/CashShortageForm';
 import { investedBySourceForMonth, withdrawnBySourceForMonth, type InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
@@ -89,11 +89,6 @@ const rowSource = (row: ListRow): OwnerWithdrawalSource | null => {
 
 export function historyCreatedAt(row: HistoryRow): string {
   return row.kind === 'carryover' ? row.carryover.created_at : row.withdrawal.created_at;
-}
-
-/** What the owner took from the reserve in a month (218), by the day it was taken. */
-export function reserveWithdrawnForMonth(rows: readonly Pick<OwnerReserveWithdrawal, 'amount' | 'taken_on'>[], month: string): number {
-  return rows.reduce((sum, row) => (row.taken_on.slice(0, 7) === month ? sum + Number(row.amount) : sum), 0);
 }
 
 /** One withdrawal or carryover as the list and the details show it. */

@@ -406,7 +406,7 @@ export interface OutlookInput {
   /** The month's money report (the Reports page); null when it is not included. */
   money: MoneyReport | null;
   /**
-   * This month's balance on Owner Profit (fetchOwnerMoney): withdrawn, and left
+   * This month's balance on Owner Profit (loadOwnerProfit, `ownerProfitMonthBalance`): withdrawn, and left
    * to take, which already includes profit carried in from earlier months and
    * is after reserve deposits and returns. Null when it is not included.
    */

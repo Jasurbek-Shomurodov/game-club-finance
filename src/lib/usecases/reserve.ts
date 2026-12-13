@@ -14,7 +14,7 @@ import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerRe
  * `buildReserveView`. The Dashboard and the Reserve page (through
  * `useReserve`), the assistant and the Telegram report all call `loadReserve`
  * with their own client; Owner Profit derives the same view from its own read
- * of the ledgers (`fetchOwnerMoney`) instead of reading them twice.
+ * of the ledgers (`loadOwnerProfit`) instead of reading them twice.
  */
 
 /** The reserve's figures from its ledgers. */

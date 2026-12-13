@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { EMPTY_OWNER_MONEY, fetchOwnerMoney } from './ownerMoney';
+import { EMPTY_OWNER_MONEY, loadOwnerProfit } from './ownerProfit';
 
 type Result = { data: unknown; error: unknown };
 type Call = [string, unknown[]];
@@ -66,10 +66,10 @@ const payload = (extra: Record<string, unknown> = {}) => ({
 const withMethods = (data: unknown) => ({ get_owner_profit_snapshot_with_methods: ok(data) });
 const TODAY = '2026-10-25';
 
-describe('fetchOwnerMoney club scoping', () => {
+describe('loadOwnerProfit club scoping', () => {
   it('scopes every first-stage read to the club and through the business date', async () => {
     const { supabase, reads, readOf } = fakeClient({}, withMethods(payload()));
-    await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     expect(reads.map(kind).sort()).toEqual([
       'dollar_expenses', 'investments', 'money_exchanges', 'owner_profit_carryovers', 'owner_reserve_entries', 'reserve_expenses', 'reserve_withdrawals',
@@ -83,12 +83,12 @@ describe('fetchOwnerMoney club scoping', () => {
   });
 });
 
-describe('fetchOwnerMoney on the snapshot path', () => {
+describe('loadOwnerProfit on the snapshot path', () => {
   it('keeps the payment method the 076 snapshot recorded and leaves the rest unassigned', async () => {
     const rows = [withdrawal('w1', 'game_club', 100, { payment_method: 'terminal' }), withdrawal('w2', 'game_club', 50), withdrawal('w3', 'bar', 50, { payment_method: null })];
     const { supabase, rpc, readOf } = fakeClient({}, withMethods(payload({ withdrawalRows: rows })));
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     expect(result.withdrawals.map((row) => [row.id, row.payment_method])).toEqual([['w1', 'terminal'], ['w2', null], ['w3', null]]);
     expect(result.methodsSupported).toBe(true);
@@ -108,7 +108,7 @@ describe('fetchOwnerMoney on the snapshot path', () => {
       withMethods(payload({ paymentMethodBalancesByMonth: { '2026-10': { cash: '1000', terminal: 400 } } })),
     );
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     expect(result.paymentMethodBalancesByMonth['2026-10']).toEqual({ cash: 700, terminal: 400, card: 300, playstation: 0 });
     // September had no snapshot row: the exchange alone creates it.
@@ -121,10 +121,10 @@ describe('fetchOwnerMoney on the snapshot path', () => {
   it('returns the dollar expenses, and none when that read fails', async () => {
     const dollars = [{ id: 'e1', date: '2026-10-07', amount: 640_000, payment_method: 'usd', usd_amount: 50, usd_rate: 12_800 }];
     const read = fakeClient({ dollar_expenses: ok(dollars) }, withMethods(payload()));
-    await expect(fetchOwnerMoney(read.supabase, 'club-1', TODAY)).resolves.toMatchObject({ dollarExpenses: dollars });
+    await expect(loadOwnerProfit(read.supabase, 'club-1', { businessToday: TODAY })).resolves.toMatchObject({ dollarExpenses: dollars });
 
     const denied = fakeClient({ dollar_expenses: fail({ code: '42501', message: 'denied' }) }, withMethods(payload()));
-    const result = await fetchOwnerMoney(denied.supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(denied.supabase, 'club-1', { businessToday: TODAY });
     expect(result.dollarExpenses).toEqual([]);
     // The page still loads with its balances.
     expect(result.balancesByMonth['2026-10'].bar.available).toBe(150);
@@ -133,17 +133,17 @@ describe('fetchOwnerMoney on the snapshot path', () => {
   it('throws a failed exchange read: method balances would be wrong without it', async () => {
     const error = { code: '42501', message: 'exchanges denied' };
     const { supabase } = fakeClient({ money_exchanges: fail(error) }, withMethods(payload()));
-    await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).rejects.toBe(error);
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toBe(error);
   });
 });
 
-describe('fetchOwnerMoney carryovers', () => {
+describe('loadOwnerProfit carryovers', () => {
   it('has nothing to carry before migration 071', async () => {
     const { supabase } = fakeClient(
       { owner_profit_carryovers: fail({ code: 'PGRST205', message: "Could not find the table 'public.owner_profit_carryovers'" }) },
       withMethods(payload()),
     );
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
     expect(result.carryoversSupported).toBe(false);
     expect(result.carryovers).toEqual([]);
     expect(result.balancesByMonth['2026-10'].gameClub.available).toBe(500);
@@ -151,11 +151,11 @@ describe('fetchOwnerMoney carryovers', () => {
 
   it('throws any other carryover error', async () => {
     const { supabase } = fakeClient({ owner_profit_carryovers: fail({ code: '42501', message: 'carryovers denied' }) }, withMethods(payload()));
-    await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).rejects.toThrow('carryovers denied');
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow('carryovers denied');
   });
 });
 
-describe('fetchOwnerMoney owner reserve (fund)', () => {
+describe('loadOwnerProfit owner reserve (fund)', () => {
   const entry = (id: string, kind: 'deposit' | 'return', source: 'game_club' | 'bar', amount: string, month = '2026-10-01') => ({
     id, club_id: 'club-1', kind, period_month: month, source, payment_method: source === 'game_club' ? 'cash' : null, amount, comment: null, created_at: '2026-10-12T10:00:00Z',
   });
@@ -176,7 +176,7 @@ describe('fetchOwnerMoney owner reserve (fund)', () => {
       withMethods(payload()),
     );
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     expect(readOf('reserve_expenses')!.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
     expect(result.reserveSupported).toBe(true);
@@ -197,7 +197,7 @@ describe('fetchOwnerMoney owner reserve (fund)', () => {
       },
       withMethods(payload()),
     );
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
     expect(result).toMatchObject({ reserveSupported: false, reserveEntries: [], reserveExpenses: [] });
     expect(result.balancesByMonth['2026-10'].gameClub).toMatchObject({ earned: 500, available: 500 });
   });
@@ -210,14 +210,14 @@ describe('fetchOwnerMoney owner reserve (fund)', () => {
       },
       withMethods(payload()),
     );
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
     expect(result).toMatchObject({ reserveSupported: false, reserveEntries: [], reserveExpenses: [] });
     expect(result.balancesByMonth['2026-10'].gameClub.available).toBe(500);
   });
 
   it('throws any other reserve entries error', async () => {
     const { supabase } = fakeClient({ owner_reserve_entries: fail({ code: '42501', message: 'reserve denied' }) }, withMethods(payload()));
-    await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).rejects.toThrow('reserve denied');
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow('reserve denied');
   });
 
   it('leaves reserve purchases out when their read fails, so the month shows less left, never more', async () => {
@@ -228,14 +228,14 @@ describe('fetchOwnerMoney owner reserve (fund)', () => {
       },
       withMethods(payload()),
     );
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
     expect(result).toMatchObject({ reserveSupported: true, reserveExpenses: [] });
     expect(result.reserveEntries).toHaveLength(1);
     expect(result.balancesByMonth['2026-10'].gameClub).toMatchObject({ earned: 500, available: 350 });
   });
 });
 
-describe('fetchOwnerMoney before migration 076', () => {
+describe('loadOwnerProfit before migration 076', () => {
   const legacy = (data: unknown, methods: Result = ok([])) => ({
     rpcs: {
       get_owner_profit_snapshot_with_methods: missingFunction('get_owner_profit_snapshot_with_methods'),
@@ -249,7 +249,7 @@ describe('fetchOwnerMoney before migration 076', () => {
     const { rpcs, answers } = legacy(payload({ withdrawalRows: rows }), ok([{ id: 'w1', payment_method: 'cash' }]));
     const { supabase, rpc, readOf } = fakeClient(answers, rpcs);
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     expect(rpc).toHaveBeenLastCalledWith('get_owner_profit_snapshot', { p_club_id: 'club-1', p_through_date: TODAY });
     expect(readOf('withdrawal_methods')!.calls).toEqual(expect.arrayContaining([
@@ -265,14 +265,14 @@ describe('fetchOwnerMoney before migration 076', () => {
   it('keeps every withdrawal unassigned before migration 066 adds the method column', async () => {
     const rows = [withdrawal('w1', 'game_club', 100)];
     const { rpcs, answers } = legacy(payload({ withdrawalRows: rows }), fail({ code: '42703', message: 'column owner_withdrawals.payment_method does not exist' }));
-    const result = await fetchOwnerMoney(fakeClient(answers, rpcs).supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(fakeClient(answers, rpcs).supabase, 'club-1', { businessToday: TODAY });
     expect(result.methodsSupported).toBe(false);
     expect(result.withdrawals).toEqual([{ ...rows[0], payment_method: null }]);
   });
 
   it('throws any other withdrawal method error', async () => {
     const { rpcs, answers } = legacy(payload(), fail({ code: '42501', message: 'methods denied' }));
-    await expect(fetchOwnerMoney(fakeClient(answers, rpcs).supabase, 'club-1', TODAY)).rejects.toThrow('methods denied');
+    await expect(loadOwnerProfit(fakeClient(answers, rpcs).supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow('methods denied');
   });
 
   it('throws a 050 snapshot error that is not a missing function', async () => {
@@ -280,19 +280,19 @@ describe('fetchOwnerMoney before migration 076', () => {
       get_owner_profit_snapshot_with_methods: missingFunction('get_owner_profit_snapshot_with_methods'),
       get_owner_profit_snapshot: fail({ code: '42501', message: 'snapshot denied' }),
     });
-    await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).rejects.toThrow('snapshot denied');
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow('snapshot denied');
   });
 
   it('returns the empty value when superseded while the 050 snapshot loads', async () => {
     const { rpcs, answers } = legacy(payload());
     // Current after the bundle attempt and after the first reads, superseded after the 050 snapshot.
     const isCurrent = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValue(false);
-    await expect(fetchOwnerMoney(fakeClient(answers, rpcs).supabase, 'club-1', TODAY, isCurrent)).resolves.toBe(EMPTY_OWNER_MONEY);
+    await expect(loadOwnerProfit(fakeClient(answers, rpcs).supabase, 'club-1', { businessToday: TODAY }, { isCurrent })).resolves.toBe(EMPTY_OWNER_MONEY);
     expect(isCurrent).toHaveBeenCalledTimes(3);
   });
 });
 
-describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () => {
+describe('loadOwnerProfit from the raw ledgers (no snapshot RPC deployed)', () => {
   const rpcs = {
     get_owner_profit_snapshot_with_methods: missingFunction('get_owner_profit_snapshot_with_methods'),
     get_owner_profit_snapshot: missingFunction('get_owner_profit_snapshot'),
@@ -317,7 +317,7 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
 
   it('reads the six current ledgers for the club through the business date', async () => {
     const { supabase, readOf, reads } = fakeClient(ledgers, rpcs);
-    await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     for (const name of LEDGER_KINDS) expect(readOf(name)!.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
     for (const name of LEDGER_KINDS.slice(0, 5)) expect(readOf(name)!.calls).toContainEqual(['lte', ['date', TODAY]]);
@@ -328,7 +328,7 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
   });
 
   it('computes each month and each side on its own', async () => {
-    const result = await fetchOwnerMoney(fakeClient(ledgers, rpcs).supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(fakeClient(ledgers, rpcs).supabase, 'club-1', { businessToday: TODAY });
 
     // September: 500 + 200 + 100 + 50 collected, nothing spent or taken.
     expect(result.balancesByMonth['2026-09'].gameClub).toEqual({ earned: 850, withdrawn: 0, available: 850, overdrawnBy: 0 });
@@ -341,14 +341,14 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
   });
 
   it('computes what each payment method holds per month, with exchanges moved', async () => {
-    const result = await fetchOwnerMoney(fakeClient(ledgers, rpcs).supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(fakeClient(ledgers, rpcs).supabase, 'club-1', { businessToday: TODAY });
     expect(result.paymentMethodBalancesByMonth['2026-09']).toEqual({ cash: 500, terminal: 200, card: 100, playstation: 50 });
     // Cash: 1 000 + 100 - 300 = 800, then 250 moved to terminal. The Bar-paid expense does not touch it.
     expect(result.paymentMethodBalancesByMonth['2026-10']).toEqual({ cash: 550, terminal: 250, card: 0, playstation: 0 });
   });
 
   it('attaches the recorded payment methods to the raw withdrawals', async () => {
-    const result = await fetchOwnerMoney(fakeClient(ledgers, rpcs).supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(fakeClient(ledgers, rpcs).supabase, 'club-1', { businessToday: TODAY });
     expect(result.withdrawals).toEqual([{ ...withdrawal('w1', 'game_club', 200), payment_method: 'cash' }]);
     expect(result).toMatchObject({ methodsSupported: true, carryoversSupported: true, reserveSupported: true });
   });
@@ -360,7 +360,7 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
       owner_reserve_entries: ok([{ id: 'r1', kind: 'deposit', period_month: '2026-10-01', source: 'bar', payment_method: null, amount: '60', created_at: '2026-10-12T00:00:00Z' }]),
     }, rpcs);
 
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
 
     // 350 of September's 850 moved on: earnings stay as recorded, only what is left moves.
     expect(result.balancesByMonth['2026-09'].gameClub).toMatchObject({ earned: 850, available: 500 });
@@ -370,7 +370,7 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
 
   it('flags a month whose withdrawals exceed its own earnings, whatever other months hold', async () => {
     const { supabase } = fakeClient({ ...ledgers, owner_withdrawals: ok([withdrawal('w1', 'game_club', 200), withdrawal('w2', 'game_club', 700)]) }, rpcs);
-    const october = (await fetchOwnerMoney(supabase, 'club-1', TODAY)).balancesByMonth['2026-10'];
+    const october = (await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).balancesByMonth['2026-10'];
     // 800 earned, 900 taken: September's 850 cannot cover October's 100 overdraft.
     expect(october.gameClub).toEqual({ earned: 800, withdrawn: 900, available: -100, overdrawnBy: 100 });
     expect(october.hasOverWithdrawal).toBe(true);
@@ -381,7 +381,7 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
 
   it('uses the raw ledgers when a snapshot answers without method balances', async () => {
     const { supabase, readOf } = fakeClient(ledgers, withMethods({ monthlyBalances: [], withdrawalRows: [] }));
-    const result = await fetchOwnerMoney(supabase, 'club-1', TODAY);
+    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
     expect(readOf('daily_cash_entries')).toBeDefined();
     expect(result.balancesByMonth['2026-10'].gameClub.earned).toBe(800);
     // The 076 RPC answered, so the snapshot rows would have carried the methods: none is read separately.
@@ -395,13 +395,13 @@ describe('fetchOwnerMoney from the raw ledgers (no snapshot RPC deployed)', () =
       daily_cash_entries: none, daily_stock_counts: none, stock_purchases: none, expenses: none, debt_payments: none, owner_withdrawals: none,
       withdrawal_methods: none, owner_profit_carryovers: none, owner_reserve_entries: none, reserve_expenses: none, investments: none,
     }, rpcs);
-    await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).resolves.toEqual({
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).resolves.toEqual({
       ...EMPTY_OWNER_MONEY, carryoversSupported: true, methodsSupported: true, reserveSupported: true, poolWithdrawalsSupported: true,
     });
   });
 
   it.each(LEDGER_KINDS)('throws a failed %s read', async (name) => {
     const { supabase } = fakeClient({ ...ledgers, [name]: fail({ message: `${name} denied` }) }, rpcs);
-    await expect(fetchOwnerMoney(supabase, 'club-1', TODAY)).rejects.toThrow(`${name} denied`);
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow(`${name} denied`);
   });
 });

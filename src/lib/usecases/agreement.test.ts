@@ -8,19 +8,21 @@ import { buildCollectedView, buildPeriodMoneyWhereabouts, type MoneyWhereaboutsV
 import { barShareReadDates, collectedHeldByLine, collectedHeldForMonth, type CollectedHeldByLine } from '@/lib/calculations/ownerWithdrawalPools';
 import type { MonthlyReport, MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
+import { buildOwnerProfitHistory, buildOwnerProfitMonth, type OwnerProfitHistory, type OwnerProfitMonth } from '@/lib/calculations/ownerProfitView';
+import { withdrawnBySourceForMonth } from '@/lib/calculations/ownerProfitSnapshot';
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
 import { fetchExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
-import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
 import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
 import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/actions';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
+import { loadOwnerProfit } from './ownerProfit';
 import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
 import { loadReserve, loadReserveSumsOn, type ClubReserve } from './reserve';
 import { loadSalaryOverview } from './salaries';
@@ -37,14 +39,17 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * and then `withMoneyReportAuthors`, the assistant's money dataset
  * `loadMoneyReport` alone (through `createDatasetLoader`), the Dashboard
  * `fetchDashboardSnapshot` and `buildDashboardDataFromSnapshot`, Salaries
- * `loadSalaryOverview`, Owner Profit `fetchOwnerMoney`, Telegram
+ * `loadSalaryOverview`, Owner Profit `loadOwnerProfit` (its month through
+ * `buildOwnerProfitMonth`, its History tab `withdrawnBySourceForMonth`),
+ * Financial Analysis' owner money `buildOwnerProfitHistory` over the same
+ * read, Telegram
  * `buildDailyFinanceTelegramReport`, the Monthly Report `loadMonthlyReport` (the
  * page's own use case: its rows and reserve moves, one
  * `calculateFinancialReportTotals` per day, the days added up) and the Daily
  * Report `loadDailyReport` for each of the month's days. The reserve: the
  * Dashboard and Telegram `loadReserve` strictly, the Reserve page and the
  * assistant's outlook leniently, Owner Profit's card `buildReserveView` over
- * its own `fetchOwnerMoney` read, Reports (and the expense form)
+ * its own `loadOwnerProfit` read, Reports (and the expense form)
  * `loadReserveSumsOn`, the database's two balance RPCs. Collected money and
  * the till: Reports' "Where the money is" (`readMoneyWhereabouts` and
  * `buildPeriodMoneyWhereabouts` over its `loadMoneyReport`, for the month and
@@ -88,7 +93,13 @@ interface Surfaces {
   dashboard: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>['totals'];
   salaryMonth: Awaited<ReturnType<typeof loadSalaryOverview>>['club']['monthSalary'];
   kpiBase: Awaited<ReturnType<typeof fetchSalaryLedger>>['monthlyProfit'][number];
-  ownerMonth: Awaited<ReturnType<typeof fetchOwnerMoney>>['balancesByMonth'][string];
+  ownerMonth: Awaited<ReturnType<typeof loadOwnerProfit>>['balancesByMonth'][string];
+  /** Owner Profit's November as the page shows it (`buildOwnerProfitMonth` with its collected money). */
+  ownerProfit: OwnerProfitMonth;
+  /** Owner Profit's History tab: November's month-profit withdrawals per side. */
+  ownerHistoryTab: Record<'game_club' | 'bar', number>;
+  /** Financial Analysis' owner money through November (`buildOwnerProfitHistory`). */
+  analysisOwner: OwnerProfitHistory;
   telegram: DailyFinanceReportInput;
   telegramExchangeDay: DailyFinanceReportInput;
   monthlyReport: MonthlyReportTotals;
@@ -99,7 +110,7 @@ interface Surfaces {
   dashboardReserve: ClubReserve;
   /** The Reserve page (useReserve, lenient). */
   reservePage: ClubReserve;
-  /** Owner Profit's Reserve card: buildReserveView over the ledgers its fetchOwnerMoney read carries. */
+  /** Owner Profit's Reserve card: buildReserveView over the ledgers its loadOwnerProfit read carries. */
   ownerProfitReserve: ReturnType<typeof buildReserveView>;
   /** The assistant's outlook (its reserveSums row). */
   assistantOutlook: Record<string, unknown>[];
@@ -171,7 +182,7 @@ beforeAll(async () => {
     fetchDashboardSnapshot(member, clubId, ranges),
     loadSalaryOverview(member, clubId, { throughDate: BUSINESS_DATE, month: MONTH }),
     fetchSalaryLedger(member, clubId, BUSINESS_DATE),
-    fetchOwnerMoney(member, clubId, BUSINESS_DATE),
+    loadOwnerProfit(member, clubId, { businessToday: BUSINESS_DATE }),
   ]);
   if (snapshot.error || !snapshot.data) throw snapshot.error ?? new Error('no dashboard snapshot');
   const dashboard = buildDashboardDataFromSnapshot({ ...ranges, payload: snapshot.data, businessToday: BUSINESS_DATE });
@@ -232,6 +243,9 @@ beforeAll(async () => {
     salaryMonth: overview.club.monthSalary,
     kpiBase,
     ownerMonth: owner.balancesByMonth[MONTH],
+    ownerProfit: buildOwnerProfitMonth(owner, { month: MONTH, collected: ownerProfitCollected }),
+    ownerHistoryTab: withdrawnBySourceForMonth(owner.withdrawals, MONTH),
+    analysisOwner: buildOwnerProfitHistory(owner, MONTH),
     telegram: await readTelegram(BUSINESS_DATE, '2026-12-01T03:00:00Z'),
     telegramExchangeDay: await readTelegram(EXCHANGE_DAY, '2026-11-11T03:00:00Z'),
     monthlyReport: monthly.totals,
@@ -320,7 +334,8 @@ describe('one club, every surface (level 2)', () => {
         dashboard: s.dashboard.gameClubMoneyLeft,
         telegram: s.telegram.gameClubMoneyLeft,
         telegramWhereabouts: s.telegram.moneyWhereabouts!.kassa + s.telegram.moneyWhereabouts!.collected,
-        ownerProfitAvailable: s.ownerMonth.gameClub.available,
+        // Owner Profit's left is after the owner's withdrawals (the 200 000 below); before them it is this figure.
+        ownerProfitBeforeWithdrawals: s.ownerMonth.gameClub.available + s.ownerMonth.gameClub.withdrawn,
       },
     },
     {
@@ -466,6 +481,58 @@ describe('one club, every surface (level 2)', () => {
       figure: "The month's salary cash out (the loan too)",
       values: { salaries: s.salaryMonth.cashOut, telegram: s.telegram.monthMoney!.salaries },
     },
+    ...(['game_club', 'bar'] as const).map((source) => {
+      const side = source === 'game_club' ? 'gameClub' : 'bar';
+      const seriesMonth = s.analysisOwner.months.find((row) => row.month === `${MONTH}-01`);
+      const card = s.ownerProfit.sideCards.find((row) => row.source === source)!;
+      const line = s.ownerProfit.breakdown.find((row) => row.key === source)!;
+      return [
+        {
+          figure: `Owner profit earned in the month: ${source}`,
+          values: {
+            ownerProfitBalance: s.ownerMonth[side].earned,
+            ownerProfitCard: card.earned,
+            ownerProfitBreakdown: line.earned!,
+            // The club has no month before November, so the all-time total is November's.
+            financialAnalysisAllTime: s.analysisOwner.totals[side].earned,
+          },
+        },
+        {
+          figure: `Owner profit taken in the month: ${source}`,
+          values: {
+            ownerProfitBalance: s.ownerMonth[side].withdrawn,
+            ownerProfitCard: card.withdrawn,
+            ownerProfitBreakdown: line.withdrawn,
+            ownerProfitHistory: s.ownerHistoryTab[source],
+            financialAnalysisTable: s.analysisOwner.withdrawnByMonth[MONTH][side],
+            financialAnalysisSeries: seriesMonth![`${side}Withdrawn`],
+            financialAnalysisAllTime: s.analysisOwner.totals[side].withdrawn,
+            assistant: outlook(`${side}OwnerWithdrawn`),
+            telegram: s.telegram.monthMoney!.withdrawn![side],
+          },
+        },
+        {
+          figure: `Owner profit left to take in the month: ${source}`,
+          values: {
+            ownerProfitBalance: s.ownerMonth[side].available,
+            // The side card and the breakdown split it into collected money and the rest.
+            ownerProfitCardParts: card.available! + card.collected!,
+            ownerProfitBreakdownParts: line.available! + line.collected!,
+            financialAnalysisSeries: seriesMonth![`${side}Left`],
+            financialAnalysisAllTime: s.analysisOwner.totals[side].available,
+            assistant: outlook(`${side}LeftAfterWithdrawals`),
+          },
+        },
+      ];
+    }).flat(),
+    {
+      figure: 'Owner profit taken in the month, both sides',
+      values: {
+        ownerProfitMonthProfit: s.ownerProfit.profitPool.withdrawn,
+        ownerProfitOverall: s.ownerProfit.overall.withdrawn,
+        telegram: s.telegram.monthMoney!.withdrawn!.gameClub + s.telegram.monthMoney!.withdrawn!.bar,
+      },
+    },
     {
       figure: 'The KPI profit base against Owner Profit: Game Club earned before the reserve paid anything',
       values: {
@@ -542,6 +609,14 @@ describe('one club, every surface (level 2)', () => {
       // - 40 000 bar-paid - 100 000 collected = 94 000.10, in whole sums.
       'The bar till today': 94_000,
       "The month's salary cash out (the loan too)": 1_100_000,
+      // 2 470 000 earned (the KPI rows below), 200 000 taken in terminal, the 400 000 reserve deposit, the 360 000 dollars.
+      'Owner profit earned in the month: game_club': 2_470_000,
+      'Owner profit taken in the month: game_club': 200_000,
+      'Owner profit left to take in the month: game_club': 1_510_000,
+      'Owner profit earned in the month: bar': 144_000.1,
+      'Owner profit taken in the month: bar': 40_000,
+      'Owner profit left to take in the month: bar': 104_000.1,
+      'Owner profit taken in the month, both sides': 240_000,
       'The KPI profit base against Owner Profit: Game Club earned before the reserve paid anything': 1_930_000,
       'The KPI profit base against Owner Profit: Game Club earned with what the reserve paid': 2_470_000,
     });

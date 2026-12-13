@@ -7,8 +7,8 @@ import { fetchExpensePresets, fetchPresetExpenses } from '@/lib/supabase/expense
 import { monthRange, previousYearMonth } from '@/lib/utils';
 import { buildMonthForecast } from '@/lib/calculations/analysisSeries';
 import { buildReserveView } from '@/lib/calculations/reserveView';
-import { fetchOwnerMoney } from '@/lib/supabase/ownerMoney';
-import { sumAvailableMoneyResults } from '@/lib/calculations/availableMoney';
+import { ownerProfitMonthBalance } from '@/lib/calculations/ownerProfitView';
+import { loadOwnerProfit } from '@/lib/usecases/ownerProfit';
 import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { buildFinancialAnalysis, buildMonthlyAnalysis, type AnalysisLedgers } from '@/lib/calculations/financialAnalysis';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
@@ -205,7 +205,7 @@ export function createDatasetLoader(context: AssistantDataContext) {
    * part follows the access of the page it comes from: the forecast and what
    * is still due need the finance snapshot (as the dataset itself); money left
    * needs reports (as the money dataset); owner withdrawals need Owner Profit
-   * (/money-taken, read with fetchOwnerMoney as that page does); the reserve
+   * (/money-taken, read with loadOwnerProfit as that page does); the reserve
    * needs an owner who may open /reserve (read as the reserve page does).
    */
   async function loadOutlook(): Promise<LoadedDataset> {
@@ -214,7 +214,7 @@ export function createDatasetLoader(context: AssistantDataContext) {
     const period = { from: month.from, to: context.businessToday };
     const canOpen = (path: string) => canAccessPath(context.role, context.featureAccess, path);
     // Owner Profit's read also carries the reserve ledgers, so the reserve reuses it when it succeeds.
-    const ownerMoneyRead = canOpen('/money-taken') ? fetchOwnerMoney(context.supabase, context.clubId, context.businessToday) : null;
+    const ownerMoneyRead = canOpen('/money-taken') ? loadOwnerProfit(context.supabase, context.clubId, { businessToday: context.businessToday }) : null;
     // Its failure is reported by the parts that await it; this only keeps it from going unhandled.
     ownerMoneyRead?.catch(() => {});
     // Only an owner can ever see the reserve: for anyone else it is not a gap worth mentioning.
@@ -232,9 +232,8 @@ export function createDatasetLoader(context: AssistantDataContext) {
       }),
       outlookPart('moneyLeft', canAccessFeature(context.role, context.featureAccess, 'reports'), () => moneyReportFor(period)),
       outlookPart('ownerWithdrawals', ownerMoneyRead !== null, async () => {
-        const owner = await ownerMoneyRead!;
         // A month without any owner-money activity has nothing earned or withdrawn yet.
-        return owner.balancesByMonth[yearMonth] ?? sumAvailableMoneyResults([]);
+        return ownerProfitMonthBalance(await ownerMoneyRead!, yearMonth);
       }),
       canReadReserve
         ? outlookPart('reserve', true, async () => {
