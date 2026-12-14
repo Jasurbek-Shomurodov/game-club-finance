@@ -9,6 +9,7 @@ const ledgers: MoneyReportLedgers = {
     { id: 'e2', date: '2026-11-11', amount: 30_000, category: 'supplies', payment_method: 'cash', payment_source: 'bar', comment: null, created_at: '2026-11-11T10:00:00Z' },
   ],
   debtPayments: [],
+  debts: [],
   barSales: [{ date: '2026-11-11', bar_income: 200_000 }],
   stockPurchases: [{ date: '2026-11-11', quantity: 10, cost_price: 6_000 }],
   exchanges: [],

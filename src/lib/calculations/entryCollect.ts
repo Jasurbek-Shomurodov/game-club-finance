@@ -81,7 +81,7 @@ export function entryCollectedAmounts(
  * A day's money by method, as the one-tap collect caps it (3 December 2026):
  * the day's net left in the till for each method (`left`) and what that day's
  * `collect` moves took of each method (`collected`). The net starts from the
- * day header's figure (`MoneyReportDay`: income less the expenses the till
+ * day header's figure (`MoneyReportDay`: money received less the expenses the till
  * paid by that method that day; expenses paid out of collected money never
  * left the till, so the header already leaves them out), and takes off the day's Game Club reserve
  * deposits made from the till, net of returns (a deposit out of collected

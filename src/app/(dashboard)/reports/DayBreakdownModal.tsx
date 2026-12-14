@@ -69,8 +69,8 @@ function DayBreakdown({
   );
 
   // Methods appear when the day touched them; the rest would only be zeros.
-  const figures = (['income', 'expenses', 'barExpenses', 'cash', 'terminal', 'card', 'playstation'] as const)
-    .filter((key) => key === 'income' || key === 'expenses' || key === figure || dayFigure(day, key) !== 0);
+  const figures = (['received', 'expenses', 'barExpenses', 'cash', 'terminal', 'card', 'playstation'] as const)
+    .filter((key) => key === 'received' || key === 'expenses' || key === figure || dayFigure(day, key) !== 0);
 
   const entries = day.activities.filter((activity) => {
     if (!contributions) return true;

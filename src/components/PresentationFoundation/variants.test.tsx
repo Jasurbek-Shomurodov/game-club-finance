@@ -387,3 +387,32 @@ describe('the accent marks the current thing', () => {
     expect(inline).toContain('underline decoration-accent-600/40');
   });
 });
+
+describe('DataTable groups', () => {
+  const columns = [{ key: 'name', header: 'Name' }];
+  type Row = { name: string };
+  const table = (groups: { key: string; header: string; rows: Row[]; showWhenEmpty?: boolean }[]) => renderToStaticMarkup(
+    <DataTable<Row>
+      columns={columns}
+      data={groups.flatMap((group) => group.rows)}
+      keyExtractor={(row) => row.name}
+      groups={groups}
+      emptyState={<p>Nothing here</p>}
+    />,
+  );
+
+  it('leaves out a group with no rows', () => {
+    const html = table([{ key: 'a', header: 'Day A', rows: [{ name: 'Cola' }] }, { key: 'b', header: 'Day B', rows: [] }]);
+    expect(html).toContain('Day A');
+    expect(html).not.toContain('Day B');
+  });
+
+  it('keeps a group with no rows when it asks to, even as the only one', () => {
+    const html = table([{ key: 'a', header: 'Day A', rows: [{ name: 'Cola' }] }, { key: 'b', header: 'Day B', rows: [], showWhenEmpty: true }]);
+    expect(html).toContain('Day B');
+    const alone = table([{ key: 'b', header: 'Day B', rows: [], showWhenEmpty: true }]);
+    expect(alone).toContain('Day B');
+    expect(alone).not.toContain('Nothing here');
+    expect(table([{ key: 'b', header: 'Day B', rows: [] }])).toContain('Nothing here');
+  });
+});

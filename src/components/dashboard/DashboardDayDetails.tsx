@@ -2,7 +2,7 @@
 
 import type { LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { IconChip, Money, toneClasses, type Tone } from '@/components/PresentationFoundation';
+import { IconChip, Money, TextLink, toneClasses, type Tone } from '@/components/PresentationFoundation';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import type { DashboardDaySummary } from '@/lib/calculations/dashboardDay';
 import { cn } from '@/lib/utils';
@@ -20,6 +20,10 @@ interface DayRow {
   strong?: boolean;
   /** A result: green above zero, red below. */
   result?: boolean;
+  /** A part of the row above it (debts paid back inside money received): set in, quieter. */
+  part?: boolean;
+  /** The records behind the row; without one the row is plain. */
+  href?: string;
 }
 
 /** One business's day: its icon and name over its rows. */
@@ -31,14 +35,16 @@ function SideBlock({ icon, tone, title, rows }: { icon: LucideIcon; tone: Tone; 
         <IconChip icon={icon} tone={tone} size="sm" />
         {title}
       </h3>
-      {/* Rows as in the charts' day details, closer together: nothing here is tapped. */}
+      {/* Rows as in the charts' day details, closer together: only a row with records behind it (money received) is tapped. */}
       <ul className="mt-1.5 divide-y divide-gray-100">
         {rows.map((row) => {
           const resultTone = row.result && row.value ? toneClasses[row.value < 0 ? 'danger' : 'success'].text : undefined;
           return (
             <li key={row.key} className="flex min-h-9 items-center gap-3 py-1.5">
-              <span className={cn('min-w-0 flex-1 text-sm', row.strong ? 'font-semibold text-gray-950' : 'text-gray-600')}>{row.label}</span>
-              <span className={cn('shrink-0 text-sm', row.strong ? 'font-semibold text-gray-950' : 'font-medium text-gray-900', resultTone)}>
+              <span className={cn('min-w-0 flex-1 text-sm', row.strong ? 'font-semibold text-gray-950' : 'text-gray-600', row.part && 'pl-4')}>
+                {row.href ? <TextLink href={row.href}>{row.label}</TextLink> : row.label}
+              </span>
+              <span className={cn('shrink-0 text-sm', row.strong ? 'font-semibold text-gray-950' : 'font-medium text-gray-900', row.part && 'font-normal text-gray-600', resultTone)}>
                 {row.value === null
                   ? <span className="font-medium text-gray-500">{tch('noEntry')}</span>
                   : <Money amount={row.value} currencyClassName="text-gray-500" />}
@@ -54,21 +60,32 @@ function SideBlock({ icon, tone, title, rows }: { icon: LucideIcon; tone: Tone; 
 /**
  * What a day on the dashboard's trend charts is made of, for the day's details
  * dialog: the game club's income by payment method with its expenses and
- * profit, and the bar's sales, cost of goods, expenses and profit. Each
- * business is its own block and the two are never added together. A side with
- * no entry that day says so instead of showing zeros; expenses dated that day
- * still show.
+ * profit, then the money received that day (debts paid back named inside it,
+ * D8), and the bar's sales, cost of goods, expenses and profit. Each business
+ * is its own block and the two are never added together. A side with no entry
+ * that day says so instead of showing zeros; expenses dated that day and money
+ * received still show.
  */
-export function DashboardDayDetails({ summary, paymentMethods }: {
+export function DashboardDayDetails({ summary, paymentMethods, links }: {
   summary: DashboardDaySummary;
   /** The club's enabled payment methods; a disabled one still shows when it holds money that day. */
   paymentMethods: readonly EntryPaymentMethod[];
+  /** Where the money received and the debts paid back open (the day in Reports), for a member who may open it. */
+  links?: { received?: string; debtsPaidBack?: string };
 }) {
   const t = useTranslations('dashboard');
   const tf = useTranslations('financialAnalysis');
   const tr = useTranslations('dailyReport');
   const { gameClub, bar } = summary;
   const expensesRow = (amount: number): DayRow => ({ key: 'expenses', label: t('expenses'), value: amount });
+  // Money in that day (takings and debts paid back), not income: a debt written is income with no money in (D8).
+  const receivedRows: DayRow[] = [
+    // Nothing received (a recorded day of debts only) has nothing behind it: the row stays plain.
+    { key: 'received', label: t('dayDetails.received'), value: gameClub.received, href: gameClub.received > 0 ? links?.received : undefined },
+    ...(gameClub.debtsPaidBack !== 0
+      ? [{ key: 'debtsPaidBack', label: t('dayDetails.debtsPaidBack'), value: gameClub.debtsPaidBack, part: true, href: links?.debtsPaidBack }]
+      : []),
+  ];
 
   const gameClubRows: DayRow[] = gameClub.recorded
     ? [
@@ -80,10 +97,13 @@ export function DashboardDayDetails({ summary, paymentMethods }: {
       { key: 'income', label: t('income'), value: gameClub.income, strong: true },
       expensesRow(gameClub.expenses),
       { key: 'profit', label: t('glanceProfit'), value: gameClub.profit, strong: true, result: true },
+      ...receivedRows,
     ]
     : [
       { key: 'income', label: t('income'), value: null },
       ...(gameClub.expenses !== 0 ? [expensesRow(gameClub.expenses)] : []),
+      // A debt paid back on a day with no entry of its own is still money in.
+      ...(gameClub.received !== 0 ? receivedRows : []),
     ];
 
   const barRows: DayRow[] = bar.recorded

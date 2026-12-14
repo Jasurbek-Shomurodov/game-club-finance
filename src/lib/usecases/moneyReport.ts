@@ -72,13 +72,13 @@ export interface TillBalance {
  * The till's balance per method over `span` (from the 1st of a day's month
  * through it: both the till and collected money start each month at zero),
  * counted as Reports' method cards count them: the snapshot's own rows, with
- * no dollar amounts, collected-money marks, bar sales or stock purchases.
+ * no dollar amounts, collected-money marks, debts written, bar sales or stock purchases.
  * Null on a database without the snapshot (before 047), which then reads
  * nothing more.
  */
 export async function loadTillBalance(db: PeriodLedgerDb, clubId: string, span: Range): Promise<TillBalance | null> {
   const [rows, collectedMoves] = await Promise.all([
-    fetchMoneyReportRows(db, clubId, span, { dollarAmounts: false, collectedPaid: false, tablesFallback: false }),
+    fetchMoneyReportRows(db, clubId, span, { dollarAmounts: false, collectedPaid: false, debtsWritten: false, tablesFallback: false }),
     fetchCollectedMoneyMoves(db, clubId, span.from, span.to),
   ]);
   if (!rows) return null;

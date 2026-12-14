@@ -1,4 +1,5 @@
 import { calculateFinancialReportTotals, sumDebtIncome } from './dailyReport';
+import { dayIncomeAndReceived } from './dayIncome';
 import { sumGameClubRows } from './dashboardMetrics';
 import type { AnalysisLedgers } from './financialAnalysis';
 
@@ -13,8 +14,12 @@ export interface DashboardDayGameClub {
   playstation: number;
   /** Principal of the debts issued that day; it counts as income. */
   debtIncome: number;
-  /** The payment methods, PlayStation and new debts together: the day's point on the dashboard charts. */
+  /** The payment methods, PlayStation and new debts together: the day's point on the dashboard charts (`dayIncomeAndReceived`). */
   income: number;
+  /** Money in: the payment methods, PlayStation and the debt payments received that day (`dayIncomeAndReceived`, D8). */
+  received: number;
+  /** The debt payments received that day, part of `received`. */
+  debtsPaidBack: number;
   /** Every expense dated that day that the bar did not pay. */
   expenses: number;
   profit: number;
@@ -42,21 +47,25 @@ export interface DashboardDaySummary {
 
 /**
  * What a tapped day on the dashboard's trend charts is made of, from the same
- * in-range rows the cards and charts read. Income, expenses and profit are the
- * daily report's own totals (`calculateFinancialReportTotals`) over the day's
- * rows, so `gameClub.income` equals the day's `gameClubIncome` in
- * `buildPeriodTrend` and `bar.sales` its `barSales`.
+ * in-range rows the cards and charts read. Income and money received are
+ * `dayIncomeAndReceived`, the one day function Reports' day reads too (D8);
+ * expenses and profit are the daily report's own totals
+ * (`calculateFinancialReportTotals`) over the day's rows, so `gameClub.income`
+ * equals the day's `gameClubIncome` in `buildPeriodTrend` and `bar.sales` its
+ * `barSales`.
  */
 export function buildDashboardDaySummary(
-  ledgers: Pick<AnalysisLedgers, 'cashRows' | 'stockRows' | 'expenseRows' | 'debtRows'>,
+  ledgers: Pick<AnalysisLedgers, 'cashRows' | 'stockRows' | 'expenseRows' | 'debtRows' | 'debtPaymentRows'>,
   date: string,
 ): DashboardDaySummary {
   const cashRows = ledgers.cashRows.filter((row) => row.date === date);
   const stockRows = ledgers.stockRows.filter((row) => row.date === date);
   const debtRows = ledgers.debtRows.filter((row) => row.date === date);
+  const debtPaymentRows = ledgers.debtPaymentRows.filter((row) => row.date === date);
   const expenseRows = ledgers.expenseRows.filter((row) => row.date === date);
 
   const collected = sumGameClubRows(cashRows);
+  const money = dayIncomeAndReceived({ cashRows, debtRows, debtPaymentRows });
   const totals = calculateFinancialReportTotals({
     manualIncome: collected.gameClubIncome,
     debtIncome: sumDebtIncome(debtRows),
@@ -74,8 +83,10 @@ export function buildDashboardDaySummary(
       terminal: collected.terminalIncome,
       card: collected.cardIncome,
       playstation: collected.playstationIncome,
-      debtIncome: totals.debtIncome,
-      income: totals.gameClubIncome,
+      debtIncome: money.debtsWritten,
+      income: money.income,
+      received: money.received,
+      debtsPaidBack: money.debtsPaidBack,
       expenses: totals.gameClubExpenses,
       profit: totals.gameClubProfit,
     },

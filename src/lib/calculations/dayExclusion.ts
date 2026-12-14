@@ -16,7 +16,7 @@ import {
  */
 
 /** The figures a closeout day header shows, each one tappable. */
-export type DayFigure = 'income' | 'expenses' | 'barExpenses' | 'cash' | 'terminal' | 'card' | 'playstation';
+export type DayFigure = 'received' | 'expenses' | 'barExpenses' | 'cash' | 'terminal' | 'card' | 'playstation';
 
 /** The rows a day was built from. */
 export interface DayRows {
@@ -64,7 +64,9 @@ function emptyDay(date: string): MoneyReportDay {
     card: 0,
     playstation: 0,
     total: 0,
+    received: 0,
     income: 0,
+    debtsWritten: 0,
     expenses: 0,
     gameClubExpenses: 0,
     barExpenses: 0,
@@ -102,7 +104,7 @@ export function dayFigure(day: MoneyReportDay, figure: DayFigure): number {
  * How much each entry adds to `figure`: the figure with the entry minus the
  * figure without it. An entry that does not touch the figure gives 0, so a
  * reserve-paid expense is not under Expenses and an exchange moves between
- * methods without touching income.
+ * methods without touching the money received.
  */
 export function contributionsTo(rows: DayRows, day: MoneyReportDay, figure: DayFigure): Map<string, number> {
   const full = dayFigure(day, figure);

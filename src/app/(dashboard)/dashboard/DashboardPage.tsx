@@ -62,7 +62,7 @@ import {
   markPerformanceRpcMissing,
   shouldTryPerformanceRpc,
 } from '@/lib/supabase/performanceRpc';
-import { closingStockHref, dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 import { expenseTotalsByCategory, periodProgress, valuesByDate } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 import { DashboardDayDetails } from '@/components/dashboard/DashboardDayDetails';
@@ -335,18 +335,26 @@ export default function DashboardPage({
   // A tapped chart day opens its details; their button opens the day's daily report.
   const openDayReport = canOpenDailyReport ? (date: string) => router.push(dailyReportHref(date)) : undefined;
   // The day's figures come from the rows already on the page, the same ones the cards and charts read.
+  // Money received and the debts paid back open that day's entries in Reports, for a member who may open it (D8).
+  const canOpenReports = Boolean(pathIfAllowed('/reports'));
   const renderDayDetails = useCallback(
     (iso: string) => (
-      <DashboardDayDetails summary={buildDashboardDaySummary(data.ledgers, iso)} paymentMethods={enabledPaymentMethods} />
+      <DashboardDayDetails
+        summary={buildDashboardDaySummary(data.ledgers, iso)}
+        paymentMethods={enabledPaymentMethods}
+        links={canOpenReports ? {
+          received: reportsHref(dayRange(iso), { category: 'money_in' }),
+          debtsPaidBack: reportsHref(dayRange(iso), { category: 'debt_payment' }),
+        } : undefined}
+      />
     ),
-    [data.ledgers, enabledPaymentMethods],
+    [canOpenReports, data.ledgers, enabledPaymentMethods],
   );
   // A day tapped in a glance card (its calendar, its best or weakest day) opens the same details, named for that side.
   const [glanceDay, setGlanceDay] = useState<{ date: string; side: 'game_club' | 'bar' } | null>(null);
   const openGameClubDay = useCallback((date: string) => setGlanceDay({ date, side: 'game_club' }), []);
   const openBarDay = useCallback((date: string) => setGlanceDay({ date, side: 'bar' }), []);
   const closeGlanceDay = useCallback(() => setGlanceDay(null), []);
-  const canOpenReports = Boolean(pathIfAllowed('/reports'));
   const canOpenGameClubDetails = Boolean(pathIfAllowed('/game-club-money-details'));
   const canOpenBarDetails = Boolean(pathIfAllowed('/bar-money-details'));
   const canOpenAnalysis = Boolean(pathIfAllowed('/financial-analysis'));

@@ -48,6 +48,8 @@ const expenseRows: ExpenseRow[] = [
   { id: 'exp-bar', date: '2026-11-08', amount: 40_000, category: 'supplies', payment_method: 'cash', payment_source: 'bar', comment: null, created_by: admin, created_at: '2026-11-08T10:00:00Z', paid_from_reserve: false },
 ];
 const debtPaymentRows = [{ id: 'pay-1', date: '2026-11-09', amount: 150_000, payment_method: 'card', comment: null, created_at: '2026-11-09T12:00:00Z' }];
+/** Debts written: one on a day with takings, one on a day with no other record (D8). */
+const debtRows = [{ id: 'debt-1', date: '2026-11-03', amount: 80_000 }, { id: 'debt-2', date: '2026-11-13', amount: 300_000 }];
 const barSalesByProduct = [
   { date: '2026-11-03', bar_income: 200_000 },
   { date: '2026-11-03', bar_income: 50_000 },
@@ -98,6 +100,7 @@ function fakeDb({ snapshot = { data: snapshotPayload, error: null } as Result, r
     const rows: Record<string, unknown[]> = {
       daily_cash_entries: cashRows,
       debt_payments: debtPaymentRows,
+      new_debts: debtRows,
       daily_stock_counts: barSalesByProduct,
       stock_purchases: stockPurchaseRows,
       money_exchanges: exchangeRows,
@@ -255,10 +258,14 @@ async function oldAssistantReport(supabase: SupabaseClient, clubId: string, rang
   return buildMoneyReport(rows.cash, rows.expenses, rows.debtPayments, rows.barSales, rows.stockPurchases, exchanges, reserveMoves);
 }
 
-/** Reports' new read, as `loadReport` does it: the use case, then the authors named (debt payments' too). */
+/**
+ * Reports' new read, as `loadReport` does it: the use case, then the authors named (debt payments' too).
+ * Without the debts written, which Reports reads since D8 (their own tests below): the rows of the move.
+ */
 async function newReportsRows(db: SupabaseClient) {
-  const { ledgers: { source, ...rows }, report } = await withMoneyReportAuthors(db, CLUB, RANGE, await loadMoneyReport(db, CLUB, RANGE, { dollarAmounts: true, collectedPaid: true }));
-  return { source, rows, report };
+  const { ledgers: { source, debts, ...rows }, report } = await withMoneyReportAuthors(db, CLUB, RANGE, await loadMoneyReport(db, CLUB, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: false }));
+  expect(debts).toEqual([]);
+  return { source, rows: { ...rows, debts }, report };
 }
 
 /** Reports' summary report before the repository (`buildFilteredMoneyReport` with 'all'). */
@@ -278,7 +285,7 @@ describe('golden: the period-ledger repository returns what Reports and the assi
       const freshDb = fakeDb({ snapshot });
       const fresh = await newReportsRows(freshDb.db);
       expect(fresh.source).toBe(path);
-      expect(fresh.rows).toEqual(oracle);
+      expect(fresh.rows).toEqual({ ...oracle, debts: [] });
       expect(fresh.report).toEqual(oldReportsReport(oracle));
       // The same reads, in the same number, as before.
       expect(freshDb.reads.map((read) => read.table).sort()).toEqual(oracleDb.reads.map((read) => read.table).sort());
@@ -300,14 +307,14 @@ describe('golden: the period-ledger repository returns what Reports and the assi
 
     it(`the report without dollar amounts or collected marks on the ${path} path (the assistant's read before D4)`, async () => {
       const oracle = await oldAssistantReport(fakeDb({ snapshot }).db, CLUB, RANGE);
-      const { report } = await loadMoneyReport(fakeDb({ snapshot }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
+      const { report } = await loadMoneyReport(fakeDb({ snapshot }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false });
       expect(report).toEqual(oracle);
     });
   }
 
   it('the two options change only the dollars held and the day collected money paid (why D4 gave the assistant both)', async () => {
     const reports = buildPeriodMoneyReport((await newReportsRows(fakeDb().db)).rows);
-    const { report: assistant } = await loadMoneyReport(fakeDb().db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
+    const { report: assistant } = await loadMoneyReport(fakeDb().db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false });
     // The dollar expense is a 'usd' expense either way: it takes no sums from a method on either surface.
     expect(reports.gameClubLeft).toBe(assistant.gameClubLeft);
     expect(reports.paymentMethods).toEqual(assistant.paymentMethods);
@@ -324,7 +331,7 @@ describe('golden: the period-ledger repository returns what Reports and the assi
 describe('fetchMoneyReportRows', () => {
   it('asks the snapshot, exchanges, reserve moves, dollars and collected moves for the club and period', async () => {
     const db = fakeDb();
-    await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: true, collectedPaid: true });
+    await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: false });
     expect(db.rpc).toHaveBeenCalledWith('get_money_report_snapshot', { p_club_id: CLUB, p_range_from: RANGE.from, p_range_to: RANGE.to });
     expect(db.rpc).toHaveBeenCalledWith('get_reserve_moves', { p_club_id: CLUB, p_from: RANGE.from, p_to: RANGE.to });
     // Collected money starts each month at zero: from the 1st of the range's month.
@@ -334,9 +341,44 @@ describe('fetchMoneyReportRows', () => {
     expect(db.reads.map((read) => read.table).sort()).toEqual(['expenses', 'money_exchanges']);
   });
 
+  it('reads the debts written within the club and period when asked, on either path (D8)', async () => {
+    for (const snapshot of [undefined, { data: null, error: MISSING_SNAPSHOT }]) {
+      const db = fakeDb({ snapshot });
+      const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: true });
+      expect(rows.debts).toEqual(debtRows);
+      const [calls, ...again] = db.readsOf('new_debts');
+      expect(again).toEqual([]);
+      expect(calls).toEqual(expect.arrayContaining([
+        ['select', ['id,date,amount']],
+        ['eq', ['club_id', CLUB]],
+        ['gte', ['date', RANGE.from]],
+        ['lte', ['date', RANGE.to]],
+      ]));
+      // Paged in a stable order.
+      expect(calls.filter(([method]) => method === 'order').length).toBe(2);
+    }
+  });
+
+  it("gives each day the debts written that day and its income, and a debt-only day a day of its own; no period figure moves (D8)", async () => {
+    const without = (await loadMoneyReport(fakeDb().db, CLUB, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: false })).report;
+    const { ledgers, report } = await loadMoneyReport(fakeDb().db, CLUB, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: true });
+    expect(ledgers.debts).toEqual(debtRows);
+    expect({ ...report, days: [] }).toEqual({ ...without, days: [] });
+    const day = (date: string) => report.days.find((row) => row.date === date)!;
+    // 3 November: 1 350 000 taken in and an 80 000 debt written.
+    expect(day('2026-11-03')).toMatchObject({ received: 1_350_000, debtsWritten: 80_000, income: 1_430_000 });
+    // 9 November: the 150 000 paid back is money in, not income.
+    expect(day('2026-11-09')).toMatchObject({ received: 150_000, debtsWritten: 0, income: 0 });
+    // 13 November: only the 300 000 debt; nothing else moved that day.
+    expect(day('2026-11-13')).toMatchObject({ received: 0, debtsWritten: 300_000, income: 300_000, total: 0, cash: 0, activities: [] });
+    // Every other figure of every other day is as before.
+    const withoutEarned = (row: typeof report.days[number]) => ({ ...row, income: 0, debtsWritten: 0 });
+    expect(report.days.filter((row) => row.date !== '2026-11-13').map(withoutEarned)).toEqual(without.days.map(withoutEarned));
+  });
+
   it('reads neither dollars nor collected moves when asked for neither', async () => {
     const db = fakeDb();
-    const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
+    const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false });
     expect(db.rpc).not.toHaveBeenCalledWith('get_collected_money_moves', expect.anything());
     expect(db.reads.map((read) => read.table)).toEqual(['money_exchanges']);
     expect(rows.collectedMoves).toEqual([]);
@@ -345,7 +387,7 @@ describe('fetchMoneyReportRows', () => {
 
   it('reads each table once within the club and period on a database without the snapshot', async () => {
     const db = fakeDb({ snapshot: { data: null, error: MISSING_SNAPSHOT } });
-    const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
+    const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false });
     expect(rows.source).toBe('tables');
     for (const table of ['daily_cash_entries', 'expenses', 'debt_payments', 'daily_stock_counts', 'stock_purchases']) {
       const [calls] = db.readsOf(table);
@@ -359,7 +401,7 @@ describe('fetchMoneyReportRows', () => {
 
   it('reads expenses without the reserve flag before migration 136', async () => {
     const db = fakeDb({ snapshot: { data: null, error: MISSING_SNAPSHOT }, reserveColumn: false });
-    const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
+    const rows = await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false });
     expect(db.readsOf('expenses')).toHaveLength(2);
     expect(rows.expenses).toHaveLength(expenseRows.length);
     expect(rows.expenses.every((row) => row.paid_from_reserve === undefined)).toBe(true);
@@ -367,20 +409,20 @@ describe('fetchMoneyReportRows', () => {
 
   it('with tablesFallback false, gives null on a database without the snapshot and reads no ledger table', async () => {
     const db = fakeDb({ snapshot: { data: null, error: MISSING_SNAPSHOT } });
-    expect(await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, tablesFallback: false })).toBeNull();
+    expect(await fetchMoneyReportRows(db.db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false, tablesFallback: false })).toBeNull();
     expect(db.reads.map((read) => read.table)).toEqual(['money_exchanges']);
-    const answered = await fetchMoneyReportRows(fakeDb().db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, tablesFallback: false });
+    const answered = await fetchMoneyReportRows(fakeDb().db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false, tablesFallback: false });
     expect(answered?.source).toBe('snapshot');
   });
 
   it('throws a refusal or a failed read instead of falling back', async () => {
     const refused = { code: 'P0001', message: 'Not authorized for this club report.' };
-    await expect(fetchMoneyReportRows(fakeDb({ snapshot: { data: null, error: refused } }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false }))
+    await expect(fetchMoneyReportRows(fakeDb({ snapshot: { data: null, error: refused } }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false }))
       .rejects.toEqual(refused);
   });
 
   it('gives an empty part for one the snapshot leaves out', async () => {
-    const rows = await fetchMoneyReportRows(fakeDb({ snapshot: { data: { cash: cashRows }, error: null } }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
+    const rows = await fetchMoneyReportRows(fakeDb({ snapshot: { data: { cash: cashRows }, error: null } }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false, debtsWritten: false });
     expect(rows).toMatchObject({ cash: cashRows, expenses: [], debtPayments: [], barSales: [], stockPurchases: [] });
   });
 });

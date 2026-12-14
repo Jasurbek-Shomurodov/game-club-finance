@@ -81,6 +81,21 @@ Debt payments are collections used in retained/available game-club money; do not
 count the same cash as both new income and collection without checking the
 specific report definition.
 
+A day has two named Game Club figures (decision D8, 14 Dec 2026), both from
+`dayIncomeAndReceived` (`src/lib/calculations/dayIncome.ts`) and never mixed:
+
+- **Income** (earned) = the daily cash entries' methods + PlayStation + the
+  principal of the debts written that day.
+- **Received** (money in) = the daily cash entries' methods + PlayStation + the
+  debt payments received that day.
+
+The Dashboard's day sheet shows Income with Received under it (naming the debts
+paid back inside it); Reports' day header shows Received with "On debt" for the
+debts written that day. Both views read the same function, so a debt day and a
+debt-payment day show the same two numbers on each. Period totals are unchanged:
+a period's income is still `gameClubIncome` (with `debtIncome`) and its money in
+`totalCollected`.
+
 Promo giveaways (migration 078, see `inventory.md`) are units handed out free:
 no income, cost included in `barCost`, repeated in `giveaway_cost`.
 

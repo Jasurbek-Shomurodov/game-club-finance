@@ -209,7 +209,9 @@
     "heatmapMore": "Ko‘p",
     "byWeekday": "Hafta kunlari bo‘yicha o‘rtacha",
     "dayDetails": {
-      "sales": "Savdo"
+      "sales": "Savdo",
+      "received": "Kelgan pul",
+      "debtsPaidBack": "Qaytarilgan qarzlar"
     }
   },
   "financialAnalysis": {
@@ -534,6 +536,8 @@
     "dayTotal": "Kun yakuni",
     "showDayFigure": "Yozuvlarni ko‘rsatish: {figure}",
     "income": "Daromad",
+    "received": "Kelgan pul",
+    "onDebt": "Qarzga",
     "debtPayment": "Qarz to'lovi",
     "dateAndTime": "Sana va vaqt",
     "type": "Turi",

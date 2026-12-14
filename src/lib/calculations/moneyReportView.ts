@@ -9,6 +9,7 @@ import {
   type MoneyReportBarSalesRow,
   type MoneyReportCashRow,
   type MoneyReportDebtPaymentRow,
+  type MoneyReportDebtRow,
 } from './moneyReport';
 import type { ReserveMove } from './reserveMoves';
 
@@ -20,6 +21,8 @@ export interface MoneyReportLedgers {
   cash: MoneyReportCashRow[];
   expenses: ExpenseRow[];
   debtPayments: MoneyReportDebtPaymentRow[];
+  /** The debts written in the period: each day's "On debt" and income (D8); empty when they were not read. */
+  debts: MoneyReportDebtRow[];
   barSales: MoneyReportBarSalesRow[];
   stockPurchases: StockPurchaseCostRow[];
   exchanges: MoneyExchangeRow[];
@@ -33,6 +36,7 @@ export const EMPTY_MONEY_REPORT_LEDGERS: MoneyReportLedgers = {
   cash: [],
   expenses: [],
   debtPayments: [],
+  debts: [],
   barSales: [],
   stockPurchases: [],
   exchanges: [],
@@ -56,6 +60,7 @@ export function buildPeriodMoneyReport(ledgers: MoneyReportLedgers): MoneyReport
     ledgers.exchanges,
     ledgers.reserveMoves,
     collectedPaidBarPurchases(ledgers.collectedMoves, ledgers.expenses),
+    ledgers.debts,
   );
 }
 

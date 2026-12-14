@@ -170,11 +170,14 @@ export function createDatasetLoader(context: AssistantDataContext) {
 
   /**
    * The Reports page's money for a range, read through the same use case with
-   * the same options: dollar expenses take their dollars and the expenses
-   * collected money paid are marked, as Reports does (decision D4).
+   * Reports' options for its period figures: dollar expenses take their dollars
+   * and the expenses collected money paid are marked (decision D4). The
+   * assistant reads only the period figures (`moneyTable`) and no day row, so
+   * the debts written (a day's income and "On debt", D8) are not read: that
+   * extra read would only add cost and a way to fail.
    */
   async function moneyReportFor(range: { from: string; to: string }): Promise<MoneyReport> {
-    const { report } = await loadMoneyReport(context.supabase, context.clubId, range, { dollarAmounts: true, collectedPaid: true });
+    const { report } = await loadMoneyReport(context.supabase, context.clubId, range, { dollarAmounts: true, collectedPaid: true, debtsWritten: false });
     return report;
   }
 

@@ -56,10 +56,10 @@ describe('money report with incomplete rows and exchanges', () => {
     const [day] = report.days;
     expect(day).toMatchObject({
       date: DAY, cash: 860_000, terminal: 80_000, card: 200_000, playstation: 0, total: 1_140_000,
-      income: 2_080_000, expenses: 370_000, gameClubExpenses: 300_000, barExpenses: 70_000,
+      received: 2_080_000, expenses: 370_000, gameClubExpenses: 300_000, barExpenses: 70_000,
     });
     // The day total is its income minus its Game Club expenses and the sums put into dollars.
-    expect(day.total).toBe(day.income - day.gameClubExpenses - 640_000);
+    expect(day.total).toBe(day.received - day.gameClubExpenses - 640_000);
   });
 
   it('lists incomes, debt payments, expenses in the order recorded, then exchanges', () => {
@@ -105,7 +105,7 @@ describe('money report with incomplete rows and exchanges', () => {
     expect(filtered.usd).toBe(50);
     expect(filtered.days).toHaveLength(1);
     expect(filtered.days[0].activities.map((activity) => activity.kind)).toEqual(['exchange', 'exchange']);
-    expect(filtered.days[0]).toMatchObject({ income: 0, expenses: 0, total: -640_000, cash: -840_000, card: 200_000 });
+    expect(filtered.days[0]).toMatchObject({ received: 0, expenses: 0, total: -640_000, cash: -840_000, card: 200_000 });
   });
 
   it('keeps one category under an expense category filter, whichever money paid it', () => {
@@ -207,7 +207,7 @@ describe('a day without cash takings', () => {
     // Bar cash left: 60 000 sales - 10 000 stock bought.
     expect(report.barLeft).toBe(50_000);
     const [day] = report.days;
-    expect(day).toMatchObject({ income: 105_000, barExpenses: 0, gameClubExpenses: 0, total: 105_000 });
+    expect(day).toMatchObject({ received: 105_000, barExpenses: 0, gameClubExpenses: 0, total: 105_000 });
     expect(day.activities[0].paymentBreakdown).toEqual({ cash: 0, terminal: 90_000, card: 10_000, playstation: 5_000 });
     expect(day.activities.filter((activity) => activity.kind === 'exchange').map((activity) => activity.id)).toEqual(['untimed', 'early', 'late']);
   });

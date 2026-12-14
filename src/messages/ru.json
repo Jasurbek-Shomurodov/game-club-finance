@@ -209,7 +209,9 @@
     "heatmapMore": "Больше",
     "byWeekday": "В среднем по дням недели",
     "dayDetails": {
-      "sales": "Продажи"
+      "sales": "Продажи",
+      "received": "Поступило",
+      "debtsPaidBack": "Возвраты долгов"
     }
   },
   "financialAnalysis": {
@@ -534,6 +536,8 @@
     "dayTotal": "Итог дня",
     "showDayFigure": "Показать записи: {figure}",
     "income": "Доход",
+    "received": "Поступило",
+    "onDebt": "В долг",
     "debtPayment": "Платёж по долгу",
     "dateAndTime": "Дата и время",
     "type": "Тип",

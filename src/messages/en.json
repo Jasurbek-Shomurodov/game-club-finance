@@ -209,7 +209,9 @@
     "heatmapMore": "More",
     "byWeekday": "Average by weekday",
     "dayDetails": {
-      "sales": "Sales"
+      "sales": "Sales",
+      "received": "Received",
+      "debtsPaidBack": "Debts paid back"
     }
   },
   "financialAnalysis": {
@@ -534,6 +536,8 @@
     "dayTotal": "Day total",
     "showDayFigure": "Show the entries behind {figure}",
     "income": "Income",
+    "received": "Received",
+    "onDebt": "On debt",
     "debtPayment": "Debt payment",
     "dateAndTime": "Date and time",
     "type": "Type",

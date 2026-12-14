@@ -12,6 +12,7 @@ import {
   type MoneyReportBarSalesRow,
   type MoneyReportCashRow,
   type MoneyReportDebtPaymentRow,
+  type MoneyReportDebtRow,
 } from '@/lib/calculations/moneyReport';
 import type { MoneyReportLedgers } from '@/lib/calculations/moneyReportView';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
@@ -37,6 +38,12 @@ export interface MoneyReportReadOptions {
    * which the snapshot has no column for.
    */
   collectedPaid: boolean;
+  /**
+   * Read the debts written in the range (`new_debts`), which the snapshot
+   * leaves out: each day's income and "On debt" (decision D8). Reports and the
+   * assistant ask for them; the till's balance does not.
+   */
+  debtsWritten: boolean;
   /**
    * Read the tables when the database has no snapshot (before 047); the
    * default. False answers null there instead, reading nothing more.
@@ -105,8 +112,25 @@ async function tableRows(db: PeriodLedgerDb, clubId: string, range: { from: stri
 }
 
 /**
+ * The debts written between two dates, oldest first, every page: their dates
+ * and principal (the report's day income, D8). Throws on a failed read.
+ */
+async function fetchDebtsWritten(db: PeriodLedgerDb, clubId: string, range: { from: string; to: string }): Promise<MoneyReportDebtRow[]> {
+  const { data, error } = await fetchAllRows<MoneyReportDebtRow>(() => db
+    .from('new_debts')
+    .select('id,date,amount')
+    .eq('club_id', clubId)
+    .gte('date', range.from)
+    .lte('date', range.to)
+    .order('date', { ascending: true })
+    .order('id', { ascending: true }));
+  if (error) throw error;
+  return data ?? [];
+}
+
+/**
  * Every ledger of a club's money report between two dates: the snapshot RPC
- * (047) with exchanges (092) and reserve moves (156) read beside it, or the
+ * (047) with exchanges (092), reserve moves (156) and the debts written read beside it, or the
  * same tables on a database without the snapshot. `options` add what the
  * snapshot omits (Reports and the assistant ask for both, decision D4 of
  * docs/plans/unified-repositories-use-cases.md). Throws a failed read; a
@@ -131,12 +155,13 @@ export async function fetchMoneyReportRows(
   range: { from: string; to: string },
   options: MoneyReportReadOptions,
 ): Promise<MoneyReportRows | null> {
-  const [snapshot, exchanges, reserveMoves, dollarExpenses, collectedMoves] = await Promise.all([
+  const [snapshot, exchanges, reserveMoves, dollarExpenses, collectedMoves, debts] = await Promise.all([
     db.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: range.from, p_range_to: range.to }),
     fetchMoneyExchanges(db, clubId, range.from, range.to),
     fetchReserveMoves(db, clubId, range.from, range.to),
     options.dollarAmounts ? fetchDollarExpenses(db, clubId, range.from, range.to) : Promise.resolve([]),
     options.collectedPaid ? fetchCollectedMoneyMoves(db, clubId, `${range.from.slice(0, 7)}-01`, range.to) : Promise.resolve([]),
+    options.debtsWritten ? fetchDebtsWritten(db, clubId, range) : Promise.resolve([]),
   ]);
   if (snapshot.error && !isMissingDatabaseFunction(snapshot.error, 'get_money_report_snapshot')) throw snapshot.error;
   if (snapshot.error && options.tablesFallback === false) return null;
@@ -149,6 +174,7 @@ export async function fetchMoneyReportRows(
     exchanges,
     reserveMoves,
     collectedMoves,
+    debts,
     source,
   };
 }

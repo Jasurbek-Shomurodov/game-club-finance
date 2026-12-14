@@ -139,6 +139,8 @@ describe('createDatasetLoader: outlook', () => {
       data: { cash: [{ id: 'c1', date: '2026-11-02', cash_income: 2_000_000, terminal_income: 0, card_income: 0, playstation_income: 0 }] },
       error: null,
     });
+    // No table is read: the assistant takes only Reports' period figures (D4), never the debts written
+    // (new_debts), which only a day row needs (D8).
     const supabase = { from: vi.fn(() => { throw new Error('unexpected read'); }), rpc } as unknown as SupabaseClient;
     const loader = createLoader({ supabase, clubId: 'club-1', businessToday: '2026-11-24', role: options.role, featureAccess: options.featureAccess });
     return { loader, ledgers, reserve, ownerMoney, rpc };

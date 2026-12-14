@@ -17,9 +17,9 @@ Done. Slices 0, 1a, 1b, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6, 7, 8a and 8b shipped
 section 5 are being closed by `docs/plans/close-known-differences.md` (the
 owner, 14 December 2026: "do it all"): D4, D5, D6, D7 and D9 are closed (its
 slice 1, 14 December 2026), D1, D2 and D3 too (its slice 2, 14 December
-2026), and are agreements in the agreement tests; D8 stays pinned in
-`KNOWN_DIFFERENCES` until its slice 3. The by-design difference B1 stays
-pinned.
+2026), and D8 (its slice 3, 14 December 2026); all nine are agreements in
+the agreement tests and `KNOWN_DIFFERENCES` is gone. The by-design difference
+B1 stays pinned in `BY_DESIGN_DIFFERENCES`.
 
 ## 0. Summary
 
@@ -489,7 +489,7 @@ readers, which count as repositories.
 | D5 | Reserve page: fail when a reserve ledger cannot be read, as Dashboard and Telegram do, instead of a partial figure? **Closed 14 Dec 2026:** yes, one strict reader (`fetchReserveLedgers`, `reserveLedgersFromRows`) for every surface; the Reserve page and Owner Profit show their load error with Retry; `fetchReserveLedgersLenient` and the `strict` option are gone; a database without a part is still read as empty. | Reserve, Owner Profit |
 | D6 | One rounding rule for money (2 decimals vs whole sums)? **Closed 14 Dec 2026:** each money figure is rounded to the tiyin once, at its end, by `roundMoney` (`calculations/roundMoney.ts`, the salaries helper made shared): `buildClubMoney`, `calculateDashboardTotals`, `buildMoneyReport` and the Telegram month money; a period's total is one pass over its rows, never rounded days added up (the Monthly Report's totals, MR-R06); `wholeSums` of forms and limits stay. | all |
 | D7 | A debt row read twice: `debtsOpenAsOf` counts it once, Telegram's `calculateOutstandingDebtsAsOf` twice (latent, no such rows today). One rule? **Closed 14 Dec 2026:** once, through the shared `oncePerDebt`. | 6 |
-| D8 | A day's Game Club income: the Dashboard day sheet counts a debt written that day, Reports' day counts the debt payments received. Which should a day show? | 3, 6 |
+| D8 | A day's Game Club income: the Dashboard day sheet counts a debt written that day, Reports' day counts the debt payments received. Which should a day show? **Closed 14 Dec 2026:** both, as two named figures from one day function, `dayIncomeAndReceived` (`calculations/dayIncome.ts`): income (earned: methods + PlayStation + debts written that day) and received (money in: methods + PlayStation + debt payments received that day). The Dashboard's day sheet keeps Income and adds "Received" (with "Debts paid back" in it, DASH-R49); Reports' day header shows "Received" (it was labelled Income) and "On debt" when a debt was written (REP-R92, REP-R93), reading the period's `new_debts` through `fetchMoneyReportRows` (`debtsWritten`). No month total or period card changes. | 3, 6 |
 | D9 | Low stock: the Dashboard's alert count (`lowStockAlertCount`: `current_stock <= low_stock_threshold ?? 5`) and the low-stock list (`listLowStockProducts`: Telegram, the assistant, the restock list; any product at or below zero, an unreadable threshold read as 5) agree on every threshold of 0 and up, but not for an out-of-stock product with a negative threshold or a non-numeric threshold (latent, no such rows today). One rule? **Closed 14 Dec 2026:** the list's rule; `lowStockAlertCount` is the length of `listLowStockProducts`. | 7 |
 
 ## 6. Cross-cutting risks

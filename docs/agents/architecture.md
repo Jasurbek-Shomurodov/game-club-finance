@@ -292,9 +292,10 @@ nothing, and `autoMoneySourceMove` when a form may move there on its own
 **Agreement test.** `src/lib/calculations/agreement.test.ts` feeds one
 in-memory month (July 2026, so the 1 and 2 July boundary days are in it) to
 every formula that claims the same figure and asserts they return the same
-number. Real disagreements sit in its `KNOWN_DIFFERENCES` table with the
-owner's decision id, asserted as different, so settling one means moving its
-row into the agreements.
+number. The owner's decisions D1 to D9 (14 Dec 2026) are all closed and
+asserted as agreements under "closed decisions"; a new real disagreement gets
+a decision id and is pinned beside them, asserted as different, until it is
+settled and moves into the agreements.
 
 Level 2, `src/lib/usecases/agreement.test.ts`, seeds one club's November 2026
 (`src/lib/usecases/__tests__/agreementClub.ts`) in PGlite with every migration
@@ -335,17 +336,19 @@ costs a fraction of a sum, and every money family rounds its figures to the
 tiyin at their end (D6), so bar money left is held to one number to the last
 bit whether a surface adds the month in one pass or in SQL (the Monthly
 Report's totals are one pass over the month, not its rounded days added up). The closed
-decisions are agreements there: D4 (the assistant's days and dollars are
-Reports'), D5 (a second owner client whose reserve-purchase read fails: the
+decisions are agreements there: D4 (the assistant's period figures, dollars
+and the money of each day with an entry are Reports'; the debts written are
+Reports' day rows alone), D5 (a second owner client whose reserve-purchase read fails: the
 Reserve page's read rejects as the Dashboard's does), D7 (the Telegram
 report's debt rows read twice count each debt once), D1 (Telegram's
 "Зарплаты за месяц" is the Salaries page's paid and its loans line the
 month's loans), D2 (Telegram's and the owner bot's day per method is Reports'
 day, the exchange day included) and D3 (the stock value is live in the
 running month and counted in a past month, on the Dashboard and in Telegram;
-Telegram is live only for its last closed day).
-Its own `KNOWN_DIFFERENCES` pins D8 on the same club (on the day the debt was
-written and the day part of it was paid), and
+Telegram is live only for its last closed day) and D8 (on the day the debt
+was written and the day part of it was paid, the Dashboard's day sheet and
+Reports' day show the same income and the same money received, both from
+`dayIncomeAndReceived`). No owner decision is pinned any more;
 `BY_DESIGN_DIFFERENCES` pins B1: on an earlier day Reports shows the till and
 collected money at the end of that day, while `get_collection_balances` (and
 the owner bot) gives what they can still give from that day on. It takes
@@ -386,6 +389,10 @@ whereabouts day, null before 047). The Reports page gets its whole-period
 report and till balance only from these; it builds the category- and
 method-filtered reports from the same rows. Reports and the assistant read
 both options, so the assistant's money is Reports' (decision D4, 14 Dec 2026).
+The assistant follows Reports' period figures only (its `moneyTable`) and
+reads no day row, so it passes `debtsWritten: false`: the debts written are a
+day's income and "On debt" (D8), which only Reports' days show, and that
+extra `new_debts` read would only add cost and a way to fail.
 
 **Day and month reports.** `src/lib/usecases/clubMoney.ts` reads a period's
 report rows (`loadFinanceReportRows`, the snapshot RPC or its table fallback)
@@ -497,8 +504,13 @@ D7) and `namedDebtors` (the palette);
 `loadDebtsAsOf` (Telegram: later payments, then the debts they touch),
 `loadDebtors` and `loadDebtRecords`. Debt income for a day or a period (new
 principal) and debt payments received stay in the period-ledger reads (the
-snapshots, `sumDebtIncome`); the Dashboard's day sheet counts the first and
-Reports' day the second (D8). The two inserts (a debt, a payment) stay on the
+snapshots, `sumDebtIncome`). A day shows both as two named figures from one
+day function, `dayIncomeAndReceived` (`src/lib/calculations/dayIncome.ts`,
+decision D8, 14 Dec 2026): income (earned: the takings plus the debts written)
+and received (money in: the takings plus the debt payments received). The
+Dashboard's day sheet (`buildDashboardDaySummary`) and Reports' day
+(`buildMoneyReport`, which takes the period's debts written read by
+`fetchMoneyReportRows` with `debtsWritten`) both call it. The two inserts (a debt, a payment) stay on the
 Debts page; the ledgers are append-only and no write changed.
 
 **Inventory.** `src/lib/calculations/inventoryView.ts` computes the bar's

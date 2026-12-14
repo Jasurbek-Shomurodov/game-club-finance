@@ -125,7 +125,10 @@ describe('money report', () => {
         card: 350_000,
         playstation: 200_000,
         total: 3_150_000,
-        income: 3_550_000,
+        // Money in: the takings and the 50 000 paid back; income: the takings alone, no debt written (D8).
+        received: 3_550_000,
+        income: 3_500_000,
+        debtsWritten: 0,
         expenses: 1_300_000,
         gameClubExpenses: 400_000,
         barExpenses: 900_000,
@@ -295,6 +298,25 @@ describe('money report', () => {
     expect(report.gameClubExpenses).toBe(0);
   });
 
+  it("gives each day its money received and its income, a debt written as income on its day even with no entry, and changes no period figure (D8, REP-R92, REP-R93)", () => {
+    const cash = [{ date: '2026-11-03', cash_income: 500_000, terminal_income: 100_000, card_income: 0, playstation_income: 20_000 }];
+    const debtPayments = [{ date: '2026-11-03', amount: 40_000, payment_method: 'cash' as const }, { date: '2026-11-14', amount: 100_000, payment_method: 'cash' as const }];
+    const debts = [{ id: 'd1', date: '2026-11-03', amount: 70_000 }, { id: 'd2', date: '2026-11-08', amount: 300_000 }];
+    const withDebts = buildMoneyReport(cash, [], debtPayments, [], [], [], [], [], debts);
+    const without = buildMoneyReport(cash, [], debtPayments);
+    const byDate = new Map(withDebts.days.map((day) => [day.date, day]));
+    expect(byDate.get('2026-11-03')).toMatchObject({ received: 660_000, income: 690_000, debtsWritten: 70_000, total: 660_000 });
+    // The debt-only day is a day of the report, with no entry and no money moved.
+    expect(byDate.get('2026-11-08')).toMatchObject({ received: 0, income: 300_000, debtsWritten: 300_000, total: 0, cash: 0, expenses: 0, activities: [] });
+    // The day of a debt paid back and nothing else: money in, no income.
+    expect(byDate.get('2026-11-14')).toMatchObject({ received: 100_000, income: 0, debtsWritten: 0, cash: 100_000 });
+    expect(withDebts.days.map((day) => day.date)).toEqual(['2026-11-14', '2026-11-08', '2026-11-03']);
+    // Every period figure is the same with or without the debts.
+    expect({ ...withDebts, days: [] }).toEqual({ ...without, days: [] });
+    // Without the debts read, a day's income is its takings alone.
+    expect(without.days.find((day) => day.date === '2026-11-03')).toMatchObject({ received: 660_000, income: 620_000, debtsWritten: 0 });
+  });
+
   it('shows the bar sales of the period and of each day apart from game-club income (REP-R86)', () => {
     const report = buildMoneyReport(
       [
@@ -313,8 +335,8 @@ describe('money report', () => {
     expect(report.barSales).toBe(900);
     expect(report.totalCollected).toBe(3_000);
     const byDate = new Map(report.days.map((day) => [day.date, day]));
-    expect(byDate.get('2026-12-10')).toMatchObject({ barSales: 500, income: 1_000, total: 1_000 });
-    expect(byDate.get('2026-12-11')).toMatchObject({ barSales: 400, income: 2_000, total: 2_000 });
+    expect(byDate.get('2026-12-10')).toMatchObject({ barSales: 500, received: 1_000, total: 1_000 });
+    expect(byDate.get('2026-12-11')).toMatchObject({ barSales: 400, received: 2_000, total: 2_000 });
   });
 
   it('shows the stock bought for the bar in the period and on each day, at cost, apart from the day total (REP-R87)', () => {
@@ -332,7 +354,7 @@ describe('money report', () => {
 
     expect(report.barPurchases).toBe(479_996);
     const byDate = new Map(report.days.map((day) => [day.date, day]));
-    expect(byDate.get('2026-12-10')).toMatchObject({ barPurchases: 369_996, total: 1_000, income: 1_000 });
+    expect(byDate.get('2026-12-10')).toMatchObject({ barPurchases: 369_996, total: 1_000, received: 1_000 });
   });
 
   it('shows what the bar kept each day: sales less stock bought and the bar expenses the reserve did not pay (REP-R89)', () => {
@@ -614,7 +636,7 @@ it('splits a day header expenses so income minus game-club expenses equals the d
     ],
   );
   const [day] = report.days;
-  expect(day).toMatchObject({ income: 300_000, expenses: 150_000, gameClubExpenses: 50_000, barExpenses: 100_000, total: 250_000 });
+  expect(day).toMatchObject({ received: 300_000, expenses: 150_000, gameClubExpenses: 50_000, barExpenses: 100_000, total: 250_000 });
   expect(day.income - day.gameClubExpenses).toBe(day.total);
 });
 

@@ -33,9 +33,10 @@ import { summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
 /**
  * Level 1 of the cross-surface agreement test (docs/plans/unified-repositories-use-cases.md, 3.6):
  * one in-memory month of rows, and every formula that claims the same figure
- * returns the same number. Where two formulas really disagree today, the
- * difference is pinned in KNOWN_DIFFERENCES with the owner's decision id
- * (section 5 of the plan), so settling one means changing this test.
+ * returns the same number. The owner's decisions of section 5 of the plan
+ * (D1 to D9, closed by docs/plans/close-known-differences.md) are asserted as
+ * agreements under "closed decisions"; a new disagreement gets its own
+ * decision id before it is pinned here.
  *
  * The month is July 2026 so both boundary days are in it: 2026-07-01, the bar
  * till's first day (219), and 2026-07-02, the first day stock purchases come
@@ -171,6 +172,9 @@ const moneyReport = buildMoneyReport(
   purchaseRows,
   monthExchanges,
   reserveMoves,
+  [],
+  // The debts written in the month: each day's income and "On debt" (D8).
+  monthDebts,
 );
 /** Telegram's "money of the month". */
 const telegramMonth = summarizeMonthMoney({
@@ -195,13 +199,20 @@ const reportsKassa = reportsWhereabouts.tillByMethod;
 const collectedPage = buildCollectedView(collectedMoves, { range: MONTH, businessToday: TODAY }).summary;
 const sumOf = (values: object) => (Object.values(values) as number[]).reduce((sum, value) => sum + value, 0);
 const sumDebts = (rows: readonly { remaining_amount: number }[]) => rows.reduce((sum, row) => sum + row.remaining_amount, 0);
-const daySummaries = [...new Set([...cashRows, ...stockRows, ...expenseRows, ...monthDebts].map((row) => row.date))]
-  .map((date) => buildDashboardDaySummary({ cashRows, stockRows, expenseRows, debtRows: monthDebts }, date));
+const daySummaries = [...new Set([...cashRows, ...stockRows, ...expenseRows, ...monthDebts, ...debtPayments].map((row) => row.date))]
+  .map((date) => buildDashboardDaySummary({ cashRows, stockRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments }, date));
 
 const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
   {
     figure: 'Game Club income (collections + new debts)',
-    values: { dashboard: dashboard.gameClubIncome, analysis: analysis.gameClubIncome, reports: report.gameClubIncome, dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.income, 0) },
+    values: {
+      dashboard: dashboard.gameClubIncome,
+      analysis: analysis.gameClubIncome,
+      reports: report.gameClubIncome,
+      dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.income, 0),
+      // Reports' days count the debts written too (D8).
+      moneyReportDays: moneyReport.days.reduce((sum, day) => sum + day.income, 0),
+    },
   },
   {
     figure: 'Game Club expenses (every one the Bar did not pay)',
@@ -213,7 +224,13 @@ const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
   },
   {
     figure: 'Game Club money collected (collections + debt payments)',
-    values: { dashboard: dashboard.gameClubIncome - dashboard.debtIncome + dashboard.debtPaymentsCollected, moneyReport: moneyReport.totalCollected },
+    values: {
+      dashboard: dashboard.gameClubIncome - dashboard.debtIncome + dashboard.debtPaymentsCollected,
+      moneyReport: moneyReport.totalCollected,
+      // The days' money received, on the Dashboard's day sheets and Reports' days (D8).
+      dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.received, 0),
+      moneyReportDays: moneyReport.days.reduce((sum, day) => sum + day.received, 0),
+    },
   },
   {
     figure: 'Game Club money left',
@@ -401,34 +418,6 @@ const inventoryCounts: InventorySnapshotRow[] = [
 const dashboardDay = (date: string) => daySummaries.find((day) => day.date === date)!;
 const reportsDay = (date: string) => moneyReport.days.find((day) => day.date === date)!;
 
-/**
- * `a` and `b` are two surfaces' values of one figure; `difference` is a - b today.
- * Closing a decision makes the two agree, so its row must move to AGREEMENTS.
- */
-const KNOWN_DIFFERENCES: { id: string; figure: string; a: [string, number]; b: [string, number]; difference: number }[] = [
-  {
-    id: 'D8',
-    figure: "A day's Game Club income (2026-07-01): the Dashboard's day sheet counts new debt principal, the Reports day counts debt payments received",
-    a: ['dashboardDay', dashboardDay('2026-07-01').gameClub.income],
-    b: ['reportsDay', reportsDay('2026-07-01').income],
-    difference: 300_000,
-  },
-  {
-    id: 'D8',
-    figure: "A day's Game Club income (2026-07-02): the same split the other way",
-    a: ['dashboardDay', dashboardDay('2026-07-02').gameClub.income],
-    b: ['reportsDay', reportsDay('2026-07-02').income],
-    difference: -400_000,
-  },
-];
-
-describe('known differences (each waits on an owner decision)', () => {
-  it.each(KNOWN_DIFFERENCES)('$id: $figure', ({ a, b, difference }) => {
-    expect(difference).not.toBe(0);
-    expect(a[1] - b[1]).toBe(difference);
-  });
-});
-
 describe('closed decisions (docs/plans/close-known-differences.md)', () => {
   it("D1: Telegram's salaries are the Salaries page's paid, the loan on its own line; with the repayment from salary they make the cash out", () => {
     const telegram = summarizeMonthMoney({
@@ -459,6 +448,25 @@ describe('closed decisions (docs/plans/close-known-differences.md)', () => {
     expect(exchangeDayFlows.cash.exchanged).toBe(exchanged.cash);
     expect(exchangeDayFlows.terminal.exchanged).toBe(exchanged.terminal);
     expect(exchangeDayFlows.cash.net).toBe(exchangeDayFlows.cash.moneyIn - exchangeDayFlows.cash.moneyOut + exchangeDayFlows.cash.exchanged!);
+  });
+
+  it("D8: a day's income and money received are one figure each on the Dashboard's day sheet and Reports' day", () => {
+    // 1 July: the 300 000 debt written is income, not money in; 2 July: the 400 000 paid back is money in, not income.
+    for (const date of ['2026-07-01', '2026-07-02']) {
+      const dashboardFigures = { income: dashboardDay(date).gameClub.income, received: dashboardDay(date).gameClub.received };
+      expect(dashboardFigures).toEqual({ income: reportsDay(date).income, received: reportsDay(date).received });
+    }
+    expect(dashboardDay('2026-07-01').gameClub.income - dashboardDay('2026-07-01').gameClub.received).toBe(300_000);
+    expect(reportsDay('2026-07-01').debtsWritten).toBe(300_000);
+    expect(dashboardDay('2026-07-02').gameClub.received - dashboardDay('2026-07-02').gameClub.income).toBe(400_000);
+    expect(dashboardDay('2026-07-02').gameClub.debtsPaidBack).toBe(400_000);
+    // Every day either view has: a day Reports does not list (a stock count alone) has neither figure.
+    const dates = new Set([...daySummaries, ...moneyReport.days].map((day) => day.date));
+    for (const date of dates) {
+      const sheet = buildDashboardDaySummary({ cashRows, stockRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments }, date).gameClub;
+      const reports = moneyReport.days.find((day) => day.date === date) ?? { income: 0, received: 0 };
+      expect({ date, income: sheet.income, received: sheet.received }).toEqual({ date, income: reports.income, received: reports.received });
+    }
   });
 
   it('D3: the stock value is live in the running month and the last closing counts in a past month, on the Dashboard and in Telegram', () => {

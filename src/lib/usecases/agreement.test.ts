@@ -4,6 +4,7 @@ import { barTillBreakdown } from '@/lib/calculations/barTillBreakdown';
 import { COLLECTED_METHODS, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
 import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
+import { isMoneyDay } from '@/lib/calculations/closeoutDays';
 import { buildDebtsPeriodView } from '@/lib/calculations/debtPeriod';
 import { buildDebtsView, calculateOutstandingDebtsAsOf, debtsOpenAsOf } from '@/lib/calculations/debtsView';
 import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
@@ -49,7 +50,7 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * other way fails here even when every formula agrees. Each surface is read by
  * the functions it calls itself: Reports' `loadReport` calls `loadMoneyReport`
  * and then `withMoneyReportAuthors`, the assistant's money dataset
- * `loadMoneyReport` alone with Reports' options (through `createDatasetLoader`, D4), the Dashboard
+ * `loadMoneyReport` alone with Reports' options but no debts written (through `createDatasetLoader`, D4), the Dashboard
  * `fetchDashboardSnapshot` and `buildDashboardDataFromSnapshot`, Salaries
  * `loadSalaryOverview`, Owner Profit `loadOwnerProfit` (its month through
  * `buildOwnerProfitMonth`, its History tab `withdrawnBySourceForMonth`),
@@ -76,7 +77,9 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * (`loadDebts`, `buildDebtsView`, its dated card over `loadDebtPaymentsAfter`),
  * the command palette (`fetchCommandSearchData`), the assistant's debts table
  * and Telegram (`loadDebtsAsOf` with the service client), a debt counted once
- * however often it is read (D7), with D8 pinned. The bar stock: the stock value at November's end on the Dashboard
+ * however often it is read (D7). A day's income and money received: the
+ * Dashboard's day sheet and Reports' day, on the day a debt was written and the
+ * day part of it was paid back (D8: one day function, `dayIncomeAndReceived`). The bar stock: the stock value at November's end on the Dashboard
  * (November seen from December, and December's "last month" comparison) and
  * in Telegram, and the running month's live value on the Dashboard and in
  * Telegram (D3: one basis rule, `inventoryValueOn`); units sold,
@@ -96,9 +99,10 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * The club and its November are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
  * (`shown`); the money figures that add the month in one pass are rounded to
- * it themselves (D6). Where two surfaces really disagree today the difference
- * is pinned in KNOWN_DIFFERENCES with the owner's decision id (section 5 of the
- * plan; docs/plans/close-known-differences.md closes them).
+ * it themselves (D6). The owner's decisions D1 to D9 (section 5 of the plan,
+ * closed by docs/plans/close-known-differences.md) are agreements here and in
+ * "closed decisions"; what differs by definition (B1) is pinned in
+ * BY_DESIGN_DIFFERENCES.
  */
 
 const telegramInputs: DailyFinanceReportInput[] = [];
@@ -121,7 +125,7 @@ const COLLECTED_SPEND_DAY = '2026-11-21';
 const EARLIER_DAY = '2026-11-20';
 /** The day 30 Chips were bought at 2 333.33 (69 999.90): a day's stock purchases. */
 const PURCHASE_DAY = '2026-11-04';
-/** The day the 300 000 debt was written, and the day 100 000 of it was paid back (D8). */
+/** The day the 300 000 debt was written (no other record that day), and the day 100 000 of it was paid back (nothing else either) (D8). */
 const DEBT_DAY = '2026-11-08';
 const DEBT_PAYMENT_DAY = '2026-11-14';
 
@@ -252,10 +256,11 @@ beforeAll(async () => {
   const earlierDay = { from: '2026-11-01', to: EARLIER_DAY };
   const [reports, assistantReport, snapshot, overview, ledger, owner] = await Promise.all([
     // What the Reports page reads and builds (ReportsPage `loadReport`).
-    loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true })
+    loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: true })
       .then((money) => withMoneyReportAuthors(member, clubId, RANGE, money)),
-    // The same use case as the assistant's money dataset calls it: Reports' options (D4).
-    loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true }),
+    // The same use case as the assistant's money dataset calls it: Reports' options (D4), but no
+    // debts written, since the assistant reads only period figures and no day row.
+    loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: false }),
     fetchDashboardSnapshot(member, clubId, ranges),
     loadSalaryOverview(member, clubId, { throughDate: BUSINESS_DATE, month: MONTH }),
     fetchSalaryLedger(member, clubId, BUSINESS_DATE),
@@ -282,7 +287,7 @@ beforeAll(async () => {
   ]);
   // Collected money and the till, as each surface reads them.
   const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, formSources, barShareReads, barFlows, ownerBot, barMoneyDetailsTillNow] = await Promise.all([
-    loadMoneyReport(member, clubId, midMonth, { dollarAmounts: true, collectedPaid: true }),
+    loadMoneyReport(member, clubId, midMonth, { dollarAmounts: true, collectedPaid: true, debtsWritten: true }),
     readMoneyWhereabouts(member, clubId, { period: RANGE, businessToday: BUSINESS_DATE, reserve: true }),
     readMoneyWhereabouts(member, clubId, { period: midMonth, businessToday: BUSINESS_DATE, reserve: true }),
     loadCollectedMoney(member, clubId, RANGE),
@@ -296,7 +301,7 @@ beforeAll(async () => {
     loadBarTillNow(member, clubId, BUSINESS_DATE),
   ]);
   const [earlierDayReport, earlierDayReads, balancesEarlierDay, ownerBotEarlierDay] = await Promise.all([
-    loadMoneyReport(member, clubId, earlierDay, { dollarAmounts: true, collectedPaid: true }),
+    loadMoneyReport(member, clubId, earlierDay, { dollarAmounts: true, collectedPaid: true, debtsWritten: true }),
     readMoneyWhereabouts(member, clubId, { period: earlierDay, businessToday: BUSINESS_DATE, reserve: true }),
     fetchCollectionBalances(member, clubId, EARLIER_DAY),
     openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: EARLIER_DAY }),
@@ -775,10 +780,24 @@ describe('one club, every surface (level 2)', () => {
       figure: `New debts on ${DEBT_DAY} (the Daily Report and the Debts page it links to)`,
       values: {
         dailyReport: s.dailyReports[s.monthlyDays.findIndex((day) => day.date === DEBT_DAY)].debtIncome,
-        dashboardDaySheet: dashboardDay(DEBT_DAY).gameClub.income,
+        dashboardDaySheet: dashboardDay(DEBT_DAY).gameClub.debtIncome,
+        // Reports' day names it "On debt" (D8).
+        reportsDayOnDebt: reportsDay(s.reports, DEBT_DAY)?.debtsWritten ?? -1,
         debtsPageAdded: s.debtsAddedOnDebtDay,
       },
     },
+    // D8: a day's income (earned: takings and debts written) and money received (takings and debts paid back),
+    // each one figure on the Dashboard's day sheet and Reports' day.
+    ...[DEBT_DAY, DEBT_PAYMENT_DAY].flatMap((day) => [
+      {
+        figure: `A day's Game Club income on ${day}`,
+        values: { dashboardDaySheet: dashboardDay(day).gameClub.income, reportsDay: reportsDay(s.reports, day)?.income ?? -1 },
+      },
+      {
+        figure: `A day's Game Club money received on ${day}`,
+        values: { dashboardDaySheet: dashboardDay(day).gameClub.received, reportsDay: reportsDay(s.reports, day)?.received ?? -1 },
+      },
+    ]),
     // D1: "salaries of the month" is the Salaries page's paid everywhere; the loan has its own line.
     {
       figure: "The month's salaries (paid as salary, no loans)",
@@ -950,6 +969,11 @@ describe('one club, every surface (level 2)', () => {
       [`Debts still owed at the end of ${EXCHANGE_DAY} (before the 100 000 payment)`]: 300_000,
       'New debts in the month (the Monthly Report and the Debts page it links to)': 300_000,
       [`New debts on ${DEBT_DAY} (the Daily Report and the Debts page it links to)`]: 300_000,
+      // 8 November: the 300 000 debt is income, no money came in; 14 November: the 100 000 paid back is money in, not income.
+      [`A day's Game Club income on ${DEBT_DAY}`]: 300_000,
+      [`A day's Game Club money received on ${DEBT_DAY}`]: 0,
+      [`A day's Game Club income on ${DEBT_PAYMENT_DAY}`]: 0,
+      [`A day's Game Club money received on ${DEBT_PAYMENT_DAY}`]: 100_000,
       // 500 000 cash collected on 10 November - the 70 000 cleaning bill it paid.
       'Game Club collected money held today': 430_000,
       'Collected money held in cash today': 430_000,
@@ -986,22 +1010,11 @@ describe('one club, every surface (level 2)', () => {
 
 /**
  * `read` gives two surfaces' values of one figure; `difference` is a - b today.
- * Closing a decision makes the two agree, so its row must move to the agreements.
+ * Every owner decision (D1 to D9) is closed and asserted as an agreement above:
+ * a new difference between two surfaces is either fixed or given a decision id
+ * and pinned beside these until the owner rules on it.
  */
-const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string, number]; b: [string, number] }; difference: number }[] = [
-  {
-    id: 'D8',
-    figure: `A day's Game Club income (${DEBT_DAY}): the Dashboard's day sheet counts the 300 000 debt written, Reports has no money that day`,
-    read: () => ({ a: ['dashboardDay', dashboardDay(DEBT_DAY).gameClub.income], b: ['reportsDay', reportsDay(s.reports, DEBT_DAY)?.income ?? 0] }),
-    difference: 300_000,
-  },
-  {
-    id: 'D8',
-    figure: `A day's Game Club income (${DEBT_PAYMENT_DAY}): Reports counts the 100 000 paid back, the Dashboard's day sheet nothing`,
-    read: () => ({ a: ['dashboardDay', dashboardDay(DEBT_PAYMENT_DAY).gameClub.income], b: ['reportsDay', reportsDay(s.reports, DEBT_PAYMENT_DAY)?.income ?? 0] }),
-    difference: -100_000,
-  },
-];
+type PinnedDifference = { id: string; figure: string; read: () => { a: [string, number]; b: [string, number] }; difference: number };
 
 /**
  * Differences that are the definition of each figure, not a decision: `difference` is a - b today.
@@ -1010,7 +1023,7 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
  * till and collected money can still give from that day on, net of every later day. On the business
  * today the two are one figure (the agreements above).
  */
-const BY_DESIGN_DIFFERENCES: typeof KNOWN_DIFFERENCES = [
+const BY_DESIGN_DIFFERENCES: PinnedDifference[] = [
   {
     id: 'B1',
     figure: `The cash till on ${EARLIER_DAY}: Reports' balance that day, the owner bot what it can still give (the 900 000 salary and the 200 000 loan come later)`,
@@ -1034,14 +1047,6 @@ const BY_DESIGN_DIFFERENCES: typeof KNOWN_DIFFERENCES = [
 describe('by-design differences on the same club (each is the figure\'s definition)', () => {
   it.each(BY_DESIGN_DIFFERENCES)('$id: $figure', ({ read, difference }) => {
     const { a, b } = read();
-    expect(a[1] - b[1]).toBe(difference);
-  });
-});
-
-describe('known differences on the same club (each waits on an owner decision)', () => {
-  it.each(KNOWN_DIFFERENCES)('$id: $figure', ({ read, difference }) => {
-    const { a, b } = read();
-    expect(difference).not.toBe(0);
     expect(a[1] - b[1]).toBe(difference);
   });
 });
@@ -1085,11 +1090,25 @@ describe('closed decisions on the same club (docs/plans/close-known-differences.
     }
   });
 
+  it("D8: income and money received are one figure each on the Dashboard's day sheet and Reports' day, the debt day listed in Reports with no entry", () => {
+    // 8 November: only the 300 000 debt. Reports lists the day (no entry under it) for its "On debt".
+    expect(reportsDay(s.reports, DEBT_DAY)).toMatchObject({ received: 0, income: 300_000, debtsWritten: 300_000, total: 0, activities: [] });
+    expect(dashboardDay(DEBT_DAY).gameClub).toMatchObject({ recorded: true, income: 300_000, received: 0, debtsPaidBack: 0, debtIncome: 300_000 });
+    // 14 November: only the 100 000 paid back in cash. Money in on both, income on neither.
+    expect(reportsDay(s.reports, DEBT_PAYMENT_DAY)).toMatchObject({ received: 100_000, income: 0, debtsWritten: 0, cash: 100_000 });
+    expect(dashboardDay(DEBT_PAYMENT_DAY).gameClub).toMatchObject({ recorded: false, income: 0, received: 100_000, debtsPaidBack: 100_000 });
+    // No period figure moved: the month's money in is still every day's money received.
+    expect(s.reports.days.reduce((sum, day) => sum + day.received, 0)).toBe(s.reports.totalCollected);
+  });
+
   it("D4: the assistant's month and days are Reports' (dollar amounts and collected-paid marks applied)", () => {
     expect(moneyLine('gameClub')).toMatchObject({ collected: s.reports.totalCollected, expenses: s.reports.gameClubExpenses, left: s.reports.gameClubLeft });
     expect(moneyLine('bar').left).toBe(s.reports.barLeft);
-    // Every figure of each day; the activity lists differ only by Reports' author names.
-    const days = (report: MoneyReport) => report.days.map((day) => ({ ...day, activities: day.activities.length }));
+    // Every money figure of each day with an entry; the activity lists differ only by Reports' author
+    // names. The debts written (a day's income, D8) are Reports' alone: the assistant reads no day row.
+    const days = (report: MoneyReport) => report.days
+      .filter(isMoneyDay)
+      .map((day) => ({ ...day, income: null, debtsWritten: null, activities: day.activities.length }));
     expect(days(s.assistantReport)).toEqual(days(s.reports));
     expect(s.assistantReport.usd).toBe(s.reports.usd);
   });

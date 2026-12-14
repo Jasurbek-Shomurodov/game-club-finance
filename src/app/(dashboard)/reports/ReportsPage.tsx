@@ -87,7 +87,7 @@ import { useClubQuery } from '@/lib/useClubQuery';
 import { useQuickAction } from '@/lib/quickActions';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
-import { canAccessFeature } from '@/lib/permissions';
+import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { expensePaymentMethods } from '@/lib/paymentMethods';
 import ExpenseRegistrationForm from '@/components/expenses/ExpenseRegistrationForm';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
@@ -104,6 +104,7 @@ import { buildPeriodMoneyWhereabouts, periodCollectedMoney } from '@/lib/calcula
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { requestDayClose, requestDayReopen } from '@/lib/collectionsApi';
 import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
+import { closeoutDayCounts, closeoutDayShown, isMoneyDay } from '@/lib/calculations/closeoutDays';
 import { announceActivity } from '@/lib/activityNotices';
 import {
   COLLECTED_METHODS,
@@ -158,7 +159,7 @@ import {
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
-import { collectedHref, employeeSalaryHref, moneyDetailsHref } from '@/lib/detailLinks';
+import { collectedHref, dayRange, debtsHref, employeeSalaryHref, moneyDetailsHref } from '@/lib/detailLinks';
 import dynamic from 'next/dynamic';
 import { ChartCard, ChartEmpty } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
@@ -339,6 +340,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const { locale } = useAppLocale();
   const { selectedClubId, businessDayStartHour, role, featureAccess, enabledPaymentMethods } = useClub();
   const hasReportsAccess = canAccessFeature(role, featureAccess, 'reports');
+  // A day's "On debt" opens that day's debts for a member who may open the Debts page; plain otherwise.
+  const debtsLink = canAccessPath(role, featureAccess, '/debts');
   // Members with only the expenses feature land here to register expenses.
   const canRegisterExpenses = canAccessFeature(role, featureAccess, 'expenses');
   // Collectors tick a date once they have the money; only an owner can undo it.
@@ -467,7 +470,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const [money, collections, whereaboutsReads, earlierDollars, salaryExpenseKinds] = await Promise.all([
       // The period's ledgers with each dollar expense's dollars, and what collected money paid
       // marked so a day's per-method money is the till's own (the assistant reads the same, D4).
-      loadMoneyReport(supabase, selectedClubId, period, { dollarAmounts: true, collectedPaid: true, isCurrent }),
+      loadMoneyReport(supabase, selectedClubId, period, { dollarAmounts: true, collectedPaid: true, debtsWritten: true, isCurrent }),
       fetchDailyCashCollections(supabase, selectedClubId, range.from, range.to),
       // The reserve's sums (owners), the till's balance when the period is not that span, and the bar till.
       readMoneyWhereabouts(supabase, selectedClubId, { period, businessToday, reserve: isOwner }),
@@ -650,10 +653,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     ), methodFilters);
   }, [categoryFilters, methodFilters, reportRows, sourceFilter]);
   // Game Club money in and out per day, oldest first, for the day-by-day chart.
+  // A day with no entry (only a debt written, D8) moved no money: it is not a point.
   const dailyFlow = useMemo(
-    () => [...report.days]
+    () => report.days
+      .filter((day) => day.activities.length > 0)
       .sort((a, b) => a.date.localeCompare(b.date))
-      .map((day) => ({ date: day.date, label: formatDateShort(day.date, locale), income: day.income, expenses: day.gameClubExpenses })),
+      .map((day) => ({ date: day.date, label: formatDateShort(day.date, locale), income: day.received, expenses: day.gameClubExpenses })),
     [report.days, locale],
   );
   // Game Club spending by category for the period, each slice opening its entries.
@@ -1283,7 +1288,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     );
   }
 
-  const collectedDayCount = filteredReport.days.filter((day) => collectionsByDate.has(day.date)).length;
+  // The All/Open/Closed chip counts: money days only, a debt-only day (D8) has nothing to collect (REP-R38, REP-R93).
+  const isDayCollected = (date: string) => collectionsByDate.has(date);
+  const closeoutCounts = closeoutDayCounts(filteredReport.days, isDayCollected);
   const searchQuery = searchText(search.trim());
   function matchesSearch(activity: MoneyReportActivity): boolean {
     if (!searchQuery) return true;
@@ -1352,8 +1359,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setSourceFilter(null);
   }
   // Days in the chosen state, each with its entries that match the search and method; a day with none is left out while narrowing.
+  // A day whose only record is a debt written (no entry to list) still shows its header with "On debt" while nothing narrows,
+  // under All only: it is never open or closed (D8, REP-R93).
   const closeoutDays = filteredReport.days
-    .filter((day) => collectionFilter === 'all' || collectionsByDate.has(day.date) === (collectionFilter === 'collected'))
+    .filter((day) => closeoutDayShown(day, collectionFilter, isDayCollected))
     .map((day) => ({
       day,
       rows: day.activities.filter((activity) => matchesSearch(activity) && matchesMethod(activity)).map((activity, index): CloseoutRow => ({
@@ -1363,7 +1372,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         shown: activityForPaymentMethods(activity, methodFilters),
       })),
     }))
-    .filter(({ rows }) => rows.length > 0);
+    .filter(({ day, rows }) => rows.length > 0 || (!anyCloseoutFilter && day.debtsWritten > 0));
   const closeoutRows = closeoutDays.flatMap(({ rows }) => rows);
 
   /** The method cell of an exported row: an exchange's "from → to", a split entry's methods as on screen, else method · source. */
@@ -1422,7 +1431,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const showActions = isOwner || canCollect;
 
   const dayFigureLabels: Record<DayFigure, string> = {
-    income: t('income'),
+    received: t('received'),
     expenses: t('expenses'),
     barExpenses: `${t('bar')} · ${t('expenses')}`,
     cash: t('cash'),
@@ -1456,6 +1465,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   /** One line per day over its entries: date, day total, the figures that open their entries, and the collection tick. */
   function dayHeader(day: MoneyReport['days'][number], entryCount: number) {
     const closed = collectionsByDate.has(day.date);
+    // A day whose only record is a debt written (D8): plain zeros, no collection tick.
+    const moneyDay = isMoneyDay(day);
     // One method chosen: the day's figures are that method's money only, and the per-method chips step aside.
     const methodFigures = methodDayFigures?.get(day.date);
     // The bar's own figures come from the whole report, never a narrowed one (a category or
@@ -1464,6 +1475,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       ? reportDayByDate.get(day.date)
       : undefined;
     const figures = methodFigures ?? day;
+    // The debts written that day, from the whole report like the bar's figures (a narrowed one never
+    // reads them); they step aside while a method, a category or the bar alone is chosen.
+    const onDebt = !methodFigures && categoryFilters.length === 0 && sourceFilter !== 'bar'
+      ? reportDayByDate.get(day.date)?.debtsWritten ?? 0
+      : 0;
     const left = methodFigures
       ? { cash: 0, terminal: 0, card: 0, playstation: 0 }
       : { cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation };
@@ -1482,8 +1498,42 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             a method (owner's rule); bar-paid expenses come out of bar cash, so they are listed separately.
             Each figure opens its entries, where some can be left out. */}
         <span className="flex flex-1 flex-wrap items-center gap-x-0.5 font-normal">
-          {dayFigureButton(day.date, 'income', <>{t('income')} <Money amount={figures.income} currency={null} className="text-gray-900" /></>)}
-          {dayFigureButton(day.date, 'expenses', <>{t('expenses')} <Money amount={figures.gameClubExpenses} currency={null} className="text-gray-900" /></>)}
+          {moneyDay
+            ? (
+              <>
+                {dayFigureButton(day.date, 'received', <>{t('received')} <Money amount={figures.received} currency={null} className="text-gray-900" /></>)}
+                {dayFigureButton(day.date, 'expenses', <>{t('expenses')} <Money amount={figures.gameClubExpenses} currency={null} className="text-gray-900" /></>)}
+              </>
+            )
+            : (
+              // A debt-only day (D8): nothing came in or went out, so its zeros stay plain.
+              <>
+                <span className="inline-flex min-h-7 items-center gap-1.5 px-2 text-xs font-medium text-gray-600">
+                  {t('received')} <Money amount={figures.received} currency={null} className="text-gray-900" />
+                </span>
+                <span className="inline-flex min-h-7 items-center gap-1.5 px-2 text-xs font-medium text-gray-600">
+                  {t('expenses')} <Money amount={figures.gameClubExpenses} currency={null} className="text-gray-900" />
+                </span>
+              </>
+            )}
+          {/* The debts written that day: Game Club income, but no money came in (D8); opens that day's debts. */}
+          {onDebt > 0 && (debtsLink
+            ? (
+              <ButtonLink
+                variant="ghost"
+                size="sm"
+                className="min-h-7 gap-1.5 px-2 text-xs font-medium text-gray-600"
+                href={debtsHref(dayRange(day.date))}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {t('onDebt')} <Money amount={onDebt} currency={null} className="text-gray-900" />
+              </ButtonLink>
+            )
+            : (
+              <span className="inline-flex min-h-7 items-center gap-1.5 px-2 text-xs font-medium text-gray-600">
+                {t('onDebt')} <Money amount={onDebt} currency={null} className="text-gray-900" />
+              </span>
+            ))}
           {/* The bar's sales that day (its saved stock count), bar money kept apart from the day total; opens the bar's money details for the day. */}
           {bar && bar.barSales > 0 && (
             <ButtonLink
@@ -1531,7 +1581,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             ))
           ))}
         </span>
-        {showActions && <span className="ml-auto shrink-0">{collectionCell(day.date)}</span>}
+        {/* A debt-only day has no money to collect: no tick, so it is never closed and locked (REP-R93). */}
+        {showActions && moneyDay && <span className="ml-auto shrink-0">{collectionCell(day.date)}</span>}
       </div>
     );
   }
@@ -1971,9 +2022,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   // Kept whole: with no room beside the menus the three chips drop to a row of their own, never a column.
                   className="lg:ml-auto lg:shrink-0"
                   options={[
-                    { value: 'all', label: t('collectionFilterAll', { count: filteredReport.days.length }) },
-                    { value: 'pending', label: t('collectionFilterPending', { count: filteredReport.days.length - collectedDayCount }) },
-                    { value: 'collected', label: t('collectionFilterCollected', { count: collectedDayCount }) },
+                    { value: 'all', label: t('collectionFilterAll', { count: closeoutCounts.all }) },
+                    { value: 'pending', label: t('collectionFilterPending', { count: closeoutCounts.pending }) },
+                    { value: 'collected', label: t('collectionFilterCollected', { count: closeoutCounts.collected }) },
                   ]}
                 />
               </div>
@@ -2023,6 +2074,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
                   header: dayHeader(day, rows.length),
                   rows,
                   className: collectionsByDate.has(day.date) ? CLOSED_DAY_HEADER : undefined,
+                  // A debt-only day has no entry under its header (D8).
+                  showWhenEmpty: rows.length === 0,
                 }))}
                 keyExtractor={(row) => row.key}
                 emptyState={anyCloseoutFilter ? (
@@ -2047,7 +2100,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         day={dayBreakdown
           ? filteredReport.days.find((day) => day.date === dayBreakdown.date) ?? report.days.find((day) => day.date === dayBreakdown.date) ?? null
           : null}
-        figure={dayBreakdown?.figure ?? 'income'}
+        figure={dayBreakdown?.figure ?? 'received'}
         rows={reportRows}
         figureLabels={dayFigureLabels}
         activityTypeLabel={activityTypeLabel}

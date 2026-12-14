@@ -151,7 +151,7 @@ export function buildGameClubMoneyDetailRows(
   const debtPaymentsByDate = groupByDate(debtPaymentRows);
 
   const reportDays = new Map(report.days.map((day) => [day.date, day]));
-  const emptyDay = (date: string) => ({ date, income: 0, gameClubExpenses: 0, total: 0, activities: [] as typeof report.days[number]['activities'] });
+  const emptyDay = (date: string) => ({ date, received: 0, gameClubExpenses: 0, total: 0, activities: [] as typeof report.days[number]['activities'] });
   return [...new Set([...reportDays.keys(), ...reserved.keys()])]
     .sort((a, b) => a.localeCompare(b))
     .map((date) => reportDays.get(date) ?? emptyDay(date))
@@ -187,7 +187,7 @@ export function buildGameClubMoneyDetailRows(
       return {
         date: day.date,
         collected,
-        collectedTotal: day.income,
+        collectedTotal: day.received,
         deductions,
         deductionsTotal: day.gameClubExpenses + intoReserve,
         moneyLeft: day.total - intoReserve,

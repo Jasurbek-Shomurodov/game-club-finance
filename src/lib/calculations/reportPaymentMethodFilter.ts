@@ -105,7 +105,8 @@ export interface PaymentMethodDayFigures {
    * entries moved.
    */
   total: number;
-  income: number;
+  /** Money in through the chosen methods (`MoneyReportDay.received`). */
+  received: number;
   gameClubExpenses: number;
   barExpenses: number;
 }
@@ -118,7 +119,7 @@ export function paymentMethodDayFigures(
   const columns = Array.from(new Set(methods.filter(isColumnMethod)));
   return new Map(report.days.map((day) => [day.date, {
     total: columns.length === 0 ? day.total : columns.reduce((sum, method) => sum + day[method], 0),
-    income: day.income,
+    received: day.received,
     gameClubExpenses: day.gameClubExpenses,
     barExpenses: day.barExpenses,
   }]));

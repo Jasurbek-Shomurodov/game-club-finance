@@ -11,6 +11,7 @@ import {
   type ExpenseRow,
   type MoneyLeftByPaymentMethod,
 } from './dashboardMetrics';
+import { dayIncomeAndReceived } from './dayIncome';
 import { exchangeFlowByMethod, heldDollars, type DollarExpenseRow, type ExchangeMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import { roundMoney, roundMoneyFields } from './roundMoney';
@@ -93,7 +94,15 @@ export interface MoneyReportDay {
    * on the period's method cards, not on a day. UZS exchanges do not change it.
    */
   total: number;
+  /**
+   * Money in that day: the daily cash entries' methods and PlayStation plus
+   * the debt payments received (`dayIncomeAndReceived`, D8). The day's figure.
+   */
+  received: number;
+  /** Earned that day: the takings plus the debts written that day (`dayIncomeAndReceived`, D8). */
   income: number;
+  /** Principal of the debts written that day: income, not money in ("On debt"). */
+  debtsWritten: number;
   /** Every expense recorded on the day, whichever money paid it. */
   expenses: number;
   /**
@@ -166,6 +175,13 @@ export interface MoneyReportDebtPaymentRow extends DebtPaymentValueRow {
   creator_name?: string | null;
 }
 
+/** A debt written in the period (`new_debts`): its principal is that day's income, not money in (D8). */
+export interface MoneyReportDebtRow {
+  id?: string;
+  date: string;
+  amount: number;
+}
+
 /** A stock purchase collected bar money paid (203): its day and cost. */
 export interface CollectedPaidBarPurchase {
   date: string;
@@ -208,7 +224,7 @@ const BREAKDOWN_FIELDS = [
 
 /** Every money figure of a day, each rounded to the tiyin (D6). */
 const DAY_FIELDS = [
-  'cash', 'terminal', 'card', 'playstation', 'total', 'income', 'expenses', 'gameClubExpenses', 'barExpenses',
+  'cash', 'terminal', 'card', 'playstation', 'total', 'received', 'income', 'debtsWritten', 'expenses', 'gameClubExpenses', 'barExpenses',
   'barSales', 'barPurchases', 'barLeft',
 ] as const satisfies readonly (keyof MoneyReportDay)[];
 
@@ -391,6 +407,7 @@ export function buildMoneyReport(
   exchangeRows: MoneyExchangeRow[] = [],
   reserveMoves: readonly ReserveMove[] = [],
   collectedPaidBarPurchases: readonly CollectedPaidBarPurchase[] = [],
+  debtRows: readonly MoneyReportDebtRow[] = [],
 ): MoneyReport {
   const paymentMethods = buildPaymentMethods(cashRows, expenseRows, debtPaymentRows, exchangeRows, reserveMoves);
   const usd = heldDollars(exchangeRows, expenseRows);
@@ -424,12 +441,20 @@ export function buildMoneyReport(
     ...expenseRows.map((row) => row.date),
     ...debtPaymentRows.map((row) => row.date),
     ...exchangeRows.map((row) => row.date),
+    // A day a debt was written is a day of the report, even with no entry: its income is the debt (D8).
+    ...debtRows.map((row) => row.date),
   ])).sort((a, b) => b.localeCompare(a));
 
   const cashByDate = new Map<string, MoneyReportCashRow[]>();
   const expensesByDate = new Map<string, ExpenseRow[]>();
   const debtPaymentsByDate = new Map<string, MoneyReportDebtPaymentRow[]>();
   const exchangesByDate = new Map<string, MoneyExchangeRow[]>();
+  const debtsByDate = new Map<string, MoneyReportDebtRow[]>();
+  for (const row of debtRows) {
+    const rows = debtsByDate.get(row.date) ?? [];
+    rows.push(row);
+    debtsByDate.set(row.date, rows);
+  }
   for (const row of exchangeRows) {
     const rows = exchangesByDate.get(row.date) ?? [];
     rows.push(row);
@@ -456,6 +481,8 @@ export function buildMoneyReport(
     const dayExpenseRows = expensesByDate.get(date) ?? [];
     const dayDebtPaymentRows = debtPaymentsByDate.get(date) ?? [];
     const dayExchangeRows = exchangesByDate.get(date) ?? [];
+    // Money in and income that day: the one day function the Dashboard's day sheet reads too (D8).
+    const money = dayIncomeAndReceived({ cashRows: dayCashRows, debtRows: debtsByDate.get(date) ?? [], debtPaymentRows: dayDebtPaymentRows });
     // The till's own money that day per method: the one day function the Telegram report and the
     // owner bot's day message call too (D2), exchanges counted, what collected money paid left out.
     const dayMethods = calculateGameClubDayByPaymentMethod(date, dayCashRows, dayExpenseRows, dayDebtPaymentRows, dayExchangeRows);
@@ -478,9 +505,9 @@ export function buildMoneyReport(
         dayDebtPaymentRows,
         dayExchangeRows,
       )).reduce((sum, left) => sum + left, 0)),
-      income: activities
-        .filter((activity) => activity.amount > 0)
-        .reduce((sum, activity) => sum + activity.amount, 0),
+      received: money.received,
+      income: money.income,
+      debtsWritten: money.debtsWritten,
       expenses: activities
         .filter((activity) => activity.kind === 'expense')
         .reduce((sum, activity) => sum + Math.abs(activity.amount), 0),

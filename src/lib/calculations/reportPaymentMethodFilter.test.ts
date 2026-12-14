@@ -53,10 +53,10 @@ describe('report payment method filter', () => {
 
   it('gives each day only the method’s own figures', () => {
     // Cash: 500 in, 120 club expense, 100 to terminal and 1 000 into dollars; the bar expense is the bar's.
-    expect(narrow('cash')).toEqual({ total: 500 - 120 - 100 - 1000, income: 500, gameClubExpenses: 120, barExpenses: 30 });
-    expect(narrow('terminal')).toEqual({ total: 300 + 50 - 40 + 100, income: 350, gameClubExpenses: 40, barExpenses: 0 });
+    expect(narrow('cash')).toEqual({ total: 500 - 120 - 100 - 1000, received: 500, gameClubExpenses: 120, barExpenses: 30 });
+    expect(narrow('terminal')).toEqual({ total: 300 + 50 - 40 + 100, received: 350, gameClubExpenses: 40, barExpenses: 0 });
     // Dollar expenses take no sums from a method; buying dollars took 1 000 from Game Club money.
-    expect(narrow('usd')).toEqual({ total: -1000, income: 0, gameClubExpenses: 0, barExpenses: 0 });
+    expect(narrow('usd')).toEqual({ total: -1000, received: 0, gameClubExpenses: 0, barExpenses: 0 });
   });
 
   it('keeps only the chosen column of a daily income', () => {
@@ -77,7 +77,7 @@ describe('report payment method filter', () => {
     // the 100 cash to terminal leaves one and reaches the other.
     expect(narrow('cash', 'terminal')).toEqual({
       total: (500 - 120 - 100 - 1000) + (300 + 50 - 40 + 100),
-      income: 850,
+      received: 850,
       gameClubExpenses: 160,
       barExpenses: 30,
     });

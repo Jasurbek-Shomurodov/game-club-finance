@@ -35,6 +35,8 @@ export interface DataTableGroup<T> {
   rows: T[];
   /** Extra classes for the section header cell (a status tint). */
   className?: string;
+  /** Show the section's header even with no rows under it (its header carries a figure of its own). */
+  showWhenEmpty?: boolean;
 }
 
 const NESTED_CONTROLS = 'a, button, input, select, textarea, label, [role="button"], [role="checkbox"]';
@@ -215,7 +217,8 @@ export function DataTable<T>({
 
   // No rows: show the empty state on its own, not inside a min-width table
   // where it would be off-centre and scroll sideways on phones.
-  const showEmptyOnly = data.length === 0 && emptyState != null;
+  const hasEmptySections = Boolean(groups?.some((group) => group.showWhenEmpty));
+  const showEmptyOnly = data.length === 0 && !hasEmptySections && emptyState != null;
 
   return (
     <div
@@ -258,8 +261,8 @@ export function DataTable<T>({
               ))}
             </tr>
           </thead>
-          {groups && data.length > 0 ? (
-            groups.map((group) => ({ group, entries: shown.filter((entry) => entry.item.group === group.key) })).filter(({ entries }) => entries.length > 0).map(({ group, entries }) => (
+          {groups && (data.length > 0 || hasEmptySections) ? (
+            groups.map((group) => ({ group, entries: shown.filter((entry) => entry.item.group === group.key) })).filter(({ group, entries }) => entries.length > 0 || group.showWhenEmpty).map(({ group, entries }) => (
               <tbody key={group.key} className={cn('divide-y divide-gray-200 bg-surface', mobileCards && 'max-sm:block')}>
                 <tr className={cn('bg-gray-50', mobileCards && 'max-sm:block')}>
                   <th
