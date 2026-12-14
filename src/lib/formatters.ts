@@ -269,6 +269,23 @@ export function formatYearMonth(value: string | null | undefined, locale?: strin
 }
 
 /**
+ * Name an inclusive period of ISO dates: its month when it is one whole
+ * calendar month, else its days with the year.
+ * Output: "December 2026", "1 – 14 December 2026", "14 December 2026"
+ * Use for: the period a figure is for, as in "Bar left for {period}", so every
+ * screen names the same period the same way.
+ */
+export function formatPeriodName(from: string, to: string, locale?: string): string {
+  const month = from.slice(0, 7);
+  const [year, monthNumber] = month.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  if (to.slice(0, 7) === month && from.endsWith('-01') && Number(to.slice(8, 10)) === lastDay) {
+    return formatYearMonth(month, locale);
+  }
+  return formatDateRange(from, to, locale, { year: true });
+}
+
+/**
  * Format the month of an ISO year-month ("2026-06") or date ("2026-06-01").
  * Output: "Jun"
  * Use for: dense monthly chart axes where the tooltip shows formatYearMonth().

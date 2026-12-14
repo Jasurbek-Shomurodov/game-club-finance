@@ -72,7 +72,6 @@
     "gameClubPlaystationSection": "Klub + PlayStation statistikasi",
     "gameClubPlaystationSectionDesc": "Kompyuter kassasi, PlayStation daromadi va klub xarajatlaridan keyingi qoldiq.",
     "barStatisticsSection": "Bar statistikasi",
-    "barStatisticsSectionDesc": "Barda qolgan pul, o'rtacha kunlik savdo va omborning joriy qiymati.",
     "gameClubIncome": "Klub daromadi",
     "gameClubIncomeMetricDesc": "Kompyuter daromadi: naqd, terminal, karta va yangi qarzlar",
     "debtIncome": "Qarz daromadi",
@@ -123,16 +122,13 @@
     "noExpensesForPeriod": "Bu davr uchun xarajatlar yo'q",
     "cardIncome": "Karta",
     "playstationIncome": "PlayStation",
-    "barMoneyLeft": "Barda qolgan pul",
-    "barMoneyLeftDesc": "Bar savdosidan ombor xaridlari va bar xarajatlari ayrilgandan keyin",
-    "barTillNow": "Hozir bar kassasida",
     "barNetProfit": "Bar sof foydasi",
     "reserveNow": "Jamg'armada",
     "reserveOn": "{date} holatiga jamg'arma",
     "reserveDollars": "+ {amount} dollarda",
     "reserveMovesThisMonth": "Bu oy: +{in} kirim · −{out} chiqim",
     "reserveMovesThatMonth": "O'sha oy: +{in} kirim · −{out} chiqim",
-    "barMoneyCalculation": "Barda qolgan pul hisobi",
+    "barMoneyCalculation": "Bar qoldig‘i hisobi",
     "date": "Sana",
     "moneyLeftForDay": "Kunlik qoldiq",
     "dayByDay": "Kunlar bo‘yicha",
@@ -228,7 +224,6 @@
     "openFlow": "Ochish: {name}",
     "drill": {
       "gameClubLeft": "Klub foydasi",
-      "barLeft": "Bar foydasi",
       "morePayments": "Boshqa to‘lovlar"
     },
     "barCost": "Bar tannarxi",
@@ -490,11 +485,8 @@
     "totalCollected": "Jami yig'ildi",
     "expenses": "Xarajatlar",
     "bar": "Bar",
-    "barTillNow": "Hozir bar kassasida",
     "barSales": "Bar savdosi",
     "barPurchases": "Bar xaridi",
-    "barLeft": "Bar qoldi",
-    "barLeftForPeriod": "{period} uchun bar qoldig‘i",
     "barTill": {
       "description": "{from} – {to}: bar kassasidagi pul nimadan iborat.",
       "sales": "Bar savdosi",
@@ -506,8 +498,6 @@
       "withdrawals": "Egasi olgan ({date} gacha)",
       "collected": "Bardan yig‘ib olingan",
       "other": "Tuzatish: noldan past emas, keyingi kunlar hisobga olingan",
-      "total": "Hozir bar kassasida",
-      "periodTitle": "Tanlangan davrda barda qolgan pul",
       "openCollected": "Yig‘ilgan pulni ochish",
       "loadFailed": "Bar kassasi nimadan iboratligini yuklab bo‘lmadi.",
       "unavailable": "Tafsilot hozircha mavjud emas."
@@ -814,7 +804,6 @@
     "playstation": "PlayStation",
     "totalGameClubIncome": "O'yin klubi jami daromadi",
     "barSales": "Bar savdosi",
-    "barProfit": "Bar foydasi",
     "commentOptional": "Izoh (ixtiyoriy)",
     "commentPlaceholder": "Bugungi daromad haqida izoh qo'shing...",
     "reset": "Qayta o'rnatish",
@@ -1497,8 +1486,7 @@
     "costOfGoodsSold": "Sotilgan mahsulot tannarxi",
     "inventoryPurchases": "Mahsulot xaridlari",
     "barExpenses": "Bar xarajatlari",
-    "barCashLeft": "Barda qolgan pul",
-    "barCashFormula": "Barda qolgan pul = bar savdosi − mahsulot xaridlari − bar xarajatlari − egasining zaxirasiga qo‘yilgan pul. Zaxiradan to‘langan xaridlar uni kamaytirmaydi.",
+    "barCashFormula": "Bar qoldig‘i = bar savdosi − tovar xaridi − bar pulidan to‘langan xarajatlar − egasining jamg‘armasiga qo‘yilgan pul. Jamg‘armadan to‘langan xaridlar uni kamaytirmaydi.",
     "cashEntry": "Kunlik kassa",
     "playstation": "PlayStation",
     "stockSummary": "Bar savdosi",
@@ -1511,7 +1499,6 @@
     "loadError": "Kunlik hisobotni yuklab bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.",
     "gameClubExpenses": "Klub xarajatlari",
     "gameClubProfit": "Klub foydasi",
-    "barProfit": "Bar foydasi",
     "expenseDetails": "Xarajat tafsilotlari"
   },
   "monthlyReport": {
@@ -1524,15 +1511,13 @@
     "costOfGoodsSold": "Sotilgan mahsulot tannarxi",
     "inventoryPurchases": "Mahsulot xaridlari",
     "barExpenses": "Bar xarajatlari",
-    "barCashLeft": "Barda qolgan pul",
-    "barCashFormula": "Barda qolgan pul = bar savdosi − mahsulot xaridlari − bar xarajatlari − egasining zaxirasiga qo‘yilgan pul. Zaxiradan to‘langan xaridlar uni kamaytirmaydi.",
+    "barCashFormula": "Bar qoldig‘i = bar savdosi − tovar xaridi − bar pulidan to‘langan xarajatlar − egasining jamg‘armasiga qo‘yilgan pul. Jamg‘armadan to‘langan xaridlar uni kamaytirmaydi.",
     "totals": "Jami",
     "noData": "Bu oy uchun ma'lumot yo'q",
     "loadError": "Oylik hisobotni yuklab bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.",
     "manualIncome": "Klub tushumi",
     "gameClubExpenses": "Klub xarajatlari",
-    "gameClubProfit": "Klub foydasi",
-    "barProfit": "Bar foydasi"
+    "gameClubProfit": "Klub foydasi"
   },
   "settings": {
     "migrationHealth": {
@@ -2522,7 +2507,7 @@
       "gameClubMoneyLeft": "Bu oy klubda qolgan pul (kirim minus chiqim, egasi olishidan oldin)",
       "gameClubOwnerWithdrawn": "Klub: bu oy egasi olgan pul",
       "gameClubLeftAfterWithdrawals": "Klub: bu oy olish uchun qolgan (Egasining foydasi; o'tkazilgan foyda bilan, zaxira harakatlaridan keyin)",
-      "barMoneyLeft": "Bu oy barda qolgan pul (kirim minus chiqim, egasi olishidan oldin)",
+      "barMoneyLeft": "Oy uchun bar qoldig‘i (savdo minus tovar xaridi va bar pulidan to‘lovlar, egasi olishidan oldin)",
       "barOwnerWithdrawn": "Bar: bu oy egasi olgan pul",
       "barLeftAfterWithdrawals": "Bar: bu oy olish uchun qolgan (Egasining foydasi; o'tkazilgan foyda bilan, zaxira harakatlaridan keyin)"
     },
@@ -3789,5 +3774,24 @@
     "openDayReport": "Kunlik hisobotni ochish",
     "dayDetailsTitle": "{date} ma’lumotlari",
     "noEntry": "Yozuv yo‘q"
+  },
+  "bar": {
+    "profit": "Bar foydasi",
+    "profitHint": "Savdo minus sotilgan tovar tannarxi va bar xarajatlari",
+    "left": "Bar qoldig‘i",
+    "leftForPeriod": "{period} uchun bar qoldig‘i",
+    "leftHint": "Savdo minus tovar xaridi va bar pulidan to‘lovlar",
+    "tillNow": "Hozir bar kassasida",
+    "tillHint": "Faqat shu davr emas, 2026-yil 1-iyuldan beri hammasi",
+    "tillForDay": "Kun davomida bar kassasiga",
+    "tillForDayHint": "Savdo minus shu kuni bar kassasidan to‘langanlar; yig‘ilgan puldan xarajatlar ayirilmaydi",
+    "bridge": {
+      "title": "Foydadan qoldiqqa",
+      "stockNotSold": "Sotib olingan, hali sotilmagan",
+      "soldFromEarlierStock": "Avvalgi zaxiradan sotilgan",
+      "reservePaidExpenses": "Jamg‘armadan to‘langan bar xarajatlari",
+      "collectedPaid": "Yig‘ilgan bar pulidan to‘langan",
+      "reserveNet": "Jamg‘armaga qo‘yilgan"
+    }
   }
 }

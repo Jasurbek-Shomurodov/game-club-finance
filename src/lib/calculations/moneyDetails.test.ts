@@ -217,6 +217,12 @@ describe('bar money details: the headline is the range in one pass (MD-R07, MD-R
     expect(summary.averagePerDay).toBe(999);
   });
 
+  it('carries the range\'s bridge from profit, ending in exactly the headline money left', () => {
+    expect(details.bridge).toEqual(buildBarSummary(twoDays).bridge);
+    expect(details.bridge[0].key).toBe('profit');
+    expect(details.bridge.at(-1)).toEqual({ key: 'moneyLeft', amount: summary.moneyLeft });
+  });
+
   it('adds up the rows when a side gives no totals (the Game Club side)', () => {
     expect(summarizeMoneyDetailRows(details.rows).moneyLeft).toBe(1_998.5);
   });

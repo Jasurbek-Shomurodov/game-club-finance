@@ -35,9 +35,11 @@ export async function pageText(page) {
 
 /** The amount card labelled `label` on the dashboard, e.g. "Game Club Income" → "3 200 000", or null until it is on screen.
  * The unit after the figure is the language's: UZS, сум or so'm. Card labels are micro-labels, which the browser
- * reads out in capitals ("GAME CLUB INCOME"), so the label matches in any case. */
+ * reads out in capitals ("GAME CLUB INCOME"), so the label matches in any case. `label` may be a RegExp for a label
+ * that names its period, like "Bar left for December 2026". */
 export async function dashboardAmount(page, label) {
-  const match = (await pageText(page)).match(new RegExp(escape(label) + "\\n+([\\d ]+)\\s*(?:UZS|сум|so'm)", 'i'));
+  const source = label instanceof RegExp ? label.source : escape(label);
+  const match = (await pageText(page)).match(new RegExp(source + "\\n+([\\d ]+)\\s*(?:UZS|сум|so'm)", 'i'));
   return match ? match[1].trim() : null;
 }
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

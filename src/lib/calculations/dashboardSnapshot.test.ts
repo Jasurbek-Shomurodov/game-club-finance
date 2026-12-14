@@ -143,6 +143,45 @@ describe('buildDashboardDataFromSnapshot', () => {
     expect(result.ledgers.cashRows.map((row) => row.date)).toEqual(['2026-07-10']);
     expect(result.ledgers.expenseRows.map((row) => row.id)).toEqual(['e2']);
   });
+
+  it('gives the bar card a bridge from profit to exactly its money left, over the month\'s rows only', () => {
+    const payload: DashboardSnapshotPayload = {
+      cashRows: [],
+      stockRows: [
+        { date: '2026-06-30', bar_income: 999, bar_profit: 0, bar_cost: 999, sold_quantity: 1 },
+        { date: '2026-12-10', bar_income: 9_000_000, bar_profit: 4_077_111, bar_cost: 4_922_889, sold_quantity: 900 },
+      ],
+      inventoryRows: [],
+      purchaseRows: [
+        { id: 'p1', date: '2026-12-05', quantity: 1, cost_price: 6_606_638 },
+      ],
+      expenseRows: [
+        { id: 'e1', date: '2026-12-12', amount: 803_500, category: 'utilities', payment_method: 'cash', payment_source: 'bar', comment: null, created_at: '' },
+      ],
+      debtRows: [],
+      debtPaymentRows: [],
+      products: [],
+    };
+
+    const result = buildDashboardDataFromSnapshot({
+      period: 'month',
+      range: { from: '2026-12-01', to: '2026-12-31' },
+      previousRange: { from: '2026-11-01', to: '2026-11-30' },
+      inventoryComparisonRange: { from: '2026-11-01', to: '2026-11-30' },
+      payload,
+    });
+
+    // The owner's December: profit 3 273 611, stock bought and not sold 1 683 749, money left 1 589 862.
+    expect(result.totals.barProfit).toBe(3_273_611);
+    expect(result.totals.barIncome).toBe(1_589_862);
+    expect(result.bar.profit).toBe(result.totals.barProfit);
+    expect(result.bar.moneyLeft).toBe(result.totals.barIncome);
+    expect(result.bar.bridge).toEqual([
+      { key: 'profit', amount: 3_273_611 },
+      { key: 'stockNotSold', amount: -1_683_749 },
+      { key: 'moneyLeft', amount: 1_589_862 },
+    ]);
+  });
 });
 
 describe('getDashboardSnapshotRanges', () => {

@@ -126,7 +126,7 @@ export async function fetchBarMoneyDetailLedgers(
   // come from their own RPC (empty before 156), so they apply here too.
   const [stockRes, purchaseRes, expenseRes] = await Promise.all([
     fetchAllRows<MoneyDetailStockRow>(() => inRange(
-      supabase.from('daily_stock_counts').select('date,bar_income').eq('club_id', clubId).order('date', { ascending: true }).order('id', { ascending: true }),
+      supabase.from('daily_stock_counts').select('date,bar_income,bar_cost').eq('club_id', clubId).order('date', { ascending: true }).order('id', { ascending: true }),
       from,
       to,
     )),

@@ -72,7 +72,6 @@
     "gameClubPlaystationSection": "Game Club + PlayStation Statistics",
     "gameClubPlaystationSectionDesc": "Computer cashier, PlayStation income, and money left after game-club-paid expenses.",
     "barStatisticsSection": "Bar Statistics",
-    "barStatisticsSectionDesc": "Bar money left, average daily sales, and current stock value.",
     "gameClubIncome": "Game Club Income",
     "gameClubIncomeMetricDesc": "Computer revenue: cash, terminal, card, and new debts",
     "debtIncome": "Debt Income",
@@ -123,16 +122,13 @@
     "noExpensesForPeriod": "No expenses for this period",
     "cardIncome": "Card Income",
     "playstationIncome": "PlayStation Income",
-    "barMoneyLeft": "Bar Money Left",
-    "barMoneyLeftDesc": "Bar sales minus stock purchases and bar-paid expenses",
-    "barTillNow": "In the bar till now",
     "barNetProfit": "Bar Net Profit",
     "reserveNow": "In the reserve",
     "reserveOn": "Reserve on {date}",
     "reserveDollars": "+ {amount} in dollars",
     "reserveMovesThisMonth": "+{in} in · −{out} out this month",
     "reserveMovesThatMonth": "+{in} in · −{out} out that month",
-    "barMoneyCalculation": "Bar Money Left calculation",
+    "barMoneyCalculation": "Bar left calculation",
     "date": "Date",
     "moneyLeftForDay": "Left for day",
     "dayByDay": "Day by day",
@@ -228,7 +224,6 @@
     "openFlow": "Open {name}",
     "drill": {
       "gameClubLeft": "Game club profit",
-      "barLeft": "Bar profit",
       "morePayments": "Other payments"
     },
     "barCost": "Bar goods cost",
@@ -490,11 +485,8 @@
     "totalCollected": "Total collected",
     "expenses": "Expenses",
     "bar": "Bar",
-    "barTillNow": "In the bar till now",
     "barSales": "Bar sales",
     "barPurchases": "Bar purchases",
-    "barLeft": "Bar left",
-    "barLeftForPeriod": "Bar left for {period}",
     "barTill": {
       "description": "From {from} through {to}: what is in the bar till now.",
       "sales": "Bar sales",
@@ -506,8 +498,6 @@
       "withdrawals": "Taken by the owner before {date}",
       "collected": "Collected from the bar",
       "other": "Adjustment: never below zero, capped by later days",
-      "total": "In the bar till now",
-      "periodTitle": "Bar money left in the picked period",
       "openCollected": "Open collected money",
       "loadFailed": "Couldn’t load what the bar till is made of.",
       "unavailable": "The breakdown isn’t available yet."
@@ -814,7 +804,6 @@
     "playstation": "PlayStation",
     "totalGameClubIncome": "Total Game Club Income",
     "barSales": "Bar Sales",
-    "barProfit": "Bar Profit",
     "commentOptional": "Comment (optional)",
     "commentPlaceholder": "Add any notes about today's income...",
     "reset": "Reset",
@@ -1497,8 +1486,7 @@
     "costOfGoodsSold": "Cost of Goods Sold",
     "inventoryPurchases": "Inventory Purchases",
     "barExpenses": "Bar Expenses",
-    "barCashLeft": "Bar Cash Left",
-    "barCashFormula": "Bar Cash Left = Bar Sales − Inventory Purchases − Bar Expenses − money put into the owner reserve. Purchases the reserve paid take nothing from it.",
+    "barCashFormula": "Bar left = bar sales − stock bought − the expenses the bar paid − money put into the owner reserve. Purchases the reserve paid take nothing from it.",
     "cashEntry": "Cash Entry",
     "playstation": "PlayStation",
     "stockSummary": "Bar Sales Summary",
@@ -1511,7 +1499,6 @@
     "loadError": "Could not load the daily report. Check your connection and try again.",
     "gameClubExpenses": "Game club expenses",
     "gameClubProfit": "Game club profit",
-    "barProfit": "Bar profit",
     "expenseDetails": "Expense details"
   },
   "monthlyReport": {
@@ -1524,15 +1511,13 @@
     "costOfGoodsSold": "Cost of Goods Sold",
     "inventoryPurchases": "Inventory Purchases",
     "barExpenses": "Bar Expenses",
-    "barCashLeft": "Bar Cash Left",
-    "barCashFormula": "Bar Cash Left = Bar Sales − Inventory Purchases − Bar Expenses − money put into the owner reserve. Purchases the reserve paid take nothing from it.",
+    "barCashFormula": "Bar left = bar sales − stock bought − the expenses the bar paid − money put into the owner reserve. Purchases the reserve paid take nothing from it.",
     "totals": "Totals",
     "noData": "No data for this month",
     "loadError": "Could not load the monthly report. Check your connection and try again.",
     "manualIncome": "Game club collections",
     "gameClubExpenses": "Game club expenses",
-    "gameClubProfit": "Game club profit",
-    "barProfit": "Bar profit"
+    "gameClubProfit": "Game club profit"
   },
   "settings": {
     "migrationHealth": {
@@ -2522,7 +2507,7 @@
       "gameClubMoneyLeft": "Game club money left this month (money in minus money out, before owner withdrawals)",
       "gameClubOwnerWithdrawn": "Game club: owner withdrawals this month",
       "gameClubLeftAfterWithdrawals": "Game club: left to take this month (Owner profit; includes profit carried in, after reserve moves)",
-      "barMoneyLeft": "Bar money left this month (money in minus money out, before owner withdrawals)",
+      "barMoneyLeft": "Bar left for the month (sales minus stock bought and what the bar paid, before owner withdrawals)",
       "barOwnerWithdrawn": "Bar: owner withdrawals this month",
       "barLeftAfterWithdrawals": "Bar: left to take this month (Owner profit; includes profit carried in, after reserve moves)"
     },
@@ -3789,5 +3774,24 @@
     "openDayReport": "Open day report",
     "dayDetailsTitle": "Details for {date}",
     "noEntry": "No entry"
+  },
+  "bar": {
+    "profit": "Bar profit",
+    "profitHint": "Sales minus the cost of the goods sold and bar expenses",
+    "left": "Bar left",
+    "leftForPeriod": "Bar left for {period}",
+    "leftHint": "Sales minus stock bought and what the bar paid",
+    "tillNow": "In the bar till now",
+    "tillHint": "Everything since 1 July 2026, not only this period",
+    "tillForDay": "Bar till for the day",
+    "tillForDayHint": "Sales minus what bar cash paid that day; spending from collected money is left out",
+    "bridge": {
+      "title": "From profit to money left",
+      "stockNotSold": "Stock bought, not sold yet",
+      "soldFromEarlierStock": "Sold from earlier stock",
+      "reservePaidExpenses": "Bar expenses the reserve paid",
+      "collectedPaid": "Paid from collected bar money",
+      "reserveNet": "Put into the reserve"
+    }
   }
 }

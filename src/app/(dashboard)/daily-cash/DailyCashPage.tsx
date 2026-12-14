@@ -173,6 +173,7 @@ export default function DailyCashPage() {
   const tc = useTranslations('common');
   const tr = useTranslations('reports');
   const tsh = useTranslations('cashShortages');
+  const tb = useTranslations('bar');
   const tg = useTranslations('glance');
   const { selectedClubId, role: currentRole, businessDayStartHour, enabledPaymentMethods, featureAccess } = useClub();
   /** A summary figure opens its details only on a page this member may open. */
@@ -676,7 +677,7 @@ export default function DailyCashPage() {
             <StatTile variant="soft" size="sm" href={linkIfAllowed(closingStockHref(form.date))} label={t('barSales')} value={formatCurrency(barSummary.sales)} unit={tc('currency')} />
             {/* Bar and game club profit need the expense and debt ledgers, read only for these members. */}
             {canSeeNetProfit && (
-              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('barProfit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
+              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={tb('profit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
             )}
             {showGameClubProfit && (
               <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} />

@@ -43,6 +43,7 @@ export function SideGlanceCard({
   today,
   income,
   profit,
+  profitLabel,
   spending,
   currency,
   locale,
@@ -67,6 +68,11 @@ export function SideGlanceCard({
   today: string;
   income: number;
   profit: number;
+  /**
+   * The profit's name on the card and in the ring (the bar's "Bar profit", one name on every
+   * screen); without it, the card's own "Profit" and "Profit kept".
+   */
+  profitLabel?: string;
   /** What the side's income paid for (expense categories, and the bar's goods cost). */
   spending: readonly SideGlanceSpending[];
   currency: string;
@@ -96,7 +102,7 @@ export function SideGlanceCard({
   const slices: DonutSlice[] = useMemo(() => {
     const ranked = rankShares(spending, categoricalColors.length, { key: 'other', label: te('categories.other') });
     // Profit closes the ring, so the donut reads as "where each sum of income went".
-    const withProfit = profit > 0 ? [...ranked.map((slice) => ({ ...slice })), { key: 'profit', label: t('glanceProfitSlice'), value: profit, share: 0 }] : ranked;
+    const withProfit = profit > 0 ? [...ranked.map((slice) => ({ ...slice })), { key: 'profit', label: profitLabel ?? t('glanceProfitSlice'), value: profit, share: 0 }] : ranked;
     // Shares are of the income in the centre. In a loss month the spending is
     // more than the income, so its shares rightly add up to over 100%.
     const whole = income > 0 ? income : withProfit.reduce((sum, slice) => sum + slice.value, 0);
@@ -112,7 +118,7 @@ export function SideGlanceCard({
         ? chartColors.success
         : 'other' in slice && slice.other ? chartColors.gray : categoricalColors[colorIndex++],
     }));
-  }, [spending, income, profit, t, te, links.reports, expenseKeys, range, side, router]);
+  }, [spending, income, profit, profitLabel, t, te, links.reports, expenseKeys, range, side, router]);
   const marginLabel = margin === null ? '—' : formatPercentShare(margin, locale);
 
   return (
@@ -151,7 +157,7 @@ export function SideGlanceCard({
           value={extremes ? formatCurrency(extremes.worst.value) : '—'}
           note={extremes ? formatDateShort(extremes.worst.date, locale) : undefined} currency={currency}
           onClick={extremes && onOpenDay ? () => onOpenDay(extremes.worst.date) : undefined} />
-        <GlanceFact label={t('glanceProfit')} tone={profit < 0 ? 'danger' : 'success'}
+        <GlanceFact label={profitLabel ?? t('glanceProfit')} tone={profit < 0 ? 'danger' : 'success'}
           value={formatCurrency(profit)} currency={currency} className="max-sm:col-span-2"
           // Accounting profit is on Financial Analysis for the month, not on the cash-left page.
           href={links.financialAnalysis ? financialAnalysisHref(yearMonth) : undefined} />

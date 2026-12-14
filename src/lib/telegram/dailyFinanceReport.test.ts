@@ -110,6 +110,9 @@ describe('formatRussianDailyFinanceReport', () => {
     expect(message).not.toContain('клуб + бар');
     expect(message).toContain('🗓 Доход клуба с начала месяца: 4 000 000 UZS');
     expect(message).toContain('📈 Средний дневной доход клуба за месяц: 756 000 UZS');
+    // The bar's money left goes by the name it has on every screen ("Bar left for {period}").
+    expect(message).toContain('🧾 Остаток бара за месяц: 2 311 000 UZS');
+    expect(message).not.toContain('Остаток денег бара');
     expect(message).not.toContain('Средний доход клуба в день');
   });
 

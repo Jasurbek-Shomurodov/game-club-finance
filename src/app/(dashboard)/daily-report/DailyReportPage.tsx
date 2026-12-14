@@ -28,7 +28,7 @@ import { DailyReportSkeleton } from './DailyReportSkeleton';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useDailyReport } from '@/lib/useClubMoney';
-import { formatCurrency, formatNumber } from '@/lib/formatters';
+import { capitalizeFirst, formatCurrency, formatNumber, formatPeriodName } from '@/lib/formatters';
 import { isoDateParam } from '@/lib/utils';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PaymentDetails } from '@/components/financial-analysis/PaymentDetails';
@@ -41,6 +41,7 @@ export default function DailyReportPage() {
   const t = useTranslations('dailyReport');
   const tc = useTranslations('common');
   const te = useTranslations('expenses');
+  const tb = useTranslations('bar');
   const { selectedClubId, businessDayStartHour, role, featureAccess } = useClub();
   /** A figure opens its records only on a page this member may open. */
   const linkIfAllowed = (href: string) => (role && canAccessPath(role, featureAccess, href.split('?')[0]) ? href : undefined);
@@ -87,9 +88,9 @@ export default function DailyReportPage() {
     // Goods cost is part of the bar's profit, which Financial Analysis breaks down.
     costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: reportTotals.barCost },
     barExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: reportTotals.barExpenses },
-    barProfit: { href: profitHref, label: t('barProfit'), amount: reportTotals.barProfit },
+    barProfit: { href: profitHref, label: tb('profit'), amount: reportTotals.barProfit },
     inventoryPurchases: { href: barHref, label: t('inventoryPurchases'), amount: reportTotals.stockPurchaseCost },
-    barCashLeft: { href: barHref, label: t('barCashLeft'), amount: reportTotals.barCashLeft },
+    barCashLeft: { href: barHref, label: capitalizeFirst(tb('leftForPeriod', { period: formatPeriodName(date, date, locale) }), locale), amount: reportTotals.barCashLeft },
   };
 
   const cashBreakdown = cashEntry

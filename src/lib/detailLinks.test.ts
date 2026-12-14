@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MoneyCheck } from './calculations/moneyChecks';
 import {
+  barBridgeLinks,
   cashShortagesHref,
   closingStockHref,
   dailyReportHref,
@@ -11,6 +12,7 @@ import {
   moneyDetailLineHref,
   moneyDetailsHref,
   monthlyReportHref,
+  purchaseHistoryRangeHref,
   rangeThrough,
   reportsHref,
   reportsTabHref,
@@ -118,6 +120,31 @@ describe('detail links', () => {
     expect(stockPurchaseHref({ id: 'cola', shortfall: 12 })).toBe('/stock-purchase?product=cola&quantity=12');
     expect(stockPurchaseHref({ id: 'cola', shortfall: 2.5 })).toBe('/stock-purchase?product=cola&quantity=3');
     expect(stockPurchaseHref({ id: 'cola', shortfall: 0 })).toBe('/stock-purchase?product=cola');
+  });
+});
+
+describe('the bar bridge lines', () => {
+  const everything = () => true;
+
+  it('opens the records behind each line of the period', () => {
+    expect(purchaseHistoryRangeHref(november)).toBe('/stock-purchase?period=range&from=2026-11-01&to=2026-11-30');
+    expect(barBridgeLinks(november, everything)).toEqual({
+      profit: '/financial-analysis?month=2026-11',
+      stockNotSold: '/stock-purchase?period=range&from=2026-11-01&to=2026-11-30',
+      soldFromEarlierStock: '/stock-purchase?period=range&from=2026-11-01&to=2026-11-30',
+      reservePaidExpenses: '/reports?from=2026-11-01&to=2026-11-30&category=expense&source=bar',
+      collectedPaid: '/collected?from=2026-11-01&to=2026-11-30',
+      reserveNet: '/reserve?view=history',
+      moneyLeft: moneyDetailsHref('bar', november),
+    });
+  });
+
+  it('leaves plain what the member may not open, money left on its own page, and profit over two months', () => {
+    const links = barBridgeLinks({ from: '2026-11-20', to: '2026-12-05' }, (path) => path !== '/reserve', { moneyLeft: false });
+    expect(links.profit).toBeUndefined();
+    expect(links.reserveNet).toBeUndefined();
+    expect(links.moneyLeft).toBeUndefined();
+    expect(links.stockNotSold).toBe('/stock-purchase?period=range&from=2026-11-20&to=2026-12-05');
   });
 });
 

@@ -120,6 +120,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
   const td = useTranslations('dashboard');
   const tc = useTranslations('common');
   const tCategories = useTranslations('expenses.categories');
+  const tb = useTranslations('bar');
   const currency = tc('currency');
   const showOwnerProfit = canAccessFeature(role, featureAccess, 'owner_profit');
   const [drawerCategory, setDrawerCategory] = useState<string | null>(null);
@@ -242,7 +243,7 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
     { key: 'gameClubIncome', header: t('gameClubIncome'), align: 'right', render: (row) => <span className="tabular-nums">{formatCurrency(row.gameClubIncome)}</span> },
     { key: 'gameClubLeft', header: t('drill.gameClubLeft'), align: 'right', render: (row) => signedCell(row.gameClubLeft) },
     { key: 'barSales', header: t('barSales'), align: 'right', render: (row) => <span className="tabular-nums">{formatCurrency(row.barSales)}</span> },
-    { key: 'barLeft', header: t('drill.barLeft'), align: 'right', render: (row) => signedCell(row.barLeft) },
+    { key: 'barLeft', header: tb('profit'), align: 'right', render: (row) => signedCell(row.barLeft) },
     ...(showOwnerProfit ? [
       { key: 'gameClubWithdrawn', header: t('tableGameClubWithdrawn'), align: 'right' as const, render: (row: MonthTableRow) => <span className="tabular-nums">{row.gameClubWithdrawn === null ? '—' : formatCurrency(row.gameClubWithdrawn)}</span> },
       { key: 'barWithdrawn', header: t('tableBarWithdrawn'), align: 'right' as const, render: (row: MonthTableRow) => <span className="tabular-nums">{row.barWithdrawn === null ? '—' : formatCurrency(row.barWithdrawn)}</span> },

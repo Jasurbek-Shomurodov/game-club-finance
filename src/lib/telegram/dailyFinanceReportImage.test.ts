@@ -128,7 +128,8 @@ describe('daily finance report image', () => {
     expect(svg).toContain('SKIDKA &amp; bonus');
     expect(svg).toContain('Чистая прибыль клуба');
     expect(svg).toContain('905 000<tspan');
-    expect(svg).toContain('Чистая прибыль бара');
+    expect(svg).toContain('Прибыль бара');
+    expect(svg).not.toContain('Чистая прибыль бара');
     expect(svg).toContain('4 500<tspan');
     expect(svg).toContain('>12%</text>');
     // The month lives on its own image.
@@ -149,6 +150,9 @@ describe('daily finance report image', () => {
     expect(svg).toContain('Main Game Club · с 1-го числа по 27 августа 2026');
     expect(svg).toContain('КУДА УХОДЯТ ДЕНЬГИ КЛУБА');
     expect(svg).toContain('КУДА УХОДЯТ ДЕНЬГИ БАРА');
+    // The bar's money left tile goes by its one name, not "income".
+    expect(svg).toContain('ОСТАТОК БАРА');
+    expect(svg).not.toContain('ДОХОД БАРА');
     expect(svg).toContain('Клуб · <tspan font-weight="800" fill="#F7FAF8">58,2\u00a0млн</tspan>');
     expect(svg).toContain('Бар · <tspan font-weight="800" fill="#F7FAF8">10,2\u00a0млн</tspan>');
     expect(svg).toContain('Остаток · <tspan font-weight="800" fill="#F7FAF8">48,1\u00a0млн</tspan>');
@@ -490,7 +494,7 @@ describe('payments of the day section', () => {
     expect(svg).toContain('>7%<');
     // 72 heading + 214 tile + 28, and a 24 gap.
     expect(svg).toContain('height="1392"');
-    expect(svg.indexOf('Чистая прибыль бара')).toBeLessThan(svg.indexOf('ОПЛАТЫ ЗА ДЕНЬ'));
+    expect(svg.indexOf('Прибыль бара')).toBeLessThan(svg.indexOf('ОПЛАТЫ ЗА ДЕНЬ'));
   });
 
   it('sits above "worth checking" and is left out when no method moved money', async () => {

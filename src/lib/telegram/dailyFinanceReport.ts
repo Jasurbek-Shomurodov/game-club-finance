@@ -894,7 +894,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     ...(input.averageDailyBarSales === undefined
       ? []
       : [`🍫 Средние продажи бара в день: ${money(input.averageDailyBarSales)}${changeSuffix(input.averageDailyBarSalesChange)}`]),
-    `🧾 Остаток денег бара за месяц: ${money(input.barMoneyLeft)}`,
+    `🧾 Остаток бара за месяц: ${money(input.barMoneyLeft)}`,
     '',
     `📦 Стоимость склада: ${money(input.inventoryValue)}`,
     `🤝 Активные долги: ${money(input.activeDebts)}`,

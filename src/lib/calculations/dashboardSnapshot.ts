@@ -19,6 +19,7 @@ import {
   type StockPurchaseCostRow,
   type TrendRow,
 } from './dashboardMetrics';
+import { buildBarSummary, type BarSummary } from './barSummary';
 import type { AnalysisLedgers } from './financialAnalysis';
 import { summarizeDebtors, type DashboardDebtor } from './dashboardAttention';
 import { debtsStillOwed, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
@@ -95,6 +96,11 @@ export interface DashboardData {
   latestBarEntryDate: string | null;
   /** The period's ledgers behind the money-flow Sankeys, from the same snapshot as the cards. */
   ledgers: AnalysisLedgers;
+  /**
+   * The period's bar figures (`buildBarSummary` over the same rows as `totals`):
+   * its `bridge` from profit to money left ends in `totals.barIncome`.
+   */
+  bar: BarSummary;
 }
 
 export const emptyDashboardLedgers: AnalysisLedgers = {
@@ -125,6 +131,7 @@ export const emptyDashboardData: DashboardData = {
   latestDailyCashEntryDate: null,
   latestBarEntryDate: null,
   ledgers: emptyDashboardLedgers,
+  bar: buildBarSummary({}),
 };
 
 type DateRange = { from: string; to: string };
@@ -225,6 +232,7 @@ export function buildDashboardDataFromSnapshot({
 
   // Stock value counts deactivated products too; the restock list below does not.
   const valueProducts = [...payload.products, ...(payload.inactiveStockProducts ?? [])];
+  const reserveMoves = rowsInRange(payload.reserveMoves ?? [], range);
   const liveTotals = calculateDashboardTotals(
     cashRows,
     stockRows,
@@ -234,7 +242,7 @@ export function buildDashboardDataFromSnapshot({
     rangeDebts,
     debtPaymentRows,
     activeDebts,
-    rowsInRange(payload.reserveMoves ?? [], range),
+    reserveMoves,
   );
   const totals = {
     ...liveTotals,
@@ -326,5 +334,7 @@ export function buildDashboardDataFromSnapshot({
       debtRows: rangeDebts,
       debtPaymentRows,
     },
+    // The bar card's bridge: the one bar function over the rows its totals read, so it ends in `totals.barIncome`.
+    bar: buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves }),
   };
 }

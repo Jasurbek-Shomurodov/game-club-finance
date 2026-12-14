@@ -22,6 +22,7 @@ import {
   formatDecimalInput,
   formatMonthShort,
   formatNumber,
+  formatPeriodName,
   formatUnitCurrency,
   formatYearMonth,
   intlLocaleFor,
@@ -135,6 +136,21 @@ describe('formatDateRange', () => {
   it('follows the app language', () => {
     expect(formatDateRange('2026-11-03', '2026-11-09', 'ru')).toBe('3 – 9 ноября');
     expect(formatDateRange('2026-11-03', '2026-11-09', 'uz')).toBe('3 – 9 noyabr');
+  });
+});
+
+describe('formatPeriodName', () => {
+  it('names a whole month by its month, anything else by its days with the year', () => {
+    expect(formatPeriodName('2026-12-01', '2026-12-31', 'en')).toBe('December 2026');
+    expect(formatPeriodName('2026-02-01', '2026-02-28', 'en')).toBe('February 2026');
+    expect(formatPeriodName('2026-12-01', '2026-12-14', 'en')).toBe('1 – 14 December 2026');
+    expect(formatPeriodName('2026-12-14', '2026-12-14', 'en')).toBe('14 December 2026');
+    expect(formatPeriodName('2026-11-01', '2026-12-31', 'en')).toBe('1 November – 31 December 2026');
+  });
+
+  it('follows the app language', () => {
+    expect(formatPeriodName('2026-12-01', '2026-12-31', 'uz')).toBe(formatYearMonth('2026-12', 'uz'));
+    expect(formatPeriodName('2026-12-01', '2026-12-14', 'ru')).toBe(formatDateRange('2026-12-01', '2026-12-14', 'ru', { year: true }));
   });
 });
 

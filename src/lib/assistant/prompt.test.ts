@@ -6,6 +6,8 @@ describe('ASSISTANT_SYSTEM_PROMPT', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('Game club income = computers + PlayStation + new customer debts');
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('Game club profit = game club income - game club expenses');
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('Bar profit = bar sales - bar cost - bar expenses');
+    // The bar's three figures by the names every screen uses.
+    for (const name of ['"Bar profit"', '"Bar left for <period>"', '"In the bar till now"']) expect(ASSISTANT_SYSTEM_PROMPT).toContain(name);
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('Never add the two sides together');
     // The old combined definitions are gone.
     expect(ASSISTANT_SYSTEM_PROMPT).not.toMatch(/^- Income =/m);

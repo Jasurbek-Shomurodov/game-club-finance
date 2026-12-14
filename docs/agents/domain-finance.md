@@ -179,11 +179,16 @@ bar profit
 = bar left for the period
 ```
 
-A day is the same function over the day's rows. Reports' day bar left
-(REP-R89) uses its till rule (`tillOnly`): what collected bar money paid,
-expenses and stock, never left the till, so it is not taken off that day's
-money left. Every other surface counts it, as bar money spent. The bar
-primitives in `barMoney.ts` are imported only by `barSummary.ts` (guard R5).
+A day is the same function over the day's rows. Reports' day headers show a
+fourth, day-only figure, "Bar till for the day" (`bar.tillForDay`, REP-R89),
+the day under the till rule (`tillOnly`): what collected bar money paid,
+expenses and stock, never left the till, so it is not taken off. It has its
+own name because it is not "bar left for {period}": every other surface,
+the bar money details of that same day included, counts collected-paid
+spending as bar money spent, so with a one-day range the two can differ by
+`collectedPaid` (and by the bar's reserve moves, which are per period). The
+bar primitives in `barMoney.ts` are imported only by `barSummary.ts`
+(guard R5).
 
 ## Owner available money
 

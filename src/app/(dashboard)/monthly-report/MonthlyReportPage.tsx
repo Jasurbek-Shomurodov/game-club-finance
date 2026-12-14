@@ -36,6 +36,7 @@ export default function MonthlyReportPage() {
   const t = useTranslations('monthlyReport');
   const tc = useTranslations('common');
   const ts = useTranslations('moneyTaken.sources');
+  const tb = useTranslations('bar');
   const { selectedClubId, businessDayStartHour, role, featureAccess } = useClub();
   /** A figure or a day opens its records only on a page this member may open. */
   const linkIfAllowed = (href: string) => (role && canAccessPath(role, featureAccess, href.split('?')[0]) ? href : undefined);
@@ -89,9 +90,9 @@ export default function MonthlyReportPage() {
           { header: t('barSales'), ...bar },
           { header: t('costOfGoodsSold'), ...bar },
           { header: t('barExpenses'), ...bar },
-          { header: t('barProfit'), ...bar, signed: true },
+          { header: tb('profit'), ...bar, signed: true },
           { header: t('inventoryPurchases'), ...bar },
-          { header: t('barCashLeft'), ...bar, signed: true },
+          { header: tb('left'), ...bar, signed: true },
         ],
         rows: rows.map((row) => [row.date, ...cells(row)]),
       }],
@@ -118,9 +119,9 @@ export default function MonthlyReportPage() {
     // Goods cost is part of the bar's profit, which Financial Analysis breaks down; bar money details show cash, not it.
     costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: totals.barCost },
     barExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: totals.barExpenses },
-    barProfit: { href: profitHref, label: t('barProfit'), amount: totals.barProfit },
+    barProfit: { href: profitHref, label: tb('profit'), amount: totals.barProfit },
     inventoryPurchases: { href: barHref, label: t('inventoryPurchases'), amount: totals.stockPurchaseCost },
-    barCashLeft: { href: barHref, label: t('barCashLeft'), amount: totals.barCashLeft },
+    barCashLeft: { href: barHref, label: capitalizeFirst(tb('leftForPeriod', { period: formatYearMonth(month, locale) }), locale), amount: totals.barCashLeft },
   };
 
   return (
@@ -177,9 +178,9 @@ export default function MonthlyReportPage() {
               { key: 'barSales', header: t('barSales'), align: 'right', render: (row) => formatCurrency(row.barSales) },
               { key: 'barCost', header: t('costOfGoodsSold'), align: 'right', render: (row) => danger(row.barCost) },
               { key: 'barExpenses', header: t('barExpenses'), align: 'right', render: (row) => danger(row.barExpenses) },
-              { key: 'barProfit', header: t('barProfit'), align: 'right', render: (row) => signed(row.barProfit) },
+              { key: 'barProfit', header: tb('profit'), align: 'right', render: (row) => signed(row.barProfit) },
               { key: 'stockPurchaseCost', header: t('inventoryPurchases'), align: 'right', render: (row) => danger(row.stockPurchaseCost) },
-              { key: 'barCashLeft', header: t('barCashLeft'), align: 'right', render: (row) => signed(row.barCashLeft) },
+              { key: 'barCashLeft', header: tb('left'), align: 'right', render: (row) => signed(row.barCashLeft) },
             ]}
             footer={{
               date: t('totals'),

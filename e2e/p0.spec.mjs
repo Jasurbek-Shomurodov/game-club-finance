@@ -46,7 +46,7 @@ test('DASH-001 the dashboard headline figures equal the fixture arithmetic', asy
   await expectDashboardAmount(page, 'Active Debts', expected.activeDebts);
   await expectDashboardAmount(page, 'Bar Sales', expected.barSales);
   // Accounting profit and cash left are different numbers: bar money left deducts the purchase, not the cost of goods.
-  await expectDashboardAmount(page, 'Bar Money Left', expected.barSales - expected.stockPurchaseCost);
+  await expectDashboardAmount(page, /Bar left for [^\n]+/, expected.barSales - expected.stockPurchaseCost);
   // The last headline tile is the reserve's balance, a link to its page; the bar's profit lives in its glance card.
   await expectDashboardAmount(page, 'In the reserve', 0);
   await expect(page.locator('#main-content a[href="/reserve"]')).toHaveCount(1);
@@ -1993,8 +1993,8 @@ test('MD-001 the dashboard\'s income card opens its entries, money left opens th
   await expectDashboardAmount(page, 'Bar Sales', expected.barSales);
   await main.getByRole('link', { name: /^Bar Sales/ }).click();
   await expect(page).toHaveURL(new RegExp(`/bar-money-details\\?${range}$`));
-  await expect(page.getByRole('heading', { name: 'Bar Money Left calculation', level: 1 })).toBeVisible();
-  await expectDashboardAmount(page, 'Bar Money Left', expected.barSales - expected.stockPurchaseCost);
+  await expect(page.getByRole('heading', { name: 'Bar left calculation', level: 1 })).toBeVisible();
+  await expectDashboardAmount(page, /Bar left for [^\n]+/, expected.barSales - expected.stockPurchaseCost);
   await expectDashboardAmount(page, 'Total deductions', expected.stockPurchaseCost);
   await page.getByRole('region', { name: 'Day by day' }).getByRole('button', { name: /^Best day · / }).click();
   await expect(page.locator(`#money-day-${today}-panel`)).toContainText(`${products[purchase.product].name} × ${purchase.quantity}`);

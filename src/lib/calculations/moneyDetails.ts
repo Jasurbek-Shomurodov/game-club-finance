@@ -6,7 +6,8 @@ import {
   STOCK_PURCHASE_DEDUCTION_START_DATE,
   buildBarSummary,
   stockPurchaseCostOf,
-  type BarSalesRow,
+  type BarBridgeLine,
+  type BarSummaryStockRow,
   type StockPurchaseCostRow,
 } from './barSummary';
 import {
@@ -71,6 +72,11 @@ export interface MoneyDetails {
   rows: MoneyDetailRow[];
   /** Absent: the headline adds up the rows (Game Club money). */
   totals?: MoneyDetailsTotals;
+  /**
+   * The bar's "From profit to money left" for the range (`buildBarSummary`'s
+   * `bridge`), ending in `totals.moneyLeft`. Absent for the game club.
+   */
+  bridge?: BarBridgeLine[];
 }
 
 export type MoneyDetailCashRow = DailyCashRow;
@@ -96,7 +102,8 @@ export interface MoneyDetailExpenseRow {
   paid_from_reserve?: boolean | null;
 }
 
-export interface MoneyDetailStockRow extends BarSalesRow {
+/** A day's stock count total; `bar_cost` (the cost of the goods sold) gives the bridge its profit. */
+export interface MoneyDetailStockRow extends BarSummaryStockRow {
   date: string;
 }
 
@@ -296,5 +303,6 @@ export function buildBarMoneyDetails(
       deductionsByKind: { purchase: bar.purchases, expense: bar.paidByBar, reserve: bar.reserveNet },
       moneyLeft: bar.moneyLeft,
     },
+    bridge: bar.bridge,
   };
 }

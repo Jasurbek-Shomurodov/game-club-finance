@@ -34,6 +34,22 @@ describe('DashboardSkeleton', () => {
     expect(html).not.toContain('2xl:grid-cols-5');
   });
 
+  it('draws the bar flow card with its bridge from profit to money left, the game club card without', async () => {
+    const { FlowCardSkeleton } = await import('./DashboardSkeleton');
+    const rows = (html: string) => (html.match(/h-3 w-40 max-w-\[60%\] bg-gray-100/g) ?? []).length;
+    expect(rows(render(<FlowCardSkeleton bridge />))).toBe(3);
+    expect(rows(render(<FlowCardSkeleton />))).toBe(0);
+    expect(rows(render(<DashboardSkeleton />))).toBe(3);
+  });
+
+  it('gives the bar card\'s first figure one line for "In the bar till now", the game club card none', async () => {
+    const { FlowCardSkeleton } = await import('./DashboardSkeleton');
+    const tillNow = (html: string) => (html.match(/data-skeleton="till-now"/g) ?? []).length;
+    expect(tillNow(render(<FlowCardSkeleton bridge />))).toBe(1);
+    expect(tillNow(render(<FlowCardSkeleton />))).toBe(0);
+    expect(tillNow(render(<DashboardSkeleton />))).toBe(1);
+  });
+
   it('gives each trend chart a headline per side, the income trend with its change lines', () => {
     const figures = (html: string) => (html.match(/h-8 w-44/g) ?? []).length;
     const changes = (html: string) => (html.match(/h-3 w-40 max-w-full bg-gray-100/g) ?? []).length;

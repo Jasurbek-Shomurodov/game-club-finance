@@ -74,6 +74,7 @@ export function MoneyFlowSankeys({
   const t = useTranslations('financialAnalysis');
   const td = useTranslations('dashboard');
   const tCategories = useTranslations('expenses.categories');
+  const tb = useTranslations('bar');
   // The trail stays set while its dialog closes, so the content does not vanish mid-animation.
   const [drillTrail, setDrillTrail] = useState<DrillTarget[]>([]);
   const [drillOpen, setDrillOpen] = useState(false);
@@ -92,7 +93,7 @@ export function MoneyFlowSankeys({
   }, [t, tCategories]);
   const drillNames: Record<string, string> = {
     [GAME_CLUB_LEFT]: t('drill.gameClubLeft'),
-    [BAR_LEFT]: t('drill.barLeft'),
+    [BAR_LEFT]: tb('profit'),
     [PAID_FROM_GAME_CLUB]: t('paidFromGameClub'),
     [PAID_FROM_BAR]: t('paidFromBar'),
     [NO_COMMENT]: t('drawerNoComment'),

@@ -10,6 +10,7 @@ import { loadBarMoneyDetails } from '@/lib/usecases/moneyDetails';
 
 export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { requestedFrom?: string; requestedTo?: string }) {
   const t = useTranslations('dashboard');
+  const tb = useTranslations('bar');
 
   // Rows carry keys, not translated text, so switching language never refetches.
   // The headline is the range's totals in one pass (MD-R08), carried beside the rows.
@@ -24,8 +25,8 @@ export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { re
     [],
   );
   const tillNow = useMemo(
-    () => ({ label: t('barTillNow'), load: loadTillNow, href: (range: DateRange) => reportsHref(range) }),
-    [loadTillNow, t],
+    () => ({ label: tb('tillNow'), load: loadTillNow, href: (range: DateRange) => reportsHref(range) }),
+    [loadTillNow, tb],
   );
 
   return (
@@ -37,8 +38,8 @@ export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { re
       tillNow={tillNow}
       labels={{
         title: t('barMoneyCalculation'),
-        resultLabel: t('barMoneyLeft'),
-        resultDescription: t('barMoneyLeftDesc'),
+        // One name on every screen: "Bar left for {period}" (docs/plans/one-bar-use-case.md).
+        resultLabel: (period) => tb('leftForPeriod', { period }),
         collectedLabel: t('barSales'),
         deductionsLabel: t('totalDeductions'),
         deductionsHint: `${t('stockPurchases')} + ${t('expenses')}`,

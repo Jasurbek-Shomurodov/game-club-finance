@@ -133,6 +133,8 @@ export interface ButtonLinkProps extends Omit<LinkProps, 'className'> {
   className?: string;
   children: ReactNode;
   'aria-label'?: string;
+  /** The tooltip shown on hover, as on `Button`. */
+  title?: string;
   /** `_blank` (or any target but `_self`) opens outside the app, as a plain link with a safe `rel`. */
   target?: HTMLAttributeAnchorTarget;
   rel?: string;
@@ -169,6 +171,7 @@ export function ButtonLink({
         rel={rel ?? (target === '_blank' ? 'noopener noreferrer' : undefined)}
         download={download}
         aria-label={rest['aria-label']}
+        title={rest.title}
         onClick={rest.onClick}
         className={buttonClassName({ variant, size, fullWidth, className })}
       >

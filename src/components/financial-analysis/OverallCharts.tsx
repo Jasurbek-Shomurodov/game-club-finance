@@ -252,6 +252,7 @@ export function CumulativeProfitChart({ rows, granularity, locale, currency, car
   card: AnalysisCardProps;
 }) {
   const t = useTranslations('financialAnalysis');
+  const tb = useTranslations('bar');
   const gradientId = useId().replace(/:/g, '');
   const labels = periodLabels(granularity, locale);
   const points = useMemo(() => rows.map((row) => ({ ...row, iso: row.period })), [rows]);
@@ -260,7 +261,7 @@ export function CumulativeProfitChart({ rows, granularity, locale, currency, car
   const { zoomed, mobile } = chart;
   const sides = [
     { key: 'gameClubCumulative', left: 'gameClubLeft', label: t('drill.gameClubLeft'), color: chartColors.club },
-    { key: 'barCumulative', left: 'barLeft', label: t('drill.barLeft'), color: chartColors.orange },
+    { key: 'barCumulative', left: 'barLeft', label: tb('profit'), color: chartColors.orange },
   ] as const;
   const series: ChartLegendItem[] = sides.map((side, index) => ({ key: side.key, label: side.label, color: side.color, swatch: index === 0 ? 'square' : 'line' }));
   const { legend, shown, opacity, hidden } = useChartLegend(t('cumulativeTitle'), series);

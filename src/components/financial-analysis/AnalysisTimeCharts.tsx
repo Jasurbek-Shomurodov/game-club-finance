@@ -178,11 +178,12 @@ export function DailyFlowChart({ data, locale, currency, card }: { data: DailyAn
  */
 export function MonthlyTrendChart({ data, locale, currency, card }: { data: MonthlyAnalysisRow[]; locale: string; currency: string; card: AnalysisCardProps }) {
   const t = useTranslations('financialAnalysis');
+  const tb = useTranslations('bar');
   const names: Record<string, string> = {
     gameClubIncome: t('gameClubIncome'),
     gameClubLeft: t('drill.gameClubLeft'),
     barSales: t('barSales'),
-    barLeft: t('drill.barLeft'),
+    barLeft: tb('profit'),
   };
   const monthTitle = (month: string) => formatYearMonth(month.slice(0, 7), locale);
   const rows = useMemo(() => data.map((row) => ({ ...row, iso: `${row.month.slice(0, 7)}-01` })), [data]);

@@ -28,8 +28,7 @@ export default function GameClubMoneyDetailsPage({ requestedFrom, requestedTo }:
       loadDetails={loadDetails}
       labels={{
         title: t('gameClubMoneyCalculation'),
-        resultLabel: t('totalMoneyLeft'),
-        resultDescription: t('totalMoneyLeftDesc'),
+        resultLabel: () => t('totalMoneyLeft'),
         collectedLabel: t('totalCollected'),
         deductionsLabel: t('expensesAndReserveMoves'),
         emptyLabel: t('noGameClubMoneyData'),

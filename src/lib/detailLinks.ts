@@ -1,3 +1,4 @@
+import type { BarBridgeKey } from '@/lib/calculations/barSummary';
 import type { MoneyCheck } from '@/lib/calculations/moneyChecks';
 
 /**
@@ -108,6 +109,41 @@ export function stockPurchaseHref(product: { id: string; shortfall?: number }): 
 /** Purchases recorded on one day, in the purchase history below the form. */
 export function purchaseHistoryHref(day: string): string {
   return `/stock-purchase?${new URLSearchParams({ period: 'day', day }).toString()}`;
+}
+
+/** Purchases recorded in a period, in the purchase history below the form. */
+export function purchaseHistoryRangeHref(range: DateRange): string {
+  return `/stock-purchase?${new URLSearchParams({ period: 'range', from: range.from, to: range.to }).toString()}`;
+}
+
+/**
+ * What each line of the bar's bridge from profit to money left opens
+ * (`buildBarSummary`'s `bridge`), for a period: profit its month's Financial
+ * Analysis (only when the period is within one month), the stock line the
+ * period's purchases, the reserve-paid expenses Reports' bar expenses, the
+ * reserve line the reserve's ledger, collected money its ledger, and money left
+ * the bar money details. A line whose page the member may not open
+ * (`canOpen(path)`) stays plain; so does money left with `moneyLeft: false` (on
+ * the bar money details page itself).
+ */
+export function barBridgeLinks(
+  range: DateRange,
+  canOpen: (path: string) => boolean,
+  { moneyLeft = true }: { moneyLeft?: boolean } = {},
+): Partial<Record<BarBridgeKey, string>> {
+  const purchases = purchaseHistoryRangeHref(range);
+  const candidates: Partial<Record<BarBridgeKey, string>> = {
+    profit: range.from.slice(0, 7) === range.to.slice(0, 7) ? financialAnalysisHref(range.from.slice(0, 7)) : undefined,
+    stockNotSold: purchases,
+    soldFromEarlierStock: purchases,
+    reservePaidExpenses: reportsHref(range, { category: 'expense', source: 'bar' }),
+    collectedPaid: collectedHref(range),
+    reserveNet: reserveHistoryHref(),
+    moneyLeft: moneyLeft ? moneyDetailsHref('bar', range) : undefined,
+  };
+  return Object.fromEntries(
+    Object.entries(candidates).filter(([, href]) => href && canOpen(href.split('?')[0])),
+  ) as Partial<Record<BarBridgeKey, string>>;
 }
 
 /** Financial Analysis for a month (`YYYY-MM`). */

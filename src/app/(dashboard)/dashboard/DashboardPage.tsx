@@ -2,7 +2,7 @@
 
 // Route: /
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDownRight,
   ArrowRight,
@@ -17,7 +17,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cn, yearMonthParam } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
-import { capitalizeFirst, formatDateShort, formatDollars, formatYearMonth } from '@/lib/formatters';
+import { capitalizeFirst, formatDateShort, formatDollars, formatPeriodName, formatYearMonth } from '@/lib/formatters';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
   AmountCard,
@@ -31,6 +31,7 @@ import {
   PageHeader,
   SectionHeading,
   StatTile,
+  StatTileRow,
   toneForAmount,
   type MetricTone,
 } from '@/components/PresentationFoundation';
@@ -62,7 +63,10 @@ import {
   markPerformanceRpcMissing,
   shouldTryPerformanceRpc,
 } from '@/lib/supabase/performanceRpc';
-import { closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { barBridgeLinks, closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { BarBridge } from '@/components/bar/BarBridge';
+import { loadBarTillNow } from '@/lib/usecases/bar';
+import { useClubQuery } from '@/lib/useClubQuery';
 import { expenseTotalsByCategory, periodProgress, valuesByDate } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 import { DashboardDayDetails } from '@/components/dashboard/DashboardDayDetails';
@@ -91,7 +95,8 @@ const DailySalesLineChart = dynamic(
 
 /** A few figures for one side, under its money-flow Sankey; each opens the records behind it. */
 function FlowFigures({ items, loading }: {
-  items: Array<{ label: string; amount: number; currency: string; tone?: MetricTone; helper?: string; href?: string }>;
+  /** `rows`: lines under a figure that open something of their own (`StatTileRow`). */
+  items: Array<{ label: string; amount: number; currency: string; tone?: MetricTone; helper?: string; href?: string; rows?: ReactNode }>;
   loading: boolean;
 }) {
   return (
@@ -106,6 +111,7 @@ function FlowFigures({ items, loading }: {
             label={<span className={cn(item.helper && 'pr-7')}>{item.label}</span>}
             tone={loading ? 'muted' : item.tone}
             value={loading ? '—' : <MetricMoney amount={item.amount} currency={item.currency} />}
+            rows={loading ? undefined : item.rows}
             className="h-full"
           />
           {item.helper && (
@@ -190,6 +196,7 @@ export default function DashboardPage({
   const tc = useTranslations('common');
   const tf = useTranslations('financialAnalysis');
   const te = useTranslations('expenses');
+  const tb = useTranslations('bar');
   const currency = tc('currency');
 
   const fetchDashboard = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
@@ -278,6 +285,16 @@ export default function DashboardPage({
   const reserveKnown = !reserveQuery.error && reserveQuery.reserve.supported;
   // At the end of reserveDate, and the month's moves through it (reserveDate is always in `month`).
   const { on: reserveHoldings, monthMoves: reserveMoves } = reserveQuery.reserve;
+
+  // "In the bar till now" under the bar's money left, only in the running month (a past month's
+  // card is that month's alone): the use case Reports and the bar money details read, on its own,
+  // so a slow or failed read never holds up the page; unknown, the line is left out.
+  const loadTillNow = useMemo(
+    () => (selectedClubId && isCurrentMonth ? () => loadBarTillNow(createClient(), selectedClubId, businessToday) : null),
+    [businessToday, isCurrentMonth, selectedClubId],
+  );
+  const tillNowQuery = useClubQuery<number | null>(loadTillNow, null);
+  const barTillNow = isCurrentMonth && !tillNowQuery.loading ? tillNowQuery.data : null;
 
   useEffect(() => {
     if (loading || renderCharts) return;
@@ -435,6 +452,19 @@ export default function DashboardPage({
     [ledgers.expenseRows, categoryLabel, totals.barCost, tf],
   );
   const monthProgress = periodProgress(range, businessToday);
+
+  // The bar's three figures by one name on every screen (docs/plans/one-bar-use-case.md).
+  const barPeriod = formatPeriodName(range.from, range.to, locale);
+  const barBridgeLinksForMonth = barBridgeLinks(range, (path) => Boolean(pathIfAllowed(path)));
+  const barTillNowRow = barTillNow !== null ? (
+    <StatTileRow
+      label={tb('tillNow')}
+      value={<MetricMoney amount={barTillNow} currency={currency} />}
+      // Its breakdown lives on Reports (the card's dialog), as on the bar money details page.
+      href={pathIfAllowed('/reports') && reportsHref(range)}
+      ariaLabel={`${tb('tillNow')}: ${formatCurrency(barTillNow)} ${currency}`}
+    />
+  ) : undefined;
 
   const detailsLink = (href: string) => (
     <ButtonLink href={href} variant="ghost" size="sm" iconRight={<ArrowRight size={15} aria-hidden="true" />}>
@@ -597,6 +627,7 @@ export default function DashboardPage({
                   today={businessToday}
                   income={totals.barSales}
                   profit={totals.barProfit}
+                  profitLabel={tb('profit')}
                   spending={barSpending}
                   currency={currency}
                   locale={locale}
@@ -612,7 +643,7 @@ export default function DashboardPage({
           {loading ? (
             <div className="grid gap-3 2xl:grid-cols-2" role="status" aria-label={t('loading')}>
               <FlowCardSkeleton />
-              <FlowCardSkeleton />
+              <FlowCardSkeleton bridge />
             </div>
           ) : (
             <MoneyFlowSankeys
@@ -645,15 +676,27 @@ export default function DashboardPage({
                 description: tf('flowDesc'),
                 action: barDetailsHref ? detailsLink(barDetailsHref) : undefined,
                 footer: (
-                  <FlowFigures
-                    loading={loading}
-                    items={[
-                      { href: barDetailsHref, label: t('barMoneyLeft'), helper: t('barMoneyLeftDesc'), amount: totals.barIncome, currency, tone: toneForAmount(totals.barIncome) },
-                      { href: isCurrentMonth ? productsHref : pathIfAllowed('/closing-stock') && closingStockHref(range.to), label: t('inventoryValue'), helper: inventoryNote, amount: totals.inventoryValue, currency },
-                      { label: t('averageDailyIncome'), helper: t('averageDailyBarIncomeDesc'), amount: averageBarIncome, currency },
-                      { label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
-                    ]}
-                  />
+                  <>
+                    {/* From the profit the Sankey ends in to the money left the first figure shows: the same rows, one bar function. */}
+                    <BarBridge className="mt-4" lines={data.bar.bridge} period={barPeriod} links={barBridgeLinksForMonth} />
+                    <FlowFigures
+                      loading={loading}
+                      items={[
+                        {
+                          href: barDetailsHref,
+                          label: capitalizeFirst(tb('leftForPeriod', { period: barPeriod }), locale),
+                          helper: barTillNowRow ? `${tb('leftHint')}.\n\n${tb('tillNow')}: ${tb('tillHint')}.` : `${tb('leftHint')}.`,
+                          amount: totals.barIncome,
+                          currency,
+                          tone: toneForAmount(totals.barIncome),
+                          rows: barTillNowRow,
+                        },
+                        { href: isCurrentMonth ? productsHref : pathIfAllowed('/closing-stock') && closingStockHref(range.to), label: t('inventoryValue'), helper: inventoryNote, amount: totals.inventoryValue, currency },
+                        { label: t('averageDailyIncome'), helper: t('averageDailyBarIncomeDesc'), amount: averageBarIncome, currency },
+                        { label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
+                      ]}
+                    />
+                  </>
                 ),
               }}
             />

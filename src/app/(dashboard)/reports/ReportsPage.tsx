@@ -77,10 +77,10 @@ import {
   getDashboardRange,
   type ExpenseRow,
 } from '@/lib/calculations/dashboardMetrics';
-import { formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatTime, formatYearMonth } from '@/lib/formatters';
+import { capitalizeFirst, formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatPeriodName, formatTime } from '@/lib/formatters';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { requestDailyCashDeletion } from '@/lib/dailyCashApi';
-import { cn, monthRange } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -337,6 +337,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const tex = useTranslations('expenses');
   const tg = useTranslations('glance');
   const tor = useTranslations('ownerReserve');
+  const tb = useTranslations('bar');
   const { locale } = useAppLocale();
   const { selectedClubId, businessDayStartHour, role, featureAccess, enabledPaymentMethods } = useClub();
   const hasReportsAccess = canAccessFeature(role, featureAccess, 'reports');
@@ -560,7 +561,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // Summary and payment-method cards always describe the whole period: a category
   // filter narrows only the closeout table, so it cannot zero out bar sales or
   // stock purchases in the "left" figures. Stock collected bar money paid never
-  // left the bar till: a day's "Bar left" leaves it out (`buildPeriodMoneyReport`).
+  // left the bar till: a day's "Bar till for the day" leaves it out (`buildPeriodMoneyReport`).
   const { report } = reportRows;
   /**
    * The methods of each income entry that are in the reserve, by entry id:
@@ -732,15 +733,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     tillBalance: reportRows.tillBalance,
     barTillOnDay: reportRows.barTill.onBalanceDay,
   }), [businessToday, paymentCardData, range, reportRows.barTill.onBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
-  /** The period as one label: a day, or its first and last days. */
-  const periodLabel = range.from === range.to
-    ? formatDateOnly(range.from, locale)
-    : `${formatDateOnly(range.from, locale)} – ${formatDateOnly(range.to, locale)}`;
-  /** The period as "In the bar till now"'s second line ("Bar left for {period}") names it: the month when it is one whole month ("December 2026"), else its days. */
-  const periodMonth = monthRange(range.from.slice(0, 7));
-  const barPeriodLabel = range.from === periodMonth.from && range.to === periodMonth.to
-    ? formatYearMonth(range.from.slice(0, 7), locale)
-    : periodLabel;
+  /** The period as "Bar left for {period}" names it on every screen: the month when it is one whole month ("December 2026"), else its days. */
+  const barPeriodLabel = formatPeriodName(range.from, range.to, locale);
   /** The bar till today, as the Collect form shows it; null when it could not be read. */
   const barTillNow = reportRows.barTill.now;
   /** "In the bar till now" tapped: what the till is made of (REP-R88). */
@@ -1559,16 +1553,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             </ButtonLink>
           )}
           {figures.barExpenses > 0 && dayFigureButton(day.date, 'barExpenses', <>{t('bar')} · {t('expenses')} <Money amount={figures.barExpenses} currency={null} className="text-gray-900" /></>)}
-          {/* What the bar kept that day: its sales less the stock bought and its expenses; bar money, never the day total. */}
+          {/* What went into the bar till that day (REP-R89): its sales less what bar cash paid; spending from collected bar money is
+              left out, so it is named apart from "Bar left for {period}" (the period rule). Bar money, never the day total. */}
           {bar && (bar.barSales > 0 || bar.barPurchases > 0 || bar.barExpenses > 0) && (
             <ButtonLink
               variant="ghost"
               size="sm"
               className="min-h-7 gap-1.5 px-2 text-xs font-medium text-gray-600"
               href={moneyDetailsHref('bar', { from: day.date, to: day.date })}
+              title={tb('tillForDayHint')}
               onClick={(event) => event.stopPropagation()}
             >
-              {t('barLeft')} <Money amount={bar.barLeft} currency={null} className={amountToneClassName(bar.barLeft)} />
+              {tb('tillForDay')} <Money amount={bar.barLeft} currency={null} className={amountToneClassName(bar.barLeft)} />
             </ButtonLink>
           )}
           {paymentCards.filter((card) => left[card.method] !== 0).map(({ method, icon: Icon, label }) => (
@@ -1907,11 +1903,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               loading={loading}
               href={barTillNow !== null ? undefined : moneyDetailsHref('bar', range)}
               onClick={barTillNow !== null ? () => setBarTillOpen(true) : undefined}
-              label={barTillNow !== null ? t('barTillNow') : t('barLeft')}
+              label={barTillNow !== null ? tb('tillNow') : capitalizeFirst(tb('leftForPeriod', { period: barPeriodLabel }), locale)}
               value={barTillNow ?? report.barLeft}
               icon={Banknote}
               tone={barTillNow !== null ? 'default' : toneForAmount(report.barLeft, 'default')}
-              helper={barTillNow !== null ? <>{t('barLeftForPeriod', { period: barPeriodLabel })}: <Money amount={report.barLeft} /></> : undefined}
+              helper={barTillNow !== null ? <>{capitalizeFirst(tb('leftForPeriod', { period: barPeriodLabel }), locale)}: <Money amount={report.barLeft} /></> : undefined}
             />
           </section>
 
@@ -2113,6 +2109,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         clubId={selectedClubId}
         today={businessToday}
         till={barTillNow ?? 0}
+        range={range}
         periodLabel={barPeriodLabel}
         periodLeft={report.barLeft}
         periodHref={moneyDetailsHref('bar', range)}

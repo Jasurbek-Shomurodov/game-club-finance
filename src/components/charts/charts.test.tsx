@@ -235,6 +235,17 @@ describe('SideGlanceCard', () => {
     expect(html).toContain('Profit kept');
   });
 
+  it('names the bar\'s profit "Bar profit" on the card and in the ring, as on every other screen', () => {
+    const html = render(
+      <SideGlanceCard side="bar" title="Bar" icon={Monitor} iconClassName="" color="red" yearMonth="2026-11"
+        range={{ from: '2026-11-01', to: '2026-11-30' }} through="2026-11-03" today="2026-11-03"
+        values={new Map([['2026-11-01', 400]])} profitLabel="Bar profit"
+        income={400} profit={100} spending={[{ key: 'barCost', label: 'Goods cost', value: 300 }]} currency="UZS" locale="en" />,
+    );
+    expect(html).toContain('Bar profit');
+    expect(html).not.toContain('Profit kept');
+  });
+
   it('keeps the true income in the donut centre in a loss month', () => {
     const html = render(
       <SideGlanceCard side="game_club" title="Game Club" icon={Monitor} iconClassName="" color="red" yearMonth="2026-11"

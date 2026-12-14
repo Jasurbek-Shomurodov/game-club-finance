@@ -109,7 +109,8 @@ function oldBarLoadRows(createClient: () => SupabaseClient) {
     // come from their own RPC (empty before 156), so they apply here too.
     const [stockRes, purchaseRes, expenseRes] = await Promise.all([
       fetchAllRows<MoneyDetailStockRow>(() => inRangeQuery(
-        supabase.from('daily_stock_counts').select('date,bar_income').eq('club_id', clubId).order('date', { ascending: true }).order('id', { ascending: true }),
+        // The fallback also reads bar_cost since the bar bridge (MD-R24) needs the profit; the rows are unchanged.
+        supabase.from('daily_stock_counts').select('date,bar_income,bar_cost').eq('club_id', clubId).order('date', { ascending: true }).order('id', { ascending: true }),
         from,
         to,
       )),

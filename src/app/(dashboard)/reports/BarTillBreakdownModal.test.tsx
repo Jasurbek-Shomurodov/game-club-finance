@@ -56,12 +56,42 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain('Adjustment');
   });
 
-  it('links the picked period\'s own bar money left to its bar money details', () => {
+  it('links the picked period\'s own bar money left to its bar money details while its bridge is unknown', () => {
     const html = render();
     expect(html).toContain(`href="${periodHref.replace(/&/g, '&amp;')}"`);
-    expect(text(html)).toContain(`December 2026: ${formatCurrency(-1_988_374)}`);
+    expect(text(html)).toContain(`Bar left for December 2026: ${formatCurrency(-1_988_374)}`);
+    expect(text(html)).not.toContain('From profit to money left');
     // No collected line, no link to collected money.
     expect(html).not.toContain('href="/collected');
+  });
+
+  it('shows the period from its profit to the money left the card shows, the last line opening its details', () => {
+    const html = render({
+      periodLeft: 1_589_862,
+      bridge: [
+        { key: 'profit', amount: 3_273_611 },
+        { key: 'stockNotSold', amount: -1_683_749 },
+        { key: 'moneyLeft', amount: 1_589_862 },
+      ],
+      bridgeLinks: { stockNotSold: '/stock-purchase?period=range&from=2026-12-01&to=2026-12-31' },
+    });
+    const shown = text(html);
+    const order = ['From profit to money left', 'Bar profit', 'Stock bought, not sold yet', 'Bar left for December 2026']
+      .map((label) => shown.indexOf(label));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(shown).toContain(formatCurrency(3_273_611));
+    expect(shown).toContain(formatCurrency(-1_683_749));
+    expect(shown).toContain(formatCurrency(1_589_862));
+    expect(html).toContain(`href="${periodHref.replace(/&/g, '&amp;')}"`);
+    expect(html).toContain('href="/stock-purchase?period=range&amp;from=2026-12-01&amp;to=2026-12-31"');
+    // The bridge's last line is the period link; no second button repeats it.
+    expect(shown).not.toContain(`Bar left for December 2026: ${formatCurrency(1_589_862)}`);
+  });
+
+  it('holds the bridge\'s place while it loads', () => {
+    const shown = text(render({ bridgeLoading: true }));
+    expect(shown).not.toContain('Bar left for December 2026');
   });
 
   it('adds back stock bought after the last count and links collected money when some was collected', () => {

@@ -55,12 +55,13 @@ import {
 import { ShareBar } from '@/components/charts/ShareBar';
 import { chartColors, paymentMethodColor } from '@/components/dashboard/ChartCard';
 import { MoneyDetailsSkeleton } from './MoneyDetailsSkeleton';
+import { BarBridge } from '@/components/bar/BarBridge';
 import { SIDE_ICONS } from '@/components/sideIcons';
-import { formatCurrency, formatDateShort, formatNumber } from '@/lib/formatters';
+import { capitalizeFirst, formatCurrency, formatDateShort, formatNumber, formatPeriodName } from '@/lib/formatters';
 import { canAccessPath } from '@/lib/permissions';
 import { scrollBehavior } from '@/lib/scroll';
 import { cn, isoDateParam } from '@/lib/utils';
-import { moneyDetailLineHref, rangeThrough, type DateRange } from '@/lib/detailLinks';
+import { barBridgeLinks, moneyDetailLineHref, rangeThrough, type DateRange } from '@/lib/detailLinks';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { summarizeMoneyDetailRows } from '@/lib/calculations/moneyDetailsSummary';
@@ -81,8 +82,8 @@ export interface MoneyDetailsPageProps {
   loadDetails: (clubId: string, from: string, to: string) => Promise<MoneyDetails>;
   labels: {
     title: string;
-    resultLabel: string;
-    resultDescription: string;
+    /** The headline's name for the period shown (`formatPeriodName`), as in "Bar left for December 2026". */
+    resultLabel: (period: string) => string;
     collectedLabel: string;
     deductionsLabel: string;
     deductionsHint?: string;
@@ -246,6 +247,10 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
   const tillNowQuery = useClubQuery<number | null>(fetchTillNow, null);
   // Hidden while it loads, so another club's figure never shows after a switch.
   const tillNowAmount = tillNowQuery.loading ? null : tillNowQuery.data;
+  // Capitalized: in Uzbek the label starts with the period ("dekabr 2026 uchun …").
+  const resultLabel = capitalizeFirst(labels.resultLabel(formatPeriodName(range.from, range.to, locale)), locale);
+  // The bar's "From profit to money left" (MD-R24): the range's own lines, ending in the headline.
+  const bridge = details.data.bridge;
 
   function updateRange(next: { from: string; to: string }) {
     setPickedRange(next);
@@ -347,17 +352,17 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
       ) : null}
 
       {loading ? (
-        <SkeletonStatus><MoneyDetailsSkeleton tillNow={Boolean(tillNow)} /></SkeletonStatus>
+        <SkeletonStatus><MoneyDetailsSkeleton tillNow={Boolean(tillNow)} bridge={variant === 'bar'} /></SkeletonStatus>
       ) : error ? null : rows.length === 0 ? (
         <Card><EmptyState icon={CalendarDays} title={labels.emptyLabel} /></Card>
       ) : (
         <>
           {/* One headline number, then the two figures it is made of: the range's (the bar's in one pass, MD-R08), explained by the days listed below, so they stay plain. */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Card as="section" className="sm:col-span-2 lg:col-span-1" aria-label={labels.resultLabel}>
+            <Card as="section" className="sm:col-span-2 lg:col-span-1" aria-label={resultLabel}>
               <div className="flex items-center gap-2">
                 <IconChip icon={Wallet} tone={negativeTotal ? 'danger' : 'success'} size="sm" />
-                <p className="min-w-0 break-words text-sm font-medium text-gray-500">{labels.resultLabel}</p>
+                <p className="min-w-0 break-words text-sm font-medium text-gray-500">{resultLabel}</p>
               </div>
               <p className={cn('mt-2 break-words text-2xl font-bold leading-none tracking-tight tabular-nums sm:text-3xl', negativeTotal ? 'text-danger-600' : 'text-success-600')}>
                 <Money amount={summary.moneyLeft} currencyClassName="text-sm tracking-normal text-gray-500" />
@@ -374,7 +379,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                 label={labels.collectedLabel}
                 locale={locale}
                 parts={[
-                  { key: 'left', label: labels.resultLabel, value: summary.moneyLeft, color: chartColors.success },
+                  { key: 'left', label: resultLabel, value: summary.moneyLeft, color: chartColors.success },
                   { key: 'deductions', label: labels.deductionsLabel, value: summary.deductions, color: chartColors.danger },
                 ]}
               />
@@ -402,6 +407,18 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
               ) : labels.deductionsHint}
             />
           </div>
+
+          {bridge && bridge.length > 0 && (
+            // BarBridge is its own labelled section.
+            <Card>
+              <BarBridge
+                lines={bridge}
+                period={formatPeriodName(range.from, range.to, locale)}
+                // Money left is the headline above, so its line stays plain here.
+                links={barBridgeLinks(range, (path) => Boolean(linkIfAllowed(path)), { moneyLeft: false })}
+              />
+            </Card>
+          )}
 
           {/* Day by day: the best, weakest and average day, then money in against money out. */}
           <Card as="section" aria-label={t('dayByDay')}>
