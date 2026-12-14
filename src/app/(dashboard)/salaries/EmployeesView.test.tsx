@@ -26,7 +26,7 @@ function figures(carriedIn: number): SalaryEmployeeFigures {
   return {
     ...EMPTY_SALARY_EMPLOYEE_FIGURES,
     balance: closing,
-    month: { ...EMPTY_SALARY_EMPLOYEE_FIGURES.month, earnings, carriedIn, closing },
+    month: { ...EMPTY_SALARY_EMPLOYEE_FIGURES.month, earnings, carriedIn, closing, left: earnings.earned - earnings.paid },
   };
 }
 

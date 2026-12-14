@@ -49,6 +49,8 @@ import {
  */
 
 const TODAY = '2026-11-20';
+/** An amount in whole sums as `formatCurrency` shows it (half away from zero). */
+const shownWhole = (amount: number) => (Math.sign(amount) * Math.round(Math.abs(amount))) || 0;
 const club = 'club';
 const person = (id: string, name: string, joined_on: string, deleted_at: string | null = null): SalaryEmployee => ({ id, club_id: club, name, job_title: 'Admin', joined_on, deleted_at });
 const rate = (id: string, employee_id: string, effective_date: string, fields: Partial<SalaryRate> = {}): SalaryRate => ({
@@ -267,6 +269,12 @@ function expectSameFigures(data: SalaryLedger, today: string, employeeId?: strin
     expect(figures.balance).toBe(card.totalBalance);
     expect(figures.month.carriedIn).toBe(card.carried);
     expect(figures.month.closing).toBe(card.balance);
+    // What the month alone left (SAL-R82): the shown carried-in plus it is the shown month balance, which in the
+    // business month is the shown balance (the record form's tile), and it is the month's earned − paid, whole sums apart.
+    expect(figures.month.left).toBe(shownWhole(card.balance) - shownWhole(card.carried));
+    expect(shownWhole(card.carried) + figures.month.left).toBe(shownWhole(figures.month.closing));
+    expect(Math.abs(figures.month.left - (card.earnings.earned - card.earnings.paid))).toBeLessThan(2);
+    expect(shownWhole(figures.month.closing)).toBe(shownWhole(figures.balance));
     expect(figures.loans.outstanding).toBe(card.loanLeft);
     expect(figures.month.advancesPaid).toBe(card.advanced);
     expect((['game_club', 'bar'] as const).map((source) => ({ source, amount: figures.month.paidBySource[source] }))).toEqual(card.paidSources);
@@ -348,6 +356,20 @@ describe('buildSalaryOverview: the page figures, unchanged (golden test)', () =>
     expectSameFigures(ledger, '2026-11-01');
     expectSameFigures(ledger, '2026-10-31', 'bobur');
     expectSameFigures({ ...ledger, employees: [person('later', 'Later', '2027-01-01')], rates: [rate('r-later', 'later', '2027-01-01')], entries: [] }, TODAY);
+  });
+
+  it('a month paid ahead of what it earned left a negative amount, and the carried-in amount still adds up to the balance (SAL-R82)', () => {
+    // Joined 21 October at 100 000 a day: October earned 1 100 000 and carried it into November; by 5 November it
+    // earned 500 000 and was paid 800 000, so November alone left −300 000 and the balance is 800 000.
+    const data: SalaryLedger = {
+      ...ledger,
+      employees: [person('ahead', 'Ahead', '2026-10-21')],
+      rates: [rate('r-ahead', 'ahead', '2026-10-21')],
+      entries: [entry('ahead', '2026-11-03', 'payment', 800_000)],
+    };
+    const { month } = buildSalaryOverview(data, { throughDate: '2026-11-05' }).byEmployee.ahead;
+    expect(month).toMatchObject({ carriedIn: 1_100_000, left: -300_000, closing: 800_000 });
+    expect(month.earnings).toMatchObject({ earned: 500_000, paid: 800_000 });
   });
 
   it('an empty ledger has nothing earned, owed or paid', () => {

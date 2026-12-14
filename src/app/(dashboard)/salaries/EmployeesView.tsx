@@ -128,6 +128,8 @@ function EmployeeCard({
   const totalBalance = own.balance;
   const carried = own.month.carriedIn;
   const balance = own.month.closing;
+  // What the month alone left (earned − paid) in whole sums: carried + this is the balance (SAL-R82).
+  const monthLeft = own.month.left;
   const monthLabel = formatYearMonth(month, locale);
   const balanceLabel = t(balance < 0 ? 'monthAdvance' : 'monthBalance', { month: monthLabel });
   const signed = (value: number) => `${value < 0 ? '−' : ''}${currency(Math.abs(value))}`;
@@ -291,6 +293,13 @@ function EmployeeCard({
             <div className="flex items-center justify-between gap-4 py-2 pl-3 text-xs">
               <dt className="text-gray-500">{t('loanRepaidSalaryMonth')}</dt>
               <dd className="text-right font-medium tabular-nums text-gray-700">{currency(own.month.loanRepaidFromSalary)}</dd>
+            </div>
+          )}
+          {/* With something carried in, what the month alone left (earned − paid) before the balance, as the record form shows it (SAL-R82). */}
+          {carried !== 0 && (
+            <div className="flex items-center justify-between gap-4 py-2">
+              <dt className="font-medium text-gray-700">{t(monthLeft < 0 ? 'monthLeftAdvance' : 'monthLeft', { month: monthLabel })}</dt>
+              <dd className="text-right font-semibold tabular-nums text-gray-950">{signed(monthLeft)}</dd>
             </div>
           )}
           <div className="flex items-center justify-between gap-4 pt-3">

@@ -574,6 +574,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
           employees={employees}
           figures={overview.byEmployee}
           today={today}
+          month={overview.month}
           isOwner={isOwner}
           loading={loading}
           loadError={loadError}

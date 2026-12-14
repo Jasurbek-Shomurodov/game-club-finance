@@ -91,6 +91,12 @@ export interface SalaryEmployeeMonthFigures {
   carriedIn: number;
   /** The month's closing balance (carried in + the month's balance), read as settled. */
   closing: number;
+  /**
+   * What the month alone left: its earned minus paid (negative when more was paid than earned),
+   * in whole sums as the page shows them, so the shown `carriedIn` plus this is the shown
+   * `closing` figure for figure (SAL-R82). 0 for a month with nothing in it.
+   */
+  left: number;
   /** Live payments of the month (through its last day, or the business date in the business month), by the side they came from (Game Club, Bar). */
   paidBySource: { game_club: number; bar: number };
   /** Live advances of the month, bounded the same way (part of paid). */
@@ -203,10 +209,16 @@ const NO_LOANS: EmployeeLoanTotals = { given: 0, shortagesCharged: 0, repaidFrom
 const NO_DEBT = { loans: 0, shortages: 0 };
 const NO_PAID_BY_SOURCE = { game_club: 0, bar: 0 };
 
-function employeeFigures(months: SalaryMonth[], month: string, extra: Pick<SalaryEmployeeFigures, 'loans' | 'debt'> & Omit<SalaryEmployeeMonthFigures, 'earnings' | 'carriedIn' | 'closing'>): SalaryEmployeeFigures {
+/** An amount in whole sums as `formatCurrency` shows it: half away from zero, never −0. */
+const shownWholeSums = (amount: number) => (Math.sign(amount) * Math.round(Math.abs(amount))) || 0;
+
+function employeeFigures(months: SalaryMonth[], month: string, extra: Pick<SalaryEmployeeFigures, 'loans' | 'debt'> & Omit<SalaryEmployeeMonthFigures, 'earnings' | 'carriedIn' | 'closing' | 'left'>): SalaryEmployeeFigures {
   const monthRow = months.find((row) => row.month === month);
   const balance = shownSalaryBalance(months);
   const running = salaryRunningBalances(months).find((row) => row.month === month);
+  // Whatever earlier months left, owed or advanced, carries into this month.
+  const carriedIn = running ? settledSalaryBalance(running.carriedIn) : balance;
+  const closing = running ? settledSalaryBalance(running.closing) : balance;
   return {
     months,
     totals: salaryEarnings(months),
@@ -215,9 +227,10 @@ function employeeFigures(months: SalaryMonth[], month: string, extra: Pick<Salar
     maxPayment: maxSalaryPayment(months),
     month: {
       earnings: salaryEarnings(monthRow ? [monthRow] : []),
-      // Whatever earlier months left, owed or advanced, carries into this month.
-      carriedIn: running ? settledSalaryBalance(running.carriedIn) : balance,
-      closing: running ? settledSalaryBalance(running.closing) : balance,
+      carriedIn,
+      closing,
+      // The month's earned − paid (closing − carried in), taken from the two shown figures so the three add up.
+      left: shownWholeSums(closing) - shownWholeSums(carriedIn),
       paidBySource: extra.paidBySource,
       advancesPaid: extra.advancesPaid,
       loanRepaidFromSalary: extra.loanRepaidFromSalary,

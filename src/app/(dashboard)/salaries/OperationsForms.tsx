@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
+import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
   Button,
@@ -24,7 +25,7 @@ import {
 import { KPI_BASES, salaryBalanceAfterPayment, salaryPaymentCap, settledSalaryBalance, type KpiBasis, type SalaryEmployee } from '@/lib/calculations/salaries';
 import { autoMoneySourceMove } from '@/lib/calculations/moneySourceHeld';
 import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
-import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
+import { formatCurrency, formatYearMonth, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
 import {
   capSalaryPaymentAmount,
@@ -76,6 +77,8 @@ export interface OperationsFormsProps {
   /** Each employee's salary figures from the salary overview: the balance, and what they owe on loans (209) and bar shortages (215). */
   figures: Record<string, SalaryEmployeeFigures>;
   today: string;
+  /** The club's business month (yyyy-MM) the figures' `month` part is of: the overview's month. */
+  month: string;
   isOwner: boolean;
   loading: boolean;
   loadError: boolean;
@@ -107,7 +110,7 @@ export function OperationsForms(props: OperationsFormsProps) {
 }
 
 function OperationForm({
-  dialog, employees, figures, today, isOwner, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
+  dialog, employees, figures, today, month, isOwner, loading, loadError, savingTarget, setupMode, entrySelected, selectedEmployee,
   employeeForm, setEmployeeForm, entryForm, setEntryForm, entryError, employeeError,
   onSetupModeChange, onSelectSetupEmployee, onOpenEntry, onSubmit,
 }: OperationsFormsProps & { dialog: FormDialog }) {
@@ -116,6 +119,7 @@ function OperationForm({
   const tp = useTranslations('expenses');
   const { selectedClubId, enabledPaymentMethods, role, featureAccess } = useClub();
   const { roleLabel, formKindLabel, currency } = useSalaryText();
+  const { locale } = useAppLocale();
   // "Paid from" offers what the expense form offers for a salary (212): collected money to whoever may
   // collect (169), collected bar money while it holds something on the day (201), the reserve to owners.
   const canPayFromCollected = isOwner || canAccessFeature(role, featureAccess, 'collection');
@@ -407,12 +411,34 @@ function OperationForm({
       ? settledSalaryBalance(salaryBalanceAfterPayment(own.months, typedAmount))
       : null;
     const loanKind = entryForm.kind === 'loan' || entryForm.kind === 'loan_repayment';
+    // Under the balance, this business month's part of it, from the card's own figures (SAL-R82): what the
+    // month left (earned − paid, a minus and "Advance" when more was paid), its earned and paid, and what
+    // earlier months carried in when not 0, so the lines add up to the balance as on the card.
+    const monthLabel = formatYearMonth(month, locale);
+    const { left: monthLeft, carriedIn: carried, earnings: monthEarnings } = own.month;
+    const monthDetail = balanceKnown ? (
+      <>
+        <span className="block font-medium text-gray-900">
+          {t(monthLeft < 0 ? 'monthLeftAdvance' : 'monthLeft', { month: monthLabel })}: <span className="whitespace-nowrap tabular-nums">{currency(monthLeft)}</span>
+        </span>
+        <span className="block tabular-nums text-gray-500">
+          <span className="whitespace-nowrap">{t('monthLeftEarned', { amount: formatCurrency(monthEarnings.earned) })}</span>
+          {' · '}
+          <span className="whitespace-nowrap">{t('monthLeftPaid', { amount: formatCurrency(monthEarnings.paid) })}</span>
+        </span>
+        {carried !== 0 && (
+          <span className="block text-gray-500">
+            {t('breakdownCarried')}: <span className="whitespace-nowrap tabular-nums">{formatCurrency(carried)}</span>
+          </span>
+        )}
+      </>
+    ) : undefined;
     return (
       <>
         {/* A negative balance is an advance, named and shown without a sign as on the employee's card. A loan form shows what is still owed on loans instead. */}
         {loanKind
           ? <StatTile className="sm:col-span-2" variant="soft" label={t('loanOutstanding')} value={formatCurrency(own.loans.outstanding)} unit={tc('currency')} tone="warning" />
-          : <StatTile className="sm:col-span-2" variant="soft" label={t(balance < 0 ? 'advance' : 'balance')} value={formatCurrency(Math.abs(balance))} unit={tc('currency')} tone="primary" />}
+          : <StatTile className="sm:col-span-2" variant="soft" label={t(balance < 0 ? 'advance' : 'balance')} value={formatCurrency(Math.abs(balance))} unit={tc('currency')} tone="primary" detail={monthDetail} />}
         {entryForm.kind !== 'absence' && (
           <Field
             label={t('amount')}

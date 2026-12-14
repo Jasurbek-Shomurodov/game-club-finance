@@ -63,7 +63,7 @@ function render(entry: Partial<EntryFormState> = {}, state: Partial<typeof sourc
   sources.current = { holdings: HOLDINGS, loading: false, refreshing: false, error: false, ...state };
   Object.assign(club, { role: 'owner', featureAccess: [] }, member);
   const props: OperationsFormsProps = {
-    employees: [employee], figures, today: '2026-12-08', isOwner: club.role === 'owner', loading: false, loadError: false,
+    employees: [employee], figures, today: '2026-12-08', month: '2026-12', isOwner: club.role === 'owner', loading: false, loadError: false,
     savingTarget: null, setupMode: 'new', entrySelected: employee, selectedEmployee: null,
     employeeForm, setEmployeeForm: () => {}, entryForm: { ...entryForm, ...entry }, setEntryForm: () => {},
     entryError: '', employeeError: '', onSetupModeChange: () => {}, onSelectSetupEmployee: () => {}, onOpenEntry: () => {}, onSubmit: () => {},
@@ -213,7 +213,7 @@ describe('a payment never goes above the balance (SAL-R39)', () => {
       <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
         <NextIntlClientProvider locale="en" messages={messages}>
           <OperationsForms
-            employees={[employee]} figures={owing(0)} today="2026-12-08" isOwner loading={false} loadError={false}
+            employees={[employee]} figures={owing(0)} today="2026-12-08" month="2026-12" isOwner loading={false} loadError={false}
             savingTarget={null} setupMode="new" entrySelected={employee} selectedEmployee={null}
             employeeForm={employeeForm} setEmployeeForm={() => {}} entryForm={entryForm} setEntryForm={() => {}}
             entryError="" employeeError="" onSetupModeChange={() => {}} onSelectSetupEmployee={() => {}} onOpenEntry={() => {}} onSubmit={() => {}}
@@ -225,5 +225,82 @@ describe('a payment never goes above the balance (SAL-R39)', () => {
     expect(props({ entrySelected: null })).not.toContain('At most the balance');
     expect(props({ loading: true })).not.toContain('At most the balance');
     expect(props({ loadError: true })).not.toContain('At most the balance');
+  });
+});
+
+describe('the balance tile shows what this month left (SAL-R82)', () => {
+  /** Muhammad's December (owner's report, 14 Dec 2026): earned 1 923 193, paid 1 100 000, and `carriedIn` from November. */
+  const december = (carriedIn: number, paid = 1_100_000): Record<string, SalaryEmployeeFigures> => {
+    const earnings = { base: 1_800_000, kpi: 123_193, bonus: 0, fine: 0, earned: 1_923_193, paid };
+    const left = earnings.earned - earnings.paid;
+    const balance = carriedIn + left;
+    return {
+      e1: {
+        ...EMPTY_SALARY_EMPLOYEE_FIGURES, balance, owed: Math.max(0, balance), maxPayment: Math.max(0, balance),
+        month: { ...EMPTY_SALARY_EMPLOYEE_FIGURES.month, earnings, carriedIn, closing: balance, left },
+      },
+    };
+  };
+  /** The page's text without its markup. */
+  const text = (html: string) => html.replace(/<[^>]+>/g, '');
+  const leftLine = (amount: string) => `Left for December 2026: ${amount}`;
+
+  it('shows the month\'s left, earned and paid, and what was carried, adding up to the balance', () => {
+    const html = text(render({}, {}, {}, december(1_610_458)));
+    // The tile's figure (its digits roll, so the static markup also holds the digit wheels), then the month's lines.
+    expect(html).toContain(`${formatCurrency(2_433_651)}UZS${leftLine(uzs(823_193))}`);
+    expect(html).toContain(leftLine(uzs(823_193)));
+    expect(html).toContain(`Earned ${formatCurrency(1_923_193)} · Paid ${formatCurrency(1_100_000)}`);
+    expect(html).toContain(`${messages.salaries.breakdownCarried}: ${formatCurrency(1_610_458)}`);
+    expect(823_193 + 1_610_458).toBe(2_433_651);
+  });
+
+  it('shows a carried advance with a minus', () => {
+    expect(text(render({}, {}, {}, december(-300_000)))).toContain(`${messages.salaries.breakdownCarried}: −${formatCurrency(300_000)}`);
+  });
+
+  it('leaves the carried line out when nothing was carried', () => {
+    const html = text(render({}, {}, {}, december(0)));
+    expect(html).toContain(leftLine(uzs(823_193)));
+    expect(html).not.toContain(messages.salaries.breakdownCarried);
+  });
+
+  it('names a month paid ahead an advance, with a minus, never as a positive left', () => {
+    // Paid 2 123 193 against 1 923 193 earned this month, with 1 610 458 carried in: balance 1 410 458.
+    const html = text(render({}, {}, {}, december(1_610_458, 2_123_193)));
+    expect(html).toContain(`Advance for December 2026: −${uzs(200_000)}`);
+    expect(html).not.toContain('Left for December 2026');
+    // The tile's figure (its digits roll, so the static markup also holds the digit wheels), then the month's lines.
+    expect(html).toContain(`${formatCurrency(1_410_458)}UZSAdvance for December 2026`);
+  });
+
+  it('shows with every kind that shows the balance tile, not with the Owes tile of a loan', () => {
+    for (const kind of ['advance', 'bonus', 'fine', 'absence'] as const) {
+      expect(text(render({ kind }, {}, {}, december(1_610_458)))).toContain(leftLine(uzs(823_193)));
+    }
+    expect(text(render({ kind: 'loan' }, {}, {}, december(1_610_458)))).not.toContain('Left for December 2026');
+  });
+
+  it('shows nothing before an employee is chosen, or while the page\'s figures load or failed', () => {
+    render({}, {}, {}, december(1_610_458));
+    const props = (overrides: Partial<OperationsFormsProps>) => text(renderToStaticMarkup(
+      <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <OperationsForms
+            employees={[employee]} figures={december(1_610_458)} today="2026-12-08" month="2026-12" isOwner loading={false} loadError={false}
+            savingTarget={null} setupMode="new" entrySelected={employee} selectedEmployee={null}
+            employeeForm={employeeForm} setEmployeeForm={() => {}} entryForm={entryForm} setEntryForm={() => {}}
+            entryError="" employeeError="" onSetupModeChange={() => {}} onSelectSetupEmployee={() => {}} onOpenEntry={() => {}} onSubmit={() => {}}
+            {...overrides}
+          />
+        </NextIntlClientProvider>
+      </AppLocaleContext.Provider>,
+    ));
+    expect(props({})).toContain(leftLine(uzs(823_193)));
+    for (const overrides of [{ entrySelected: null }, { loading: true }, { loadError: true }]) {
+      const html = props(overrides);
+      expect(html).not.toContain('Left for December 2026');
+      expect(html).not.toContain(messages.salaries.breakdownCarried);
+    }
   });
 });
