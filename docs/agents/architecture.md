@@ -280,6 +280,15 @@ with the page's sections, and the period's reserve moves, with the table
 fallback before 049), and `src/lib/usecases/moneyDetails.ts`
 (`loadGameClubMoneyDetails`, `loadBarMoneyDetails`) builds their day rows.
 
+**Money sources.** `src/lib/usecases/moneySources.ts`
+(`loadMoneySourceHoldings`, and one loader per read for
+`useMoneySourceHoldings`) names the three reads behind "Paid from" (month
+balances, collected money, the reserve for owners) for the expense form, the
+salary record form and Owner Profit; `moneySourceHeld` says what a source and
+method hold, `suggestedMoneySource` where a form should look when they hold
+nothing, and `autoMoneySourceMove` when a form may move there on its own
+(SAL-R79, REP-R91).
+
 **Agreement test.** `src/lib/calculations/agreement.test.ts` feeds one
 in-memory month (July 2026, so the 1 and 2 July boundary days are in it) to
 every formula that claims the same figure and asserts they return the same

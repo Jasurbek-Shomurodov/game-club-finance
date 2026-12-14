@@ -15,18 +15,20 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+const club = vi.hoisted(() => ({ role: 'owner', featureAccess: [] as string[] }));
 vi.mock('@/components/layout/DashboardShell', () => ({
-  useClub: () => ({ selectedClubId: 'club', enabledPaymentMethods: ['cash', 'terminal'], role: 'owner', featureAccess: [] }),
+  useClub: () => ({ selectedClubId: 'club', enabledPaymentMethods: ['cash', 'terminal'], role: club.role, featureAccess: club.featureAccess }),
 }));
 
 const sources = vi.hoisted(() => ({
-  current: { holdings: null as unknown as MoneySourceHoldings, loading: false, error: false },
+  current: { holdings: null as unknown as MoneySourceHoldings, loading: false, refreshing: false, error: false },
 }));
 vi.mock('@/lib/useMoneySourceHoldings', () => ({
   useMoneySourceHoldings: () => ({
     holdings: sources.current.holdings,
     collected: { data: sources.current.holdings.collected },
     loading: sources.current.loading,
+    refreshing: sources.current.refreshing,
     error: sources.current.error,
     reload: async () => {},
   }),
@@ -52,10 +54,11 @@ const entryForm: EntryFormState = {
 };
 const uzs = (amount: number) => `${formatCurrency(amount)} UZS`;
 
-function render(entry: Partial<EntryFormState> = {}, state: Partial<typeof sources.current> = {}) {
-  sources.current = { holdings: HOLDINGS, loading: false, error: false, ...state };
+function render(entry: Partial<EntryFormState> = {}, state: Partial<typeof sources.current> = {}, member: Partial<typeof club> = {}) {
+  sources.current = { holdings: HOLDINGS, loading: false, refreshing: false, error: false, ...state };
+  Object.assign(club, { role: 'owner', featureAccess: [] }, member);
   const props: OperationsFormsProps = {
-    employees: [employee], figures: {}, today: '2026-12-08', isOwner: false, loading: false, loadError: false,
+    employees: [employee], figures: {}, today: '2026-12-08', isOwner: club.role === 'owner', loading: false, loadError: false,
     savingTarget: null, setupMode: 'new', entrySelected: employee, selectedEmployee: null,
     employeeForm, setEmployeeForm: () => {}, entryForm: { ...entryForm, ...entry }, setEntryForm: () => {},
     entryError: '', employeeError: '', onSetupModeChange: () => {}, onSelectSetupEmployee: () => {}, onOpenEntry: () => {}, onSubmit: () => {},
@@ -122,5 +125,49 @@ describe('the salary record form shows what "Paid from" holds (SAL-R75)', () => 
   it('reads nothing for a bonus, which moves no money', () => {
     const html = render({ kind: 'bonus', amount: '600 000' });
     expect(html).not.toContain('Available:');
+  });
+});
+
+describe('the record form says where the money is when the till is empty (SAL-R79)', () => {
+  // A closed day: closing it collected the till into collected money.
+  const CLOSED_DAY: MoneySourceHoldings = {
+    methodLeft: { cash: 4_538_000, terminal: 14_514_000, card: 0, playstation: 0, usd: 0 },
+    collected: parseCollectionBalances({
+      cash: { till: 0, collected: 4_538_000 },
+      terminal: { till: 0, collected: 14_514_000 },
+      bar: { till: 0, collected: 0 },
+    }),
+    reserveSums: 1_000_000,
+  };
+  const closed = { holdings: CLOSED_DAY };
+
+  it('names collected money and what it holds, with a switch to it', () => {
+    const html = render({ payment_method: 'terminal' }, closed);
+    expect(html).toContain(`Available: ${uzs(0)}`);
+    expect(html).toContain(`No money is left here. Collected money · Terminal: ${uzs(14_514_000)}.`);
+    expect(html).toContain('>Pay from there<');
+  });
+
+  it('says nothing while the chosen source holds money, while the balances load, or for a bonus', () => {
+    expect(render({ payment_source: 'collected', payment_method: 'terminal' }, closed)).not.toContain('No money is left here');
+    expect(render({}, { ...closed, loading: true })).not.toContain('No money is left here');
+    // Re-read after a save: the balances on screen may be from before it, so nothing is suggested yet.
+    expect(render({}, { ...closed, refreshing: true })).not.toContain('No money is left here');
+    expect(render({ kind: 'bonus' }, closed)).not.toContain('No money is left here');
+    expect(render()).not.toContain('No money is left here');
+  });
+
+  it('names no collected amount and offers no switch to a member who may not pay from collected money', () => {
+    const html = render({ payment_method: 'terminal' }, closed, { role: 'admin', featureAccess: ['salaries'] });
+    expect(html).not.toContain('<option value="collected"');
+    expect(html).toContain(messages.expenses.heldCollectedNoAccess);
+    expect(html).not.toContain(formatCurrency(14_514_000));
+    expect(html).not.toContain('>Pay from there<');
+  });
+
+  it('offers the switch to a member with the collection feature', () => {
+    const html = render({ payment_method: 'cash' }, closed, { role: 'admin', featureAccess: ['salaries', 'collection'] });
+    expect(html).toContain(`Collected money · Cash: ${uzs(4_538_000)}.`);
+    expect(html).toContain('>Pay from there<');
   });
 });

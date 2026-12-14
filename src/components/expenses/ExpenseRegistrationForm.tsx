@@ -34,7 +34,7 @@ import { useCollectedDay } from '@/lib/useCollectedDay';
 import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
-import { moneySourceHeld } from '@/lib/calculations/moneySourceHeld';
+import { autoMoneySourceMove, moneySourceHeld, suggestedMoneySource } from '@/lib/calculations/moneySourceHeld';
 import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import type { ExpensePaymentMethod } from '@/types';
 
@@ -113,6 +113,9 @@ export default function ExpenseRegistrationForm({
   // One id per expense being entered: a retry after a lost response reuses it,
   // so the server stores the expense once. A fresh id after each success.
   const requestId = useRef<string | null>(null);
+  // The user picked "Paid from", a method or a plan themselves (or the alert's switch): the form no
+  // longer moves to where the money is on its own (REP-R91) until a save succeeds or the club changes.
+  const sourceTouched = useRef(false);
   const emptyForm = useCallback(() => ({
     date: businessToday,
     amount: '',
@@ -197,6 +200,16 @@ export default function ExpenseRegistrationForm({
   const usdCostRate = balanceQuery.data?.usdCostRate ?? null;
   const countedInSums = paysInDollars && usdCostRate !== null ? dollarExpenseAmount(usdAmount, usdCostRate) : null;
   const available = heldBy(form.payment_method);
+  // Where the money is when the chosen source and method hold nothing (REP-R91, the salary form's
+  // SAL-R79 through the same rule): usually a closed day, whose till money went into collected money.
+  // Never the reserve, never collected money for a member who may not pay from it. Nothing is suggested
+  // while a figure is loading or re-read after a save, so it never acts on old balances.
+  const suggestion = sourceHoldings.loading || sourceHoldings.refreshing ? null : suggestedMoneySource({
+    offered: sources,
+    current: { source: form.payment_source, method: form.payment_method },
+    methodsOf: methodsFor,
+    heldOf: (source, method) => moneySourceHeld(source, method, sourceHoldings.holdings),
+  });
   const enteredAmount = paysInDollars ? usdAmount : expenseAmountFromInput(form.amount, plannedAmount) ?? 0;
   const overBalance = available !== null && enteredAmount > 0 && enteredAmount > available;
   // Dollars held whose sums cost is used up (sold for more than they all cost): the
@@ -238,6 +251,9 @@ export default function ExpenseRegistrationForm({
     if (previousClubId.current === selectedClubId) return;
     previousClubId.current = selectedClubId;
     setError('');
+    sourceTouched.current = false;
+    // The emptied form is a new request: nothing of the old club's attempt is left to retry.
+    requestId.current = null;
     setForm(emptyForm());
   }, [emptyForm, selectedClubId]);
 
@@ -245,6 +261,19 @@ export default function ExpenseRegistrationForm({
   function expenseErrorMessage(code: string | null): string {
     const key = code ? EXPENSE_ERROR_KEYS[code] : undefined;
     return key ? t(`errors.${key}`) : t('saveError');
+  }
+
+  /** A source and method together, as the user's own choice of either would set them. */
+  function chooseMoneySource(source: PaymentSource, method: ExpensePaymentMethod) {
+    set('payment_source', source);
+    set('payment_method', method);
+  }
+
+  /** The alert's switch: the user's own choice from then on. */
+  function switchToSuggestion() {
+    if (!suggestion?.offered) return;
+    sourceTouched.current = true;
+    chooseMoneySource(suggestion.source, suggestion.method);
   }
 
   function set<K extends keyof typeof form>(field: K, value: (typeof form)[K]) {
@@ -277,6 +306,24 @@ export default function ExpenseRegistrationForm({
     });
   }
 
+  // Until the user picks "Paid from", a method or a plan themselves, the form moves to where the money
+  // is: when the balances are first read, and again after a new date, a successful save or a club
+  // switch. Never while saving, and never after an attempt with the current request (a refused or lost
+  // save keeps its request id for the retry): then only the alert and its button show.
+  const autoSource = suggestion?.offered ? suggestion.source : null;
+  const autoMethod = suggestion?.offered ? suggestion.method : null;
+  useEffect(() => {
+    if (autoSource === null || autoMethod === null) return;
+    const move = autoMoneySourceMove(
+      { source: autoSource, method: autoMethod, offered: true },
+      // A request id exists only once an attempt was sent with it (`handleSubmit`); an edit or a success clears it.
+      { touched: sourceTouched.current, busy: saving, requestSent: requestId.current !== null },
+    );
+    if (move) chooseMoneySource(move.source, move.method);
+    // `chooseMoneySource` only queues state updates through `set`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoMethod, autoSource, saving]);
+
   /** Turning the converter on starts its rate from the club's latest dollar exchange; off leaves the sums alone. */
   function togglePriceInDollars(on: boolean) {
     setError('');
@@ -290,6 +337,8 @@ export default function ExpenseRegistrationForm({
   }
 
   function choosePreset(presetId: string) {
+    // A plan sets its own side and usual method: the user's choice.
+    sourceTouched.current = true;
     requestId.current = null;
     const preset = presets.find((item) => item.id === presetId);
     setForm((current) => (preset
@@ -417,6 +466,8 @@ export default function ExpenseRegistrationForm({
       // The inline form stays mounted between expenses; keep its plans and balances current.
       void presetQuery.reload({ silent: true });
       void sourceHoldings.reload({ silent: true });
+      // The form starts over on its default source, so it may move to where the money is again.
+      sourceTouched.current = false;
       setForm(emptyForm());
     } catch {
       setError(t('saveError'));
@@ -513,7 +564,10 @@ export default function ExpenseRegistrationForm({
           variant="soft"
           label={t('paymentSource')}
           value={form.payment_source}
-          onChange={(source) => set('payment_source', source)}
+          onChange={(source) => {
+            sourceTouched.current = true;
+            set('payment_source', source);
+          }}
           columns={sources.length > 3 ? 2 : 3}
           options={sources.map((source) => ({
             value: source,
@@ -535,7 +589,10 @@ export default function ExpenseRegistrationForm({
         <SegmentedControl
           label={onReserve ? t('reserveAccount') : t('paymentMethod')}
           value={form.payment_method}
-          onChange={(method) => set('payment_method', method)}
+          onChange={(method) => {
+            sourceTouched.current = true;
+            set('payment_method', method);
+          }}
           // Three or more labels do not fit one row on a phone.
           columns={paymentMethods.length > 2 ? 2 : undefined}
           size={showsBalances ? 'lg' : 'md'}
@@ -580,6 +637,19 @@ export default function ExpenseRegistrationForm({
               trailingAddon={tc('currency')}
             />
           </Field>
+          {suggestion && (
+            <InlineAlert
+              variant="info"
+              size="sm"
+              action={suggestion.offered ? (
+                <Button type="button" size="sm" variant="outline" onClick={switchToSuggestion}>{t('heldElsewhereSwitch')}</Button>
+              ) : undefined}
+            >
+              {suggestion.offered
+                ? t('heldElsewhere', { source: t(`paymentSources.${suggestion.source}`), method: tc(`paymentMethods.${suggestion.method}`), amount: methodMoney(suggestion.method, suggestion.held) })
+                : t('heldCollectedNoAccess')}
+            </InlineAlert>
+          )}
           {/* Only the UZS account converts: the USD account spends its own dollars at what they cost. */}
           {fromReserve && (
             <Checkbox

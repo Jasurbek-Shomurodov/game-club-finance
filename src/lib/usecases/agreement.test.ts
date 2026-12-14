@@ -20,9 +20,8 @@ import { fetchSalaryLedger } from '@/lib/repositories/salaries';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { fetchCommandSearchData } from '@/lib/supabase/commandSearch';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
-import { fetchExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
-import { fetchReserveHoldings } from '@/lib/supabase/ownerReserve';
+import { salaryPaymentHeld } from '@/lib/salaryPaidFrom';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
 import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/actions';
 import { fetchOwnerBotDayOn } from '@/lib/telegram/ownerBot/day';
@@ -32,6 +31,7 @@ import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './club
 import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
 import { loadProductSales, loadPurchaseSpendingRows } from './inventory';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
+import { loadMoneySourceHoldings } from './moneySources';
 import { loadOwnerProfit } from './ownerProfit';
 import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
 import { loadReserve, loadReserveSumsOn, type ClubReserve } from './reserve';
@@ -268,14 +268,14 @@ beforeAll(async () => {
     loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }, { strict: true }).then(() => 'read', (error: unknown) => error),
   ]);
   // Collected money and the till, as each surface reads them.
-  const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, methodBalances, reserveHoldings, barShareReads, barFlows, ownerBot] = await Promise.all([
+  const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, formSources, barShareReads, barFlows, ownerBot] = await Promise.all([
     loadMoneyReport(member, clubId, midMonth, { dollarAmounts: true, collectedPaid: true }),
     readMoneyWhereabouts(member, clubId, { period: RANGE, businessToday: BUSINESS_DATE, reserve: true }),
     readMoneyWhereabouts(member, clubId, { period: midMonth, businessToday: BUSINESS_DATE, reserve: true }),
     loadCollectedMoney(member, clubId, RANGE),
     fetchCollectionBalances(member, clubId, BUSINESS_DATE),
-    fetchExpenseMethodBalances(member, clubId, BUSINESS_DATE),
-    fetchReserveHoldings(member, clubId),
+    // What the expense form, the salary record form and Owner Profit's reserve read for "Paid from" (`useMoneySourceHoldings`).
+    loadMoneySourceHoldings(member, clubId, BUSINESS_DATE, { isOwner: true }),
     loadBarShareReads(member, clubId, barShareReadDates(MONTH, BUSINESS_DATE)),
     fetchBarTillBreakdown(member, clubId, BUSINESS_DATE),
     openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: BUSINESS_DATE }),
@@ -377,7 +377,7 @@ beforeAll(async () => {
     reportsBarTill: whereaboutsReads.barTill.now,
     collectedPage: buildCollectedView(collectedRows.moves, { range: RANGE, businessToday: BUSINESS_DATE }),
     balances,
-    expenseForm: { methodLeft: methodBalances?.balances ?? null, collected: balances, reserveSums: reserveHoldings?.sums ?? null },
+    expenseForm: formSources.holdings,
     ownerProfitCollected,
     barTillLines: barTillBreakdown(barFlows, whereaboutsReads.barTill.now),
     ownerBot,
@@ -645,6 +645,8 @@ describe('one club, every surface (level 2)', () => {
         collectedPage: s.collectedPage.heldNow[method],
         balances: s.balances[method].collected,
         expenseForm: moneySourceHeld('collected', method, s.expenseForm)!,
+        // The salary form pays in the club's payment methods, never PlayStation.
+        ...(method === 'playstation' ? {} : { salaryForm: salaryPaymentHeld('collected', method, s.expenseForm)! }),
         ownerProfit: s.ownerProfitCollected[method],
       },
     })),
@@ -655,6 +657,7 @@ describe('one club, every surface (level 2)', () => {
         collectedPage: s.collectedPage.heldNow.bar,
         balances: s.balances.bar.collected,
         expenseForm: moneySourceHeld('collected_bar', 'cash', s.expenseForm)!,
+        salaryForm: salaryPaymentHeld('collected_bar', 'cash', s.expenseForm)!,
         ownerProfit: s.ownerProfitCollected.bar,
       },
     },
@@ -676,6 +679,7 @@ describe('one club, every surface (level 2)', () => {
         balances: s.balances[method].till,
         ownerBot: s.ownerBot.till[method],
         expenseForm: moneySourceHeld('game_club', method, s.expenseForm)!,
+        ...(method === 'playstation' ? {} : { salaryForm: salaryPaymentHeld('game_club', method, s.expenseForm)! }),
       },
     })),
     {

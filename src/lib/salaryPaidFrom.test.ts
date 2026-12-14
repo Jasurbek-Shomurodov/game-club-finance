@@ -10,6 +10,8 @@ import {
   salaryPaymentMethods,
   salaryPaymentRequest,
   salaryPaymentSources,
+  salaryPaymentSuggestion,
+  withSalaryPaymentChoice,
   withSalaryPaymentSource,
 } from './salaryPaidFrom';
 
@@ -137,5 +139,64 @@ describe('the salary amount is capped at what the source holds (SAL-R76)', () =>
 
   it('leaves the amount alone while the figure is unknown', () => {
     expect(capSalaryPaymentAmount('4 324 324 234', null)).toBe('4 324 324 234');
+  });
+});
+
+describe('the record form starts where the money is (SAL-R79)', () => {
+  // A closed day: every Game Club method went into collected money.
+  const closedDay: MoneySourceHoldings = {
+    methodLeft: { cash: 4_538_000, terminal: 14_514_000, card: 0, playstation: 0, usd: 0 },
+    collected: parseCollectionBalances({
+      cash: { till: 0, collected: 4_538_000 },
+      terminal: { till: 0, collected: 14_514_000 },
+      bar: { till: 0, collected: 0 },
+    }),
+    reserveSums: 3_000_000,
+  };
+  const enabledMethods = ['cash', 'terminal'] as const;
+  const ownerSources = salaryPaymentSources({ isOwner: true, canPayFromCollected: true, collectedBarHeld: 0, current: 'game_club', enabledMethods });
+  const adminSources = salaryPaymentSources({ isOwner: false, canPayFromCollected: false, collectedBarHeld: 0, current: 'game_club', enabledMethods });
+  const form = { id: 'r1', payment_source: 'game_club' as const, payment_method: 'terminal' as const, amount: '' };
+
+  it('suggests collected money in the same method when the till holds nothing', () => {
+    expect(salaryPaymentSuggestion({ sources: ownerSources, source: 'game_club', method: 'terminal', enabledMethods, holdings: closedDay }))
+      .toEqual({ source: 'collected', method: 'terminal', held: 14_514_000, offered: true });
+  });
+
+  it('suggests nothing while the till holds money or nothing is known, and never the reserve', () => {
+    const open = { ...closedDay, collected: parseCollectionBalances({ cash: { till: 200_000, collected: 0 }, terminal: { till: 0, collected: 0 }, bar: { till: 0, collected: 0 } }) };
+    expect(salaryPaymentSuggestion({ sources: ownerSources, source: 'game_club', method: 'cash', enabledMethods, holdings: open })).toBeNull();
+    expect(salaryPaymentSuggestion({ sources: ownerSources, source: 'game_club', method: 'cash', enabledMethods, holdings: NO_MONEY_SOURCE_HOLDINGS })).toBeNull();
+    const nothingButTheReserve = { ...closedDay, collected: parseCollectionBalances({ cash: { till: 0, collected: 0 }, terminal: { till: 0, collected: 0 }, bar: { till: 0, collected: 0 } }) };
+    expect(salaryPaymentSuggestion({ sources: ownerSources, source: 'game_club', method: 'cash', enabledMethods, holdings: nothingButTheReserve })).toBeNull();
+  });
+
+  it('never offers collected money to a member without the collection feature', () => {
+    expect(salaryPaymentSuggestion({ sources: adminSources, source: 'game_club', method: 'terminal', enabledMethods, holdings: closedDay }))
+      .toEqual({ source: 'collected', method: 'terminal', held: 14_514_000, offered: false });
+  });
+
+  it('applies a suggestion through the source rule: a new request id, then the method', () => {
+    let ids = 0;
+    const newId = () => `new-${++ids}`;
+    expect(withSalaryPaymentChoice(form, { source: 'collected', method: 'terminal' }, enabledMethods, newId))
+      .toEqual({ ...form, id: 'new-1', payment_source: 'collected' });
+    expect(withSalaryPaymentChoice(form, { source: 'collected', method: 'cash' }, enabledMethods, newId))
+      .toEqual({ ...form, id: 'new-2', payment_source: 'collected', payment_method: 'cash' });
+    // The same source, another method: the request id stays, as when the method is picked by hand.
+    expect(withSalaryPaymentChoice(form, { source: 'game_club', method: 'cash' }, enabledMethods, newId))
+      .toEqual({ ...form, payment_method: 'cash' });
+    // Nothing to change: the same form back.
+    expect(withSalaryPaymentChoice(form, { source: 'game_club', method: 'terminal' }, enabledMethods, newId)).toBe(form);
+    // Collected bar money pays in cash only, whatever the method asked.
+    expect(withSalaryPaymentChoice(form, { source: 'collected_bar', method: 'terminal' }, enabledMethods, newId))
+      .toEqual({ ...form, id: 'new-3', payment_source: 'collected_bar', payment_method: 'cash' });
+  });
+
+  it('keeps the amount cap working after the switch (SAL-R76): it follows the new source', () => {
+    const switched = withSalaryPaymentChoice({ ...form, amount: '20 000 000' }, { source: 'collected', method: 'terminal' }, enabledMethods, () => 'x');
+    const available = salaryPaymentHeld(switched.payment_source, switched.payment_method, closedDay);
+    expect(available).toBe(14_514_000);
+    expect(capSalaryPaymentAmount(switched.amount, available)).toBe('14 514 000');
   });
 });

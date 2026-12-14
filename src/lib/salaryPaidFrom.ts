@@ -1,5 +1,11 @@
 import { expenseMoneySource, type ExpenseMoneySource } from '@/lib/calculations/expenseMoneySource';
-import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
+import {
+  moneySourceHeld,
+  suggestedMoneySource,
+  type MoneySourceChoice,
+  type MoneySourceHoldings,
+  type MoneySourceSuggestion,
+} from '@/lib/calculations/moneySourceHeld';
 import { formatCurrencyInput, parseCurrencyInput } from '@/lib/formatters';
 import type { EntryPaymentMethod } from '@/types';
 
@@ -73,6 +79,24 @@ export function withSalaryPaymentSource<T extends { id: string; payment_source: 
   return { ...form, id: newId(), payment_source: source, payment_method: method };
 }
 
+/**
+ * The record form after the source and method are chosen together (the
+ * suggestion of SAL-R79, or its switch button): through
+ * `withSalaryPaymentSource`, so a new source gets a new request id (212), then
+ * the method when the source offers it.
+ */
+export function withSalaryPaymentChoice<T extends { id: string; payment_source: SalaryPaymentSource; payment_method: EntryPaymentMethod }>(
+  form: T,
+  { source, method }: MoneySourceChoice<EntryPaymentMethod>,
+  enabled: readonly EntryPaymentMethod[],
+  newId: () => string,
+): T {
+  const moved = withSalaryPaymentSource(form, source, enabled, newId);
+  return moved.payment_method === method || !salaryPaymentMethods(source, enabled).includes(method)
+    ? moved
+    : { ...moved, payment_method: method };
+}
+
 /** What /api/salaries is sent for a source and method: the side the row lives on, its method, and `paidFrom` when the till does not pay. */
 export function salaryPaymentRequest(source: SalaryPaymentSource, method: EntryPaymentMethod): {
   paymentSource: 'game_club' | 'bar';
@@ -93,6 +117,27 @@ export function salaryPaymentRequest(source: SalaryPaymentSource, method: EntryP
  */
 export function salaryPaymentHeld(source: SalaryPaymentSource, method: EntryPaymentMethod, holdings: MoneySourceHoldings): number | null {
   return moneySourceHeld(source, salaryPaymentRequest(source, method).paymentMethod, holdings, { barTill: true });
+}
+
+/**
+ * Where the record form's money is when the chosen source and method hold
+ * nothing (SAL-R79): the expense form's rule (`suggestedMoneySource`) over the
+ * sources this member is offered, read as the record form reads them
+ * (`salaryPaymentHeld`). Null when nothing needs saying.
+ */
+export function salaryPaymentSuggestion({ sources, source, method, enabledMethods, holdings }: {
+  sources: readonly SalaryPaymentSource[];
+  source: SalaryPaymentSource;
+  method: EntryPaymentMethod;
+  enabledMethods: readonly EntryPaymentMethod[];
+  holdings: MoneySourceHoldings;
+}): MoneySourceSuggestion<EntryPaymentMethod> | null {
+  return suggestedMoneySource<EntryPaymentMethod>({
+    offered: sources,
+    current: { source, method },
+    methodsOf: (candidate) => salaryPaymentMethods(candidate, enabledMethods),
+    heldOf: (candidate, candidateMethod) => salaryPaymentHeld(candidate, candidateMethod, holdings),
+  });
 }
 
 /**

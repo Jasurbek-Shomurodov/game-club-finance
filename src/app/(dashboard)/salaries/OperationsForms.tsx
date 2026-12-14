@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
@@ -22,6 +22,7 @@ import {
   Textarea,
 } from '@/components/PresentationFoundation';
 import { KPI_BASES, salaryBalanceAfterPayment, settledSalaryBalance, type KpiBasis, type SalaryEmployee } from '@/lib/calculations/salaries';
+import { autoMoneySourceMove } from '@/lib/calculations/moneySourceHeld';
 import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
@@ -31,6 +32,8 @@ import {
   salaryPaymentLimit,
   salaryPaymentMethods,
   salaryPaymentSources,
+  salaryPaymentSuggestion,
+  withSalaryPaymentChoice,
   withSalaryPaymentSource,
   type SalaryPaymentSource,
 } from '@/lib/salaryPaidFrom';
@@ -130,6 +133,70 @@ function OperationForm({
   const limit = holdingsKnown
     ? salaryPaymentLimit(entryForm.payment_source, entryForm.payment_method, parseCurrencyInput(entryForm.amount), sourceHoldings.holdings)
     : { available: null, over: false, blocked: false };
+  // Where the money is when the chosen source and method hold nothing (SAL-R79): usually a closed day,
+  // whose till money went into collected money. Never the reserve, never collected money for a member
+  // who may not pay from it (`offered: false`: the alert then only says it was collected). Nothing is
+  // suggested while a figure is loading or re-read after a save, so it never acts on old balances.
+  const suggestion = holdingsKnown && !sourceHoldings.refreshing
+    ? salaryPaymentSuggestion({
+      sources: paymentSources, source: entryForm.payment_source, method: entryForm.payment_method,
+      enabledMethods: enabledPaymentMethods, holdings: sourceHoldings.holdings,
+    })
+    : null;
+  // The user picked "Paid from" or the method themselves (or the alert's switch): the form no longer
+  // moves on its own until a save succeeds or the club changes.
+  const sourceTouched = useRef(false);
+  // The request id last sent: while the form still carries it, a retry must reach the server
+  // unchanged (it is answered as the same entry), so the form never moves on its own.
+  const sentEntryId = useRef<string | null>(null);
+  // A save settled and the balances are being read again: what is on screen is from before it. A ref,
+  // so the move effect of the very commit the save settles in already sees it; `rereads` counts the
+  // finished re-reads so that effect runs again once the balances are current.
+  const awaitingReread = useRef(false);
+  const [rereads, setRereads] = useState(0);
+  const previousClubId = useRef(selectedClubId);
+  useEffect(() => {
+    if (previousClubId.current === selectedClubId) return;
+    previousClubId.current = selectedClubId;
+    sourceTouched.current = false;
+  }, [selectedClubId]);
+  // Money moved with every save (and a refused one may mean it moved meanwhile): read it again once a save
+  // settles. A successful entry save gives the form a new request id (SalaryManager): the user's pick no
+  // longer holds, so the form may move to where the money is again.
+  const reloadHoldings = sourceHoldings.reload;
+  const previousSavingTarget = useRef<SavingTarget | null>(null);
+  const entryId = entryForm.id;
+  useEffect(() => {
+    const before = previousSavingTarget.current;
+    previousSavingTarget.current = savingTarget;
+    if (dialog !== 'entry' || before === savingTarget) return;
+    if (savingTarget === 'entry') sentEntryId.current = entryId;
+    if (before !== null && savingTarget === null) {
+      if (before === 'entry' && entryId !== sentEntryId.current) sourceTouched.current = false;
+      awaitingReread.current = true;
+      void reloadHoldings({ silent: true }).finally(() => {
+        awaitingReread.current = false;
+        setRereads((count) => count + 1);
+      });
+    }
+  }, [dialog, entryId, reloadHoldings, savingTarget]);
+  // Until the user picks the source or method, the form moves to where the money is: when the balances
+  // are first read, and again after a new kind, employee or date, a successful save or a club switch.
+  // Never while a save is on its way or its balances are re-read, and never a form whose request id was
+  // already sent (a retry after a lost response must stay the same request).
+  const autoSource = suggestion?.offered ? suggestion.source : null;
+  const autoMethod = suggestion?.offered ? suggestion.method : null;
+  useEffect(() => {
+    if (autoSource === null || autoMethod === null) return;
+    const busy = savingTarget !== null || awaitingReread.current;
+    setEntryForm((form) => {
+      const move = autoMoneySourceMove(
+        { source: autoSource, method: autoMethod, offered: true },
+        { touched: sourceTouched.current, busy, requestSent: form.id === sentEntryId.current },
+      );
+      return move ? withSalaryPaymentChoice(form, move, enabledPaymentMethods, () => crypto.randomUUID()) : form;
+    });
+  }, [autoMethod, autoSource, enabledPaymentMethods, rereads, savingTarget, setEntryForm]);
   // The amount never goes above what the chosen source and method hold (SAL-R76): typing more takes the
   // whole available amount, and so does a new source, method, date or reread that holds less. What was
   // typed is kept, so a source that holds more (picked after typing) gets it back, up to its own figure.
@@ -149,14 +216,6 @@ function OperationForm({
     typedAmount.current = value;
     setEntryForm({ ...entryForm, amount: capSalaryPaymentAmount(value, amountCap) });
   }
-  // Money moved with every save (and a refused one may mean it moved meanwhile): read it again once a save settles.
-  const reloadHoldings = sourceHoldings.reload;
-  const wasSaving = useRef(false);
-  useEffect(() => {
-    const savingNow = savingTarget !== null;
-    if (dialog === 'entry' && wasSaving.current && !savingNow) void reloadHoldings({ silent: true });
-    wasSaving.current = savingNow;
-  }, [dialog, reloadHoldings, savingTarget]);
   const saving = savingTarget !== null;
   const selected = dialog === 'entry' ? entrySelected : selectedEmployee;
   const formDisabled = savingTarget === dialog || loading || loadError;
@@ -265,7 +324,20 @@ function OperationForm({
 
   /** A new source keeps the chosen method when it offers it, else starts on its first one. */
   function changeSource(source: SalaryPaymentSource) {
+    sourceTouched.current = true;
     setEntryForm(withSalaryPaymentSource(entryForm, source, enabledPaymentMethods, () => crypto.randomUUID()));
+  }
+
+  function changeMethod(method: EntryPaymentMethod) {
+    sourceTouched.current = true;
+    setEntryForm({ ...entryForm, payment_method: method });
+  }
+
+  /** The alert's switch: the user's own choice from then on. */
+  function switchToSuggestion() {
+    if (!suggestion?.offered) return;
+    sourceTouched.current = true;
+    setEntryForm(withSalaryPaymentChoice(entryForm, suggestion, enabledPaymentMethods, () => crypto.randomUUID()));
   }
 
   function sourceHint(source: SalaryPaymentSource) {
@@ -336,6 +408,21 @@ function OperationForm({
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
           <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && own.loans.since > (selected?.joined_on ?? '') ? own.loans.since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
+        {/* Under the amount and date: the chosen source and method hold nothing, so say where the money is (SAL-R79). */}
+        {paysOut && suggestion && (
+          <InlineAlert
+            className="sm:col-span-2"
+            variant="info"
+            size="sm"
+            action={suggestion.offered ? (
+              <Button type="button" size="sm" variant="outline" onClick={switchToSuggestion}>{tp('heldElsewhereSwitch')}</Button>
+            ) : undefined}
+          >
+            {suggestion.offered
+              ? tp('heldElsewhere', { source: tp(`paymentSources.${suggestion.source}`), method: tc(`paymentMethods.${suggestion.method}`), amount: currency(suggestion.held) })
+              : tp('heldCollectedNoAccess')}
+          </InlineAlert>
+        )}
         {/* A loan leaves the money like a payment; it is not salary. */}
         {paysOut && (
           <>
@@ -357,7 +444,7 @@ function OperationForm({
             </Field>
             {paymentMethods.length > 0 && (
               <Field label={tp('paymentMethod')} htmlFor="salary-entry-method" hint={methodHint(entryForm.payment_source)}>
-                <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => setEntryForm({ ...entryForm, payment_method: e.target.value as EntryPaymentMethod })}>
+                <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => changeMethod(e.target.value as EntryPaymentMethod)}>
                   {paymentMethods.map((method) => <option key={method} value={method}>{methodOptionLabel(method)}</option>)}
                 </Select>
               </Field>

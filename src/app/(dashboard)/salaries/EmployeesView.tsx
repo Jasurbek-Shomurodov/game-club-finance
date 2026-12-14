@@ -120,7 +120,8 @@ function EmployeeCard({
   const upcoming = status === 'upcoming';
   const own = salaryEmployeeFigures({ byEmployee: figures }, employee.id);
   // The card shows this month's money. Whatever earlier months left, owed or
-  // advanced, carries into this month, so the balance is the month's closing balance.
+  // advanced, carries into this month, so the balance is the month's closing balance;
+  // a "Carried over" row names that part when it is not 0.
   const earnings = own.month.earnings;
   // Under one sum left either way (paying the shown, rounded balance leaves a fraction) reads as settled (0):
   // the label, sign, colour and figure all read the settled value.
@@ -175,6 +176,9 @@ function EmployeeCard({
           ...(summary?.deactivatedFrom ? [[t('deactivatedFrom'), formatDateOnly(summary.deactivatedFrom, locale)]] : []),
           [t('monthEarned', { month: monthLabel }), currency(earnings.earned)],
           [t('monthPaid', { month: monthLabel }), currency(earnings.paid)],
+          // What earlier months left (owed, or a negative advance) is part of the balance below, so the
+          // card's figures add up on the card (SAL-R80): the modal's row, same value and sign.
+          ...(carried !== 0 ? [[t('breakdownCarried'), signed(carried)]] : []),
         ].map(([label, value]) => (
           <div key={label} className="flex items-center justify-between gap-4 py-2">
             <dt className="text-gray-500">{label}</dt>
