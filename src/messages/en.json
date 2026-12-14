@@ -1898,7 +1898,15 @@
       "heldNow": "Held now",
       "heldOn": "At the end of {date} · can still be taken for {month}",
       "takenInMonth": "Taken by the owner in {month}: {amount}",
-      "profitNotCollected": "Not yet collected · left to take in {month}"
+      "profitNotCollected": "Not yet collected · left to take in {month}",
+      "title": "Where the money is now"
+    },
+    "summary": {
+      "withdraw": "Withdraw",
+      "withdrawFrom": "Withdraw from {side}",
+      "byMethod": "By payment method",
+      "flowLabel": "{side}: from earned to left to take",
+      "dialogNote": "For {month}, the month picked above. This is not an operating expense."
     },
     "poolCollectedHint": "Money already taken out of the till. It counts as this month's withdrawal and lowers what collected money holds.",
     "poolReserveHint": "Money out of the reserve. No month's profit changes, so the month above does not apply.",

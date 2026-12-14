@@ -58,8 +58,8 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
 
   return (
     <>
-      <div className="flex flex-col gap-3 border-b border-gray-100 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-        <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+        <div className="flex min-w-[min(100%,14rem)] flex-1 items-start gap-3">
           <IconChip icon={PackageMinus} tone="danger" />
           <SectionHeading
             title={t('writeOffsTitle', { month: capitalizeFirst(formatYearMonth(month, locale), locale) })}
@@ -82,7 +82,7 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
           <EmptyState compact title={t('writeOffsEmpty')} />
         </div>
       ) : (
-        <dl className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-4 sm:px-5">
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 px-4 py-4 sm:px-5">
           <div>
             <dt className="text-xs text-gray-500">{t('writeOffsLoss')}</dt>
             <dd className="mt-0.5 whitespace-nowrap font-bold tabular-nums text-danger-600">
@@ -105,7 +105,7 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
       {summary.entries.length > 0 && charges && charges.charged > 0 && (
         <section className="border-t border-gray-100 px-4 py-4 sm:px-5" aria-label={t('writeOffsChargedTitle')}>
           <p className="micro-label">{t('writeOffsChargedTitle')}</p>
-          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2 sm:gap-3">
             <StatTile variant="soft" size="sm" label={t('writeOffsCharged')} value={formatCurrency(charges.charged)} unit={tc('currency')} href={chargesHref} />
             <StatTile variant="soft" size="sm" label={t('writeOffsRecovered')} value={formatCurrency(charges.recovered)} unit={tc('currency')} tone="success" href={chargesHref} />
             <StatTile variant="soft" size="sm" label={t('writeOffsStillLost')} value={formatCurrency(charges.stillLost)} unit={tc('currency')} tone={charges.stillLost > 0 ? 'danger' : 'muted'} href={chargesHref} />
@@ -124,7 +124,7 @@ export function BarWriteOffsSectionSkeleton() {
         <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
         <HeadingSkeleton action className="min-w-0 flex-1" />
       </div>
-      <div className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-4 sm:px-5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 px-4 py-4 sm:px-5">
         {[0, 1, 2].map((figure) => (
           <div key={figure} className="space-y-1.5">
             <Skeleton className="h-3 w-20 bg-gray-100" />

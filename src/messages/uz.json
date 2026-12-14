@@ -1898,7 +1898,15 @@
       "heldNow": "Hozir",
       "heldOn": "{date} oxirida · {month} uchun hali olish mumkin",
       "takenInMonth": "{month} oyida egasi olgan: {amount}",
-      "profitNotCollected": "Hali yig‘ilmagan · {month} uchun olish uchun qolgan"
+      "profitNotCollected": "Hali yig‘ilmagan · {month} uchun olish uchun qolgan",
+      "title": "Pul hozir qayerda"
+    },
+    "summary": {
+      "withdraw": "Olish",
+      "withdrawFrom": "Olish: {side}",
+      "byMethod": "To‘lov usullari bo‘yicha",
+      "flowLabel": "{side}: daromaddan qoldiqqacha",
+      "dialogNote": "{month} uchun, yuqorida tanlangan oy. Bu operatsion xarajat emas."
     },
     "poolCollectedHint": "Kassadan allaqachon olingan pul. Bu oy foydasidan yechish hisoblanadi va yig‘ilgan pulni kamaytiradi.",
     "poolReserveHint": "Jamg'armadagi pul. Hech bir oy foydasi o'zgarmaydi, shuning uchun yuqoridagi oy ahamiyatsiz.",

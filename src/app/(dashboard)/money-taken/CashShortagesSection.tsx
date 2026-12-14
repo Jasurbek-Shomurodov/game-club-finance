@@ -45,8 +45,8 @@ export function CashShortagesSection({ month, summaries, employeeNames, busyId, 
 
   return (
     <>
-      <div className="flex flex-col gap-3 border-b border-gray-100 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-        <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+        <div className="flex min-w-[min(100%,14rem)] flex-1 items-start gap-3">
           <IconChip icon={TriangleAlert} tone="danger" />
           <SectionHeading
             title={t('sectionTitle', { month: capitalizeFirst(formatYearMonth(month, locale), locale) })}
@@ -59,7 +59,7 @@ export function CashShortagesSection({ month, summaries, employeeNames, busyId, 
       </div>
 
       {sides.length > 0 ? (
-        <div className="grid gap-3 border-b border-gray-100 px-4 py-4 sm:grid-cols-2 sm:px-5">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
           {sides.map((source) => {
             const side = totals[source];
             return (
@@ -262,7 +262,7 @@ export function CashShortagesSectionSkeleton() {
         <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
         <HeadingSkeleton action className="min-w-0 flex-1" />
       </div>
-      <div className="grid gap-3 border-b border-gray-100 px-4 py-4 sm:grid-cols-2 sm:px-5">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
         {[0, 1].map((side) => (
           <div key={side} className="rounded-2xl border border-gray-100 p-4">
             <div className="flex items-center gap-2">

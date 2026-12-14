@@ -140,3 +140,47 @@ entries. Keep every other requirement.
    - Keep every OWN requirement except where this moves the trend; update OWN-R01, the trend's
      requirement(s) and OWN-R51 and OWN-R64 in the module file. Update e2e if a spec looks for the
      trend on `/money-taken`.
+4. **Full redesign of Owner Profit** (owner asked, 14 Dec 2026: "Could you do full redesign on owner
+   profit?"). Today the same figures repeat: Game Club left/earned appears in the Month profit card,
+   the Game Club card, the Collected card and the breakdown table; Bar left appears three times. Goal:
+   every figure once, a clear top-down story (how much this month made → where it went → what is
+   left to take → where the money physically is → take it), aligned cards, matching shimmers, the
+   design language in DESIGN.md (ink on warm cream, colour only with a job, loud numbers, quiet cards).
+   Every figure keeps coming from the same use case and calculation functions as today; no new
+   formulas, no new reads; nothing on this page is summed across Game Club and Bar beyond what OWN-R02
+   already allows.
+
+   New page, top to bottom (`/money-taken`):
+   1. **Header:** title, section tabs (Owner Profit / History), month picker, and a primary
+      "Withdraw" action (owner only).
+   2. **Month summary card** (replaces the Month profit card and the two side cards): one card, two
+      equal panels side by side from `md` (stacked on phones), Game Club and Bar, each with: big
+      "Left to take" (outside collected money, today's OWN-R10 figure), then a slim flow of
+      Earned → Into reserve → Withdrawn → In collected money → Left as rows with right-aligned
+      figures (the breakdown table's per-side figures, so the table's side rows are no longer
+      repeated), the progress bar, and for Game Club the PlayStation line and an expandable
+      "By payment method" list (Cash / Terminal / Card / PlayStation with the same five figures,
+      replacing the breakdown table; US dollars and unassigned rows keep their links, OWN-R40). Above
+      the panels one quiet line with the approved combined "Left to take in <month>" total and the
+      side split (OWN-R61's Month profit figure), shown once. Each panel opens its money details as
+      today.
+   3. **"Where the money is now"** row: four compact tiles in one row from `lg` (two by two on
+      phones): Collected · Game Club, Collected · Bar, Reserve · UZS, Reserve · USD, with their
+      "Taken by the owner in <month>" sub-lines, same links and role rules as OWN-R61 (Collected
+      tiles only for members who may open /collected, Reserve only for owners). Never summed.
+   4. **Withdraw form:** the existing form component, unchanged in behaviour, opened from the
+      header action (and a "Withdraw" button in each panel, preselecting that side) in a `Modal`
+      (bottom sheet look on phones) instead of a permanent column. One form component, not two.
+      Its carry-to-next-month and reserve-date controls stay inside it.
+   5. **This month's other moves:** the reserve card ("Put all in" per side), shortages and bar
+      write-offs, as three aligned cards (one row of three from `xl`, stacked below), each with its
+      own empty state, same behaviour as today.
+   - Shimmers: `OwnerProfitSkeleton` and every in-page loading state follow this layout exactly
+     (header, summary card with two panels, four tiles, three lower cards); the form's modal has its
+     own loading state.
+   - Tests and docs: update OWN-R01, R03, R10/R11 placement, R39, R40, R51, R59–R61 placement in
+     `docs/modules/owner-profit.md` (behaviour kept, place changed), unit tests of the moved
+     pieces, `e2e` OWN-* specs that find the form or cards (open the form with the Withdraw
+     action first), and keep every requirement's behaviour.
+   - Screenshots before (already at `/private/tmp/claude-501/s/464171532796/scratchpad/shots/owner-*.png`)
+     and after, at 390, 1280 and 1440px, light and dark, on the e2e fake Supabase only.

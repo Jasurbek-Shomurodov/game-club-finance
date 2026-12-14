@@ -603,12 +603,30 @@ test('REP-008 each side has its own money flow, and a category in it opens its p
   expect(errors).toEqual([]);
 });
 
+// Owner Profit (OWN-R01, OWN-R07, OWN-R65): the Game Club's payment methods open under its panel in the
+// month card, and the withdrawal form is a dialog opened from the header's Withdraw action.
+async function ownerMethodRow(page, name) {
+  const toggle = page.getByRole('button', { name: /^By payment method/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  return page.getByRole('region', { name: 'By payment method' }).getByRole('table').getByRole('row').filter({ hasText: name });
+}
+
+function ownerSidePanel(page, side) {
+  return page.getByRole('region', { name: 'Month profit', exact: true }).getByRole('region', { name: side, exact: true });
+}
+
+async function openWithdrawDialog(page) {
+  await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Withdraw monthly profit' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 test('OWN-006 unspent dollars show on Owner Profit, and the methods plus dollars equal Game Club profit', async ({ page }) => {
   await page.goto('/money-taken');
-  const table = page.getByRole('table').first();
-  const row = name => table.getByRole('row').filter({ hasText: name });
-  await expect(row('Cash')).toContainText(uzs(1_280_000));
-  await expect(row('US dollars')).toHaveCount(0);
+  const row = name => ownerMethodRow(page, name);
+  await expect(await row('Cash')).toContainText(uzs(1_280_000));
+  await expect(await row('US dollars')).toHaveCount(0);
 
   const bought = await restAs(accounts.owner, 'POST', 'rpc/record_money_exchange', {
     p_id: crypto.randomUUID(), p_club_id: clubs.arcade.id, p_date: today, p_from_method: 'cash', p_to_method: 'usd',
@@ -618,20 +636,20 @@ test('OWN-006 unspent dollars show on Owner Profit, and the methods plus dollars
   await page.reload();
 
   // Game Club profit is unchanged; the million left cash and sits in the dollars row.
-  await expect(row('Game Club').first()).toContainText(uzs(expected.gameClubMoneyLeft));
-  await expect(row('Cash')).toContainText(uzs(280_000));
-  await expect(row('US dollars')).toContainText(uzs(1_000_000));
-  await expect(row('US dollars')).toContainText('$80 in the reserve');
+  await expect(ownerSidePanel(page, 'Game Club')).toContainText(uzs(expected.gameClubMoneyLeft));
+  await expect(await row('Cash')).toContainText(uzs(280_000));
+  await expect(await row('US dollars')).toContainText(uzs(1_000_000));
+  await expect(await row('US dollars')).toContainText('$80 in the reserve');
   // Dollars cannot be withdrawn: the picker still offers only what is left in cash.
-  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(280_000));
-  await expect(page.getByRole('radio', { name: /US dollars/ })).toHaveCount(0);
+  const dialog = await openWithdrawDialog(page);
+  await expect(dialog.getByRole('radio', { name: /Cash/ })).toContainText(uzs(280_000));
+  await expect(dialog.getByRole('radio', { name: /US dollars/ })).toHaveCount(0);
 });
 
 test('OWN-007 a cash shortage recorded on Owner Profit leaves the cash it was missing from and shows as actually lost', async ({ page }) => {
   await page.goto('/money-taken');
-  const table = page.getByRole('table').first();
-  const row = name => table.getByRole('row').filter({ hasText: name });
-  await expect(row('Cash')).toContainText(uzs(1_280_000));
+  const row = name => ownerMethodRow(page, name);
+  await expect(await row('Cash')).toContainText(uzs(1_280_000));
 
   const shortages = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Shortages · / }) });
   await expect(shortages).toContainText('No shortages this month.');
@@ -645,8 +663,8 @@ test('OWN-007 a cash shortage recorded on Owner Profit leaves the cash it was mi
   await expect(dialog).toBeHidden();
 
   // A shortage is an expense in every balance: cash and Game Club profit both lose it.
-  await expect(row('Cash')).toContainText(uzs(1_080_000));
-  await expect(row('Game Club').first()).toContainText(uzs(expected.gameClubMoneyLeft - 200_000));
+  await expect(await row('Cash')).toContainText(uzs(1_080_000));
+  await expect(ownerSidePanel(page, 'Game Club')).toContainText(uzs(expected.gameClubMoneyLeft - 200_000));
   await expect(shortages).toContainText('Handed over short');
   await expect(shortages).toContainText('Cash was short at the evening handover');
   await expect(shortages.getByText('Actually lost', { exact: true })).toBeVisible();
@@ -659,19 +677,22 @@ test('OWN-007 a cash shortage recorded on Owner Profit leaves the cash it was mi
 
 test('OWN-008 profit put into the reserve leaves the month, and a purchase paid from the reserve does not touch it', async ({ page }) => {
   await page.goto('/money-taken');
-  const table = page.getByRole('table').first();
-  const row = name => table.getByRole('row').filter({ hasText: name });
-  await expect(row('Cash')).toContainText(uzs(1_280_000));
+  const row = name => ownerMethodRow(page, name);
+  await expect(await row('Cash')).toContainText(uzs(1_280_000));
 
-  await page.getByRole('radio', { name: /Cash/ }).first().click();
-  await page.getByLabel('Withdrawal amount (UZS)').fill('500000');
-  await page.getByRole('button', { name: `Put ${uzs(500_000)} UZS into reserve` }).click();
+  // The form is a dialog from the header's Withdraw (OWN-R65); a successful move closes it.
+  const form = await openWithdrawDialog(page);
+  await form.getByRole('radio', { name: /Cash/ }).first().click();
+  await form.getByLabel('Withdrawal amount (UZS)').fill('500000');
+  await form.getByRole('button', { name: `Put ${uzs(500_000)} UZS into reserve` }).click();
   await expect(page.getByText('Money put into the reserve.')).toBeVisible();
+  await expect(form).toBeHidden();
 
   // The cash it came from now has 500 000 less left to take, shown in its own column.
-  await expect(row('Cash')).toContainText(uzs(780_000));
-  await expect(table.getByRole('columnheader', { name: 'Into reserve' })).toBeVisible();
-  // What the reserve holds is its card in "Where the money is" (OWN-R61); putting money in is the Reserve card below.
+  await expect(await row('Cash')).toContainText(uzs(780_000));
+  await expect(page.getByRole('region', { name: 'By payment method' }).getByRole('table').getByRole('columnheader', { name: 'Into reserve' })).toBeVisible();
+  await expect(ownerSidePanel(page, 'Game Club')).toContainText('Put into reserve');
+  // What the reserve holds is its tiles in "Where the money is now" (OWN-R61); putting money in is the Reserve card below.
   const reserveHeld = page.getByRole('region', { name: 'Reserve', exact: true });
   const reserve = page.locator('section').filter({ has: page.getByRole('button', { name: /^Put all in/ }) });
   await expect(reserveHeld.getByRole('link', { name: /UZS account/ })).toHaveAttribute('href', '/reserve?view=history');
@@ -690,14 +711,14 @@ test('OWN-008 profit put into the reserve leaves the month, and a purchase paid 
   } });
   expect((await tooMuch.json()).code).toBe('RESERVE_INSUFFICIENT');
   await page.reload();
-  await expect(row('Cash')).toContainText(uzs(780_000));
+  await expect(await row('Cash')).toContainText(uzs(780_000));
   await expect(reserveHeld).toContainText(uzs(200_000));
 
   // Everything left of the Bar's month goes in with one click, and nothing is left to take.
   await reserve.getByRole('button', { name: `Put all in · ${uzs(48_000)}` }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Put into reserve' }).click();
   await expect(page.getByText('Money put into the reserve.')).toBeVisible();
-  await expect(row('Bar')).toContainText(uzs(48_000));
+  await expect(ownerSidePanel(page, 'Bar')).toContainText(`Put into reserve${uzs(48_000)}`);
   await expect(reserve.getByRole('button', { name: `Put all in · ${uzs(0)}` }).last()).toBeDisabled();
   await expect(reserveHeld).toContainText(uzs(248_000));
 
@@ -724,9 +745,9 @@ test('OWN-008 profit put into the reserve leaves the month, and a purchase paid 
 
 test('OWN-009 the owner takes money from collected money: collected and the month both drop, and deleting it gives it back', async ({ page }) => {
   await page.goto('/money-taken');
-  const table = page.getByRole('table').first();
-  const row = name => table.getByRole('row').filter({ hasText: name });
-  // "Where the money is" (OWN-R61): month profit and collected money never show the same sums (OWN-R10).
+  const row = name => ownerMethodRow(page, name);
+  const methods = page.getByRole('region', { name: 'By payment method' }).getByRole('table');
+  // Month profit (the month card, OWN-R61) and collected money never show the same sums (OWN-R10).
   // Month profit left: Game Club 2 650 000 (cash 1 280 000, terminal 850 000, card 270 000, PlayStation 250 000) + Bar 48 000.
   const monthProfit = page.getByRole('region', { name: 'Month profit', exact: true });
   const collectedHeld = page.getByRole('region', { name: 'Collected money', exact: true });
@@ -736,11 +757,12 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft));
   await expect(monthProfit).not.toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
   await expect(gameClubHeld).not.toContainText(uzs(1_000_000));
-  await expect(row('Cash')).toContainText(uzs(1_280_000));
-  await expect(table.getByRole('columnheader', { name: 'In collected money' })).toHaveCount(0);
+  await expect(await row('Cash')).toContainText(uzs(1_280_000));
+  await expect(methods.getByRole('columnheader', { name: 'In collected money' })).toHaveCount(0);
   // Nothing is collected yet: the subtitle is the plain one and "All" is offered.
   await expect(monthProfit).not.toContainText('Not yet collected');
-  const allSource = page.getByRole('radiogroup', { name: 'Profit source' }).getByRole('radio', { name: 'All', exact: true });
+  let form = await openWithdrawDialog(page);
+  const allSource = form.getByRole('radiogroup', { name: 'Profit source' }).getByRole('radio', { name: 'All', exact: true });
   await expect(allSource).toBeEnabled();
 
   const collected = await restAs(accounts.owner, 'POST', 'rpc/collect_money', {
@@ -754,33 +776,39 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await expect(monthProfit).toContainText('Not yet collected');
   await expect(gameClubHeld).toContainText(uzs(1_000_000));
   await expect(gameClubHeld).toHaveAttribute('href', /^\/collected\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/);
-  // The Game Club card and the table say the same: of cash's 1 280 000, 1 000 000 is in collected money, 280 000 is left.
-  const gameClubCard = page.getByRole('link', { name: /^In collected money/ }).first();
+  // The Game Club panel and its payment methods say the same: of cash's 1 280 000, 1 000 000 is in collected money, 280 000 is left.
+  const gameClubCard = ownerSidePanel(page, 'Game Club').getByRole('link', { name: /^In collected money/ });
   await expect(gameClubCard).toContainText(uzs(1_000_000));
   await expect(gameClubCard).toHaveAttribute('href', /^\/collected\?from=/);
-  await expect(table.getByRole('columnheader', { name: 'In collected money' })).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: 'Left, not yet collected' })).toBeVisible();
-  await expect(row('Cash')).toContainText(uzs(1_000_000));
-  await expect(row('Cash')).toContainText(uzs(280_000));
+  await expect(await row('Cash')).toContainText(uzs(1_000_000));
+  await expect(await row('Cash')).toContainText(uzs(280_000));
+  await expect(methods.getByRole('columnheader', { name: 'In collected money' })).toBeVisible();
+  await expect(methods.getByRole('columnheader', { name: 'Left, not yet collected' })).toBeVisible();
   // Month profit's picker offers only what is not collected, and "All" (which would walk every line's whole balance) is off.
-  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(280_000));
+  form = await openWithdrawDialog(page);
+  await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(280_000));
   await expect(allSource).toBeDisabled();
-  await expect(page.getByText('“All” is off while some of this month\'s money is collected')).toBeVisible();
+  await expect(form.getByText('“All” is off while some of this month\'s money is collected')).toBeVisible();
 
   // Collected cash can give the smaller of what was collected and what the month still lets the owner take.
-  await page.getByRole('radio', { name: 'Collected money', exact: true }).click();
-  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
-  await expect(page.getByRole('radio', { name: /Terminal/ })).toBeDisabled();
-  await page.getByLabel('Withdrawal amount (UZS)').fill('400000');
-  await page.locator('#withdrawal-comment').fill('Took collected cash home today');
-  await page.getByRole('button', { name: `Withdraw ${uzs(400_000)} UZS` }).click();
+  await form.getByRole('radio', { name: 'Collected money', exact: true }).click();
+  await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
+  await expect(form.getByRole('radio', { name: /Terminal/ })).toBeDisabled();
+  await form.getByLabel('Withdrawal amount (UZS)').fill('400000');
+  await form.locator('#withdrawal-comment').fill('Took collected cash home today');
+  await form.getByRole('button', { name: `Withdraw ${uzs(400_000)} UZS` }).click();
   await expect(page.getByText('Profit withdrawal recorded.')).toBeVisible();
+  await expect(form).toBeHidden();
 
   // It is this month's withdrawal and it left collected money; the till is not touched, so cash outside collected money stays 280 000.
-  await expect(row('Cash')).toContainText(uzs(400_000));
-  await expect(row('Cash')).toContainText(uzs(600_000));
-  await expect(row('Cash')).toContainText(uzs(280_000));
-  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(600_000));
+  await expect(await row('Cash')).toContainText(uzs(400_000));
+  await expect(await row('Cash')).toContainText(uzs(600_000));
+  await expect(await row('Cash')).toContainText(uzs(280_000));
+  // The dialog keeps its choices between openings: still collected money, now with 600 000 of cash.
+  form = await openWithdrawDialog(page);
+  await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(600_000));
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
   await expect(gameClubHeld).toContainText(uzs(600_000));
   await expect(gameClubHeld).toContainText(`Taken by the owner in`);
   await expect(gameClubHeld).toContainText(uzs(400_000));
@@ -802,38 +830,41 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   const removed = await restAs(accounts.owner, 'DELETE', `owner_withdrawals?id=eq.${saved.id}&club_id=eq.${clubs.arcade.id}`);
   expect(removed.ok).toBe(true);
   await page.goto('/money-taken');
-  await expect(row('Cash')).toContainText(uzs(1_000_000));
-  await expect(row('Cash')).toContainText(uzs(280_000));
+  await expect(await row('Cash')).toContainText(uzs(1_000_000));
+  await expect(await row('Cash')).toContainText(uzs(280_000));
   await expect(gameClubHeld).toContainText(uzs(1_000_000));
   await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
-  await page.getByRole('radio', { name: 'Collected money', exact: true }).click();
-  await expect(page.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
+  form = await openWithdrawDialog(page);
+  await form.getByRole('radio', { name: 'Collected money', exact: true }).click();
+  await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
 });
 
 test('OWN-010 the owner takes money from the reserve: the reserve drops, the month does not, and deleting it gives it back', async ({ page }) => {
   await page.goto('/money-taken');
-  const table = page.getByRole('table').first();
-  const row = name => table.getByRole('row').filter({ hasText: name });
-  // What the reserve holds is its card in "Where the money is" (OWN-R61).
+  const row = name => ownerMethodRow(page, name);
+  // What the reserve holds is its tiles in "Where the money is now" (OWN-R61).
   const reserve = page.getByRole('region', { name: 'Reserve', exact: true });
-  await page.getByRole('radio', { name: /Cash/ }).first().click();
-  await page.getByLabel('Withdrawal amount (UZS)').fill('500000');
-  await page.getByRole('button', { name: `Put ${uzs(500_000)} UZS into reserve` }).click();
+  let form = await openWithdrawDialog(page);
+  await form.getByRole('radio', { name: /Cash/ }).first().click();
+  await form.getByLabel('Withdrawal amount (UZS)').fill('500000');
+  await form.getByRole('button', { name: `Put ${uzs(500_000)} UZS into reserve` }).click();
   await expect(page.getByText('Money put into the reserve.')).toBeVisible();
-  await expect(row('Cash')).toContainText(uzs(780_000));
+  await expect(form).toBeHidden();
+  await expect(await row('Cash')).toContainText(uzs(780_000));
 
-  await page.getByRole('radio', { name: 'Reserve', exact: true }).click();
-  await expect(page.getByText('The reserve holds')).toContainText(uzs(500_000));
-  await page.getByLabel('Withdrawal amount (UZS)').fill('200000');
-  await page.locator('#withdrawal-comment').fill('Took reserve money home today');
-  await page.getByRole('button', { name: `Withdraw ${uzs(200_000)} UZS` }).click();
+  form = await openWithdrawDialog(page);
+  await form.getByRole('radio', { name: 'Reserve', exact: true }).click();
+  await expect(form.getByText('The reserve holds')).toContainText(uzs(500_000));
+  await form.getByLabel('Withdrawal amount (UZS)').fill('200000');
+  await form.locator('#withdrawal-comment').fill('Took reserve money home today');
+  await form.getByRole('button', { name: `Withdraw ${uzs(200_000)} UZS` }).click();
   await expect(page.getByText('Profit withdrawal recorded.')).toBeVisible();
 
   // The reserve holds less; no month's profit changes, and the month card shows it apart.
   await expect(reserve).toContainText(uzs(300_000));
   await expect(reserve).toContainText(`Taken by the owner in`);
   await expect(reserve).toContainText(uzs(200_000));
-  await expect(row('Cash')).toContainText(uzs(780_000));
+  await expect(await row('Cash')).toContainText(uzs(780_000));
   // The month card is on the history tab (OWN-R64).
   await openTab(page, 'History', 'Owner Profit');
   await expect(page).toHaveURL(/\/money-taken\/history$/);
@@ -847,7 +878,7 @@ test('OWN-010 the owner takes money from the reserve: the reserve drops, the mon
   expect(removed.ok).toBe(true);
   await page.goto('/money-taken');
   await expect(reserve).toContainText(uzs(500_000));
-  await expect(row('Cash')).toContainText(uzs(780_000));
+  await expect(await row('Cash')).toContainText(uzs(780_000));
 });
 
 test('SAL-007 an employee\'s history is its own page, and every salary tab has its own address', async ({ page, context }) => {
@@ -1217,7 +1248,8 @@ test('NAV-001 the bar, owner profit, reports and team sections each open from on
   // the reserve is the next sidebar item, lit on its own (not Owner Profit, not Team).
   await open(page, 'Owner Profit');
   await expect(nav.getByRole('link', { name: 'Owner Profit', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { name: 'Breakdown by source' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Month profit', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Where the money is now' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Owner profit by month' })).toHaveCount(0);
   await openTab(page, 'History', 'Owner Profit');
   await expect(page).toHaveURL(/\/money-taken\/history$/);
@@ -1691,8 +1723,7 @@ test('RES-001 money returned from the reserve leaves it and is back in the month
 
   // The month has it back: cash left to take is 1 280 000 − 500 000 + 200 000.
   await open(page, 'Owner Profit');
-  const table = page.getByRole('table').first();
-  await expect(table.getByRole('row').filter({ hasText: 'Cash' })).toContainText(uzs(980_000));
+  await expect(await ownerMethodRow(page, 'Cash')).toContainText(uzs(980_000));
   await expect(page.getByRole('region', { name: 'Reserve', exact: true }).getByRole('link', { name: /UZS account/ })).toContainText(uzs(348_000));
 });
 
@@ -1730,8 +1761,7 @@ test('RES-002 a purchase paid on the Reserve page lowers the reserve and leaves 
 
   // It is an expense, but the month keeps its profit: cash left to take is still 1 280 000 − 500 000.
   await open(page, 'Owner Profit');
-  const table = page.getByRole('table').first();
-  await expect(table.getByRole('row').filter({ hasText: 'Cash' })).toContainText(uzs(780_000));
+  await expect(await ownerMethodRow(page, 'Cash')).toContainText(uzs(780_000));
   await expect(page.getByRole('region', { name: 'Reserve', exact: true }).getByRole('link', { name: /UZS account/ })).toContainText(uzs(200_000));
 });
 

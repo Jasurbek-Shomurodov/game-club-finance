@@ -29,8 +29,8 @@ export function ReserveSection({ depositAllAmounts, monthLabel, busyId, disabled
 
   return (
     <>
-      <div className="flex flex-col gap-3 border-b border-gray-100 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-        <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+        <div className="flex min-w-[min(100%,14rem)] flex-1 items-start gap-3">
           <IconChip icon={PiggyBank} tone="reserve" />
           <SectionHeading title={t('sectionTitle')} description={t('sectionDescription')} />
         </div>

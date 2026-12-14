@@ -11,12 +11,9 @@ import {
   Badge,
   Button,
   Card,
-  CardHeader,
   CurrencyInput,
   DataTable,
   Field,
-  FormSkeleton,
-  IconChip,
   InlineAlert,
   LoadErrorAlert,
   Modal,
@@ -25,8 +22,8 @@ import {
   DatePicker,
   NoteField,
   PageHeader,
-  SectionHeading,
   SegmentedControl,
+  TableSkeleton,
   metricToneClassName,
   toneClasses,
   toneForAmount,
@@ -90,10 +87,10 @@ import {
   type OwnerWithdrawalPaymentMethod,
   type OwnerWithdrawalSource,
 } from '@/types';
-import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
+import { METHOD_ICONS, SOURCE_ICONS } from '@/components/owner-money/profitIcons';
 import { useOwnerMoneyLabels } from './useOwnerMoneyLabels';
 import { OwnerMoneyPools, type CollectedPool } from './OwnerMoneyPools';
-import { ProfitSideCard, type ProfitSide } from './ProfitSideCard';
+import { MonthSummaryCard, type ProfitSide } from './MonthSummaryCard';
 import { CashShortagesSection, CashShortagesSectionSkeleton } from './CashShortagesSection';
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
 import { BarWriteOffsSection, BarWriteOffsSectionSkeleton, barWriteOffChargeRow } from './BarWriteOffsSection';
@@ -118,15 +115,15 @@ import {
   type CashShortageSummary,
 } from '@/lib/calculations/cashShortages';
 import { collectedHref, moneyDetailsHref, ownerProfitHistoryHref, reportsHref } from '@/lib/detailLinks';
-import { BreakdownTableSkeleton, FORM_COLUMN, FORM_STICKY, LEFT_COLUMN, OWNER_PROFIT_COLUMNS, SIDE_CARDS_GRID } from './OwnerProfitSkeleton';
+import { WithdrawFormSkeleton, lowerRowClassName } from './OwnerProfitSkeleton';
 
 type MoneySource = OwnerWithdrawalSource | 'all';
 
 const PROFIT_SOURCES: readonly MoneySource[] = ['all', ...OWNER_WITHDRAWAL_SOURCES];
 
 /**
- * One line of the breakdown table: its figures (`buildOwnerProfitMonth`, OWN-R07) with the
- * label, icon, hint and reserve badge the page gives it.
+ * One line of the Game Club's payment-method list: its figures (`buildOwnerProfitMonth`,
+ * OWN-R07) with the label, icon, hint and reserve badge the page gives it.
  */
 interface BreakdownRow extends OwnerProfitBreakdownLine {
   label: string;
@@ -166,6 +163,8 @@ export default function MoneyTakenPage() {
   const businessToday = useBusinessToday(businessDayStartHour);
   const currentMonth = businessToday.slice(0, 7);
   const [saving, setSaving] = useState<'withdraw' | 'carry' | 'reserve' | null>(null);
+  /** The withdrawal form is a dialog (OWN-R65), opened from the header or a side's panel. */
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentMonth));
   // A club switch starts a fresh form on the current business month.
   const [formClubId, setFormClubId] = useState(selectedClubId);
@@ -494,6 +493,7 @@ export default function MoneyTakenPage() {
 
       setForm((current) => ({ ...current, comment: '', amount: '' }));
       note.reset();
+      setWithdrawOpen(false);
       showToast(t('saved'), 'success');
       await loadData({ silent: true });
     } catch {
@@ -542,6 +542,7 @@ export default function MoneyTakenPage() {
 
       setForm((current) => ({ ...current, comment: '', amount: '' }));
       note.reset();
+      setWithdrawOpen(false);
       showToast(t('saved'), 'success');
       await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
@@ -607,6 +608,7 @@ export default function MoneyTakenPage() {
       }
 
       setForm((current) => ({ ...current, comment: '', amount: '' }));
+      setWithdrawOpen(false);
       showToast(t('carried'), 'success');
       await loadData({ silent: true });
     } catch {
@@ -648,6 +650,7 @@ export default function MoneyTakenPage() {
       }
       setForm((current) => ({ ...current, comment: '', amount: '' }));
       note.reset();
+      setWithdrawOpen(false);
       showToast(tr('depositedToast'), 'success');
       await Promise.all([loadData({ silent: true }), reloadHoldings()]);
     } catch {
@@ -676,21 +679,16 @@ export default function MoneyTakenPage() {
   const router = useRouter();
   const monthBounds = monthRange(form.month);
   const sideDetailsHref = (source: 'game_club' | 'bar') => moneyDetailsHref(source, monthBounds);
-  /** A breakdown row opens the records behind it for the month on screen. */
+  /** A payment-method row opens the records behind it for the month on screen (OWN-R40). */
   const breakdownHref = (key: string) => {
-    if (key === 'bar') return sideDetailsHref('bar');
     if (key === 'method:usd') return reportsHref(monthBounds, { category: 'exchange' });
     if (key === 'method:unassigned') return ownerProfitHistoryHref();
     return sideDetailsHref('game_club');
   };
   // Each line's figures come from the month view (`buildOwnerProfitMonth`, OWN-R07): each row split
-  // from its own left (`collectedBreakdown`), the Game Club row's collected part counted once
-  // (`gameClubCollectedPart`), unknown while collected money is. The page gives each its label.
-  const breakdownRows: BreakdownRow[] = monthView.breakdown.map((line) => {
-    if (line.kind === 'side') {
-      const source = line.source ?? 'game_club';
-      return { ...line, label: t(`sources.${source}`), icon: SOURCE_ICONS[source] };
-    }
+  // from its own left (`collectedBreakdown`), unknown while collected money is. The side lines are
+  // the panels' own figures, so only the Game Club's methods, unassigned and dollars are listed here.
+  const breakdownRows: BreakdownRow[] = monthView.breakdown.filter((line) => line.kind !== 'side').map((line) => {
     if (line.kind === 'method' && line.method) return { ...line, label: methodLabel(line.method), icon: METHOD_ICONS[line.method] };
     if (line.kind === 'unassigned') return { ...line, label: t('unassignedMethod'), icon: METHOD_ICONS.unassigned, hint: t('unassignedMethodHint') };
     return {
@@ -722,11 +720,10 @@ export default function MoneyTakenPage() {
   const breakdownColumns: DataTableColumn<BreakdownRow>[] = [
     {
       key: 'label',
-      header: t('source'),
+      header: tc('paymentMethod'),
       className: 'w-[34%]',
-      render: (row) => (row.nested ? (
-        <span className="flex items-center gap-2 pl-4 text-gray-600">
-          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-gray-200" />
+      render: (row) => (
+        <span className="flex items-center gap-2 text-gray-700">
           {row.icon ? <row.icon size={15} aria-hidden="true" className="shrink-0 text-gray-400" /> : null}
           <span className="min-w-0">
             <span className={cn('block', row.reserveBadge && 'whitespace-nowrap')}>{row.label}</span>
@@ -743,14 +740,7 @@ export default function MoneyTakenPage() {
             ) : null}
           </span>
         </span>
-      ) : (
-        <span className="flex items-center gap-2.5 font-semibold text-gray-900">
-          {row.icon ? (
-            <IconChip icon={row.icon} tone={SOURCE_TONES[row.key === 'bar' ? 'bar' : 'game_club']} size="sm" />
-          ) : null}
-          {row.label}
-        </span>
-      )),
+      ),
     },
     {
       key: 'earned',
@@ -999,15 +989,56 @@ export default function MoneyTakenPage() {
     }
   }
 
+  // The Game Club's payment methods with their own figures, under its panel (OWN-R07, OWN-R40).
+  const methodsList = !methodsSupported || breakdownRows.length === 0 ? null : loading || collectedStatus === 'loading' ? (
+    <TableSkeleton bare rows={Math.max(breakdownRows.length, 2)} columns={breakdownColumns.length} />
+  ) : (
+    <DataTable
+      bare
+      dense
+      label={t('summary.byMethod')}
+      minWidth={0}
+      columns={breakdownColumns}
+      data={breakdownRows}
+      keyExtractor={(row) => row.key}
+      onRowClick={(row) => router.push(breakdownHref(row.key))}
+    />
+  );
+
+  /** Opens the withdrawal dialog; a side's panel chooses its side from month profit first. */
+  function openWithdraw(source?: OwnerWithdrawalSource) {
+    if (source) setForm((current) => ({ ...current, pool: 'profit', source }));
+    setWithdrawOpen(true);
+  }
+
+  // Reserve, shortages and write-offs: the owner's lower row, three across from xl (fewer when one is not there).
+  const showReserveCard = isOwner && (loading || reserveSupported);
+  const showShortageCard = isOwner && (loading || shortageQuery.error || shortageQuery.loading || shortages.supported);
+  const lowerCount = Number(showReserveCard) + Number(showShortageCard) + Number(isOwner);
+
   return (
     <div className="space-y-5">
       <PageHeader
         title={t('title')}
         tabs={sectionTabs}
         action={(
-          <Field label={t('month')} className="sm:w-64">
-            <MonthPicker value={form.month} max={currentMonth} onChange={(value) => setField('month', value)} />
-          </Field>
+          <div className="flex w-full items-end gap-2 sm:w-auto">
+            <Field label={t('month')} className="min-w-0 flex-1 sm:w-64 sm:flex-none">
+              <MonthPicker value={form.month} max={currentMonth} onChange={(value) => setField('month', value)} />
+            </Field>
+            {/* The page's one primary action: the withdrawal dialog (owners only, OWN-R04, OWN-R65). */}
+            {isOwner ? (
+              <Button
+                type="button"
+                className="shrink-0"
+                disabled={!!error}
+                icon={<ArrowDownToLine size={17} aria-hidden="true" />}
+                onClick={() => openWithdraw()}
+              >
+                {t('summary.withdraw')}
+              </Button>
+            ) : null}
+          </div>
         )}
       />
 
@@ -1020,17 +1051,30 @@ export default function MoneyTakenPage() {
       {/* After a failed load the balances are unknown, not zero: show only the error. */}
       {!error && (
         <>
-          {/* Where the money is: month profit, collected money and the reserve, never added together. */}
-          <OwnerMoneyPools
+          {/* The month: both sides' left to take once, then each side's flow (OWN-R01, OWN-R65). */}
+          <MonthSummaryCard
             loading={loading}
             monthLabel={formatYearMonth(form.month, locale)}
             profit={{
               ...monthView.profitPool,
               collectedError: collectedStatus === 'error' ? collectedRetry : null,
             }}
+            collectedRetryElsewhere={collectedPool?.status === 'error'}
+            sides={sideCards}
+            sideHref={sideDetailsHref}
+            collectedHref={canSeeCollected ? collectedHref(monthBounds) : null}
+            carriedCell={carriedCell}
+            methods={methodsList}
+            onWithdraw={isOwner ? openWithdraw : null}
+          />
+
+          {/* Where the money is now: collected money and the reserve, never added together (OWN-R61). */}
+          <OwnerMoneyPools
+            loading={loading}
+            monthLabel={formatYearMonth(form.month, locale)}
             collected={collectedPool}
-            // While balances load the owner's Reserve card keeps its place (support is known only after the load).
-            reserve={isOwner && (loading || reserveSupported) ? {
+            // While balances load the owner's Reserve tiles keep their place (support is known only after the load).
+            reserve={showReserveCard ? {
               sums: reserveNow.sumsHeld,
               // US dollars the club holds now; the reserve keeps them (143).
               dollars: reserveNow.dollarsHeld,
@@ -1038,297 +1082,13 @@ export default function MoneyTakenPage() {
             } : null}
           />
 
-          {/* The owner's form takes a sticky right column from 1440px; without it the left column is the full width. */}
-          <div className={isOwner ? OWNER_PROFIT_COLUMNS : 'grid gap-5'}>
-            {/* The withdrawal form comes first on small screens and sits in a sticky side column on wide ones. */}
-            {isOwner ? (
-              loading ? (
-                <FormSkeleton className={FORM_COLUMN} />
-              ) : (
-                <Card as="form" onSubmit={handleSubmit} className={cn(FORM_STICKY, FORM_COLUMN)}>
-                  <SectionHeading
-                    title={t('recordTitle')}
-                    description={t('notAnExpense')}
-                    className="mb-5"
-                  />
-                  <div className="space-y-4">
-                    {poolWithdrawalsSupported ? (
-                      <Field
-                        label={t('takenFrom')}
-                        hint={pool === 'collected' ? t('poolCollectedHint') : pool === 'reserve' ? t('poolReserveHint') : undefined}
-                      >
-                        <SegmentedControl label={t('takenFrom')} options={poolOptions} value={pool} onChange={(value) => setField('pool', value)} disabled={loading} />
-                      </Field>
-                    ) : null}
-
-                    {pool === 'collected' ? (
-                      <Field
-                        label={t('collectedLine')}
-                        required
-                        hint={collectedQuery.loading ? tc('loading') : collectedQuery.error ? t('collectedLoadError') : form.line ? (
-                          <>
-                            {t('availableForLine', { line: lineLabel(form.line) })}:{' '}
-                            <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
-                          </>
-                        ) : t('noLineAvailable')}
-                      >
-                        <SegmentedControl
-                          label={t('collectedLine')}
-                          columns="auto"
-                          className={cn('grid-cols-2 sm:grid-cols-4 xl:grid-cols-2', collectedLines.length === 3 ? '2xl:grid-cols-3' : collectedLines.length >= 4 && '2xl:grid-cols-4')}
-                          value={form.line}
-                          onChange={(line) => setField('line', line)}
-                          disabled={loading || collectedQuery.loading}
-                          options={collectedLines.map((line) => ({
-                            value: line,
-                            disabled: (collectedLimits[line] ?? 0) <= 0,
-                            label: (
-                              <span className="flex flex-col items-center py-1 leading-tight">
-                                <span className="inline-flex items-center gap-1.5">
-                                  {line === BAR_LINE ? <SourcePickerIcon source="bar" /> : <MethodPickerIcon method={line} />}
-                                  {lineLabel(line)}
-                                </span>
-                                <span className="mt-0.5 text-xs font-normal tabular-nums opacity-80">{formatCurrency(collectedLimits[line] ?? 0)}</span>
-                              </span>
-                            ),
-                          }))}
-                        />
-                      </Field>
-                    ) : null}
-
-                    {pool === 'reserve' ? (
-                      <p className="text-sm text-gray-600">
-                        {poolHoldings.reserve.loading ? tc('loading') : poolHoldings.reserve.error ? t('reserveLoadError') : (
-                          <>
-                            {t('reserveAvailable')}:{' '}
-                            <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
-                          </>
-                        )}
-                      </p>
-                    ) : null}
-
-                    {/* Month profit waits for collected money; a failed read offers nothing from it. */}
-                    {pool === 'profit' && collectedStatus === 'error' ? (
-                      <LoadErrorAlert retrying={collectedRetry.retrying} onRetry={collectedRetry.onRetry}>
-                        {t('profitCollectedLoadError')}
-                      </LoadErrorAlert>
-                    ) : null}
-
-                    {pool === 'profit' ? (
-                    <Field
-                      label={t('source')}
-                      hint={allBlocked || !usesPaymentMethod ? (
-                        <>
-                          {allBlocked ? <span className="block">{t('allNotWithCollected')}</span> : null}
-                          {usesPaymentMethod ? null : limitUnknown ? (collectedStatus === 'loading' ? tc('loading') : null) : (
-                            <>
-                              {t('availableForSource')}:{' '}
-                              <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
-                            </>
-                          )}
-                        </>
-                      ) : undefined}
-                    >
-                      <SegmentedControl label={t('source')} options={sourceOptions} value={form.source} onChange={(source) => setField('source', source)} disabled={loading} />
-                    </Field>
-                    ) : null}
-
-                    {usesPaymentMethod ? (
-                      <Field
-                        label={t('paymentMethod')}
-                        required
-                        hint={limitUnknown ? (collectedStatus === 'loading' ? tc('loading') : undefined) : form.paymentMethod ? (
-                          <>
-                            {t('availableForMethod', { method: methodLabel(form.paymentMethod) })}:{' '}
-                            <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
-                          </>
-                        ) : t('noMethodAvailable')}
-                      >
-                        <SegmentedControl
-                          label={t('paymentMethod')}
-                          columns="auto"
-                          className={cn('grid-cols-2 sm:grid-cols-4 xl:grid-cols-2', pickerMethods.length === 3 ? '2xl:grid-cols-3' : pickerMethods.length >= 4 && '2xl:grid-cols-4')}
-                          value={form.paymentMethod}
-                          onChange={(paymentMethod) => setField('paymentMethod', paymentMethod)}
-                          disabled={loading || profitUnknown}
-                          options={pickerMethods.map((method) => ({
-                            value: method,
-                            disabled: profitMethodWithdrawable[method] <= 0,
-                            label: (
-                              <span className="flex flex-col items-center py-1 leading-tight">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <MethodPickerIcon method={method} />
-                                  {methodLabel(method)}
-                                </span>
-                                {profitUnknown ? (
-                                  collectedStatus === 'loading'
-                                    ? <Skeleton className="mt-1 h-3 w-14" />
-                                    : <span className="mt-0.5 text-xs font-normal opacity-80">—</span>
-                                ) : (
-                                  <span className="mt-0.5 text-xs font-normal tabular-nums opacity-80">{formatCurrency(profitMethodWithdrawable[method])}</span>
-                                )}
-                              </span>
-                            ),
-                          }))}
-                        />
-                      </Field>
-                    ) : null}
-
-                    <Field
-                      label={`${t('amount')} (${tc('currency')})`}
-                      htmlFor="withdrawal-amount"
-                      required
-                      hint={pool === 'profit' && form.source === 'all' ? t(methodsSupported ? 'allAllocationUnassigned' : 'allAllocation') : undefined}
-                      error={form.amount && !amountValid && !limitUnknown ? t('exceedsAvailable') : undefined}
-                    >
-                      <div className="flex gap-2">
-                        <CurrencyInput
-                          id="withdrawal-amount"
-                          required
-                          controlSize="lg"
-                          className="flex-1"
-                          value={form.amount}
-                          invalid={Boolean(form.amount) && !amountValid && !limitUnknown}
-                          onValueChange={(value) => setField('amount', limitUnknown ? value : clampWithdrawalInput(value, withdrawable))}
-                        />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="lg"
-                          className="shrink-0"
-                          disabled={withdrawable <= 0}
-                          aria-label={t('takeAllLabel', { amount: currency(withdrawable) })}
-                          onClick={() => setField('amount', formatCurrencyInput(withdrawable))}
-                        >
-                          {t('takeAll')}
-                        </Button>
-                      </div>
-                    </Field>
-
-                    <NoteField
-                      guard={note}
-                      id="withdrawal-comment"
-                      label={t('comment')}
-                      value={form.comment}
-                      onChange={(value) => setField('comment', value)}
-                      placeholder={t('commentPlaceholder')}
-                      maxLength={250}
-                    />
-
-                    <div className="space-y-2">
-                      <Button
-                        type="submit"
-                        fullWidth
-                        disabled={loading || !!error || (saving !== null && saving !== 'withdraw') || !amountValid}
-                        loading={saving === 'withdraw'}
-                        loadingLabel={tc('saving')}
-                        icon={<ArrowDownToLine size={18} aria-hidden="true" />}
-                      >
-                        {amountValid ? t('recordButtonAmount', { amount: currency(amountValue) }) : t('recordButton')}
-                      </Button>
-                      {carryoversSupported && pool === 'profit' ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            fullWidth
-                            disabled={loading || !!error || (saving !== null && saving !== 'carry') || !canCarry}
-                            loading={saving === 'carry'}
-                            loadingLabel={tc('saving')}
-                            icon={<CalendarArrowUp size={18} aria-hidden="true" />}
-                            onClick={() => void handleCarry()}
-                          >
-                            {t('carryButtonTo', { month: formatYearMonth(nextYearMonth(form.month), locale) })}
-                          </Button>
-                          <p className="text-xs leading-5 text-gray-500">
-                            {form.source === 'all' ? t('carryChooseSource') : t('carryHint')}
-                          </p>
-                        </>
-                      ) : null}
-                      {reserveSupported && pool === 'profit' ? (
-                        <>
-                          <Field label={tr('depositDate')} hint={tr('depositDateHint')}>
-                            <DatePicker
-                              ariaLabel={tr('depositDate')}
-                              value={depositDate}
-                              min={reserveMonthRange.from}
-                              max={reserveDateMax}
-                              disabled={loading || saving !== null}
-                              onChange={setReserveDate}
-                            />
-                          </Field>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            fullWidth
-                            disabled={loading || !!error || (saving !== null && saving !== 'reserve') || !canReserve}
-                            loading={saving === 'reserve'}
-                            loadingLabel={tc('saving')}
-                            icon={<PiggyBank size={18} aria-hidden="true" />}
-                            onClick={() => void handleReserve()}
-                          >
-                            {canReserve ? tr('depositButtonAmount', { amount: currency(amountValue) }) : tr('depositButton')}
-                          </Button>
-                          <p className="text-xs leading-5 text-gray-500">
-                            {form.source === 'all' ? tr('depositChooseSource') : tr('depositHint')}
-                          </p>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                </Card>
-              )
-            ) : null}
-
-            <div className={LEFT_COLUMN}>
-              {/* Each business on its own, never added together (OWN-R02, OWN-R05). */}
-              {/* Two to a row while each keeps 18rem, one under the other below that; a row shares its height. */}
-              <div className={SIDE_CARDS_GRID}>
-                {sideCards.map((side) => (
-                  <ProfitSideCard
-                    key={side.source}
-                    side={side}
-                    loading={loading}
-                    href={sideDetailsHref(side.source)}
-                    collectedHref={canSeeCollected ? collectedHref(monthBounds) : null}
-                    carriedCell={carriedCell}
-                  />
-                ))}
-              </div>
-
-              <Card as="section" padding="none" className="overflow-hidden">
-                <CardHeader>
-                  <SectionHeading title={t('breakdownTitle')} description={t('clubMethodsBeforeWithdrawals')} />
-                </CardHeader>
-                {/* What is left here waits for collected money, as the cards above do. */}
-                {loading || collectedStatus === 'loading' ? (
-                  <BreakdownTableSkeleton />
-                ) : (
-                  <DataTable
-                    bare
-                    dense
-                    label={t('breakdownTitle')}
-                    minWidth={560}
-                    columns={breakdownColumns}
-                    data={breakdownRows}
-                    keyExtractor={(row) => row.key}
-                    onRowClick={(row) => router.push(breakdownHref(row.key))}
-                    rowClassName={(row) => (row.nested ? 'bg-gray-50/40' : undefined)}
-                  />
-                )}
-              </Card>
-
-              {/* Reserve, shortages and write-offs keep their place while loading and say so when they fail. */}
-              {isOwner && loading ? (
-                <>
-                  <ReserveSectionSkeleton />
-                  <CashShortagesSectionSkeleton />
-                  <BarWriteOffsSectionSkeleton />
-                </>
-              ) : null}
-
-              {isOwner && reserveSupported && !loading ? (
-                <Card as="section" padding="none" className="overflow-hidden">
+          {/* The month's other moves: reserve, shortages and write-offs keep their place while loading and say so when they fail. */}
+          {isOwner ? (
+            <div className={lowerRowClassName(lowerCount)}>
+              {loading ? (
+                <ReserveSectionSkeleton />
+              ) : reserveSupported ? (
+                <Card as="section" padding="none" className="h-full overflow-hidden">
                   <ReserveSection
                     depositAllAmounts={depositAllAmounts}
                     monthLabel={formatYearMonth(form.month, locale)}
@@ -1339,14 +1099,16 @@ export default function MoneyTakenPage() {
                 </Card>
               ) : null}
 
-              {isOwner && !loading && shortageQuery.error ? (
+              {loading ? (
+                <CashShortagesSectionSkeleton />
+              ) : shortageQuery.error ? (
                 <LoadErrorAlert retrying={shortageQuery.loading} onRetry={() => void shortageQuery.reload()}>
                   {t('loadError')}
                 </LoadErrorAlert>
-              ) : isOwner && !loading && shortageQuery.loading ? (
+              ) : shortageQuery.loading ? (
                 <CashShortagesSectionSkeleton />
-              ) : isOwner && shortages.supported && !loading ? (
-                <Card as="section" padding="none" className="overflow-hidden">
+              ) : shortages.supported ? (
+                <Card as="section" padding="none" className="h-full overflow-hidden">
                   <CashShortagesSection
                     month={form.month}
                     summaries={shortageSummaries}
@@ -1360,21 +1122,268 @@ export default function MoneyTakenPage() {
                 </Card>
               ) : null}
 
-              {isOwner && !loading && writeOffQuery.error ? (
+              {loading || writeOffCardLoading ? (
+                <BarWriteOffsSectionSkeleton />
+              ) : writeOffQuery.error ? (
                 <LoadErrorAlert retrying={writeOffQuery.loading} onRetry={() => void writeOffQuery.reload()}>
                   {t('loadError')}
                 </LoadErrorAlert>
-              ) : isOwner && !loading && writeOffCardLoading ? (
-                <BarWriteOffsSectionSkeleton />
-              ) : isOwner && !loading ? (
-                <Card as="section" padding="none" className="overflow-hidden">
+              ) : (
+                <Card as="section" padding="none" className="h-full overflow-hidden">
                   <BarWriteOffsSection month={form.month} currentMonth={currentMonth} summary={writeOffSummary} charges={shortageChargeSummary} />
                 </Card>
-              ) : null}
+              )}
             </div>
-          </div>
+          ) : null}
         </>
       )}
+
+      {/* One withdrawal form, in a dialog (a bottom sheet on phones); its choices stay between openings (OWN-R65). */}
+      {isOwner ? (
+        <Modal
+          open={withdrawOpen}
+          onClose={() => setWithdrawOpen(false)}
+          locked={saving !== null}
+          size="lg"
+          title={t('recordTitle')}
+          description={t('summary.dialogNote', { month: formatYearMonth(form.month, locale) })}
+          footer={(
+            <div className="flex w-full flex-col-reverse gap-2 short:flex-row short:justify-end short:[&>*]:flex-1 sm:flex-row sm:justify-end sm:short:[&>*]:flex-none">
+              <Button type="button" variant="secondary" disabled={saving !== null} onClick={() => setWithdrawOpen(false)}>{tc('cancel')}</Button>
+              <Button
+                type="submit"
+                form="owner-withdrawal-form"
+                disabled={loading || !!error || (saving !== null && saving !== 'withdraw') || !amountValid}
+                loading={saving === 'withdraw'}
+                loadingLabel={tc('saving')}
+                icon={<ArrowDownToLine size={18} aria-hidden="true" />}
+              >
+                {amountValid ? t('recordButtonAmount', { amount: currency(amountValue) }) : t('recordButton')}
+              </Button>
+            </div>
+          )}
+        >
+          {loading ? <WithdrawFormSkeleton /> : (
+            <form id="owner-withdrawal-form" onSubmit={handleSubmit}>
+        <div className="space-y-4">
+          {poolWithdrawalsSupported ? (
+            <Field
+              label={t('takenFrom')}
+              hint={pool === 'collected' ? t('poolCollectedHint') : pool === 'reserve' ? t('poolReserveHint') : undefined}
+            >
+              <SegmentedControl label={t('takenFrom')} options={poolOptions} value={pool} onChange={(value) => setField('pool', value)} disabled={loading} />
+            </Field>
+          ) : null}
+
+          {pool === 'collected' ? (
+            <Field
+              label={t('collectedLine')}
+              required
+              hint={collectedQuery.loading ? tc('loading') : collectedQuery.error ? t('collectedLoadError') : form.line ? (
+                <>
+                  {t('availableForLine', { line: lineLabel(form.line) })}:{' '}
+                  <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
+                </>
+              ) : t('noLineAvailable')}
+            >
+              <SegmentedControl
+                label={t('collectedLine')}
+                columns="auto"
+                className={cn('grid-cols-2', collectedLines.length === 3 ? 'sm:grid-cols-3' : collectedLines.length >= 4 && 'sm:grid-cols-4')}
+                value={form.line}
+                onChange={(line) => setField('line', line)}
+                disabled={loading || collectedQuery.loading}
+                options={collectedLines.map((line) => ({
+                  value: line,
+                  disabled: (collectedLimits[line] ?? 0) <= 0,
+                  label: (
+                    <span className="flex flex-col items-center py-1 leading-tight">
+                      <span className="inline-flex items-center gap-1.5">
+                        {line === BAR_LINE ? <SourcePickerIcon source="bar" /> : <MethodPickerIcon method={line} />}
+                        {lineLabel(line)}
+                      </span>
+                      <span className="mt-0.5 text-xs font-normal tabular-nums opacity-80">{formatCurrency(collectedLimits[line] ?? 0)}</span>
+                    </span>
+                  ),
+                }))}
+              />
+            </Field>
+          ) : null}
+
+          {pool === 'reserve' ? (
+            <p className="text-sm text-gray-600">
+              {poolHoldings.reserve.loading ? tc('loading') : poolHoldings.reserve.error ? t('reserveLoadError') : (
+                <>
+                  {t('reserveAvailable')}:{' '}
+                  <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
+                </>
+              )}
+            </p>
+          ) : null}
+
+          {/* Month profit waits for collected money; a failed read offers nothing from it. */}
+          {pool === 'profit' && collectedStatus === 'error' ? (
+            <LoadErrorAlert retrying={collectedRetry.retrying} onRetry={collectedRetry.onRetry}>
+              {t('profitCollectedLoadError')}
+            </LoadErrorAlert>
+          ) : null}
+
+          {pool === 'profit' ? (
+          <Field
+            label={t('source')}
+            hint={allBlocked || !usesPaymentMethod ? (
+              <>
+                {allBlocked ? <span className="block">{t('allNotWithCollected')}</span> : null}
+                {usesPaymentMethod ? null : limitUnknown ? (collectedStatus === 'loading' ? tc('loading') : null) : (
+                  <>
+                    {t('availableForSource')}:{' '}
+                    <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
+                  </>
+                )}
+              </>
+            ) : undefined}
+          >
+            <SegmentedControl label={t('source')} options={sourceOptions} value={form.source} onChange={(source) => setField('source', source)} disabled={loading} />
+          </Field>
+          ) : null}
+
+          {usesPaymentMethod ? (
+            <Field
+              label={t('paymentMethod')}
+              required
+              hint={limitUnknown ? (collectedStatus === 'loading' ? tc('loading') : undefined) : form.paymentMethod ? (
+                <>
+                  {t('availableForMethod', { method: methodLabel(form.paymentMethod) })}:{' '}
+                  <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
+                </>
+              ) : t('noMethodAvailable')}
+            >
+              <SegmentedControl
+                label={t('paymentMethod')}
+                columns="auto"
+                className={cn('grid-cols-2', pickerMethods.length === 3 ? 'sm:grid-cols-3' : pickerMethods.length >= 4 && 'sm:grid-cols-4')}
+                value={form.paymentMethod}
+                onChange={(paymentMethod) => setField('paymentMethod', paymentMethod)}
+                disabled={loading || profitUnknown}
+                options={pickerMethods.map((method) => ({
+                  value: method,
+                  disabled: profitMethodWithdrawable[method] <= 0,
+                  label: (
+                    <span className="flex flex-col items-center py-1 leading-tight">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MethodPickerIcon method={method} />
+                        {methodLabel(method)}
+                      </span>
+                      {profitUnknown ? (
+                        collectedStatus === 'loading'
+                          ? <Skeleton className="mt-1 h-3 w-14" />
+                          : <span className="mt-0.5 text-xs font-normal opacity-80">—</span>
+                      ) : (
+                        <span className="mt-0.5 text-xs font-normal tabular-nums opacity-80">{formatCurrency(profitMethodWithdrawable[method])}</span>
+                      )}
+                    </span>
+                  ),
+                }))}
+              />
+            </Field>
+          ) : null}
+
+          <Field
+            label={`${t('amount')} (${tc('currency')})`}
+            htmlFor="withdrawal-amount"
+            required
+            hint={pool === 'profit' && form.source === 'all' ? t(methodsSupported ? 'allAllocationUnassigned' : 'allAllocation') : undefined}
+            error={form.amount && !amountValid && !limitUnknown ? t('exceedsAvailable') : undefined}
+          >
+            <div className="flex gap-2">
+              <CurrencyInput
+                id="withdrawal-amount"
+                required
+                controlSize="lg"
+                className="flex-1"
+                value={form.amount}
+                invalid={Boolean(form.amount) && !amountValid && !limitUnknown}
+                onValueChange={(value) => setField('amount', limitUnknown ? value : clampWithdrawalInput(value, withdrawable))}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="shrink-0"
+                disabled={withdrawable <= 0}
+                aria-label={t('takeAllLabel', { amount: currency(withdrawable) })}
+                onClick={() => setField('amount', formatCurrencyInput(withdrawable))}
+              >
+                {t('takeAll')}
+              </Button>
+            </div>
+          </Field>
+
+          <NoteField
+            guard={note}
+            id="withdrawal-comment"
+            label={t('comment')}
+            value={form.comment}
+            onChange={(value) => setField('comment', value)}
+            placeholder={t('commentPlaceholder')}
+            maxLength={250}
+          />
+
+          <div className="space-y-2 border-t border-gray-100 pt-4">
+            {carryoversSupported && pool === 'profit' ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  fullWidth
+                  disabled={loading || !!error || (saving !== null && saving !== 'carry') || !canCarry}
+                  loading={saving === 'carry'}
+                  loadingLabel={tc('saving')}
+                  icon={<CalendarArrowUp size={18} aria-hidden="true" />}
+                  onClick={() => void handleCarry()}
+                >
+                  {t('carryButtonTo', { month: formatYearMonth(nextYearMonth(form.month), locale) })}
+                </Button>
+                <p className="text-xs leading-5 text-gray-500">
+                  {form.source === 'all' ? t('carryChooseSource') : t('carryHint')}
+                </p>
+              </>
+            ) : null}
+            {reserveSupported && pool === 'profit' ? (
+              <>
+                <Field label={tr('depositDate')} hint={tr('depositDateHint')}>
+                  <DatePicker
+                    ariaLabel={tr('depositDate')}
+                    value={depositDate}
+                    min={reserveMonthRange.from}
+                    max={reserveDateMax}
+                    disabled={loading || saving !== null}
+                    onChange={setReserveDate}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="outline"
+                  fullWidth
+                  disabled={loading || !!error || (saving !== null && saving !== 'reserve') || !canReserve}
+                  loading={saving === 'reserve'}
+                  loadingLabel={tc('saving')}
+                  icon={<PiggyBank size={18} aria-hidden="true" />}
+                  onClick={() => void handleReserve()}
+                >
+                  {canReserve ? tr('depositButtonAmount', { amount: currency(amountValue) }) : tr('depositButton')}
+                </Button>
+                <p className="text-xs leading-5 text-gray-500">
+                  {form.source === 'all' ? tr('depositChooseSource') : tr('depositHint')}
+                </p>
+              </>
+            ) : null}
+          </div>
+        </div>
+            </form>
+          )}
+        </Modal>
+      ) : null}
 
       {isOwner && selectedClubId && shortageFormOpen ? (
         <CashShortageModal

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Banknote, DollarSign, HandCoins, PiggyBank, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
+import { Banknote, DollarSign, HandCoins, PiggyBank, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   Card,
@@ -11,40 +11,14 @@ import {
   Skeleton,
   SkeletonCard,
   StatTile,
-  metricToneClassName,
   toneForAmount,
   type Tone,
 } from '@/components/PresentationFoundation';
-import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { SOURCE_ICONS, SOURCE_TINTS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
-import { formatPercentShare } from '@/components/charts/chartFormat';
+import { SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
 import { formatCurrency, formatDollars } from '@/lib/formatters';
-import { ownerProfitHistoryHref, reserveHistoryHref, reserveHref } from '@/lib/detailLinks';
+import { reserveHistoryHref, reserveHref } from '@/lib/detailLinks';
 import { cn } from '@/lib/utils';
 import { OWNER_WITHDRAWAL_SOURCES, type OwnerWithdrawalSource } from '@/types';
-
-/**
- * The month's owner profit: what is left to take of both sides that is not in
- * collected money, earned and withdrawn (OWN-R10, OWN-R11).
- */
-export interface ProfitPool {
-  /**
-   * What is left to take outside collected money (`monthProfitOutsideCollected`).
-   * Null while collected money loads or after its read failed: never the figure
-   * with collected money still in it.
-   */
-  leftToTake: number | null;
-  earned: number;
-  withdrawn: number;
-  /** Withdrawn as a share of earned, 0-1. */
-  withdrawnShare: number;
-  /** How what is left splits between the sides (`monthProfitOutsideCollected(...).shares`). */
-  shares: Record<OwnerWithdrawalSource, number>;
-  /** The club has collected money on the day, so what is left counts it out: the subtitle says so. */
-  outsideCollected: boolean;
-  /** The collected read failed: a retry in place of the figure. */
-  collectedError: { retrying: boolean; onRetry: () => void } | null;
-}
 
 /**
  * Collected money on the month's day (`collectedWithdrawalDate`): loading, failed, or
@@ -76,120 +50,45 @@ export interface ReservePool {
 }
 
 /**
- * "Where the money is" on Owner Profit (OWN-R61): month profit, collected money
- * and the reserve side by side, each with its own figures. They are three places
- * the same money can sit, so they are never added together. Collected money shows
- * for whoever may open /collected and is left out when its balances are unknown
- * (`collected` null); the reserve is the owner's only (`reserve` null otherwise).
+ * "Where the money is now" on Owner Profit (OWN-R61): collected money and the
+ * reserve, four compact tiles in one card (one column on phones, two from `sm`,
+ * one row of four from `lg`). They are places the same money can sit, so they are never added
+ * together, and month profit is not among them (it is the month card above,
+ * already net of collected money). Collected money shows for whoever may open
+ * /collected and is left out when its balances are unknown (`collected` null);
+ * the reserve is the owner's only (`reserve` null otherwise). With neither, the
+ * card is left out.
  */
-export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserve }: {
-  /** Owner money is loading: the month profit and reserve figures are not known yet. */
+export function OwnerMoneyPools({ loading, monthLabel, collected, reserve }: {
+  /** Owner money is loading: the reserve figures are not known yet. */
   loading: boolean;
   /** The selected month, e.g. "December 2026". */
   monthLabel: string;
-  profit: ProfitPool;
   collected: CollectedPool | null;
   reserve: ReservePool | null;
 }) {
   const t = useTranslations('moneyTaken');
   const tp = useTranslations('reservePage');
   const tc = useTranslations('common');
-  const { locale } = useAppLocale();
-  const count = 1 + Number(collected !== null) + Number(reserve !== null);
+  if (!collected && !reserve) return null;
   const takenDetail = (amount: number) => t('poolRow.takenInMonth', { month: monthLabel, amount: `${formatCurrency(amount)} ${tc('currency')}` });
+  const heldOn = collected?.status === 'ready' ? collected.heldOn : null;
 
   return (
-    <section aria-label={t('poolRow.label')} className={cn('stagger grid gap-3', poolGridClassName(count))}>
-      <Card as="section" aria-label={t('pools.profit')} className="flex flex-col">
-        <PoolHeading
-          icon={Wallet}
-          tone="neutral"
-          title={t('pools.profit')}
-          description={t(profit.outsideCollected ? 'poolRow.profitNotCollected' : 'hero.leftToTake', { month: monthLabel })}
-        />
-        {/* Money in collected money is its own card: until it is known, what is left here is not. */}
-        {!loading && profit.collectedError && collected?.status !== 'error' ? (
-          <LoadErrorAlert className="mt-4" retrying={profit.collectedError.retrying} onRetry={profit.collectedError.onRetry}>
-            {t('collectedLoadError')}
-          </LoadErrorAlert>
-        ) : !loading && profit.collectedError ? (
-          // The Collected money card beside it already offers the retry.
-          <p className="display-tight mt-4 text-[length:var(--type-stat)] leading-none text-gray-400">—</p>
-        ) : loading || profit.leftToTake === null ? (
-          <div className="mt-4" role="status" aria-label={tc('loading')}>
-            <Skeleton className="h-8 w-48 max-w-full" />
-          </div>
-        ) : (
-          <p className={cn('display-tight mt-4 break-words text-[length:var(--type-stat)] leading-none tabular-nums', metricToneClassName[toneForAmount(profit.leftToTake)])}>
-            {formatCurrency(profit.leftToTake)}
-            <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
-          </p>
-        )}
-
-        {/* How the amount left splits between the two businesses. */}
-        {!loading && profit.leftToTake !== null && profit.leftToTake > 0 ? (
-          <div className="mt-4">
-            <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-              {OWNER_WITHDRAWAL_SOURCES.map((source) => (
-                profit.shares[source] > 0 ? (
-                  <div
-                    key={source}
-                    className={cn('grow-x h-full transition-[width] duration-300 motion-reduce:transition-none', SOURCE_TINTS[source].bar)}
-                    style={{ width: `${profit.shares[source] * 100}%` }}
-                  />
-                ) : null
-              ))}
-            </div>
-            <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
-              {OWNER_WITHDRAWAL_SOURCES.map((source) => (
-                <li key={source} className="flex items-center gap-1.5">
-                  <span className={cn('h-2 w-2 shrink-0 rounded-full', SOURCE_TINTS[source].dot)} aria-hidden="true" />
-                  {t(`sources.${source}`)}
-                  <span className="font-medium tabular-nums text-gray-700">{formatPercentShare(profit.shares[source], locale)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {/* Earned and withdrawn for both businesses. No page shows the two sides' cash earned
-            together, so Earned stays plain (each side's card links to its own); Withdrawn opens the history tab. */}
-        <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
-          <StatTile
-            variant="soft"
-            icon={TrendingUp}
-            label={t('hero.earned')}
-            value={loading ? '—' : formatCurrency(profit.earned)}
-            unit={loading ? undefined : tc('currency')}
-          />
-          <StatTile
-            variant="soft"
-            href={ownerProfitHistoryHref()}
-            icon={HandCoins}
-            label={loading ? t('hero.withdrawn') : `${t('hero.withdrawn')} · ${formatPercentShare(profit.withdrawnShare, locale)}`}
-            value={loading ? '—' : formatCurrency(profit.withdrawn)}
-            unit={loading ? undefined : tc('currency')}
-          />
-        </div>
-      </Card>
-
-      {collected ? (
-        <Card as="section" aria-label={t('pools.collected')} className="flex flex-col">
-          <PoolHeading
-            icon={HandCoins}
-            tone="success"
-            title={t('pools.collected')}
-            description={collected.status === 'ready' && collected.heldOn ? t('poolRow.heldOn', collected.heldOn) : t('poolRow.heldNow')}
-          />
-          {collected.status === 'loading' ? (
-            <PoolTilesSkeleton className="mt-4" />
-          ) : collected.status === 'error' ? (
-            <LoadErrorAlert className="mt-4" retrying={collected.retrying} onRetry={collected.onRetry}>
-              {t('collectedLoadError')}
-            </LoadErrorAlert>
-          ) : (
-            <PoolTiles>
-              {OWNER_WITHDRAWAL_SOURCES.filter((source) => source === 'game_club' || collected.showBar).map((source) => (
+    <Card as="section" aria-label={t('poolRow.label')}>
+      {/* The card holds today's balances; only collected money may be read on a past month's last day, so that day is its own note. */}
+      <SectionHeading title={t('poolRow.title')} description={t('poolRow.heldNow')} />
+      <div className={cn('stagger mt-4 grid gap-3', collected && reserve && 'lg:grid-cols-2')}>
+        {collected ? (
+          <PoolGroup icon={HandCoins} tone="success" title={t('pools.collected')} note={heldOn ? t('poolRow.heldOn', heldOn) : t('poolRow.heldNow')}>
+            {collected.status === 'loading' ? (
+              <PoolTilesSkeleton />
+            ) : collected.status === 'error' ? (
+              <LoadErrorAlert className="sm:col-span-2" retrying={collected.retrying} onRetry={collected.onRetry}>
+                {t('collectedLoadError')}
+              </LoadErrorAlert>
+            ) : (
+              OWNER_WITHDRAWAL_SOURCES.filter((source) => source === 'game_club' || collected.showBar).map((source) => (
                 <StatTile
                   key={source}
                   variant="soft"
@@ -203,115 +102,98 @@ export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserv
                   tone={collected.held[source] > 0 ? 'warning' : toneForAmount(collected.held[source], 'default')}
                   detail={collected.taken ? takenDetail(collected.taken[source]) : undefined}
                 />
-              ))}
-            </PoolTiles>
-          )}
-        </Card>
-      ) : null}
+              ))
+            )}
+          </PoolGroup>
+        ) : null}
 
-      {reserve ? (
-        <Card as="section" aria-label={t('pools.reserve')} className="flex flex-col">
-          <PoolHeading icon={PiggyBank} tone="reserve" title={t('pools.reserve')} description={t('poolRow.heldNow')} />
-          {loading ? (
-            <PoolTilesSkeleton className="mt-4" />
-          ) : (
-            <PoolTiles>
-              <StatTile
-                variant="soft"
-                href={reserveHistoryHref()}
-                icon={Banknote}
-                accent="reserve"
-                label={tp('sumsPot')}
-                value={formatCurrency(reserve.sums)}
-                unit={tc('currency')}
-                tone={toneForAmount(reserve.sums, 'default')}
-                detail={reserve.taken !== null ? takenDetail(reserve.taken) : undefined}
-              />
-              <StatTile
-                variant="soft"
-                href={reserveHref()}
-                icon={DollarSign}
-                accent="reserve"
-                label={tp('dollarsPot')}
-                value={formatDollars(reserve.dollars)}
-              />
-            </PoolTiles>
-          )}
-        </Card>
-      ) : null}
+        {reserve ? (
+          <PoolGroup icon={PiggyBank} tone="reserve" title={t('pools.reserve')} note={t('poolRow.heldNow')}>
+            {loading ? (
+              <PoolTilesSkeleton />
+            ) : (
+              <>
+                <StatTile
+                  variant="soft"
+                  href={reserveHistoryHref()}
+                  icon={Banknote}
+                  accent="reserve"
+                  label={tp('sumsPot')}
+                  value={formatCurrency(reserve.sums)}
+                  unit={tc('currency')}
+                  tone={toneForAmount(reserve.sums, 'default')}
+                  detail={reserve.taken !== null ? takenDetail(reserve.taken) : undefined}
+                />
+                <StatTile
+                  variant="soft"
+                  href={reserveHref()}
+                  icon={DollarSign}
+                  accent="reserve"
+                  label={tp('dollarsPot')}
+                  value={formatDollars(reserve.dollars)}
+                />
+              </>
+            )}
+          </PoolGroup>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+/** One place money sits: its name and which day its balances are for, then its two tiles (side by side from `sm`). */
+function PoolGroup({ icon: Icon, tone, title, note, children }: { icon: LucideIcon; tone: Tone; title: string; note: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0">
+      <div className="flex items-start gap-1.5">
+        <IconChip icon={Icon} tone={tone} size="sm" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-gray-900">{title}</p>
+          <p className="text-xs text-gray-500">{note}</p>
+        </div>
+      </div>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">{children}</div>
     </section>
   );
 }
 
-/** One column on phones (month profit first); from `lg` the cards share one row. */
-function poolGridClassName(count: number) {
-  return count >= 3 ? 'lg:grid-cols-3' : count === 2 ? 'lg:grid-cols-2' : undefined;
-}
-
-function PoolHeading({ icon, tone, title, description }: { icon: LucideIcon; tone: Tone; title: string; description: string }) {
+function PoolTilesSkeleton() {
   return (
-    <div className="flex min-w-0 items-start gap-3">
-      <IconChip icon={icon} tone={tone} />
-      <SectionHeading title={title} description={description} />
-    </div>
-  );
-}
-
-function PoolTiles({ children }: { children: ReactNode }) {
-  return <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2 lg:grid-cols-1">{children}</div>;
-}
-
-function PoolTilesSkeleton({ className }: { className?: string }) {
-  return (
-    <div className={cn('grid gap-2 sm:grid-cols-2 lg:grid-cols-1', className)}>
-      <Skeleton className="h-[4.5rem] rounded-2xl bg-gray-100" />
-      <Skeleton className="h-[4.5rem] rounded-2xl bg-gray-100" />
-    </div>
-  );
-}
-
-function PoolHeadingSkeleton() {
-  return (
-    <div className="flex items-center gap-3">
-      <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
-      <div className="space-y-1.5">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-3 w-36 max-w-full bg-gray-100" />
-      </div>
-    </div>
+    <>
+      <Skeleton className="h-[5.5rem] rounded-2xl bg-gray-100" />
+      <Skeleton className="h-[5.5rem] rounded-2xl bg-gray-100" />
+    </>
   );
 }
 
 /**
- * The pool row while Owner Profit loads: month profit (heading, figure, split,
- * two tiles), then collected money and the reserve (heading, two tiles each).
- * The route does not know the role yet, so it shows all three.
+ * "Where the money is now" while Owner Profit loads: its heading and the two
+ * groups of two tiles. The route does not know the role yet, so it shows both.
  */
 export function OwnerMoneyPoolsSkeleton({ collected = true, reserve = true }: { collected?: boolean; reserve?: boolean }) {
-  const count = 1 + Number(collected) + Number(reserve);
-  return (
-    <div className={cn('grid gap-3', poolGridClassName(count))} aria-hidden="true">
-      <SkeletonCard className="flex flex-col">
-        <PoolHeadingSkeleton />
-        <Skeleton className="mt-4 h-8 w-48 max-w-full" />
-        <Skeleton className="mt-4 h-2 w-full rounded-full bg-gray-100" />
-        <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
-          <Skeleton className="h-16 rounded-2xl bg-gray-100" />
-          <Skeleton className="h-16 rounded-2xl bg-gray-100" />
+  if (!collected && !reserve) return null;
+  const group = (
+    <div className="min-w-0">
+      <div className="flex items-start gap-1.5">
+        <Skeleton className="h-7 w-7 rounded-lg" />
+        <div className="space-y-1.5">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-3 w-40 max-w-full bg-gray-100" />
         </div>
-      </SkeletonCard>
-      {collected ? (
-        <SkeletonCard className="flex flex-col">
-          <PoolHeadingSkeleton />
-          <PoolTilesSkeleton className="mt-auto pt-4" />
-        </SkeletonCard>
-      ) : null}
-      {reserve ? (
-        <SkeletonCard className="flex flex-col">
-          <PoolHeadingSkeleton />
-          <PoolTilesSkeleton className="mt-auto pt-4" />
-        </SkeletonCard>
-      ) : null}
+      </div>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2"><PoolTilesSkeleton /></div>
     </div>
+  );
+  return (
+    <SkeletonCard>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-44" />
+        <Skeleton className="h-3 w-24 bg-gray-100" />
+      </div>
+      <div className={cn('mt-4 grid gap-3', collected && reserve && 'lg:grid-cols-2')}>
+        {collected ? group : null}
+        {reserve ? group : null}
+      </div>
+    </SkeletonCard>
   );
 }
