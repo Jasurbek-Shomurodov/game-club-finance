@@ -44,7 +44,7 @@ these files say what each page already promises.
 | Money | [daily-report.md](daily-report.md) | `/daily-report` | `DR` |
 | Money | [monthly-report.md](monthly-report.md) | `/monthly-report` | `MR` |
 | Money | [debts.md](debts.md) | `/debts` | `DEBT` |
-| Owner | [owner-profit.md](owner-profit.md) | `/money-taken` | `OWN` |
+| Owner | [owner-profit.md](owner-profit.md) | `/money-taken`, `/money-taken/history` | `OWN` |
 | Owner | [reserve.md](reserve.md) | `/reserve` | `RES` |
 | People | [salaries.md](salaries.md) | `/salaries/employees`, `/salaries/operations`, `/salaries/history` | `SAL` |
 | Manage | [team.md](team.md) | `/team` | `TEAM` |

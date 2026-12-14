@@ -5,6 +5,7 @@ import { ArrowDownToLine, CalendarArrowUp, Layers, PiggyBank, TrendingUp, Undo2,
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useClub } from '@/components/layout/DashboardShell';
+import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   Badge,
@@ -86,15 +87,12 @@ import { loadBarShareReads } from '@/lib/usecases/moneyWhereabouts';
 import {
   OWNER_WITHDRAWAL_PAYMENT_METHODS,
   OWNER_WITHDRAWAL_SOURCES,
-  type OwnerProfitCarryover,
   type OwnerReserveMethod,
-  type OwnerReserveWithdrawal,
-  type OwnerWithdrawal,
   type OwnerWithdrawalPaymentMethod,
   type OwnerWithdrawalSource,
 } from '@/types';
 import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
-import { WithdrawalHistory, historyCreatedAt, type HistoryRow } from './WithdrawalHistory';
+import { useOwnerMoneyLabels } from './useOwnerMoneyLabels';
 import { OwnerMoneyPools, type CollectedPool } from './OwnerMoneyPools';
 import { ProfitSideCard, type ProfitSide } from './ProfitSideCard';
 import { CashShortagesSection } from './CashShortagesSection';
@@ -120,7 +118,7 @@ import {
   summarizeCashShortages,
   type CashShortageSummary,
 } from '@/lib/calculations/cashShortages';
-import { collectedHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { collectedHref, moneyDetailsHref, ownerProfitHistoryHref, reportsHref } from '@/lib/detailLinks';
 import { OwnerProfitTrend, OwnerProfitTrendSkeleton } from './OwnerProfitTrend';
 
 type MoneySource = OwnerWithdrawalSource | 'all';
@@ -160,6 +158,8 @@ export default function MoneyTakenPage() {
   const t = useTranslations('moneyTaken');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
+  // The month on screen and its history tab (OWN-R64).
+  const sectionTabs = useSectionTabs('ownerMoney');
   const { selectedClubId, role, featureAccess, businessDayStartHour, enabledPaymentMethods } = useClub();
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
@@ -167,7 +167,6 @@ export default function MoneyTakenPage() {
   const businessToday = useBusinessToday(businessDayStartHour);
   const currentMonth = businessToday.slice(0, 7);
   const [saving, setSaving] = useState<'withdraw' | 'carry' | 'reserve' | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [form, setForm] = useState(() => emptyForm(currentMonth));
   // A club switch starts a fresh form on the current business month.
   const [formClubId, setFormClubId] = useState(selectedClubId);
@@ -243,14 +242,9 @@ export default function MoneyTakenPage() {
   const recoverRequestId = useRef<string | null>(null);
   const {
     balancesByMonth,
-    withdrawals,
-    carryovers,
-    investments,
     carryoversSupported,
     methodsSupported,
-    reserveEntries,
     reserveSupported,
-    reserveWithdrawals,
     poolWithdrawalsSupported,
   } = ownerMoney.data;
   /** Balances failed to load; mutations stay disabled until a successful reload. */
@@ -262,17 +256,6 @@ export default function MoneyTakenPage() {
   useEffect(() => {
     currentLoad.current = loadKey;
   }, [loadKey]);
-
-  const withdrawalMonths = useMemo(() => {
-    const groups = new Map<string, OwnerWithdrawal[]>();
-    for (const withdrawal of withdrawals) {
-      const month = withdrawal.period_month.slice(0, 7);
-      const rows = groups.get(month) ?? [];
-      rows.push(withdrawal);
-      groups.set(month, rows);
-    }
-    return [...groups.entries()].sort(([a], [b]) => b.localeCompare(a));
-  }, [withdrawals]);
 
   // The pool choice appears once migration 218 is applied; before it every withdrawal is month profit.
   const pool: WithdrawalPool = poolWithdrawalsSupported ? form.pool : 'profit';
@@ -676,116 +659,7 @@ export default function MoneyTakenPage() {
     }
   }
 
-  async function handleDeleteCarryover(row: OwnerProfitCarryover) {
-    if (mutationPending.current || loading || error || row.club_id !== selectedClubId) return;
-    if (!selectedClubId || !isOwner) return;
-    const loadBeforeConfirm = currentLoad.current;
-    const confirmed = await confirm({
-      title: tc('delete'),
-      description: t('carryDeleteConfirm', {
-        amount: currency(row.amount),
-        source: carryoverSourceLabel(row),
-        from: formatYearMonth(row.from_month.slice(0, 7), locale),
-        to: formatYearMonth(row.to_month.slice(0, 7), locale),
-      }),
-      confirmLabel: tc('delete'),
-    });
-    if (!confirmed || loadBeforeConfirm !== currentLoad.current || mutationPending.current) return;
-
-    const operationLoad = currentLoad.current;
-    mutationPending.current = true;
-    setDeletingId(row.id);
-    try {
-      const supabase = createClient();
-      const { error: deleteError } = await supabase.rpc('delete_owner_profit_carryover', {
-        p_club_id: selectedClubId,
-        p_carryover_id: row.id,
-      });
-
-      if (!deleteError) announceActivity(selectedClubId);
-      if (operationLoad !== currentLoad.current) return;
-      if (deleteError) {
-        showToast(deleteError.code === '23514' ? t('carryDeleteUsed') : t('deleteError'), 'error');
-        await loadData({ silent: true });
-        return;
-      }
-
-      showToast(t('carryDeleted'), 'success');
-      await loadData({ silent: true });
-    } catch {
-      if (operationLoad !== currentLoad.current) return;
-      showToast(t('deleteError'), 'error');
-      await loadData({ silent: true });
-    } finally {
-      mutationPending.current = false;
-      setDeletingId(null);
-    }
-  }
-
-  /**
-   * Deletes any withdrawal, a reserve one (218) included: the money goes back to
-   * the month, collected money or the reserve it came from.
-   */
-  async function handleDelete(row: OwnerWithdrawal | OwnerReserveWithdrawal, reserveRow = false) {
-    if (mutationPending.current || loading || error || row.club_id !== selectedClubId) return;
-    if (!selectedClubId || !isOwner) return;
-    const loadBeforeConfirm = currentLoad.current;
-    const confirmed = await confirm({
-      title: tc('delete'),
-      description: reserveRow
-        ? t('deleteReserveWithdrawalConfirm', { amount: currency(row.amount) })
-        : t('deleteConfirmDetailed', {
-          amount: currency(row.amount),
-          source: withdrawalSourceLabel(row as OwnerWithdrawal),
-          month: formatYearMonth(row.period_month.slice(0, 7), locale),
-        }),
-      confirmLabel: tc('delete'),
-    });
-    // A club switch or reload while the dialog was open makes `row` stale.
-    if (!confirmed || loadBeforeConfirm !== currentLoad.current || mutationPending.current) return;
-
-    const operationLoad = currentLoad.current;
-    mutationPending.current = true;
-    setDeletingId(row.id);
-    try {
-      const supabase = createClient();
-      const { data: deletedRows, error: deleteError } = await supabase
-        .from('owner_withdrawals')
-        .delete()
-        .eq('club_id', selectedClubId)
-        .eq('id', row.id)
-        .select('id');
-
-      if (!deleteError && deletedRows?.length) announceActivity(selectedClubId);
-      if (operationLoad !== currentLoad.current) return;
-      // RLS hides a refused delete as zero affected rows, not as an error.
-      if (deleteError || !deletedRows?.length) {
-        showToast(t('deleteError'), 'error');
-        await loadData({ silent: true });
-        return;
-      }
-
-      showToast(t('deleted'), 'success');
-      await Promise.all([loadData({ silent: true }), reloadHoldings()]);
-    } catch {
-      if (operationLoad !== currentLoad.current) return;
-      showToast(t('deleteError'), 'error');
-      await loadData({ silent: true });
-    } finally {
-      mutationPending.current = false;
-      setDeletingId(null);
-    }
-  }
-
-  const currency = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
-  const methodLabel = (method: OwnerReserveMethod) => (
-    method === 'playstation' ? t('playstation') : method === 'usd' ? t('dollars') : tc(`paymentMethods.${method}`)
-  );
-  function withdrawalSourceLabel(row: Pick<OwnerWithdrawal, 'source' | 'payment_method'>) {
-    const source = t(`sources.${row.source}`);
-    return row.payment_method ? `${source} · ${methodLabel(row.payment_method)}` : source;
-  }
-  const carryoverSourceLabel = (row: OwnerProfitCarryover) => withdrawalSourceLabel(row);
+  const { currency, methodLabel, withdrawalSourceLabel } = useOwnerMoneyLabels();
   const formSourceLabel = withdrawalSourceLabel({
     source: form.source === 'all' ? 'game_club' : form.source,
     payment_method: form.source === 'game_club' && form.paymentMethod ? form.paymentMethod : null,
@@ -807,7 +681,7 @@ export default function MoneyTakenPage() {
   const breakdownHref = (key: string) => {
     if (key === 'bar') return sideDetailsHref('bar');
     if (key === 'method:usd') return reportsHref(monthBounds, { category: 'exchange' });
-    if (key === 'method:unassigned') return `/money-taken#withdrawal-history`;
+    if (key === 'method:unassigned') return ownerProfitHistoryHref();
     return sideDetailsHref('game_club');
   };
   // Each line's figures come from the month view (`buildOwnerProfitMonth`, OWN-R07): each row split
@@ -941,19 +815,6 @@ export default function MoneyTakenPage() {
         ))),
     },
   ];
-
-  const historyRows: HistoryRow[] = [
-    ...withdrawalMonths.flatMap(([month, rows]) => rows.map((withdrawal) => ({
-      kind: 'withdrawal' as const, id: withdrawal.id, month, withdrawal,
-    }))),
-    ...carryovers.map((carryover) => ({
-      kind: 'carryover' as const, id: carryover.id, month: carryover.from_month.slice(0, 7), carryover,
-    })),
-    // A reserve withdrawal (218) is listed in the month it was taken; no month's profit counts it.
-    ...reserveWithdrawals.map((withdrawal) => ({
-      kind: 'reserveWithdrawal' as const, id: withdrawal.id, month: withdrawal.taken_on.slice(0, 7), withdrawal,
-    })),
-  ].sort((a, b) => b.month.localeCompare(a.month) || historyCreatedAt(b).localeCompare(historyCreatedAt(a)));
 
   // The Reserve card's figures, from the reserve ledgers Owner Profit's own read already carries (RES-R06, R07).
   const reserveNow = buildReserveView(ownerMoney.data, { asOf: businessToday });
@@ -1143,6 +1004,7 @@ export default function MoneyTakenPage() {
     <div className="space-y-5">
       <PageHeader
         title={t('title')}
+        tabs={sectionTabs}
         action={(
           <Field label={t('month')} className="sm:w-64">
             <MonthPicker value={form.month} max={currentMonth} onChange={(value) => setField('month', value)} />
@@ -1357,7 +1219,7 @@ export default function MoneyTakenPage() {
                       <Button
                         type="submit"
                         fullWidth
-                        disabled={loading || !!error || deletingId !== null || (saving !== null && saving !== 'withdraw') || !amountValid}
+                        disabled={loading || !!error || (saving !== null && saving !== 'withdraw') || !amountValid}
                         loading={saving === 'withdraw'}
                         loadingLabel={tc('saving')}
                         icon={<ArrowDownToLine size={18} aria-hidden="true" />}
@@ -1370,7 +1232,7 @@ export default function MoneyTakenPage() {
                             type="button"
                             variant="outline"
                             fullWidth
-                            disabled={loading || !!error || deletingId !== null || (saving !== null && saving !== 'carry') || !canCarry}
+                            disabled={loading || !!error || (saving !== null && saving !== 'carry') || !canCarry}
                             loading={saving === 'carry'}
                             loadingLabel={tc('saving')}
                             icon={<CalendarArrowUp size={18} aria-hidden="true" />}
@@ -1399,7 +1261,7 @@ export default function MoneyTakenPage() {
                             type="button"
                             variant="outline"
                             fullWidth
-                            disabled={loading || !!error || deletingId !== null || (saving !== null && saving !== 'reserve') || !canReserve}
+                            disabled={loading || !!error || (saving !== null && saving !== 'reserve') || !canReserve}
                             loading={saving === 'reserve'}
                             loadingLabel={tc('saving')}
                             icon={<PiggyBank size={18} aria-hidden="true" />}
@@ -1514,34 +1376,6 @@ export default function MoneyTakenPage() {
                   <BarWriteOffsSection month={form.month} currentMonth={currentMonth} summary={writeOffSummary} charges={shortageChargeSummary} />
                 </Card>
               ) : null}
-
-              {loading ? (
-                <TableSkeleton rows={5} columns={4} />
-              ) : (
-                <Card as="section" padding="none" id="withdrawal-history" className="h-fit scroll-mt-20 overflow-hidden">
-                  <WithdrawalHistory
-                    rows={historyRows}
-                    currentMonth={currentMonth}
-                    withdrawals={withdrawals}
-                    reserveWithdrawals={reserveWithdrawals}
-                    investments={investments}
-                    reserveEntries={reserveEntries}
-                    shortages={isOwner && !shortageQuery.loading && !shortageQuery.error ? shortageSummaries : undefined}
-                    isOwner={isOwner}
-                    deletingId={deletingId}
-                    deleteDisabled={loading || !!error || saving !== null || deletingId !== null}
-                    methodLabel={methodLabel}
-                    deleteLabel={(row) => {
-                      if (row.kind === 'reserveWithdrawal') return `${t('pools.reserve')} · ${currency(row.withdrawal.amount)}`;
-                      const entry = row.kind === 'withdrawal' ? row.withdrawal : row.carryover;
-                      return `${withdrawalSourceLabel(entry)} · ${currency(entry.amount)}`;
-                    }}
-                    onDelete={(row) => void (row.kind === 'withdrawal'
-                      ? handleDelete(row.withdrawal)
-                      : row.kind === 'reserveWithdrawal' ? handleDelete(row.withdrawal, true) : handleDeleteCarryover(row.carryover))}
-                  />
-                </Card>
-              )}
             </div>
           </div>
         </>

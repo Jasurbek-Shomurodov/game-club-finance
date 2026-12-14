@@ -13,6 +13,7 @@ import {
   moneyDetailLineHref,
   moneyDetailsHref,
   monthlyReportHref,
+  ownerProfitHistoryHref,
   purchaseHistoryRangeHref,
   rangeThrough,
   reportsHref,
@@ -73,6 +74,10 @@ describe('detail links', () => {
 
   it('opens cash shortages on Owner Profit', () => {
     expect(cashShortagesHref()).toBe('/money-taken');
+  });
+
+  it('opens Owner Profit\'s history on its own tab', () => {
+    expect(ownerProfitHistoryHref()).toBe('/money-taken/history');
   });
 
   describe('moneyCheckHref', () => {

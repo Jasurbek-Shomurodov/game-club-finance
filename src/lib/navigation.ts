@@ -33,9 +33,11 @@ const SECTION_TABS: Record<TabSection, readonly SectionTab[]> = {
     { href: '/products', labelKey: 'products' },
     { href: '/promotions', labelKey: 'promotions' },
   ],
-  // The reserve has a sidebar item of its own (owners only); Owner Profit is one screen.
+  // The reserve has a sidebar item of its own (owners only). Owner Profit is the month on screen;
+  // its history (every month's withdrawals and the rest) is its own tab.
   ownerMoney: [
     { href: '/money-taken', labelKey: 'moneyTaken' },
+    { href: '/money-taken/history', labelKey: 'ownerProfitHistory' },
   ],
   team: [
     { href: '/team', labelKey: 'team' },

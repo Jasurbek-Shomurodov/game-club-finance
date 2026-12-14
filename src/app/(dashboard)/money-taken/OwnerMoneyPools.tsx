@@ -19,7 +19,7 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { SOURCE_ICONS, SOURCE_TINTS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { formatCurrency, formatDollars } from '@/lib/formatters';
-import { reserveHistoryHref, reserveHref } from '@/lib/detailLinks';
+import { ownerProfitHistoryHref, reserveHistoryHref, reserveHref } from '@/lib/detailLinks';
 import { cn } from '@/lib/utils';
 import { OWNER_WITHDRAWAL_SOURCES, type OwnerWithdrawalSource } from '@/types';
 
@@ -153,7 +153,7 @@ export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserv
         ) : null}
 
         {/* Earned and withdrawn for both businesses. No page shows the two sides' cash earned
-            together, so Earned stays plain (each side's card links to its own); Withdrawn opens the history. */}
+            together, so Earned stays plain (each side's card links to its own); Withdrawn opens the history tab. */}
         <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
           <StatTile
             variant="soft"
@@ -164,7 +164,7 @@ export function OwnerMoneyPools({ loading, monthLabel, profit, collected, reserv
           />
           <StatTile
             variant="soft"
-            href="#withdrawal-history"
+            href={ownerProfitHistoryHref()}
             icon={HandCoins}
             label={loading ? t('hero.withdrawn') : `${t('hero.withdrawn')} · ${formatPercentShare(profit.withdrawnShare, locale)}`}
             value={loading ? '—' : formatCurrency(profit.withdrawn)}

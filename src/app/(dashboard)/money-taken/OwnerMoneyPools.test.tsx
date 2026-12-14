@@ -70,7 +70,7 @@ describe('OwnerMoneyPools', () => {
 
   it('links each figure to what is behind it', () => {
     const html = render({});
-    expect(html).toContain('href="#withdrawal-history"');
+    expect(html).toContain('href="/money-taken/history"');
     expect(html.match(/href="\/collected\?from=2026-12-01&amp;to=2026-12-31"/g)).toHaveLength(2);
     expect(html).toContain('href="/reserve?view=history"');
     expect(html).toContain('href="/reserve"');

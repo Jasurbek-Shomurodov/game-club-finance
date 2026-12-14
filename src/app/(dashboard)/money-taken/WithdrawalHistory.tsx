@@ -1,14 +1,14 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { CalendarArrowUp, CalendarDays, ChevronDown, ChevronRight, Clock, History, Layers, MessageSquareText, PiggyBank, Sprout, Trash2, TriangleAlert } from 'lucide-react';
+import { CalendarArrowUp, CalendarDays, ChevronDown, ChevronRight, Clock, HandCoins, History, Layers, MessageSquareText, PiggyBank, Sprout, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { Badge, Button, EmptyState, IconButton, IconChip, Modal, SectionHeading, SegmentedControl, TappableSurface, toneClasses } from '@/components/PresentationFoundation';
+import { Badge, Button, EmptyState, IconButton, IconChip, Modal, SectionHeading, SegmentedControl, TappableSurface, toneClasses, type Tone } from '@/components/PresentationFoundation';
 import { reserveForMonth, reservedNet, reserveWithdrawnForMonth } from '@/lib/calculations/ownerReserve';
 import { cashShortageTotalsForMonth, type CashShortageSummary } from '@/lib/calculations/cashShortages';
 import { SHORTAGE_METHOD_ICONS } from '@/components/cash-shortages/CashShortageForm';
-import { investedBySourceForMonth, withdrawnBySourceForMonth, type InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
+import { carriedOutBySourceForMonth, investedBySourceForMonth, withdrawnBySourceForMonth, type InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
 import { capitalizeFirst, formatCurrency, formatDateOnly, formatDateTime, formatYearMonth } from '@/lib/formatters';
 import { dayRange, reportsHref, reserveHistoryHref } from '@/lib/detailLinks';
 import { cn, previousYearMonth } from '@/lib/utils';
@@ -41,9 +41,103 @@ export type LinkedHistoryRow =
   | { kind: 'reserve'; id: string; month: string; entry: OwnerReserveEntry }
   | { kind: 'shortage'; id: string; month: string; summary: CashShortageSummary };
 
-type ListRow = HistoryRow | LinkedHistoryRow;
+export type ListRow = HistoryRow | LinkedHistoryRow;
 
 type SourceFilter = OwnerWithdrawalSource | 'all';
+
+/** The categories an open history month lists its entries under, in this order. */
+export const HISTORY_CATEGORIES = ['withdrawal', 'reserveWithdrawal', 'carryover', 'reserve', 'investment', 'shortage'] as const;
+export type HistoryCategory = (typeof HISTORY_CATEGORIES)[number];
+
+const CATEGORY_ICONS: Record<HistoryCategory, LucideIcon> = {
+  withdrawal: HandCoins,
+  reserveWithdrawal: PiggyBank,
+  carryover: CalendarArrowUp,
+  reserve: PiggyBank,
+  investment: Sprout,
+  shortage: TriangleAlert,
+};
+const CATEGORY_TONES: Record<HistoryCategory, Tone> = {
+  withdrawal: 'primary',
+  reserveWithdrawal: 'reserve',
+  carryover: 'neutral',
+  reserve: 'reserve',
+  investment: 'success',
+  shortage: 'danger',
+};
+
+/** The category a history row is listed under: one per kind of entry. */
+export function historyRowCategory(row: ListRow): HistoryCategory {
+  return row.kind;
+}
+
+/** A month's rows by category, in the fixed category order; a category without rows is left out, and rows keep their order. */
+export function groupHistoryRowsByCategory(rows: readonly ListRow[]): Array<{ category: HistoryCategory; rows: ListRow[] }> {
+  const byCategory = new Map<HistoryCategory, ListRow[]>();
+  for (const row of rows) {
+    const category = historyRowCategory(row);
+    const list = byCategory.get(category);
+    if (list) list.push(row);
+    else byCategory.set(category, [row]);
+  }
+  return HISTORY_CATEGORIES.flatMap((category) => {
+    const list = byCategory.get(category);
+    return list ? [{ category, rows: list }] : [];
+  });
+}
+
+/** Reserved in a profit month per side: deposits less returns, as the month card's "Reserved". */
+function reservedBySourceForMonth(reserveEntries: readonly OwnerReserveEntry[], month: string): Record<OwnerWithdrawalSource, number> {
+  const { bySource } = reserveForMonth(reserveEntries, [], month);
+  return { game_club: reservedNet(bySource.game_club), bar: reservedNet(bySource.bar) };
+}
+
+function shortageBySourceForMonth(shortages: readonly CashShortageSummary[], month: string): Record<OwnerWithdrawalSource, number> {
+  const totals = cashShortageTotalsForMonth(shortages, month);
+  return { game_club: totals.game_club.amount, bar: totals.bar.amount };
+}
+
+export interface HistoryCategoryData {
+  withdrawals: readonly OwnerWithdrawal[];
+  reserveWithdrawals: readonly OwnerReserveWithdrawal[];
+  carryovers: readonly OwnerProfitCarryover[];
+  investments: readonly InvestmentRow[];
+  reserveEntries: readonly OwnerReserveEntry[];
+  shortages: readonly CashShortageSummary[];
+}
+
+/** One figure of a category row: a side's total, or the reserve withdrawals' total, which belong to no side. */
+export interface HistoryCategoryFigure {
+  side: OwnerWithdrawalSource | null;
+  amount: number;
+}
+
+/**
+ * A category's figures for one month, from the same functions as the month
+ * cards: one per side that has entries in `rows` (the category's shown rows),
+ * never Game Club and Bar added together; reserve withdrawals give one figure.
+ */
+export function historyCategoryFigures(
+  category: HistoryCategory,
+  month: string,
+  rows: readonly ListRow[],
+  data: HistoryCategoryData,
+): HistoryCategoryFigure[] {
+  if (category === 'reserveWithdrawal') {
+    return [{ side: null, amount: reserveWithdrawnForMonth(data.reserveWithdrawals, month) }];
+  }
+  const totals = category === 'withdrawal'
+    ? withdrawnBySourceForMonth(data.withdrawals, month)
+    : category === 'carryover'
+      ? carriedOutBySourceForMonth(data.carryovers, month)
+      : category === 'reserve'
+        ? reservedBySourceForMonth(data.reserveEntries, month)
+        : category === 'investment'
+          ? investedBySourceForMonth(data.investments, month)
+          : shortageBySourceForMonth(data.shortages, month);
+  const sides = new Set(rows.map(rowSource));
+  return OWNER_WITHDRAWAL_SOURCES.filter((side) => sides.has(side)).map((side) => ({ side, amount: totals[side] }));
+}
 
 /** Rows in the months the cards count them: investments and shortages by date, reserve entries by profit month. */
 export function linkedHistoryRows(
@@ -89,6 +183,29 @@ const rowSource = (row: ListRow): OwnerWithdrawalSource | null => {
 
 export function historyCreatedAt(row: HistoryRow): string {
   return row.kind === 'carryover' ? row.carryover.created_at : row.withdrawal.created_at;
+}
+
+/**
+ * The history's own rows, newest month first and newest entry first within a
+ * month: a withdrawal in its profit month, a carryover in the month it left, a
+ * reserve withdrawal (218) in the month it was taken (no month's profit counts it).
+ */
+export function buildHistoryRows(
+  withdrawals: readonly OwnerWithdrawal[],
+  carryovers: readonly OwnerProfitCarryover[],
+  reserveWithdrawals: readonly OwnerReserveWithdrawal[],
+): HistoryRow[] {
+  return [
+    ...withdrawals.map((withdrawal): HistoryRow => ({
+      kind: 'withdrawal', id: withdrawal.id, month: withdrawal.period_month.slice(0, 7), withdrawal,
+    })),
+    ...carryovers.map((carryover): HistoryRow => ({
+      kind: 'carryover', id: carryover.id, month: carryover.from_month.slice(0, 7), carryover,
+    })),
+    ...reserveWithdrawals.map((withdrawal): HistoryRow => ({
+      kind: 'reserveWithdrawal', id: withdrawal.id, month: withdrawal.taken_on.slice(0, 7), withdrawal,
+    })),
+  ].sort((a, b) => b.month.localeCompare(a.month) || historyCreatedAt(b).localeCompare(historyCreatedAt(a)));
 }
 
 /** One withdrawal or carryover as the list and the details show it. */
@@ -146,6 +263,8 @@ export function WithdrawalHistory({
   const baseId = useId();
   const [filter, setFilter] = useState<SourceFilter>('all');
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  // Open categories inside an open month, keyed `${month}:${category}`; every category starts collapsed.
+  const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<HistoryRow | null>(null);
 
   const entry = historyEntry;
@@ -167,13 +286,16 @@ export function WithdrawalHistory({
   // sides; invested and reserved always show each side's own figure.
   const filterSides = OWNER_WITHDRAWAL_SOURCES.filter((source) => filter === 'all' || filter === source);
   const withdrawnForFilter = (totals: Record<OwnerWithdrawalSource, number>) => filterSides.reduce((sum, source) => sum + totals[source], 0);
-  const reservedBySource = (month: string): Record<OwnerWithdrawalSource, number> => {
-    const { bySource } = reserveForMonth(reserveEntries, [], month);
-    return { game_club: reservedNet(bySource.game_club), bar: reservedNet(bySource.bar) };
-  };
-  const shortageBySource = (month: string): Record<OwnerWithdrawalSource, number> => {
-    const totals = cashShortageTotalsForMonth(shortages ?? [], month);
-    return { game_club: totals.game_club.amount, bar: totals.bar.amount };
+  const reservedBySource = (month: string) => reservedBySourceForMonth(reserveEntries, month);
+  const shortageBySource = (month: string) => shortageBySourceForMonth(shortages ?? [], month);
+  // What a category row of an open month counts, from the same functions as the month cards.
+  const categoryData: HistoryCategoryData = {
+    withdrawals,
+    reserveWithdrawals,
+    carryovers: rows.flatMap((row) => (row.kind === 'carryover' ? [row.carryover] : [])),
+    investments,
+    reserveEntries,
+    shortages: shortages ?? [],
   };
   // Withdrawn, invested and reserved per month for the chosen source: this and last month always, then every month with history.
   const monthTotals = [...new Set([currentMonth, lastMonth, ...allRows.map((row) => row.month)])]
@@ -207,6 +329,142 @@ export function WithdrawalHistory({
     const Icon = source === 'all' ? Layers : SOURCE_ICONS[source];
     return { value: source, label: t(`sources.${source}`), icon: <Icon size={14} aria-hidden="true" /> };
   });
+
+  /** An investment, reserve entry or shortage: read-only here, it links to its home. */
+  function renderLinkedEntry(row: LinkedHistoryRow) {
+    const reserve = row.kind === 'reserve' ? row.entry : null;
+    const shortage = row.kind === 'shortage' ? row.summary.shortage : null;
+    // Investments, reserve entries and shortages always belong to a side.
+    const source = rowSource(row) as OwnerWithdrawalSource;
+    const amount = reserve ? Number(reserve.amount) : shortage ? Number(shortage.amount) : (row.kind === 'investment' ? row.amount : 0);
+    const isReturn = reserve?.kind === 'return';
+    const ReserveMethodIcon = reserve?.payment_method
+      ? METHOD_ICONS[reserve.payment_method]
+      : shortage ? SHORTAGE_METHOD_ICONS[shortage.payment_method] : null;
+    const method = reserve?.payment_method ?? shortage?.payment_method ?? null;
+    const title = reserve ? tr(`kinds.${reserve.kind}`) : shortage ? t('historyMonthShortage') : t('historyMonthInvested');
+    const day = row.kind === 'investment' ? row.date : shortage ? shortage.date : reserve?.entry_date;
+    const comment = reserve?.comment ?? shortage?.comment ?? null;
+    return (
+      <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+        <TappableSurface
+          href={reserve
+            ? reserveHistoryHref()
+            : reportsHref(dayRange(day ?? ''), { category: `expense:${shortage ? 'shortage' : 'investments'}`, source })}
+          chevron={false}
+          label={`${title}: ${t(`sources.${source}`)} · ${formatCurrency(amount)} ${tc('currency')}`}
+          className="min-w-0 flex-1 rounded-lg"
+        >
+          <span className="flex items-start gap-3">
+            <IconChip icon={reserve ? PiggyBank : shortage ? TriangleAlert : Sprout} tone={shortage ? 'danger' : SOURCE_TONES[source]} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-gray-900">{title}</span>
+                <Badge size="sm" variant="outline">{t(`sources.${source}`)}</Badge>
+                {method && ReserveMethodIcon ? (
+                  <Badge size="sm" variant="outline" icon={<ReserveMethodIcon size={12} aria-hidden="true" />}>
+                    {method === 'usd' ? t('dollars') : methodLabel(method)}
+                  </Badge>
+                ) : null}
+                {shortage ? <Badge size="sm" variant="outline">{tsh(`reasons.${shortage.reason}`)}</Badge> : null}
+              </div>
+              {comment ? (
+                <p className="mt-1 flex gap-1.5 text-sm leading-5 text-gray-600">
+                  <MessageSquareText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
+                  <span className="min-w-0 break-words">{comment}</span>
+                </p>
+              ) : null}
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+                <Clock size={12} aria-hidden="true" />
+                {day ? formatDateOnly(day, locale) : formatDateTime(reserve?.created_at, locale)}
+              </p>
+            </div>
+            <p className="shrink-0 whitespace-nowrap pt-1 text-right text-base font-bold tabular-nums text-gray-600 sm:text-lg">
+              {isReturn ? '−' : ''}{formatCurrency(amount)}
+              <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
+            </p>
+            <ChevronRight size={15} aria-hidden="true" className="mt-2 shrink-0 text-gray-400" />
+          </span>
+        </TappableSurface>
+        {/* No delete here: these entries are changed on Reports, the Reserve page and the shortages card. */}
+        <span aria-hidden="true" className="w-8 shrink-0" />
+      </li>
+    );
+  }
+
+  /** A withdrawal, carryover or reserve withdrawal: opens its details, with delete for the owner. */
+  function renderHistoryEntry(row: HistoryRow) {
+    const item = entry(row);
+    const SourceIcon = row.kind === 'carryover' ? CalendarArrowUp : item.source ? SOURCE_ICONS[item.source] : PiggyBank;
+    const MethodIcon = item.payment_method ? METHOD_ICONS[item.payment_method] : null;
+    const fromLabel = poolLabel(row);
+    return (
+      <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+        <TappableSurface
+          onClick={() => setSelected(row)}
+          chevron={false}
+          label={`${t('entryDetails')}: ${deleteLabel(row)}`}
+          className="min-w-0 flex-1 rounded-lg"
+        >
+        <span className="flex items-start gap-3">
+        <IconChip icon={SourceIcon} tone={row.kind === 'carryover' ? 'neutral' : item.source ? SOURCE_TONES[item.source] : 'reserve'} />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-gray-900">{item.source ? t(`sources.${item.source}`) : tr('kinds.withdrawal')}</span>
+            {fromLabel ? <Badge size="sm" variant="neutral">{t('fromPool', { pool: fromLabel })}</Badge> : null}
+            {item.payment_method && MethodIcon ? (
+              <Badge size="sm" variant="outline" icon={<MethodIcon size={12} aria-hidden="true" />}>
+                {methodLabel(item.payment_method)}
+              </Badge>
+            ) : null}
+            {row.kind === 'carryover' ? (
+              <Badge size="sm" variant="info">
+                {t('carriedTo', { month: formatYearMonth(row.carryover.to_month.slice(0, 7), locale) })}
+              </Badge>
+            ) : null}
+          </div>
+          {item.comment ? (
+            <p className="mt-1 flex gap-1.5 text-sm leading-5 text-gray-600">
+              <MessageSquareText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
+              <span className="min-w-0 break-words">{item.comment}</span>
+            </p>
+          ) : null}
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+            <Clock size={12} aria-hidden="true" />
+            {formatDateTime(item.created_at, locale)}
+          </p>
+        </div>
+
+          <p
+            className={cn(
+              'shrink-0 whitespace-nowrap pt-1 text-right text-base font-bold tabular-nums sm:text-lg',
+              row.kind === 'carryover' ? 'text-gray-600' : 'text-gray-900',
+            )}
+          >
+            {formatCurrency(item.amount)}
+            <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
+          </p>
+          <ChevronRight size={15} aria-hidden="true" className="mt-2 shrink-0 text-gray-400" />
+        </span>
+        </TappableSurface>
+        <div className="flex shrink-0 items-start gap-3">
+          {isOwner ? (
+            <IconButton
+              variant="danger"
+              size="sm"
+              label={`${tc('delete')}: ${deleteLabel(row)}`}
+              icon={<Trash2 size={16} aria-hidden="true" />}
+              loading={deletingId === row.id}
+              disabled={deleteDisabled}
+              onClick={() => onDelete(row)}
+              className="mt-0.5"
+            />
+          ) : <span aria-hidden="true" className="w-8 shrink-0" />}
+        </div>
+      </li>
+    );
+  }
 
   return (
     <>
@@ -402,135 +660,62 @@ export function WithdrawalHistory({
 
                 {open ? (
                   <ul id={panelId} className="divide-y divide-gray-100">
-                    {monthRows.map((row) => {
-                      if (row.kind === 'investment' || row.kind === 'reserve' || row.kind === 'shortage') {
-                        const reserve = row.kind === 'reserve' ? row.entry : null;
-                        const shortage = row.kind === 'shortage' ? row.summary.shortage : null;
-                        // Investments, reserve entries and shortages always belong to a side.
-                        const source = rowSource(row) as OwnerWithdrawalSource;
-                        const amount = reserve ? Number(reserve.amount) : shortage ? Number(shortage.amount) : (row.kind === 'investment' ? row.amount : 0);
-                        const isReturn = reserve?.kind === 'return';
-                        const ReserveMethodIcon = reserve?.payment_method
-                          ? METHOD_ICONS[reserve.payment_method]
-                          : shortage ? SHORTAGE_METHOD_ICONS[shortage.payment_method] : null;
-                        const method = reserve?.payment_method ?? shortage?.payment_method ?? null;
-                        const title = reserve ? tr(`kinds.${reserve.kind}`) : shortage ? t('historyMonthShortage') : t('historyMonthInvested');
-                        const day = row.kind === 'investment' ? row.date : shortage ? shortage.date : reserve?.entry_date;
-                        const comment = reserve?.comment ?? shortage?.comment ?? null;
-                        return (
-                          <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
-                            <TappableSurface
-                              href={reserve
-                                ? reserveHistoryHref()
-                                : reportsHref(dayRange(day ?? ''), { category: `expense:${shortage ? 'shortage' : 'investments'}`, source })}
-                              chevron={false}
-                              label={`${title}: ${t(`sources.${source}`)} · ${formatCurrency(amount)} ${tc('currency')}`}
-                              className="min-w-0 flex-1 rounded-lg"
-                            >
-                              <span className="flex items-start gap-3">
-                                <IconChip icon={reserve ? PiggyBank : shortage ? TriangleAlert : Sprout} tone={shortage ? 'danger' : SOURCE_TONES[source]} />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-semibold text-gray-900">{title}</span>
-                                    <Badge size="sm" variant="outline">{t(`sources.${source}`)}</Badge>
-                                    {method && ReserveMethodIcon ? (
-                                      <Badge size="sm" variant="outline" icon={<ReserveMethodIcon size={12} aria-hidden="true" />}>
-                                        {method === 'usd' ? t('dollars') : methodLabel(method)}
-                                      </Badge>
-                                    ) : null}
-                                    {shortage ? <Badge size="sm" variant="outline">{tsh(`reasons.${shortage.reason}`)}</Badge> : null}
-                                  </div>
-                                  {comment ? (
-                                    <p className="mt-1 flex gap-1.5 text-sm leading-5 text-gray-600">
-                                      <MessageSquareText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
-                                      <span className="min-w-0 break-words">{comment}</span>
-                                    </p>
-                                  ) : null}
-                                  <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
-                                    <Clock size={12} aria-hidden="true" />
-                                    {day ? formatDateOnly(day, locale) : formatDateTime(reserve?.created_at, locale)}
-                                  </p>
-                                </div>
-                                <p className="shrink-0 whitespace-nowrap pt-1 text-right text-base font-bold tabular-nums text-gray-600 sm:text-lg">
-                                  {isReturn ? '−' : ''}{formatCurrency(amount)}
-                                  <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
-                                </p>
-                                <ChevronRight size={15} aria-hidden="true" className="mt-2 shrink-0 text-gray-400" />
-                              </span>
-                            </TappableSurface>
-                            {/* No delete here: these entries are changed on Reports, the Reserve page and the shortages card. */}
-                            <span aria-hidden="true" className="w-8 shrink-0" />
-                          </li>
-                        );
-                      }
-                      const item = entry(row);
-                      const SourceIcon = row.kind === 'carryover' ? CalendarArrowUp : item.source ? SOURCE_ICONS[item.source] : PiggyBank;
-                      const MethodIcon = item.payment_method ? METHOD_ICONS[item.payment_method] : null;
-                      const fromLabel = poolLabel(row);
+                    {groupHistoryRowsByCategory(monthRows).map(({ category, rows: categoryRows }) => {
+                      const key = `${month}:${category}`;
+                      const categoryOpen = openCategories[key] ?? false;
+                      const categoryPanelId = `${panelId}-${category}`;
+                      const title = t(`historyCategories.${category}`);
+                      const figures = historyCategoryFigures(category, month, categoryRows, categoryData);
+                      const label = [
+                        t('historyCategoryLabel', { category: title, count: categoryRows.length }),
+                        ...figures.map(({ side, amount }) => `${side ? `${t(`sources.${side}`)} ` : ''}${formatCurrency(amount)} ${tc('currency')}`),
+                      ].join(' · ');
                       return (
-                        <li key={`${row.kind}:${row.id}`} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+                        <li key={category}>
                           <TappableSurface
-                            onClick={() => setSelected(row)}
+                            expanded={categoryOpen}
+                            controls={categoryPanelId}
                             chevron={false}
-                            label={`${t('entryDetails')}: ${deleteLabel(row)}`}
-                            className="min-w-0 flex-1 rounded-lg"
+                            label={label}
+                            onClick={() => setOpenCategories((current) => ({ ...current, [key]: !categoryOpen }))}
+                            className="px-4 py-3 sm:px-5"
                           >
-                          <span className="flex items-start gap-3">
-                          <IconChip icon={SourceIcon} tone={row.kind === 'carryover' ? 'neutral' : item.source ? SOURCE_TONES[item.source] : 'reserve'} />
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-gray-900">{item.source ? t(`sources.${item.source}`) : tr('kinds.withdrawal')}</span>
-                              {fromLabel ? <Badge size="sm" variant="neutral">{t('fromPool', { pool: fromLabel })}</Badge> : null}
-                              {item.payment_method && MethodIcon ? (
-                                <Badge size="sm" variant="outline" icon={<MethodIcon size={12} aria-hidden="true" />}>
-                                  {methodLabel(item.payment_method)}
-                                </Badge>
-                              ) : null}
-                              {row.kind === 'carryover' ? (
-                                <Badge size="sm" variant="info">
-                                  {t('carriedTo', { month: formatYearMonth(row.carryover.to_month.slice(0, 7), locale) })}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            {item.comment ? (
-                              <p className="mt-1 flex gap-1.5 text-sm leading-5 text-gray-600">
-                                <MessageSquareText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-400" />
-                                <span className="min-w-0 break-words">{item.comment}</span>
-                              </p>
-                            ) : null}
-                            <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
-                              <Clock size={12} aria-hidden="true" />
-                              {formatDateTime(item.created_at, locale)}
-                            </p>
-                          </div>
-
-                            <p
-                              className={cn(
-                                'shrink-0 whitespace-nowrap pt-1 text-right text-base font-bold tabular-nums sm:text-lg',
-                                row.kind === 'carryover' ? 'text-gray-600' : 'text-gray-900',
-                              )}
-                            >
-                              {formatCurrency(item.amount)}
-                              <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
-                            </p>
-                            <ChevronRight size={15} aria-hidden="true" className="mt-2 shrink-0 text-gray-400" />
-                          </span>
+                            <span className="flex w-full items-center gap-3">
+                              <IconChip icon={CATEGORY_ICONS[category]} tone={CATEGORY_TONES[category]} />
+                              <span className="min-w-0 flex-1">
+                                <span className="block font-semibold text-gray-900">{title}</span>
+                                <span className="block text-xs text-gray-500">{t('historyEntries', { count: categoryRows.length })}</span>
+                              </span>
+                              {/* One figure per side with entries, never added together; reserve withdrawals have one. */}
+                              <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+                                {figures.map(({ side, amount }) => (
+                                  <span key={side ?? 'reserve'} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                    {side && filter === 'all' ? <span className={cn('h-1.5 w-1.5 rounded-full', SOURCE_TINTS[side].dot)} aria-hidden="true" /> : null}
+                                    {side && filter === 'all' ? <span className="sr-only">{t(`sources.${side}`)}</span> : null}
+                                    <span className="text-base font-semibold tabular-nums text-gray-900">
+                                      {formatCurrency(amount)}
+                                      <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
+                                    </span>
+                                  </span>
+                                ))}
+                              </span>
+                              {/* Same width as an entry's delete button, so category totals and entry amounts share a right edge. */}
+                              <span className="flex w-8 shrink-0 justify-center">
+                                <ChevronDown
+                                  size={18}
+                                  aria-hidden="true"
+                                  className={cn('text-gray-500 transition-transform duration-200 motion-reduce:transition-none', categoryOpen && 'rotate-180')}
+                                />
+                              </span>
+                            </span>
                           </TappableSurface>
-                          <div className="flex shrink-0 items-start gap-3">
-                            {isOwner ? (
-                              <IconButton
-                                variant="danger"
-                                size="sm"
-                                label={`${tc('delete')}: ${deleteLabel(row)}`}
-                                icon={<Trash2 size={16} aria-hidden="true" />}
-                                loading={deletingId === row.id}
-                                disabled={deleteDisabled}
-                                onClick={() => onDelete(row)}
-                                className="mt-0.5"
-                              />
-                            ) : <span aria-hidden="true" className="w-8 shrink-0" />}
-                          </div>
+                          {categoryOpen ? (
+                            <ul id={categoryPanelId} className="divide-y divide-gray-100 border-t border-gray-100 bg-gray-50/40 sm:pl-4">
+                              {categoryRows.map((row) => (row.kind === 'investment' || row.kind === 'reserve' || row.kind === 'shortage'
+                                ? renderLinkedEntry(row)
+                                : renderHistoryEntry(row)))}
+                            </ul>
+                          ) : null}
                         </li>
                       );
                     })}

@@ -55,7 +55,7 @@ An append-only record, for the owner, of who edited or deleted a money entry and
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| HIST-R18 | "Open record" uses `auditRecordHref`: daily cash entries and collected days -> `/reports?from&to` of the entry date; expenses, exchanges and debt payments -> the same with `category=expense`, `exchange` or `debt_payment`; money collections -> `/collected?from&to`; stock purchases and counts -> `/closing-stock?date=` (or `/stock-purchase`, `/closing-stock` without a date); withdrawals, carryovers and shortages -> `/money-taken`; new debts -> `/debts`; reserve entries -> `/reserve?view=history`; products -> products page; promotions -> `/promotions`; team -> `/team`; club and planned expenses -> `/settings`; employees and salary entries -> that employee's salary page. Unknown types get no link. | `entryHistory.ts` | `src/lib/entryHistory.test.ts` |
+| HIST-R18 | "Open record" uses `auditRecordHref`: daily cash entries and collected days -> `/reports?from&to` of the entry date; expenses, exchanges and debt payments -> the same with `category=expense`, `exchange` or `debt_payment`; money collections -> `/collected?from&to`; stock purchases and counts -> `/closing-stock?date=` (or `/stock-purchase`, `/closing-stock` without a date); withdrawals and carryovers -> `/money-taken/history` (the Owner Profit History tab); shortages -> `/money-taken`; new debts -> `/debts`; reserve entries -> `/reserve?view=history`; products -> products page; promotions -> `/promotions`; team -> `/team`; club and planned expenses -> `/settings`; employees and salary entries -> that employee's salary page. Unknown types get no link. | `entryHistory.ts` | `src/lib/entryHistory.test.ts` |
 
 ### Permissions and club scoping
 

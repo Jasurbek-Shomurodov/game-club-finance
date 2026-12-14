@@ -3,11 +3,20 @@ import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
-import type { OwnerReserveEntry, OwnerReserveWithdrawal, OwnerWithdrawal } from '@/types';
+import type { OwnerProfitCarryover, OwnerReserveEntry, OwnerReserveWithdrawal, OwnerWithdrawal } from '@/types';
 import type { CashShortageSummary } from '@/lib/calculations/cashShortages';
 import type { InvestmentRow } from '@/lib/calculations/ownerProfitSnapshot';
 import { reserveWithdrawnForMonth } from '@/lib/calculations/ownerReserve';
-import { WithdrawalHistory, linkedHistoryRows, type HistoryRow } from './WithdrawalHistory';
+import {
+  WithdrawalHistory,
+  buildHistoryRows,
+  groupHistoryRowsByCategory,
+  historyCategoryFigures,
+  linkedHistoryRows,
+  type HistoryCategoryData,
+  type HistoryRow,
+  type ListRow,
+} from './WithdrawalHistory';
 
 const withdrawal = (id: string, source: OwnerWithdrawal['source'], amount: number): OwnerWithdrawal => ({
   id, club_id: 'club', period_month: '2026-11-01', source, payment_method: source === 'game_club' ? 'cash' : null,
@@ -127,5 +136,98 @@ describe('WithdrawalHistory reserve withdrawals (218)', () => {
 
   it('shows no "From reserve" line when nothing was taken from the reserve', () => {
     expect(render()).not.toContain('From reserve');
+  });
+});
+
+describe('WithdrawalHistory categories inside an open month', () => {
+  const carry: OwnerProfitCarryover = {
+    id: 'c1', club_id: 'club', from_month: '2026-11-01', to_month: '2026-12-01', source: 'bar', payment_method: null,
+    amount: 90_000, comment: null, created_by: 'u', created_at: '2026-11-30T10:00:00Z',
+  };
+  const fromReserve: OwnerReserveWithdrawal = {
+    id: 'rw1', club_id: 'club', amount: 1_200_000, comment: null, taken_on: '2026-11-20',
+    period_month: '2026-11-01', created_by: 'u', created_at: '2026-11-20T10:00:00Z',
+  };
+  const monthShortage: CashShortageSummary = { ...shortage, shortage: { ...shortage.shortage, date: '2026-11-03' } };
+  const returned: OwnerReserveEntry = { ...deposit('r3', 'game_club', 50_000), kind: 'return' } as OwnerReserveEntry;
+  const data: HistoryCategoryData = {
+    withdrawals,
+    reserveWithdrawals: [fromReserve],
+    carryovers: [carry],
+    investments,
+    reserveEntries: [...reserveEntries, returned],
+    shortages: [monthShortage],
+  };
+  const linked = linkedHistoryRows(investments, data.reserveEntries, data.shortages);
+  // Mixed the way the month list sorts them: by date, not by category.
+  const monthRows: ListRow[] = [
+    linked[0],
+    rows[0],
+    { kind: 'carryover', id: 'c1', month: '2026-11', carryover: carry },
+    linked[2],
+    { kind: 'reserveWithdrawal', id: 'rw1', month: '2026-11', withdrawal: fromReserve },
+    linked[5],
+    rows[1],
+    linked[1],
+    linked[3],
+    linked[4],
+  ];
+
+  it('groups a month\'s rows in the fixed category order, keeping row order and leaving empty categories out', () => {
+    const groups = groupHistoryRowsByCategory(monthRows);
+    expect(groups.map((group) => group.category)).toEqual(['withdrawal', 'reserveWithdrawal', 'carryover', 'reserve', 'investment', 'shortage']);
+    expect(groups.map((group) => group.rows.length)).toEqual([2, 1, 1, 3, 2, 1]);
+    expect(groups[0].rows.map((row) => row.id)).toEqual(['w1', 'w2']);
+    expect(groups[4].rows).toEqual([linked[0], linked[1]]);
+    expect(groupHistoryRowsByCategory([rows[1], linked[0]]).map((group) => group.category)).toEqual(['withdrawal', 'investment']);
+    expect(groupHistoryRowsByCategory([])).toEqual([]);
+  });
+
+  it('gives each category one figure per side with entries, never Game Club and Bar added together', () => {
+    const figures = (category: Parameters<typeof historyCategoryFigures>[0], shown: readonly ListRow[]) => historyCategoryFigures(
+      category, '2026-11', shown, data,
+    );
+    const groups = Object.fromEntries(groupHistoryRowsByCategory(monthRows).map((group) => [group.category, group.rows]));
+    expect(figures('withdrawal', groups.withdrawal)).toEqual([{ side: 'game_club', amount: 1_000_000 }, { side: 'bar', amount: 400_000 }]);
+    expect(figures('investment', groups.investment)).toEqual([{ side: 'game_club', amount: 300_000 }, { side: 'bar', amount: 70_000 }]);
+    // Reserve is net: the Game Club's 50 000 return comes off its 250 000 deposit.
+    expect(figures('reserve', groups.reserve)).toEqual([{ side: 'game_club', amount: 200_000 }, { side: 'bar', amount: 40_000 }]);
+    // Only the sides that have entries in the category.
+    expect(figures('carryover', groups.carryover)).toEqual([{ side: 'bar', amount: 90_000 }]);
+    expect(figures('shortage', groups.shortage)).toEqual([{ side: 'game_club', amount: 55_000 }]);
+    // Reserve withdrawals belong to no side: one figure.
+    expect(figures('reserveWithdrawal', groups.reserveWithdrawal)).toEqual([{ side: null, amount: 1_200_000 }]);
+    // Under one side's filter only that side's rows are shown, so only its figure.
+    expect(figures('withdrawal', [rows[1]])).toEqual([{ side: 'bar', amount: 400_000 }]);
+  });
+
+  it('starts every month and category collapsed', () => {
+    const html = render([...rows, { kind: 'carryover', id: 'c1', month: '2026-11', carryover: carry }]);
+    expect(html).not.toContain('Moved to next month');
+    expect(html).not.toContain('aria-expanded="true"');
+  });
+});
+
+describe('buildHistoryRows', () => {
+  it('puts each entry in its month, newest month and newest entry first', () => {
+    const october = { ...withdrawal('w0', 'game_club', 5), period_month: '2026-10-01', created_at: '2026-11-02T10:00:00Z' };
+    const later = { ...withdrawal('w3', 'bar', 7), created_at: '2026-11-11T10:00:00Z' };
+    const carried: OwnerProfitCarryover = {
+      id: 'c1', club_id: 'club', from_month: '2026-10-01', to_month: '2026-11-01', source: 'bar', payment_method: null,
+      amount: 9, comment: null, created_by: 'u', created_at: '2026-10-31T10:00:00Z',
+    };
+    // Taken in December for no month's profit: listed in December.
+    const fromReserve: OwnerReserveWithdrawal = {
+      id: 'rw1', club_id: 'club', amount: 3, comment: null, taken_on: '2026-12-01',
+      period_month: '2026-11-01', created_by: 'u', created_at: '2026-12-01T10:00:00Z',
+    };
+    const built = buildHistoryRows([october, withdrawals[0], later], [carried], [fromReserve]);
+    expect(built.map((row) => [row.kind, row.id, row.month])).toEqual([
+      ['reserveWithdrawal', 'rw1', '2026-12'],
+      ['withdrawal', 'w3', '2026-11'],
+      ['withdrawal', 'w1', '2026-11'],
+      ['withdrawal', 'w0', '2026-10'],
+      ['carryover', 'c1', '2026-10'],
+    ]);
   });
 });

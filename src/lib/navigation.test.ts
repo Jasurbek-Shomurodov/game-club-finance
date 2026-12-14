@@ -17,15 +17,17 @@ const hrefs = (tabs: { href: string }[]) => tabs.map((tab) => tab.href);
 describe('sectionTabs', () => {
   it('shows an owner every tab of every section', () => {
     expect(hrefs(sectionTabs('bar', 'owner', null))).toEqual(['/closing-stock', '/write-offs', '/stock-purchase', '/products', '/promotions']);
-    // The reserve has a sidebar item of its own, so Owner Profit has no tabs.
-    expect(hrefs(sectionTabs('ownerMoney', 'owner', null))).toEqual(['/money-taken']);
+    // The reserve has a sidebar item of its own; Owner Profit's tabs are the month and its history.
+    expect(hrefs(sectionTabs('ownerMoney', 'owner', null))).toEqual(['/money-taken', '/money-taken/history']);
     expect(hrefs(sectionTabs('team', 'owner', null))).toEqual(['/team', '/history']);
   });
 
   it('keeps the owner-only tabs from other roles, whatever they were granted', () => {
     // Team and the edit history are owner-only, even with the team feature granted.
     expect(sectionTabs('team', 'admin', ['team'])).toEqual([]);
-    expect(hrefs(sectionTabs('ownerMoney', 'admin', ['owner_profit', 'team']))).toEqual(['/money-taken']);
+    // The history tab follows the owner_profit feature like the month page.
+    expect(hrefs(sectionTabs('ownerMoney', 'admin', ['owner_profit', 'team']))).toEqual(['/money-taken', '/money-taken/history']);
+    expect(sectionTabs('ownerMoney', 'admin', ['team'])).toEqual([]);
   });
 
   it('follows feature access tab by tab', () => {
@@ -59,6 +61,9 @@ describe('tab rows of pages with their own sidebar item', () => {
     expect(activeSectionTab(showcase, '/showcase/games')).toBe('/showcase/games');
     // Views of one route cannot be told apart by path: the page names its view itself.
     expect(activeSectionTab(sectionTabs('reports', 'owner', null), '/reports')).toBe('/reports');
+    // The history tab is deeper than the month page, so it wins on its own path.
+    expect(activeSectionTab(sectionTabs('ownerMoney', 'owner', null), '/money-taken')).toBe('/money-taken');
+    expect(activeSectionTab(sectionTabs('ownerMoney', 'owner', null), '/money-taken/history')).toBe('/money-taken/history');
     expect(sectionForPath('/reports')).toBeNull();
     expect(sectionForPath('/showcase/games')).toBeNull();
   });
@@ -78,6 +83,7 @@ describe('sectionForPath', () => {
     expect(sectionForPath('/promotions')).toBe('bar');
     expect(sectionForPath('/products/')).toBe('bar');
     expect(sectionForPath('/money-taken')).toBe('ownerMoney');
+    expect(sectionForPath('/money-taken/history')).toBe('ownerMoney');
     expect(sectionForPath('/history')).toBe('team');
     expect(sectionForPath('/closing-stock/anything')).toBe('bar');
   });
@@ -104,14 +110,14 @@ describe('activeSectionTab', () => {
 describe('accessibleSectionPaths', () => {
   it('lists every tab route the member can open', () => {
     expect(accessibleSectionPaths('owner', null)).toEqual([
-      '/closing-stock', '/write-offs', '/stock-purchase', '/products', '/promotions', '/money-taken', '/team', '/history',
+      '/closing-stock', '/write-offs', '/stock-purchase', '/products', '/promotions', '/money-taken', '/money-taken/history', '/team', '/history',
       // The views of /reports share one route, listed once.
       '/reports', '/collected', '/daily-report', '/monthly-report',
       '/salaries/employees', '/salaries/operations', '/salaries/history',
       '/showcase', '/showcase/games', '/showcase/google', '/showcase/brand',
     ]);
     expect(accessibleSectionPaths('viewer', null)).toEqual([
-      '/products', '/money-taken', '/reports', '/collected', '/daily-report', '/monthly-report',
+      '/products', '/money-taken', '/money-taken/history', '/reports', '/collected', '/daily-report', '/monthly-report',
       '/salaries/employees', '/salaries/operations', '/salaries/history',
     ]);
   });
@@ -158,6 +164,7 @@ describe('isPrimaryNavItemActive', () => {
   it('lights a section item on every one of its tabs', () => {
     for (const path of ['/closing-stock', '/write-offs', '/stock-purchase', '/products', '/promotions']) expect(active(path)).toEqual(['bar']);
     expect(active('/money-taken')).toEqual(['moneyTaken']);
+    expect(active('/money-taken/history')).toEqual(['moneyTaken']);
   });
 
   it('lights nothing on screens that live in the menu', () => {
@@ -198,6 +205,7 @@ describe('isSidebarItemActive', () => {
     expect(lit('/dashboard')).toEqual(['/dashboard']);
     expect(lit('/financial-analysis')).toEqual(['/financial-analysis']);
     expect(lit('/money-taken')).toEqual(['/money-taken']);
+    expect(lit('/money-taken/history')).toEqual(['/money-taken']);
     expect(lit('/daily-report')).toEqual(['/reports']);
     expect(lit('/collected')).toEqual(['/reports']);
     expect(lit('/write-offs')).toEqual(['/closing-stock']);

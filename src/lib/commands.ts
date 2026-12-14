@@ -71,6 +71,7 @@ export function commandPages(role: UserRole, explicitAccess: unknown): CommandIt
     [reports, page('dailyReport', '/daily-report', 'day profit')],
     [reports, page('monthlyReport', '/monthly-report', 'month profit')],
     [can('/money-taken'), page('moneyTaken', '/money-taken', 'owner profit withdraw')],
+    [can('/money-taken/history'), tab('moneyTaken', 'nav', 'ownerProfitHistory', '/money-taken/history', 'owner profit withdrawals past carried reserve invested shortages')],
     [can('/reserve'), page('reserve', '/reserve', 'savings dollars')],
     [can('/debts'), page('debts', '/debts', 'owe')],
     // Every member may open Salaries (balances are visible to club members; the salaries feature grants editing).

@@ -137,8 +137,10 @@ const R1_WRITES: Record<string, string[]> = {
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': ['daily_cash_entries.insert'],
   // A new debt and a debt payment (DEBT-R07, DEBT-R08); every read goes through usecases/debts.ts.
   'app/(dashboard)/debts/DebtsPage.tsx': ['new_debts.insert', 'debt_payments.insert'],
-  // Carrying a month's profit over, undoing it, and deleting a withdrawal (OWN).
-  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': ['rpc carry_owner_profit_to_next_month', 'rpc delete_owner_profit_carryover', 'owner_withdrawals.delete'],
+  // Carrying a month's profit over (OWN).
+  'app/(dashboard)/money-taken/MoneyTakenPage.tsx': ['rpc carry_owner_profit_to_next_month'],
+  // Undoing a carryover and deleting a withdrawal, from the history tab (OWN-R47, OWN-R64).
+  'app/(dashboard)/money-taken/history/OwnerProfitHistoryPage.tsx': ['rpc delete_owner_profit_carryover', 'owner_withdrawals.delete'],
   // A product's edit, its insert and the pre-sort_order retry of the insert, and the soft delete.
   'app/(dashboard)/products/ProductsPage.tsx': ['products.update', 'products.insert', 'products.insert', 'products.update'],
   // A promotion's edit, insert and delete.

@@ -783,12 +783,21 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
   const [saved] = await (await restAs(accounts.owner, 'GET', `owner_withdrawals?select=id,source,payment_method,amount,paid_from_collected,taken_on&club_id=eq.${clubs.arcade.id}`)).json();
   expect(saved).toMatchObject({ source: 'game_club', payment_method: 'cash', amount: 400000, paid_from_collected: true, taken_on: today });
+  // The history is its own tab (OWN-R64).
+  await openTab(page, 'History', 'Owner Profit');
+  await expect(page).toHaveURL(/\/money-taken\/history$/);
   await page.getByRole('listitem').getByRole('button', { name: /^This month/ }).click();
+  // The open month lists its entries by category, each collapsed; the withdrawal is under "Withdrawn".
+  const withdrawnCategory = page.getByRole('button', { name: /^Withdrawn: / });
+  await expect(withdrawnCategory).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('From: Collected money')).toHaveCount(0);
+  await withdrawnCategory.click();
+  await expect(withdrawnCategory).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('From: Collected money')).toBeVisible();
 
   const removed = await restAs(accounts.owner, 'DELETE', `owner_withdrawals?id=eq.${saved.id}&club_id=eq.${clubs.arcade.id}`);
   expect(removed.ok).toBe(true);
-  await page.reload();
+  await page.goto('/money-taken');
   await expect(row('Cash')).toContainText(uzs(1_000_000));
   await expect(row('Cash')).toContainText(uzs(280_000));
   await expect(gameClubHeld).toContainText(uzs(1_000_000));
@@ -821,6 +830,9 @@ test('OWN-010 the owner takes money from the reserve: the reserve drops, the mon
   await expect(reserve).toContainText(`Taken by the owner in`);
   await expect(reserve).toContainText(uzs(200_000));
   await expect(row('Cash')).toContainText(uzs(780_000));
+  // The month card is on the history tab (OWN-R64).
+  await openTab(page, 'History', 'Owner Profit');
+  await expect(page).toHaveURL(/\/money-taken\/history$/);
   const month = page.getByRole('listitem').getByRole('button', { name: /^This month/ });
   await expect(month).toContainText('From reserve');
   await expect(month).toContainText(uzs(200_000));
@@ -829,7 +841,7 @@ test('OWN-010 the owner takes money from the reserve: the reserve drops, the mon
 
   const removed = await restAs(accounts.owner, 'DELETE', `owner_withdrawals?id=eq.${saved.id}&club_id=eq.${clubs.arcade.id}`);
   expect(removed.ok).toBe(true);
-  await page.reload();
+  await page.goto('/money-taken');
   await expect(reserve).toContainText(uzs(500_000));
   await expect(row('Cash')).toContainText(uzs(780_000));
 });
@@ -1182,7 +1194,7 @@ test.describe('as an admin', () => {
   });
 });
 
-test('NAV-001 the bar, reports and team sections each open from one sidebar item and switch by tabs; the reserve has its own item', async ({ page }) => {
+test('NAV-001 the bar, owner profit, reports and team sections each open from one sidebar item and switch by tabs; the reserve has its own item', async ({ page }) => {
   await page.goto('/dashboard');
   const nav = page.getByRole('navigation');
   // The pages inside a section are no longer separate sidebar items.
@@ -1197,10 +1209,14 @@ test('NAV-001 the bar, reports and team sections each open from one sidebar item
   }
   await expect(page).toHaveURL(/\/promotions$/);
 
-  // Owner Profit is one screen; the reserve is the next sidebar item, lit on its own (not Owner Profit, not Team).
+  // Owner Profit is the month on screen with its history as a second tab (OWN-R64); the reserve is the
+  // next sidebar item, lit on its own (not Owner Profit, not Team).
   await open(page, 'Owner Profit');
   await expect(nav.getByRole('link', { name: 'Owner Profit', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('radiogroup', { name: 'Section pages' })).toHaveCount(0);
+  await openTab(page, 'History', 'Owner Profit');
+  await expect(page).toHaveURL(/\/money-taken\/history$/);
+  await expect(page.getByRole('heading', { name: 'Withdrawal history' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Owner Profit', exact: true })).toHaveAttribute('aria-current', 'page');
   await open(page, 'Reserve');
   await expect(page).toHaveURL(/\/reserve$/);
   await expect(page.getByRole('radiogroup', { name: 'Section pages' })).toHaveCount(0);

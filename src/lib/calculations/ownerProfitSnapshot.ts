@@ -164,6 +164,23 @@ export function withdrawnBySourceForMonth(
   return totals;
 }
 
+/**
+ * Money carried out of one calendar month (`YYYY-MM`) into the next, per
+ * source: the carryovers whose `from_month` is that month. Money carried into
+ * the month is not counted here. The two sides are never added.
+ */
+export function carriedOutBySourceForMonth(
+  carryovers: readonly OwnerProfitCarryover[],
+  month: string,
+): Record<OwnerWithdrawalSource, number> {
+  const totals: Record<OwnerWithdrawalSource, number> = { game_club: 0, bar: 0 };
+  for (const row of carryovers) {
+    if (row.from_month.slice(0, 7) !== month) continue;
+    totals[row.source === 'bar' ? 'bar' : 'game_club'] += Number(row.amount ?? 0);
+  }
+  return totals;
+}
+
 /** One `investments` expense: money the owner put back into the game club or the bar. */
 export interface InvestmentRow {
   date: string;

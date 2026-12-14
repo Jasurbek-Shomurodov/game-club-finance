@@ -9,7 +9,7 @@ import { ReserveSectionSkeleton } from './ReserveSection';
  * profit, collected money, the reserve), then the withdrawal form (first on
  * small screens, a side column on wide ones) beside the Game Club and Bar
  * cards, the breakdown table, the six-month trend, the reserve, shortages and
- * write-off cards and the history. Keep it in step with MoneyTakenPage.
+ * write-off cards (the history is its own tab). Keep it in step with MoneyTakenPage.
  */
 export function OwnerProfitSkeleton() {
   return (
@@ -27,7 +27,6 @@ export function OwnerProfitSkeleton() {
           <ReserveSectionSkeleton />
           <TableSkeleton rows={2} columns={3} />
           <TableSkeleton rows={1} columns={3} />
-          <TableSkeleton rows={5} columns={4} />
         </div>
       </div>
     </div>

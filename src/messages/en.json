@@ -15,6 +15,7 @@
     "inventory": "Inventory",
     "expenses": "Expenses",
     "moneyTaken": "Owner Profit",
+    "ownerProfitHistory": "History",
     "debts": "Debts",
     "reports": "Reports",
     "dailyReport": "Daily Report",
@@ -1932,6 +1933,15 @@
     "heroWriteOffs": "Bar write-offs",
     "historyFilter": "Show withdrawals from",
     "historyEntries": "{count, plural, one {# entry} other {# entries}}",
+    "historyCategories": {
+      "withdrawal": "Withdrawn",
+      "reserveWithdrawal": "Taken from reserve",
+      "carryover": "Moved to next month",
+      "reserve": "Reserve",
+      "investment": "Invested",
+      "shortage": "Shortages"
+    },
+    "historyCategoryLabel": "{category}: {count, plural, one {# entry} other {# entries}}",
     "noHistoryForSource": "Nothing withdrawn from this source yet.",
     "takeAll": "Take all",
     "takeAllLabel": "Fill in all available: {amount}",

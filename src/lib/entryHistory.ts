@@ -1,5 +1,5 @@
 import type { AuditedTable, EntryAuditLog, UserRole } from '@/types';
-import { closingStockHref, debtsHref, employeeSalaryHref, productsHref, reserveHistoryHref } from '@/lib/detailLinks';
+import { closingStockHref, debtsHref, employeeSalaryHref, ownerProfitHistoryHref, productsHref, reserveHistoryHref } from '@/lib/detailLinks';
 import { featureAccessForMembership, type FeatureKey } from '@/lib/permissions';
 import { rowStockAdjustment } from '@/lib/stockWriteOffs';
 
@@ -347,6 +347,7 @@ export function auditRecordHref(table: string, date: string | null, row: Row = {
       return date ? closingStockHref(date) : '/closing-stock';
     case 'owner_withdrawals':
     case 'owner_profit_carryovers':
+      return ownerProfitHistoryHref();
     case 'cash_shortages':
       return '/money-taken';
     case 'new_debts':

@@ -15,6 +15,7 @@
     "inventory": "Инвентарь",
     "expenses": "Расходы",
     "moneyTaken": "Прибыль владельца",
+    "ownerProfitHistory": "История",
     "debts": "Долги",
     "reports": "Отчеты",
     "dailyReport": "Ежедневный отчёт",
@@ -1932,6 +1933,15 @@
     "heroWriteOffs": "Списания бара",
     "historyFilter": "Показать снятия из",
     "historyEntries": "{count, plural, one {# запись} few {# записи} many {# записей} other {# записи}}",
+    "historyCategories": {
+      "withdrawal": "Снято",
+      "reserveWithdrawal": "Взято из резерва",
+      "carryover": "Перенесено на следующий месяц",
+      "reserve": "Резерв",
+      "investment": "Инвестиции",
+      "shortage": "Недостачи"
+    },
+    "historyCategoryLabel": "{category}: {count, plural, one {# запись} few {# записи} many {# записей} other {# записи}}",
     "noHistoryForSource": "Из этого источника ещё ничего не снималось.",
     "takeAll": "Всё",
     "takeAllLabel": "Подставить всю доступную сумму: {amount}",

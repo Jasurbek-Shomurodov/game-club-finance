@@ -39,6 +39,8 @@ describe('feature permissions', () => {
     expect(featureForPath('/game-club-money-details')).toBe('dashboard');
     expect(featureForPath('/financial-analysis')).toBe('dashboard');
     expect(featureForPath('/monthly-report')).toBe('reports');
+    // Owner Profit's history tab is the same feature as its month page.
+    expect(featureForPath('/money-taken/history')).toBe('owner_profit');
     expect(featureForPath('/expense')).toBe('expenses');
     expect(featureForPath('/balance')).toBe('expenses');
     expect(featureForPath('/income')).toBe('daily_cash');

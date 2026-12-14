@@ -226,6 +226,11 @@ export function ownerProfitHref(): string {
   return '/money-taken';
 }
 
+/** Owner Profit's history tab: every month's withdrawals, carryovers, reserve entries, investments and shortages. */
+export function ownerProfitHistoryHref(): string {
+  return '/money-taken/history';
+}
+
 /** Cash shortages live on Owner Profit, beside the money they were taken from. */
 export function cashShortagesHref(): string {
   return ownerProfitHref();

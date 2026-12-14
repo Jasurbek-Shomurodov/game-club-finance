@@ -6,6 +6,7 @@ import {
   ownerLeftToTake,
   availableForPaymentMethod,
   buildOwnerProfitSnapshot,
+  carriedOutBySourceForMonth,
   gameClubMoneyLeftByPaymentMethodByMonth,
   gameClubWithdrawalsByMethod,
   sumOwnerBalances,
@@ -279,6 +280,24 @@ describe('withdrawn by source for a month', () => {
       row('bar', 4_528_547), row('game_club', 4_500_000), row('game_club', 500_000), row('bar', 1, '2026-08-01'),
     ], '2026-09')).toEqual({ game_club: 5_000_000, bar: 4_528_547 });
     expect(withdrawnBySourceForMonth([], '2026-09')).toEqual({ game_club: 0, bar: 0 });
+  });
+
+  it('totals money carried out of one month per source, ignoring money carried in', () => {
+    const carryover = (from: string, to: string, source: OwnerProfitCarryover['source'], amount: number | string): OwnerProfitCarryover => ({
+      id: `${from}:${source}:${amount}`, club_id: 'club', from_month: from, to_month: to, source,
+      payment_method: source === 'game_club' ? 'cash' : null, amount: amount as number, comment: null, created_by: 'owner', created_at: '2026-09-30T00:00:00Z',
+    });
+    const rows = [
+      carryover('2026-09-01', '2026-10-01', 'game_club', 300_000),
+      carryover('2026-09-01', '2026-10-01', 'game_club', '20000'),
+      carryover('2026-09-01', '2026-10-01', 'bar', 50_000),
+      // Carried into September: not September's.
+      carryover('2026-08-01', '2026-09-01', 'bar', 7_000),
+    ];
+    expect(carriedOutBySourceForMonth(rows, '2026-09')).toEqual({ game_club: 320_000, bar: 50_000 });
+    expect(carriedOutBySourceForMonth(rows, '2026-10')).toEqual({ game_club: 0, bar: 0 });
+    expect(carriedOutBySourceForMonth(rows, '2026-08')).toEqual({ game_club: 0, bar: 7_000 });
+    expect(carriedOutBySourceForMonth([], '2026-09')).toEqual({ game_club: 0, bar: 0 });
   });
 
   it('totals investment expenses per source for one month', () => {

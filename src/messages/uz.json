@@ -15,6 +15,7 @@
     "inventory": "Inventar",
     "expenses": "Xarajatlar",
     "moneyTaken": "Klub egasi foydasi",
+    "ownerProfitHistory": "Tarix",
     "debts": "Qarzlar",
     "reports": "Hisobotlar",
     "dailyReport": "Kunlik hisobot",
@@ -1932,6 +1933,15 @@
     "heroWriteOffs": "Bar hisobdan chiqarishlari",
     "historyFilter": "Qaysi manbadan yechilganini ko‘rsatish",
     "historyEntries": "{count, plural, other {# ta yozuv}}",
+    "historyCategories": {
+      "withdrawal": "Yechilgan",
+      "reserveWithdrawal": "Jamg'armadan olingan",
+      "carryover": "Keyingi oyga o'tkazilgan",
+      "reserve": "Jamg'arma",
+      "investment": "Investitsiya",
+      "shortage": "Kamomadlar"
+    },
+    "historyCategoryLabel": "{category}: {count, plural, other {# ta yozuv}}",
     "noHistoryForSource": "Bu manbadan hali pul yechilmagan.",
     "takeAll": "Hammasi",
     "takeAllLabel": "Mavjud summaning hammasini kiritish: {amount}",

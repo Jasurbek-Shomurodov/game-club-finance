@@ -38,6 +38,7 @@ const ICONS: Record<string, ElementType> = {
   'page:/daily-report': CalendarDays,
   'page:/monthly-report': CalendarRange,
   'page:/money-taken': CircleDollarSign,
+  'page:/money-taken/history': History,
   'page:/reserve': PiggyBank,
   'page:/debts': Users,
   'page:/salaries': HandCoins,

@@ -11,7 +11,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const routes = import.meta.glob<{ default: ComponentType }>('./*/loading.tsx', { eager: true });
+const routes = import.meta.glob<{ default: ComponentType }>(['./*/loading.tsx', './*/*/loading.tsx'], { eager: true });
 
 const render = (Loading: ComponentType) => renderToStaticMarkup(
   <NextIntlClientProvider locale="en" messages={messages}><Loading /></NextIntlClientProvider>,

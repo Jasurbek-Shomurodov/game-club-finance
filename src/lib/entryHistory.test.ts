@@ -283,7 +283,7 @@ describe('auditRecordHref', () => {
   });
 
   it('opens owner money, debts and the reserve on their pages', () => {
-    expect(auditRecordHref('owner_withdrawals', '2026-11-01')).toBe('/money-taken');
+    expect(auditRecordHref('owner_withdrawals', '2026-11-01')).toBe('/money-taken/history');
     expect(auditRecordHref('new_debts', '2026-11-01')).toBe('/debts');
     expect(auditRecordHref('owner_reserve_entries', null)).toBe('/reserve?view=history');
   });
