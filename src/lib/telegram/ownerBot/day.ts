@@ -6,6 +6,7 @@ import {
   type DebtPaymentValueRow,
   type ExpenseRow,
 } from '../../calculations/dashboardMetrics';
+import type { MoneyExchangeRow } from '../../calculations/moneyExchanges';
 import { loadOwnerBotDayRows } from '@/lib/usecases/ownerBot';
 import type { EntryPaymentMethod } from '@/types';
 import { selectDayPaymentMethods } from '../dailyFinanceReport';
@@ -21,18 +22,22 @@ export interface OwnerBotDayRows {
   expenseRows: ExpenseRow[];
   debtPaymentRows: DebtPaymentValueRow[];
   stockRows: BarSalesRow[];
+  /** The day's money exchanges (D2); omitted means none. */
+  exchangeRows?: MoneyExchangeRow[];
 }
 
 /**
  * One club's day as the daily report's "Оплаты за день" section and bar sales
- * count it: the same functions, so the bot and the report always agree.
+ * count it: the same functions, so the bot and the report always agree, and
+ * each method's day is Reports' day (`calculateGameClubDayByPaymentMethod`
+ * with the day's exchanges, decision D2).
  */
 export function summarizeOwnerBotDay(rows: OwnerBotDayRows): OwnerBotDay {
   return {
     clubName: rows.clubName,
     businessDate: rows.businessDate,
     methods: selectDayPaymentMethods(
-      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows),
+      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows, rows.exchangeRows ?? []),
       rows.enabledPaymentMethods,
     ),
     barSales: sumBarSales(rows.stockRows),
@@ -64,5 +69,6 @@ export async function fetchOwnerBotDayOn(supabase: SupabaseClient, club: OwnerBo
     expenseRows: rows.expenseRows,
     debtPaymentRows: rows.debtPaymentRows,
     stockRows: rows.stockRows,
+    exchangeRows: rows.exchangeRows,
   });
 }

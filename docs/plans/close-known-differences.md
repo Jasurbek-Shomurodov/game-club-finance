@@ -15,8 +15,8 @@ and each figure has one function that every surface calls.
 | Id | One rule | Who changes |
 |---|---|---|
 | D1 | "Salaries of the month" is what the Salaries page calls paid (`salaryMonth.paid`: loans are not salary). Telegram's "Зарплаты за месяц" shows that figure, read through the salaries use case. Loans given in the month go on their own line "🤝 Займы сотрудникам: X" directly under it, only when above 0, so the cash that left is still all listed. | Telegram |
-| D2 | A day's money left per method counts that day's exchanges into dollars and reserve moves, as Reports does (cash that went into dollars or the reserve is not in the till). Telegram's day-by-method and the owner bot's day message use Reports' function for the day. | Telegram, owner bot |
-| D3 | Stock value: one basis rule in one function. The running month (the as-of day is in the club's current business month) is live stock at current cost; a past month is the latest saved count on or before its end. The Dashboard already does this; Telegram calls the same function instead of always using the count. | Telegram |
+| D2 | A day's money left per method counts that day's exchanges, as Reports' day does (cash that went into dollars that day is not in the till). Reserve deposits and returns are not part of Reports' day (they are on the period's method cards), so no day counts them. Telegram's day-by-method and the owner bot's day message use Reports' function for the day. | Telegram, owner bot |
+| D3 | Stock value: one basis rule in one function. The running month (the as-of day is in the club's current business month) is live stock at current cost; a past month is the latest saved count on or before its end. The Dashboard already does this; Telegram calls the same function instead of always using the count, live only for the last closed day (the day before the club's business date, the date the scheduled run reports): a catch-up date or a resend for an earlier day of the month is valued on that day's saved counts (`liveDays: 'lastClosedDay'`). | Telegram |
 | D4 | The assistant's money report applies dollar amounts and the collected-paid marking exactly as Reports (`loadMoneyReport` with both options on). | Assistant |
 | D5 | A reserve ledger that cannot be read fails the figure: the Reserve page and Owner Profit use the strict read and show the page's load error with Retry instead of a partial sum. `fetchReserveLedgersLenient` is removed if nothing else needs it (a pre-migration "function missing" fallback is not a failed read and stays as it is). | Reserve, Owner Profit |
 | D6 | Money is rounded to 2 decimals (tiyin) once, at the end of each figure, by one shared helper (reuse the existing rounding helper of `src/lib/calculations`; do not add a second). Every figure family that sums floats in one pass (`buildMoneyReport` totals and days, the Dashboard totals, the Telegram month money) rounds its results with it, so one-pass and SQL sums are the same number. A period's total is computed in one pass over its rows, never by adding day figures already rounded (the Monthly Report's totals are one `calculateFinancialReportTotals` over the month, MR-R06; its day rows stay rounded per day and their column may differ by a tiyin). Whole-sum rules of forms and limits (`wholeSums`) are a different thing and stay. | calculations |
@@ -46,7 +46,8 @@ paid back" lines and Reports' "On debt" line (D8; en, ru, uz together).
   bundle in the repository, never in `src/lib/telegram`.
 - D2: find the function Reports uses for a day's per-method figure and make
   `telegramReportFigures` and the owner bot's day call it with the day's
-  exchanges and reserve moves (the Telegram window already reads both).
+  exchanges (the Telegram window already reads them; reserve moves are not
+  part of Reports' day).
 - D3: one `inventoryBasis(asOf, businessToday)` (or the existing equivalent in
   `inventoryView.ts`/`dashboardSnapshot.ts`) used by the Dashboard and Telegram.
   Saved counts are read as saved, never recomputed (invariant 6).

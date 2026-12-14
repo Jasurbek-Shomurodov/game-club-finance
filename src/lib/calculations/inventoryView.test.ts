@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { listLowStockProducts } from './stock';
 import {
   buildInventoryValue,
+  inventoryValueBasis,
+  inventoryValueOn,
   latestCountPerProduct,
   lowStockAlertCount,
   productsNeedingEarlierCounts,
@@ -103,5 +105,46 @@ describe('lowStockAlertCount', () => {
     ];
     expect(lowStockAlertCount(products)).toBe(listLowStockProducts(products).length);
     expect(lowStockAlertCount(products)).toBe(3);
+  });
+});
+
+describe('inventoryValueBasis and inventoryValueOn (D3)', () => {
+  const products = [{ current_stock: 8, cost_price: 10_000 }, { current_stock: 30, cost_price: 5_000 }];
+  const rows = [
+    { product_id: 'cola', date: '2026-07-30', closing_stock: 10, cost_price: 10_000 },
+    { product_id: 'chips', date: '2026-07-30', closing_stock: 25, cost_price: 5_000 },
+  ];
+
+  it('is live for a day in the running business month and counted for a day in a past month', () => {
+    expect(inventoryValueBasis('2026-07-10', '2026-07-31')).toBe('live');
+    expect(inventoryValueBasis('2026-07-31', '2026-07-31')).toBe('live');
+    // A report sent on the first day of the next month is about a past month.
+    expect(inventoryValueBasis('2026-07-31', '2026-08-01')).toBe('counted');
+    expect(inventoryValueBasis('2026-06-30', '2026-07-31')).toBe('counted');
+    // Without the club's business today a saved count never claims to be live.
+    expect(inventoryValueBasis('2026-07-31', null)).toBe('counted');
+  });
+
+  it('shows only the last closed day live when the surface reports that day (the Telegram report)', () => {
+    // The scheduled run's own date, the day before business today, and an open day after it.
+    expect(inventoryValueBasis('2026-07-20', '2026-07-21', 'lastClosedDay')).toBe('live');
+    expect(inventoryValueBasis('2026-07-21', '2026-07-21', 'lastClosedDay')).toBe('live');
+    // A catch-up or a resend for an earlier day of the running month stays on its counts.
+    expect(inventoryValueBasis('2026-07-19', '2026-07-21', 'lastClosedDay')).toBe('counted');
+    expect(inventoryValueBasis('2026-07-01', '2026-07-21', 'lastClosedDay')).toBe('counted');
+    // The month's last day reported on the 1st is a past month on every surface.
+    expect(inventoryValueBasis('2026-07-31', '2026-08-01', 'lastClosedDay')).toBe('counted');
+    expect(inventoryValueBasis('2026-07-20', null, 'lastClosedDay')).toBe('counted');
+    // The Dashboard's running month stays live on every day.
+    expect(inventoryValueBasis('2026-07-19', '2026-07-21')).toBe('live');
+  });
+
+  it('values the stock on the basis it picks', () => {
+    // Live: 8 x 10 000 + 30 x 5 000; counted: 10 x 10 000 + 25 x 5 000.
+    expect(inventoryValueOn({ asOf: '2026-07-31', businessToday: '2026-07-31', products, rows })).toBe(230_000);
+    expect(inventoryValueOn({ asOf: '2026-07-31', businessToday: '2026-08-01', products, rows })).toBe(225_000);
+    expect(inventoryValueOn({ asOf: '2026-07-31', businessToday: null, products, rows })).toBe(225_000);
+    expect(inventoryValueOn({ asOf: '2026-07-30', businessToday: '2026-07-31', liveDays: 'lastClosedDay', products, rows })).toBe(230_000);
+    expect(inventoryValueOn({ asOf: '2026-07-30', businessToday: '2026-08-01', liveDays: 'lastClosedDay', products, rows })).toBe(225_000);
   });
 });

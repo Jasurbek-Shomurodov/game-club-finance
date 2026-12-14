@@ -262,8 +262,8 @@ the assistant), `buildOwnerProfitMonth` (Owner Profit),
 `buildOwnerProfitHistory` (Financial Analysis), `buildPeriodMoneyWhereabouts`
 and `periodCollectedMoney` (Reports), `buildCollectedView` (Collected),
 `buildSalaryOverview` (`useSalaryOverview`), `namedDebtors` (the command
-palette's reader) and `salaryCashOutForMonth` (the Telegram report's month
-money).
+palette's reader) and `salaryCashOutForMonth` (the salary overview's
+`cashOut`).
 
 **ESLint.** `eslint.config.mjs` flags the same things in the editor, with the
 guard's exceptions: a `.from(...).select(...)` chain or a read RPC
@@ -338,9 +338,14 @@ Report's totals are one pass over the month, not its rounded days added up). The
 decisions are agreements there: D4 (the assistant's days and dollars are
 Reports'), D5 (a second owner client whose reserve-purchase read fails: the
 Reserve page's read rejects as the Dashboard's does), D7 (the Telegram
-report's debt rows read twice count each debt once). Its own
-`KNOWN_DIFFERENCES` pins D1, D2, D3 and D8 on the same club (D8 on the day the
-debt was written and the day part of it was paid), and
+report's debt rows read twice count each debt once), D1 (Telegram's
+"Зарплаты за месяц" is the Salaries page's paid and its loans line the
+month's loans), D2 (Telegram's and the owner bot's day per method is Reports'
+day, the exchange day included) and D3 (the stock value is live in the
+running month and counted in a past month, on the Dashboard and in Telegram;
+Telegram is live only for its last closed day).
+Its own `KNOWN_DIFFERENCES` pins D8 on the same club (on the day the debt was
+written and the day part of it was paid), and
 `BY_DESIGN_DIFFERENCES` pins B1: on an earlier day Reports shows the till and
 collected money at the end of that day, while `get_collection_balances` (and
 the owner bot) gives what they can still give from that day on. It takes
@@ -497,13 +502,25 @@ Reports' day the second (D8). The two inserts (a debt, a payment) stay on the
 Debts page; the ledgers are append-only and no write changed.
 
 **Inventory.** `src/lib/calculations/inventoryView.ts` computes the bar's
-stock value once, on one of two bases that are never mixed (decision D3, still
-open): `buildInventoryValue({ basis: 'live' })` is the catalog's current stock
-at its current cost (the Dashboard's running month), `{ basis: 'counted' }`
-each product's latest saved closing count on or before a day, however old, at
-the cost saved with it (a past month on the Dashboard, its "last month"
-comparison, and the Telegram report). Saved counts are read as saved, never
-recomputed. The same file holds the one `productsNeedingEarlierCounts` (the
+stock value once, on one of two bases that are never mixed, picked by one rule
+(decision D3, 14 Dec 2026): `inventoryValueBasis(asOf, businessToday, liveDays)` is
+`live` for a day in the club's running business month and `counted` for a day
+in a past month (or when the business today is unknown), and `inventoryValueOn`
+values the stock on it. `liveDays` says which days of the running month the
+surface shows live: the Dashboard every one (`runningMonth`, the default), the
+Telegram report only its last closed day, the day before business today
+(`lastClosedDay`), so a catch-up or a resend for an earlier day is valued on
+that day's saved counts. `buildInventoryValue({ basis: 'live' })` is the
+catalog's current stock at its current cost, deactivated products with stock
+too; `{ basis: 'counted' }` each product's latest saved closing count on or
+before a day, however old, at the cost saved with it. The Dashboard (its
+month, a past month) and the Telegram report (its report date) call
+`inventoryValueOn`; the comparison months ("last month") are past months, on
+the counts. The Telegram report reads the live catalog through
+`loadLiveStockValueProducts` (`usecases/inventory.ts`: the active catalog and
+the deactivated products still holding stock), best effort: without it, or
+without the club's business today, its value stays on the counts. Saved
+counts are read as saved, never recomputed. The same file holds the one `productsNeedingEarlierCounts` (the
 products whose latest count is older than the window a surface read),
 `latestCountPerProduct` and the Dashboard's `lowStockAlertCount`, the length
 of the low-stock list (`listLowStockProducts`, `calculations/stock.ts`) that
@@ -543,7 +560,17 @@ failure. The cron runs on the service client, which
 is read from the tables by `fetchReportWindowLedgers` in
 `repositories/periodLedgers.ts` (the service-role path), as before; the
 window ledgers, the club, its debts, the reserve moves and the money
-exchanges still fail the report.
+exchanges still fail the report. Two more best-effort reads follow the
+owner's decisions: the month's salaries and loans (`loadSalaryMonthPayments`
+of `usecases/salaries.ts`, D1, over employees and entries only, since
+`get_salary_profit_snapshot` refuses the service role; a failure drops the
+salary lines) and the live catalog for the stock value of the running
+month's last closed day (`loadLiveStockValueProducts`, D3; a failure keeps
+the value on the counts).
+The day per method ("Оплаты за день") is Reports' day,
+`calculateGameClubDayByPaymentMethod` with the day's exchanges (D2), and the
+owner bot's day message reads that date's exchanges (`fetchMoneyExchanges`)
+for the same function.
 `sendDailyFinanceReport.ts` keeps the windows, the slicing for the day, the
 month and the comparison month, the renderers and the transport
 (`getClubBusinessDayStartHour` is `fetchClubBusinessDayStartHour` of

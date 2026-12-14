@@ -78,7 +78,8 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * and Telegram (`loadDebtsAsOf` with the service client), a debt counted once
  * however often it is read (D7), with D8 pinned. The bar stock: the stock value at November's end on the Dashboard
  * (November seen from December, and December's "last month" comparison) and
- * in Telegram, with D3 (the running month's live value) pinned; units sold,
+ * in Telegram, and the running month's live value on the Dashboard and in
+ * Telegram (D3: one basis rule, `inventoryValueOn`); units sold,
  * sales and cost of goods per product as Products and Stock Purchase read them
  * (`loadProductSales`) and as the assistant's product_sales table gives them;
  * stock purchases on Stock Purchase (`loadPurchaseSpendingRows`,
@@ -87,7 +88,9 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * the Dashboard, in Telegram and in the assistant's stock table. A day's
  * payment lines and bar sales: the owner money bot's day message
  * (`fetchOwnerBotDayOn`, the service client), Telegram's "Оплаты за день", the
- * Daily Report and the Dashboard's day sheet, with D2 pinned for the bot too.
+ * Daily Report and the Dashboard's day sheet, each method's net Reports' day
+ * (D2: the day's exchanges counted). The month's salaries: the Salaries page's
+ * paid and loans, and Telegram's "Зарплаты за месяц" and loans line (D1).
  * A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
@@ -110,7 +113,7 @@ vi.mock('@/lib/telegram/dailyFinanceReportImage', () => ({
   renderStockAdjustmentsReportPng: vi.fn(async () => null),
 }));
 
-/** The day 360 000 cash went into dollars (D2) and the collect day. */
+/** The day 360 000 cash went into dollars (D2: every day line counts it, as Reports does) and the collect day. */
 const EXCHANGE_DAY = '2026-11-10';
 /** The day 70 000 of collected money paid a cleaning bill (D4: the assistant's day reads it as Reports' does). */
 const COLLECTED_SPEND_DAY = '2026-11-21';
@@ -465,7 +468,7 @@ describe('one club, every surface (level 2)', () => {
     // 319 999.90 stock (250 000 Cola, 30 Chips at 2 333.33) and 40 000 bar-paid.
     expect(s.reports).toMatchObject({ totalCollected: 3_850_000, gameClubLeft: 1_710_000, barSales: 504_000, usd: 10 });
     expect(shown(s.reports.barLeft)).toBe(144_000.1);
-    expect(s.salaryMonth).toEqual({ earned: 3_000_000, paid: 900_000, cashOut: 1_100_000 });
+    expect(s.salaryMonth).toEqual({ earned: 3_000_000, paid: 900_000, loans: 200_000, cashOut: 1_100_000 });
     // The reserve: 400 000 cash put in, the 300 000 purchase it paid; 30 dollars bought with 360 000, 20 spent.
     expect(s.dashboardReserve.supported).toBe(true);
     expect(s.dashboardReserve.monthMoves).toEqual({ in: 400_000, out: 300_000 });
@@ -571,7 +574,8 @@ describe('one club, every surface (level 2)', () => {
           dashboardDay: dashboardDay(s[ownerBot].businessDate).bar.sales,
         },
       },
-      // The day's payments (Telegram's "Оплаты за день" and the owner bot's day lines): the same methods, the same nets.
+      // The day's payments (Telegram's "Оплаты за день" and the owner bot's day lines): the same methods, and the
+      // same nets as Reports' day (D2: one function, the day's exchanges counted).
       {
         figure: `The day's payment methods on ${day}`,
         values: {
@@ -585,6 +589,7 @@ describe('one club, every surface (level 2)', () => {
         values: {
           telegram: s[telegram].dayByMethod!.find((row) => row.method === method)?.net ?? 0,
           ownerBotMessage: s[ownerBot].methods.find((row) => row.method === method)?.net ?? 0,
+          reports: reportsDay(s.reports, day)?.[method] ?? 0,
         },
       })),
     ]),
@@ -618,6 +623,15 @@ describe('one club, every surface (level 2)', () => {
         dashboardLastMonth: s.dashboardLastMonth.inventoryValue,
         dashboardDecemberComparison: s.dashboardDecember.inventoryComparisonValue,
         telegram: s.telegram.inventoryValue,
+      },
+    },
+    {
+      // D3: a day in the running month is valued on live stock, by the Dashboard and by Telegram alike.
+      figure: 'Stock value in the running month (live stock at its current cost)',
+      values: {
+        dashboard: s.dashboard.inventoryValue,
+        telegramExchangeDay: s.telegramExchangeDay.inventoryValue,
+        telegramPurchaseDay: s.telegramPurchaseDay.inventoryValue,
       },
     },
     {
@@ -765,9 +779,14 @@ describe('one club, every surface (level 2)', () => {
         debtsPageAdded: s.debtsAddedOnDebtDay,
       },
     },
+    // D1: "salaries of the month" is the Salaries page's paid everywhere; the loan has its own line.
     {
-      figure: "The month's salary cash out (the loan too)",
-      values: { salaries: s.salaryMonth.cashOut, telegram: s.telegram.monthMoney!.salaries },
+      figure: "The month's salaries (paid as salary, no loans)",
+      values: { salaries: s.salaryMonth.paid, telegram: s.telegram.monthMoney!.salaries ?? -1 },
+    },
+    {
+      figure: "The month's loans to employees",
+      values: { salaries: s.salaryMonth.loans, telegram: s.telegram.monthMoney!.loans ?? -1 },
     },
     ...(['game_club', 'bar'] as const).map((source) => {
       const side = source === 'game_club' ? 'gameClub' : 'bar';
@@ -904,10 +923,10 @@ describe('one club, every surface (level 2)', () => {
       [`The day's card net on ${PURCHASE_DAY}`]: 0,
       [`The day's playstation net on ${PURCHASE_DAY}`]: 0,
       // 10 November: 800 000 cash, 300 000 terminal and 50 000 PlayStation taken in, no expense off
-      // the till (the 360 000 that went into dollars is left out: D2); 15 Cola at 10 000 and 9 Chips at 6 000.
+      // the till, 360 000 of the cash went into dollars (D2): 440 000 left; 15 Cola at 10 000 and 9 Chips at 6 000.
       [`Bar sales on ${EXCHANGE_DAY}`]: 204_000,
       [`The day's payment methods on ${EXCHANGE_DAY}`]: 4,
-      [`The day's cash net on ${EXCHANGE_DAY}`]: 800_000,
+      [`The day's cash net on ${EXCHANGE_DAY}`]: 440_000,
       [`The day's terminal net on ${EXCHANGE_DAY}`]: 300_000,
       [`The day's card net on ${EXCHANGE_DAY}`]: 0,
       [`The day's playstation net on ${EXCHANGE_DAY}`]: 50_000,
@@ -917,6 +936,8 @@ describe('one club, every surface (level 2)', () => {
       [`Stock purchases on ${PURCHASE_DAY}`]: 69_999.9,
       // Cola 95 at 5 000 (20 November), Chips 81 at 2 444.4433... (10 November).
       'Stock value at the end of November (each product\'s last closing count)': 672_999.91,
+      // The same counts with the 50 000 Cola restock of 25 November on top: the catalog today (D3).
+      'Stock value in the running month (live stock at its current cost)': 722_999.91,
       // Cola holds 100 and Chips 60, both over their threshold of 5.
       'Products low on stock': 0,
       'Dollars held at the month end': 10,
@@ -946,7 +967,9 @@ describe('one club, every surface (level 2)', () => {
       // 504 000 sales - 269 999.90 stock counted in (the 50 000 restock after the last count is not yet)
       // - 40 000 bar-paid - 100 000 collected = 94 000.10, in whole sums.
       'The bar till today': 94_000,
-      "The month's salary cash out (the loan too)": 1_100_000,
+      // The 900 000 salary payment of 25 November; the 200 000 loan of 26 November on its own line (D1).
+      "The month's salaries (paid as salary, no loans)": 900_000,
+      "The month's loans to employees": 200_000,
       // 2 470 000 earned (the KPI rows below), 200 000 taken in terminal, the 400 000 reserve deposit, the 360 000 dollars.
       'Owner profit earned in the month: game_club': 2_470_000,
       'Owner profit taken in the month: game_club': 200_000,
@@ -966,36 +989,6 @@ describe('one club, every surface (level 2)', () => {
  * Closing a decision makes the two agree, so its row must move to the agreements.
  */
 const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string, number]; b: [string, number] }; difference: number }[] = [
-  {
-    id: 'D1',
-    figure: 'Salaries of the month: Telegram shows the cash out (the 200 000 loan too); Salaries shows what is paid as salary',
-    read: () => ({ a: ['telegram', s.telegram.monthMoney!.salaries], b: ['salariesPaid', s.salaryMonth.paid] }),
-    difference: 200_000,
-  },
-  {
-    id: 'D2',
-    figure: `A day's cash left (${EXCHANGE_DAY}): Telegram leaves out the 360 000 that day went into dollars, Reports counts it`,
-    read: () => ({
-      a: ['telegram', s.telegramExchangeDay.dayByMethod!.find((row) => row.method === 'cash')!.net],
-      b: ['reports', reportsDay(s.reports, EXCHANGE_DAY).cash],
-    }),
-    difference: 360_000,
-  },
-  {
-    id: 'D2',
-    figure: `A day's cash left (${EXCHANGE_DAY}): the owner bot's day message counts it as Telegram does (the same functions), so it leaves out the 360 000 too`,
-    read: () => ({
-      a: ['ownerBotMessage', s.ownerBotMessageExchangeDay.methods.find((row) => row.method === 'cash')!.net],
-      b: ['reports', reportsDay(s.reports, EXCHANGE_DAY).cash],
-    }),
-    difference: 360_000,
-  },
-  {
-    id: 'D3',
-    figure: 'Stock value at the month end: the Dashboard counts live stock (with the 25 November restock), Telegram the last closing count',
-    read: () => ({ a: ['dashboard', s.dashboard.inventoryValue], b: ['telegram', s.telegram.inventoryValue] }),
-    difference: 50_000,
-  },
   {
     id: 'D8',
     figure: `A day's Game Club income (${DEBT_DAY}): the Dashboard's day sheet counts the 300 000 debt written, Reports has no money that day`,
@@ -1054,6 +1047,28 @@ describe('known differences on the same club (each waits on an owner decision)',
 });
 
 describe('closed decisions on the same club (docs/plans/close-known-differences.md)', () => {
+  it("D1: Telegram's salaries are the Salaries page's paid, the loan on its own line, and the two make the month's cash out", () => {
+    expect(s.telegram.monthMoney).toMatchObject({ salaries: s.salaryMonth.paid, loans: s.salaryMonth.loans });
+    // No salary was repaid from salary this month, so paid + lent is all that left as salary.
+    expect(s.telegram.monthMoney!.salaries! + s.telegram.monthMoney!.loans!).toBe(s.salaryMonth.cashOut);
+  });
+
+  it("D2: the exchange day's cash in Telegram and the owner bot is Reports' day, the 360 000 sent into dollars shown as the exchange", () => {
+    const telegramCash = s.telegramExchangeDay.dayByMethod!.find((row) => row.method === 'cash')!;
+    const botCash = s.ownerBotMessageExchangeDay.methods.find((row) => row.method === 'cash')!;
+    expect(telegramCash).toEqual({ method: 'cash', moneyIn: 800_000, moneyOut: 0, exchanged: -360_000, net: 440_000 });
+    expect(botCash).toEqual(telegramCash);
+    expect(telegramCash.net).toBe(reportsDay(s.reports, EXCHANGE_DAY).cash);
+  });
+
+  it('D3: the stock value is live in the running month and counted once the month is past, by one rule on the Dashboard and in Telegram', () => {
+    // The report on November's last day, sent on 1 December: a past month, on the counts.
+    expect(s.telegram.inventoryValue).toBe(s.dashboardLastMonth.inventoryValue);
+    // The report on 10 November, sent on 11 November: the running month, on the catalog's stock.
+    expect(s.telegramExchangeDay.inventoryValue).toBe(s.dashboard.inventoryValue);
+    expect(s.dashboard.inventoryValue - s.telegram.inventoryValue).toBe(50_000);
+  });
+
   it('D6: bar money left is one number to the last bit, whether a surface adds the month in one pass or in SQL', () => {
     // 504 000 - 319 999.9 - 40 000 in doubles is 144 000.09999999998: each figure is rounded to the tiyin at its end.
     const onePass = {

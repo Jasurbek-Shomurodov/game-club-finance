@@ -51,7 +51,8 @@ import {
 } from '@/lib/telegram/sendDailyFinanceReport';
 import { run, type Failure, type Read, type Row, type StandInData } from './__tests__/loggingSupabase';
 import { loadDebtsAsOf } from './debts';
-import { loadEarlierInventoryCounts } from './inventory';
+import { loadEarlierInventoryCounts, loadLiveStockValueProducts } from './inventory';
+import { loadSalaryMonthPayments } from './salaries';
 import { loadReserve } from './reserve';
 import { oldBuildDailyFinanceReportInput } from './__tests__/oldDailyFinanceReportInput';
 
@@ -71,6 +72,9 @@ import { oldBuildDailyFinanceReportInput } from './__tests__/oldDailyFinanceRepo
  * its report input with the figures as they stood at HEAD 67e2790d
  * (`__tests__/oldDailyFinanceReportInput.ts`), so the same run also holds
  * `buildDailyFinanceReportInput`'s move to `usecases/telegramReportFigures.ts`.
+ * Since decisions D1 and D3 (docs/plans/close-known-differences.md) the report
+ * also reads the month's salaries and the live catalog; the oracle reads them
+ * through the same use cases, marked where it does.
  */
 
 const rendered: DailyFinanceReportInput[] = [];
@@ -263,6 +267,25 @@ async function oldGetCollectedDayDates(
   return (data ?? []).map((row) => row.date);
 }
 
+// D1 and D3: the month's salaries and the live catalog, each best effort, read after every other read starts.
+async function oldGetSalaryMonthPayments(supabase: SupabaseClient, clubId: string, businessDate: string) {
+  try {
+    return await loadSalaryMonthPayments(supabase, clubId, { throughDate: businessDate, month: businessDate.slice(0, 7) });
+  } catch (error) {
+    console.error('[telegram/daily-finance] salaries unavailable; omitting the salary lines:', error);
+    return undefined;
+  }
+}
+
+async function oldGetLiveStockValueProducts(supabase: SupabaseClient, clubId: string) {
+  try {
+    return await loadLiveStockValueProducts(supabase, clubId);
+  } catch (error) {
+    console.error('[telegram/daily-finance] live stock unavailable; valuing stock on the saved counts:', error);
+    return undefined;
+  }
+}
+
 async function oldGetClubBusinessDayStartHourOrNull(supabase: SupabaseClient, clubId: string): Promise<number | null> {
   try {
     return await oldGetClubBusinessDayStartHour(supabase, clubId);
@@ -352,7 +375,7 @@ async function oldBuildDailyFinanceTelegramReport(
 
   const inventoryProductsPromise = oldGetInventoryProductRows(supabase, clubId);
   const businessDayStartHourPromise = oldGetClubBusinessDayStartHourOrNull(supabase, clubId);
-  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates] = await Promise.all([
+  const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
     oldGetClub(supabase, clubId),
     windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
     windowed<StockWindowRow>(
@@ -377,6 +400,8 @@ async function oldBuildDailyFinanceTelegramReport(
     oldGetEnabledPaymentMethods(supabase, clubId),
     oldGetMoneyWhereaboutsRows(supabase, clubId, monthStart, businessDate),
     oldGetCollectedDayDates(supabase, clubId, monthStart, businessDate),
+    oldGetSalaryMonthPayments(supabase, clubId, businessDate),
+    oldGetLiveStockValueProducts(supabase, clubId),
   ]);
 
   const firstError = [
@@ -464,6 +489,9 @@ async function oldBuildDailyFinanceTelegramReport(
     collectedMoves: whereaboutsRows?.collectedMoves,
     reserveHoldings: whereaboutsRows?.reserveHoldings,
     collectedDayDates,
+    salaryMonth,
+    currentBusinessDate,
+    liveStockProducts,
   });
   return { input, message: formatRussianDailyFinanceReport(input), caption: formatRussianDailyFinanceReportCaption(input) };
 }
@@ -617,11 +645,15 @@ const FAILURES = [
   'debt_payments',
   'new_debts',
   'products',
+  // Only the live catalog (D3, `loadLiveStockValueProducts`): the stock value stays on the counts.
+  'products:*',
   'daily_cash_collections',
   'owner_withdrawals',
   'owner_reserve_entries',
   'rpc:get_collected_money_moves',
   'rpc:get_reserve_moves',
+  'salary_entries',
+  'salary_employees',
 ] as const;
 
 function failureOf(name: string | null): (read: Read) => Failure {
@@ -629,14 +661,16 @@ function failureOf(name: string | null): (read: Read) => Failure {
   return (read) => {
     if (name.startsWith('rpc:')) return read.kind === 'rpc' && read.name === name.slice(4) ? { message: `${read.name} unavailable`, code: 'XX000' } : null;
     if (read.kind !== 'from') return null;
-    if (name.startsWith('clubs:')) {
-      if (read.name !== 'clubs') return null;
+    // `table:select` fails only the read of `table` that selects exactly that.
+    if (name.includes(':')) {
+      const table = name.slice(0, name.indexOf(':'));
+      if (read.name !== table) return null;
       const select = read.calls.find(([method]) => method === 'select')?.[1][0];
-      const column = name.slice(6).split(' ')[0];
+      const column = name.slice(table.length + 1).split(' ')[0];
       if (select !== column) return null;
       return name.endsWith('(before 019)')
-        ? { message: `column clubs.${column} does not exist`, code: '42703' }
-        : { message: 'clubs unavailable', code: 'XX000' };
+        ? { message: `column ${table}.${column} does not exist`, code: '42703' }
+        : { message: `${table} unavailable`, code: 'XX000' };
     }
     return read.name === name ? { message: `${name} unavailable`, code: 'XX000' } : null;
   };
@@ -759,6 +793,21 @@ function generate(seed: number): GeneratedClub {
     id: `w${index}`, club_id: club(), period_month: `${businessDate.slice(0, 7)}-01`, source: pick(['game_club', 'bar', 'reserve', 'collected']),
     amount: Math.round(next() * 8) * 25_000, payment_method: 'cash', created_at: '', withdrawal_date: businessDate,
   }));
+  // The month's salaries (D1): payments, advances, loans and repayments of a few employees, one hidden.
+  tables.salary_employees = rows(1 + Math.floor(next() * 3), (index) => ({
+    id: `s${index}`, club_id: club(), name: `Employee ${index}`, job_title: 'Admin', joined_on: iso(Math.floor(next() * 90)),
+    deleted_at: index === 2 ? `${someDay()}T10:00:00Z` : null,
+  }));
+  tables.salary_entries = rows(Math.floor(next() * 14), (index) => {
+    const kind = pick(['payment', 'payment', 'payment', 'loan_repayment', 'bonus']);
+    return {
+      id: `se${String(index).padStart(2, '0')}`, club_id: club(), employee_id: `s${Math.floor(next() * 3)}`, date: someDay(), kind,
+      amount: Math.round(next() * 20) * 50_000, comment: null, payment_method: kind === 'bonus' ? null : 'cash', payment_source: 'game_club',
+      is_advance: kind === 'payment' && next() < 0.3, is_loan: kind === 'payment' && next() < 0.2,
+      loan_repaid_from: kind === 'loan_repayment' ? pick(['salary', 'cash']) : null,
+      deleted_at: next() < 0.1 ? `${someDay()}T10:00:00Z` : null, created_at: `${someDay()}T10:00:00Z`,
+    };
+  });
   const rpcs: Record<string, Row[]> = {
     get_collected_money_moves: rows(Math.floor(next() * 6), (index) => ({
       kind: pick(['collect', 'spend']), id: `m${index}`, date: someDay(), method: 'cash',
@@ -783,6 +832,7 @@ describe('the Telegram report: the new reads give what the old code gave (240 ge
   it('sends the same reads in the same order, logs the same lines and builds the same report input, message and caption', async () => {
     let built = 0;
     let failed = 0;
+    let liveCatalogFailed = 0;
     for (const [index, data] of CLUBS.entries()) {
       const args = { businessDate: data.businessDate, chatId: '-1001', clubId: CLUB, now: data.now };
       const old = await run((db) => oldBuildDailyFinanceTelegramReport(db, args), data);
@@ -798,7 +848,10 @@ describe('the Telegram report: the new reads give what the old code gave (240 ge
       expect(next.outcome, label).toEqual(old.outcome);
       if ('ok' in old.outcome) built += 1;
       else failed += 1;
+      if (data.failure === 'products:*' && next.logged.some(([line]) => String(line).includes('live stock unavailable'))) liveCatalogFailed += 1;
     }
+    // The live catalog failed alone in some clubs: those reports stayed on the saved counts (D3).
+    expect(liveCatalogFailed).toBeGreaterThan(0);
     // Both paths were exercised: reports built (some with parts left out) and reports failed by a read.
     expect(built).toBeGreaterThan(150);
     expect(failed).toBeGreaterThan(5);

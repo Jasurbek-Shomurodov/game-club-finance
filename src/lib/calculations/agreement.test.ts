@@ -27,6 +27,7 @@ import { buildCollectedView, buildMoneyWhereabouts } from './moneyWhereaboutsVie
 import { salaryCashOutForMonth, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 import { buildSalaryOverview, EMPTY_SALARY_LEDGER } from './salaryOverview';
 import { calculateOutstandingDebtsAsOf } from './debtsView';
+import { inventoryValueOn } from './inventoryView';
 import { summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
 
 /**
@@ -389,8 +390,6 @@ const salaryMonth = buildSalaryOverview(
 ).club.monthSalary;
 
 const exchangeDay = '2026-07-10';
-const reportsExchangeDay = moneyReport.days.find((day) => day.date === exchangeDay)!;
-const telegramExchangeDay = calculateGameClubDayByPaymentMethod(exchangeDay, cashRows, expenseRows, debtPayments);
 const inventoryProducts: ProductValueRow[] = [
   { current_stock: 8, cost_price: 10_000 },
   { current_stock: 30, cost_price: 5_000 },
@@ -407,34 +406,6 @@ const reportsDay = (date: string) => moneyReport.days.find((day) => day.date ===
  * Closing a decision makes the two agree, so its row must move to AGREEMENTS.
  */
 const KNOWN_DIFFERENCES: { id: string; figure: string; a: [string, number]; b: [string, number]; difference: number }[] = [
-  {
-    id: 'D1',
-    figure: 'Salaries of the month: Telegram shows the cash out (every salary expense, a loan too); Salaries shows what is paid as salary (a loan repaid from salary too)',
-    a: ['telegramCashOut', salaryCashOutForMonth(expenseRows, '2026-07')],
-    b: ['salariesPaid', salaryMonth.paid],
-    difference: 200_000,
-  },
-  {
-    id: 'D2',
-    figure: `A day's cash left (${exchangeDay}): Reports counts that day's exchanges, Telegram and the owner bot do not`,
-    a: ['reports', reportsExchangeDay.cash],
-    b: ['telegram', telegramExchangeDay.cash.net],
-    difference: exchangeNetByMethod(monthExchanges.filter((row) => row.date === exchangeDay)).cash,
-  },
-  {
-    id: 'D2',
-    figure: `A day's terminal left (${exchangeDay}): the same exchange day`,
-    a: ['reports', reportsExchangeDay.terminal],
-    b: ['telegram', telegramExchangeDay.terminal.net],
-    difference: 50_000,
-  },
-  {
-    id: 'D3',
-    figure: "Today's stock value: the Dashboard counts live stock, Telegram the last closing count",
-    a: ['dashboard', calculateInventoryValue(inventoryProducts)],
-    b: ['telegram', calculateInventoryValueFromLatestStockCounts(inventoryCounts, TODAY)],
-    difference: 5_000,
-  },
   {
     id: 'D8',
     figure: "A day's Game Club income (2026-07-01): the Dashboard's day sheet counts new debt principal, the Reports day counts debt payments received",
@@ -456,20 +427,47 @@ describe('known differences (each waits on an owner decision)', () => {
     expect(difference).not.toBe(0);
     expect(a[1] - b[1]).toBe(difference);
   });
+});
 
-  it('D1: Telegram\'s salaries and the salary overview\'s cash out are one figure, from the expenses or from the entries that wrote them', () => {
-    expect({ telegram: telegramMonth.salaries, telegramCashOut: salaryCashOutForMonth(expenseRows, '2026-07'), salariesCashOut: salaryMonth.cashOut })
-      .toEqual({ telegram: 1_800_000, telegramCashOut: 1_800_000, salariesCashOut: 1_800_000 });
+describe('closed decisions (docs/plans/close-known-differences.md)', () => {
+  it("D1: Telegram's salaries are the Salaries page's paid, the loan on its own line; with the repayment from salary they make the cash out", () => {
+    const telegram = summarizeMonthMoney({
+      month: '2026-07', cashRows, expenseRows, debtPaymentRows: debtPayments, exchangeRows: monthExchanges, reserveMoves,
+      salaryMonth: { paid: salaryMonth.paid, loans: salaryMonth.loans },
+    });
+    // 1 000 000 paid + 500 000 advance + 100 000 loan repaid from salary; the 300 000 loan apart.
+    expect({ salaries: telegram.salaries, loans: telegram.loans }).toEqual({ salaries: 1_600_000, loans: 300_000 });
+    expect({ paid: salaryMonth.paid, loans: salaryMonth.loans }).toEqual({ paid: 1_600_000, loans: 300_000 });
+    // The cash out is no surface's "salaries" any more: every salary expense, the loan too, not the repayment.
+    expect(salaryMonth.cashOut).toBe(salaryCashOutForMonth(expenseRows, '2026-07'));
+    expect(salaryMonth.cashOut).toBe(salaryMonth.paid + salaryMonth.loans - 100_000);
     // Earned is a third meaning: the month's accrual, never shown as either.
     expect(salaryMonth.earned).toBe(3_000_000);
+    // A salary ledger that could not be read shows no salary line rather than 0.
+    expect(telegramMonth.salaries).toBeUndefined();
   });
 
-  it('D2: on a day without exchanges Reports and Telegram agree on every method', () => {
-    for (const day of moneyReport.days.filter((row) => row.date !== exchangeDay)) {
-      const telegram = calculateGameClubDayByPaymentMethod(day.date, cashRows, expenseRows, debtPayments);
+  it("D2: Reports' day and Telegram's (and the owner bot's) day are one function, the exchange day too", () => {
+    for (const day of moneyReport.days) {
+      const telegram = calculateGameClubDayByPaymentMethod(day.date, cashRows, expenseRows, debtPayments, monthExchanges);
       expect({ date: day.date, cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation }).toEqual({
         date: day.date, cash: telegram.cash.net, terminal: telegram.terminal.net, card: telegram.card.net, playstation: telegram.playstation.net,
       });
     }
+    const exchangeDayFlows = calculateGameClubDayByPaymentMethod(exchangeDay, cashRows, expenseRows, debtPayments, monthExchanges);
+    const exchanged = exchangeNetByMethod(monthExchanges.filter((row) => row.date === exchangeDay));
+    expect(exchangeDayFlows.cash.exchanged).toBe(exchanged.cash);
+    expect(exchangeDayFlows.terminal.exchanged).toBe(exchanged.terminal);
+    expect(exchangeDayFlows.cash.net).toBe(exchangeDayFlows.cash.moneyIn - exchangeDayFlows.cash.moneyOut + exchangeDayFlows.cash.exchanged!);
+  });
+
+  it('D3: the stock value is live in the running month and the last closing counts in a past month, on the Dashboard and in Telegram', () => {
+    const live = calculateInventoryValue(inventoryProducts);
+    const counted = calculateInventoryValueFromLatestStockCounts(inventoryCounts, TODAY);
+    expect(live - counted).toBe(5_000);
+    // July seen in July (the Dashboard's month, a July report sent in July).
+    expect(inventoryValueOn({ asOf: TODAY, businessToday: TODAY, products: inventoryProducts, rows: inventoryCounts })).toBe(live);
+    // July seen from August (the Dashboard's last month, the report on 31 July sent on 1 August).
+    expect(inventoryValueOn({ asOf: TODAY, businessToday: '2026-08-01', products: inventoryProducts, rows: inventoryCounts })).toBe(counted);
   });
 });

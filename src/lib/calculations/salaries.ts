@@ -539,12 +539,13 @@ export interface SalaryExpenseRow {
  * Salary cash out of a month (yyyy-MM): every `salary` expense dated in it,
  * Game Club and Bar, whichever money paid it (the till, the reserve or
  * collected money), an advance and a loan to an employee too. The one
- * definition of the cash that left as salary; the Telegram report's
- * "Зарплаты за месяц" shows it. It is neither the Salaries page's paid
- * (`countsAsSalaryPaid`: no loans, plus debt repaid from salary) nor its
- * earned (the accrual); the three differ on purpose until the owner decides
- * D1 (docs/plans/unified-repositories-use-cases.md). Summed as stored, not
- * rounded, as the report has always summed it.
+ * definition of the cash that left as salary (`SalaryMonthMoney.cashOut`).
+ * It is neither the Salaries page's paid (`countsAsSalaryPaid`: no loans,
+ * plus debt repaid from salary) nor its earned (the accrual). Since decision
+ * D1 (14 Dec 2026, docs/plans/close-known-differences.md) no surface shows it
+ * as the month's salaries: the Telegram report's "Зарплаты за месяц" is the
+ * Salaries page's paid, with the month's loans on their own line. Summed as
+ * stored, not rounded.
  */
 export function salaryCashOutForMonth(expenseRows: readonly SalaryExpenseRow[], month: string): number {
   return expenseRows

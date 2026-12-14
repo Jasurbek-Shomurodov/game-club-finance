@@ -202,6 +202,37 @@ reserve moves or money exchanges read fails the report before anything is
 sent (a missing reserve function or exchanges table is tolerated); every other read is best effort
 and leaves its part out with its own log line.
 
+## Salaries of the month and the stock value
+
+"👥 Зарплаты за месяц" (and the ЗАРПЛАТЫ tile of the month image) is the
+Salaries page's paid for the month through the report date (decision D1,
+14 Dec 2026): payments and advances of the shown employees, no loans, plus
+debt repaid from salary, read by `loadSalaryMonthPayments` in
+`src/lib/usecases/salaries.ts` over the employees and salary entries (the
+service role cannot call `get_salary_profit_snapshot`, and paid does not need
+it). The month's loans to employees go on their own line right under it,
+`🤝 Займы сотрудникам: …` (on the tile: "займы сотрудникам …" under the
+figure), only when above 0, so all the cash that left is still listed. If
+the salary read fails, both lines and the tile are left out
+(`salaries unavailable; omitting the salary lines` in the logs); they never
+show 0 for an unread figure.
+
+"📦 Стоимость склада" follows the Dashboard's rule (decision D3): when the
+report date is in the club's running business month and is the last closed
+day, the date the scheduled run reports (the report on the 10th, sent on the
+11th), it is the catalog's live stock at its current cost
+(`loadLiveStockValueProducts` in `src/lib/usecases/inventory.ts`: the active
+products and the deactivated ones still holding stock), the Dashboard's
+figure; for an earlier day (a catch-up date, `REPORT_CATCH_UP_DAYS`, or a
+resend with `?date=`, which would otherwise show today's stock as that day's)
+or a date in a past month (the report on the last day of a month, sent on the
+1st) it is each product's latest saved closing count on or before the date, as
+before. `inventoryValueOn` in `src/lib/calculations/inventoryView.ts` picks the
+basis (`liveDays: 'lastClosedDay'`). If the catalog or the
+club's business date cannot be read, the value stays on the saved counts
+(`live stock unavailable; valuing stock on the saved counts`). The comparison
+with last month is always on the counts (a past month).
+
 ## Low-stock section
 
 The report lists active, inventory-tracked products that are out of stock or at
@@ -246,16 +277,22 @@ card is too, and the month image is exactly as it was without it.
 
 The day image has a card under the Club / Bar breakdown, above "Стоит
 проверить", with one tile per payment method for the report date's Game Club
-money (`calculateGameClubDayByPaymentMethod` in
-`src/lib/calculations/dashboardMetrics.ts`): the day's cash-entry takings plus
-debt payments received that day in, the day's Game Club expenses out (bar-paid,
-reserve-paid and collected-money-paid ones excluded: the tile is the till's own
-money), and in − out as the big figure, with each
-method's share of the day's takings. Exchanges and reserve moves are not part
-of it. Bar sales have no payment method, so the bar is not in it.
+money, counted as Reports counts a day (decision D2, 14 Dec 2026): one
+function, `calculateGameClubDayByPaymentMethod` in
+`src/lib/calculations/dashboardMetrics.ts`, gives Reports' day rows, this
+section and the owner bot's day message. The day's cash-entry takings plus
+debt payments received that day in, the day's Game Club expenses out
+(bar-paid, reserve-paid and collected-money-paid ones excluded: the tile is
+the till's own money), that day's money exchanges (cash sent into dollars
+that day is not in the till), and in − out ± exchanges as the big figure,
+with each method's share of the day's takings. On a day with an exchange
+every tile gets an "обмен" row and the heading reads "итог = приход - расход ±
+обмен"; the text line ends with `, обмен −360 000 UZS` for that method. Reserve
+deposits and returns are not part of a day (Reports shows them on the period's
+method cards). Bar sales have no payment method, so the bar is not in it.
 
 It shows the club's `enabled_payment_methods` plus any other method that moved
-money that day, and PlayStation only when it moved money. If the club's
+money that day (an exchange counts), and PlayStation only when it moved money. If the club's
 methods cannot be read, every method is shown. A day where no method moved
 money has no card, and the image is laid out exactly as before. The text
 fallback lists the same figures; the caption is unchanged.

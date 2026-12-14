@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
-import type { DailyCashRow, ExpenseRow, InventorySnapshotRow, StockCountRow, StockPurchaseCostRow } from '@/lib/calculations/dashboardMetrics';
+import type { DailyCashRow, ExpenseRow, InventorySnapshotRow, ProductValueRow, StockCountRow, StockPurchaseCostRow } from '@/lib/calculations/dashboardMetrics';
 import type { InventoryCatalogRow } from '@/lib/calculations/inventoryView';
 import type { MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
@@ -32,8 +32,9 @@ import type {
 import { serverTodayIso } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
 import { loadDebtsAsOf } from './debts';
-import { loadEarlierInventoryCounts } from './inventory';
+import { loadEarlierInventoryCounts, loadLiveStockValueProducts } from './inventory';
 import { loadReserve } from './reserve';
+import { loadSalaryMonthPayments } from './salaries';
 
 /**
  * The Telegram daily report's reads (docs/plans/unified-repositories-use-cases.md,
@@ -227,6 +228,38 @@ export async function getCollectedDayDates(
   return (data ?? []).map((row) => row.date);
 }
 
+/**
+ * The month's salaries and loans as the Salaries page counts them
+ * (`loadSalaryMonthPayments`, decision D1), through the report date. A
+ * failure drops the salary lines, never the report, and never shows them as 0.
+ */
+async function getSalaryMonthPayments(
+  supabase: SupabaseClient,
+  clubId: string,
+  businessDate: string,
+): Promise<{ paid: number; loans: number } | undefined> {
+  try {
+    return await loadSalaryMonthPayments(supabase, clubId, { throughDate: businessDate, month: businessDate.slice(0, 7) });
+  } catch (error) {
+    console.error('[telegram/daily-finance] salaries unavailable; omitting the salary lines:', error);
+    return undefined;
+  }
+}
+
+/**
+ * The catalog's stock at its current cost for the last closed day's stock value
+ * (`loadLiveStockValueProducts`, decision D3). A failure keeps the value on the
+ * saved counts; it never blocks the report.
+ */
+async function getLiveStockValueProducts(supabase: SupabaseClient, clubId: string): Promise<ProductValueRow[] | undefined> {
+  try {
+    return await loadLiveStockValueProducts(supabase, clubId);
+  } catch (error) {
+    console.error('[telegram/daily-finance] live stock unavailable; valuing stock on the saved counts:', error);
+    return undefined;
+  }
+}
+
 /** The club's business-day start hour, or null when it cannot be read; read once per report. */
 async function getClubBusinessDayStartHourOrNull(supabase: SupabaseClient, clubId: string): Promise<number | null> {
   try {
@@ -320,6 +353,10 @@ export interface DailyFinanceReportReads {
   enabledPaymentMethods: EntryPaymentMethod[];
   whereaboutsRows: { collectedMoves: CollectedMoneyMove[]; reserveHoldings: { sums: number; usd: number } } | undefined;
   collectedDayDates: string[] | undefined;
+  /** The month's paid salary and loans (D1); undefined when unreadable. */
+  salaryMonth: { paid: number; loans: number } | undefined;
+  /** The catalog's stock at its current cost (D3); undefined when unreadable. */
+  liveStockProducts: ProductValueRow[] | undefined;
 }
 
 /**
@@ -340,7 +377,7 @@ export async function loadDailyFinanceReportReads(
   const inventoryProductsPromise = getInventoryProductRows(supabase, clubId);
   // The money checks' current day and the warehouse value's deletion days both use it.
   const businessDayStartHourPromise = getClubBusinessDayStartHourOrNull(supabase, clubId);
-  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates] = await Promise.all([
+  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
     fetchClubName(supabase, clubId),
     fetchReportWindowLedgers(supabase, clubId, { from: windowFrom, incomeFrom, to: businessDate }),
     // Debts that can affect the report: those recorded in the comparison window
@@ -359,6 +396,8 @@ export async function loadDailyFinanceReportReads(
     getEnabledPaymentMethods(supabase, clubId),
     getMoneyWhereaboutsRows(supabase, clubId, monthStart, businessDate),
     getCollectedDayDates(supabase, clubId, monthStart, businessDate),
+    getSalaryMonthPayments(supabase, clubId, businessDate),
+    getLiveStockValueProducts(supabase, clubId),
   ]);
 
   const firstError = [
@@ -408,5 +447,7 @@ export async function loadDailyFinanceReportReads(
     enabledPaymentMethods,
     whereaboutsRows,
     collectedDayDates,
+    salaryMonth,
+    liveStockProducts,
   };
 }

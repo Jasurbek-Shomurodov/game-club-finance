@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-/** A table read the owner bot made: the table and its eq() filters. */
+/** A table read the owner bot made: the table, its eq() filters and its gte()/lte() bounds. */
 export interface FakeRead {
   table: string;
   filters: Record<string, unknown>;
+  bounds: Record<string, { gte?: unknown; lte?: unknown }>;
 }
 
 type TableRows = Record<string, Array<Record<string, unknown>>>;
@@ -11,7 +12,8 @@ export type RpcAnswer = (args: Record<string, unknown>) => { data: unknown; erro
 
 /**
  * Just enough of supabase-js for the owner bot: from().select().eq()…order()
- * then range() or maybeSingle(), filtered by the eq() columns, and rpc().
+ * then range() or maybeSingle(), filtered by the eq() columns and the
+ * gte()/lte() bounds, and rpc().
  */
 export function fakeSupabase({
   tables = {},
@@ -23,13 +25,19 @@ export function fakeSupabase({
   const client = {
     from(table: string) {
       const filters: Record<string, unknown> = {};
-      reads.push({ table, filters });
-      const rows = () => (tables[table] ?? []).filter((row) => Object.entries(filters).every(([column, value]) => row[column] === value));
+      const bounds: FakeRead['bounds'] = {};
+      reads.push({ table, filters, bounds });
+      const within = (row: Record<string, unknown>) => Object.entries(bounds).every(([column, { gte, lte }]) => (
+        (gte === undefined || (row[column] as string) >= (gte as string)) && (lte === undefined || (row[column] as string) <= (lte as string))
+      ));
+      const rows = () => (tables[table] ?? []).filter((row) => Object.entries(filters).every(([column, value]) => row[column] === value) && within(row));
       const fail = failTables.includes(table) ? { message: `${table} unavailable` } : null;
       const builder = {
         select: () => builder,
         order: () => builder,
         eq(column: string, value: unknown) { filters[column] = value; return builder; },
+        gte(column: string, value: unknown) { bounds[column] = { ...bounds[column], gte: value }; return builder; },
+        lte(column: string, value: unknown) { bounds[column] = { ...bounds[column], lte: value }; return builder; },
         range: (from: number, to: number) => Promise.resolve(fail ? { data: null, error: fail } : { data: rows().slice(from, to + 1), error: null }),
         maybeSingle: () => Promise.resolve(fail ? { data: null, error: fail } : { data: rows()[0] ?? null, error: null }),
         single: () => Promise.resolve(fail ? { data: null, error: fail } : { data: rows()[0] ?? null, error: rows()[0] ? null : { message: 'not found' } }),

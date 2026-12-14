@@ -22,7 +22,7 @@ import {
 import type { AnalysisLedgers } from './financialAnalysis';
 import { summarizeDebtors, type DashboardDebtor } from './dashboardAttention';
 import { debtsStillOwed, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
-import { buildInventoryValue, lowStockAlertCount } from './inventoryView';
+import { buildInventoryValue, inventoryValueOn, lowStockAlertCount } from './inventoryView';
 import { monthRange, previousYearMonth } from '@/lib/utils';
 import type { ReserveMove } from './reserveMoves';
 
@@ -239,10 +239,15 @@ export function buildDashboardDataFromSnapshot({
   const totals = {
     ...liveTotals,
     // The running month shows live stock; a past month each product's latest count on or before its
-    // end, however old: a deactivated product is never counted again but still holds its stock (D3).
-    inventoryValue: period === 'lastMonth'
-      ? buildInventoryValue({ basis: 'counted', rows: inventoryRows, asOf: range.to, businessDayStartHour })
-      : buildInventoryValue({ basis: 'live', products: valueProducts }),
+    // end, however old: a deactivated product is never counted again but still holds its stock. One rule
+    // with the Telegram report (D3, `inventoryValueOn`); without a business today the period says which month it is.
+    inventoryValue: inventoryValueOn({
+      asOf: range.to,
+      businessToday: businessToday ?? (period === 'lastMonth' ? null : range.to),
+      products: valueProducts,
+      rows: inventoryRows,
+      businessDayStartHour,
+    }),
   };
   const previousTotals = calculateDashboardTotals(
     previousCashRows,

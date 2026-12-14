@@ -21,7 +21,6 @@ import type { LowStockProduct, LowStockProductInput } from '../calculations/stoc
 import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calculations/moneyChecks';
 import type { CollectedMoneyMove, MoneyWhereabouts } from '../calculations/collectedMoney';
 import type { UncollectedDay } from '../calculations/uncollectedDays';
-import { salaryCashOutForMonth } from '../calculations/salaries';
 import { roundMoney, roundMoneyFields } from '../calculations/roundMoney';
 
 export interface DailyFinanceReportInput {
@@ -173,7 +172,8 @@ export function selectDayPaymentMethods(
   flows: Record<DailyFinanceDayMethodKey, PaymentMethodDayFlow>,
   enabled: readonly EntryPaymentMethod[],
 ): DailyFinanceDayMethod[] {
-  const moved = (method: DailyFinanceDayMethodKey) => flows[method].moneyIn !== 0 || flows[method].moneyOut !== 0;
+  const moved = (method: DailyFinanceDayMethodKey) => flows[method].moneyIn !== 0 || flows[method].moneyOut !== 0
+    || (flows[method].exchanged ?? 0) !== 0;
   if (!DAY_METHOD_ORDER.some(moved)) return [];
   return DAY_METHOD_ORDER
     .filter((method) => moved(method) || (method !== 'playstation' && enabled.includes(method)))
@@ -208,8 +208,14 @@ export interface DailyFinanceMonthMoney {
   withdrawn?: DailyFinanceBySource;
   /** What the owner took from the reserve this month (218): no month's profit, so never in `withdrawn`. */
   fromReserve?: number;
-  /** Salary cash out of the month, both businesses (`salaryCashOutForMonth`: every `salary` expense, loans and advances too). */
-  salaries: number;
+  /**
+   * The month's salaries as the Salaries page counts them (`loadSalaryMonthPayments`'
+   * `paid`, decision D1): payments and advances, no loans, plus debt repaid from
+   * salary. Absent when the salary ledger could not be read.
+   */
+  salaries?: number;
+  /** Lent to employees this month (`loans`, D1): cash out, but not salary. Absent with `salaries`. */
+  loans?: number;
 }
 
 /** An owner withdrawal as the report reads it. */
@@ -389,6 +395,25 @@ export interface DailyFinanceReportRows {
    * (no uncollected days).
    */
   collectedDayDates?: readonly string[];
+  /**
+   * The month's salaries and loans as the Salaries page counts them
+   * (`loadSalaryMonthPayments`, decision D1); omitted when the salary ledger
+   * could not be read (no salary lines).
+   */
+  salaryMonth?: { paid: number; loans: number };
+  /**
+   * The club's business date when the report is built; null or omitted when
+   * unknown. With it the stock value follows the Dashboard's basis (D3): live
+   * stock when the report date is in the running month and is the last closed
+   * day (the day before this date); an earlier day is valued on its counts.
+   */
+  currentBusinessDate?: string | null;
+  /**
+   * The catalog's stock at its current cost, deactivated products with stock
+   * too (`loadLiveStockValueProducts`): the last closed day's stock value (D3).
+   * Omitted when it could not be read: the value then stays on the counts.
+   */
+  liveStockProducts?: readonly ProductValueRow[];
 }
 
 /** The month-end forecast as the report shows it (the same projection as Financial analysis). */
@@ -416,8 +441,9 @@ function bySource<T extends { payment_source?: string | null; amount: number | s
 /**
  * The month's money at a glance: what each Game Club method holds, and what
  * left the businesses on purpose (investments, the owner reserve, owner
- * withdrawals, salaries). Every figure is month to date through the report day,
- * rounded to the tiyin at its end (`roundMoney`, D6).
+ * withdrawals, salaries and loans). Every figure is month to date through the report day,
+ * rounded to the tiyin at its end (`roundMoney`, D6). The salaries are the
+ * Salaries page's (`salaryMonth`, read by `loadSalaryMonthPayments`, D1).
  */
 export function summarizeMonthMoney(input: {
   month: string;
@@ -427,6 +453,8 @@ export function summarizeMonthMoney(input: {
   exchangeRows?: MoneyExchangeRow[];
   reserveMoves?: readonly ReserveMove[];
   withdrawalRows?: DailyFinanceWithdrawalRow[];
+  /** The month's paid salary and loans (D1); omitted when unreadable: no salary figures. */
+  salaryMonth?: { paid: number; loans: number };
 }): DailyFinanceMonthMoney {
   const moves = input.reserveMoves ?? [];
   const deposited = roundMoney(moves.reduce((sum, move) => (move.amount > 0 ? sum + move.amount : sum), 0));
@@ -450,7 +478,9 @@ export function summarizeMonthMoney(input: {
     fromReserve: roundMoney((input.withdrawalRows ?? [])
       .filter((row) => row.period_month.slice(0, 7) === input.month && row.source === 'reserve')
       .reduce((sum, row) => sum + Number(row.amount ?? 0), 0)),
-    salaries: roundMoney(salaryCashOutForMonth(input.expenseRows, input.month)),
+    ...(input.salaryMonth
+      ? { salaries: roundMoney(input.salaryMonth.paid), loans: roundMoney(input.salaryMonth.loans) }
+      : {}),
   };
 }
 
@@ -459,8 +489,14 @@ function dayMethodLines(methods: DailyFinanceDayMethod[] | undefined): string[] 
   return [
     '',
     '💳 Оплаты за день (клуб, без бара):',
-    ...methods.map((item) => `  • ${DAY_METHOD_LABELS[item.method]}: ${money(item.net)} (приход ${money(item.moneyIn)}, расход ${money(item.moneyOut)})`),
+    ...methods.map((item) => `  • ${DAY_METHOD_LABELS[item.method]}: ${money(item.net)} (приход ${money(item.moneyIn)}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
   ];
+}
+
+/** ", обмен −360 000 UZS" (or "+50 000 UZS" for money exchanged into the method) when exchanges moved the method's money that day (D2), otherwise nothing. */
+function exchangePart(exchanged: number | undefined): string {
+  if (!exchanged) return '';
+  return `, обмен ${exchanged > 0 ? '+' : ''}${money(exchanged)}`;
 }
 
 function monthMoneyLines(value: DailyFinanceMonthMoney | undefined): string[] {
@@ -477,7 +513,9 @@ function monthMoneyLines(value: DailyFinanceMonthMoney | undefined): string[] {
     `🏦 В резерв за месяц: ${money(value.reserve.net)} (внесено ${money(value.reserve.deposited)}, возвращено ${money(value.reserve.returned)})`,
     ...(value.withdrawn ? [`👤 Выведено владельцами: ${money(value.withdrawn.gameClub + value.withdrawn.bar)}`] : []),
     ...(value.fromReserve ? [`🏦 Из резерва владельцем: ${money(value.fromReserve)}`] : []),
-    `👥 Зарплаты за месяц: ${money(value.salaries)}`,
+    // The Salaries page's paid (D1); a loan is not salary, so it has its own line right under it.
+    ...(value.salaries === undefined ? [] : [`👥 Зарплаты за месяц: ${money(value.salaries)}`]),
+    ...(value.loans ? [`🤝 Займы сотрудникам: ${money(value.loans)}`] : []),
   ];
 }
 

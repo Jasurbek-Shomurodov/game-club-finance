@@ -1,4 +1,4 @@
-import { buildInventoryValue } from '@/lib/calculations/inventoryView';
+import { buildInventoryValue, inventoryValueOn } from '@/lib/calculations/inventoryView';
 import { summarizeCollectedMoney, type CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
 import {
   calculateAverageDailyIncome,
@@ -40,6 +40,9 @@ import {
  * `telegram/dailyFinanceReport.ts` at HEAD 67e2790d, copied verbatim (only
  * the names get an `old` prefix), before they moved to
  * `usecases/telegramReportFigures.ts`. The helpers they call did not move.
+ * Three lines follow the owner's decisions since (docs/plans/close-known-differences.md),
+ * each marked: the month's salaries (D1), the day's exchanges (D2) and the
+ * stock value's basis (D3).
  */
 
 export function oldBuildDailyFinanceReportInput(rows: DailyFinanceReportRows): DailyFinanceReportInput {
@@ -129,9 +132,17 @@ export function oldBuildDailyFinanceReportInput(rows: DailyFinanceReportRows): D
     asOf: previousMonthRange.to,
     businessDayStartHour,
   });
+  // Valued as the Dashboard values it since D3: live stock for the running month's last closed day.
   const inventoryValue = rows.inventoryRows === undefined
     ? dailyTotals.inventoryValue
-    : buildInventoryValue({ basis: 'counted', rows: rows.inventoryRows, asOf: rows.businessDate, businessDayStartHour });
+    : inventoryValueOn({
+      asOf: rows.businessDate,
+      businessToday: rows.liveStockProducts ? rows.currentBusinessDate ?? null : null,
+      liveDays: 'lastClosedDay',
+      products: rows.liveStockProducts ?? [],
+      rows: rows.inventoryRows,
+      businessDayStartHour,
+    });
   const averageDailyGameClubIncome = calculateAverageDailyIncome(
     monthTotals.gameClubIncome,
     averageRevenueDayCount,
@@ -159,6 +170,8 @@ export function oldBuildDailyFinanceReportInput(rows: DailyFinanceReportRows): D
     exchangeRows: rows.monthExchangeRows,
     reserveMoves: movesIn(monthRange),
     withdrawalRows: rows.withdrawalRows,
+    // The Salaries page's paid and loans since D1.
+    salaryMonth: rows.salaryMonth,
   });
   // Where the money is at the end of the report date, counted as Reports counts it (`buildMoneyWhereabouts`).
   const whereabouts = rows.collectedMoves
@@ -237,8 +250,9 @@ export function oldBuildDailyFinanceReportInput(rows: DailyFinanceReportRows): D
     moneyChecks: rows.moneyChecks === undefined
       ? undefined
       : reportDayMoneyChecks(rows.moneyChecks, rows.businessDate),
+    // Reports' day since D2: the day's exchanges counted.
     dayByMethod: selectDayPaymentMethods(
-      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? []),
+      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? [], rows.monthExchangeRows ?? []),
       rows.enabledPaymentMethods ?? normalizePaymentMethods(undefined),
     ),
     // The till is each method's money left this month (Reports' cards) less what collections took out of it.

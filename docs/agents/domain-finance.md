@@ -436,7 +436,12 @@ instead of the till: an ordinary expense of its method in every total, profit
 and the 125 month limit; only where the cash sat differs. The one exception is
 a day's per-method figures (Reports day header and day total, the Telegram
 "Оплаты за день", the owner bot's day): they show the till's own money that
-day, so a collected-paid expense never lowers them (owner's rule, 11 Dec 2026). Owners move collected
+day, so a collected-paid expense never lowers them (owner's rule, 11 Dec 2026).
+All three are one function, `calculateGameClubDayByPaymentMethod`: the day's
+takings and debt payments in, its till expenses out, and that day's exchanges
+(decision D2, 14 Dec 2026): cash sent into dollars that day is not in the
+till, and the method's line says what the exchange moved. Reserve deposits and
+returns are not part of a day: they show on the period's method cards. Owners move collected
 money into the reserve with `move_collected_to_reserve`
 (`owner_reserve_entries.from_collected`); owner profit sees an ordinary
 deposit. `delete_money_collection` (owners) gives a collection back while its
@@ -614,6 +619,13 @@ balances represent advances/credit and carry across months. Bonuses and fines
 affect salary entitlement, not immediate cash. Payments create ordinary salary
 expenses atomically, so current dashboards, owner money, reports and daily
 Telegram totals already include their cash outflow without separate deduction.
+"Salaries of the month" is the Salaries page's paid on every surface
+(`SalaryMonthMoney.paid`: payments and advances of the shown employees, no
+loans, plus debt repaid from salary; decision D1, 14 Dec 2026): the Telegram
+report's "Зарплаты за месяц" shows it, read by `loadSalaryMonthPayments`, and
+the month's loans to employees (`SalaryMonthMoney.loans`) on their own line
+under it, only when above 0. The salary cash out (`cashOut`, every salary
+expense of the month, loans too) is no surface's "salaries".
 Payroll balances/KPI are live estimates: later finance edits may change past KPI.
 There is no closed payroll-period snapshot in this version.
 

@@ -4,7 +4,8 @@ import type { BarSalesRow } from '@/lib/calculations/barMoney';
 import type { DailyCashRow, DebtPaymentValueRow, ExpenseRow } from '@/lib/calculations/dashboardMetrics';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { fetchClubOwnerTelegramIds } from '@/lib/repositories/ownerBot';
-import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
+import type { MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
+import { isMissingDatabaseColumn, isMissingDatabaseTable } from '@/lib/supabase/errors';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked, type OwnerBotClub } from '@/lib/telegram/ownerBot/accounts';
 import { fetchOwnerBotDay, fetchOwnerBotDayOn, summarizeOwnerBotDay } from '@/lib/telegram/ownerBot/day';
@@ -25,6 +26,9 @@ import { run, type Failure, type Read, type Row, type StandInData } from './__te
  * failing read) the new code sends the same reads in the same order with the
  * same arguments, logs the same lines and gives the same day, or fails with
  * the same error. `summarizeOwnerBotDay` (the day's figures) did not move.
+ * Since decision D2 (docs/plans/close-known-differences.md) the day also reads
+ * that date's money exchanges, so each method's day is Reports' day: the oracle
+ * reads them too, marked where it does.
  */
 
 // ---- Oracle: telegram/sendDailyFinanceReport.ts and telegram/ownerBot/*.ts at HEAD af742e9c, verbatim ----
@@ -86,6 +90,16 @@ async function oldFetchOwnerBotDayOn(supabase: SupabaseClient, club: OwnerBotClu
   ]);
   const error = [cash.error, expenses.error, debtPayments.error, stock.error].find(Boolean);
   if (error) throw error;
+  // The day's exchanges, so each method's day is Reports' day (D2); none before migration 092.
+  const exchanges = await fetchAllRows<MoneyExchangeRow>(() => supabase
+    .from('money_exchanges')
+    .select('id,date,from_method,to_method,from_amount,to_amount,rate,comment,created_by,created_at')
+    .eq('club_id', club.id)
+    .gte('date', businessDate)
+    .lte('date', businessDate)
+    .order('date', { ascending: true })
+    .order('id', { ascending: true }));
+  if (exchanges.error && !isMissingDatabaseTable(exchanges.error, 'money_exchanges')) throw exchanges.error;
 
   return summarizeOwnerBotDay({
     clubName: club.name,
@@ -95,6 +109,7 @@ async function oldFetchOwnerBotDayOn(supabase: SupabaseClient, club: OwnerBotClu
     expenseRows: expenses.data ?? [],
     debtPaymentRows: debtPayments.data ?? [],
     stockRows: stock.data ?? [],
+    exchangeRows: exchanges.error ? [] : exchanges.data ?? [],
   });
 }
 
@@ -140,7 +155,7 @@ function random(seed: number) {
 const CLUB: OwnerBotClub = { id: 'club-1', name: 'Pixel' };
 const OTHER = 'club-2';
 const DAYS = ['2026-11-26', '2026-11-27', '2026-11-28'];
-const FAILURES = ['clubs:enabled_payment_methods', 'clubs:business_day_start_hour', 'clubs:business_day_start_hour (before 019)', 'daily_cash_entries', 'expenses', 'debt_payments', 'daily_stock_counts'] as const;
+const FAILURES = ['clubs:enabled_payment_methods', 'clubs:business_day_start_hour', 'clubs:business_day_start_hour (before 019)', 'daily_cash_entries', 'expenses', 'debt_payments', 'daily_stock_counts', 'money_exchanges', 'money_exchanges (before 092)'] as const;
 
 function failureOf(name: string | null): (read: Read) => Failure {
   if (!name) return () => null;
@@ -150,6 +165,9 @@ function failureOf(name: string | null): (read: Read) => Failure {
       const column = name.slice(6).split(' ')[0];
       if (read.name !== 'clubs' || read.calls.find(([method]) => method === 'select')?.[1][0] !== column) return null;
       return name.endsWith('(before 019)') ? { message: `column clubs.${column} does not exist`, code: '42703' } : { message: 'clubs unavailable', code: 'XX000' };
+    }
+    if (name === 'money_exchanges (before 092)') {
+      return read.name === 'money_exchanges' ? { message: 'relation "public.money_exchanges" does not exist', code: '42P01' } : null;
     }
     return read.name === name ? { message: `${name} unavailable`, code: 'XX000' } : null;
   };
@@ -181,6 +199,16 @@ function generate(seed: number): StandInData & { failure: string | null } {
     daily_stock_counts: rows(big ? 1_300 : Math.floor(next() * 40), (index) => ({
       club_id: club(), product_id: `p${String(index).padStart(4, '0')}`, date: big ? DAYS[1] : pick(DAYS), bar_income: Math.round(next() * 20) * 10_000,
     })),
+    // Cash or terminal into dollars, or between the sum methods (D2).
+    money_exchanges: rows(Math.floor(next() * 4), (index) => {
+      const toUsd = next() < 0.6;
+      const amount = Math.round(next() * 20) * 25_000;
+      return {
+        id: `x${index}`, club_id: club(), date: pick(DAYS), from_method: pick(['cash', 'terminal', 'card']), to_method: toUsd ? 'usd' : pick(['cash', 'terminal', 'card']),
+        from_amount: amount, to_amount: toUsd ? Math.round(amount / 12_500) : amount, rate: toUsd ? 12_500 : null,
+        comment: null, created_by: null, created_at: '2026-11-27T12:00:00Z',
+      };
+    }),
   };
   const failure = next() < 0.3 ? pick(FAILURES) : null;
   return { tables, rpcs: {}, fail: failureOf(failure), failure };

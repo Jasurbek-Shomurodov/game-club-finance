@@ -1,4 +1,5 @@
 import {
+  calculateGameClubDayByPaymentMethod,
   calculateGameClubMoneyLeftByPaymentMethod,
   gameClubExpensePaymentBucket,
   gameClubMethodSums,
@@ -455,13 +456,9 @@ export function buildMoneyReport(
     const dayExpenseRows = expensesByDate.get(date) ?? [];
     const dayDebtPaymentRows = debtPaymentsByDate.get(date) ?? [];
     const dayExchangeRows = exchangesByDate.get(date) ?? [];
-    // The till's own money that day: what collected money paid never left it.
-    const dayMethods = buildPaymentMethods(
-      dayCashRows,
-      dayExpenseRows.filter((row) => !isCollectedPaidExpense(row)),
-      dayDebtPaymentRows,
-      dayExchangeRows,
-    );
+    // The till's own money that day per method: the one day function the Telegram report and the
+    // owner bot's day message call too (D2), exchanges counted, what collected money paid left out.
+    const dayMethods = calculateGameClubDayByPaymentMethod(date, dayCashRows, dayExpenseRows, dayDebtPaymentRows, dayExchangeRows);
     const activities = buildDailyActivities(
       dayCashRows,
       dayExpenseRows,
@@ -470,11 +467,17 @@ export function buildMoneyReport(
     );
     const day = {
       date,
-      cash: dayMethods.cash.left,
-      terminal: dayMethods.terminal.left,
-      card: dayMethods.card.left,
-      playstation: dayMethods.playstation.left,
-      total: gameClubLeftOf(dayMethods),
+      cash: dayMethods.cash.net,
+      terminal: dayMethods.terminal.net,
+      card: dayMethods.card.net,
+      playstation: dayMethods.playstation.net,
+      // The day's total in one pass over its rows, rounded once (D6), not its rounded methods added up.
+      total: roundMoney(Object.values(calculateGameClubMoneyLeftByPaymentMethod(
+        dayCashRows,
+        dayExpenseRows.filter((row) => !isCollectedPaidExpense(row)),
+        dayDebtPaymentRows,
+        dayExchangeRows,
+      )).reduce((sum, left) => sum + left, 0)),
       income: activities
         .filter((activity) => activity.amount > 0)
         .reduce((sum, activity) => sum + activity.amount, 0),

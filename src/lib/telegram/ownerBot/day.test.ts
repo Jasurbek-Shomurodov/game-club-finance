@@ -20,6 +20,12 @@ const tables = {
     { club_id: CLUB, id: 'e2', date: '2026-11-27', amount: 70_000, category: 'other', payment_method: 'cash', payment_source: 'bar', paid_from_reserve: false, comment: null, created_at: '' },
   ],
   debt_payments: [{ club_id: CLUB, id: 'p1', date: '2026-11-27', amount: 50_000, payment_method: 'cash' }],
+  money_exchanges: [
+    // 300 000 of the day's cash went into dollars (D2): not in the till any more, as Reports counts the day.
+    { club_id: CLUB, id: 'x1', date: '2026-11-27', from_method: 'cash', to_method: 'usd', from_amount: 300_000, to_amount: 25, rate: 12_000 },
+    { club_id: CLUB, id: 'x2', date: '2026-11-25', from_method: 'cash', to_method: 'usd', from_amount: 999_000, to_amount: 80, rate: 12_000 },
+    { club_id: OTHER, id: 'x3', date: '2026-11-27', from_method: 'cash', to_method: 'usd', from_amount: 999_000, to_amount: 80, rate: 12_000 },
+  ],
   daily_stock_counts: [
     { club_id: CLUB, product_id: 'a', date: '2026-11-27', bar_income: 300_000 },
     { club_id: CLUB, product_id: 'b', date: '2026-11-27', bar_income: 150_000 },
@@ -35,13 +41,19 @@ describe('owner bot day', () => {
       clubName: 'Square',
       businessDate: '2026-11-27',
       methods: [
-        { method: 'cash', moneyIn: 1_250_000, moneyOut: 0, net: 1_250_000 },
-        { method: 'terminal', moneyIn: 800_000, moneyOut: 100_000, net: 700_000 },
-        { method: 'playstation', moneyIn: 150_000, moneyOut: 0, net: 150_000 },
+        { method: 'cash', moneyIn: 1_250_000, moneyOut: 0, exchanged: -300_000, net: 950_000 },
+        { method: 'terminal', moneyIn: 800_000, moneyOut: 100_000, exchanged: 0, net: 700_000 },
+        { method: 'playstation', moneyIn: 150_000, moneyOut: 0, exchanged: 0, net: 150_000 },
       ],
       barSales: 450_000,
     });
-    for (const read of reads) expect(read.filters).toMatchObject(read.table === 'clubs' ? { id: CLUB } : { club_id: CLUB, date: '2026-11-27' });
+    for (const read of reads) {
+      if (read.table === 'clubs') expect(read.filters).toMatchObject({ id: CLUB });
+      // The day's exchanges are read through the exchanges reader, bounded to the one day.
+      else if (read.table === 'money_exchanges') expect(read).toMatchObject({ filters: { club_id: CLUB }, bounds: { date: { gte: '2026-11-27', lte: '2026-11-27' } } });
+      else expect(read.filters).toMatchObject({ club_id: CLUB, date: '2026-11-27' });
+    }
+    expect(reads.map((read) => read.table)).toContain('money_exchanges');
   });
 
   it('follows the club\'s business-day start hour', async () => {

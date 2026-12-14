@@ -15,12 +15,17 @@ import { listLowStockProducts, type LowStockProductInput } from './stock';
  * behind it are `src/lib/repositories/inventory.ts` and
  * `src/lib/usecases/inventory.ts`.
  *
- * Two bases, never mixed (decision D3, still open): `live` is the catalog's
- * current stock at its current cost (the Dashboard's running month), `counted`
- * each product's latest saved closing count on or before a day at the cost
- * saved with it (a past month on the Dashboard, its "last month" comparison,
- * and the Telegram report). Saved counts are accounting snapshots: they are
- * read as saved, never recomputed.
+ * Two bases, never mixed, chosen by one rule (decision D3, 14 Dec 2026,
+ * docs/plans/close-known-differences.md, `inventoryValueBasis`): `live` is the
+ * catalog's current stock at its current cost, for a day in the club's
+ * running business month (the Telegram report: only its latest day, the day
+ * before business today); `counted` each product's latest saved closing count
+ * on or before a day at the cost saved with it, for a day in a past month (or
+ * an earlier day of the running month in the Telegram report). The
+ * Dashboard (its month, a past month, its "last month" comparison) and the
+ * Telegram report (its report date and its comparison month) all go through
+ * `inventoryValueOn`. Saved counts are accounting snapshots: they are read as
+ * saved, never recomputed.
  */
 
 /** A catalog row as the stock value needs it: deactivated and deleted products included. */
@@ -90,6 +95,60 @@ export function buildInventoryValue(input: InventoryValueInput): number {
     input.asOf,
     input.businessDayStartHour ?? 0,
   );
+}
+
+/**
+ * Which days of the running month a surface shows on the catalog's current
+ * stock: the Dashboard every one (`runningMonth`: its view of the running
+ * month is always read now); the Telegram report only its latest day
+ * (`lastClosedDay`: the day before business today, the date the scheduled run
+ * reports, or later), so a catch-up or a resend for an earlier day of the month
+ * is valued on that day's saved counts rather than on today's stock.
+ */
+export type InventoryLiveDays = 'runningMonth' | 'lastClosedDay';
+
+/**
+ * The basis of the stock value at the end of `asOf` (decision D3): `live` when
+ * `asOf` is in the club's running business month (the month of
+ * `businessToday`, or later) and is one of the days the surface shows live
+ * (`liveDays`, the whole running month unless given), `counted` otherwise: a
+ * day in a past month, or an earlier day than the surface's latest. An unknown
+ * business today (null) is `counted`: a saved count never claims to be live.
+ */
+export function inventoryValueBasis(
+  asOf: string,
+  businessToday: string | null,
+  liveDays: InventoryLiveDays = 'runningMonth',
+): InventoryValueBasis {
+  if (businessToday === null || asOf.slice(0, 7) < businessToday.slice(0, 7)) return 'counted';
+  return liveDays === 'lastClosedDay' && asOf < dayBefore(businessToday) ? 'counted' : 'live';
+}
+
+/**
+ * The bar's stock value at the end of `asOf` on the basis `inventoryValueBasis`
+ * picks: the one rule the Dashboard and the Telegram report show it by.
+ * `products` is the catalog's stock (deactivated products with stock too),
+ * `rows` the saved counts with each product's latest one on or before `asOf`,
+ * `liveDays` the days of the running month the surface shows live.
+ */
+export function inventoryValueOn({
+  asOf,
+  businessToday,
+  liveDays,
+  products,
+  rows,
+  businessDayStartHour,
+}: {
+  asOf: string;
+  businessToday: string | null;
+  liveDays?: InventoryLiveDays;
+  products: readonly ProductValueRow[];
+  rows: readonly InventorySnapshotRow[];
+  businessDayStartHour?: number;
+}): number {
+  return inventoryValueBasis(asOf, businessToday, liveDays) === 'live'
+    ? buildInventoryValue({ basis: 'live', products })
+    : buildInventoryValue({ basis: 'counted', rows, asOf, businessDayStartHour });
 }
 
 /**

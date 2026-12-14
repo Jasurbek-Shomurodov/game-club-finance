@@ -1,4 +1,4 @@
-import { buildInventoryValue } from '@/lib/calculations/inventoryView';
+import { buildInventoryValue, inventoryValueOn } from '@/lib/calculations/inventoryView';
 import { summarizeCollectedMoney, type CollectedMoneyMove } from '@/lib/calculations/collectedMoney';
 import {
   calculateAverageDailyIncome,
@@ -125,17 +125,27 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     previousAverageDayCount,
   );
   const businessDayStartHour = rows.businessDayStartHour ?? 0;
-  // Each product's latest closing count on or before the day, however old (`counted`: D3, the Dashboard's
-  // running month shows live stock instead).
+  // The comparison month is a past month: each product's latest closing count on or before its end, however old.
   const previousInventoryValue = buildInventoryValue({
     basis: 'counted',
     rows: rows.previousMonthInventoryRows ?? [],
     asOf: previousMonthRange.to,
     businessDayStartHour,
   });
+  // The Dashboard's rule (D3, `inventoryValueOn`): live stock for the report date when it is in the
+  // club's running month and is the last closed day (the date the scheduled run reports); a catch-up
+  // or a resend for an earlier day, or a day in a past month, is valued on the latest saved counts.
+  // Without the live catalog, or without the club's business today, the value stays on the counts.
   const inventoryValue = rows.inventoryRows === undefined
     ? dailyTotals.inventoryValue
-    : buildInventoryValue({ basis: 'counted', rows: rows.inventoryRows, asOf: rows.businessDate, businessDayStartHour });
+    : inventoryValueOn({
+      asOf: rows.businessDate,
+      businessToday: rows.liveStockProducts ? rows.currentBusinessDate ?? null : null,
+      liveDays: 'lastClosedDay',
+      products: rows.liveStockProducts ?? [],
+      rows: rows.inventoryRows,
+      businessDayStartHour,
+    });
   const averageDailyGameClubIncome = calculateAverageDailyIncome(
     monthTotals.gameClubIncome,
     averageRevenueDayCount,
@@ -163,6 +173,8 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     exchangeRows: rows.monthExchangeRows,
     reserveMoves: movesIn(monthRange),
     withdrawalRows: rows.withdrawalRows,
+    // The Salaries page's paid and the month's loans (D1).
+    salaryMonth: rows.salaryMonth,
   });
   // Where the money is at the end of the report date, counted as Reports counts it (`buildMoneyWhereabouts`).
   const whereabouts = rows.collectedMoves
@@ -241,8 +253,9 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     moneyChecks: rows.moneyChecks === undefined
       ? undefined
       : reportDayMoneyChecks(rows.moneyChecks, rows.businessDate),
+    // Reports' day (D2): the day's exchanges counted, so cash sent into dollars is not in the till.
     dayByMethod: selectDayPaymentMethods(
-      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? []),
+      calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? [], rows.monthExchangeRows ?? []),
       rows.enabledPaymentMethods ?? normalizePaymentMethods(undefined),
     ),
     // The till is each method's money left this month (Reports' cards) less what collections took out of it.

@@ -508,6 +508,24 @@ describe('payments of the day section', () => {
     const png = await sharp(await renderDailyFinanceReportPng({ ...reportInput(), dayByMethod })).metadata();
     expect(png).toMatchObject({ format: 'png', width: 1600, height: 1392 });
   });
+
+  it("adds an exchange row to every tile on a day with an exchange, and none otherwise (D2)", () => {
+    const plain = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod });
+    expect(plain).not.toContain('>обмен<');
+    expect(plain).toContain('итог = приход - расход ·');
+
+    const exchanged = [
+      { method: 'cash' as const, moneyIn: 800_000, moneyOut: 0, exchanged: -360_000, net: 440_000 },
+      { method: 'terminal' as const, moneyIn: 300_000, moneyOut: 0, exchanged: 0, net: 300_000 },
+    ];
+    const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: exchanged });
+    expect(svg).toContain('итог = приход - расход ± обмен');
+    expect(svg.match(/>обмен</g)).toHaveLength(2);
+    expect(svg).toContain('>\u2013360 000 UZS<');
+    expect(svg).toContain('440 000<tspan');
+    // 26 more for the exchange row: 1392 + 26.
+    expect(svg).toContain('height="1418"');
+  });
 });
 
 describe('month money section', () => {
@@ -532,6 +550,21 @@ describe('month money section', () => {
     expect(svg).toContain('В РЕЗЕРВ');
     expect(svg).toContain('ВЫВЕДЕНО ВЛАДЕЛЬЦАМИ');
     expect(svg).toContain('ЗАРПЛАТЫ');
+    expect(svg).toContain('выплачено за месяц');
+  });
+
+  it("shows the Salaries page's paid with the month's loans under it, and no salary tile when it could not be read (D1)", () => {
+    const monthMoney = {
+      byMethod: { cash: 5_226_000, terminal: 0, card: 0, playstation: 0 },
+      invested: { gameClub: 0, bar: 0 },
+      reserve: { deposited: 0, returned: 0, net: 0 },
+    };
+    const lent = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney: { ...monthMoney, salaries: 900_000, loans: 200_000 } });
+    expect(lent).toContain('ЗАРПЛАТЫ');
+    expect(lent).toMatch(/займы сотрудникам 200[\s\u00a0\u202f]тыс/);
+    expect(lent).not.toContain('выплачено за месяц');
+    const unread = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney });
+    expect(unread).not.toContain('ЗАРПЛАТЫ');
   });
 
   it('is absent when the report has no month money', () => {

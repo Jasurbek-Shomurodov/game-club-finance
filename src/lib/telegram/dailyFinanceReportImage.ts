@@ -325,7 +325,11 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
       amount: value.withdrawn.gameClub + value.withdrawn.bar,
       footer: `клуб ${compactMoney(value.withdrawn.gameClub)} · бар ${compactMoney(value.withdrawn.bar)}`,
     }] : []),
-    { label: 'ЗАРПЛАТЫ', color: BLUE, fill: '#19302C', glyph: GLYPH_PEOPLE, amount: value.salaries, footer: 'выплачено за месяц' },
+    // The Salaries page's paid (D1); the month's loans to employees, not salary, under it.
+    ...(value.salaries === undefined ? [] : [{
+      label: 'ЗАРПЛАТЫ', color: BLUE, fill: '#19302C', glyph: GLYPH_PEOPLE, amount: value.salaries,
+      footer: value.loans ? `займы сотрудникам ${compactMoney(value.loans)}` : 'выплачено за месяц',
+    }]),
   ];
   const flowWidth = (innerWidth - gap * (flows.length - 1)) / flows.length;
   const flowTiles = flows.map((flow, index) => monthMoneyTile(
@@ -349,26 +353,36 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
 }
 
 const DAY_METHOD_TILE_HEIGHT = 214;
+/** The extra "обмен" row a day with an exchange adds to every tile (D2). */
+const DAY_METHOD_EXCHANGE_ROW = 26;
 
-/** One method's day: the net as the big figure, what came in and went out, and its share of the takings. */
-function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDayMethod, totalIn: number): string {
+/**
+ * One method's day: the net as the big figure, what came in and went out (and
+ * what exchanges moved, on a day with one), and its share of the takings.
+ */
+function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDayMethod, totalIn: number, exchangeRow: boolean): string {
   const style = METHOD_STYLES[item.method];
   const left = x + 20;
   const right = x + width - 20;
   const share = totalIn > 0 && item.moneyIn > 0 ? item.moneyIn / totalIn : 0;
   const shareLabel = totalIn > 0 ? `${Math.round(share * 100)}%` : '—';
   const barWidth = width - 40 - 64;
-  return `${card(x, y, width, DAY_METHOD_TILE_HEIGHT, style.fill, `${style.color}55`)}
+  const exchanged = item.exchanged ?? 0;
+  const barY = y + 184 + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0);
+  const height = DAY_METHOD_TILE_HEIGHT + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0);
+  return `${card(x, y, width, height, style.fill, `${style.color}55`)}
     ${iconTile(x + 18, y + 18, 44, style.color, style.glyph)}
     <text x="${x + 74}" y="${y + 47}" font-size="16" font-weight="800" fill="${style.color}">${escapeXml(style.label)}</text>
     ${moneyText(left, y + 106, item.net, 30, item.net < 0 ? RED : style.color)}
     <text x="${left}" y="${y + 140}" font-size="15" fill="${MUTED}">приход</text>
     <text x="${right}" y="${y + 140}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyIn))}</text>
     <text x="${left}" y="${y + 166}" font-size="15" fill="${MUTED}">расход</text>
-    <text x="${right}" y="${y + 166}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyOut))}</text>
-    <rect x="${left}" y="${y + 184}" width="${barWidth}" height="8" rx="4" fill="${BORDER}"/>
-    ${share > 0 ? `<rect x="${left}" y="${y + 184}" width="${(barWidth * share).toFixed(1)}" height="8" rx="4" fill="${style.color}"/>` : ''}
-    <text x="${right}" y="${y + 193}" text-anchor="end" font-size="15" font-weight="700" fill="${MUTED}">${shareLabel}</text>`;
+    <text x="${right}" y="${y + 166}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyOut))}</text>${exchangeRow ? `
+    <text x="${left}" y="${y + 192}" font-size="15" fill="${MUTED}">обмен</text>
+    <text x="${right}" y="${y + 192}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(`${exchanged > 0 ? '+' : ''}${money(exchanged)}`)}</text>` : ''}
+    <rect x="${left}" y="${barY}" width="${barWidth}" height="8" rx="4" fill="${BORDER}"/>
+    ${share > 0 ? `<rect x="${left}" y="${barY}" width="${(barWidth * share).toFixed(1)}" height="8" rx="4" fill="${style.color}"/>` : ''}
+    <text x="${right}" y="${barY + 9}" text-anchor="end" font-size="15" font-weight="700" fill="${MUTED}">${shareLabel}</text>`;
 }
 
 /**
@@ -382,15 +396,18 @@ function dayMethodSection(methods: DailyFinanceDayMethod[], y: number): { svg: s
   const gap = 20;
   const totalIn = methods.reduce((sum, item) => sum + Math.max(0, item.moneyIn), 0);
   const tileWidth = (innerWidth - gap * (methods.length - 1)) / methods.length;
+  // Exchanges that day (D2): every tile gets the "обмен" row, so the tiles stay one height.
+  const exchangeRow = methods.some((item) => (item.exchanged ?? 0) !== 0);
   const tiles = methods.map((item, index) => dayMethodTile(
-    innerX + index * (tileWidth + gap), y + 72, tileWidth, item, totalIn,
+    innerX + index * (tileWidth + gap), y + 72, tileWidth, item, totalIn, exchangeRow,
   )).join('\n    ');
-  const height = 72 + DAY_METHOD_TILE_HEIGHT + 28;
+  const height = 72 + DAY_METHOD_TILE_HEIGHT + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0) + 28;
+  const formula = exchangeRow ? 'итог = приход - расход ± обмен' : 'итог = приход - расход';
   return {
     height,
     svg: `${card(PAGE_X, y, PAGE_WIDTH, height)}
     <text x="${innerX}" y="${y + 50}" font-size="19" font-weight="800" fill="${INK}">ОПЛАТЫ ЗА ДЕНЬ</text>
-    <text x="${PAGE_X + PAGE_WIDTH - 28}" y="${y + 50}" text-anchor="end" font-size="16" fill="${MUTED}">клуб · без бара · итог = приход - расход · % от прихода дня</text>
+    <text x="${PAGE_X + PAGE_WIDTH - 28}" y="${y + 50}" text-anchor="end" font-size="16" fill="${MUTED}">клуб · без бара · ${formula} · % от прихода дня</text>
     ${tiles}`,
   };
 }

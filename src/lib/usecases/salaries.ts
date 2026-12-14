@@ -3,11 +3,12 @@ import {
   buildSalaryOverview,
   EMPTY_SALARY_LEDGER,
   type SalaryEmployeeFigures,
+  type SalaryMonthMoney,
   type SalaryOverview,
   type SalaryOverviewParams,
 } from '@/lib/calculations/salaryOverview';
 import { fetchClubBusinessDayStartHour } from '@/lib/repositories/clubs';
-import { fetchSalaryEntries, fetchSalaryLedger, type SalaryDb } from '@/lib/repositories/salaries';
+import { fetchSalaryEntries, fetchSalaryLedger, fetchSalaryPaymentLedger, type SalaryDb } from '@/lib/repositories/salaries';
 import { serverTodayIso } from '@/lib/utils';
 
 export interface SalaryUseCaseOptions {
@@ -25,6 +26,25 @@ export async function loadSalaryOverview(db: SalaryDb, clubId: string, params: S
   const ledger = await fetchSalaryLedger(db, clubId, params.throughDate);
   if (opts.isCurrent && !opts.isCurrent()) return buildSalaryOverview(EMPTY_SALARY_LEDGER, params);
   return buildSalaryOverview(ledger, params);
+}
+
+/**
+ * The month's salaries as the Salaries page counts them (decision D1): `paid`
+ * (payments and advances, no loans, plus debt repaid from salary) and `loans`
+ * (lent in the month), of the shown employees, from `buildSalaryOverview`'s
+ * `club.monthSalary` over the payment ledger (`fetchSalaryPaymentLedger`), so
+ * the service role can read it: the Telegram report's "Зарплаты за месяц" and
+ * its loans line. Neither figure depends on the profit snapshot the page reads
+ * too. Throws when the ledger cannot be read.
+ */
+export async function loadSalaryMonthPayments(
+  db: SalaryDb,
+  clubId: string,
+  params: Pick<SalaryOverviewParams, 'throughDate' | 'month'>,
+): Promise<Pick<SalaryMonthMoney, 'paid' | 'loans'>> {
+  const ledger = await fetchSalaryPaymentLedger(db, clubId, params.throughDate);
+  const { paid, loans } = buildSalaryOverview(ledger, params).club.monthSalary;
+  return { paid, loans };
 }
 
 /**

@@ -29,6 +29,7 @@ import {
   type SalaryProfitMonth,
   type SalaryRate,
 } from './salaries';
+import { roundMoney } from './roundMoney';
 import { outstandingDebtSplit } from './shortageCharges';
 import { monthRange } from '@/lib/utils';
 
@@ -169,19 +170,26 @@ export interface SalaryClubFigures {
 }
 
 /**
- * "Salary of the month" means three things, each named once (V1 and D1 in
+ * "Salary of the month" means three things, each named once (V1 in
  * docs/plans/unified-repositories-use-cases.md): no surface may show one of
- * them under another's name.
+ * them under another's name. Decision D1 (14 Dec 2026,
+ * docs/plans/close-known-differences.md): "salaries of the month" on every
+ * surface is `paid`, the Salaries page's figure; the Telegram report shows it
+ * as "Зарплаты за месяц" and the month's `loans` on their own line beside it.
  */
 export interface SalaryMonthMoney {
   /** Accrued for the month: base + KPI + bonus - fine of the shown employees (`thisMonth.earned`). */
   earned: number;
   /** Paid as salary in the month by the shown employees: payments and advances, no loans, plus debt repaid from salary (`countsAsSalaryPaid`). */
   paid: number;
+  /** Lent to the shown employees in the month (live loans, 209): cash out, but not salary (D1). */
+  loans: number;
   /**
-   * Cash that left as salary in the month (`salaryCashOutForMonth`, what the
-   * Telegram report shows): every live payment's salary expense, advances and
-   * loans too, of every employee, hidden ones included, since the money left either way.
+   * Cash that left as salary in the month (`salaryCashOutForMonth`): every
+   * live payment's salary expense, advances and loans too, of every employee,
+   * hidden ones included, since the money left either way. No surface shows
+   * it as "salaries" (D1); it is `paid` + `loans` less what was repaid from
+   * salary, for the shown employees.
    */
   cashOut: number;
 }
@@ -322,6 +330,7 @@ export function buildSalaryOverview(ledger: SalaryLedger, params: SalaryOverview
     monthSalary: {
       earned: clubThisMonth?.earned ?? 0,
       paid: clubThisMonth?.paid ?? 0,
+      loans: roundMoney(employees.reduce((sum, employee) => sum + (monthLoans[employee.id]?.given ?? 0), 0)),
       cashOut: salaryCashOutForMonth(salaryExpensesOfEntries(ledger.entries.filter((entry) => entry.date <= monthThrough)), month),
     },
   };

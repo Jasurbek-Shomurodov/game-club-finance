@@ -16,9 +16,10 @@ Done. Slices 0, 1a, 1b, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6, 7, 8a and 8b shipped
 (f2441794 to 67e2790d); slices 3c and 9 close the plan. The decisions of
 section 5 are being closed by `docs/plans/close-known-differences.md` (the
 owner, 14 December 2026: "do it all"): D4, D5, D6, D7 and D9 are closed (its
-slice 1, 14 December 2026) and are agreements in the agreement tests; D1, D2,
-D3 and D8 stay pinned in `KNOWN_DIFFERENCES` until its slices 2 and 3. The
-by-design difference B1 stays pinned.
+slice 1, 14 December 2026), D1, D2 and D3 too (its slice 2, 14 December
+2026), and are agreements in the agreement tests; D8 stays pinned in
+`KNOWN_DIFFERENCES` until its slice 3. The by-design difference B1 stays
+pinned.
 
 ## 0. Summary
 
@@ -481,9 +482,9 @@ readers, which count as repositories.
 
 | Id | Question | Surfaces |
 |---|---|---|
-| D1 | Telegram "Зарплаты за месяц": cash paid (incl. loans and advances) or the Salaries page's "paid"? | Telegram vs Salaries |
-| D2 | A day's per-method figure: with that day's exchanges and reserve moves (Reports) or without (Telegram, owner bot)? | Reports vs Telegram |
-| D3 | Inventory value for today: live stock (Dashboard) or last closing count (Telegram)? | Dashboard vs Telegram |
+| D1 | Telegram "Зарплаты за месяц": cash paid (incl. loans and advances) or the Salaries page's "paid"? **Closed 14 Dec 2026:** the Salaries page's paid (`SalaryMonthMoney.paid`: payments and advances, no loans, plus debt repaid from salary), read by `loadSalaryMonthPayments` (`usecases/salaries.ts`, over `fetchSalaryPaymentLedger`: employees and entries, no profit snapshot, so the service role can read it); the month's loans (`SalaryMonthMoney.loans`) on their own line "🤝 Займы сотрудникам" under it, only when above 0; an unreadable salary ledger drops both lines. `cashOut` stays a named figure no surface shows as "salaries". | Telegram vs Salaries |
+| D2 | A day's per-method figure: with that day's exchanges and reserve moves (Reports) or without (Telegram, owner bot)? **Closed 14 Dec 2026:** Reports' day, with that day's exchanges, through one function, `calculateGameClubDayByPaymentMethod` (`dashboardMetrics.ts`), which Reports' day rows (`buildMoneyReport`), Telegram's "Оплаты за день" and the owner bot's day message all call; each method shows what exchanges moved (`exchanged`). Reserve deposits and returns are not part of Reports' day (they are on the period's method cards), so no day counts them. The owner bot reads the day's exchanges through `fetchMoneyExchanges`; its balances (`get_collection_balances`, B1) are unchanged. | Reports vs Telegram |
+| D3 | Inventory value for today: live stock (Dashboard) or last closing count (Telegram)? **Closed 14 Dec 2026:** one rule, `inventoryValueBasis(asOf, businessToday)` / `inventoryValueOn` (`inventoryView.ts`): a day in the club's running business month is live stock at current cost, a day in a past month the latest saved count on or before it. The Dashboard and Telegram both call it; Telegram is live only for its last closed day, the day before business today (`liveDays: 'lastClosedDay'`), so a catch-up or a resend for an earlier day reads that day's counts; Telegram reads the live catalog through `loadLiveStockValueProducts` (`usecases/inventory.ts`) and stays on the counts when it or the business today cannot be read. | Dashboard vs Telegram |
 | D4 | Assistant money report: apply dollar amounts and collected-paid marking like Reports? **Closed 14 Dec 2026:** yes, the assistant calls `loadMoneyReport` with Reports' options. | Assistant vs Reports |
 | D5 | Reserve page: fail when a reserve ledger cannot be read, as Dashboard and Telegram do, instead of a partial figure? **Closed 14 Dec 2026:** yes, one strict reader (`fetchReserveLedgers`, `reserveLedgersFromRows`) for every surface; the Reserve page and Owner Profit show their load error with Retry; `fetchReserveLedgersLenient` and the `strict` option are gone; a database without a part is still read as empty. | Reserve, Owner Profit |
 | D6 | One rounding rule for money (2 decimals vs whole sums)? **Closed 14 Dec 2026:** each money figure is rounded to the tiyin once, at its end, by `roundMoney` (`calculations/roundMoney.ts`, the salaries helper made shared): `buildClubMoney`, `calculateDashboardTotals`, `buildMoneyReport` and the Telegram month money; a period's total is one pass over its rows, never rounded days added up (the Monthly Report's totals, MR-R06); `wholeSums` of forms and limits stay. | all |

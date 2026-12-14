@@ -583,6 +583,32 @@ it('values the warehouse from each product\'s latest count when the report day w
   expect(input.inventoryValueChange).toBe(0);
 });
 
+describe('the stock value basis of the report date (D3)', () => {
+  // Counted on 2 September: 7 x 6 = 42; the catalog today: 20 x 6 = 120.
+  const report = (businessDate: string, extra: { currentBusinessDate?: string | null; liveStockProducts?: { current_stock: number; cost_price: number }[] }) => buildDailyFinanceReportInput({
+    clubName: 'Test', businessDate, businessDateLabel: businessDate,
+    cashRows: [], stockRows: [], stockPurchaseRows: [], expenseRows: [], debtRows: [],
+    inventoryRows: [
+      { product_id: 'cola', date: '2026-09-02', closing_stock: 7, cost_price: 6, products: { tracks_inventory: true } },
+    ],
+    ...extra,
+  });
+  const liveStockProducts = [{ current_stock: 20, cost_price: 6 }];
+
+  it('values the primary date (the last closed day) on the live catalog', () => {
+    expect(report('2026-09-09', { currentBusinessDate: '2026-09-10', liveStockProducts }).inventoryValue).toBe(120);
+  });
+
+  it('values a catch-up or resent earlier day of the running month on its saved counts', () => {
+    expect(report('2026-09-08', { currentBusinessDate: '2026-09-10', liveStockProducts }).inventoryValue).toBe(42);
+    expect(report('2026-09-03', { currentBusinessDate: '2026-09-10', liveStockProducts }).inventoryValue).toBe(42);
+  });
+
+  it('stays on the saved counts when the live catalog could not be read', () => {
+    expect(report('2026-09-09', { currentBusinessDate: '2026-09-10', liveStockProducts: undefined }).inventoryValue).toBe(42);
+  });
+});
+
 describe('calculateOutstandingDebtsAsOf', () => {
   const debts = [
     { id: 'old', date: '2026-09-01', amount: 100, remaining_amount: 0, status: 'paid' },
@@ -923,7 +949,7 @@ describe('summarizeMonthMoney', () => {
     id, date: '2026-11-10', amount, category, comment: null, created_at: '2026-11-10T10:00:00Z', ...extra,
   });
 
-  it('splits club money by method and totals investments, reserve, withdrawals and salaries', () => {
+  it('splits club money by method and totals investments, reserve, withdrawals, salaries and loans', () => {
     const result = summarizeMonthMoney({
       month: '2026-11',
       cashRows: [{ date: '2026-11-10', cash_income: 1_000_000, terminal_income: 3_000_000, card_income: 0, playstation_income: 200_000 }],
@@ -943,18 +969,23 @@ describe('summarizeMonthMoney', () => {
         { period_month: '2026-11-01', source: 'bar', amount: '50000' },
         { period_month: '2026-10-01', source: 'game_club', amount: 999_999 },
       ],
+      // The Salaries page's paid and loans (D1), not the 400 000 salary expense above.
+      salaryMonth: { paid: 350_000.004, loans: 120_000 },
     });
 
     expect(result.byMethod).toEqual({ cash: 850_000, terminal: 1_500_000, card: 0, playstation: 200_000 });
     expect(result.invested).toEqual({ gameClub: 500_000, bar: 100_000 });
     expect(result.reserve).toEqual({ deposited: 1_000_000, returned: 200_000, net: 800_000 });
     expect(result.withdrawn).toEqual({ gameClub: 700_000, bar: 50_000 });
-    expect(result.salaries).toBe(400_000);
+    expect(result.salaries).toBe(350_000);
+    expect(result.loans).toBe(120_000);
   });
 
-  it('leaves withdrawals out when they could not be read', () => {
+  it('leaves withdrawals and salaries out when they could not be read', () => {
     const result = summarizeMonthMoney({ month: '2026-11', cashRows: [], expenseRows: [], debtPaymentRows: [] });
     expect(result.withdrawn).toBeUndefined();
+    expect(result.salaries).toBeUndefined();
+    expect(result.loans).toBeUndefined();
     expect(result.reserve.net).toBe(0);
   });
 
@@ -979,6 +1010,28 @@ describe('summarizeMonthMoney', () => {
     const message = formatRussianDailyFinanceReport({ ...empty, monthMoney: result });
     expect(message).toContain('👤 Выведено владельцами: 700 000 UZS\n🏦 Из резерва владельцем: 1 200 000 UZS');
     expect(formatRussianDailyFinanceReport({ ...empty, monthMoney: { ...result, fromReserve: 0 } })).not.toContain('Из резерва владельцем');
+  });
+
+  it("prints the Salaries page's paid as the month's salaries and the loans on their own line under it (D1)", () => {
+    const empty = {
+      clubName: 'Main Game Club', businessDateLabel: '20 ноября 2026', gameClubIncome: 0, computerIncome: 0, debtIncome: 0,
+      playstationIncome: 0, barSales: 0, barCost: 0, gameClubProfit: 0, barProfit: 0, stockPurchases: 0, gameClubExpenses: 0,
+      barExpenses: 0, gameClubExpenseCategories: [], barExpenseCategories: [], monthToDateRevenue: 0, gameClubMoneyLeft: 0,
+      averageDailyGameClubIncome: 0, barMoneyLeft: 0, inventoryValue: 0, activeDebts: 0,
+    };
+    const month = (salaryMonth?: { paid: number; loans: number }) => summarizeMonthMoney({
+      month: '2026-11', cashRows: [], expenseRows: [], debtPaymentRows: [], salaryMonth,
+    });
+    const lent = formatRussianDailyFinanceReport({ ...empty, monthMoney: month({ paid: 900_000, loans: 200_000 }) });
+    expect(lent).toContain('👥 Зарплаты за месяц: 900 000 UZS\n🤝 Займы сотрудникам: 200 000 UZS');
+    // No loan in the month: no loans line.
+    const noLoan = formatRussianDailyFinanceReport({ ...empty, monthMoney: month({ paid: 900_000, loans: 0 }) });
+    expect(noLoan).toContain('👥 Зарплаты за месяц: 900 000 UZS');
+    expect(noLoan).not.toContain('Займы сотрудникам');
+    // A salary ledger that could not be read: neither line, never a 0.
+    const unread = formatRussianDailyFinanceReport({ ...empty, monthMoney: month() });
+    expect(unread).not.toContain('Зарплаты за месяц');
+    expect(unread).not.toContain('Займы сотрудникам');
   });
 });
 
@@ -1028,8 +1081,8 @@ describe('payments of the day', () => {
     });
 
     expect(input.dayByMethod).toEqual([
-      { method: 'cash', moneyIn: 950_000, moneyOut: 100_000, net: 850_000 },
-      { method: 'terminal', moneyIn: 400_000, moneyOut: 0, net: 400_000 },
+      { method: 'cash', moneyIn: 950_000, moneyOut: 100_000, exchanged: 0, net: 850_000 },
+      { method: 'terminal', moneyIn: 400_000, moneyOut: 0, exchanged: 0, net: 400_000 },
     ]);
     const lines = formatRussianDailyFinanceReport(input).split('\n');
     expect(lines).toContain('💳 Оплаты за день (клуб, без бара):');
@@ -1037,6 +1090,40 @@ describe('payments of the day', () => {
     expect(lines).toContain('  • Терминал: 400 000 UZS (приход 400 000 UZS, расход 0 UZS)');
     expect(lines.some((line) => line.includes('Карта:') && line.includes('приход'))).toBe(false);
     expect(formatRussianDailyFinanceReportCaption(input)).not.toContain('Оплаты за день');
+  });
+
+  it("counts the day's exchanges as Reports' day does and prints them on the method's line (D2)", () => {
+    const input = buildDailyFinanceReportInput({
+      clubName: 'Pixel',
+      businessDate: '2026-11-10',
+      businessDateLabel: '10 ноября 2026',
+      cashRows: [{ date: '2026-11-10', cash_income: 800_000, terminal_income: 300_000, card_income: 0, playstation_income: 0 }],
+      stockRows: [],
+      stockPurchaseRows: [],
+      expenseRows: [],
+      debtRows: [],
+      monthExchangeRows: [
+        { id: 'usd', date: '2026-11-10', from_method: 'cash', to_method: 'usd', from_amount: 360_000, to_amount: 30, rate: 12_000 },
+        // Another day of the month: not this day's money.
+        { id: 'earlier', date: '2026-11-03', from_method: 'terminal', to_method: 'cash', from_amount: 50_000, to_amount: 50_000, rate: null },
+      ],
+      enabledPaymentMethods: ['cash', 'terminal'],
+    });
+
+    expect(input.dayByMethod).toEqual([
+      { method: 'cash', moneyIn: 800_000, moneyOut: 0, exchanged: -360_000, net: 440_000 },
+      { method: 'terminal', moneyIn: 300_000, moneyOut: 0, exchanged: 0, net: 300_000 },
+    ]);
+    const lines = formatRussianDailyFinanceReport(input).split('\n');
+    expect(lines).toContain('  • Наличные: 440 000 UZS (приход 800 000 UZS, расход 0 UZS, обмен −360 000 UZS)');
+    expect(lines).toContain('  • Терминал: 300 000 UZS (приход 300 000 UZS, расход 0 UZS)');
+  });
+
+  it('lists a method an exchange alone moved that day', () => {
+    expect(selectDayPaymentMethods(
+      { cash: zero, terminal: zero, card: { moneyIn: 0, moneyOut: 0, exchanged: 50_000, net: 50_000 }, playstation: zero },
+      ['cash'],
+    ).map((item) => item.method)).toEqual(['cash', 'card']);
   });
 
   it('shows every method when the enabled list is unknown, and nothing on a day without money', () => {

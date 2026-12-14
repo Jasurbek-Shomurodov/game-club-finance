@@ -457,12 +457,25 @@ describe('the month\'s salary in its three meanings (V1)', () => {
     expect(club.monthSalary.cashOut).toBe(6_300_000);
     expect(club.monthSalary.paid).toBe(club.thisMonth!.paid);
     expect(club.monthSalary.paid).toBe(1_000_000 + 500_000 + 300_000 + 2_500_000 + 600_000);
+    // Loans (D1): what the shown staff were lent in the month, Bobur's 600 000; the Telegram report's loans line.
+    expect(club.monthSalary.loans).toBe(600_000);
+  });
+
+  it('loans are what the month lent, never salary paid, and leave hidden staff out like paid (D1)', () => {
+    const { club } = buildSalaryOverview(ledger, { throughDate: TODAY });
+    // November lent nothing to the shown staff.
+    expect(club.monthSalary.loans).toBe(0);
+    const lent = { ...ledger, entries: [...entries, entry('aziz', '2026-11-18', 'payment', 250_000, { is_loan: true })] };
+    const after = buildSalaryOverview(lent, { throughDate: TODAY }).club.monthSalary;
+    expect(after.loans).toBe(250_000);
+    expect(after.paid).toBe(club.monthSalary.paid);
+    expect(after.cashOut).toBe(club.monthSalary.cashOut + 250_000);
   });
 
   it('a payment dated after the business date is not cash out yet, and an empty ledger has none', () => {
     const later = { ...ledger, entries: [...entries, entry('aziz', '2026-11-25', 'payment', 5_000_000)] };
     expect(buildSalaryOverview(later, { throughDate: TODAY }).club.monthSalary.cashOut)
       .toBe(buildSalaryOverview(ledger, { throughDate: TODAY }).club.monthSalary.cashOut);
-    expect(buildSalaryOverview(EMPTY_SALARY_LEDGER, { throughDate: TODAY }).club.monthSalary).toEqual({ earned: 0, paid: 0, cashOut: 0 });
+    expect(buildSalaryOverview(EMPTY_SALARY_LEDGER, { throughDate: TODAY }).club.monthSalary).toEqual({ earned: 0, paid: 0, loans: 0, cashOut: 0 });
   });
 });

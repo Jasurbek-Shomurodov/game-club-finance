@@ -291,6 +291,9 @@ export async function buildDailyFinanceTelegramReport(
     collectedMoves: reads.whereaboutsRows?.collectedMoves,
     reserveHoldings: reads.whereaboutsRows?.reserveHoldings,
     collectedDayDates: reads.collectedDayDates,
+    salaryMonth: reads.salaryMonth,
+    currentBusinessDate: reads.currentBusinessDate,
+    liveStockProducts: reads.liveStockProducts,
   });
   let imagePng: Buffer | null = null;
   try {

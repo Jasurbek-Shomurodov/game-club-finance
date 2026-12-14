@@ -88,6 +88,27 @@ export async function fetchSalaryLedger(db: Db, clubId: string, throughDate: str
   };
 }
 
+/**
+ * The part of the salary ledger the month's paid salary and loans are computed
+ * from: the employees (hidden ones too, so they can be left out as the page
+ * leaves them out) and the entries dated through `throughDate`. No profit
+ * snapshot, rates or names: `get_salary_profit_snapshot` answers only a signed-in
+ * member, and paid and lent depend on none of them. Read by the Telegram report
+ * under the service role (decision D1). Throws on a failed read.
+ */
+export async function fetchSalaryPaymentLedger(db: Db, clubId: string, throughDate: string): Promise<SalaryLedger> {
+  const [employees, entries] = await Promise.all([
+    fetchAllRows<SalaryEmployee>(() => db.from('salary_employees').select('*').eq('club_id', clubId).order('id')),
+    entriesQuery(db, clubId, throughDate),
+  ]);
+  const error = [employees.error, entries.error].find(Boolean);
+  if (error) throw error;
+  return {
+    employees: employees.data ?? [], rates: [], entries: entries.data ?? [], deleterNames: {},
+    monthlyProfit: [], dailyIncome: [], dailyBarIncome: [],
+  };
+}
+
 /** Entries only: after recording or deleting an entry, employees, rates and profit are unchanged. */
 export async function fetchSalaryEntries(db: Db, clubId: string, throughDate: string): Promise<{ entries: SalaryEntry[]; deleterNames: Record<string, string> }> {
   const result = await entriesQuery(db, clubId, throughDate);

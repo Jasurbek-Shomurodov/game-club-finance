@@ -1,10 +1,12 @@
-import type { InventorySnapshotRow } from '@/lib/calculations/dashboardMetrics';
+import type { InventorySnapshotRow, ProductValueRow } from '@/lib/calculations/dashboardMetrics';
 import { latestCountPerProduct, productsNeedingEarlierCounts, type InventoryCatalogRow } from '@/lib/calculations/inventoryView';
 import type { ProductSalesRow } from '@/lib/calculations/productSales';
 import { fetchBarProductSales } from '@/lib/supabase/barProductSales';
 import type { StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import {
+  fetchActiveCatalogProducts,
   fetchCountsBefore,
+  fetchInactiveStockProducts,
   fetchPurchaseFilterProducts,
   fetchPurchasePage,
   fetchPurchaseSpendingRows,
@@ -59,6 +61,22 @@ export async function loadEarlierInventoryCounts(
   const ids = productsNeedingEarlierCounts(await catalog, windowRows, window);
   const rows = await fetchCountsBefore(db, clubId, ids, window.from, { newestFirst: latestOnly });
   return latestOnly ? latestCountPerProduct(rows) : rows;
+}
+
+/**
+ * The catalog behind the running month's stock value (`live`, decision D3), as
+ * the Dashboard values it: the active products (`get_dashboard_snapshot`'s
+ * `products`, read from the table here) and the deactivated, not deleted ones
+ * still holding stock. The Telegram report reads it under the service role,
+ * which the snapshot RPC refuses. Throws on a failed read.
+ */
+export async function loadLiveStockValueProducts(db: InventoryDb, clubId: string): Promise<ProductValueRow[]> {
+  const [active, inactive] = await Promise.all([
+    fetchActiveCatalogProducts(db, clubId),
+    fetchInactiveStockProducts(db, clubId),
+  ]);
+  if (active.error) throw active.error;
+  return [...(active.data ?? []), ...inactive];
 }
 
 /** What each product sold from `from` through `to` (`get_bar_product_sales`, or the counts summed before 149). Throws on a failed read. */

@@ -595,53 +595,60 @@ export function calculateGameClubMoneyLeftByPaymentMethod(
   };
 }
 
-/** One payment method's Game Club money on one day: what came in, what left, and the difference. */
+/**
+ * One payment method's Game Club money on one day: what came in, what left,
+ * what exchanges moved, and what that leaves (`moneyIn - moneyOut + exchanged`).
+ */
 export interface PaymentMethodDayFlow {
   moneyIn: number;
   moneyOut: number;
+  /**
+   * Money exchanges moved into (+) or out of (-) the method that day: sums sent
+   * into dollars went into the reserve (D2). Absent or 0: no exchange.
+   */
+  exchanged?: number;
   net: number;
 }
 
 export type GameClubDayByPaymentMethod = Record<keyof MoneyLeftByPaymentMethod, PaymentMethodDayFlow>;
 
 /**
- * Game Club money of one business day per payment method: the day's cash-entry
- * takings plus debt payments received that day in, the day's Game Club expenses
- * out, and in − out. Bar-paid and reserve-paid expenses take nothing from a
- * method, as in calculateGameClubMoneyLeftByPaymentMethod, and neither does an
- * expense collected money paid: the day shows what is left of the Game Club
- * till's own money (owner's rule, 11 Dec 2026). Exchanges and
- * reserve moves are left out: this is the day's own takings and spending.
+ * Game Club money of one business day per payment method, as Reports counts a
+ * day (decision D2, 14 Dec 2026, docs/plans/close-known-differences.md): the
+ * one function behind Reports' day rows (`buildMoneyReport`), the Telegram
+ * report's "Оплаты за день" and the owner money bot's day message. In: the
+ * day's cash-entry takings plus debt payments received that day. Out: the
+ * day's Game Club expenses; bar-paid and reserve-paid ones take nothing from a
+ * method, and neither does one collected money paid: the day shows what is
+ * left of the Game Club till's own money (owner's rule, 11 Dec 2026).
+ * Exchanged: the day's exchanges, so cash sent into dollars that day is not in
+ * the till. Net: `calculateGameClubMoneyLeftByPaymentMethod` over the day's
+ * rows. Deposits into the reserve and returns from it are left out: they show
+ * on the period's method cards, not on a day. Each figure rounded to the tiyin.
  */
 export function calculateGameClubDayByPaymentMethod(
   date: string,
-  cashRows: DailyCashRow[],
-  expenseRows: ExpenseRow[],
-  debtPaymentRows: DebtPaymentValueRow[] = [],
+  cashRows: readonly DailyCashRow[],
+  expenseRows: readonly ExpenseRow[],
+  debtPaymentRows: readonly DebtPaymentValueRow[] = [],
+  exchangeRows: readonly MoneyExchangeRow[] = [],
 ): GameClubDayByPaymentMethod {
-  const collected = sumGameClubRows(cashRows.filter((row) => row.date === date));
-  const moneyIn = {
-    cash: collected.cashIncome,
-    terminal: collected.terminalIncome,
-    card: collected.cardIncome,
-    playstation: collected.playstationIncome,
-  };
-  const moneyOut = { cash: 0, terminal: 0, card: 0, playstation: 0 };
+  const onDay = <T extends { date: string }>(rows: readonly T[]) => rows.filter((row) => row.date === date);
+  const dayCashRows = onDay(cashRows);
+  // The till's own money that day: what collected money paid never left it.
+  const dayExpenseRows = onDay(expenseRows).filter((row) => !isCollectedPaidExpense(row));
+  const dayDebtPaymentRows = onDay(debtPaymentRows);
+  const dayExchangeRows = onDay(exchangeRows);
+  const { income, debtPayments, expenses } = gameClubMethodSums(dayCashRows, dayExpenseRows, dayDebtPaymentRows);
+  const exchanged = exchangeNetByMethod(dayExchangeRows);
+  const left = calculateGameClubMoneyLeftByPaymentMethod(dayCashRows, dayExpenseRows, dayDebtPaymentRows, dayExchangeRows);
 
-  for (const row of debtPaymentRows) {
-    if (row.date !== date) continue;
-    moneyIn[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
-  }
-  for (const row of expenseRows) {
-    if (row.date !== date || isBarPaidExpense(row) || isReservePaidExpense(row) || isCollectedPaidExpense(row)) continue;
-    moneyOut[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
-  }
-
-  const flow = (method: keyof MoneyLeftByPaymentMethod): PaymentMethodDayFlow => ({
-    moneyIn: moneyIn[method],
-    moneyOut: moneyOut[method],
-    net: moneyIn[method] - moneyOut[method],
-  });
+  const flow = (method: keyof MoneyLeftByPaymentMethod): PaymentMethodDayFlow => roundMoneyFields({
+    moneyIn: income[method] + debtPayments[method],
+    moneyOut: expenses[method],
+    exchanged: method === 'playstation' ? 0 : exchanged[method],
+    net: left[method],
+  }, ['moneyIn', 'moneyOut', 'exchanged', 'net']);
   return { cash: flow('cash'), terminal: flow('terminal'), card: flow('card'), playstation: flow('playstation') };
 }
 

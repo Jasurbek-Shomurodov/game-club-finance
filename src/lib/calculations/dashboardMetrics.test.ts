@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildInventoryValue } from './inventoryView';
+import type { MoneyExchangeRow } from './moneyExchanges';
 import {
   withRunningDailyAverages,
   buildDailySalesLines,
@@ -676,8 +677,8 @@ describe('calculateGameClubDayByPaymentMethod', () => {
       [expense('collected', 3_000_000, 'cash', { paid_from_collected: true }), expense('till', 51_000, 'cash')],
     );
 
-    expect(result.cash).toEqual({ moneyIn: 1_951_000, moneyOut: 51_000, net: 1_900_000 });
-    expect(result.terminal).toEqual({ moneyIn: 614_000, moneyOut: 0, net: 614_000 });
+    expect(result.cash).toEqual({ moneyIn: 1_951_000, moneyOut: 51_000, exchanged: 0, net: 1_900_000 });
+    expect(result.terminal).toEqual({ moneyIn: 614_000, moneyOut: 0, exchanged: 0, net: 614_000 });
   });
 
   it('adds the day takings and debt payments per method and takes the day expenses out', () => {
@@ -695,10 +696,10 @@ describe('calculateGameClubDayByPaymentMethod', () => {
     );
 
     expect(result).toEqual({
-      cash: { moneyIn: 1_050_000, moneyOut: 120_000, net: 930_000 },
-      terminal: { moneyIn: 300_000, moneyOut: 40_000, net: 260_000 },
-      card: { moneyIn: 125_000, moneyOut: 0, net: 125_000 },
-      playstation: { moneyIn: 150_000, moneyOut: 30_000, net: 120_000 },
+      cash: { moneyIn: 1_050_000, moneyOut: 120_000, exchanged: 0, net: 930_000 },
+      terminal: { moneyIn: 300_000, moneyOut: 40_000, exchanged: 0, net: 260_000 },
+      card: { moneyIn: 125_000, moneyOut: 0, exchanged: 0, net: 125_000 },
+      playstation: { moneyIn: 150_000, moneyOut: 30_000, exchanged: 0, net: 120_000 },
     });
   });
 
@@ -713,8 +714,8 @@ describe('calculateGameClubDayByPaymentMethod', () => {
       ],
     );
 
-    expect(result.cash).toEqual({ moneyIn: 500_000, moneyOut: 0, net: 500_000 });
-    expect(result.card).toEqual({ moneyIn: 0, moneyOut: 0, net: 0 });
+    expect(result.cash).toEqual({ moneyIn: 500_000, moneyOut: 0, exchanged: 0, net: 500_000 });
+    expect(result.card).toEqual({ moneyIn: 0, moneyOut: 0, exchanged: 0, net: 0 });
   });
 
   it('ignores rows from other days', () => {
@@ -729,16 +730,42 @@ describe('calculateGameClubDayByPaymentMethod', () => {
     );
 
     expect(result).toEqual({
-      cash: { moneyIn: 10_000, moneyOut: 0, net: 10_000 },
-      terminal: { moneyIn: 0, moneyOut: 0, net: 0 },
-      card: { moneyIn: 0, moneyOut: 0, net: 0 },
-      playstation: { moneyIn: 0, moneyOut: 0, net: 0 },
+      cash: { moneyIn: 10_000, moneyOut: 0, exchanged: 0, net: 10_000 },
+      terminal: { moneyIn: 0, moneyOut: 0, exchanged: 0, net: 0 },
+      card: { moneyIn: 0, moneyOut: 0, exchanged: 0, net: 0 },
+      playstation: { moneyIn: 0, moneyOut: 0, exchanged: 0, net: 0 },
     });
+  });
+
+  it("counts the day's exchanges as Reports' day does (D2): cash sent into dollars is not in the till", () => {
+    const exchange = (
+      id: string, date: string, from_method: MoneyExchangeRow['from_method'], to_method: MoneyExchangeRow['to_method'], from_amount: number, to_amount: number,
+    ): MoneyExchangeRow => ({ id, date, from_method, to_method, from_amount, to_amount, rate: null, created_at: `${date}T12:00:00Z` });
+    const result = calculateGameClubDayByPaymentMethod(
+      day,
+      [{ date: day, cash_income: 800_000, terminal_income: 300_000, card_income: 0 }],
+      [expense('a', 20_000, 'cash')],
+      [],
+      [
+        exchange('usd', day, 'cash', 'usd', 360_000, 30),
+        exchange('swap', day, 'terminal', 'cash', 50_000, 50_000),
+        exchange('other day', '2026-11-19', 'cash', 'usd', 999_000, 80),
+      ],
+    );
+
+    expect(result.cash).toEqual({ moneyIn: 800_000, moneyOut: 20_000, exchanged: -310_000, net: 470_000 });
+    expect(result.terminal).toEqual({ moneyIn: 300_000, moneyOut: 0, exchanged: -50_000, net: 250_000 });
+    expect(result.playstation.exchanged).toBe(0);
+  });
+
+  it('rounds each figure to the tiyin (D6)', () => {
+    const result = calculateGameClubDayByPaymentMethod(day, [{ date: day, cash_income: 0.1, terminal_income: 0, card_income: 0 }], [expense('a', 0.3, 'cash')], [{ date: day, amount: 0.2, payment_method: 'cash' }]);
+    expect(result.cash).toEqual({ moneyIn: 0.3, moneyOut: 0.3, exchanged: 0, net: 0 });
   });
 
   it('shows a negative net when a method paid out more than it took in', () => {
     const result = calculateGameClubDayByPaymentMethod(day, [], [expense('a', 40_000, 'terminal')]);
-    expect(result.terminal).toEqual({ moneyIn: 0, moneyOut: 40_000, net: -40_000 });
+    expect(result.terminal).toEqual({ moneyIn: 0, moneyOut: 40_000, exchanged: 0, net: -40_000 });
   });
 });
 
