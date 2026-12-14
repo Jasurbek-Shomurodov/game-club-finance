@@ -15,7 +15,7 @@ import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
-import { canAccessPath } from '@/lib/permissions';
+import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
 import { cn, monthRange } from '@/lib/utils';
@@ -76,6 +76,8 @@ import {
 import { CategoryDrawer } from '@/components/financial-analysis/CategoryDrawer';
 import { Section, SideScorecard } from '@/components/financial-analysis/AnalysisSections';
 import { OverallAnalysis } from '@/components/financial-analysis/OverallAnalysis';
+import { MoneyAtAGlanceCard } from '@/components/financial-analysis/MoneyAtAGlanceTable';
+import { useOpenDebtsTotal, useOwnerMoney } from '@/components/financial-analysis/useOwnerMoney';
 import { categoryColors, formatShare } from '@/components/financial-analysis/analysisFormat';
 import { moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
 import { AnalysisChartBodySkeleton, AnalysisChartCardSkeleton } from '@/components/financial-analysis/AnalysisChartCardSkeleton';
@@ -331,6 +333,11 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
   const showGameClubPlans = (plans?.gameClub.rows.length ?? 0) > 0 || suggestionsFor('game_club').length > 0;
   const showBarPlans = (plans?.bar.rows.length ?? 0) > 0 || suggestionsFor('bar').length > 0;
   const canOpenReports = canAccessPath(role, featureAccess, '/reports');
+  // Owner Profit's own read for the money table's owner rows (FA-R40), only with owner_profit; one read whatever month is shown.
+  const showOwnerMoney = canAccessFeature(role, featureAccess, 'owner_profit');
+  const ownerMoney = useOwnerMoney(businessToday, showOwnerMoney);
+  // What customers owe, read once per club here so switching months or remounting the table does not read it again.
+  const openDebts = useOpenDebtsTotal();
   const { openPresetForm, presetFormDialog } = useExpensePresetForm({
     clubId: selectedClubId ?? '',
     presets: livePresets,
@@ -500,10 +507,23 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
 
           {loading && !hasActivity ? (
             <div className="space-y-4" role="status" aria-label={tc('loading')}>
-              <AnalysisBodySkeleton />
+              <AnalysisBodySkeleton withOwner={showOwnerMoney} />
             </div>
           ) : (
             <div className={cn('space-y-6 transition-opacity motion-reduce:transition-none', loading && 'pointer-events-none opacity-60')} aria-busy={loading || undefined}>
+              {/* Every side's money of the month, the owner money and what stands today, in one table (FA-R40). */}
+              <MoneyAtAGlanceCard
+                scope="month"
+                range={range}
+                businessToday={businessToday}
+                indicators={loading ? null : indicators}
+                expenseRows={current.expenseRows}
+                owner={ownerMoney}
+                debts={openDebts}
+                locale={locale}
+                currency={currency}
+              />
+
               {/* Rows read before a month switch would judge the new month against the wrong history. */}
               {moneyChecks && !loading ? (
                 <MoneyChecksPanel

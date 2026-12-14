@@ -1,4 +1,4 @@
-import { latestPaymentDateByDebt } from '@/lib/calculations/debt';
+import { latestPaymentDateByDebt, summarizeDebts } from '@/lib/calculations/debt';
 import { namedDebtors } from '@/lib/calculations/debtsView';
 import type { DashboardDebtor } from '@/lib/calculations/dashboardAttention';
 import {
@@ -89,6 +89,21 @@ export async function loadDebtRecords(db: DebtsDb, clubId: string, status: DebtR
   const result = await fetchDebtRecords(db, clubId, status);
   if (result.error) throw new Error(result.error.message);
   return result.data ?? [];
+}
+
+/**
+ * What customers still owe the club: the Debts page's outstanding total
+ * (`summarizeDebts`, over the debts not paid off), for Financial Analysis'
+ * "Money at a glance" (FA-R40). Throws an `Error` with the read's message.
+ */
+export async function loadOpenDebtsTotal(db: DebtsDb, clubId: string): Promise<number> {
+  const open = await loadDebtRecords(db, clubId, 'open');
+  return summarizeDebts(open.map((debt) => ({
+    amount: debt.amount ?? 0,
+    paid_amount: debt.paid_amount ?? 0,
+    person_name: debt.person_name,
+    status: debt.status,
+  }))).outstandingTotal;
 }
 
 /** Who still owes, largest balance first, people without a name left out; null when the read failed. */

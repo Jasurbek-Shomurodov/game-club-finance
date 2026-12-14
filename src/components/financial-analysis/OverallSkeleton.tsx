@@ -1,6 +1,7 @@
 import { HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
 import { AnalysisChartCardSkeleton, type AnalysisChartName } from './AnalysisChartCardSkeleton';
+import { MoneyAtAGlanceTableSkeleton } from './MoneyAtAGlanceTable';
 
 /** A card's row of stats (`ProfitStats`): two across on phones, four where they fit. */
 export function ProfitStatsSkeleton() {
@@ -101,7 +102,7 @@ function SideSummarySkeleton() {
   );
 }
 
-/** The whole overall view before it arrives: section chips, the two side summaries, then the chart sections. */
+/** The whole overall view before it arrives: section chips, the money table over the two side summaries, then the chart sections. */
 export function OverallAnalysisSkeleton() {
   return (
     <div className="space-y-6" aria-hidden="true">
@@ -112,6 +113,7 @@ export function OverallAnalysisSkeleton() {
       </div>
       <div className="space-y-3">
         <HeadingSkeleton />
+        <MoneyAtAGlanceTableSkeleton />
         <div className="grid gap-4 lg:grid-cols-2">
           <SideSummarySkeleton />
           <SideSummarySkeleton />

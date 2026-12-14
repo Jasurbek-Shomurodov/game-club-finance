@@ -468,7 +468,73 @@
       "largest": "Hamma vaqtdagi eng katta alohida xarajatlar — sanasi, izohi va qaysi qism pulidan to‘langani bilan. Toifasini ochish uchun bosing."
     },
     "scorePerDay": "Kuniga",
-    "scoreKept": "Foyda bo‘lib qoldi"
+    "scoreKept": "Foyda bo‘lib qoldi",
+    "glance": {
+      "title": "Pul bir qarashda",
+      "descMonth": "Oy puli qayerga ketgani, har bir tomon alohida. Nimadan iboratligini ko‘rish uchun summani bosing.",
+      "descOverall": "Birinchi yozuvdan beri pul qayerga ketgani, har bir tomon alohida. Nimadan iboratligini ko‘rish uchun summani bosing.",
+      "help": "Butun manzara bitta jadvalda. Foyda yangi qarzlarni yozilganda hisoblaydi; «Egasi uchun ishlab topilgan» qarz to‘lovlarini kelganda hisoblaydi va zaxira to‘lagan narsalarni qaytarib qo‘shadi, shuning uchun ikkalasi farq qilishi mumkin.\n\nOlish uchun qolgan = ishlab topilgan − olingan − zaxiraga qo‘yilgan ± oylar orasida o‘tkazilgan. Butun davr uchun ishlab topilganidan ko‘p olingan oy qoldiqsiz hisoblanadi, shuning uchun «Ortiqcha olingan oylar» qaytarib qo‘shiladi. «Bugun» qatorlari qaysi davr tanlanganidan qat’i nazar hozirgi holatni ko‘rsatadi. O‘yin klubi va bar hech qachon qo‘shilmaydi.",
+      "item": "Modda",
+      "groupOverall": "{date} dan beri",
+      "groupOwner": "Egasining puli",
+      "groupToday": "Bugun",
+      "noFigure": "Bu tomon uchun summa yo‘q",
+      "cellLabel": "{row}, {side}: {amount}",
+      "dollarsHeld": "shu jumladan {amount}",
+      "ownerLoadError": "Egasining pulini yuklab bo‘lmadi.",
+      "debtsLoadError": "Mijozlar qarzini yuklab bo‘lmadi.",
+      "ownerGap": "Egasi qatorlari «{side}» bo‘yicha {amount} ga farq qiladi: ishlab topilgan − olingan − zaxiraga qo‘yilgan ± o‘tkazilgan «Olish uchun qolgan»ga teng emas.",
+      "rows": {
+        "moneyIn": {
+          "label": "Kirim",
+          "sub": "O‘yin klubi: kunlik kassa va yangi qarzlar. Bar: savdo"
+        },
+        "spent": {
+          "label": "Sarflangan",
+          "sub": "Xarajatlar; barda yana sotilgan tovar tannarxi"
+        },
+        "invested": {
+          "label": "shundan investitsiya",
+          "sub": "«Investitsiyalar» xarajatlari, «Sarflangan»ga kirgan"
+        },
+        "profit": {
+          "label": "Foyda",
+          "sub": "Kirim minus sarflangan; yangi qarzlar yozilganda hisoblanadi"
+        },
+        "earned": {
+          "label": "Egasi uchun ishlab topilgan",
+          "sub": "Xarajatlardan keyin olingan pul; qarz to‘lovlari to‘langanda hisoblanadi"
+        },
+        "withdrawn": {
+          "label": "Egasi olgan",
+          "sub": "Shu tomon foydasidan olingan"
+        },
+        "reserved": {
+          "label": "Zaxiraga qo‘yilgan",
+          "sub": "Qo‘yilgan minus qaytarilgan"
+        },
+        "carried": {
+          "label": "Oylar orasida o‘tkazilgan",
+          "sub": "Oldingi oydan (+), keyingi oyga (−)"
+        },
+        "overdrawn": {
+          "label": "Ortiqcha olingan oylar",
+          "sub": "Oyda ishlab topilganidan ko‘p olingan; boshqa oylar qoldig‘i kamaymaydi"
+        },
+        "left": {
+          "label": "Olish uchun qolgan",
+          "sub": "Noldan past — ishlab topilganidan ko‘p olingan"
+        },
+        "reserveHeld": {
+          "label": "Zaxirada",
+          "sub": "Har bir tomon zaxirasida hozir qancha bor"
+        },
+        "openDebts": {
+          "label": "Klubga qarz",
+          "sub": "Hali to‘lanmagan mijoz qarzlari"
+        }
+      }
+    }
   },
   "reports": {
     "takenByOwnerFromCollected": "Egasi oldi",

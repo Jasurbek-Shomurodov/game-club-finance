@@ -468,7 +468,73 @@
       "largest": "The biggest single expenses ever recorded, with their date, comment and which side paid them. Tap one to open its category."
     },
     "scorePerDay": "Per day",
-    "scoreKept": "Kept as profit"
+    "scoreKept": "Kept as profit",
+    "glance": {
+      "title": "Money at a glance",
+      "descMonth": "Where the month's money went, each side on its own. Tap a figure to open what is behind it.",
+      "descOverall": "Where the money went since the first entry, each side on its own. Tap a figure to open what is behind it.",
+      "help": "One table for the whole picture. Profit counts new debts when they are written; Earned for the owner counts debt payments when they come in and adds back what the reserve paid for, so the two can differ.\n\nLeft to take = earned − withdrawn − put in the reserve ± moved between months. Over all time a month where more was taken than earned counts as nothing left, so Overdrawn months is added back. The Today rows are what stands now, whatever period is shown. The game club and the bar are never added together.",
+      "item": "Item",
+      "groupOverall": "Since {date}",
+      "groupOwner": "Owner money",
+      "groupToday": "Today",
+      "noFigure": "No figure for this side",
+      "cellLabel": "{row}, {side}: {amount}",
+      "dollarsHeld": "incl. {amount}",
+      "ownerLoadError": "Could not load owner money.",
+      "debtsLoadError": "Could not load what customers owe.",
+      "ownerGap": "The owner rows differ by {amount} on {side}: earned − withdrawn − put in the reserve ± moved does not equal left to take.",
+      "rows": {
+        "moneyIn": {
+          "label": "Money in",
+          "sub": "Game Club: daily cash and new debts. Bar: sales"
+        },
+        "spent": {
+          "label": "Spent",
+          "sub": "Expenses; the bar also its cost of goods sold"
+        },
+        "invested": {
+          "label": "of which invested",
+          "sub": "Investments expenses, already in Spent"
+        },
+        "profit": {
+          "label": "Profit",
+          "sub": "Money in minus spent; new debts count when written"
+        },
+        "earned": {
+          "label": "Earned for the owner",
+          "sub": "Money received after costs; debt payments count when paid"
+        },
+        "withdrawn": {
+          "label": "Withdrawn by the owner",
+          "sub": "Taken from this side's profit"
+        },
+        "reserved": {
+          "label": "Put in the reserve",
+          "sub": "Put in minus returned"
+        },
+        "carried": {
+          "label": "Moved between months",
+          "sub": "In from the month before (+), on to the next (−)"
+        },
+        "overdrawn": {
+          "label": "Overdrawn months",
+          "sub": "More taken than earned in a month; it lowers no other month's left"
+        },
+        "left": {
+          "label": "Left to take",
+          "sub": "Below zero means more was taken than earned"
+        },
+        "reserveHeld": {
+          "label": "In the reserve",
+          "sub": "What each side's reserve holds now"
+        },
+        "openDebts": {
+          "label": "Owed to the club",
+          "sub": "Customer debts not paid off yet"
+        }
+      }
+    }
   },
   "reports": {
     "takenByOwnerFromCollected": "Taken by the owner",

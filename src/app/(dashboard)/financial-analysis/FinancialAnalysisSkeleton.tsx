@@ -3,10 +3,11 @@ import { AnalysisChartCardSkeleton } from '@/components/financial-analysis/Analy
 import { SideScorecardSkeleton } from '@/components/financial-analysis/AnalysisSections';
 import { OverallAnalysisSkeleton } from '@/components/financial-analysis/OverallSkeleton';
 import { MoneyChecksPanelSkeleton } from '@/components/financial-analysis/MoneyChecksPanel';
+import { MoneyAtAGlanceTableSkeleton } from '@/components/financial-analysis/MoneyAtAGlanceTable';
 
 /**
  * Financial analysis while it loads. The monthly view: the two side scorecards
- * over the "Worth a look" checks and the money flow, trends and details sections. The overall view has its
+ * over the money table, the "Worth a look" checks and the money flow, trends and details sections. The overall view has its
  * own shape (`OverallAnalysisSkeleton`). Keep both in step with the page.
  */
 export function FinancialAnalysisSkeleton({ view = 'monthly' }: { view?: 'monthly' | 'overall' }) {
@@ -68,14 +69,18 @@ function FlowCardSkeleton() {
 }
 
 /**
- * What sits under the scorecards: the "Worth a look" checks, the money flow (two flow cards, then the
+ * What sits under the scorecards: the money table ("Money at a glance"), the "Worth a look" checks, the money flow (two flow cards, then the
  * category donut beside the comparison), the three trend charts (daily and
  * monthly with each side's headline figure, PlayStation with its own three
  * figures) and the two detail lists. The planned-expenses block is optional, so it has no placeholder.
  */
-export function AnalysisBodySkeleton() {
+export function AnalysisBodySkeleton({ withOwner = true }: {
+  /** The member sees owner money: the money table has its owner group. The route placeholder assumes it. */
+  withOwner?: boolean;
+}) {
   return (
     <div className="space-y-6" aria-hidden="true">
+      <MoneyAtAGlanceTableSkeleton withOwner={withOwner} />
       <MoneyChecksPanelSkeleton />
       <div className="space-y-3">
         <HeadingSkeleton />

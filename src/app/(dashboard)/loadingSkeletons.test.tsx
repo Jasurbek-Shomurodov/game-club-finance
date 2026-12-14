@@ -39,3 +39,15 @@ describe('route loading placeholders', () => {
     expect(html).not.toContain('animate-pulse');
   });
 });
+
+// Financial Analysis' money table (FA-R42): both views' placeholders hold its skeleton, in the owner shape.
+describe('Financial Analysis placeholders', () => {
+  it('start the monthly body and the overall Overview with the money table', async () => {
+    const { FinancialAnalysisSkeleton, AnalysisBodySkeleton } = await import('./financial-analysis/FinancialAnalysisSkeleton');
+    const headings = (html: string) => html.match(/data-skeleton="glance-heading"/g)?.length ?? 0;
+    expect(headings(render(() => <FinancialAnalysisSkeleton />))).toBe(3);
+    expect(headings(render(() => <FinancialAnalysisSkeleton view="overall" />))).toBe(3);
+    // In the page, a member without owner money gets the table without its owner group.
+    expect(headings(render(() => <AnalysisBodySkeleton withOwner={false} />))).toBe(2);
+  });
+});

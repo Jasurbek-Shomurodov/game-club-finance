@@ -577,6 +577,10 @@ test('REP-008 each side has its own money flow, and a category in it opens its p
   await expect(page.getByRole('heading', { name: 'Financial Analysis', level: 1 })).toBeVisible();
   // "Worth a look" sits under the scorecards: its checks, or one quiet line when nothing is off.
   await expect(page.getByRole('region', { name: 'Worth a look' })).toBeVisible();
+  // The money table: each side's figures in two columns, and each figure opens what is behind it (FA-R40, FA-R41).
+  const glance = page.getByRole('region', { name: 'Money at a glance' });
+  await expect(glance.getByRole('link', { name: /^Money in, Game Club: / })).toHaveAttribute('href', /^\/reports\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&category=income$/);
+  await expect(glance.getByRole('link', { name: /^Owed to the club, Game Club: / })).toHaveAttribute('href', '/debts');
   const flowTitle = (text) => page.locator('#main-content svg title', { hasText: new RegExp(`^${text} `) });
 
   // The game club flow: its income, including new debts, against what it paid for and kept.

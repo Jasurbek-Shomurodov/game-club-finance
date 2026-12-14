@@ -11,7 +11,7 @@ import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { useCollectedPaidExpenseIds } from './useCollectedPaidExpenseIds';
-import { EMPTY_OWNER_MONEY, loadOwnerProfit, type OwnerMoneyData } from '@/lib/usecases/ownerProfit';
+import { EMPTY_OWNER_MONEY } from '@/lib/usecases/ownerProfit';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -61,6 +61,8 @@ import { Section } from './AnalysisSections';
 import { AnalysisChartBodySkeleton, AnalysisChartCardSkeleton, type AnalysisChartName } from './AnalysisChartCardSkeleton';
 import { CalendarHeatmapSkeleton, OverallBodySkeleton, ProfitStatsSkeleton } from './OverallSkeleton';
 import { OwnerBalanceCard, SectionNav, SideSummaryCard } from './OverallSummary';
+import { MoneyAtAGlanceCard } from './MoneyAtAGlanceTable';
+import { useOpenDebtsTotal, useOwnerMoney } from './useOwnerMoney';
 import { categoryColors, formatShare } from './analysisFormat';
 
 // One recharts chunk for every overall chart, requested once. While it loads,
@@ -137,14 +139,12 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
   const ledgers = ledgerQuery.data && ledgerQuery.data.clubId === selectedClubId ? ledgerQuery.data.ledgers : null;
   const loading = ledgerQuery.loading || !ledgers;
 
-  const loadOwnerMoney = useCallback(async (isCurrent: () => boolean): Promise<OwnerMoneyData & { clubId: string } | null> => {
-    if (!selectedClubId || !showOwnerProfit) return null;
-    const data = await loadOwnerProfit(createClient(), selectedClubId, { businessToday }, { isCurrent });
-    return { ...data, clubId: selectedClubId };
-  }, [businessToday, selectedClubId, showOwnerProfit]);
-  const ownerQuery = useClubQuery(loadOwnerMoney, null);
-  const ownerMoney = ownerQuery.data && ownerQuery.data.clubId === selectedClubId ? ownerQuery.data : null;
-  const ownerLoading = ownerQuery.loading || !ownerMoney;
+  // Owner Profit's own read (FA-R20), shared by the owner section and the money table's owner rows.
+  const ownerRead = useOwnerMoney(businessToday, showOwnerProfit);
+  const ownerMoney = ownerRead.data;
+  const ownerLoading = ownerRead.loading;
+  // What customers owe for the money table's Today group, held here like the owner read.
+  const openDebts = useOpenDebtsTotal();
 
   const history = useMemo(() => {
     const source = ledgers ?? { cashRows: [], stockRows: [], purchaseRows: [], expenseRows: [], debtRows: [], debtPaymentRows: [] };
@@ -346,6 +346,18 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
       <SectionNav label={t('sectionNav')} items={navItems} />
 
       <Section id="overview" help={t('help.overview')} title={t('overviewSection')} description={sinceLabel}>
+        {/* Every side's money since the first entry, the owner money and what stands today, in one table (FA-R40). */}
+        <MoneyAtAGlanceCard
+          scope="overall"
+          range={range}
+          businessToday={businessToday}
+          indicators={loading ? null : indicators}
+          expenseRows={history.ledgers.expenseRows}
+          owner={ownerRead}
+          debts={openDebts}
+          locale={locale}
+          currency={currency}
+        />
         <div className="grid gap-4 lg:grid-cols-2">
           <SideSummaryCard
             side="gameClub"
@@ -404,8 +416,8 @@ export function OverallAnalysis({ businessToday, onOpenMonth }: { businessToday:
             </ButtonLink>
           )}
         >
-          {ownerQuery.error ? (
-            <LoadErrorAlert retrying={ownerQuery.loading} onRetry={() => void ownerQuery.reload()}>
+          {ownerRead.error ? (
+            <LoadErrorAlert retrying={ownerRead.retrying} onRetry={() => void ownerRead.reload()}>
               {t('ownerLoadError')}
             </LoadErrorAlert>
           ) : (
