@@ -18,9 +18,8 @@ const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '
 const december: BarTillBridgeLine[] = [
   { key: 'carriedIn', amount: 2_563_491, date: '2026-12-01' },
   { key: 'periodLeft', amount: 1_589_862 },
-  { key: 'uncountedPurchases', amount: 1_000_000, date: '2026-12-13' },
   { key: 'collected', amount: -1_500_000 },
-  { key: 'tillNow', amount: 3_653_353 },
+  { key: 'tillNow', amount: 2_653_353 },
 ];
 
 describe('BarTillBridge', () => {
@@ -30,7 +29,6 @@ describe('BarTillBridge', () => {
       'From bar left for December 2026 to the till now',
       'In the till before 1 December 2026',
       'Bar left for December 2026',
-      'Bought after the last count (13 December 2026)',
       'Collected from the bar till',
       'In the bar till now',
     ].map((label) => shown.indexOf(label));
@@ -38,9 +36,10 @@ describe('BarTillBridge', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // The figures as they are, each line on the way signed.
     expect(shown).not.toContain(`+${formatCurrency(1_589_862)}`);
-    expect(shown).toContain(`+${formatCurrency(1_000_000)}`);
     expect(shown).toContain(formatCurrency(-1_500_000));
-    expect(shown).toContain(formatCurrency(3_653_353));
+    expect(shown).toContain(formatCurrency(2_653_353));
+    // No line adds stock bought after the last count back (225): the till takes it off on its own day.
+    expect(shown).not.toContain('after the last count');
   });
 
   it('opens the records behind a line that has them and leaves the rest plain', () => {
@@ -73,7 +72,6 @@ describe('BarTillBridge', () => {
       { key: 'periodLeft', amount: 2 },
       { key: 'beforeTillStart', amount: -3, date: '2026-07-01' },
       { key: 'collectedPaid', amount: 4 },
-      { key: 'uncountedPurchases', amount: 6, date: '2026-12-13' },
       { key: 'withdrawals', amount: -7 },
       { key: 'collected', amount: -8 },
       { key: 'afterPeriod', amount: 9, date: '2026-12-31' },

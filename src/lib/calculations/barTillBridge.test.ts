@@ -15,8 +15,8 @@ import type { ReserveMove } from './reserveMoves';
  * From the period's bar left to the till now (docs/plans/one-bar-use-case.md,
  * slice 3). The generated test builds one club's ledgers, reads them the way
  * each side does (the period rule through `buildBarSummary` over the rows the
- * report snapshot gives, the till through a model of migrations 204, 205, 217
- * and 219), and holds the bridge to the till to the tiyin.
+ * report snapshot gives, the till through a model of migrations 204, 217, 219
+ * and 225), and holds the bridge to the till to the tiyin.
  */
 
 // ---- A model of the two reads -----------------------------------------------------------------
@@ -39,8 +39,6 @@ interface Ledgers {
 const cost = (row: { quantity: number; cost_price: number }) => row.quantity * row.cost_price;
 const sum = <T,>(rows: readonly T[], amount: (row: T) => number) => rows.reduce((total, row) => total + amount(row), 0);
 const signed = (entry: Ledgers['reserve'][number]) => (entry.kind === 'deposit' ? entry.amount : -entry.amount);
-const countedThrough = (ledgers: Ledgers) =>
-  ledgers.counts.filter((row) => row.bar_income > 0).reduce<string | null>((last, row) => (!last || row.date > last ? row.date : last), null);
 
 /** The period as the report snapshot and get_reserve_moves give it, through the one bar function. */
 function periodSummary(ledgers: Ledgers, from: string, to: string, onOrAfter = ''): BarSummary {
@@ -77,14 +75,12 @@ function tillRows(ledgers: Ledgers): { date: string; amount: number }[] {
   ];
 }
 
-/** get_bar_till_breakdown(club, through) (217, 219). */
+/** get_bar_till_breakdown(club, through) (217, 219), as the app reads it (225). */
 function flowsThrough(ledgers: Ledgers, through: string): BarTillFlows {
-  const counted = countedThrough(ledgers);
   const tillPurchases = ledgers.purchases.filter((row) => row.date >= PURCHASES_FROM && row.date <= through && !row.fromCollected);
   return {
     sales: sum(ledgers.counts.filter((row) => row.date >= TILL_START && row.date <= through), (row) => row.bar_income),
     purchases: sum(tillPurchases, cost),
-    purchasesUncounted: sum(tillPurchases.filter((row) => counted !== null && row.date > counted), cost),
     expenses: sum(
       ledgers.expenses.filter((row) => row.date >= TILL_START && row.date <= through && row.payment_source === 'bar'
         && !row.paid_from_reserve && row.payment_method !== 'usd' && !row.fromCollected),
@@ -93,22 +89,18 @@ function flowsThrough(ledgers: Ledgers, through: string): BarTillFlows {
     reserve: sum(ledgers.reserve.filter((entry) => entry.source === 'bar' && entry.entryDate >= TILL_START && entry.entryDate <= through && !entry.fromCollected), signed),
     withdrawals: sum(ledgers.withdrawals.filter((row) => row.day >= TILL_START && row.day <= through && row.day < WITHDRAWALS_BEFORE), (row) => row.amount),
     collected: sum(ledgers.collections.filter((row) => row.date >= TILL_START && row.date <= through), (row) => row.amount),
-    countedThrough: counted,
   };
 }
 
 /**
- * get_collection_balances(club, today).bar.till: the running balance with the
- * stock bought after the last counted day added back (205), what it holds on
- * today capped by every later day, floored at zero and to whole sums (169, 201).
+ * get_collection_balances(club, today).bar.shown_till (225): the running
+ * balance, every stock purchase on its own day (nothing added back), what it
+ * holds on today capped by every later day, floored at zero and to whole sums.
  */
 function tillOn(ledgers: Ledgers, today: string): number {
-  const counted = countedThrough(ledgers);
   const rows = tillRows(ledgers);
   const days = [...new Set(rows.map((row) => row.date))].sort();
-  const uncounted = ledgers.purchases.filter((row) => !row.fromCollected && row.date >= PURCHASES_FROM && counted !== null && row.date > counted);
-  const capped = (day: string) => sum(rows.filter((row) => row.date <= day), (row) => row.amount)
-    + sum(uncounted.filter((row) => row.date <= day), cost);
+  const capped = (day: string) => sum(rows.filter((row) => row.date <= day), (row) => row.amount);
   const onDay = [...days].reverse().find((day) => day <= today);
   const held = onDay ? capped(onDay) : 0;
   const later = days.filter((day) => day >= today).map(capped);
@@ -261,12 +253,10 @@ describe('buildBarTillBridge: generated ledgers', () => {
           + sum(ledgers.reserve.filter((entry) => entry.fromCollected && entry.source === 'bar' && inside(entry.entryDate)), (entry) => entry.amount);
         const collected = sum(ledgers.collections.filter((row) => inside(row.date)), (row) => row.amount);
         const withdrawn = sum(ledgers.withdrawals.filter((row) => inside(row.day) && row.day < WITHDRAWALS_BEFORE), (row) => row.amount);
-        const uncounted = flowsThrough(ledgers, TODAY).purchasesUncounted;
         // To the tiyin: nothing rides on a ledger line.
         expect(Math.abs(amountOf(lines!, 'collectedPaid') - spentFromCollected), where).toBeLessThan(0.006);
         expect(Math.abs(amountOf(lines!, 'collected') + collected), where).toBeLessThan(0.006);
         expect(Math.abs(amountOf(lines!, 'withdrawals') + withdrawn), where).toBeLessThan(0.006);
-        expect(Math.abs(amountOf(lines!, 'uncountedPurchases') - uncounted), where).toBeLessThan(0.006);
         // "Other" is one sum or more.
         const other = amountOf(lines!, 'other');
         if (other !== 0) expect(Math.abs(other), where).toBeGreaterThanOrEqual(1);
@@ -279,7 +269,7 @@ describe('buildBarTillBridge: generated ledgers', () => {
     for (const seed of SEEDS) {
       const ledgers = generate(seed);
       const flows = flowsThrough(ledgers, TODAY);
-      const sumToday = flows.sales - flows.purchases + flows.purchasesUncounted - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
+      const sumToday = flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
       // No floor or cap: the till is its flows in whole sums.
       if (tillOn(ledgers, TODAY) !== Math.floor(sumToday) || sumToday < 0) continue;
       for (const [from, to] of PERIODS) {
@@ -294,31 +284,28 @@ describe('buildBarTillBridge: generated ledgers', () => {
 
 describe('buildBarTillBridge: the lines', () => {
   const flows = (overrides: Partial<BarTillFlows> = {}): BarTillFlows => ({
-    sales: 0, purchases: 0, purchasesUncounted: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, countedThrough: null, ...overrides,
+    sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, ...overrides,
   });
 
-  it("explains the owner's December: what was in the till before it, December's bar left, what was collected, the stock not counted yet", () => {
+  it("explains the owner's December: what was in the till before it, December's bar left and what was collected", () => {
     // Sales 8 196 500, stock 6 606 638 bought from bar cash (1 000 000 of it today, after the last
-    // counted day), nothing else: December's bar left 1 589 862.
+    // counted day), nothing else: December's bar left 1 589 862. The till takes today's stock off too (225).
     const period = buildBarSummary({
       stockRows: [{ bar_income: 8_196_500, bar_cost: 4_922_889 }],
       purchaseRows: [{ date: '2026-12-03', quantity: 1, cost_price: 5_606_638 }, { date: '2026-12-14', quantity: 1, cost_price: 1_000_000 }],
     });
-    const before = flows({ sales: 30_000_000, purchases: 24_000_000, collected: 3_436_509, countedThrough: '2026-12-13' });
-    const now = flows({
-      sales: 38_196_500, purchases: 30_606_638, purchasesUncounted: 1_000_000, collected: 4_936_509, countedThrough: '2026-12-13',
-    });
+    const before = flows({ sales: 30_000_000, purchases: 24_000_000, collected: 3_436_509 });
+    const now = flows({ sales: 38_196_500, purchases: 30_606_638, collected: 4_936_509 });
     const lines = buildBarTillBridge({
       from: '2026-12-01', to: '2026-12-31', today: '2026-12-14',
       period, before, end: now, now, collectedMoves: [{ kind: 'collect', method: 'bar', date: '2026-12-05', amount: 1_500_000 }],
-      tillNow: 3_653_353,
+      tillNow: 2_653_353,
     });
     expect(lines).toEqual([
       { key: 'carriedIn', amount: 2_563_491, date: '2026-12-01' },
       { key: 'periodLeft', amount: 1_589_862 },
-      { key: 'uncountedPurchases', amount: 1_000_000, date: '2026-12-13' },
       { key: 'collected', amount: -1_500_000 },
-      { key: 'tillNow', amount: 3_653_353 },
+      { key: 'tillNow', amount: 2_653_353 },
     ]);
   });
 
@@ -343,8 +330,8 @@ describe('buildBarTillBridge: the lines', () => {
 
   it('adds back what collected money paid, reserve deposits included, and what moved after the period', () => {
     expect(november.moneyLeft).toBe(380_000);
-    const end = flows({ sales: 1_000_000, purchases: 200_000, reserve: 200_000, countedThrough: '2026-11-30' });
-    const now = flows({ sales: 1_000_000, purchases: 200_000, reserve: 200_000, collected: 300_000, countedThrough: '2026-11-30' });
+    const end = flows({ sales: 1_000_000, purchases: 200_000, reserve: 200_000 });
+    const now = flows({ sales: 1_000_000, purchases: 200_000, reserve: 200_000, collected: 300_000 });
     const lines = buildBarTillBridge({
       from: '2026-11-01', to: '2026-11-30', today: '2026-12-14',
       period: november, before: flows(), end, now, collectedMoves: [...novemberMoves], tillNow: 300_000,
@@ -359,7 +346,7 @@ describe('buildBarTillBridge: the lines', () => {
 
   it('is not shown when the till dates a reserve move the period does not have', () => {
     // Both reads date a reserve move by its entry day (162, 204): a move only one of them saw is a disagreement, not a line.
-    const end = flows({ sales: 1_000_000, purchases: 200_000, reserve: 150_000, countedThrough: '2026-11-30' });
+    const end = flows({ sales: 1_000_000, purchases: 200_000, reserve: 150_000 });
     expect(buildBarTillBridge({
       from: '2026-11-01', to: '2026-11-30', today: '2026-12-14',
       period: november, before: flows(), end, now: end, collectedMoves: [...novemberMoves], tillNow: 350_000,
@@ -439,22 +426,21 @@ describe('buildBarTillBridge: the lines', () => {
     });
 
     it('sets what was in the till before so the lines as shown add up to the till as shown', () => {
-      // 5 000.50 left (shown 5 001) and 4 999.50 bought after the last count (shown 5 000): exactly 30 000
-      // with 20 000 before, but 30 001 as shown, so the line before reads 19 999.
+      // 5 000.50 left (shown 5 001) with 20 000 before: exactly 25 000.50, which the till keeps as
+      // 25 000, but 25 001 as shown, so the line before reads 19 999.
       const half = buildBarSummary({ stockRows: [{ bar_income: 10_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-12-14', quantity: 3, cost_price: 1_666.5 }] });
       expect(half.moneyLeft).toBe(5_000.5);
-      const before = flows({ sales: 20_000, countedThrough: '2026-12-13' });
-      const now = flows({ sales: 30_000, purchases: 4_999.5, purchasesUncounted: 4_999.5, countedThrough: '2026-12-13' });
+      const before = flows({ sales: 20_000 });
+      const now = flows({ sales: 30_000, purchases: 4_999.5 });
       const lines = buildBarTillBridge({
-        from: '2026-12-01', to: '2026-12-31', today: '2026-12-14', period: half, before, end: now, now, collectedMoves: [], tillNow: 30_000,
+        from: '2026-12-01', to: '2026-12-31', today: '2026-12-14', period: half, before, end: now, now, collectedMoves: [], tillNow: 25_000,
       })!;
       expect(lines).toEqual([
         { key: 'carriedIn', amount: 19_999, date: '2026-12-01' },
         { key: 'periodLeft', amount: 5_000.5 },
-        { key: 'uncountedPurchases', amount: 4_999.5, date: '2026-12-13' },
-        { key: 'tillNow', amount: 30_000 },
+        { key: 'tillNow', amount: 25_000 },
       ]);
-      expect(shownTotal(lines.slice(0, -1))).toBe(30_000);
+      expect(shownTotal(lines.slice(0, -1))).toBe(25_000);
     });
 
     it('shows "other" from one sum on: the till never below zero', () => {

@@ -162,7 +162,7 @@ The bar has three figures, each with one definition and one home
 bar profit           = sales - cost of goods sold - bar expenses (every one paid from bar money)
 bar left for period  = sales - stock bought (from 2026-07-02) - expenses the bar paid
                        - the bar's net deposits into the reserve
-in the bar till now  = get_collection_balances(club, today).bar.till   -- since 2026-07-01, not the period
+in the bar till now  = get_collection_balances(club, today).bar.shown_till   -- since 2026-07-01, not the period
 ```
 
 "Expenses the bar paid" leave out the ones the owner reserve paid (sums or
@@ -198,12 +198,12 @@ page already has (the Dashboard's `data.bar`, the bar money details'
 which returns it as `tillBridge`) and "In the bar till now" as `loadBarTillNow`
 read it. The till line stays its own read (one RPC, never throws, independent
 of the period), so a failed period or bridge read never hides it. The bridge
-reads the till rule (204, 205, 217, 219: a running sum from 2026-07-01 of
-sales, minus stock bought from 2026-07-02 not paid from collected money, minus
-bar expenses not paid by the reserve, dollars or collected money, minus bar
-reserve moves not from collected money by entry date, minus owner bar
-withdrawals before 2026-12-04, minus collections; stock bought after the last
-counted day added back; floored at zero and capped by later days) against the
+reads the till rule (204, 217, 219, 225: a running sum from 2026-07-01 of
+sales, minus stock bought from 2026-07-02 not paid from collected money, each
+purchase on its own day, counted or not, minus bar expenses not paid by the
+reserve, dollars or collected money, minus bar reserve moves not from
+collected money by entry date, minus owner bar withdrawals before 2026-12-04,
+minus collections; floored at zero and capped by later days) against the
 period rule above, through `get_bar_till_breakdown` as of the day before the
 period, the period's end (when before today) and today, and
 `get_collected_money_moves` for the period:
@@ -213,7 +213,6 @@ in the till before the period            carriedIn (the running sum, before floo
 + bar left for the period                periodLeft
 + the period's part before 2026-07-01    beforeTillStart (the till never counted it)
 + what collected money paid              collectedPaid (expenses, stock, reserve deposits)
-+ stock bought after the last count      uncountedPurchases
 - taken by the owner from the till       withdrawals ("other money taken" for a member who cannot open /money-taken)
 - collected from the bar till            collected
 + what moved after the period            afterPeriod (or datedAfterToday for a running period)
@@ -228,8 +227,8 @@ sales and its spending (less what collected money paid) must match the
 period's own rows; when they do not (a write between reads, rows the member
 cannot see) the bridge is null rather than a guess.
 
-Rounding: the ledger lines (periodLeft, collectedPaid, uncountedPurchases,
-withdrawals, collected) always equal their ledger. What is left under one sum
+Rounding: the ledger lines (periodLeft, collectedPaid, withdrawals,
+collected) always equal their ledger. What is left under one sum
 (the till keeps whole sums) goes onto carriedIn, else onto afterPeriod, else
 is not shown, so the lines then miss the till by under one sum (1 July 2026 to
 today, bar left 1 000.40, till 1 000: 1 000 over 1 000, no "other"). The line
@@ -616,6 +615,30 @@ counted day are left out of that cap (205: `bar_till_cap_balances`; the last
 counted day, `bar_counted_through`, is the latest stock count that sold
 something, so a write-off does not count). Every other flow of an open day
 stays in, so cash collected on it cannot be collected again earlier.
+
+The bar therefore has two till figures (225, owner 14 Dec 2026: "It should
+take too ... correct it everywhere we show"):
+
+```text
+shown till   = get_collection_balances(...).bar.shown_till   (bar_till_shown_from)
+             = bar till(day) floored at zero, capped by every later day, whole sums;
+               every stock purchase off on its own day, counted day or not
+collect cap  = get_collection_balances(...).bar.till          (method_spendable_from, 205)
+             = the same with stock bought after the last counted day added back
+```
+
+Every surface that shows the bar till reads the shown till through
+`loadBarTillNow` (Reports' "In the bar till now" and "With the admin", the bar
+till dialog and both bridges, the bar money details, the Dashboard, the
+Collect form's "The admin holds now", the salary form's Bar money). Only
+collecting reads the cap: the Collect form's Bar row offer, its "Can be
+collected" and "Take all", `collect_money` (`assert_method_never_negative`
+through `method_daily_lowest_balance`) and the till's part of
+`deposit_bar_profit_to_reserve`. While a day's count is open the cap is higher
+by that day's purchases (Square, 14 Dec 2026: 3 653 353 could be collected
+while 2 063 490 of that day's cash purchases had already left the till); once
+the day is counted they agree. Before 225 the
+reply has no `shown_till` and the app shows the cap, as it did.
 The Collect form prefills the Bar row with the picked day's bar money not yet
 collected that day (`barDayMoney`, `barDayOffer` in
 `src/lib/calculations/barDayMoney.ts`, flows from `get_bar_day_money`, 205),

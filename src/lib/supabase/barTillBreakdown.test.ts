@@ -14,7 +14,7 @@ describe('fetchBarTillBreakdown', () => {
       error: null,
     });
     expect(await fetchBarTillBreakdown(supabase, 'c', '2026-12-12')).toEqual({
-      sales: 900, purchases: 100, purchasesUncounted: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 50, countedThrough: null,
+      sales: 900, purchases: 100, expenses: 0, reserve: 0, withdrawals: 0, collected: 50,
     });
     expect(rpc).toHaveBeenCalledWith('get_bar_till_breakdown', { p_club_id: 'c', p_date: '2026-12-12' });
     const missing = { code: 'PGRST202', message: 'Could not find the function public.get_bar_till_breakdown in the schema cache' };

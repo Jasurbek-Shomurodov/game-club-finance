@@ -19,7 +19,8 @@ const holdings: MoneySourceHoldings = {
     terminal: { till: 900_000, collected: 120_000 },
     card: { till: 0, collected: 0 },
     playstation: { till: 50_000, collected: 0 },
-    bar: { till: 75_500.6, collected: 40_000.9, month_sales: 900_000 },
+    // What a bar collection may take adds back stock bought after the last count (205); Bar money shows the till (225).
+    bar: { till: 95_500.6, shown_till: 75_500.6, collected: 40_000.9, month_sales: 900_000 },
   }),
   reserveSums: 2_500_000.7,
 };

@@ -6,7 +6,8 @@ import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
 /**
  * Migration 217 on the full replayed schema: get_bar_till_breakdown sums the
  * bar till's own flows from 2026-07-02 through a day, read as the till reads
- * them (204, 205), so its lines add up to get_collection_balances' bar till.
+ * them (204, 205), so its lines add up to get_collection_balances' bar till
+ * as shown (`shown_till`, 225: every stock purchase off on its own day).
  */
 
 const owner = '00000000-0000-0000-0000-000000000001';
@@ -60,9 +61,11 @@ afterAll(async () => { await db?.close(); });
 const breakdown = (date: string, user = owner) => signedIn(() => db.query<{ b: Record<string, unknown> }>(
   'select get_bar_till_breakdown($1, $2) as b', [club, date],
 ), user).then((result) => result.rows[0].b);
-const till = (date: string) => signedIn(() => db.query<{ b: { bar: { till: number } } }>(
+const balances = (date: string) => signedIn(() => db.query<{ b: { bar: { till: number; shown_till: number } } }>(
   'select get_collection_balances($1, $2) as b', [club, date],
-)).then((result) => Number(result.rows[0].b.bar.till));
+)).then((result) => result.rows[0].b.bar);
+/** The bar till as every surface shows it (225). */
+const till = (date: string) => balances(date).then((bar) => Number(bar.shown_till));
 
 describe('get_bar_till_breakdown (217)', () => {
   it('sums the bar till\'s flows from 2026-07-02 through the day', async () => {
@@ -78,15 +81,19 @@ describe('get_bar_till_breakdown (217)', () => {
     });
   });
 
-  it('adds up to the bar till get_collection_balances gives', async () => {
-    for (const date of ['2026-10-31', '2026-12-01', '2026-12-12']) {
+  it('adds up to the bar till as get_collection_balances shows it (225)', async () => {
+    // On 1 Dec the till as shown is capped by 10 Dec's 7 000 of stock, a later day: an `other` line of its own.
+    for (const [date, other] of [['2026-10-31', 0], ['2026-12-01', -7_000], ['2026-12-12', 0]] as const) {
       const flows = parseBarTillFlows(await breakdown(date));
       expect(flows).not.toBeNull();
       const lines = barTillBreakdown(flows!, await till(date));
-      expect(lines.some((line) => line.key === 'other')).toBe(false);
+      expect(lines.find((line) => line.key === 'other')?.amount ?? 0, date).toBe(other);
       expect(lines.reduce((sum, line) => sum + line.amount, 0)).toBe(await till(date));
     }
-    expect(await till('2026-12-12')).toBe(430_000);
+    // The 7 000 bought on 10 Dec, after the last counted day, is off the till as shown;
+    // what a bar collection may take still adds it back (205).
+    expect(await till('2026-12-12')).toBe(423_000);
+    expect(Number((await balances('2026-12-12')).till)).toBe(430_000);
   });
 
   it('stops at the day asked for', async () => {

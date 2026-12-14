@@ -308,21 +308,37 @@ export function parseCollectedMoneyMoves(value: unknown): CollectedMoneyMove[] {
 
 /** What the till and collected money can give per line on a day, from get_collection_balances. */
 export type CollectionBalances = Record<CollectedMethod, { till: number; collected: number }> & {
-  /** The bar's till and collected bar money (201), and the month's bar sales through the day; zeros before 201. */
-  bar: { till: number; collected: number; monthSales: number };
+  /**
+   * The bar (201), zeros before 201: `till` is what a bar collection may take
+   * from the day on (205: stock bought after the last counted day is added
+   * back, so earlier counted days can be collected while a count is open);
+   * `shownTill` what the bar till holds, every stock purchase taken off on
+   * its own day ("In the bar till now", 225; `till` before 225); collected bar
+   * money; and the month's bar sales through the day.
+   */
+  bar: { till: number; shownTill: number; collected: number; monthSales: number };
 };
 
 export function parseCollectionBalances(value: unknown): CollectionBalances | null {
   if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, { till?: unknown; collected?: unknown; month_sales?: unknown } | undefined>;
+  const row = value as Record<string, { till?: unknown; shown_till?: unknown; collected?: unknown; month_sales?: unknown } | undefined>;
   const read = (entry: { till?: unknown; collected?: unknown } | undefined) => ({
     till: Math.max(0, Number(entry?.till) || 0),
     collected: Math.max(0, Number(entry?.collected) || 0),
   });
   // The bar in whole sums: its till can hold a fraction (a fractional stock cost) and a collection is whole.
   const bar = read(row.bar);
+  // Before migration 225 the reply has no shown till: the till then shows what a collection may take, as it did.
+  const shownTill = row.bar?.shown_till === undefined || row.bar?.shown_till === null
+    ? bar.till
+    : Math.max(0, Number(row.bar.shown_till) || 0);
   const result = {
-    bar: { till: wholeSumLimit(bar.till), collected: wholeSumLimit(bar.collected), monthSales: Math.max(0, Number(row.bar?.month_sales) || 0) },
+    bar: {
+      till: wholeSumLimit(bar.till),
+      shownTill: wholeSumLimit(shownTill),
+      collected: wholeSumLimit(bar.collected),
+      monthSales: Math.max(0, Number(row.bar?.month_sales) || 0),
+    },
   } as CollectionBalances;
   for (const method of COLLECTED_METHODS) result[method] = read(row[method]);
   return result;
@@ -353,6 +369,25 @@ export interface AdminHolds {
  */
 export function adminHolds(gameClub: number, bar: number | null): AdminHolds {
   return { gameClub, bar, total: gameClub + (bar ?? 0) };
+}
+
+/** The bar till's two figures on the Collect form (slice 4 of docs/plans/one-bar-use-case.md). */
+export interface CollectBarTill {
+  /** What "The admin holds now" shows for the bar: the till as shown everywhere ("In the bar till now"). */
+  header: number;
+  /** What a bar collection may take: the prefill cap, the typed limit, "Can be collected" and "Take all". */
+  canCollect: number;
+}
+
+/**
+ * Which bar till the Collect form shows where: the header shows `shownTill`
+ * (225: every stock purchase taken off on its own day), while what can be
+ * collected stays `till` (205: stock bought after the last counted day is
+ * added back, so older leftovers can be taken while a count is open). Before
+ * 225 `parseCollectionBalances` sets `shownTill` to `till`, so both agree.
+ */
+export function collectBarTill(balances: Pick<CollectionBalances, 'bar'>): CollectBarTill {
+  return { header: balances.bar.shownTill, canCollect: balances.bar.till };
 }
 
 /**

@@ -35,16 +35,16 @@ describe('fetchCollectionBalances', () => {
     const balances = await fetchCollectionBalances(client({ data: { cash: { till: 10, collected: 2 } }, error: null }).supabase, 'c', 'd');
     expect(balances?.cash).toEqual({ till: 10, collected: 2 });
     // Before 201 the bar's line reads as nothing.
-    expect(balances?.bar).toEqual({ till: 0, collected: 0, monthSales: 0 });
+    expect(balances?.bar).toEqual({ till: 0, shownTill: 0, collected: 0, monthSales: 0 });
     expect(await fetchCollectionBalances(client({ data: null, error: missing('get_collection_balances') }).supabase, 'c', 'd')).toBeNull();
     await expect(fetchCollectionBalances(client({ data: null, error: { message: 'boom' } }).supabase, 'c', 'd')).rejects.toThrow('boom');
   });
 
-  it('reads the bar\'s own line (201)', async () => {
+  it('reads the bar\'s own line (201), its till as shown apart from what a collection may take (225)', async () => {
     const balances = await fetchCollectionBalances(client({
-      data: { cash: { till: 10, collected: 2 }, bar: { till: 700, collected: 300, month_sales: 5_000 } }, error: null,
+      data: { cash: { till: 10, collected: 2 }, bar: { till: 700, shown_till: 650, collected: 300, month_sales: 5_000 } }, error: null,
     }).supabase, 'c', 'd');
-    expect(balances?.bar).toEqual({ till: 700, collected: 300, monthSales: 5_000 });
+    expect(balances?.bar).toEqual({ till: 700, shownTill: 650, collected: 300, monthSales: 5_000 });
     expect(balances?.cash).toEqual({ till: 10, collected: 2 });
   });
 });

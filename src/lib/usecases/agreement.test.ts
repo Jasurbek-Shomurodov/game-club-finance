@@ -792,7 +792,8 @@ describe('one club, every surface (level 2)', () => {
         reportsBarTillNow: s.reportsBarTill!,
         barMoneyDetailsTillNow: s.barMoneyDetailsTillNow!,
         reportsWithTheAdmin: s.reportsWhereabouts.till.bar!,
-        balances: s.balances.bar.till,
+        // The Collect form's "The admin holds now" Bar till line (225); what it can collect is B2.
+        collectFormHolds: s.balances.bar.shownTill,
         salaryForm: moneySourceHeld('bar', 'cash', s.expenseForm, { barTill: true })!,
         barSummary: s.bar.tillNow!,
       },
@@ -958,7 +959,7 @@ describe('one club, every surface (level 2)', () => {
   });
 
   it("explains the bar till Reports shows with the breakdown sheet's flows, to under a sum (no unexplained line)", () => {
-    expect(s.barTillLines.map((line) => line.key)).toEqual(['sales', 'purchases', 'purchasesUncounted', 'expenses', 'collected']);
+    expect(s.barTillLines.map((line) => line.key)).toEqual(['sales', 'purchases', 'expenses', 'collected']);
     expect(Math.abs(s.barTillLines.reduce((sum, line) => sum + line.amount, 0) - s.reportsBarTill!)).toBeLessThan(1);
   });
 
@@ -1048,9 +1049,9 @@ describe('one club, every surface (level 2)', () => {
       'The till in terminal today': 810_000,
       'The till in card today': 300_000,
       'The till in playstation today': 150_000,
-      // 504 000 sales - 269 999.90 stock counted in (the 50 000 restock after the last count is not yet)
-      // - 40 000 bar-paid - 100 000 collected = 94 000.10, in whole sums.
-      'The bar till today': 94_000,
+      // 504 000 sales - 319 999.90 stock (the 50 000 restock off on its own day, 225)
+      // - 40 000 bar-paid - 100 000 collected = 44 000.10, in whole sums.
+      'The bar till today': 44_000,
       // The 900 000 salary payment of 25 November; the 200 000 loan of 26 November on its own line (D1).
       "The month's salaries (paid as salary, no loans)": 900_000,
       "The month's loans to employees": 200_000,
@@ -1101,6 +1102,12 @@ const BY_DESIGN_DIFFERENCES: PinnedDifference[] = [
     figure: `Collected cash on ${EARLIER_DAY}: Reports' balance that day, the balances RPC what it can still give (the 70 000 cleaning bill comes later)`,
     read: () => ({ a: ['reports', s.reportsWhereaboutsEarlierDay.collectedByMethod.cash], b: ['balances', s.balancesEarlierDay.cash.collected] }),
     difference: 70_000,
+  },
+  {
+    id: 'B2',
+    figure: 'The bar today: what the Collect form can collect (205) less "In the bar till now" (225): the 50 000 Cola restock bought after the last count, which a collection may still take while that day\'s count is open',
+    read: () => ({ a: ['collectForm', s.balances.bar.till], b: ['reportsBarTillNow', s.reportsBarTill!] }),
+    difference: 50_000,
   },
 ];
 
@@ -1233,15 +1240,15 @@ describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)'
     expect(lines.at(-1)).toEqual({ key: 'tillNow', amount: s.reportsBarTill });
     // The Dashboard and the bar money details read it over the figures they already have: the same lines.
     expect(s.pageTillBridges).toEqual({ dashboard: lines, barMoneyDetails: lines });
-    // Nothing in the till before November; 144 000.10 left for November, the 50 000 Cola restock bought after
-    // the last count (20 November) added back as the till does, exactly the 100 000 collected on 20 November.
-    // The till keeps whole sums: the 0.10 has no line before or after the period to take it, so it is not
-    // shown, and the lines as shown (144 000 + 50 000 - 100 000) are the till's 94 000.
+    // Nothing in the till before November; 144 000.10 left for November, exactly the 100 000 collected on
+    // 20 November. The 50 000 Cola restock bought after the last count (20 November) is off the till on its
+    // own day (225), as it is off November's bar left: no line adds it back. The till keeps whole sums: the
+    // 0.10 has no line before or after the period to take it, so it is not shown, and the lines as shown
+    // (144 000 - 100 000) are the till's 44 000.
     expect(lines).toEqual([
       { key: 'periodLeft', amount: 144_000.1 },
-      { key: 'uncountedPurchases', amount: 50_000, date: '2026-11-20' },
       { key: 'collected', amount: -100_000 },
-      { key: 'tillNow', amount: 94_000 },
+      { key: 'tillNow', amount: 44_000 },
     ]);
     const shown = (amount: number) => Math.sign(amount) * Math.round(Math.abs(amount));
     expect(lines.slice(0, -1).reduce((sum, line) => sum + shown(line.amount), 0)).toBe(s.reportsBarTill);

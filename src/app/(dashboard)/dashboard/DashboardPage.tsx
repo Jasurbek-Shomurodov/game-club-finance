@@ -728,7 +728,7 @@ export default function DashboardPage({
                         className="mt-4"
                         lines={barTillBridge}
                         period={barPeriod}
-                        links={{ ...barTillBridgeLinks(range, barTillBridge, { today: businessToday, canOpen: (path) => Boolean(pathIfAllowed(path)), periodLeft: false }), periodLeft: barDetailsHref }}
+                        links={{ ...barTillBridgeLinks(range, { canOpen: (path) => Boolean(pathIfAllowed(path)), periodLeft: false }), periodLeft: barDetailsHref }}
                         ownerWithdrawals={Boolean(pathIfAllowed(ownerProfitHref()))}
                       />
                     ) : null}

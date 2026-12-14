@@ -460,7 +460,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                 lines={tillBridgeShown}
                 period={formatPeriodName(range.from, range.to, locale)}
                 // The range's money left is the headline above, so its line stays plain here.
-                links={barTillBridgeLinks(range, tillBridgeShown, { today: fallbackDate, canOpen: (path) => Boolean(linkIfAllowed(path)), periodLeft: false })}
+                links={barTillBridgeLinks(range, { canOpen: (path) => Boolean(linkIfAllowed(path)), periodLeft: false })}
                 ownerWithdrawals={Boolean(linkIfAllowed(ownerProfitHref()))}
               />
             </Card>

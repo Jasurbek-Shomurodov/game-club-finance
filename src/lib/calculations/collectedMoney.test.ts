@@ -5,6 +5,7 @@ import {
   adminHolds,
   barCollectable,
   buildCollectedLedger,
+  collectBarTill,
   COLLECTED_TAKEN_KEY,
   collectedHeldNow,
   collectedOutOfTill,
@@ -124,14 +125,22 @@ describe('parseCollectionBalances', () => {
       terminal: { till: 0, collected: 0 },
       card: { till: 0, collected: 0 },
       playstation: { till: 0, collected: 0 },
-      bar: { till: 0, collected: 0, monthSales: 0 },
+      bar: { till: 0, shownTill: 0, collected: 0, monthSales: 0 },
     });
     expect(parseCollectionBalances(null)).toBeNull();
   });
 
   it('offers whole sums: a bar till with a fraction (a fractional stock cost) is rounded down (201)', () => {
     const balances = parseCollectionBalances({ bar: { till: '1234567.5', collected: 99.9, month_sales: 2_000_000 } });
-    expect(balances?.bar).toEqual({ till: 1_234_567, collected: 99, monthSales: 2_000_000 });
+    expect(balances?.bar).toEqual({ till: 1_234_567, shownTill: 1_234_567, collected: 99, monthSales: 2_000_000 });
+  });
+
+  it('reads the bar till as shown apart from what a collection may take (225), and the collect cap before 225', () => {
+    // 2 063 490 of stock bought after the last counted day: a collection may still take it (205), the till shows it gone.
+    const square = parseCollectionBalances({ bar: { till: 3_653_353, shown_till: '1589863.4', collected: 0, month_sales: 8_196_500 } });
+    expect(square?.bar).toEqual({ till: 3_653_353, shownTill: 1_589_863, collected: 0, monthSales: 8_196_500 });
+    expect(parseCollectionBalances({ bar: { till: 500, shown_till: -20 } })?.bar.shownTill).toBe(0);
+    expect(parseCollectionBalances({ bar: { till: 500, shown_till: null } })?.bar.shownTill).toBe(500);
   });
 });
 
@@ -142,6 +151,18 @@ describe('adminHolds', () => {
 
   it('is Game Club alone when the bar till is not known', () => {
     expect(adminHolds(280_000, null)).toEqual({ gameClub: 280_000, bar: null, total: 280_000 });
+  });
+});
+
+describe('collectBarTill', () => {
+  it('heads with the till as shown and collects up to what a collection may take (225)', () => {
+    expect(collectBarTill({ bar: { till: 936_501, shownTill: 436_501, collected: 0, monthSales: 0 } }))
+      .toEqual({ header: 436_501, canCollect: 936_501 });
+  });
+
+  it('shows and collects the same till before migration 225', () => {
+    const balances = parseCollectionBalances({ bar: { till: 936_501, collected: 0, month_sales: 0 } });
+    expect(balances && collectBarTill(balances)).toEqual({ header: 936_501, canCollect: 936_501 });
   });
 });
 

@@ -119,7 +119,7 @@ function BarTillBreakdownDialog({ clubId, today, till, range, periodLabel, perio
         bridgeLoading={bridges.loading}
         bridgeLinks={barBridgeLinks(range, canOpen)}
         tillBridge={tillBridge}
-        tillBridgeLinks={tillBridge ? barTillBridgeLinks(range, tillBridge, { today, canOpen }) : {}}
+        tillBridgeLinks={tillBridge ? barTillBridgeLinks(range, { canOpen }) : {}}
         ownerWithdrawals={canOpen(ownerProfitHref())}
       />
     </Modal>
@@ -168,8 +168,6 @@ export function BarTillBreakdownView({ loading, failed, onRetry, flows, till, to
 
   const label = (line: BarTillLine): ReactNode => {
     switch (line.key) {
-      case 'purchasesUncounted':
-        return t('barTill.purchasesUncounted', { date: formatDateOnly(flows?.countedThrough ?? today, locale) });
       case 'withdrawals':
         return t('barTill.withdrawals', { date: formatDateOnly(BAR_WITHDRAWALS_FROM_TILL_BEFORE, locale) });
       case 'reserve':

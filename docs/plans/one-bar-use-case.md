@@ -264,3 +264,48 @@ exactly to the till figure shown:
 - Skeletons follow; new requirement IDs in `reports.md`, `money-details.md`,
   `dashboard.md`; "Bar: three figures" in `domain-finance.md` gains the second
   bridge.
+
+## Slice 4: the bar till takes stock purchases off the day they are bought
+
+Owner, 14 Dec 2026: "It should take too, why not taking? Correct it
+everywhere we show." Today "In the bar till now" adds back stock purchases
+dated after the bar's last counted day (migration 205,
+`bar_till_cap_balances`), so on 14 Dec it read 3 653 353 while 2 063 490 of
+cash purchases entered that day had already left the till.
+
+### Rule
+
+- **Shown till** (every surface that shows "In the bar till now": Reports'
+  card and the Money whereabouts "Bar till" line, the bar till dialog and its
+  since-July list, the bar money details line, the Dashboard's line, both
+  bridges, the Telegram report and the owner bot if they show it, the
+  assistant): every stock purchase not paid from collected money is taken off
+  on its own date, counted day or not. No "bought after the last count" line
+  anywhere. The figure is still floored and capped as today except for that
+  add-back.
+- **Collecting** (the Collect form's per-day offer, the owner bot's bar
+  amount limit, `assert_method_never_negative` for the bar): keep 205's rule
+  unchanged, so money from earlier counted days can still be collected while
+  today's count is open (the owner's choice of 3 Dec,
+  docs/plans/bar-money-collection.md). Where the Collect form shows a figure
+  next to the shown till, label it as what can be collected, not as the till.
+  If the research shows the shown till and the collect offer cannot be
+  separated without replacing the collect functions, stop and report.
+
+### Architecture
+
+- A new numbered migration: a read-only function for the shown till (the bar
+  till per day from `method_daily_balances` without the add-back, with the
+  same floor and cap) and `get_collection_balances` returning it as
+  `bar.till` while the collect paths keep reading `bar_till_cap_balances`;
+  `get_bar_till_breakdown` stops adding `purchases_uncounted` to the till
+  (keep the field in its reply as 0 or drop its line in TypeScript), whichever
+  is the smallest, same-signature change. Signature and grants kept;
+  regenerate the manifest.
+- TypeScript: `barTillBreakdown`, `barTillBridge` (drop `uncountedPurchases`),
+  their tests, the agreement test, copy in en/ru/uz, module files (REP-R88,
+  REP-R95, MD-R23, MD-R25, DASH-R51, DASH-R52, the Collect form's module),
+  `docs/agents/domain-finance.md`.
+- PGlite tests for the migration: a club with an open day's purchase shows
+  the till less that purchase, while the Collect offer for an earlier counted
+  day is unchanged.

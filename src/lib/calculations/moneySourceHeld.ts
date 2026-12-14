@@ -58,7 +58,8 @@ export function wholeSums(value: number | null): number | null {
  * - the reserve: its sums for any method but dollars, and every dollar held for `usd`;
  * - collected bar money: its cash (201);
  * - collected money: the method's collected money (169), never dollars;
- * - Bar money: the bar till's cash, only with `barTill`;
+ * - Bar money: the bar till's cash as shown ("In the bar till now", every
+ *   stock purchase taken off on its own day, 225), only with `barTill`;
  * - Game Club money: the month's money left, capped by what the till holds on
  *   that day and every later one (`tillSpendableAmount`).
  */
@@ -71,7 +72,7 @@ export function moneySourceHeld(
   if (source === 'reserve') return method === 'usd' ? holdings.methodLeft?.usd ?? null : wholeSums(holdings.reserveSums);
   if (source === 'collected_bar') return method === 'cash' ? wholeSums(holdings.collected?.bar.collected ?? null) : null;
   if (source === 'collected') return method === 'usd' ? null : wholeSums(holdings.collected?.[method].collected ?? null);
-  if (source === 'bar') return barTill && method === 'cash' ? wholeSums(holdings.collected?.bar.till ?? null) : null;
+  if (source === 'bar') return barTill && method === 'cash' ? wholeSums(holdings.collected?.bar.shownTill ?? null) : null;
   return wholeSums(tillSpendableAmount(holdings.methodLeft?.[method] ?? null, holdings.collected, method));
 }
 

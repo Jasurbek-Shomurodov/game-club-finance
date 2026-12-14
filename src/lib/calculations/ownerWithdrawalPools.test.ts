@@ -27,7 +27,7 @@ const balances = (collected: Partial<Record<'cash' | 'terminal' | 'card' | 'play
   terminal: { till: 0, collected: collected.terminal ?? 0 },
   card: { till: 0, collected: collected.card ?? 0 },
   playstation: { till: 0, collected: collected.playstation ?? 0 },
-  bar: { till: 0, collected: collected.bar ?? 0, monthSales: 0 },
+  bar: { till: 0, shownTill: 0, collected: collected.bar ?? 0, monthSales: 0 },
 });
 const monthLeft = { methods: { cash: 800_000, terminal: 50_000.6, card: 0, playstation: 0 }, bar: 120_000 };
 

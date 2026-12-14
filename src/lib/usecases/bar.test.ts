@@ -30,12 +30,17 @@ const CLUB = 'club-1';
 const TODAY = '2026-12-14';
 const RANGE = { from: '2026-12-01', to: '2026-12-31' };
 
+/**
+ * The balances RPC with the bar till as shown (`shownTill`, 225) at `barTill`;
+ * what a collection may take (`till`, 205) adds back 1 000 000 of stock bought
+ * after the last counted day, which no surface shows as the till.
+ */
 const balances = (barTill: number): CollectionBalances => ({
   cash: { till: 0, collected: 0 },
   terminal: { till: 0, collected: 0 },
   card: { till: 0, collected: 0 },
   playstation: { till: 0, collected: 0 },
-  bar: { till: barTill, collected: 0, monthSales: 1 },
+  bar: { till: barTill + 1_000_000, shownTill: barTill, collected: 0, monthSales: 1 },
 });
 
 const ROWS = {
@@ -52,7 +57,7 @@ const ROWS = {
 const MOVES = [{ date: '2026-12-06', source: 'bar' as const, method: null, amount: 100_000 }];
 
 const flows = (overrides: Partial<BarTillFlows> = {}): BarTillFlows => ({
-  sales: 0, purchases: 0, purchasesUncounted: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, countedThrough: '2026-12-13', ...overrides,
+  sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, ...overrides,
 });
 /** The till's flows through 30 November and through today: December's sales, stock and deposit, 1 500 000 collected. */
 const TILL_FLOWS: Record<string, BarTillFlows> = {
@@ -144,7 +149,7 @@ describe('loadBarSummary', () => {
   });
 
   it('has no bridge to the till without the till, the breakdown (before 217) or a read, and still the period', async () => {
-    reads.balances.mockResolvedValue({ ...balances(0), bar: { till: 0, collected: 0, monthSales: 0 } });
+    reads.balances.mockResolvedValue({ ...balances(0), bar: { till: 0, shownTill: 0, collected: 0, monthSales: 0 } });
     expect(await loadBarSummary(db, CLUB, RANGE, TODAY)).toMatchObject({ tillNow: null, tillBridge: null, period: { moneyLeft: 1_489_862 } });
     reads.balances.mockResolvedValue(balances(2_553_353));
     reads.flows.mockResolvedValue(null);
@@ -213,7 +218,7 @@ describe('loadBarSummary', () => {
   });
 
   it('has no till for a club without bar activity', async () => {
-    reads.balances.mockResolvedValue({ ...balances(0), bar: { till: 0, collected: 0, monthSales: 0 } });
+    reads.balances.mockResolvedValue({ ...balances(0), bar: { till: 0, shownTill: 0, collected: 0, monthSales: 0 } });
     expect((await loadBarSummary(db, CLUB, RANGE, TODAY)).tillNow).toBeNull();
   });
 
@@ -279,6 +284,12 @@ describe('the till line on its own', () => {
 describe('loadBarTillNow', () => {
   it('is the one till read, re-exported for Reports', async () => {
     expect(reportsBarTillNow).toBe(loadBarTillNow);
+    expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(2_553_353);
+  });
+
+  it('is the till as shown, every stock purchase off on its own day, not what a collection may take (225)', async () => {
+    // What can be collected still adds back the 1 000 000 bought after the last count (205).
+    expect(balances(2_553_353).bar.till).toBe(3_553_353);
     expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(2_553_353);
   });
 });

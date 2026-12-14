@@ -9,12 +9,10 @@ import { BarTillBreakdownView, type BarTillBreakdownViewProps } from './BarTillB
 const square: BarTillFlows = {
   sales: 82_480_000,
   purchases: 66_527_438.79,
-  purchasesUncounted: 0,
   expenses: 5_182_900,
   reserve: 0,
   withdrawals: 4_528_547,
   collected: 0,
-  countedThrough: '2026-12-11',
 };
 
 const periodHref = '/bar-money-details?from=2026-12-01&to=2026-12-31';
@@ -144,11 +142,11 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain('Bar left for December 2026');
   });
 
-  it('adds back stock bought after the last count and links collected money when some was collected', () => {
-    const html = render({ flows: { ...square, purchasesUncounted: 7_000, collected: 100_000 }, till: 6_148_114 });
+  it('adds nothing back for stock bought after the last count and links collected money when some was collected', () => {
+    const html = render({ flows: { ...square, collected: 100_000 }, till: 6_141_114 });
     const shown = text(html);
-    expect(shown).toContain('Bought after the last stock count');
-    expect(shown).toContain(`+${formatCurrency(7_000)}`);
+    expect(shown).not.toContain('after the last stock count');
+    expect(shown).not.toContain('Adjustment');
     expect(shown).toContain('Collected from the bar');
     expect(html).toContain('href="/collected?from=2026-07-01&amp;to=2026-12-12"');
   });

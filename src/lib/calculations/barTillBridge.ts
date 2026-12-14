@@ -13,13 +13,14 @@ import { BAR_BALANCE_START, type CollectedMoneyMove } from './collectedMoney';
  *     = sales - stock bought (from 2 July 2026) - the bar expenses bar money
  *       paid (collected bar money's included) - the bar's net reserve moves
  *       on their entry date (get_reserve_moves, 162)
- *   bar till on a day (204, 205, 219; flows from get_bar_till_breakdown)
+ *   bar till on a day (204, 219, 225; flows from get_bar_till_breakdown)
  *     = the running sum from 1 July 2026 of sales - stock bought not paid from
- *       collected - bar expenses not paid from the reserve or collected - bar
- *       reserve moves not from collected, on their entry date - owner bar
- *       withdrawals before 4 December 2026 - bar collections,
- *       + stock bought after the last counted day (205's cap adds it back),
- *       floored at zero, capped by every later day and kept in whole sums.
+ *       collected, on its own day - bar expenses not paid from the reserve or
+ *       collected - bar reserve moves not from collected, on their entry date
+ *       - owner bar withdrawals before 4 December 2026 - bar collections,
+ *       floored at zero, capped by every later day and kept in whole sums
+ *       (only a collection's cap adds back stock bought after the last
+ *       counted day, 205; the till as shown never does, 225).
  *
  * Both rules date a reserve move by its entry date, so the reserve differs
  * only by what collected money deposited; the bridge checks that, as it
@@ -32,7 +33,6 @@ import { BAR_BALANCE_START, type CollectedMoneyMove } from './collectedMoney';
  *   + beforeTillStart    minus the period's part before 1 July 2026 (the till has none)
  *   + collectedPaid      what collected bar money paid in the period (stock, bar
  *                        expenses, reserve deposits): the period takes it off, the till never held it
- *   + uncountedPurchases stock bought after the last counted day, which the till adds back
  *   + withdrawals        owner bar withdrawals from before 4 December 2026 in the period (negative)
  *   + collected          bar cash collected in the period (negative)
  *   + afterPeriod        the till's movement after the period, when it ended before today
@@ -40,8 +40,8 @@ import { BAR_BALANCE_START, type CollectedMoneyMove } from './collectedMoney';
  *   + other              the till's floor at zero and its cap by later days, one sum or more
  *   = tillNow
  *
- * Rounding. The ledger lines (periodLeft, collectedPaid, uncountedPurchases,
- * withdrawals, collected, and beforeTillStart and datedAfterToday, read from
+ * Rounding. The ledger lines (periodLeft, collectedPaid, withdrawals,
+ * collected, and beforeTillStart and datedAfterToday, read from
  * the same rows) always equal their ledger to the tiyin. What is left under
  * one sum (the till's whole sums, each line's tiyin) goes onto `carriedIn`,
  * or onto `afterPeriod` when there is no `carriedIn` line; with neither it
@@ -58,7 +58,6 @@ export type BarTillBridgeKey =
   | 'periodLeft'
   | 'beforeTillStart'
   | 'collectedPaid'
-  | 'uncountedPurchases'
   | 'withdrawals'
   /** `withdrawals` as a member who cannot open Owner Profit sees it (`foldOwnerWithdrawals`). */
   | 'otherTaken'
@@ -75,7 +74,7 @@ export interface BarTillBridgeLine {
   /**
    * The day a label names: `carriedIn` the period's first day (in the till
    * before it), `beforeTillStart` 1 July 2026, `afterPeriod` the period's last
-   * day, `uncountedPurchases` the last counted day.
+   * day.
    */
   date?: string;
 }
@@ -133,11 +132,9 @@ export function barSummaryInTill(input: DatedBarSummaryInput): BarSummary | unde
   });
 }
 
-const ZERO_FLOWS: BarTillFlows = {
-  sales: 0, purchases: 0, purchasesUncounted: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, countedThrough: null,
-};
+const ZERO_FLOWS: BarTillFlows = { sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
 
-/** The till's running sum without the open days' add-back: what its flows leave in it through a day. */
+/** The till's running sum, before its floor and cap: what its flows leave in it through a day. */
 const runningSum = (flows: BarTillFlows) =>
   flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
 
@@ -205,7 +202,6 @@ export function buildBarTillBridge(input: BarTillBridgeInput): BarTillBridgeLine
     carriedIn,
     { key: 'beforeTillStart', tiyin: toTiyin(inTill.moneyLeft - period.moneyLeft), date: BAR_BALANCE_START },
     { key: 'collectedPaid', tiyin: toTiyin(collectedSpent + collectedReserve) },
-    { key: 'uncountedPurchases', tiyin: toTiyin(now.purchasesUncounted), date: now.countedThrough ?? undefined },
     { key: 'withdrawals', tiyin: -toTiyin(withdrawals) },
     { key: 'collected', tiyin: -toTiyin(collected) },
     afterLine,

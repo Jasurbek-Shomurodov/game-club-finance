@@ -42,11 +42,11 @@ export interface MoneyWhereaboutsReads {
    */
   reserveSums: number | null;
   /**
-   * The bar till today (`get_collection_balances(...).bar.till`, 201/204/205,
-   * the Collect form's figure, `loadBarTillNow`): `now` for "In the bar till now", and `onBalanceDay`
+   * The bar till today (`get_collection_balances(...).bar.shown_till`, 225,
+   * the Collect form's "Bar till" header line, `loadBarTillNow`): `now` for "In the bar till now", and `onBalanceDay`
    * for "With the admin"'s Bar line, set only when the whereabouts day is
-   * today (on an earlier day `bar.till` is what the till can give from then
-   * on, not that day's balance). Null when it cannot be read (before 169, a
+   * today (on an earlier day the figure is capped by every later day, not
+   * that day's balance). Null when it cannot be read (before 169, a
    * failed read) or the club has no bar activity (`barCollectable`, as the
    * Collect form shows its Bar row).
    */

@@ -46,14 +46,17 @@ export interface ClubBarSummary {
 }
 
 /**
- * "In the bar till now": `get_collection_balances(club, businessToday).bar.till`,
- * the one use case for the figure (Reports' card through `readMoneyWhereabouts`,
- * the bar money details page's line). Unknown (null) when the read fails, the
- * RPC is missing or the club has no bar activity (`barCollectable`).
+ * "In the bar till now": `get_collection_balances(club, businessToday).bar.shown_till`
+ * (225: every stock purchase taken off on its own day, not only once its day
+ * is counted), the one use case for the figure (Reports' card and "With the
+ * admin" through `readMoneyWhereabouts`, the bar money details page's line,
+ * the Dashboard's). What a collection may take (`bar.till`, 205) is the
+ * Collect form's alone. Unknown (null) when the read fails, the RPC is missing
+ * or the club has no bar activity (`barCollectable`).
  */
 export async function loadBarTillNow(db: BarDb, clubId: string, businessToday: string): Promise<number | null> {
   return fetchCollectionBalances(db, clubId, businessToday)
-    .then((balances) => (barCollectable(balances) && balances ? balances.bar.till : null))
+    .then((balances) => (barCollectable(balances) && balances ? balances.bar.shownTill : null))
     .catch(() => null);
 }
 

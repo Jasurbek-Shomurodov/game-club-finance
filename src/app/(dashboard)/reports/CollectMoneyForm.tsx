@@ -26,6 +26,7 @@ import {
   COLLECTED_METHODS,
   adminHolds,
   barCollectable,
+  collectBarTill,
   type CollectedLine,
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
@@ -67,7 +68,9 @@ const fill = (amount: number) => {
  * bar money holds something or the bar sold something this month. It starts
  * with the chosen day's bar money not yet collected that day, at most what the
  * bar till can give from that day on (slice 5, `barDayOffer`); "Take all"
- * fills the whole till, so older leftovers can still be taken. Under the row
+ * fills all that can be collected ("Can be collected", `bar.till`: 205 adds
+ * back stock bought after the last counted day, so older leftovers can still
+ * be taken while a count is open). Under the row
  * the day is a sum: what the bar sold, what bar cash paid for (stock, bar
  * expenses, the reserve, the owner), and the bar money left or, when more was
  * paid than sold, what the day was short by, with a link to that day's bar
@@ -75,7 +78,8 @@ const fill = (amount: number) => {
  * migration 205 it starts with the whole till. It is never added into the
  * Game Club total of the amounts taken. The header "The admin holds now" is
  * the one place both are added (`adminHolds`, slice 6): the Game Club till and
- * the bar till on lines of their own and both together. A picked day with no
+ * the bar till as shown everywhere (`bar.shownTill`, 225: every stock purchase
+ * taken off on its own day) on lines of their own and both together. A picked day with no
  * saved closing stock says its bar sales are unknown and links to Closing
  * Stock for that day.
  *
@@ -135,6 +139,10 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   // collection dated earlier, and would refuse the Game Club lines with it.
   const showBar = date >= BAR_COLLECTED_START && barCollectable(balances);
   const lines: CollectedLine[] = showBar ? [...methods, BAR_LINE] : methods;
+  // The bar's two tills (`collectBarTill`): the header shows the till as shown, a collection takes up to what can be collected.
+  const barTill = balances ? collectBarTill(balances) : null;
+  // What a line can give: the method's till, or what can be collected from the bar.
+  const canTake = (method: CollectedLine) => (!balances || !barTill ? null : method === BAR_LINE ? barTill.canCollect : balances[method].till);
 
   // Fill every method with what the kassa holds whenever the day's balances
   // arrive; the bar with the day's bar money not yet collected (205), or its
@@ -142,12 +150,13 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   useEffect(() => {
     if (!balances) return;
     requestId.current = null;
+    const { canCollect } = collectBarTill(balances);
     setAmounts({
       cash: fill(balances.cash.till),
       terminal: fill(balances.terminal.till),
       card: fill(balances.card.till),
       playstation: fill(balances.playstation.till),
-      bar: fill(barDay && barDayAmount !== null ? barDayOffer(barDayAmount, barDay.collected, balances.bar.till) : balances.bar.till),
+      bar: fill(barDay && barDayAmount !== null ? barDayOffer(barDayAmount, barDay.collected, canCollect) : canCollect),
     });
   }, [balances, barDay, barDayAmount]);
 
@@ -157,14 +166,16 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   const barAmount = showBar ? parsed.bar : 0;
   const nothingEntered = total <= 0 && barAmount <= 0;
   const kassaTotal = balances ? methods.reduce((sum, method) => sum + balances[method].till, 0) : null;
-  // The header adds the bar till to the Game Club till (owner's choice); nothing else here does.
-  const holds = balances && kassaTotal !== null ? adminHolds(kassaTotal, showBar ? balances.bar.till : null) : null;
+  // The header adds the bar till to the Game Club till (owner's choice); nothing else here does. The bar
+  // till as shown ("In the bar till now", 225: every purchase off on its own day), not what can be collected.
+  const holds = barTill && kassaTotal !== null ? adminHolds(kassaTotal, showBar ? barTill.header : null) : null;
   // A day with no saved stock count: its bar sales (and so its bar money) are not known yet.
   const barDayUncounted = showBar && barDay !== null && !barDay.counted;
 
   function setAmount(method: CollectedLine, value: string) {
     requestId.current = null;
-    const limit = balances ? wholeSumLimit(balances[method].till) : null;
+    const till = canTake(method);
+    const limit = till === null ? null : wholeSumLimit(till);
     const typed = parseCurrencyInput(value);
     setAmounts((current) => ({ ...current, [method]: limit !== null && typed > limit ? formatCurrencyInput(limit) : value }));
   }
@@ -272,13 +283,14 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {lines.map((method) => {
           const Icon = method === BAR_LINE ? SIDE_ICONS.bar : PAYMENT_METHOD_ICONS[method];
-          const held = balances ? wholeSumLimit(balances[method].till) : null;
+          const till = canTake(method);
+          const held = till === null ? null : wholeSumLimit(till);
           const isBar = method === BAR_LINE;
           const tillHint = held !== null
-            ? t(isBar ? 'barAvailable' : 'available', { amount: `${formatCurrency(held)} ${tc('currency')}` })
+            ? t(isBar ? 'barCanCollect' : 'available', { amount: `${formatCurrency(held)} ${tc('currency')}` })
             : undefined;
           // The bar on a picked day, as a sum: what it sold, what bar cash paid for, what is left
-          // (or what the day was short by), then the till with "Take all" for older leftovers.
+          // (or what the day was short by), then what can be collected with "Take all" for older leftovers.
           const hint = isBar && held !== null && barDay && barDayAmount !== null ? (
             <span className="block space-y-0.5">
               <span className={sumRow}>
@@ -303,7 +315,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
                 </span>
               )}
               <span className={`${sumRow} items-center`}>
-                <span>{t('barDayTill')}: <span className={sumAmount}>{money(held)}</span></span>
+                <span>{t('barDayCanCollect')}: <span className={sumAmount}>{money(held)}</span></span>
                 {held > 0 && (
                   <Button
                     type="button"

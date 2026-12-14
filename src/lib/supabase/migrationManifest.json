@@ -6222,11 +6222,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.get_collection_balances(uuid,date)",
-        "md5": "a4f476f4fa0ca34d8e907235c4c6bf55"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.collect_money(uuid,uuid,date,jsonb,text)",
         "md5": "7f28a0b2cab94292802b3efddf445542"
       },
@@ -6891,6 +6886,20 @@
       {
         "kind": "function",
         "signature": "public.stock_purchase_cost_snapshot()"
+      }
+    ]
+  },
+  {
+    "file": "225_bar_till_shown_takes_purchases_on_their_day.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.get_collection_balances(uuid,date)",
+        "md5": "66121f24cfc804906cc406d6666c97c6"
+      },
+      {
+        "kind": "function",
+        "signature": "public.bar_till_shown_from(uuid,date)"
       }
     ]
   }

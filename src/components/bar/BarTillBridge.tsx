@@ -59,7 +59,6 @@ export function BarTillBridge({ lines: given, period, links = {}, ownerWithdrawa
         return t('tillNow');
       case 'carriedIn':
       case 'beforeTillStart':
-      case 'uncountedPurchases':
       case 'afterPeriod':
         return t(`tillBridge.${line.key}`, { date: date(line) });
       default:

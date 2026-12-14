@@ -1,6 +1,5 @@
 import type { BarBridgeKey } from '@/lib/calculations/barSummary';
-import type { BarTillBridgeKey, BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
-import { addIsoDays } from '@/lib/calculations/reserveExplorer';
+import type { BarTillBridgeKey } from '@/lib/calculations/barTillBridge';
 import type { MoneyCheck } from '@/lib/calculations/moneyChecks';
 
 /**
@@ -152,29 +151,23 @@ export function barBridgeLinks(
  * What each line of the bridge from a period's bar left to the till now opens
  * (`buildBarTillBridge`): the period's bar left its bar money details (unless
  * `periodLeft: false`, on that page itself), what collected money paid and what
- * was collected the collected money ledger of the period, the owner's
- * withdrawals Owner Profit, and the stock bought after the last counted day
- * (that line's `date`) the purchases from the next day through today. What was
- * in the till before, the till now, the period before the till began, what
- * moved after the period, "other" and "other money taken" stay plain; so does
- * a line whose page the member may not open (`canOpen(path)`). A member who
- * cannot open Owner Profit sees the withdrawals folded (`foldOwnerWithdrawals`).
+ * was collected the collected money ledger of the period, and the owner's
+ * withdrawals Owner Profit. What was in the till before, the till now, the
+ * period before the till began, what moved after the period, "other" and
+ * "other money taken" stay plain; so does a line whose page the member may not
+ * open (`canOpen(path)`). A member who cannot open Owner Profit sees the
+ * withdrawals folded (`foldOwnerWithdrawals`).
  */
 export function barTillBridgeLinks(
   range: DateRange,
-  lines: readonly BarTillBridgeLine[],
-  { today, canOpen, periodLeft = true }: { today: string; canOpen: (path: string) => boolean; periodLeft?: boolean },
+  { canOpen, periodLeft = true }: { canOpen: (path: string) => boolean; periodLeft?: boolean },
 ): Partial<Record<BarTillBridgeKey, string>> {
   const collected = collectedHref(range);
-  const countedThrough = lines.find((line) => line.key === 'uncountedPurchases')?.date;
   const candidates: Partial<Record<BarTillBridgeKey, string>> = {
     periodLeft: periodLeft ? moneyDetailsHref('bar', range) : undefined,
     collectedPaid: collected,
     collected,
     withdrawals: ownerProfitHref(),
-    uncountedPurchases: countedThrough && countedThrough < today
-      ? purchaseHistoryRangeHref({ from: addIsoDays(countedThrough, 1), to: today })
-      : undefined,
   };
   return Object.fromEntries(
     Object.entries(candidates).filter(([, href]) => href && canOpen(href.split('?')[0])),

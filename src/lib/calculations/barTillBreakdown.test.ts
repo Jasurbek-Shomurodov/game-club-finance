@@ -4,19 +4,17 @@ import { barTillBreakdown, parseBarTillFlows, type BarTillFlows, type BarTillLin
 const flows = (overrides: Partial<BarTillFlows> = {}): BarTillFlows => ({
   sales: 0,
   purchases: 0,
-  purchasesUncounted: 0,
   expenses: 0,
   reserve: 0,
   withdrawals: 0,
   collected: 0,
-  countedThrough: null,
   ...overrides,
 });
 
 const total = (lines: BarTillLine[]) => lines.reduce((sum, line) => sum + line.amount, 0);
 
 describe('parseBarTillFlows', () => {
-  it('reads every flow, numeric strings included', () => {
+  it('reads every flow, numeric strings included, and not the stock bought after the last count (225)', () => {
     expect(parseBarTillFlows({
       sales: '82480000',
       purchases: 66_527_438.79,
@@ -29,11 +27,9 @@ describe('parseBarTillFlows', () => {
     })).toEqual(flows({
       sales: 82_480_000,
       purchases: 66_527_438.79,
-      purchasesUncounted: 7_000,
       expenses: 5_182_900,
       reserve: -10_000,
       withdrawals: 4_528_547,
-      countedThrough: '2026-12-11',
     }));
   });
 
@@ -52,7 +48,6 @@ describe('barTillBreakdown', () => {
       purchases: 66_527_438.79,
       expenses: 5_182_900,
       withdrawals: 4_528_547,
-      countedThrough: '2026-12-11',
     });
     const lines = barTillBreakdown(square, 6_241_114);
     expect(lines).toEqual([
@@ -65,14 +60,14 @@ describe('barTillBreakdown', () => {
     expect(Math.floor(total(lines))).toBe(6_241_114);
   });
 
-  it('adds stock bought after the last counted day back', () => {
-    const lines = barTillBreakdown(flows({ sales: 500_000, purchases: 207_000, purchasesUncounted: 7_000, countedThrough: '2026-12-04' }), 300_000);
+  it('takes every stock purchase off on its own day, counted or not: no line adds any back (225)', () => {
+    // 207 000 bought, 7 000 of it after the last counted day: the till shows 293 000.
+    const lines = barTillBreakdown(flows({ sales: 500_000, purchases: 207_000 }), 293_000);
     expect(lines).toEqual([
       { key: 'sales', amount: 500_000 },
       { key: 'purchases', amount: -207_000 },
-      { key: 'purchasesUncounted', amount: 7_000 },
     ]);
-    expect(total(lines)).toBe(300_000);
+    expect(total(lines)).toBe(293_000);
   });
 
   it('takes the reserve, withdrawals and collections out, and adds a reserve return back', () => {
