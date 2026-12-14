@@ -43,7 +43,7 @@ export interface MoneyWhereaboutsReads {
   reserveSums: number | null;
   /**
    * The bar till today (`get_collection_balances(...).bar.till`, 201/204/205,
-   * the Collect form's figure): `now` for "Bar cash left", and `onBalanceDay`
+   * the Collect form's figure, `loadBarTillNow`): `now` for "In the bar till now", and `onBalanceDay`
    * for "With the admin"'s Bar line, set only when the whereabouts day is
    * today (on an earlier day `bar.till` is what the till can give from then
    * on, not that day's balance). Null when it cannot be read (before 169, a
@@ -60,19 +60,29 @@ export const NO_MONEY_WHEREABOUTS_READS: MoneyWhereaboutsReads = {
 };
 
 /**
+ * "In the bar till now": `get_collection_balances(club, businessToday).bar.till`,
+ * the one use case for the figure (Reports' card through `readMoneyWhereabouts`,
+ * the bar money details page's line). Unknown (null) when the read fails, the
+ * RPC is missing or the club has no bar activity (`barCollectable`).
+ */
+export async function loadBarTillNow(db: MoneyWhereaboutsDb, clubId: string, businessToday: string): Promise<number | null> {
+  return fetchCollectionBalances(db, clubId, businessToday)
+    .then((balances) => (barCollectable(balances) && balances ? balances.bar.till : null))
+    .catch(() => null);
+}
+
+/**
  * The bar till today. Unknown (null) when the read fails or the club has no
  * bar activity: the cards then fall back to the period's figures and "With
  * the admin" to Game Club alone, as it does for an earlier day.
  */
 async function loadBarTill(db: MoneyWhereaboutsDb, clubId: string, { day, businessToday }: { day: string; businessToday: string }): Promise<MoneyWhereaboutsReads['barTill']> {
-  const now = await fetchCollectionBalances(db, clubId, businessToday)
-    .then((balances) => (barCollectable(balances) && balances ? balances.bar.till : null))
-    .catch(() => null);
+  const now = await loadBarTillNow(db, clubId, businessToday);
   return { now, onBalanceDay: day === businessToday ? now : null };
 }
 
 /**
- * Reports' reads for "Where the money is" and "Bar cash left", started
+ * Reports' reads for "Where the money is" and "In the bar till now", started
  * together: the reserve's sums (owners), the till's balance (only when the
  * period is not already that span, so no snapshot is read twice) and the bar
  * till. A failed till-balance read rejects; the other two read as unknown.

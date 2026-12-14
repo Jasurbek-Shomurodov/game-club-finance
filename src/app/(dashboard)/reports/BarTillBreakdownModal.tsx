@@ -48,7 +48,7 @@ export interface BarTillBreakdownModalProps {
 }
 
 /**
- * Reports' "Bar cash left" tapped (REP-R88): how the bar till is made, from
+ * Reports' "In the bar till now" tapped (REP-R88): how the bar till is made, from
  * 1 July 2026 through today, line by line, ending in the card's figure; then
  * the picked period's own bar money left, which opens its bar money details.
  */
@@ -71,7 +71,7 @@ function BarTillBreakdownDialog({ clubId, today, till, periodLabel, periodLeft, 
       open
       onClose={onClose}
       size="md"
-      title={t('barCashLeft')}
+      title={t('barTillNow')}
       description={t('barTill.description', {
         from: formatDateOnly(BAR_BALANCE_START, locale),
         to: formatDateOnly(today, locale),

@@ -60,7 +60,7 @@ import { formatCurrency, formatDateShort, formatNumber } from '@/lib/formatters'
 import { canAccessPath } from '@/lib/permissions';
 import { scrollBehavior } from '@/lib/scroll';
 import { cn, isoDateParam } from '@/lib/utils';
-import { moneyDetailLineHref, rangeThrough } from '@/lib/detailLinks';
+import { moneyDetailLineHref, rangeThrough, type DateRange } from '@/lib/detailLinks';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { summarizeMoneyDetailRows } from '@/lib/calculations/moneyDetailsSummary';
@@ -83,6 +83,16 @@ export interface MoneyDetailsPageProps {
     deductionsLabel: string;
     deductionsHint?: string;
     emptyLabel: string;
+  };
+  /**
+   * A figure from outside the period shown under the headline's range (the bar's
+   * "In the bar till now", MD-R23): read beside the rows, hidden when it is null
+   * or its read fails, and opening `href(range)` when the member may open it.
+   */
+  tillNow?: {
+    label: string;
+    load: (clubId: string, today: string) => Promise<number | null>;
+    href: (range: DateRange) => string;
   };
 }
 
@@ -156,7 +166,23 @@ function LineRow({ href, children }: { href?: string; children: ReactNode }) {
   );
 }
 
-export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, loadRows, labels }: MoneyDetailsPageProps) {
+/** The headline's extra figure: a link with a chevron when the member may open its page, otherwise plain text. */
+function TillNowLine({ label, amount, href }: { label: string; amount: number; href?: string }) {
+  const content = (
+    <>
+      {label}: <Money amount={amount} className="font-semibold text-gray-700" currencyClassName="text-gray-500" />
+    </>
+  );
+  if (!href) return <p className="mt-1 text-xs leading-5 text-gray-500">{content}</p>;
+  return (
+    <Link href={href} className={cn('tappable group -mx-1 mt-1 inline-flex items-center gap-1 rounded-lg px-1 text-xs leading-5 text-gray-500 hover:bg-gray-50', focusRingClassName)}>
+      <span>{content}</span>
+      <ChevronRight size={12} aria-hidden="true" className="shrink-0 text-gray-300 transition-transform group-hover:translate-x-0.5 group-hover:text-gray-500 motion-reduce:transition-none" />
+    </Link>
+  );
+}
+
+export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, loadRows, labels, tillNow }: MoneyDetailsPageProps) {
   const pathname = usePathname();
   const side = variant === 'bar' ? 'bar' as const : 'game_club' as const;
   const t = useTranslations('dashboard');
@@ -204,6 +230,15 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
   const rows = details.data;
   const loading = details.loading;
   const error = details.error;
+  // "In the bar till now" (MD-R23): today's figure, whatever range is shown; a failed read hides the line, never the page.
+  const loadTillNow = tillNow?.load;
+  const fetchTillNow = useMemo(
+    () => (loadTillNow && selectedClubId ? () => loadTillNow(selectedClubId, fallbackDate) : null),
+    [fallbackDate, loadTillNow, selectedClubId],
+  );
+  const tillNowQuery = useClubQuery<number | null>(fetchTillNow, null);
+  // Hidden while it loads, so another club's figure never shows after a switch.
+  const tillNowAmount = tillNowQuery.loading ? null : tillNowQuery.data;
 
   function updateRange(next: { from: string; to: string }) {
     setPickedRange(next);
@@ -304,7 +339,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
       ) : null}
 
       {loading ? (
-        <SkeletonStatus><MoneyDetailsSkeleton /></SkeletonStatus>
+        <SkeletonStatus><MoneyDetailsSkeleton tillNow={Boolean(tillNow)} /></SkeletonStatus>
       ) : error ? null : rows.length === 0 ? (
         <Card><EmptyState icon={CalendarDays} title={labels.emptyLabel} /></Card>
       ) : (
@@ -322,6 +357,9 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
               <p className="mt-1.5 text-xs leading-5 text-gray-500">
                 {formatDateShort(range.from, locale)} – {formatDateShort(range.to, locale)} · {t('daysCount', { count: rows.length })}
               </p>
+              {tillNow && tillNowAmount !== null ? (
+                <TillNowLine label={tillNow.label} amount={tillNowAmount} href={linkIfAllowed(tillNow.href(range))} />
+              ) : null}
               <ShareBar
                 className="mt-3"
                 size="sm"

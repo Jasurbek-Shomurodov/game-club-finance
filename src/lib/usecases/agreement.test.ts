@@ -35,7 +35,7 @@ import { loadProductSales, loadPurchaseSpendingRows } from './inventory';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
 import { loadMoneySourceHoldings } from './moneySources';
 import { loadOwnerProfit } from './ownerProfit';
-import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
+import { loadBarShareReads, loadBarTillNow, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
 import { loadReserve, loadReserveSumsOn, type ClubReserve } from './reserve';
 import { loadSalaryEmployeeFiguresToday, loadSalaryOverview } from './salaries';
 import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, type AgreementClub } from './__tests__/agreementClub';
@@ -159,8 +159,10 @@ interface Surfaces {
   reportsWhereabouts: MoneyWhereaboutsView;
   /** The same for 15-30 November: the till's balance is read from the 1st of the month. */
   reportsWhereaboutsMidMonth: MoneyWhereaboutsView;
-  /** Reports' "Bar cash left" (the bar till today). */
+  /** Reports' "In the bar till now" (the bar till today). */
   reportsBarTill: number | null;
+  /** The bar money details page's "In the bar till now" line (`loadBarTillNow`). */
+  barMoneyDetailsTillNow: number | null;
   /** The Collected page's held card for November. */
   collectedPage: ReturnType<typeof buildCollectedView>;
   /** get_collection_balances on the business today: the Collect form, the forms' "Paid from" limits, Owner Profit. */
@@ -272,7 +274,7 @@ beforeAll(async () => {
     loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }, { strict: true }).then(() => 'read', (error: unknown) => error),
   ]);
   // Collected money and the till, as each surface reads them.
-  const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, formSources, barShareReads, barFlows, ownerBot] = await Promise.all([
+  const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, formSources, barShareReads, barFlows, ownerBot, barMoneyDetailsTillNow] = await Promise.all([
     loadMoneyReport(member, clubId, midMonth, { dollarAmounts: true, collectedPaid: true }),
     readMoneyWhereabouts(member, clubId, { period: RANGE, businessToday: BUSINESS_DATE, reserve: true }),
     readMoneyWhereabouts(member, clubId, { period: midMonth, businessToday: BUSINESS_DATE, reserve: true }),
@@ -283,6 +285,8 @@ beforeAll(async () => {
     loadBarShareReads(member, clubId, barShareReadDates(MONTH, BUSINESS_DATE)),
     fetchBarTillBreakdown(member, clubId, BUSINESS_DATE),
     openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: BUSINESS_DATE }),
+    // The bar money details page's "In the bar till now" line.
+    loadBarTillNow(member, clubId, BUSINESS_DATE),
   ]);
   const [earlierDayReport, earlierDayReads, balancesEarlierDay, ownerBotEarlierDay] = await Promise.all([
     loadMoneyReport(member, clubId, earlierDay, { dollarAmounts: true, collectedPaid: true }),
@@ -379,6 +383,7 @@ beforeAll(async () => {
       barTillOnDay: midMonthReads.barTill.onBalanceDay,
     }),
     reportsBarTill: whereaboutsReads.barTill.now,
+    barMoneyDetailsTillNow,
     collectedPage: buildCollectedView(collectedRows.moves, { range: RANGE, businessToday: BUSINESS_DATE }),
     balances,
     expenseForm: formSources.holdings,
@@ -694,7 +699,8 @@ describe('one club, every surface (level 2)', () => {
     {
       figure: 'The bar till today',
       values: {
-        reportsBarCashLeft: s.reportsBarTill!,
+        reportsBarTillNow: s.reportsBarTill!,
+        barMoneyDetailsTillNow: s.barMoneyDetailsTillNow!,
         reportsWithTheAdmin: s.reportsWhereabouts.till.bar!,
         balances: s.balances.bar.till,
         salaryForm: moneySourceHeld('bar', 'cash', s.expenseForm, { barTill: true })!,

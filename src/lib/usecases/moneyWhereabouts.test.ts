@@ -6,6 +6,7 @@ import {
   EMPTY_COLLECTED_MONEY,
   NO_MONEY_WHEREABOUTS_READS,
   loadBarShareReads,
+  loadBarTillNow,
   loadCollectedMoney,
   readMoneyWhereabouts,
 } from './moneyWhereabouts';
@@ -74,7 +75,7 @@ describe('readMoneyWhereabouts (Reports)', () => {
     const result = await readMoneyWhereabouts(db, CLUB, { period: { from: '2026-11-10', to: '2026-11-20' }, businessToday: TODAY, reserve: false });
     expect(reads.till).toHaveBeenCalledWith(db, CLUB, { from: '2026-11-01', to: '2026-11-20' });
     expect(reads.reserveSums).not.toHaveBeenCalled();
-    // The bar till is still today's: "Bar cash left" shows it whatever the period.
+    // The bar till is still today's: "In the bar till now" shows it whatever the period.
     expect(reads.balances).toHaveBeenCalledWith(db, CLUB, TODAY);
     expect(result).toEqual({ reserveSums: null, tillBalance, barTill: { now: 5_000, onBalanceDay: null } });
   });
@@ -91,6 +92,27 @@ describe('readMoneyWhereabouts (Reports)', () => {
     reads.till.mockRejectedValue(new Error('snapshot down'));
     await expect(readMoneyWhereabouts(db, CLUB, { period: { from: '2026-12-05', to: TODAY }, businessToday: TODAY, reserve: false })).rejects.toThrow('snapshot down');
     expect(NO_MONEY_WHEREABOUTS_READS).toEqual({ tillBalance: null, reserveSums: null, barTill: { now: null, onBalanceDay: null } });
+  });
+});
+
+describe('loadBarTillNow (Reports\' card and the bar money details line)', () => {
+  it('reads the bar till today when the bar is collectable, and null with no bar activity, before 169 or on a failed read', async () => {
+    reads.balances.mockResolvedValueOnce(balances(3_653_353, 0));
+    expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(3_653_353);
+    expect(reads.balances).toHaveBeenCalledWith(db, CLUB, TODAY);
+    for (const answer of [Promise.resolve(balances(0, 0)), Promise.resolve(null), Promise.reject(new Error('down'))]) {
+      reads.balances.mockReturnValueOnce(answer);
+      expect(await loadBarTillNow(db, CLUB, TODAY)).toBeNull();
+    }
+  });
+
+  it('gives the same figure as Reports\' "In the bar till now" for the same club, whatever period Reports shows', async () => {
+    reads.balances.mockResolvedValue(balances(3_653_353, 120_000));
+    const detailsLine = await loadBarTillNow(db, CLUB, TODAY);
+    for (const period of [{ from: '2026-12-01', to: '2026-12-31' }, { from: '2026-11-10', to: '2026-11-20' }]) {
+      const reportsCard = (await readMoneyWhereabouts(db, CLUB, { period, businessToday: TODAY, reserve: false })).barTill.now;
+      expect(reportsCard).toBe(detailsLine);
+    }
   });
 });
 

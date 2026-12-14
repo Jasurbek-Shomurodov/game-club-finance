@@ -199,7 +199,7 @@ const emptyReportRows = {
    */
   collectedMoves: [] as CollectedMoneyMove[],
   /**
-   * "Where the money is" and "Bar cash left"'s reads (`readMoneyWhereabouts`):
+   * "Where the money is" and "In the bar till now"'s reads (`readMoneyWhereabouts`):
    * the reserve's sums on the whereabouts day (owners), the till's balance when
    * the period is not that span, and the bar till today.
    */
@@ -731,14 +731,14 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const periodLabel = range.from === range.to
     ? formatDateOnly(range.from, locale)
     : `${formatDateOnly(range.from, locale)} – ${formatDateOnly(range.to, locale)}`;
-  /** The period as "Bar cash left"'s second line names it: the month when it is one whole month ("December 2026"), else its days. */
+  /** The period as "In the bar till now"'s second line ("Bar left for {period}") names it: the month when it is one whole month ("December 2026"), else its days. */
   const periodMonth = monthRange(range.from.slice(0, 7));
   const barPeriodLabel = range.from === periodMonth.from && range.to === periodMonth.to
     ? formatYearMonth(range.from.slice(0, 7), locale)
     : periodLabel;
   /** The bar till today, as the Collect form shows it; null when it could not be read. */
   const barTillNow = reportRows.barTill.now;
-  /** "Bar cash left" tapped while the till is known: what the till is made of (REP-R88). */
+  /** "In the bar till now" tapped: what the till is made of (REP-R88). */
   const [barTillOpen, setBarTillOpen] = useState(false);
   const [collectDialogOpen, setCollectDialogOpen] = useState(false);
   /** Owner: the reserve deposit form, open with the day and amounts it starts from (none: today, all the till holds). */
@@ -1856,11 +1856,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               loading={loading}
               href={barTillNow !== null ? undefined : moneyDetailsHref('bar', range)}
               onClick={barTillNow !== null ? () => setBarTillOpen(true) : undefined}
-              label={t('barCashLeft')}
+              label={barTillNow !== null ? t('barTillNow') : t('barLeft')}
               value={barTillNow ?? report.barLeft}
               icon={Banknote}
               tone={barTillNow !== null ? 'default' : toneForAmount(report.barLeft, 'default')}
-              helper={barTillNow !== null ? <>{barPeriodLabel}: <Money amount={report.barLeft} /></> : undefined}
+              helper={barTillNow !== null ? <>{t('barLeftForPeriod', { period: barPeriodLabel })}: <Money amount={report.barLeft} /></> : undefined}
             />
           </section>
 

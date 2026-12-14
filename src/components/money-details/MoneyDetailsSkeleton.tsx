@@ -4,9 +4,10 @@ import { HeadingSkeleton, InOutChartSkeleton, Skeleton, SkeletonCard } from '@/c
  * Money details while the period loads (game club and bar share it): the
  * money-left card beside collected and deductions, the day-by-day card (three
  * stat tiles over the in/out chart), then one collapsed card per day. Keep it
- * in step with MoneyDetailsPage.
+ * in step with MoneyDetailsPage. `tillNow`: the bar page's "In the bar till now"
+ * line under the money-left card's range (MD-R23).
  */
-export function MoneyDetailsSkeleton() {
+export function MoneyDetailsSkeleton({ tillNow = false }: { tillNow?: boolean } = {}) {
   return (
     <div className="space-y-5 sm:space-y-6" aria-hidden="true">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -18,6 +19,7 @@ export function MoneyDetailsSkeleton() {
             </div>
             <Skeleton className="mt-3 h-7 w-40 max-w-full" />
             <Skeleton className="mt-3 h-3 w-36 max-w-full bg-gray-100" />
+            {index === 0 && tillNow && <Skeleton className="mt-2 h-3 w-44 max-w-full bg-gray-100" />}
             {index === 0 && <Skeleton className="mt-3 h-1.5 w-full rounded-full bg-gray-100" />}
           </SkeletonCard>
         ))}
