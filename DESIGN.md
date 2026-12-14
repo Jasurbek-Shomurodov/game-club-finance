@@ -18,8 +18,9 @@ spec; this file maps it onto this repo). A finance tool an owner opens every
 morning: calm, dense without being cramped, the same in three languages and
 two themes.
 
-- **Ink on a near-white canvas.** White cards with a hairline and a soft, wide
-  shadow float on a `#fafafa` canvas; text and primary buttons are black.
+- **Ink on a warm cream canvas.** Off-white `#fffdf8` cards with a warm
+  hairline and a soft, wide shadow float on a `#f7f3eb` canvas; greys are
+  warm (stone, not zinc), and text and primary buttons are a warm near-black.
   Dark mode is the same roles on a neutral near-black (`#0a0a0a` canvas,
   `#141414` cards), white ink and white primary buttons.
 - **Quiet surfaces, loud numbers.** Cards are plain; the figure is the loudest

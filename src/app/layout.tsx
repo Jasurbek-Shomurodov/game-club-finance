@@ -33,7 +33,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Lets env(safe-area-inset-*) pad the top bar, sheets and toasts on notched phones.
   viewportFit: 'cover',
-  themeColor: [{ media: '(prefers-color-scheme: light)', color: '#ffffff' }, { media: '(prefers-color-scheme: dark)', color: '#101412' }],
+  themeColor: [{ media: '(prefers-color-scheme: light)', color: '#f7f3eb' }, { media: '(prefers-color-scheme: dark)', color: '#101412' }],
 };
 
 export default async function RootLayout({

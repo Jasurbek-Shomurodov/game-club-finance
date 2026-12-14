@@ -4,9 +4,10 @@
 
 /*
  * Design language: premium minimal (29 November 2026), shared with the
- * user's other apps (finance-app `docs/design-language.md`). A near-white
- * canvas, white cards with a hairline and a soft wide shadow, black ink and
- * black primary buttons; dark mode is the same roles on a neutral near-black.
+ * user's other apps (finance-app `docs/design-language.md`). A warm cream
+ * canvas and off-white cards (warmed on 14 December 2026 so light mode is
+ * not stark white) with a hairline and a soft wide shadow, near-black ink
+ * and near-black primary buttons; dark mode is the same roles on a neutral near-black.
  *
  * Colour tokens are RGB triplets so Tailwind opacity modifiers keep working
  * (`bg-gray-950/40`). Light values on :root; the dark set follows the system
@@ -29,32 +30,32 @@
  */
 :root {
   color-scheme: light;
-  --c-surface: 255 255 255;
+  --c-surface: 255 253 248;
   /* A marker raised out of a muted track (segmented controls, the month scrubber's thumb). */
-  --c-raised: 255 255 255;
+  --c-raised: 255 253 248;
   --c-on-accent: 255 255 255;
-  --c-gray-50: 250 250 250;
-  --c-gray-100: 244 244 245;
-  --c-gray-200: 229 229 229;
-  --c-gray-300: 217 217 220;
-  --c-gray-400: 161 161 170;
-  --c-gray-500: 95 95 102;
-  --c-gray-600: 82 82 91;
-  --c-gray-700: 63 63 70;
-  --c-gray-800: 39 39 42;
-  --c-gray-900: 24 24 27;
-  --c-gray-950: 10 10 10;
+  --c-gray-50: 247 243 235;
+  --c-gray-100: 240 235 226;
+  --c-gray-200: 230 224 213;
+  --c-gray-300: 216 209 197;
+  --c-gray-400: 166 158 146;
+  --c-gray-500: 101 94 85;
+  --c-gray-600: 84 78 70;
+  --c-gray-700: 65 60 54;
+  --c-gray-800: 41 37 33;
+  --c-gray-900: 27 24 21;
+  --c-gray-950: 14 12 10;
   /* Primary is ink: primary buttons and body ink. The hue for the current thing is `accent`. */
-  --c-primary-50: 244 244 245;
-  --c-primary-100: 228 228 231;
-  --c-primary-200: 212 212 216;
-  --c-primary-300: 161 161 170;
-  --c-primary-400: 113 113 122;
-  --c-primary-500: 10 10 10;
-  --c-primary-600: 10 10 10;
-  --c-primary-700: 0 0 0;
-  --c-primary-800: 0 0 0;
-  --c-primary-900: 0 0 0;
+  --c-primary-50: 240 235 226;
+  --c-primary-100: 230 224 213;
+  --c-primary-200: 214 207 196;
+  --c-primary-300: 166 158 146;
+  --c-primary-400: 117 110 100;
+  --c-primary-500: 20 17 14;
+  --c-primary-600: 20 17 14;
+  --c-primary-700: 8 6 4;
+  --c-primary-800: 8 6 4;
+  --c-primary-900: 8 6 4;
   /* The accent (blue): the current page, the selected thing, focus, links and the game club. */
   --c-accent-50: 238 243 255;
   --c-accent-100: 219 230 254;
@@ -123,12 +124,12 @@
   --c-panel: 10 10 10;
   --c-on-panel: 255 255 255;
   /* Highlight that sweeps across loading placeholders. */
-  --c-shimmer: 255 255 255;
+  --c-shimmer: 255 253 248;
   /* Floating cards: a hairline edge and a soft, large, low shadow; a card that answers a press lifts to the float. */
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 4%), 0 20px 40px -20px rgb(0 0 0 / 18%);
-  --shadow-float: 0 2px 6px rgb(0 0 0 / 5%), 0 28px 48px -20px rgb(0 0 0 / 26%);
-  --shadow-pop: 0 4px 12px rgb(0 0 0 / 6%), 0 24px 48px -12px rgb(0 0 0 / 20%);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-card: 0 1px 2px rgb(46 32 16 / 4%), 0 20px 40px -20px rgb(46 32 16 / 18%);
+  --shadow-float: 0 2px 6px rgb(46 32 16 / 5%), 0 28px 48px -20px rgb(46 32 16 / 26%);
+  --shadow-pop: 0 4px 12px rgb(46 32 16 / 6%), 0 24px 48px -12px rgb(46 32 16 / 20%);
+  --shadow-sm: 0 1px 2px rgb(46 32 16 / 5%);
 }
 
 /*
