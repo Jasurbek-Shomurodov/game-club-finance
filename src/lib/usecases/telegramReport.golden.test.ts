@@ -801,7 +801,8 @@ describe('the Telegram report: the new reads give what the old code gave (240 ge
     // Both paths were exercised: reports built (some with parts left out) and reports failed by a read.
     expect(built).toBeGreaterThan(150);
     expect(failed).toBeGreaterThan(5);
-  });
+    // About a second alone; the full unit suite in parallel can push it past the 5 s default.
+  }, 30_000);
 
   it('every read of the report is scoped to the club', async () => {
     const data = CLUBS.find((club) => club.failure === null)!;

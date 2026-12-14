@@ -155,6 +155,15 @@ export function lookupLatestSalaryRate(db: Db, clubId: string, employeeId: strin
     .is('deleted_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
 }
 
+/**
+ * Whether the caller may record salary entries in the club: the payroll RPCs' own check
+ * (`current_user_can_access_club_feature(club, 'salaries')`, 061; owners always), read
+ * before the route's balance guard so it refuses what the RPC would refuse, first.
+ */
+export function lookupSalaryEditAccess(db: Db, clubId: string) {
+  return db.rpc('current_user_can_access_club_feature', { p_club_id: clubId, p_feature_key: 'salaries' });
+}
+
 /** The `salary` expense a payment, advance or loan wrote under this entry id (every column). */
 export function lookupSalaryPaymentExpense(db: Db, clubId: string, entryId: string) {
   return db.from('expenses').select('*').eq('club_id', clubId).eq('salary_entry_id', entryId).maybeSingle();

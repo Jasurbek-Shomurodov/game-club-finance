@@ -109,3 +109,49 @@ uses the card's existing `dl` row markup. Skeletons: the card gains at most one 
   selects, and only between a till and its own collected money.
 - Collected money is refused by the database for members without the feature; the form must
   never preselect it for them.
+
+## Slice 2: a payment never goes above the balance (owner's rule, 14 December 2026)
+
+"Do not allow to add more than account balance payment. If needed they will use avans not
+the payment. Add guard." Today `SalaryManager.save` refuses a payment above
+`maxSalaryPayment` with a message (SAL-R39), but the amount field still takes and keeps the
+source's whole figure (screenshot: balance 2 433 651, field 14 514 000), and nothing on the
+server checks it.
+
+- **One rule, one function.** A pure `salaryPaymentCap({ kind, repaidFrom, maxPayment,
+  loansOutstanding, sourceHeld })` beside `maxSalaryPayment` in `src/lib/calculations/salaries.ts`
+  (or `salaryPaidFrom.ts` if it needs the source types): for `payment` it is
+  `min(maxPayment, sourceHeld)` (source unknown or unlimited: `maxPayment`); for a
+  `loan_repayment` from salary `min(outstanding, maxPayment)`, from the owner `outstanding`;
+  for `advance` and `loan` the source's figure only (unchanged, SAL-R76); null for kinds
+  without an amount limit. The form's cap, the form's validation and the server use it.
+- **Form.** The amount field never holds more than the cap: typing more takes the cap
+  (SAL-R76's behaviour, now with the balance in it). Under the field, when the balance is
+  what limits a payment, one line: "At most the balance: {amount}. For more, record an
+  advance." with a button that switches the kind to Advance and keeps the typed amount. A
+  payment for an employee whose balance is 0 or an advance cannot be typed at all (cap 0)
+  and shows the same line. The existing "Available" label keeps showing what the source
+  holds. `save` keeps its check as a last line of defence, through the same function.
+- **Server.** `/api/salaries` POST for kind `payment` (not advance, not loan), and a
+  `loan_repayment` taken from salary, computes the employee's `maxPayment` with the same
+  use case the page uses (`loadSalaryOverview` or its server-side equivalent, with the
+  caller's own client so RLS and the snapshot RPC's access rules apply, as of the club's
+  business today) and refuses a higher amount with 409 `PAYMENT_ABOVE_BALANCE` and the
+  allowed figure, before the RPC. A retried request id that was already recorded is answered
+  as today (idempotent), not refused: check for the existing entry first. If the caller
+  cannot read what the balance needs (a role the snapshot refuses), find how the page shows
+  that role its balance today and use the same path; if there is none, stop and report
+  instead of skipping the guard silently. The form maps the code to the existing
+  `paymentExceedsBalance` copy and reloads the overview.
+- **Not in the database.** The balance formula (base pay, KPI on profit) lives in TypeScript,
+  so two payments sent at the same moment could both pass the route's check. Say so in the
+  module file; do not port the formula to SQL in this slice.
+- **Tests.** The cap function (every kind, settled balance, advance balance, unknown source);
+  the form (cap, the line and the switch to Advance); the route (above balance refused,
+  exact balance accepted, advance and loan untouched, retried id still answered, repayment
+  from salary); `agreement.test.ts`: the balance the route checks against equals the card's
+  and the form's on the level-2 club. Update `e2e/` if a spec pays above the balance on
+  purpose.
+- **Module file.** SAL-R39 edited (cap in the field, server guard), SAL-R76 edited (the cap
+  includes the balance for a payment), new id for the advance hint if it does not fit SAL-R39.
+- No migration.

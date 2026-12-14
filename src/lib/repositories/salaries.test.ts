@@ -9,6 +9,7 @@ import {
   fetchSalaryLedger,
   fetchSalaryPaymentRecord,
   lookupLatestSalaryRate,
+  lookupSalaryEditAccess,
   lookupSalaryEmployee,
   lookupSalaryEntry,
   lookupSalaryPaymentExpense,
@@ -386,6 +387,12 @@ describe('the salary route\'s lookups', () => {
       { table: 'salary_rates', calls: [['select', ['effective_date']], ['eq', ['club_id', 'club-1']], ['eq', ['id', 'rate-1']], ['maybeSingle', []]] },
       { table: 'expenses', calls: [['select', ['*']], ['eq', ['club_id', 'club-1']], ['eq', ['salary_entry_id', 'entry-1']], ['maybeSingle', []]] },
     ]);
+  });
+
+  it('asks the payroll RPCs\' own permission check, salary editing in the club, and hands back the answer as it is', async () => {
+    const rpc = vi.fn(async () => ({ data: false, error: null }));
+    await expect(lookupSalaryEditAccess({ rpc } as unknown as SalaryDb, 'club-1')).resolves.toEqual({ data: false, error: null });
+    expect(rpc).toHaveBeenCalledWith('current_user_can_access_club_feature', { p_club_id: 'club-1', p_feature_key: 'salaries' });
   });
 
   it('finds the employee\'s newest live rate', async () => {

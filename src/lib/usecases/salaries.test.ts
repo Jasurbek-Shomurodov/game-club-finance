@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildSalaryOverview, EMPTY_SALARY_LEDGER } from '@/lib/calculations/salaryOverview';
 import type { SalaryDb } from '@/lib/repositories/salaries';
-import { loadSalaryEntryChanges, loadSalaryOverview } from './salaries';
+import { loadSalaryEmployeeFiguresToday, loadSalaryEntryChanges, loadSalaryOverview } from './salaries';
 
 type Result = { data: unknown; error: unknown };
 
@@ -15,6 +15,7 @@ function serverClient(tables: Record<string, Result>, rpcs: Record<string, Resul
     const chain: Record<string, unknown> = {};
     for (const method of ['select', 'eq', 'lte', 'in', 'or', 'order', 'range']) chain[method] = () => chain;
     chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(tables[table] ?? { data: [], error: null }).then(resolve);
+    chain.single = () => Promise.resolve(tables[table] ?? { data: null, error: null });
     return chain;
   });
   const rpc = vi.fn(async (name: string) => rpcs[name] ?? { data: null, error: null });
@@ -79,5 +80,35 @@ describe('loadSalaryEntryChanges', () => {
     });
     expect(from.mock.calls.map(([table]) => table)).toEqual(['salary_entries', 'expenses', 'profiles']);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadSalaryEmployeeFiguresToday (the /api/salaries payment guard, SAL-R39)', () => {
+  function todayClient(clubs: Result = { data: { business_day_start_hour: 6 }, error: null }) {
+    return serverClient({
+      salary_employees: { data: [employee], error: null },
+      salary_rates: { data: [rate], error: null },
+      salary_entries: { data: [payment, deleted], error: null },
+      profiles: { data: [{ id: 'user-a', full_name: 'Aziz' }], error: null },
+      clubs,
+    }, {
+      get_salary_profit_snapshot: { data: { monthlyBalances, dailyGameClubIncome: [{ date: '2026-10-05', amount: 800_000 }] }, error: null },
+    });
+  }
+
+  it('reads the club\'s business today and returns the employee\'s figures as the page computes them', async () => {
+    const { db, rpc } = todayClient();
+    // 03:00 in Tashkent on 21 October: a club whose day starts at 06:00 is still on 20 October.
+    const figures = await loadSalaryEmployeeFiguresToday(db, 'club-1', 'emp-1', { now: new Date('2026-10-20T22:00:00Z') });
+    expect(rpc).toHaveBeenCalledWith('get_salary_profit_snapshot', { p_club_id: 'club-1', p_through_date: '2026-10-20' });
+    const page = await loadSalaryOverview(ledgerClient().db, 'club-1', { throughDate: '2026-10-20' });
+    expect(figures).toEqual(page.byEmployee['emp-1']);
+    expect(figures?.maxPayment).toBe(page.byEmployee['emp-1'].maxPayment);
+  });
+
+  it('is null for an employee the club does not have, and throws a failed read', async () => {
+    expect(await loadSalaryEmployeeFiguresToday(todayClient().db, 'club-1', 'emp-9', { now: new Date('2026-10-20T12:00:00Z') })).toBeNull();
+    const error = { code: 'PGRST116', message: 'no rows' };
+    await expect(loadSalaryEmployeeFiguresToday(todayClient({ data: null, error }).db, 'club-1', 'emp-1')).rejects.toBe(error);
   });
 });

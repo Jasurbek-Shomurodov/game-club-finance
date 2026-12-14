@@ -21,7 +21,7 @@ import {
   StatTile,
   Textarea,
 } from '@/components/PresentationFoundation';
-import { KPI_BASES, salaryBalanceAfterPayment, settledSalaryBalance, type KpiBasis, type SalaryEmployee } from '@/lib/calculations/salaries';
+import { KPI_BASES, salaryBalanceAfterPayment, salaryPaymentCap, settledSalaryBalance, type KpiBasis, type SalaryEmployee } from '@/lib/calculations/salaries';
 import { autoMoneySourceMove } from '@/lib/calculations/moneySourceHeld';
 import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, parseCurrencyInput } from '@/lib/formatters';
@@ -197,10 +197,24 @@ function OperationForm({
       return move ? withSalaryPaymentChoice(form, move, enabledPaymentMethods, () => crypto.randomUUID()) : form;
     });
   }, [autoMethod, autoSource, enabledPaymentMethods, rereads, savingTarget, setEntryForm]);
-  // The amount never goes above what the chosen source and method hold (SAL-R76): typing more takes the
-  // whole available amount, and so does a new source, method, date or reread that holds less. What was
-  // typed is kept, so a source that holds more (picked after typing) gets it back, up to its own figure.
-  const amountCap = dialog === 'entry' && paysOut ? limit.available : null;
+  // The most the amount may be (SAL-R39, SAL-R71, SAL-R76, `salaryPaymentCap`): a payment never goes above
+  // the employee's balance nor what the chosen source and method hold; an advance or a loan only the source;
+  // a debt repayment what is owed, and taken from salary the balance too. The balance is unknown (no cap from
+  // it) until an employee is chosen and the page's figures are read.
+  const entryFigures = salaryEmployeeFigures({ byEmployee: figures }, entrySelected?.id);
+  const balanceKnown = dialog === 'entry' && entrySelected !== null && !loading && !loadError;
+  const cap = dialog === 'entry'
+    ? salaryPaymentCap({
+      kind: entryForm.kind, repaidFrom: entryForm.repaid_from,
+      maxPayment: balanceKnown ? entryFigures.maxPayment : null,
+      loansOutstanding: balanceKnown ? entryFigures.loans.outstanding : null,
+      sourceHeld: paysOut ? limit.available : null,
+    })
+    : { max: null, limitedBy: null };
+  // Typing more takes the cap, and so does a new kind, source, method, date or reread that allows less.
+  // What was typed is kept, so a cap that allows more (a source picked after typing, or the switch to an
+  // advance) gets it back, up to its own figure.
+  const amountCap = cap.max;
   const typedAmount = useRef(entryForm.amount);
   useEffect(() => {
     setEntryForm((form) => {
@@ -333,6 +347,17 @@ function OperationForm({
     setEntryForm({ ...entryForm, payment_method: method });
   }
 
+  /** The balance line's switch: the same amount as an advance, which may go above the balance (SAL-R39). */
+  function switchToAdvance() {
+    // A new kind gets a new request id (SalaryManager `openEntry`); what was typed comes back, up to
+    // what the source holds, since an advance is capped by the source alone.
+    onOpenEntry(entrySelected, 'advance');
+    const typed = typedAmount.current;
+    if (!typed) return;
+    const advanceCap = salaryPaymentCap({ kind: 'advance', maxPayment: null, loansOutstanding: null, sourceHeld: limit.available }).max;
+    setEntryForm((form) => ({ ...form, amount: capSalaryPaymentAmount(typed, advanceCap) }));
+  }
+
   /** The alert's switch: the user's own choice from then on. */
   function switchToSuggestion() {
     if (!suggestion?.offered) return;
@@ -372,7 +397,7 @@ function OperationForm({
   }
 
   function renderEntryFields() {
-    const own = salaryEmployeeFigures({ byEmployee: figures }, selected?.id);
+    const own = entryFigures;
     // Under one sum either way reads as settled (0), as on the employee's card.
     const balance = own.balance;
     // An advance shows where the balance lands once it is recorded (usually an advance, shown unsigned).
@@ -408,6 +433,17 @@ function OperationForm({
         <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
           <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && own.loans.since > (selected?.joined_on ?? '') ? own.loans.since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
+        {/* A payment stops at the balance (SAL-R39): said once the amount reaches it, or when nothing is owed. */}
+        {entryForm.kind === 'payment' && cap.limitedBy === 'balance' && cap.max !== null && (cap.max === 0 || typedAmount >= cap.max) && (
+          <InlineAlert
+            className="sm:col-span-2"
+            variant="info"
+            size="sm"
+            action={<Button type="button" size="sm" variant="outline" onClick={switchToAdvance}>{t('paymentBalanceCapSwitch')}</Button>}
+          >
+            {t('paymentBalanceCap', { amount: currency(cap.max) })}
+          </InlineAlert>
+        )}
         {/* Under the amount and date: the chosen source and method hold nothing, so say where the money is (SAL-R79). */}
         {paysOut && suggestion && (
           <InlineAlert

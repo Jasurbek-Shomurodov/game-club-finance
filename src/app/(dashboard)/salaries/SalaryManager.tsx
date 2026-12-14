@@ -28,6 +28,7 @@ import {
   deactivationCancelsRates,
   earliestActivationDate,
   earliestDeactivationDate,
+  salaryPaymentCap,
   type KpiBasis,
   type SalaryEmployee,
 } from '@/lib/calculations/salaries';
@@ -50,6 +51,7 @@ import { OperationsForms, type EmployeeFormState, type EntryFormState, type Form
 import {
   knownEmployeeRole,
   postSalary,
+  SalaryRequestError,
   useSalaryText,
   type DeletionTarget,
   type EntryKind,
@@ -210,29 +212,21 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
     }
     // The employee's balance and debts as the page shows them.
     const target = salaryEmployeeFigures(overview, targetEmployee?.id);
-    // Only a plain payment is capped at the balance; an advance is paid before it is earned.
-    // The cap is the balance in whole sums, as shown, so the exact shown balance can be paid.
-    if (dialog === 'entry' && entryForm.kind === 'payment') {
-      const max = target.maxPayment;
-      if (amount > max) {
-        setError(t('paymentExceedsBalance', { max: formatCurrency(max), currency: tc('currency') }));
-        return;
-      }
-    }
     if (dialog === 'entry' && entryForm.kind === 'loan_repayment' && entryForm.date < target.loans.since) {
       setError(t('loanRepaymentBeforeLoan'));
       return;
     }
-    // A repayment is capped at what the employee owes (loans and bar shortages); taken from salary, also at the salary owed.
-    if (dialog === 'entry' && entryForm.kind === 'loan_repayment') {
-      const outstanding = target.loans.outstanding;
-      if (amount > outstanding) {
-        setError(t('loanRepaymentExceeds', { max: formatCurrency(outstanding), currency: tc('currency') }));
-        return;
-      }
-      const max = target.maxPayment;
-      if (entryForm.repaid_from === 'salary' && amount > max) {
-        setError(t('loanRepaymentExceedsSalary', { max: formatCurrency(max), currency: tc('currency') }));
+    // The field never holds more than this (SAL-R76); checked again here as the last line before sending.
+    // A payment is capped at the balance in whole sums, as shown, so the exact shown balance can be paid;
+    // an advance is paid before it is earned. A repayment is capped at what the employee owes (loans and
+    // bar shortages); taken from salary, also at the salary owed. The source is checked by `limit.blocked`.
+    if (dialog === 'entry') {
+      const cap = salaryPaymentCap({
+        kind: entryForm.kind, repaidFrom: entryForm.repaid_from,
+        maxPayment: target.maxPayment, loansOutstanding: target.loans.outstanding, sourceHeld: null,
+      });
+      if (cap.max !== null && amount > cap.max) {
+        setError(balanceCapMessage(cap.limitedBy === 'debt' ? 'loanRepaymentExceeds' : null, cap.max));
         return;
       }
     }
@@ -280,8 +274,22 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       }
       showToast(t('saved'));
       await (dialog === 'entry' ? reloadEntries() : reload({ silent: true }));
-    } catch (error) { setError(writeErrorMessage(error)); }
+    } catch (error) {
+      // The route found the balance lower than this page shows (someone paid meanwhile): name what is
+      // left and read the figures again, so the field's cap follows (SAL-R39).
+      if (dialog === 'entry' && error instanceof SalaryRequestError && error.code === 'PAYMENT_ABOVE_BALANCE' && error.max !== null) {
+        setError(balanceCapMessage(null, error.max));
+        void reload({ silent: true });
+      } else setError(writeErrorMessage(error));
+    }
     finally { mutating.current = false; setSavingTarget(null); }
+  }
+
+  /** A record's amount above its cap: the balance for a payment or a repayment from salary, or what is owed. */
+  function balanceCapMessage(key: 'loanRepaymentExceeds' | null, max: number) {
+    const values = { max: formatCurrency(max), currency: tc('currency') };
+    if (key) return t(key, values);
+    return t(entryForm.kind === 'loan_repayment' ? 'loanRepaymentExceedsSalary' : 'paymentExceedsBalance', values);
   }
 
   function openEmployeeEdit(employee: SalaryEmployee) {

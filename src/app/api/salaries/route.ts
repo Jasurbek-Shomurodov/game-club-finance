@@ -1,10 +1,11 @@
 import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { expenseTookGameClubTill } from '@/lib/calculations/closedDayRecollect';
-import { KPI_BASES, type KpiBasis } from '@/lib/calculations/salaries';
+import { KPI_BASES, salaryBalanceLimits, salaryPaymentCap, type KpiBasis } from '@/lib/calculations/salaries';
 import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import {
   lookupLatestSalaryRate,
+  lookupSalaryEditAccess,
   lookupSalaryEmployee,
   lookupSalaryEntry,
   lookupSalaryPaymentExpense,
@@ -12,6 +13,7 @@ import {
 } from '@/lib/repositories/salaries';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { createClient } from '@/lib/supabase/server';
+import { loadSalaryEmployeeFiguresToday } from '@/lib/usecases/salaries';
 import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
 import { actorName } from '@/lib/telegram/actorName';
 import { branchLabel } from '@/lib/telegram/branchLabel';
@@ -37,6 +39,15 @@ const isSalaryType = (value: unknown): value is 'daily' | 'monthly' => value ===
 const text = (value: unknown, max: number) => (typeof value === 'string' && value.length <= max ? value.trim() : null);
 
 class BadRequest extends Error {}
+
+/** A failed read as `fail` logs and maps it: a database error as it is, anything else a server fault. */
+function databaseError(error: unknown): DatabaseError {
+  if (error && typeof error === 'object' && typeof (error as { message?: unknown }).message === 'string') {
+    const { message, code } = error as { message: string; code?: unknown };
+    return { message, code: typeof code === 'string' && code ? code : 'XX000' };
+  }
+  return { message: String(error), code: 'XX000' };
+}
 
 /** The reserve has no payment methods: its sums are stored as Game Club cash (155), as /api/expenses stores them. */
 const RESERVE_SUMS_METHOD = 'cash';
@@ -291,6 +302,34 @@ export async function POST(request: Request) {
         // The reserve has no methods (155): its sums are stored as Game Club cash, as /api/expenses stores them.
         const paymentMethod = paidFrom === 'reserve' ? RESERVE_SUMS_METHOD : paid && typeof body.paymentMethod === 'string' ? body.paymentMethod : null;
         const paymentSource = paidFrom === 'reserve' ? 'game_club' : paid && typeof body.paymentSource === 'string' ? body.paymentSource : null;
+        // A payment, and a debt repayment taken from salary, never go above the balance (SAL-R39): the
+        // balance as the page shows it today, read with the caller's own client before anything is written.
+        // A retried request id that was already recorded is answered by the RPC as before, not refused
+        // here (the balance it paid is already gone from what is read now).
+        if (salaryBalanceLimits(body.kind, body.repaidFrom as 'salary' | 'owner' | null | undefined)) {
+          // The payroll RPC's own permission check first: a non-member or a member without salary editing
+          // is refused as the RPC would refuse them (FORBIDDEN), and nothing of the payroll is read for them.
+          const access = await lookupSalaryEditAccess(supabase, clubId);
+          if (access.error) return fail('access_check', access.error);
+          if (access.data !== true) return salaryErrorResponse('FORBIDDEN');
+          const { data: existing, error: lookupError } = await lookupSalaryEntry(supabase, clubId, body.requestId, 'id');
+          if (lookupError) return fail('entry_lookup', lookupError);
+          if (!existing) {
+            let figures: Awaited<ReturnType<typeof loadSalaryEmployeeFiguresToday>>;
+            try {
+              figures = await loadSalaryEmployeeFiguresToday(supabase, clubId, employeeId);
+            } catch (error) {
+              return fail('balance_lookup', databaseError(error));
+            }
+            // An employee the club does not have: the RPC refuses it (NOT_FOUND).
+            const cap = figures && salaryPaymentCap({
+              kind: body.kind, repaidFrom: body.repaidFrom as 'salary' | 'owner',
+              // Where the money comes from and what is owed are the database's own checks.
+              maxPayment: figures.maxPayment, loansOutstanding: null, sourceHeld: null,
+            });
+            if (cap?.max != null && body.amount > cap.max) return salaryErrorResponse('PAYMENT_ABOVE_BALANCE', { max: cap.max });
+          }
+        }
         const params = {
           p_club_id: clubId, p_employee_id: employeeId, p_request_id: body.requestId, p_date: body.date,
           p_amount: body.amount, p_comment: comment, p_payment_method: paymentMethod, p_payment_source: paymentSource,

@@ -370,6 +370,64 @@ export function maxSalaryPayment(months: SalaryMonth[]): number {
   return Math.max(0, Math.round(shownSalaryBalance(months)));
 }
 
+/** What the record form records: an entry kind, or an advance or a loan (payments marked 197 and 209). */
+export type SalaryRecordKind = SalaryEntry['kind'] | 'advance' | 'loan';
+
+/**
+ * Whether the employee's balance limits this amount (owner's rule, 14 December
+ * 2026: a payment never goes above the balance; for more, record an advance):
+ * a payment, and a debt repayment taken from salary (SAL-R71). An advance and
+ * a loan are paid before, or apart from, what is earned.
+ */
+export function salaryBalanceLimits(kind: SalaryRecordKind, repaidFrom?: 'salary' | 'owner' | null): boolean {
+  return kind === 'payment' || (kind === 'loan_repayment' && repaidFrom === 'salary');
+}
+
+export interface SalaryPaymentCap {
+  /** The most the amount may be, in whole sums; null when nothing limits it, or nothing is known yet. */
+  max: number | null;
+  /** What sets `max`: the employee's balance, what the chosen source holds, or what they owe. */
+  limitedBy: 'balance' | 'source' | 'debt' | null;
+}
+
+const wholeSums = (amount: number | null) => (amount === null ? null : Math.max(0, Math.floor(amount)));
+
+/**
+ * The most a recorded amount may be (SAL-R39, SAL-R71, SAL-R76), the one rule
+ * the record form's field, its save check and /api/salaries use:
+ *
+ * - a payment: the balance (`maxSalaryPayment`) and what the chosen source
+ *   holds, whichever is lower; the balance when the source is unknown or not
+ *   limited. A balance of 0 (settled or an advance) allows nothing.
+ * - an advance or a loan: what the source holds only.
+ * - a debt repayment: what the employee owes, and taken from salary also the
+ *   balance.
+ * - a bonus, a fine or an absence: nothing.
+ *
+ * Each figure is null when it is not known here (the server passes null for
+ * the source and the debt, which the database checks itself). On a tie the
+ * source or the debt is named, since an advance would not get past it, except
+ * a balance of 0, which is named whatever else holds 0.
+ */
+export function salaryPaymentCap({ kind, repaidFrom = null, maxPayment, loansOutstanding, sourceHeld }: {
+  kind: SalaryRecordKind;
+  repaidFrom?: 'salary' | 'owner' | null;
+  /** The employee's `maxPayment` (`maxSalaryPayment`); null while unknown. */
+  maxPayment: number | null;
+  /** What the employee owes on loans and bar shortages; null when not known here. */
+  loansOutstanding: number | null;
+  /** What the chosen source and method hold; null when unknown or not limited. */
+  sourceHeld: number | null;
+}): SalaryPaymentCap {
+  const balance = salaryBalanceLimits(kind, repaidFrom) ? wholeSums(maxPayment) : null;
+  const other = kind === 'payment' || kind === 'advance' || kind === 'loan' ? wholeSums(sourceHeld)
+    : kind === 'loan_repayment' ? wholeSums(loansOutstanding) : null;
+  const otherLimit = kind === 'loan_repayment' ? 'debt' : 'source';
+  if (balance !== null && (other === null || balance < other || balance === 0)) return { max: balance, limitedBy: 'balance' };
+  if (other !== null) return { max: other, limitedBy: otherLimit };
+  return { max: null, limitedBy: null };
+}
+
 /** A balance under one sum either way cannot be paid in whole sums: it reads as settled (0). */
 export function settledSalaryBalance(balance: number): number {
   return Math.abs(balance) < 1 ? 0 : balance;

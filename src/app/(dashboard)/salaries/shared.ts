@@ -45,7 +45,8 @@ export type DeletionTarget = { id: string; employeeId: string; kind: 'entry' | '
 export type EmployeeRateSummary = SalaryRateSummary;
 
 export class SalaryRequestError extends Error {
-  constructor(message: string, readonly code: SalaryErrorCode | null) {
+  /** `max`: the most the route allows, with `PAYMENT_ABOVE_BALANCE` (SAL-R39). */
+  constructor(message: string, readonly code: SalaryErrorCode | null, readonly max: number | null = null) {
     super(message);
   }
 }
@@ -58,14 +59,15 @@ export async function postSalary(clubId: string, body: Record<string, unknown>) 
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ clubId, ...body }),
   });
-  const payload = await response.json().catch(() => null) as { error?: string; code?: string | null } | null;
+  const payload = await response.json().catch(() => null) as { error?: string; code?: string | null; max?: unknown } | null;
   if (!response.ok) {
     const code = isSalaryErrorCode(payload?.code) ? payload.code : response.status === 403 ? 'FORBIDDEN' : null;
-    throw new SalaryRequestError(payload?.error ?? `HTTP ${response.status}`, code);
+    const max = typeof payload?.max === 'number' && Number.isFinite(payload.max) ? payload.max : null;
+    throw new SalaryRequestError(payload?.error ?? `HTTP ${response.status}`, code, max);
   }
 }
 
-const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' | 'SERVER_ERROR'>, string> = {
+const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' | 'PAYMENT_ABOVE_BALANCE' | 'SERVER_ERROR'>, string> = {
   UNAUTHORIZED: 'errors.unauthorized',
   INVALID_REQUEST: 'errors.invalidRequest',
   OWNER_ONLY: 'errors.ownerOnly',
@@ -125,6 +127,8 @@ export function useSalaryText() {
       const code = error instanceof SalaryRequestError ? error.code : null;
       if (code === 'FORBIDDEN') return t('permissionError');
       if (code === 'CHECK_FAILED') return t('checkError');
+      // Someone paid the employee meanwhile, or the balance changed: the route names what is left (SAL-R39).
+      if (code === 'PAYMENT_ABOVE_BALANCE') return t('paymentExceedsBalance', { max: formatCurrency((error as SalaryRequestError).max ?? 0), currency: tc('currency') });
       if (code && code !== 'SERVER_ERROR') return t(ERROR_KEYS[code]);
       return t('saveError');
     },

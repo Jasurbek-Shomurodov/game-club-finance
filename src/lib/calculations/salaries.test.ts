@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryCashOutForMonth, salaryEarnings, salaryExpensesOfEntries, salaryPaymentsBySource, salaryOwed, salaryRunningBalances, scheduledDeactivation, settledSalaryBalance, shownSalaryBalance, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
+import { absentDates, applySalaryPaymentChanges, calculateSalaries, combineSalaryMonths, countsAsSalaryPaid, dailyBasePay, employeeLoans, isEmployeeLoan, isShortageCharge, deactivatedFrom, deactivationCancelsRates, displayedRate, earliestActivationDate, earliestDeactivationDate, employeeStatus, isSalaryAdvance, maxSalaryPayment, rateInForce, salaryAdvanceOutstanding, salaryAdvancesPaid, salaryBalance, salaryBalanceAfterPayment, salaryBalanceLimits, salaryCashOutForMonth, salaryPaymentCap, salaryEarnings, salaryExpensesOfEntries, salaryPaymentsBySource, salaryOwed, salaryRunningBalances, scheduledDeactivation, settledSalaryBalance, shownSalaryBalance, canDeleteSalaryRate, type SalaryEmployee, type SalaryEntry, type SalaryRate } from './salaries';
 import { formatCurrency } from '@/lib/formatters';
 
 const employee: SalaryEmployee = { id: 'one', club_id: 'club', name: 'Employee', job_title: '', joined_on: '2026-09-01' };
@@ -465,6 +465,69 @@ describe('KPI by day', () => {
     const [combined] = combineSalaryMonths(rows);
     expect(combined.kpiByDay['2026-09-03']).toBe(rows.one[0].kpiByDay['2026-09-03'] + rows.two[0].kpiByDay['2026-09-03']);
     expect(total(combined.kpiByDay)).toBe(combined.kpi);
+  });
+});
+
+describe('salaryPaymentCap: a payment never goes above the balance (SAL-R39, SAL-R76)', () => {
+  const cap = (overrides: Partial<Parameters<typeof salaryPaymentCap>[0]> & Pick<Parameters<typeof salaryPaymentCap>[0], 'kind'>) => salaryPaymentCap({
+    maxPayment: 2_433_651, loansOutstanding: 200_000, sourceHeld: 14_514_000, ...overrides,
+  });
+
+  it('caps a payment at the balance when the source holds more (the owner\'s screenshot: 2 433 651 owed, 14 514 000 held)', () => {
+    expect(cap({ kind: 'payment' })).toEqual({ max: 2_433_651, limitedBy: 'balance' });
+  });
+
+  it('caps a payment at the source when it holds less than the balance, and names the source on a tie', () => {
+    expect(cap({ kind: 'payment', sourceHeld: 500_000.9 })).toEqual({ max: 500_000, limitedBy: 'source' });
+    expect(cap({ kind: 'payment', sourceHeld: 2_433_651 })).toEqual({ max: 2_433_651, limitedBy: 'source' });
+  });
+
+  it('caps a payment at the balance alone when the source is unknown or not limited', () => {
+    expect(cap({ kind: 'payment', sourceHeld: null })).toEqual({ max: 2_433_651, limitedBy: 'balance' });
+  });
+
+  it('allows no payment on a settled balance or an advance, whatever the source holds', () => {
+    // `maxSalaryPayment` is 0 for both.
+    expect(cap({ kind: 'payment', maxPayment: 0 })).toEqual({ max: 0, limitedBy: 'balance' });
+    expect(cap({ kind: 'payment', maxPayment: 0, sourceHeld: 0 })).toEqual({ max: 0, limitedBy: 'balance' });
+  });
+
+  it('caps a payment at the source alone while the balance is unknown, and not at all when neither is known', () => {
+    expect(cap({ kind: 'payment', maxPayment: null, sourceHeld: 300_000 })).toEqual({ max: 300_000, limitedBy: 'source' });
+    expect(cap({ kind: 'payment', maxPayment: null, sourceHeld: null })).toEqual({ max: null, limitedBy: null });
+  });
+
+  it('lets an advance and a loan go above the balance: only the source caps them (unchanged, SAL-R76)', () => {
+    for (const kind of ['advance', 'loan'] as const) {
+      expect(cap({ kind })).toEqual({ max: 14_514_000, limitedBy: 'source' });
+      expect(cap({ kind, maxPayment: 0 })).toEqual({ max: 14_514_000, limitedBy: 'source' });
+      expect(cap({ kind, sourceHeld: null })).toEqual({ max: null, limitedBy: null });
+    }
+  });
+
+  it('caps a debt repayment at what is owed, and taken from salary at the balance too (SAL-R71)', () => {
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'owner' })).toEqual({ max: 200_000, limitedBy: 'debt' });
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'owner', maxPayment: 0 })).toEqual({ max: 200_000, limitedBy: 'debt' });
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'salary' })).toEqual({ max: 200_000, limitedBy: 'debt' });
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'salary', maxPayment: 50_000 })).toEqual({ max: 50_000, limitedBy: 'balance' });
+    // The balance is an advance: nothing can be taken from salary.
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'salary', maxPayment: 0 })).toEqual({ max: 0, limitedBy: 'balance' });
+    // A bar shortage at a fraction of a sum: whole sums only.
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'owner', loansOutstanding: 69_999.9 })).toEqual({ max: 69_999, limitedBy: 'debt' });
+    // The server knows only the balance; the database checks what is owed.
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'salary', loansOutstanding: null })).toEqual({ max: 2_433_651, limitedBy: 'balance' });
+    expect(cap({ kind: 'loan_repayment', repaidFrom: 'owner', loansOutstanding: null })).toEqual({ max: null, limitedBy: null });
+  });
+
+  it('never caps a bonus, a fine or an absence', () => {
+    for (const kind of ['bonus', 'fine', 'absence'] as const) expect(cap({ kind })).toEqual({ max: null, limitedBy: null });
+  });
+
+  it('names the kinds the balance limits, the ones /api/salaries checks', () => {
+    expect(salaryBalanceLimits('payment')).toBe(true);
+    expect(salaryBalanceLimits('loan_repayment', 'salary')).toBe(true);
+    expect(salaryBalanceLimits('loan_repayment', 'owner')).toBe(false);
+    for (const kind of ['advance', 'loan', 'bonus', 'fine', 'absence'] as const) expect(salaryBalanceLimits(kind)).toBe(false);
   });
 });
 

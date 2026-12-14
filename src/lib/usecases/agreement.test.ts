@@ -22,6 +22,8 @@ import { fetchCommandSearchData } from '@/lib/supabase/commandSearch';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { salaryPaymentHeld } from '@/lib/salaryPaidFrom';
+import { salaryPaymentCap } from '@/lib/calculations/salaries';
+import type { SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import type { DailyFinanceReportInput } from '@/lib/telegram/dailyFinanceReport';
 import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/actions';
 import { fetchOwnerBotDayOn } from '@/lib/telegram/ownerBot/day';
@@ -35,7 +37,7 @@ import { loadMoneySourceHoldings } from './moneySources';
 import { loadOwnerProfit } from './ownerProfit';
 import { loadBarShareReads, loadCollectedMoney, readMoneyWhereabouts } from './moneyWhereabouts';
 import { loadReserve, loadReserveSumsOn, type ClubReserve } from './reserve';
-import { loadSalaryOverview } from './salaries';
+import { loadSalaryEmployeeFiguresToday, loadSalaryOverview } from './salaries';
 import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, type AgreementClub } from './__tests__/agreementClub';
 
 /**
@@ -208,6 +210,8 @@ interface Surfaces {
   purchaseSpendingDay: PurchaseSpendingSummary;
   /** The Telegram report of the purchase day. */
   telegramPurchaseDay: DailyFinanceReportInput;
+  /** The employee's figures as the Salaries page computes them (card, record form) and as /api/salaries reads them for its guard. */
+  salaryEmployee: { page: SalaryEmployeeFigures; route: SalaryEmployeeFigures | null };
 }
 
 let club: AgreementClub;
@@ -410,6 +414,11 @@ beforeAll(async () => {
     purchaseSpendingMonth: summarizePurchaseSpending(purchasesMonth.data ?? []),
     purchaseSpendingDay: summarizePurchaseSpending(purchasesDay.data ?? []),
     telegramPurchaseDay: await readTelegram(PURCHASE_DAY, '2026-11-05T03:00:00Z'),
+    salaryEmployee: {
+      page: overview.byEmployee[overview.employees[0].id],
+      // The route's payment guard (SAL-R39) on the business date: 17:00 in Tashkent on 30 November.
+      route: await loadSalaryEmployeeFiguresToday(member, clubId, overview.employees[0].id, { now: new Date(`${BUSINESS_DATE}T12:00:00Z`) }),
+    },
   };
 }, 60_000);
 
@@ -798,6 +807,23 @@ describe('one club, every surface (level 2)', () => {
       },
     },
   ];
+
+  it('checks a payment against the balance the card and the record form show (SAL-R39)', () => {
+    const { page, route } = s.salaryEmployee;
+    const paymentCap = (figures: SalaryEmployeeFigures, sourceHeld: number | null) => salaryPaymentCap({
+      kind: 'payment', maxPayment: figures.maxPayment, loansOutstanding: figures.loans.outstanding, sourceHeld,
+    });
+    // 3 000 000 earned in November, 900 000 paid; the 200 000 loan is not salary.
+    expect({
+      card: page.balance,
+      recordFormTile: page.balance,
+      recordFormCap: paymentCap(page, null).max,
+      routeBalance: route?.balance,
+      routeCap: route && salaryPaymentCap({ kind: 'payment', maxPayment: route.maxPayment, loansOutstanding: null, sourceHeld: null }).max,
+    }).toEqual({ card: 2_100_000, recordFormTile: 2_100_000, recordFormCap: 2_100_000, routeBalance: 2_100_000, routeCap: 2_100_000 });
+    // The till's cash holds less than that today: the form's cap is the source there, the route leaves it to the database.
+    expect(paymentCap(page, salaryPaymentHeld('game_club', 'cash', s.expenseForm))).toEqual({ max: 20_000, limitedBy: 'source' });
+  });
 
   it('every surface shows one number for each figure', () => {
     const disagreements = agreements().filter(({ values }) => new Set(Object.values(values).map(shown)).size > 1);

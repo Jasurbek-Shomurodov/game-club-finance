@@ -2232,6 +2232,8 @@
     "poolBar": "Bar",
     "kpiPoolRequired": "Tick Game Club, Bar or both.",
     "paymentExceedsBalance": "The payment cannot be more than the balance: {max} {currency}. To pay ahead of earnings, record an advance.",
+    "paymentBalanceCap": "At most the balance: {amount}. For more, record an advance.",
+    "paymentBalanceCapSwitch": "Record as advance",
     "activate": "Activate",
     "activated": "Employee activated. Salary and KPI accrue from {date}.",
     "activateConfirm": "{name} will accrue salary and KPI again from the chosen date. Previous history and any unpaid balance are kept.",

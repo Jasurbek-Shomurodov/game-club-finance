@@ -6,6 +6,7 @@ import messages from '@/messages/en.json';
 import { parseCollectionBalances } from '@/lib/calculations/collectedMoney';
 import type { MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
 import type { SalaryEmployee } from '@/lib/calculations/salaries';
+import { EMPTY_SALARY_EMPLOYEE_FIGURES, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency } from '@/lib/formatters';
 import { OperationsForms, type EmployeeFormState, type EntryFormState, type OperationsFormsProps } from './OperationsForms';
 
@@ -53,12 +54,16 @@ const entryForm: EntryFormState = {
   id: 'r1', kind: 'payment', amount: '', date: '2026-12-08', comment: '', payment_method: 'cash', payment_source: 'game_club', repaid_from: 'salary',
 };
 const uzs = (amount: number) => `${formatCurrency(amount)} UZS`;
+/** Ali's salary figures: owed more than any source holds below, unless a test says otherwise. */
+const owing = (maxPayment: number, outstanding = 0): Record<string, SalaryEmployeeFigures> => ({
+  e1: { ...EMPTY_SALARY_EMPLOYEE_FIGURES, balance: maxPayment, owed: maxPayment, maxPayment, loans: { ...EMPTY_SALARY_EMPLOYEE_FIGURES.loans, outstanding } },
+});
 
-function render(entry: Partial<EntryFormState> = {}, state: Partial<typeof sources.current> = {}, member: Partial<typeof club> = {}) {
+function render(entry: Partial<EntryFormState> = {}, state: Partial<typeof sources.current> = {}, member: Partial<typeof club> = {}, figures = owing(100_000_000)) {
   sources.current = { holdings: HOLDINGS, loading: false, refreshing: false, error: false, ...state };
   Object.assign(club, { role: 'owner', featureAccess: [] }, member);
   const props: OperationsFormsProps = {
-    employees: [employee], figures: {}, today: '2026-12-08', isOwner: club.role === 'owner', loading: false, loadError: false,
+    employees: [employee], figures, today: '2026-12-08', isOwner: club.role === 'owner', loading: false, loadError: false,
     savingTarget: null, setupMode: 'new', entrySelected: employee, selectedEmployee: null,
     employeeForm, setEmployeeForm: () => {}, entryForm: { ...entryForm, ...entry }, setEntryForm: () => {},
     entryError: '', employeeError: '', onSetupModeChange: () => {}, onSelectSetupEmployee: () => {}, onOpenEntry: () => {}, onSubmit: () => {},
@@ -169,5 +174,56 @@ describe('the record form says where the money is when the till is empty (SAL-R7
     const html = render({ payment_method: 'cash' }, closed, { role: 'admin', featureAccess: ['salaries', 'collection'] });
     expect(html).toContain(`Collected money · Cash: ${uzs(4_538_000)}.`);
     expect(html).toContain('>Pay from there<');
+  });
+});
+
+describe('a payment never goes above the balance (SAL-R39)', () => {
+  const balanceLine = (amount: number) => `At most the balance: ${uzs(amount)}. For more, record an advance.`;
+
+  it('says the balance is the most once the amount reaches it, with a switch to an advance, and keeps showing what the source holds', () => {
+    // 300 000 owed, the till's cash holds 500 000: the balance is what limits the payment.
+    const html = render({ amount: '300 000' }, {}, {}, owing(300_000));
+    expect(html).toContain(balanceLine(300_000));
+    expect(html).toContain('>Record as advance<');
+    expect(html).toContain(`Available: ${uzs(500_000)}`);
+  });
+
+  it('says nothing below the balance, or when the source holds less than the balance', () => {
+    expect(render({ amount: '100 000' }, {}, {}, owing(300_000))).not.toContain('At most the balance');
+    // 2 433 651 owed, the till's cash holds 500 000: the source is what limits the payment (SAL-R76).
+    expect(render({ amount: '500 000' }, {}, {}, owing(2_433_651))).not.toContain('At most the balance');
+  });
+
+  it('shows the line before anything is typed when nothing is owed, a settled balance or an advance', () => {
+    const html = render({}, {}, {}, owing(0));
+    expect(html).toContain(balanceLine(0));
+    expect(html).toContain('>Record as advance<');
+  });
+
+  it('lets an advance, a loan and a debt repayment go without the line', () => {
+    for (const kind of ['advance', 'loan', 'loan_repayment'] as const) {
+      expect(render({ kind, amount: '300 000' }, {}, {}, owing(0, 500_000))).not.toContain('At most the balance');
+    }
+  });
+
+  it('says nothing until an employee is chosen and the page\'s figures are read', () => {
+    // Sets the source balances the renders below read.
+    expect(render({}, {}, {}, owing(0))).toContain(balanceLine(0));
+    const props = (overrides: Partial<OperationsFormsProps>) => renderToStaticMarkup(
+      <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <OperationsForms
+            employees={[employee]} figures={owing(0)} today="2026-12-08" isOwner loading={false} loadError={false}
+            savingTarget={null} setupMode="new" entrySelected={employee} selectedEmployee={null}
+            employeeForm={employeeForm} setEmployeeForm={() => {}} entryForm={entryForm} setEntryForm={() => {}}
+            entryError="" employeeError="" onSetupModeChange={() => {}} onSelectSetupEmployee={() => {}} onOpenEntry={() => {}} onSubmit={() => {}}
+            {...overrides}
+          />
+        </NextIntlClientProvider>
+      </AppLocaleContext.Provider>,
+    );
+    expect(props({ entrySelected: null })).not.toContain('At most the balance');
+    expect(props({ loading: true })).not.toContain('At most the balance');
+    expect(props({ loadError: true })).not.toContain('At most the balance');
   });
 });

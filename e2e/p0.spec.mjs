@@ -2028,12 +2028,18 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   await expect(page).toHaveURL(new RegExp(`/salaries/employees/${employee}$`));
   await expect(page.getByRole('heading', { name: 'E2E Izzat' })).toBeVisible();
 
-  // An advance may go above what is owed (100 000 earned today - 50 000 paid = 50 000) and is labelled Advance.
+  // A payment never goes above what is owed (100 000 earned today - 50 000 paid = 50 000): typing more takes
+  // the balance, and the form offers the same amount as an advance, which may go above it and is labelled Advance.
   await page.goto('/salaries/operations');
   const entryForm = page.locator('#salary-entry-form');
-  await entryForm.getByRole('radio', { name: 'Advance', exact: true }).click();
+  await entryForm.getByRole('radio', { name: 'Payment', exact: true }).click();
   await page.locator('#salary-entry-employee').selectOption(employee);
   await page.locator('#salary-entry-amount').fill('300000');
+  await expect(page.locator('#salary-entry-amount')).toHaveValue(uzs(50_000));
+  await expect(entryForm).toContainText(`At most the balance: ${uzs(50_000)} UZS. For more, record an advance.`);
+  await entryForm.getByRole('button', { name: 'Record as advance' }).click();
+  await expect(entryForm.getByRole('radio', { name: 'Advance', exact: true })).toBeChecked();
+  await expect(page.locator('#salary-entry-amount')).toHaveValue(uzs(300_000));
   await expect(entryForm).toContainText(`Balance after: Advance ${uzs(250_000)} UZS`);
   await entryForm.getByRole('button', { name: 'Record advance' }).click();
   await expect.poll(async () => (await (await restAs(accounts.owner, 'GET', `salary_entries?select=kind,amount,is_advance&employee_id=eq.${employee}&is_advance=is.true`)).json())
@@ -2041,6 +2047,13 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   await page.goto('/salaries/history');
   const advanceRow = page.locator('#main-content').getByRole('button', { name: /^Advance E2E Izzat/ });
   await expect(advanceRow).toContainText(`−${uzs(300_000)} UZS`);
+  // The server refuses a payment above the balance too (the balance is now an advance: nothing can be paid).
+  const aboveBalance = await page.request.post('/api/salaries', { data: {
+    clubId: clubs.arcade.id, employeeId: employee, action: 'record_entry', requestId: crypto.randomUUID(), date: today,
+    kind: 'payment', amount: 1000, comment: '', paymentMethod: 'cash', paymentSource: 'game_club',
+  } });
+  expect(aboveBalance.status()).toBe(409);
+  expect(await aboveBalance.json()).toMatchObject({ code: 'PAYMENT_ABOVE_BALANCE', max: 0 });
 
   // A loan is money lent, not salary: it leaves the salary balance alone and stays on the employee until paid back.
   await page.goto('/salaries/operations');
@@ -2052,16 +2065,15 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   const loanRows = async () => (await (await restAs(accounts.owner, 'GET', `salary_entries?select=kind,amount,is_loan,loan_repaid_from&employee_id=eq.${employee}&or=(is_loan.is.true,kind.eq.loan_repayment)&order=created_at`)).json())
     .map(row => [row.kind, Number(row.amount), row.loan_repaid_from]);
   await expect.poll(loanRows).toEqual([['payment', 200000, null]]);
-  // A repayment cannot be above what is owed, nor taken from salary that is not owed (the balance is an advance here).
+  // A repayment cannot be taken from salary that is not owed (the balance is an advance here), nor be above what is owed.
   await entryForm.getByRole('radio', { name: 'Debt repayment', exact: true }).click();
   await expect(entryForm).toContainText(`${uzs(200_000)}`);
-  await page.locator('#salary-entry-amount').fill('250000');
-  await entryForm.getByRole('button', { name: 'Record repayment' }).click();
-  await expect(entryForm).toContainText(`The repayment cannot be more than the employee owes: ${uzs(200_000)} UZS.`);
   await page.locator('#salary-entry-amount').fill('50000');
-  await entryForm.getByRole('button', { name: 'Record repayment' }).click();
-  await expect(entryForm).toContainText('of salary is owed');
+  await expect(page.locator('#salary-entry-amount')).toHaveValue('0');
   await page.locator('#salary-entry-repaid-from').selectOption('owner');
+  await page.locator('#salary-entry-amount').fill('250000');
+  await expect(page.locator('#salary-entry-amount')).toHaveValue(uzs(200_000));
+  await page.locator('#salary-entry-amount').fill('50000');
   await entryForm.getByRole('button', { name: 'Record repayment' }).click();
   await expect.poll(loanRows).toEqual([['payment', 200000, null], ['loan_repayment', 50000, 'owner']]);
   // The employee's card and page show what is still owed; the card's salary figures do not count the loan.

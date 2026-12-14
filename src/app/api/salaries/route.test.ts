@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ createClient: vi.fn(), createServiceClient: vi.fn(), sendTelegramMessage: vi.fn(), recollect: vi.fn(async () => []), afterTasks: [] as Promise<unknown>[] }));
+const mocks = vi.hoisted(() => ({ createClient: vi.fn(), createServiceClient: vi.fn(), sendTelegramMessage: vi.fn(), recollect: vi.fn(async () => []), afterTasks: [] as Promise<unknown>[], employeeFigures: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+// The balance the payment guard reads (SAL-R39): the page's use case, tested on its own and on the level-2 club.
+vi.mock('@/lib/usecases/salaries', () => ({ loadSalaryEmployeeFiguresToday: mocks.employeeFigures }));
 vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: mocks.createServiceClient }));
 // after() needs a live request scope; run the task immediately and let tests await it.
@@ -14,9 +16,11 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const EMPLOYEE = '40c05af5-5a59-45ae-a891-19a18228a721';
 const REQUEST = '50c05af5-5a59-45ae-a891-19a18228a722';
 
-function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, withLoan = true, withPaidFrom = true, isAdvance = false, isLoan = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null, deletedAt = null as string | null, startHour = null as number | null } = {}) {
+function mockSupabase({ user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as unknown, rpcError = null as { message: string; code?: string } | null, existingEntry = false, withStatus = true, withAdvance = true, withLoan = true, withPaidFrom = true, isAdvance = false, isLoan = false, missingAdvanceColumn = false, coordinates = null as Record<string, unknown> | null, entryKind = 'bonus', showcase = { translations: { branch: { ru: 'Амир Темур', en: 'Amir Temur' } } } as Record<string, unknown> | null, rateVersions = [{ id: 'rate-0', created_at: 't0' }, { id: 'rate-1', created_at: 't1' }], paymentExpense = null as Record<string, unknown> | null, deletedAt = null as string | null, startHour = null as number | null, canEdit = true as boolean | null, accessError = null as { message: string; code?: string } | null } = {}) {
   let rateRead = 0;
   const rpc = vi.fn((name: string) => {
+    // The payroll RPCs' permission check, read before the balance guard (SAL-R39).
+    if (name === 'current_user_can_access_club_feature') return Promise.resolve({ data: accessError ? null : canEdit, error: accessError });
     if (name === 'record_salary_advance_with_status') {
       if (!withAdvance) return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.record_salary_advance_with_status' } });
       return Promise.resolve(rpcError ? { data: null, error: rpcError } : { data: [{ entry_id: REQUEST, created: !existingEntry }], error: null });
@@ -86,6 +90,8 @@ beforeEach(() => {
   vi.stubEnv('TELEGRAM_MAIN_CLUB_ID', CLUB);
   vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', '-100123');
   mocks.sendTelegramMessage.mockResolvedValue({ result: { chat: { id: -100123 }, message_id: 7 } });
+  // Owed more than any payment below, unless a test says otherwise.
+  mocks.employeeFigures.mockResolvedValue({ maxPayment: 100_000_000, balance: 100_000_000 });
 });
 
 describe('POST /api/salaries', () => {
@@ -189,6 +195,138 @@ describe('POST /api/salaries', () => {
     await post(entry);
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith('record_salary_entry_with_status', expect.objectContaining({ p_request_id: REQUEST }));
+  });
+
+  describe('a payment never goes above the balance (SAL-R39)', () => {
+    const payment = { action: 'record_entry', clubId: CLUB, employeeId: EMPLOYEE, requestId: REQUEST, date: '2026-12-14', kind: 'payment', amount: 2_433_652, comment: '', paymentMethod: 'terminal', paymentSource: 'game_club' };
+    const owed = (maxPayment: number) => mocks.employeeFigures.mockResolvedValue({ maxPayment, balance: maxPayment });
+    const recordRpcs = (rpc: ReturnType<typeof mockSupabase>['rpc']) => rpc.mock.calls.map(([name]) => name)
+      .filter((name) => name !== 'set_salary_record_telegram_message' && name !== 'current_user_can_access_club_feature');
+
+    it('refuses a payment above the balance with the allowed figure, before anything is written', async () => {
+      owed(2_433_651);
+      const { rpc } = mockSupabase();
+      const response = await post(payment);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: expect.any(String), code: 'PAYMENT_ABOVE_BALANCE', max: 2_433_651 });
+      expect(recordRpcs(rpc)).toEqual([]);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('reads the balance with the caller\'s own client, as the page does', async () => {
+      owed(2_433_651);
+      mockSupabase();
+      await post(payment);
+      const caller = await mocks.createClient.mock.results[0].value;
+      expect(mocks.employeeFigures).toHaveBeenCalledWith(caller, CLUB, EMPLOYEE);
+    });
+
+    it('records the exact balance', async () => {
+      owed(2_433_652);
+      const { rpc } = mockSupabase();
+      expect((await post(payment)).status).toBe(200);
+      expect(recordRpcs(rpc)).toEqual(['record_salary_entry_with_status']);
+    });
+
+    it('checks a payment from collected money or the reserve too', async () => {
+      owed(1_000);
+      for (const paidFrom of ['collected', 'reserve']) {
+        const { rpc } = mockSupabase();
+        const response = await post({ ...payment, paidFrom });
+        expect((await response.json()).code).toBe('PAYMENT_ABOVE_BALANCE');
+        expect(recordRpcs(rpc)).toEqual([]);
+      }
+    });
+
+    it('leaves an advance and a loan alone, above the balance as before', async () => {
+      owed(0);
+      const { rpc } = mockSupabase();
+      expect((await post({ ...payment, kind: 'advance' })).status).toBe(200);
+      expect((await post({ ...payment, kind: 'loan' })).status).toBe(200);
+      expect(mocks.employeeFigures).not.toHaveBeenCalled();
+      expect(recordRpcs(rpc)).toEqual(['record_salary_advance_with_status', 'record_employee_loan_with_status']);
+    });
+
+    it('answers a retried request id that was already recorded as before, without reading the balance', async () => {
+      // The first try paid the balance: what is read now would refuse the retry.
+      owed(0);
+      const { rpc } = mockSupabase({ existingEntry: true });
+      expect((await post(payment)).status).toBe(200);
+      expect(mocks.employeeFigures).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledWith('record_salary_entry_with_status', expect.objectContaining({ p_request_id: REQUEST }));
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+
+    it('caps a debt repayment taken from salary at the balance, and not one handed to the owner', async () => {
+      const repayment = { action: 'record_entry', clubId: CLUB, employeeId: EMPLOYEE, requestId: REQUEST, date: '2026-12-14', kind: 'loan_repayment', amount: 60_000, comment: '', repaidFrom: 'salary' };
+      owed(50_000);
+      const refused = mockSupabase();
+      const response = await post(repayment);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'PAYMENT_ABOVE_BALANCE', max: 50_000 });
+      expect(recordRpcs(refused.rpc)).toEqual([]);
+
+      const { rpc } = mockSupabase();
+      expect((await post({ ...repayment, repaidFrom: 'owner' })).status).toBe(200);
+      expect(recordRpcs(rpc)).toEqual(['record_employee_loan_repayment_with_status']);
+      expect(mocks.employeeFigures).toHaveBeenCalledOnce();
+    });
+
+    it('refuses with the database\'s own code when the balance cannot be read, and records nothing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mocks.employeeFigures.mockRejectedValue({ code: '42501', message: 'Not authorized for this club payroll.' });
+      const { rpc } = mockSupabase();
+      const response = await post(payment);
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('FORBIDDEN');
+      expect(recordRpcs(rpc)).toEqual([]);
+
+      mocks.employeeFigures.mockRejectedValue(new Error('network down'));
+      const failed = await post(payment);
+      expect(failed.status).toBe(500);
+      expect((await failed.json()).code).toBe('SERVER_ERROR');
+    });
+
+    it('refuses a member without salary editing, or a non-member, as the RPC would (FORBIDDEN), reading nothing of the payroll', async () => {
+      owed(0);
+      // `current_user_can_access_club_feature` is false for both: no salaries feature, or no membership at all.
+      const { rpc } = mockSupabase({ canEdit: false });
+      const response = await post(payment);
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('FORBIDDEN');
+      expect(rpc).toHaveBeenCalledWith('current_user_can_access_club_feature', { p_club_id: CLUB, p_feature_key: 'salaries' });
+      expect(mocks.employeeFigures).not.toHaveBeenCalled();
+      expect(recordRpcs(rpc)).toEqual([]);
+      // A null answer (no row) is no access either.
+      const none = mockSupabase({ canEdit: null });
+      expect((await post({ ...payment, kind: 'loan_repayment', repaidFrom: 'salary', paymentMethod: undefined, paymentSource: undefined })).status).toBe(403);
+      expect(recordRpcs(none.rpc)).toEqual([]);
+    });
+
+    it('maps a failed permission check like any database error, and records nothing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { rpc } = mockSupabase({ accessError: { message: 'connection reset', code: '08006' } });
+      const response = await post(payment);
+      expect(response.status).toBe(500);
+      expect((await response.json()).code).toBe('SERVER_ERROR');
+      expect(mocks.employeeFigures).not.toHaveBeenCalled();
+      expect(recordRpcs(rpc)).toEqual([]);
+    });
+
+    it('checks the permission once and then guards as before for a salary editor', async () => {
+      owed(2_433_652);
+      const { rpc } = mockSupabase({ canEdit: true });
+      expect((await post(payment)).status).toBe(200);
+      expect(rpc.mock.calls.filter(([name]) => name === 'current_user_can_access_club_feature')).toHaveLength(1);
+      expect(mocks.employeeFigures).toHaveBeenCalledOnce();
+    });
+
+    it('lets the RPC refuse an employee the club does not have', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mocks.employeeFigures.mockResolvedValue(null);
+      mockSupabase({ rpcError: { message: 'Employee does not belong to this club.', code: 'P0001' } });
+      expect((await (await post(payment)).json()).code).toBe('NOT_FOUND');
+    });
   });
 
   describe('advances', () => {
@@ -298,7 +436,8 @@ describe('POST /api/salaries', () => {
         expect(response.status).toBe(409);
         expect((await response.json()).code).toBe('LOAN_UNAVAILABLE');
       }
-      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['record_employee_loan_with_status', 'record_employee_loan_repayment_with_status']);
+      // The repayment is taken from salary: the payroll permission check runs before its balance guard (SAL-R39).
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['record_employee_loan_with_status', 'current_user_can_access_club_feature', 'record_employee_loan_repayment_with_status']);
       expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
     });
 
@@ -396,7 +535,7 @@ describe('POST /api/salaries', () => {
       const response = await post({ ...payment, paidFrom: 'reserve' });
       expect(response.status).toBe(409);
       expect((await response.json()).code).toBe('PAID_FROM_UNAVAILABLE');
-      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['record_salary_payment_paid_from_with_status']);
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['current_user_can_access_club_feature', 'record_salary_payment_paid_from_with_status']);
     });
 
     it('maps the reserve and collected-money refusals to stable codes', async () => {

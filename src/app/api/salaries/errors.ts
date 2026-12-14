@@ -32,6 +32,7 @@ export const SALARY_ERROR_CODES = [
   'COLLECTION_FORBIDDEN',
   'COLLECTED_INSUFFICIENT',
   'PAID_FROM_UNAVAILABLE',
+  'PAYMENT_ABOVE_BALANCE',
   'SERVER_ERROR',
 ] as const;
 
@@ -64,6 +65,7 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   COLLECTION_FORBIDDEN: 'Collection access is required to pay from collected money',
   COLLECTED_INSUFFICIENT: 'Collected money holds less than this payment',
   PAID_FROM_UNAVAILABLE: 'Paying from the reserve or collected money needs a database update first',
+  PAYMENT_ABOVE_BALANCE: 'The payment is above the employee\'s balance; record an advance for more',
   SERVER_ERROR: 'Salary change failed',
 };
 
@@ -94,6 +96,7 @@ const STATUS: Record<SalaryErrorCode, number> = {
   COLLECTION_FORBIDDEN: 403,
   COLLECTED_INSUFFICIENT: 409,
   PAID_FROM_UNAVAILABLE: 409,
+  PAYMENT_ABOVE_BALANCE: 409,
   SERVER_ERROR: 500,
 };
 
@@ -135,6 +138,7 @@ export function salaryErrorCode(error: { code?: string | null; message?: string 
   return error.code === 'P0001' ? 'INVALID_VALUES' : 'SERVER_ERROR';
 }
 
-export function salaryErrorResponse(code: SalaryErrorCode) {
-  return Response.json({ error: SALARY_ERROR_TEXT[code], code }, { status: STATUS[code] });
+/** `max`: the most the route allows, sent with `PAYMENT_ABOVE_BALANCE` so the form can name it. */
+export function salaryErrorResponse(code: SalaryErrorCode, details: { max?: number } = {}) {
+  return Response.json({ error: SALARY_ERROR_TEXT[code], code, ...details }, { status: STATUS[code] });
 }

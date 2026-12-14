@@ -2232,6 +2232,8 @@
     "poolBar": "Bar",
     "kpiPoolRequired": "O‘yin klubi, Bar yoki ikkalasini belgilang.",
     "paymentExceedsBalance": "To‘lov balansdan oshmasligi kerak: {max} {currency}. Oldindan to‘lash uchun avans kiriting.",
+    "paymentBalanceCap": "Ko‘pi bilan balans miqdori: {amount}. Ko‘proq kerak bo‘lsa, avans kiriting.",
+    "paymentBalanceCapSwitch": "Avans sifatida kiritish",
     "activate": "Faollashtirish",
     "activated": "Xodim faollashtirildi. Ish haqi va KPI {date} dan hisoblanadi.",
     "activateConfirm": "Tanlangan sanadan boshlab {name} uchun maosh va KPI yana hisoblanadi. Oldingi tarix va to‘lanmagan qoldiq saqlanadi.",
