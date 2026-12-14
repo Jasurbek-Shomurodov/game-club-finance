@@ -5,14 +5,15 @@ import { useTranslations } from 'next-intl';
 import MoneyDetailsPage from '@/components/money-details/MoneyDetailsPage';
 import { reportsHref, type DateRange } from '@/lib/detailLinks';
 import { createClient } from '@/lib/supabase/client';
+import { loadBarTillNow } from '@/lib/usecases/bar';
 import { loadBarMoneyDetails } from '@/lib/usecases/moneyDetails';
-import { loadBarTillNow } from '@/lib/usecases/moneyWhereabouts';
 
 export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { requestedFrom?: string; requestedTo?: string }) {
   const t = useTranslations('dashboard');
 
   // Rows carry keys, not translated text, so switching language never refetches.
-  const loadRows = useCallback(
+  // The headline is the range's totals in one pass (MD-R08), carried beside the rows.
+  const loadDetails = useCallback(
     async (clubId: string, from: string, to: string) => loadBarMoneyDetails(createClient(), clubId, from, to),
     [],
   );
@@ -32,7 +33,7 @@ export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { re
       variant="bar"
       requestedFrom={requestedFrom}
       requestedTo={requestedTo}
-      loadRows={loadRows}
+      loadDetails={loadDetails}
       tillNow={tillNow}
       labels={{
         title: t('barMoneyCalculation'),

@@ -1,14 +1,14 @@
 // Per-day rows for /game-club-money-details and /bar-money-details. Every
-// money figure comes from buildMoneyReport / calculateBarMoney, so the rows add
+// money figure comes from buildMoneyReport / buildBarSummary, so the rows add
 // up to the dashboard headline they explain by construction.
 
 import {
   STOCK_PURCHASE_DEDUCTION_START_DATE,
-  calculateBarMoney,
-  sumStockPurchaseCost,
+  buildBarSummary,
+  stockPurchaseCostOf,
   type BarSalesRow,
   type StockPurchaseCostRow,
-} from './barMoney';
+} from './barSummary';
 import {
   isBarPaidExpense,
   sumGameClubRows,
@@ -16,6 +16,7 @@ import {
   type ExpenseRow,
 } from './dashboardMetrics';
 import { buildMoneyReport } from './moneyReport';
+import { roundMoney } from './roundMoney';
 import { isReservePaidExpense, type ReserveMove } from './reserveMoves';
 
 /** Collected-money buckets; translated at render time so language changes never refetch. */
@@ -50,6 +51,26 @@ export interface MoneyDetailRow {
   deductions: MoneyDetailLine[];
   deductionsTotal: number;
   moneyLeft: number;
+}
+
+/**
+ * A range's headline figures computed over the whole range in one pass (D6),
+ * when they are not the sum of the day rows: the bar's (`buildBarSummary` over
+ * the range), which can differ from the added days by a tiyin.
+ */
+export interface MoneyDetailsTotals {
+  collected: number;
+  /** Collected minus money left, so the headline's two parts add up exactly. */
+  deductions: number;
+  deductionsByKind: Record<MoneyDetailLine['kind'], number>;
+  moneyLeft: number;
+}
+
+/** What a money-details page shows: the day rows, and the range's own totals where the side has them. */
+export interface MoneyDetails {
+  rows: MoneyDetailRow[];
+  /** Absent: the headline adds up the rows (Game Club money). */
+  totals?: MoneyDetailsTotals;
 }
 
 export type MoneyDetailCashRow = DailyCashRow;
@@ -197,8 +218,9 @@ export function buildGameClubMoneyDetailRows(
 
 /**
  * One row per day with bar sales against qualifying stock purchases and
- * bar-paid expenses. `moneyLeft` follows `calculateBarMoney`, so the rows sum
- * to the dashboard's bar money left for the same range.
+ * bar-paid expenses. Each day's figures are `buildBarSummary` over that day's
+ * rows (the period rule); added up they can miss the range's bar money left
+ * by a tiyin, so the page's headline is `buildBarMoneyDetails`' range totals.
  */
 export function buildBarMoneyDetailRows(
   stockRows: MoneyDetailStockRow[],
@@ -214,25 +236,25 @@ export function buildBarMoneyDetailRows(
   );
   // The reserve's own purchases took no Bar money (156); money put into it left the Bar.
   const barExpensesByDate = groupByDate(expenseRows.filter((row) => isBarPaidExpense(row) && !isReservePaidExpense(row)));
-  const reserved = reservedByDate(reserveMoves, 'bar');
+  const reserveMovesByDate = groupByDate(reserveMoves.filter((move) => move.source === 'bar'));
   const dates = Array.from(new Set([
     ...stockByDate.keys(),
     ...purchasesByDate.keys(),
     ...barExpensesByDate.keys(),
-    ...reserved.keys(),
+    ...reserveMovesByDate.keys(),
   ])).sort((a, b) => a.localeCompare(b));
 
   return dates.map((date) => {
     const dayPurchases = purchasesByDate.get(date) ?? [];
     const dayExpenses = barExpensesByDate.get(date) ?? [];
-    const barMoney = calculateBarMoney(stockByDate.get(date) ?? [], dayPurchases);
-    const barExpenses = dayExpenses.reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+    const dayReserveMoves = reserveMovesByDate.get(date) ?? [];
+    const bar = buildBarSummary({ stockRows: stockByDate.get(date) ?? [], purchaseRows: dayPurchases, expenseRows: dayExpenses, reserveMoves: dayReserveMoves });
     const deductions: MoneyDetailLine[] = [
       ...dayPurchases.map((row): MoneyDetailLine => ({
         kind: 'purchase',
         name: row.product_name ?? row.comment ?? null,
         quantity: Number(row.quantity ?? 0),
-        amount: sumStockPurchaseCost([row]),
+        amount: stockPurchaseCostOf(row),
       })),
       ...dayExpenses.map((row): MoneyDetailLine => ({
         kind: 'expense',
@@ -240,17 +262,39 @@ export function buildBarMoneyDetailRows(
         comment: row.comment,
         amount: Number(row.amount ?? 0),
       })),
-      ...reserveLines(reserved.get(date) ?? 0),
+      ...reserveLines(bar.reserveNet),
     ];
-    const intoReserve = reserved.get(date) ?? 0;
 
     return {
       date,
-      collected: [{ key: 'barSales', amount: barMoney.barSales }],
-      collectedTotal: barMoney.barSales,
+      collected: [{ key: 'barSales', amount: bar.sales }],
+      collectedTotal: bar.sales,
       deductions,
-      deductionsTotal: barMoney.stockPurchaseCost + barExpenses + intoReserve,
-      moneyLeft: barMoney.barMoney - barExpenses - intoReserve,
+      deductionsTotal: bar.purchases + bar.paidByBar + bar.reserveNet,
+      moneyLeft: bar.moneyLeft,
     };
   });
+}
+
+/**
+ * The bar money details of a range: the day rows, and the headline totals as
+ * `buildBarSummary` over the whole range's rows in one pass (D6), so the
+ * headline is the Dashboard's and Reports' bar money left to the tiyin.
+ */
+export function buildBarMoneyDetails(
+  stockRows: MoneyDetailStockRow[],
+  purchaseRows: MoneyDetailPurchaseRow[],
+  expenseRows: MoneyDetailExpenseRow[],
+  reserveMoves: readonly ReserveMove[] = [],
+): Required<MoneyDetails> {
+  const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves });
+  return {
+    rows: buildBarMoneyDetailRows(stockRows, purchaseRows, expenseRows, reserveMoves),
+    totals: {
+      collected: bar.sales,
+      deductions: roundMoney(bar.sales - bar.moneyLeft),
+      deductionsByKind: { purchase: bar.purchases, expense: bar.paidByBar, reserve: bar.reserveNet },
+      moneyLeft: bar.moneyLeft,
+    },
+  };
 }

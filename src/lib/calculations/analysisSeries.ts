@@ -11,11 +11,13 @@ import {
 import type { AvailableMoneyByMonth } from './availableMoney';
 import {
   OTHER_CATEGORY,
+  barSummariesBy,
   buildDailyAnalysis,
   type AnalysisLedgers,
   type CategoryAmount,
   type MonthlyAnalysisRow,
 } from './financialAnalysis';
+import { roundMoney } from './roundMoney';
 
 /**
  * Time series behind the overall analysis charts. Every series is built from
@@ -156,8 +158,6 @@ export function buildPeriodSeries(
     row.end = day.date;
     row.gameClubIncome += day.gameClubIncome;
     row.gameClubSpent += day.gameClubExpenses;
-    row.barSales += day.barSales;
-    row.barSpent += day.barCost + day.barExpenses;
     const split = sources.get(day.date);
     if (split) {
       row.computers += split.computers;
@@ -166,14 +166,27 @@ export function buildPeriodSeries(
     }
   }
 
+  // The bucket's bar figures: `buildBarSummary` once over the bucket's rows (D6), so a month's
+  // bar left is the month's bar profit; spent is what sales lost to reach it.
+  const bars = barSummariesBy(range, ledgers, (date) => periodStart(date, granularity));
   let gameClubRunning = 0;
   let barRunning = 0;
   return Array.from(buckets.values()).map((row) => {
     const gameClubLeft = row.gameClubIncome - row.gameClubSpent;
-    const barLeft = row.barSales - row.barSpent;
+    const bar = bars.get(row.period);
+    const barSales = bar?.sales ?? 0;
+    const barLeft = bar?.profit ?? 0;
     gameClubRunning += gameClubLeft;
     barRunning += barLeft;
-    return { ...row, gameClubLeft, barLeft, gameClubCumulative: gameClubRunning, barCumulative: barRunning };
+    return {
+      ...row,
+      gameClubLeft,
+      barSales,
+      barSpent: roundMoney(barSales - barLeft),
+      barLeft,
+      gameClubCumulative: gameClubRunning,
+      barCumulative: barRunning,
+    };
   });
 }
 
@@ -432,11 +445,16 @@ export function buildMonthForecast(businessToday: string, ledgers: AnalysisLedge
     side === 'gameClub' ? row.gameClubExpenses : side === 'bar' ? row.barExpenses : 0
   );
   const spentOf = (side: ForecastSide, row: (typeof current)[number]) => costOf(side, row) + expensesOf(side, row);
+  // The bar's month so far and last month: `buildBarSummary` once over each stretch (D6), not a sum of rounded days.
+  const wholeMonth = () => 'month';
+  const barNow = barSummariesBy(range, ledgers, wholeMonth).get('month');
+  const barBefore = barSummariesBy(lastRange, ledgers, wholeMonth).get('month');
   const sideForecast = (side: ForecastSide): SideForecast => {
     const total = (pick: (row: (typeof current)[number]) => number) => current.reduce((sum, row) => sum + pick(row), 0);
-    const incomeToDate = total((row) => incomeOf(side, row));
-    const costToDate = total((row) => costOf(side, row));
-    const expensesToDate = total((row) => expensesOf(side, row));
+    const bar = side === 'bar';
+    const incomeToDate = bar ? barNow?.sales ?? 0 : total((row) => incomeOf(side, row));
+    const costToDate = bar ? barNow?.goodsCost ?? 0 : total((row) => costOf(side, row));
+    const expensesToDate = bar ? barNow?.expenses ?? 0 : total((row) => expensesOf(side, row));
     const daysCounted = incomeToDate > 0 ? dayCounts[side === 'bar' ? 'bar' : 'gameClub'] : 0;
     const projectable = daysCounted >= MIN_PROJECTION_DAYS;
     const scale = projectable ? length / daysCounted : 0;
@@ -444,11 +462,11 @@ export function buildMonthForecast(businessToday: string, ledgers: AnalysisLedge
     return {
       daysCounted,
       incomeToDate,
-      profitToDate: incomeToDate - costToDate - expensesToDate,
+      profitToDate: bar ? barNow?.profit ?? 0 : incomeToDate - costToDate - expensesToDate,
       projectedIncome,
       projectedProfit: projectedIncome === null ? null : projectedIncome - Math.round(costToDate * scale) - expensesToDate,
-      lastMonthIncome: previous.reduce((total, row) => total + incomeOf(side, row), 0),
-      lastMonthProfit: previous.reduce((total, row) => total + incomeOf(side, row) - spentOf(side, row), 0),
+      lastMonthIncome: bar ? barBefore?.sales ?? 0 : previous.reduce((total, row) => total + incomeOf(side, row), 0),
+      lastMonthProfit: bar ? barBefore?.profit ?? 0 : previous.reduce((total, row) => total + incomeOf(side, row) - spentOf(side, row), 0),
     };
   };
   const gameClub = sideForecast('gameClub');

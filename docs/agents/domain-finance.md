@@ -152,6 +152,39 @@ Accounting profit and available cash answer different questions:
 barCashLeft = barSales - qualifyingStockPurchaseCost - barExpenses
 ```
 
+## Bar: three figures
+
+The bar has three figures, each with one definition and one home
+(`buildBarSummary` in `src/lib/calculations/barSummary.ts`, loaded by
+`loadBarSummary` in `src/lib/usecases/bar.ts`; docs/plans/one-bar-use-case.md):
+
+```text
+bar profit           = sales - cost of goods sold - bar expenses (every one paid from bar money)
+bar left for period  = sales - stock bought (from 2026-07-02) - expenses the bar paid
+                       - the bar's net deposits into the reserve
+in the bar till now  = get_collection_balances(club, today).bar.till   -- since 2026-07-01, not the period
+```
+
+"Expenses the bar paid" leave out the ones the owner reserve paid (sums or
+dollars, 156). The two period figures differ only by these lines, the
+bridge `buildBarSummary` returns (each line rounded, a tiyin of residue put
+into the largest line, so the lines add up to money left exactly):
+
+```text
+bar profit
+- (stock bought - cost of goods sold)     stockNotSold (or soldFromEarlierStock when positive)
++ bar expenses the reserve paid           reservePaidExpenses
++ what collected bar money paid           collectedPaid (till rule only, below)
+- the bar's net deposits into the reserve reserveNet
+= bar left for the period
+```
+
+A day is the same function over the day's rows. Reports' day bar left
+(REP-R89) uses its till rule (`tillOnly`): what collected bar money paid,
+expenses and stock, never left the till, so it is not taken off that day's
+money left. Every other surface counts it, as bar money spent. The bar
+primitives in `barMoney.ts` are imported only by `barSummary.ts` (guard R5).
+
 ## Owner available money
 
 `src/lib/calculations/availableMoney.ts` calculates independent monthly and

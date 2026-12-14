@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { sumBarSales, type BarSalesRow } from '../../calculations/barMoney';
+import { buildBarSummary, type BarSalesRow } from '../../calculations/barSummary';
 import {
   calculateGameClubDayByPaymentMethod,
   type DailyCashRow,
@@ -40,7 +40,7 @@ export function summarizeOwnerBotDay(rows: OwnerBotDayRows): OwnerBotDay {
       calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows, rows.exchangeRows ?? []),
       rows.enabledPaymentMethods,
     ),
-    barSales: sumBarSales(rows.stockRows),
+    barSales: buildBarSummary({ stockRows: rows.stockRows }).sales,
   };
 }
 

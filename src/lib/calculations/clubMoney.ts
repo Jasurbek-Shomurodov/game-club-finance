@@ -1,4 +1,4 @@
-import { calculateBarMoney, calculateBarMoneyLeft, type BarSalesRow, type StockPurchaseCostRow } from './barMoney';
+import { buildBarSummary, type BarSalesRow, type StockPurchaseCostRow } from './barSummary';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import { roundMoneyFields } from './roundMoney';
 
@@ -76,8 +76,8 @@ export interface ClubMoney {
   /** Accounting result: sales minus cost of goods sold minus bar expenses. */
   barProfit: number;
   /**
-   * Bar cash left (`calculateBarMoneyLeft`): sales minus stock purchases, the
-   * expenses the bar paid and its net deposits into the owner reserve.
+   * Bar cash left (`buildBarSummary`'s `moneyLeft`): sales minus stock purchases,
+   * the expenses the bar paid and its net deposits into the owner reserve.
    */
   barMoneyLeft: number;
   /** Every expense, whichever side paid it; for expense-category breakdowns only, never a club + bar figure. */
@@ -119,8 +119,8 @@ export function buildClubMoney({
   expenseRows,
   reserveMoves = [],
 }: ClubMoneyRows): ClubMoney {
-  const bar = calculateBarMoney(stockRows, purchaseRows);
-  const barCost = stockRows.reduce((sum, row) => sum + Number(row.bar_cost ?? 0), 0);
+  // Every bar figure from the one bar function (docs/plans/one-bar-use-case.md), already rounded.
+  const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves });
   const totalExpenses = sumAmounts(expenseRows);
   const barExpenses = sumAmounts(expenseRows, isBarPaidExpense);
   const gameClubExpenses = totalExpenses - barExpenses;
@@ -135,14 +135,14 @@ export function buildClubMoney({
     gameClubProfit: gameClubIncome - gameClubExpenses,
     gameClubMoneyLeft: collected + debtPaymentsCollected - gameClubExpenses
       + reservePaidGameClub - reservedNetBy(reserveMoves, 'game_club'),
-    barSales: bar.barSales,
-    barCost,
+    barSales: bar.sales,
+    barCost: bar.goodsCost,
     barUnitsSold: stockRows.reduce((sum, row) => sum + Number(row.sold_quantity ?? 0), 0),
     barGrossProfit: stockRows.reduce((sum, row) => sum + Number(row.bar_profit ?? 0), 0),
-    stockPurchaseCost: bar.stockPurchaseCost,
-    barExpenses,
-    barProfit: bar.barSales - barCost - barExpenses,
-    barMoneyLeft: calculateBarMoneyLeft(bar.barMoney, expenseRows, reserveMoves),
+    stockPurchaseCost: bar.purchases,
+    barExpenses: bar.expenses,
+    barProfit: bar.profit,
+    barMoneyLeft: bar.moneyLeft,
     totalExpenses,
   }, CLUB_MONEY_FIELDS);
 }

@@ -7,6 +7,11 @@ import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
 import { isMoneyDay } from '@/lib/calculations/closeoutDays';
 import { buildDebtsPeriodView } from '@/lib/calculations/debtPeriod';
 import { buildDebtsView, calculateOutstandingDebtsAsOf, debtsOpenAsOf } from '@/lib/calculations/debtsView';
+import { buildFinancialAnalysis, ledgersInRange, type FinancialAnalysis } from '@/lib/calculations/financialAnalysis';
+import { buildBarSummary } from '@/lib/calculations/barSummary';
+import { buildClubMoney } from '@/lib/calculations/clubMoney';
+import { buildBarMoneyDetails, type MoneyDetails } from '@/lib/calculations/moneyDetails';
+import { summarizeMoneyDetailRows } from '@/lib/calculations/moneyDetailsSummary';
 import { moneySourceHeld, type MoneySourceHoldings } from '@/lib/calculations/moneySourceHeld';
 import { buildCollectedView, buildPeriodMoneyWhereabouts, type MoneyWhereaboutsView } from '@/lib/calculations/moneyWhereaboutsView';
 import { barShareReadDates, collectedHeldByLine, collectedHeldForMonth, type CollectedHeldByLine } from '@/lib/calculations/ownerWithdrawalPools';
@@ -18,6 +23,7 @@ import { buildOwnerProfitHistory, buildOwnerProfitMonth, type OwnerProfitHistory
 import { withdrawnBySourceForMonth } from '@/lib/calculations/ownerProfitSnapshot';
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { fetchSalaryLedger } from '@/lib/repositories/salaries';
+import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { fetchCommandSearchData } from '@/lib/supabase/commandSearch';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
@@ -30,9 +36,11 @@ import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/
 import { fetchOwnerBotDayOn } from '@/lib/telegram/ownerBot/day';
 import type { OwnerBotDay } from '@/lib/telegram/ownerBot/texts';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
+import { loadBarSummary, type ClubBarSummary } from './bar';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
 import { loadProductSales, loadPurchaseSpendingRows } from './inventory';
+import { loadBarMoneyDetails } from './moneyDetails';
 import { loadMoneyReport, withMoneyReportAuthors } from './moneyReport';
 import { loadMoneySourceHoldings } from './moneySources';
 import { loadOwnerProfit } from './ownerProfit';
@@ -94,6 +102,12 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * Daily Report and the Dashboard's day sheet, each method's net Reports' day
  * (D2: the day's exchanges counted). The month's salaries: the Salaries page's
  * paid and loans, and Telegram's "Зарплаты за месяц" and loans line (D1).
+ * The bar (docs/plans/one-bar-use-case.md): bar profit, bar left for the
+ * month and "In the bar till now" from the one use case (`loadBarSummary`)
+ * against every surface that shows them, the bar money details page
+ * (`loadBarMoneyDetails`, its headline as the page shows it) and Financial
+ * Analysis (`fetchAnalysisLedgers`, `buildFinancialAnalysis`) among them, and
+ * its bridge from profit to money left.
  * A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
@@ -224,6 +238,12 @@ interface Surfaces {
   telegramPurchaseDay: DailyFinanceReportInput;
   /** The employee's figures as the Salaries page computes them (card, record form) and as /api/salaries reads them for its guard. */
   salaryEmployee: { page: SalaryEmployeeFigures; route: SalaryEmployeeFigures | null };
+  /** The one bar use case for November and the bar till today (`loadBarSummary`). */
+  bar: ClubBarSummary;
+  /** The bar money details page's rows and range totals for November (`loadBarMoneyDetails`). */
+  barMoneyDetails: Required<MoneyDetails>;
+  /** Financial Analysis of November as its page builds it (`fetchAnalysisLedgers`, `ledgersInRange`, `buildFinancialAnalysis`). */
+  analysis: FinancialAnalysis;
 }
 
 let club: AgreementClub;
@@ -345,6 +365,12 @@ beforeAll(async () => {
   if (!ownerProfitCollected) throw new Error('Owner Profit has no collected money for the month');
   const kpiBase = ledger.monthlyProfit.find((row) => row.period_month.startsWith(MONTH));
   if (!dashboard || !kpiBase) throw new Error('a surface returned nothing for the seeded month');
+  // The bar: its one use case, the bar money details page and Financial Analysis.
+  const [bar, barMoneyDetails, analysisLedgers] = await Promise.all([
+    loadBarSummary(member, clubId, RANGE, BUSINESS_DATE),
+    loadBarMoneyDetails(member, clubId, RANGE.from, RANGE.to),
+    fetchAnalysisLedgers(member, clubId, RANGE),
+  ]);
   // What the Monthly Report page reads and shows (useMonthlyReport), and the Daily Report (useDailyReport) of each of its days.
   const monthly = await loadMonthlyReport(member, clubId, RANGE);
   const dailyReports = await Promise.all(monthly.days.map((day) => loadDailyReport(member, clubId, day.date)));
@@ -436,6 +462,9 @@ beforeAll(async () => {
       // The route's payment guard (SAL-R39) on the business date: 17:00 in Tashkent on 30 November.
       route: await loadSalaryEmployeeFiguresToday(member, clubId, overview.employees[0].id, { now: new Date(`${BUSINESS_DATE}T12:00:00Z`) }),
     },
+    bar,
+    barMoneyDetails,
+    analysis: buildFinancialAnalysis(RANGE, ledgersInRange(analysisLedgers, RANGE)),
   };
 }, 60_000);
 
@@ -455,6 +484,8 @@ const reportsDay = (report: MoneyReport, date: string) => report.days.find((day)
  * difference still fails here.
  */
 const shown = (amount: number | undefined) => Math.round(Number(amount) * 100) / 100;
+/** The bar money details page's headline as the page shows it: the range's totals in one pass (MD-R08). */
+const barMoneyDetailsHeadline = () => summarizeMoneyDetailRows(s.barMoneyDetails.rows, undefined, s.barMoneyDetails.totals);
 const sumOf = (rows: readonly { remaining?: unknown; remaining_amount?: unknown; remainingAmount?: unknown }[]) =>
   rows.reduce<number>((sum, row) => sum + Number(row.remaining ?? row.remaining_amount ?? row.remainingAmount ?? 0), 0);
 /** The Dashboard's day sheet (DashboardDayDetails) of a day of the month. */
@@ -503,6 +534,8 @@ describe('one club, every surface (level 2)', () => {
         ownerProfitEarned: s.ownerMonth.bar.earned,
         kpiBase: s.kpiBase.bar_earned,
         monthlyReport: s.monthlyReport.barCashLeft,
+        barSummary: s.bar.period.moneyLeft,
+        barMoneyDetails: barMoneyDetailsHeadline().moneyLeft,
       },
     },
     {
@@ -516,6 +549,9 @@ describe('one club, every surface (level 2)', () => {
         // Products and Stock Purchase (loadProductSales), the assistant's product_sales table.
         productSales: salesSum('bar_income'),
         assistantProductSales: columnSum(s.assistantProductSales, 'barSales'),
+        barSummary: s.bar.period.sales,
+        barMoneyDetails: barMoneyDetailsHeadline().collected,
+        financialAnalysis: s.analysis.totals.barSales,
       },
     },
     {
@@ -528,7 +564,14 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Bar profit in the month',
-      values: { assistant: summary('barProfit'), dashboard: s.dashboard.barProfit, telegram: s.telegram.monthBarProfit, monthlyReport: s.monthlyReport.barProfit },
+      values: {
+        assistant: summary('barProfit'),
+        dashboard: s.dashboard.barProfit,
+        telegram: s.telegram.monthBarProfit,
+        monthlyReport: s.monthlyReport.barProfit,
+        barSummary: s.bar.period.profit,
+        financialAnalysis: s.analysis.indicators.bar.left,
+      },
     },
     {
       figure: 'Game Club income in the month',
@@ -557,7 +600,7 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Bar expenses in the month',
-      values: { reports: s.reports.barExpenses, dashboard: s.dashboard.barExpenses, monthlyReport: s.monthlyReport.barExpenses },
+      values: { reports: s.reports.barExpenses, dashboard: s.dashboard.barExpenses, monthlyReport: s.monthlyReport.barExpenses, barSummary: s.bar.period.expenses },
     },
     {
       figure: 'Bar cost of goods sold in the month',
@@ -566,6 +609,7 @@ describe('one club, every surface (level 2)', () => {
         monthlyReport: s.monthlyReport.barCost,
         productSales: salesSum('bar_cost'),
         assistantProductSales: columnSum(s.assistantProductSales, 'barCost'),
+        barSummary: s.bar.period.goodsCost,
       },
     },
     ...([[PURCHASE_DAY, 'telegramPurchaseDay', 'ownerBotMessage'], [EXCHANGE_DAY, 'telegramExchangeDay', 'ownerBotMessageExchangeDay']] as const).flatMap(([day, telegram, ownerBot]) => [
@@ -610,6 +654,8 @@ describe('one club, every surface (level 2)', () => {
         monthlyReport: s.monthlyReport.stockPurchaseCost,
         stockPurchase: s.purchaseSpendingMonth.total,
         stockPurchaseByMonth: s.purchaseSpendingMonth.byMonth.find((group) => group.key === MONTH)?.total ?? 0,
+        barSummary: s.bar.period.purchases,
+        barMoneyDetails: barMoneyDetailsHeadline().deductionsByKind.purchase,
       },
     },
     {
@@ -735,6 +781,7 @@ describe('one club, every surface (level 2)', () => {
         reportsWithTheAdmin: s.reportsWhereabouts.till.bar!,
         balances: s.balances.bar.till,
         salaryForm: moneySourceHeld('bar', 'cash', s.expenseForm, { barTill: true })!,
+        barSummary: s.bar.tillNow!,
       },
     },
     {
@@ -1111,5 +1158,69 @@ describe('closed decisions on the same club (docs/plans/close-known-differences.
       .map((day) => ({ ...day, income: null, debtsWritten: null, activities: day.activities.length }));
     expect(days(s.assistantReport)).toEqual(days(s.reports));
     expect(s.assistantReport.usd).toBe(s.reports.usd);
+  });
+});
+
+describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)', () => {
+  it("every surface's bar profit is loadBarSummary's", () => {
+    const surfaces = {
+      dashboard: s.dashboard.barProfit,
+      monthlyReport: s.monthlyReport.barProfit,
+      financialAnalysis: s.analysis.indicators.bar.left,
+      telegram: s.telegram.monthBarProfit,
+      assistant: summary('barProfit'),
+    };
+    for (const [surface, profit] of Object.entries(surfaces)) expect(profit, surface).toBe(s.bar.period.profit);
+    // 504 000 sales - 246 999.99 cost of goods sold - 40 000 bar expenses (the pinned figure).
+    expect(s.bar.period.profit).toBe(217_000.01);
+  });
+
+  it("every surface's bar left for the month is loadBarSummary's, owner profit's earned (SQL) included", () => {
+    const surfaces = {
+      dashboard: s.dashboard.barIncome,
+      reports: s.reports.barLeft,
+      barMoneyDetails: barMoneyDetailsHeadline().moneyLeft,
+      monthlyReport: s.monthlyReport.barCashLeft,
+      ownerProfitEarned: s.ownerMonth.bar.earned,
+      telegram: s.telegram.barMoneyLeft,
+      assistant: moneyLine('bar').left,
+    };
+    for (const [surface, left] of Object.entries(surfaces)) expect(left, surface).toBe(s.bar.period.moneyLeft);
+    expect(s.bar.period.moneyLeft).toBe(144_000.1);
+  });
+
+  it('the bar money details headline is the range in one pass, not the sum of the rounded days (MD-R08)', () => {
+    // Two days of 2 000 bar sales and one unit bought at 1 000.7549: each day 999.25 left, the range 1 998.49.
+    const twoDays = {
+      stockRows: [{ date: '2026-11-01', bar_income: 2_000, bar_cost: 0 }, { date: '2026-11-02', bar_income: 2_000, bar_cost: 0 }],
+      purchaseRows: ['2026-11-01', '2026-11-02'].map((date) => ({ date, quantity: 1, cost_price: 1_000.7549, comment: null })),
+      expenseRows: [],
+    };
+    const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows);
+    const headline = summarizeMoneyDetailRows(details.rows, undefined, details.totals).moneyLeft;
+    expect(details.rows.map((row) => row.moneyLeft)).toEqual([999.25, 999.25]);
+    expect(headline).toBe(1_998.49);
+    expect(headline).toBe(buildClubMoney({ collected: 0, ...twoDays }).barMoneyLeft);
+    expect(headline).toBe(buildBarSummary(twoDays).moneyLeft);
+  });
+
+  it('"In the bar till now" is loadBarSummary\'s on Reports and the bar money details page', () => {
+    expect(s.bar.tillNow).not.toBeNull();
+    expect(s.reportsBarTill).toBe(s.bar.tillNow);
+    expect(s.barMoneyDetailsTillNow).toBe(s.bar.tillNow);
+  });
+
+  it('the bridge goes from bar profit to bar left for the month, its lines adding up exactly', () => {
+    const { bridge, profit, moneyLeft } = s.bar.period;
+    expect(bridge[0]).toEqual({ key: 'profit', amount: profit });
+    expect(bridge[bridge.length - 1]).toEqual({ key: 'moneyLeft', amount: moneyLeft });
+    const tiyin = (amount: number) => Math.round(amount * 100);
+    expect(bridge.slice(0, -1).reduce((sum, line) => sum + tiyin(line.amount), 0)).toBe(tiyin(moneyLeft));
+    // 319 999.90 of stock bought against 246 999.99 of goods sold: 72 999.91 still on the shelf.
+    expect(bridge).toEqual([
+      { key: 'profit', amount: 217_000.01 },
+      { key: 'stockNotSold', amount: -72_999.91 },
+      { key: 'moneyLeft', amount: 144_000.1 },
+    ]);
   });
 });

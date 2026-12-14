@@ -42,7 +42,10 @@ import {
  * `usecases/telegramReportFigures.ts`. The helpers they call did not move.
  * Three lines follow the owner's decisions since (docs/plans/close-known-differences.md),
  * each marked: the month's salaries (D1), the day's exchanges (D2) and the
- * stock value's basis (D3).
+ * stock value's basis (D3). The bar's profit keeps its old formula (sales -
+ * cost of goods - bar expenses, over parts already rounded); the report takes
+ * it from the one bar function, rounded once (D6, docs/plans/one-bar-use-case.md),
+ * so the golden test compares those two fields to the tiyin.
  */
 
 export function oldBuildDailyFinanceReportInput(rows: DailyFinanceReportRows): DailyFinanceReportInput {

@@ -241,6 +241,7 @@ file imports anything from a `__tests__` folder):
 | R2 | an API route reads a finance ledger table (`.from(<ledger>).select(`) itself (no allowance: the routes' lookups around their writes are in `src/lib/repositories/entryLookups.ts`) |
 | R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `collectedOutOfTillOn`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `debtsStillOwed`, `calculateOutstandingDebtsAsOf`, `buildInventoryValue`, `lowStockAlertCount`, `buildOwnerProfitBalances`, `buildMoneyWhereabouts`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
+| R5 | a bar primitive (`calculateBarMoney`, `calculateBarMoneyLeft`, `sumBarSales`, `sumStockPurchaseCost`) is imported anywhere but `src/lib/calculations/barSummary.ts` (no allowance) |
 
 Slice 9 closed the ratchet. Writes stay where they are: `R1_WRITES` lists
 each page's or module's own saves (inserts, updates, upserts, deletes and
@@ -268,11 +269,22 @@ palette's reader) and `salaryCashOutForMonth` (the salary overview's
 **ESLint.** `eslint.config.mjs` flags the same things in the editor, with the
 guard's exceptions: a `.from(...).select(...)` chain or a read RPC
 (`get_*`, `count_*`, `list_*`, `current_*`) outside the repository layer
-(`no-restricted-syntax`), and an import of an R3 figure function from a
-`calculations/` module outside the use cases and formulas
-(`no-restricted-imports`). The guard stays the full check (it also sees
+(`no-restricted-syntax`), an import of an R3 figure function from a
+`calculations/` module outside the use cases and formulas, and an import of
+an R5 bar primitive anywhere but `barSummary.ts` (`no-restricted-imports`). The guard stays the full check (it also sees
 reads the lint selectors cannot, such as a query built over several
 statements).
+
+**The bar.** `src/lib/calculations/barSummary.ts` (`buildBarSummary`) is the
+one home of every bar figure of a period or a day: sales, cost of goods,
+expenses, profit, purchases, what the bar paid, the reserve's part, money
+left and the bridge from profit to money left (`docs/agents/domain-finance.md`,
+"Bar: three figures"). `buildClubMoney`, `buildMoneyReport` (period and
+days), the bar money details' days, Financial Analysis' days and flows, the
+Telegram figures, the owner bot, the assistant and the owner profit fallback
+take their bar figures from it. `src/lib/usecases/bar.ts` (`loadBarSummary`,
+`loadBarTillNow`) loads a period's summary and "In the bar till now"
+(re-exported from `moneyWhereabouts.ts` for Reports' reads).
 
 **Money details.** `src/lib/repositories/moneyDetails.ts` reads the rows
 behind Game Club money and Bar money details (`get_finance_report_snapshot`

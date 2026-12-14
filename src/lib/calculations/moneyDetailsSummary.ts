@@ -1,8 +1,10 @@
-// Range-level figures for the money-details pages, built only from the per-day
-// rows so the summary always agrees with the days listed under it.
+// Range-level figures for the money-details pages. The headline (collected,
+// deductions, money left) adds up the per-day rows unless the side computed its
+// range in one pass (`MoneyDetailsTotals`, the bar's); the day figures (best,
+// weakest, per-day mean, collected per day) always come from the rows.
 
 import { calculateAverageDailyIncome, getAverageIncomeDayCounts } from './dashboardMetrics';
-import type { MoneyDetailLine, MoneyDetailRow } from './moneyDetails';
+import type { MoneyDetailLine, MoneyDetailRow, MoneyDetailsTotals } from './moneyDetails';
 
 export interface MoneyDetailsSummary {
   collected: number;
@@ -12,7 +14,7 @@ export interface MoneyDetailsSummary {
   moneyLeft: number;
   /** Share of collected money that stayed (0–100), null when nothing was collected. */
   keptPercent: number | null;
-  /** Mean money left per listed day; 0 for an empty range. */
+  /** Mean money left per listed day (from the rows); 0 for an empty range. */
   averagePerDay: number;
   /**
    * Collected money per day by the dashboard's rule (getAverageIncomeDayCounts):
@@ -30,6 +32,8 @@ export function summarizeMoneyDetailRows(
   rows: readonly MoneyDetailRow[],
   /** The page's range and side; without it `collectedPerDay` is 0. */
   period?: { range: { from: string; to: string }; side: 'game_club' | 'bar' },
+  /** The range's own totals (the bar's, one pass over the range): they replace the rows' sums in the headline. */
+  totals?: MoneyDetailsTotals,
 ): MoneyDetailsSummary {
   let collected = 0;
   let deductions = 0;
@@ -49,12 +53,14 @@ export function summarizeMoneyDetailRows(
     maxAbsDay = Math.max(maxAbsDay, Math.abs(row.moneyLeft));
   }
 
+  const headline = totals ?? { collected, deductions, deductionsByKind, moneyLeft };
   return {
-    collected,
-    deductions,
-    deductionsByKind,
-    moneyLeft,
-    keptPercent: collected > 0 ? Math.round((moneyLeft / collected) * 100) : null,
+    collected: headline.collected,
+    deductions: headline.deductions,
+    deductionsByKind: headline.deductionsByKind,
+    moneyLeft: headline.moneyLeft,
+    keptPercent: headline.collected > 0 ? Math.round((headline.moneyLeft / headline.collected) * 100) : null,
+    // The mean of the listed days.
     averagePerDay: rows.length ? Math.round(moneyLeft / rows.length) : 0,
     collectedPerDay: period ? collectedPerDay(rows, period.range, period.side) : 0,
     best,

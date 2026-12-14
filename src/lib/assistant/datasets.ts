@@ -188,7 +188,7 @@ export function dailyTable(rows: DailyAnalysisRow[], cashRows: readonly DailyCas
       barSales: row.barSales,
       barCost: row.barCost,
       barExpenses: row.barExpenses,
-      barProfit: row.barSales - row.barCost - row.barExpenses,
+      barProfit: row.barProfit,
     })),
   };
 }

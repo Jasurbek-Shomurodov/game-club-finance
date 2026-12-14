@@ -262,7 +262,8 @@ describe('money details golden test: the use cases read and build what the pages
     for (let seed = 1; seed <= 200; seed += 1) {
       const period = generate(seed);
       const old = await runOn(period, (db) => oldBarLoadRows(() => db)(CLUB, period.from, period.to));
-      const next = await runOn(period, (db) => loadBarMoneyDetails(db, CLUB, period.from, period.to));
+      // The rows; the headline's range totals (MD-R08) are new since the oracle and pinned in agreement.test.ts.
+      const next = await runOn(period, async (db) => (await loadBarMoneyDetails(db, CLUB, period.from, period.to)).rows);
       expect(next, `seed ${seed}`).toEqual(old);
       outcomes.add('ok' in old.outcome ? `ok:${period.snapshotMode}` : 'threw');
     }

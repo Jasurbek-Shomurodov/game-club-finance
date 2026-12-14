@@ -6,7 +6,7 @@
 
 import { isBarPaidExpense } from './dashboardMetrics';
 import { isReservePaidExpense } from './reserveMoves';
-import { sumStockPurchaseCost, type StockPurchaseCostRow } from './barMoney';
+import { buildBarSummary, type StockPurchaseCostRow } from './barSummary';
 
 /** Days between two ISO dates (UTC arithmetic, so no daylight-saving drift). */
 function dayIndex(iso: string): number {
@@ -216,7 +216,7 @@ export const BAR_STOCK_PURCHASES_KEY = 'stock_purchases';
 
 /**
  * Where bar money went, largest first: its stock purchases (the cost the bar's
- * money left already deducts, `sumStockPurchaseCost`) as one
+ * money left already deducts, `buildBarSummary`'s `purchases`) as one
  * `BAR_STOCK_PURCHASES_KEY` slice, then the bar's expenses by category. Bar
  * purchases the reserve paid count, as on the Game Club donut, so the slices
  * are the bar's accounting spending.
@@ -225,7 +225,7 @@ export function barSpendingByCategory(
   expenses: Parameters<typeof expenseTotalsByCategory>[0],
   stockPurchases: StockPurchaseCostRow[],
 ): Array<{ category: string; value: number }> {
-  const stock = sumStockPurchaseCost(stockPurchases);
+  const stock = buildBarSummary({ purchaseRows: stockPurchases }).purchases;
   return [
     ...(stock > 0 ? [{ category: BAR_STOCK_PURCHASES_KEY, value: stock }] : []),
     ...expenseTotalsByCategory(expenses, 'bar', { includeReservePaid: true }),

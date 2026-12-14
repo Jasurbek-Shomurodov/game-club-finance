@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  buildBarMoneyDetailRows,
+  buildBarMoneyDetails,
   buildGameClubMoneyDetailRows,
   type MoneyDetailPaymentMethod,
   type MoneyDetailRow,
+  type MoneyDetails,
 } from '@/lib/calculations/moneyDetails';
 import { fetchBarMoneyDetailLedgers, fetchGameClubMoneyDetailLedgers } from '@/lib/repositories/moneyDetails';
 
@@ -33,13 +34,17 @@ export async function loadGameClubMoneyDetails(
   );
 }
 
-/** Bar money details for a period: bar sales, stock bought, bar expenses and reserve moves. */
+/**
+ * Bar money details for a period: one row per day (bar sales, stock bought, bar
+ * expenses and reserve moves), and the period's totals as `buildBarSummary` over
+ * the whole period in one pass, which the page's headline shows (MD-R08).
+ */
 export async function loadBarMoneyDetails(
   db: SupabaseClient,
   clubId: string,
   from: string,
   to: string,
-): Promise<MoneyDetailRow[]> {
+): Promise<Required<MoneyDetails>> {
   const ledgers = await fetchBarMoneyDetailLedgers(db, clubId, from, to);
-  return buildBarMoneyDetailRows(ledgers.stockRows, ledgers.purchaseRows, ledgers.expenseRows, ledgers.reserveMoves);
+  return buildBarMoneyDetails(ledgers.stockRows, ledgers.purchaseRows, ledgers.expenseRows, ledgers.reserveMoves);
 }

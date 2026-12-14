@@ -15,14 +15,7 @@ import { dayIncomeAndReceived } from './dayIncome';
 import { exchangeFlowByMethod, heldDollars, type DollarExpenseRow, type ExchangeMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import { roundMoney, roundMoneyFields } from './roundMoney';
-import {
-  calculateBarMoney,
-  calculateBarMoneyLeft,
-  STOCK_PURCHASE_DEDUCTION_START_DATE,
-  sumStockPurchaseCost,
-  type BarSalesRow,
-  type StockPurchaseCostRow,
-} from './barMoney';
+import { buildBarSummary, type BarSalesRow, type StockPurchaseCostRow } from './barSummary';
 
 export interface MoneyReportPaymentBreakdown {
   /**
@@ -114,7 +107,7 @@ export interface MoneyReportDay {
   barExpenses: number;
   /** Bar sales of the day's saved stock count; bar money, never part of `income` or `total`. */
   barSales: number;
-  /** Stock bought for the bar that day at cost (`sumStockPurchaseCost`); bar money, never part of `total`. */
+  /** Stock bought for the bar that day at cost (`buildBarSummary`'s `purchases`); bar money, never part of `total`. */
   barPurchases: number;
   /**
    * The bar till's money left for the day: `barSales` minus `barPurchases` minus
@@ -398,6 +391,17 @@ function buildDailyActivities(
   return activities;
 }
 
+/** Rows by their date, in their order. */
+function groupRowsByDate<T extends { date: string }>(rows: readonly T[]): Map<string, T[]> {
+  const byDate = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = byDate.get(row.date);
+    if (group) group.push(row);
+    else byDate.set(row.date, [row]);
+  }
+  return byDate;
+}
+
 export function buildMoneyReport(
   cashRows: MoneyReportCashRow[],
   expenseRows: ExpenseRow[],
@@ -414,28 +418,14 @@ export function buildMoneyReport(
   const totalCollected = Object.values(paymentMethods)
     .reduce((sum, method) => sum + method.collected, 0);
   const gameClubLeft = gameClubLeftOf(paymentMethods);
-  const barExpenses = expenseRows.reduce(
-    (sum, row) => row.payment_source === 'bar' ? sum + Number(row.amount ?? 0) : sum,
-    0,
-  );
   const gameClubExpenses = sumGameClubPaidExpenses(expenseRows);
   const gameClubReservePaidExpenses = sumGameClubReservePaidExpenses(expenseRows);
-  const barMoney = calculateBarMoney(barSalesRows, stockPurchaseRows);
-  // Bar purchases the reserve paid take nothing from the Bar; money it put in left it (156).
-  const barLeft = calculateBarMoneyLeft(barMoney.barMoney, expenseRows, reserveMoves);
-  const barSalesByDate = new Map<string, number>();
-  for (const row of barSalesRows) {
-    barSalesByDate.set(row.date, (barSalesByDate.get(row.date) ?? 0) + Number(row.bar_income ?? 0));
-  }
-  const collectedPaidPurchasesByDate = new Map<string, number>();
-  for (const row of collectedPaidBarPurchases) {
-    if (row.date < STOCK_PURCHASE_DEDUCTION_START_DATE) continue;
-    collectedPaidPurchasesByDate.set(row.date, (collectedPaidPurchasesByDate.get(row.date) ?? 0) + Math.abs(Number(row.amount ?? 0)));
-  }
-  const barPurchasesByDate = new Map<string, number>();
-  for (const row of stockPurchaseRows) {
-    barPurchasesByDate.set(row.date, (barPurchasesByDate.get(row.date) ?? 0) + sumStockPurchaseCost([row]));
-  }
+  // The period's bar figures from the one bar function: bar purchases the reserve paid take
+  // nothing from the Bar, money it put in left it (156).
+  const bar = buildBarSummary({ stockRows: barSalesRows, purchaseRows: stockPurchaseRows, expenseRows, reserveMoves });
+  const barSalesByDate = groupRowsByDate(barSalesRows);
+  const barPurchasesByDate = groupRowsByDate(stockPurchaseRows);
+  const collectedPaidPurchasesByDate = groupRowsByDate(collectedPaidBarPurchases);
   const dates = Array.from(new Set([
     ...cashRows.map((row) => row.date),
     ...expenseRows.map((row) => row.date),
@@ -492,6 +482,15 @@ export function buildMoneyReport(
       dayDebtPaymentRows,
       dayExchangeRows,
     );
+    // The bar till's own money that day, by the till rule (REP-R89): what collected bar money paid
+    // (201, 203) never left the till; a bar purchase the reserve paid took nothing from the bar (156).
+    // Reserve moves are per period, not per day.
+    const barDay = buildBarSummary({
+      stockRows: barSalesByDate.get(date) ?? [],
+      purchaseRows: barPurchasesByDate.get(date) ?? [],
+      expenseRows: dayExpenseRows,
+      collectedPaidPurchases: collectedPaidPurchasesByDate.get(date) ?? [],
+    }, { tillOnly: true });
     const day = {
       date,
       cash: dayMethods.cash.net,
@@ -512,19 +511,12 @@ export function buildMoneyReport(
         .filter((activity) => activity.kind === 'expense')
         .reduce((sum, activity) => sum + Math.abs(activity.amount), 0),
       gameClubExpenses: sumGameClubPaidExpenses(dayExpenseRows),
-      barExpenses: dayExpenseRows
-        .reduce((sum, row) => row.payment_source === 'bar' ? sum + Number(row.amount ?? 0) : sum, 0),
-      barSales: barSalesByDate.get(date) ?? 0,
-      barPurchases: barPurchasesByDate.get(date) ?? 0,
-      barLeft: 0,
+      barExpenses: barDay.expenses,
+      barSales: barDay.sales,
+      barPurchases: barDay.purchases,
+      barLeft: barDay.moneyLeft,
       activities,
     };
-    // Bar money left for the day: a bar purchase the reserve paid took nothing from the bar (156).
-    // The bar till's own money that day: what collected bar money paid (201, 203) never left the till.
-    day.barLeft = calculateBarMoneyLeft(
-      day.barSales - day.barPurchases + (collectedPaidPurchasesByDate.get(date) ?? 0),
-      dayExpenseRows.filter((row) => !isCollectedPaidExpense(row)),
-    );
 
     return roundMoneyFields(day, DAY_FIELDS);
   });
@@ -535,11 +527,11 @@ export function buildMoneyReport(
     gameClubExpenses: roundMoney(gameClubExpenses),
     gameClubAllExpenses: roundMoney(gameClubExpenses + gameClubReservePaidExpenses),
     gameClubReservePaidExpenses: roundMoney(gameClubReservePaidExpenses),
-    barExpenses: roundMoney(barExpenses),
-    barSales: roundMoney(barMoney.barSales),
-    barPurchases: roundMoney(barMoney.stockPurchaseCost),
+    barExpenses: bar.expenses,
+    barSales: bar.sales,
+    barPurchases: bar.purchases,
     gameClubLeft,
-    barLeft: roundMoney(barLeft),
+    barLeft: bar.moneyLeft,
     paymentMethods,
     usd: roundMoney(usd),
     days,

@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  barCollectable,
   collectedMovesFetchStart,
   isBarMove,
   periodIsTillBalance,
@@ -11,6 +10,7 @@ import {
 import { collectedHeldByLine, type BarShareReads } from '@/lib/calculations/ownerWithdrawalPools';
 import { fetchCollectedMoneyMoves, fetchCollectionBalances, fetchExpenseCategories } from '@/lib/supabase/moneyCollections';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
+import { loadBarTillNow } from './bar';
 import { loadTillBalance, type TillBalance } from './moneyReport';
 import { loadReserveSumsOn } from './reserve';
 
@@ -59,17 +59,8 @@ export const NO_MONEY_WHEREABOUTS_READS: MoneyWhereaboutsReads = {
   barTill: { now: null, onBalanceDay: null },
 };
 
-/**
- * "In the bar till now": `get_collection_balances(club, businessToday).bar.till`,
- * the one use case for the figure (Reports' card through `readMoneyWhereabouts`,
- * the bar money details page's line). Unknown (null) when the read fails, the
- * RPC is missing or the club has no bar activity (`barCollectable`).
- */
-export async function loadBarTillNow(db: MoneyWhereaboutsDb, clubId: string, businessToday: string): Promise<number | null> {
-  return fetchCollectionBalances(db, clubId, businessToday)
-    .then((balances) => (barCollectable(balances) && balances ? balances.bar.till : null))
-    .catch(() => null);
-}
+/** "In the bar till now" lives with the bar's other figures (`usecases/bar.ts`); re-exported for Reports' reads. */
+export { loadBarTillNow };
 
 /**
  * The bar till today. Unknown (null) when the read fails or the club has no

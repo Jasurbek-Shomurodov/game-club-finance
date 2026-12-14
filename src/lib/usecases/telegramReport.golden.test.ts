@@ -820,6 +820,29 @@ function generate(seed: number): GeneratedClub {
 
 const CLUBS = Array.from({ length: 240 }, (_, seed) => generate(seed + 1));
 
+type ReportOutcome = { ok: unknown } | { threw: unknown };
+type ReportBuilt = { input: DailyFinanceReportInput; message: string; caption: string };
+const BAR_PROFIT_FIELDS = ['barProfit', 'monthBarProfit'] as const;
+
+/**
+ * The oracle keeps its old bar profit formula (sales - cost of goods - bar
+ * expenses, over parts already rounded); the report takes it from the one bar
+ * function, rounded once (D6). The two may differ by a float's residue or a
+ * tiyin, never more: each field is checked to one tiyin, then the oracle's
+ * input takes the report's value so everything else compares exactly.
+ */
+function withReportBarProfit(old: ReportOutcome, next: ReportOutcome, label: string): ReportOutcome {
+  if (!('ok' in old) || !('ok' in next)) return old;
+  const oldBuilt = old.ok as ReportBuilt;
+  const nextInput = (next.ok as ReportBuilt).input;
+  for (const field of BAR_PROFIT_FIELDS) {
+    const tiyin = (input: DailyFinanceReportInput) => Math.round(Number(input[field] ?? 0) * 100);
+    expect(Math.abs(tiyin(oldBuilt.input) - tiyin(nextInput)), `${label}: ${field}`).toBeLessThanOrEqual(1);
+  }
+  const input = { ...oldBuilt.input, barProfit: nextInput.barProfit, monthBarProfit: nextInput.monthBarProfit };
+  return { ok: { ...oldBuilt, input } };
+}
+
 beforeEach(() => {
   rendered.length = 0;
 });
@@ -845,7 +868,7 @@ describe('the Telegram report: the new reads give what the old code gave (240 ge
       const label = `club ${index} (${data.businessDate}, failing ${data.failure ?? 'nothing'})`;
       expect(next.log, label).toEqual(old.log);
       expect(next.logged, label).toEqual(old.logged);
-      expect(next.outcome, label).toEqual(old.outcome);
+      expect(next.outcome, label).toEqual(withReportBarProfit(old.outcome, next.outcome, label));
       if ('ok' in old.outcome) built += 1;
       else failed += 1;
       if (data.failure === 'products:*' && next.logged.some(([line]) => String(line).includes('live stock unavailable'))) liveCatalogFailed += 1;

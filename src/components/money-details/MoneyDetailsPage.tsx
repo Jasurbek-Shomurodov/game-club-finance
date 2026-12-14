@@ -64,17 +64,21 @@ import { moneyDetailLineHref, rangeThrough, type DateRange } from '@/lib/detailL
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { summarizeMoneyDetailRows } from '@/lib/calculations/moneyDetailsSummary';
-import type { MoneyDetailCollectedKey, MoneyDetailLine, MoneyDetailRow } from '@/lib/calculations/moneyDetails';
+import type { MoneyDetailCollectedKey, MoneyDetailLine, MoneyDetails } from '@/lib/calculations/moneyDetails';
 import { DASHBOARD_PATH } from '@/lib/routes';
 
-export type { MoneyDetailCollectedKey, MoneyDetailLine, MoneyDetailRow } from '@/lib/calculations/moneyDetails';
+export type { MoneyDetailCollectedKey, MoneyDetailLine, MoneyDetailRow, MoneyDetails } from '@/lib/calculations/moneyDetails';
 
 export interface MoneyDetailsPageProps {
   variant: 'bar' | 'gameClub';
   requestedFrom?: string;
   requestedTo?: string;
-  /** Loads rows for a club and range; must resolve with rows sorted by date. */
-  loadRows: (clubId: string, from: string, to: string) => Promise<MoneyDetailRow[]>;
+  /**
+   * Loads a club's range: rows sorted by date, and the range's own totals when
+   * the side computes them in one pass (the bar's, MD-R08); without them the
+   * headline adds up the rows.
+   */
+  loadDetails: (clubId: string, from: string, to: string) => Promise<MoneyDetails>;
   labels: {
     title: string;
     resultLabel: string;
@@ -95,6 +99,8 @@ export interface MoneyDetailsPageProps {
     href: (range: DateRange) => string;
   };
 }
+
+const EMPTY_DETAILS: MoneyDetails = { rows: [] };
 
 /** A real calendar date: a malformed or impossible one (2026-02-30) falls back to the business today (MD-R11). */
 function validDate(value: string | undefined): value is string {
@@ -182,7 +188,7 @@ function TillNowLine({ label, amount, href }: { label: string; amount: number; h
   );
 }
 
-export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, loadRows, labels, tillNow }: MoneyDetailsPageProps) {
+export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, loadDetails, labels, tillNow }: MoneyDetailsPageProps) {
   const pathname = usePathname();
   const side = variant === 'bar' ? 'bar' as const : 'game_club' as const;
   const t = useTranslations('dashboard');
@@ -222,12 +228,13 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
 
   useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
 
-  const fetchDetails = useCallback(async () => {
-    if (!selectedClubId) return [];
-    return loadRows(selectedClubId, range.from, range.to);
-  }, [loadRows, range.from, range.to, selectedClubId]);
-  const details = useClubQuery<MoneyDetailRow[]>(fetchDetails, []);
-  const rows = details.data;
+  const fetchDetails = useCallback(async (): Promise<MoneyDetails> => {
+    if (!selectedClubId) return EMPTY_DETAILS;
+    return loadDetails(selectedClubId, range.from, range.to);
+  }, [loadDetails, range.from, range.to, selectedClubId]);
+  const details = useClubQuery<MoneyDetails>(fetchDetails, EMPTY_DETAILS);
+  const rows = details.data.rows;
+  const totals = details.data.totals;
   const loading = details.loading;
   const error = details.error;
   // "In the bar till now" (MD-R23): today's figure, whatever range is shown; a failed read hides the line, never the page.
@@ -247,7 +254,8 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
     window.history.replaceState(null, '', `${pathname}?${params.toString()}`);
   }
 
-  const summary = useMemo(() => summarizeMoneyDetailRows(rows, { range, side }), [rows, range, side]);
+  // The headline is the range's own totals where the side has them (the bar's one pass, MD-R08); the day figures are the rows'.
+  const summary = useMemo(() => summarizeMoneyDetailRows(rows, { range, side }, totals), [rows, range, side, totals]);
   const allRowsExpanded = rows.length > 0 && rows.every((row) => expandedDates.has(row.date));
   // Collected against deducted per day, oldest first, for the shared in/out chart.
   const dailyFlow = useMemo(
@@ -344,7 +352,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
         <Card><EmptyState icon={CalendarDays} title={labels.emptyLabel} /></Card>
       ) : (
         <>
-          {/* One headline number, then the two figures it is made of. They sum the days listed below, so they stay plain. */}
+          {/* One headline number, then the two figures it is made of: the range's (the bar's in one pass, MD-R08), explained by the days listed below, so they stay plain. */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Card as="section" className="sm:col-span-2 lg:col-span-1" aria-label={labels.resultLabel}>
               <div className="flex items-center gap-2">

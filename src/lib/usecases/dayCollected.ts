@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { sumBarSales, type BarSalesRow } from '@/lib/calculations/barMoney';
+import { buildBarSummary, type BarSalesRow } from '@/lib/calculations/barSummary';
 import {
   gameClubExpensePaymentBucket,
   sumGameClubRows,
@@ -65,7 +65,7 @@ export function summarizeCollectedDay(rows: CollectedDayMoneyRows): CollectedDay
   return {
     methods,
     gameClubTotal: takings.gameClubIncome,
-    barSales: sumBarSales(rows.stockRows),
+    barSales: buildBarSummary({ stockRows: rows.stockRows }).sales,
     debtPaymentsTotal: debtPayments.reduce((total, line) => total + line.amount, 0),
     debtPayments,
   };

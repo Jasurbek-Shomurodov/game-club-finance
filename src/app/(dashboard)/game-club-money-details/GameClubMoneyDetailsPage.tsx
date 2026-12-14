@@ -12,8 +12,11 @@ export default function GameClubMoneyDetailsPage({ requestedFrom, requestedTo }:
   const { enabledPaymentMethods } = useClub();
 
   // Rows carry keys, not translated text, so switching language never refetches.
-  const loadRows = useCallback(
-    async (clubId: string, from: string, to: string) => loadGameClubMoneyDetails(createClient(), clubId, from, to, enabledPaymentMethods),
+  // No range totals: the headline adds up the rows (MD-R08).
+  const loadDetails = useCallback(
+    async (clubId: string, from: string, to: string) => ({
+      rows: await loadGameClubMoneyDetails(createClient(), clubId, from, to, enabledPaymentMethods),
+    }),
     [enabledPaymentMethods],
   );
 
@@ -22,7 +25,7 @@ export default function GameClubMoneyDetailsPage({ requestedFrom, requestedTo }:
       variant="gameClub"
       requestedFrom={requestedFrom}
       requestedTo={requestedTo}
-      loadRows={loadRows}
+      loadDetails={loadDetails}
       labels={{
         title: t('gameClubMoneyCalculation'),
         resultLabel: t('totalMoneyLeft'),

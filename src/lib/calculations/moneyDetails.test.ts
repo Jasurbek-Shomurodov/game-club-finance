@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { STOCK_PURCHASE_DEDUCTION_START_DATE } from './barMoney';
 import { calculateDashboardTotals, type ExpenseRow } from './dashboardMetrics';
-import { buildBarMoneyDetailRows, buildGameClubMoneyDetailRows } from './moneyDetails';
+import { buildBarSummary } from './barSummary';
+import { buildClubMoney } from './clubMoney';
+import { buildBarMoneyDetailRows, buildBarMoneyDetails, buildGameClubMoneyDetailRows } from './moneyDetails';
+import { summarizeMoneyDetailRows } from './moneyDetailsSummary';
 import { buildMoneyReport } from './moneyReport';
 
 const cashRows = [
@@ -175,5 +178,46 @@ describe('bar money detail rows', () => {
       ['2026-07-04', 5_000, -5_000],
     ]);
     expect(fallback[0].deductions.at(-1)).toEqual({ kind: 'reserve', amount: 30_000 });
+  });
+});
+
+describe('bar money details: the headline is the range in one pass (MD-R07, MD-R08)', () => {
+  // Two days, each 2 000 of bar sales and one unit bought at 1 000.7549: each day rounds to 999.25 left,
+  // the days add up to 1 998.50, the range in one pass is 1 998.49.
+  const twoDays = {
+    stockRows: [
+      { date: '2026-11-01', bar_income: 2_000, bar_cost: 0 },
+      { date: '2026-11-02', bar_income: 2_000, bar_cost: 0 },
+    ],
+    purchaseRows: [
+      { date: '2026-11-01', quantity: 1, cost_price: 1_000.7549, comment: null, product_name: 'Cola' },
+      { date: '2026-11-02', quantity: 1, cost_price: 1_000.7549, comment: null, product_name: 'Cola' },
+    ],
+    expenseRows: [] as ExpenseRow[],
+  };
+  const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows);
+  const range = { from: '2026-11-01', to: '2026-11-02' };
+  const summary = summarizeMoneyDetailRows(details.rows, { range, side: 'bar' }, details.totals);
+
+  it("shows the Dashboard's and Reports' bar money left, not the sum of the rounded days", () => {
+    const clubMoney = buildClubMoney({ collected: 0, ...twoDays });
+    const bar = buildBarSummary(twoDays);
+    expect(details.rows.map((row) => row.moneyLeft)).toEqual([999.25, 999.25]);
+    expect(summary.moneyLeft).toBe(1_998.49);
+    expect(summary.moneyLeft).toBe(clubMoney.barMoneyLeft);
+    expect(summary.moneyLeft).toBe(bar.moneyLeft);
+    expect(summary.collected).toBe(bar.sales);
+    expect(summary.deductionsByKind).toEqual({ purchase: bar.purchases, expense: 0, reserve: 0 });
+  });
+
+  it('keeps its deductions as sales minus money left, and the day figures from the rows', () => {
+    expect(summary.deductions).toBe(2_001.51);
+    expect(summary.collected - summary.deductions).toBeCloseTo(summary.moneyLeft, 10);
+    expect(summary.best).toEqual({ date: '2026-11-01', moneyLeft: 999.25 });
+    expect(summary.averagePerDay).toBe(999);
+  });
+
+  it('adds up the rows when a side gives no totals (the Game Club side)', () => {
+    expect(summarizeMoneyDetailRows(details.rows).moneyLeft).toBe(1_998.5);
   });
 });

@@ -97,6 +97,38 @@ describe('buildPeriodSeries', () => {
   });
 });
 
+describe('the bar of a bucket: one pass over its rows (D6)', () => {
+  // November: two days of 2 000 bar sales at 1 000.7549 cost of goods each. Each day rounds to
+  // 999.25 of bar profit, so the days add up to 1 998.50; the month in one pass is 1 998.49.
+  const november: AnalysisLedgers = {
+    cashRows: [],
+    stockRows: [
+      { date: '2026-11-01', bar_income: 2_000, bar_cost: 1_000.7549, bar_profit: 999.2451, sold_quantity: 1 },
+      { date: '2026-11-02', bar_income: 2_000, bar_cost: 1_000.7549, bar_profit: 999.2451, sold_quantity: 1 },
+    ],
+    purchaseRows: [],
+    expenseRows: [],
+    debtRows: [],
+    debtPaymentRows: [],
+  };
+  const totals = analysisTotals(november);
+
+  it("gives a month bucket the month's bar profit, and spent as sales minus it", () => {
+    const [month] = buildPeriodSeries({ from: '2026-11-01', to: '2026-11-30' }, november, 'month');
+    expect(totals.barProfit).toBe(1_998.49);
+    expect(month.barLeft).toBe(totals.barProfit);
+    expect(month.barCumulative).toBe(totals.barProfit);
+    expect(month.barSales).toBe(4_000);
+    expect(month.barSpent).toBe(2_001.51);
+    expect(Math.round((month.barSales - month.barSpent) * 100)).toBe(Math.round(month.barLeft * 100));
+  });
+
+  it("gives the forecast this month's and last month's bar profit in one pass", () => {
+    expect(buildMonthForecast('2026-11-02', november).bar).toMatchObject({ incomeToDate: 4_000, profitToDate: 1_998.49 });
+    expect(buildMonthForecast('2026-12-01', november).bar).toMatchObject({ lastMonthIncome: 4_000, lastMonthProfit: 1_998.49 });
+  });
+});
+
 describe('buildWeekdayPattern', () => {
   it('averages only the days each side recorded income', () => {
     const rows = buildWeekdayPattern(range, ledgers);

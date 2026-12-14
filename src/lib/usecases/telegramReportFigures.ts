@@ -192,7 +192,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     barSales: dailyTotals.barSales,
     barCost: dailyTotals.barCost,
     gameClubProfit: dailyTotals.gameClubIncome - dailyTotals.gameClubExpenses,
-    barProfit: dailyTotals.barSales - dailyTotals.barCost - dailyTotals.barExpenses,
+    barProfit: dailyTotals.barProfit,
     stockPurchases: dailyTotals.stockPurchaseCost,
     gameClubExpenses: dailyTotals.gameClubExpenses,
     barExpenses: dailyTotals.barExpenses,
@@ -216,7 +216,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     ),
     monthBarSales: monthTotals.barSales,
     monthGameClubProfit: monthTotals.gameClubIncome - monthTotals.gameClubExpenses,
-    monthBarProfit: monthTotals.barSales - monthTotals.barCost - monthTotals.barExpenses,
+    monthBarProfit: monthTotals.barProfit,
     monthGameClubSankey: buildDrillSankey({ kind: 'gameClub' }, monthLedgers),
     monthBarSankey: buildDrillSankey({ kind: 'bar' }, monthLedgers),
     monthDailyGameClubIncome: buildDailyGameClubIncomeSeries(

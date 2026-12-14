@@ -1,6 +1,5 @@
 import type { OwnerWithdrawalSource } from '@/types';
-import { STOCK_PURCHASE_DEDUCTION_START_DATE } from './barMoney';
-import type { StockPurchaseCostRow } from './barMoney';
+import { buildBarSummary, type StockPurchaseCostRow } from './barSummary';
 import type {
   DailyCashRow,
   DebtPaymentValueRow,
@@ -150,16 +149,14 @@ function calculateMonthResult({
     (sum, row) => sum + numericAmount(row.amount),
     0,
   );
-  const barSales = stockRows.reduce(
-    (sum, row) => sum + numericAmount(row.bar_income),
-    0,
-  );
-  const qualifyingPurchases = purchaseRows.reduce(
-    (sum, row) => row.date >= STOCK_PURCHASE_DEDUCTION_START_DATE
-      ? sum + numericAmount(row.quantity) * numericAmount(row.cost_price)
-      : sum,
-    0,
-  );
+  // The bar's earned before the reserve: bar money left with every bar expense counted as the
+  // bar's (`buildBarSummary`); the reserve's purchases and moves are applied after, per month
+  // (`applyOwnerReserve`), as the snapshot (050) does in SQL.
+  const barEarned = buildBarSummary({
+    stockRows,
+    purchaseRows,
+    expenseRows: expenseRows.map((row) => ({ amount: row.amount, payment_source: row.payment_source })),
+  }).moneyLeft;
   const sourceExpenses = expenseRows.reduce<Record<OwnerWithdrawalSource, number>>(
     (totals, row) => {
       const source = row.payment_source === 'bar' ? 'bar' : 'game_club';
@@ -170,7 +167,7 @@ function calculateMonthResult({
   );
   const earnedBySource: Record<OwnerWithdrawalSource, number> = {
     game_club: gameClubCollections + debtCollections - sourceExpenses.game_club,
-    bar: barSales - qualifyingPurchases - sourceExpenses.bar,
+    bar: barEarned,
   };
   const withdrawalsBySource: Record<OwnerWithdrawalSource, number> = {
     game_club: 0,

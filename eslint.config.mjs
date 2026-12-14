@@ -53,6 +53,14 @@ const FIGURE_FUNCTIONS = [
   'buildMoneyWhereabouts',
 ];
 
+// The bar's primitives are steps of the one bar function, src/lib/calculations/barSummary.ts
+// (guard R5, docs/plans/one-bar-use-case.md); everything else calls buildBarSummary.
+const BAR_PRIMITIVES_PATTERN = {
+  regex: '(^|/)barMoney$',
+  importNamePattern: '^(calculateBarMoney|calculateBarMoneyLeft|sumBarSales|sumStockPurchaseCost)$',
+  message: 'Bar figures come from buildBarSummary (src/lib/calculations/barSummary.ts), not the primitives in barMoney.ts.',
+};
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypescript,
@@ -88,6 +96,22 @@ export default defineConfig([
     },
   },
   {
+    // The bar primitives inside use cases and formulas (the block below covers every other file):
+    // only barSummary.ts calls them.
+    files: ['src/lib/usecases/**/*.ts', 'src/lib/calculations/**/*.ts'],
+    ignores: [...TESTS, 'src/lib/calculations/barSummary.ts', 'src/lib/calculations/barMoney.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [BAR_PRIMITIVES_PATTERN] }],
+    },
+  },
+  {
+    // The two files the figure rule below leaves out still never take a bar primitive.
+    files: ['src/app/(dashboard)/daily-cash/DailyCashPage.tsx', 'src/app/(dashboard)/test-checklist/TestChecklistPage.tsx'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [BAR_PRIMITIVES_PATTERN] }],
+    },
+  },
+  {
     // Figure functions only in use cases and formulas. The guard's R3_ALLOWED
     // are its exceptions: Daily Cash's day summary over the form's unsaved
     // total (CASH-R08) and the test checklist's direct cross-check (TCHK-R09).
@@ -110,6 +134,7 @@ export default defineConfig([
               message:
                 'Figure formulas are called by use cases (src/lib/usecases): read the figure through its use case or hook instead.',
             },
+            BAR_PRIMITIVES_PATTERN,
           ],
         },
       ],

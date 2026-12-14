@@ -14,8 +14,10 @@ import { describe, expect, it } from 'vitest';
  * allowance. R3 keeps two files that call a figure formula on purpose. The
  * R2 and R3 allowances are a ratchet: a file that breaks a rule more often,
  * or a new file that breaks it, fails; a file that breaks it less often fails
- * too until its allowance is lowered (or removed at zero). The ESLint rule in
- * eslint.config.mjs flags the same reads and figure imports in the editor.
+ * too until its allowance is lowered (or removed at zero). R5 has no
+ * allowance: the bar's primitives are imported only by the one bar function,
+ * calculations/barSummary.ts. The ESLint rules in eslint.config.mjs flag the
+ * same reads, figure imports and bar primitives in the editor.
  */
 const SRC = join(__dirname, '..');
 
@@ -291,6 +293,18 @@ const R3_ALLOWED: Record<string, number> = {
   'app/(dashboard)/test-checklist/TestChecklistPage.tsx': 1,
 };
 
+// R5: the bar's primitives are steps of the one bar function (docs/plans/one-bar-use-case.md): every other
+// file takes its bar figures from buildBarSummary (src/lib/calculations/barSummary.ts). No allowance.
+const BAR_PRIMITIVES = new Set(['calculateBarMoney', 'calculateBarMoneyLeft', 'sumBarSales', 'sumStockPurchaseCost']);
+const R5_HOME = ['lib/calculations/barSummary.ts'];
+
+/** Bar primitives a file imports (or re-exports) by name. */
+function countBarPrimitiveImports(text: string): number {
+  return importsOf(text)
+    .filter((entry) => !entry.typeOnly)
+    .reduce((sum, entry) => sum + entry.names.filter((name) => BAR_PRIMITIVES.has(name)).length, 0);
+}
+
 // R4: use cases and repositories take the client as an argument; they never build one. No allowance.
 const R4_SCOPE = ['lib/usecases/', 'lib/repositories/'];
 
@@ -339,6 +353,12 @@ const RULES = [
     what: 'a figure function imported outside src/lib/usecases and src/lib/calculations',
     counts: countsOver({ exempt: R3_HOMES }, countFigureImports),
     allowed: R3_ALLOWED,
+  },
+  {
+    id: 'R5',
+    what: 'a bar primitive (calculateBarMoney, calculateBarMoneyLeft, sumBarSales, sumStockPurchaseCost) imported outside calculations/barSummary.ts',
+    counts: countsOver({ exempt: R5_HOME }, countBarPrimitiveImports),
+    allowed: {} as Record<string, number>,
   },
 ];
 
@@ -438,6 +458,20 @@ describe('architecture guard matchers', () => {
       "import type { reserveBalances } from '@/lib/calculations/ownerReserve';",
     ].join('\n');
     expect(countFigureImports(text)).toBe(2);
+  });
+
+  it('R5 counts the bar primitives a file imports, not their types or the bar function', () => {
+    const text = [
+      'import {',
+      '  calculateBarMoneyLeft,',
+      '  sumStockPurchaseCost as cost,',
+      '  type BarSalesRow,',
+      '  STOCK_PURCHASE_DEDUCTION_START_DATE,',
+      "} from './barMoney';",
+      "import { buildBarSummary } from './barSummary';",
+      "import type { calculateBarMoney } from './barMoney';",
+    ].join('\n');
+    expect(countBarPrimitiveImports(text)).toBe(2);
   });
 
   it('the ratchet fails a rise, a new offender and an allowance left higher than the tree', () => {

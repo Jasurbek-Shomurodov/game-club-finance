@@ -1,3 +1,4 @@
+import { buildBarSummary, type BarSummary } from './barSummary';
 import {
   calculateDashboardTotals,
   gameClubExpensePaymentBucket,
@@ -80,6 +81,8 @@ export interface DailyAnalysisRow {
   barCost: number;
   gameClubExpenses: number;
   barExpenses: number;
+  /** The day's bar profit (`buildBarSummary` over the day's rows): sales - cost of goods - bar expenses. */
+  barProfit: number;
 }
 
 export interface PaymentMethodFlowRow {
@@ -253,6 +256,33 @@ export function incomeSources(totals: DashboardTotals): FinancialAnalysis['sourc
   ];
 }
 
+/**
+ * The bar's figures of each group of days inside `range`: `buildBarSummary`
+ * once over each group's saved counts and bar-paid expenses, so a week's or a
+ * month's figure is that stretch in one pass (D6), never a sum of days already
+ * rounded. `keyOf` names a day's group (the day itself, its week, its month).
+ * Groups without a count or a bar expense are left out.
+ */
+export function barSummariesBy(
+  range: { from: string; to: string },
+  ledgers: Pick<AnalysisLedgers, 'stockRows' | 'expenseRows'>,
+  keyOf: (date: string) => string,
+): Map<string, BarSummary> {
+  const stock = new Map<string, AnalysisLedgers['stockRows']>();
+  const expenses = new Map<string, AnalysisLedgers['expenseRows']>();
+  const add = <T,>(groups: Map<string, T[]>, date: string, row: T) => {
+    if (date < range.from || date > range.to) return;
+    const key = keyOf(date);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  };
+  for (const row of ledgers.stockRows) add(stock, row.date, row);
+  for (const row of ledgers.expenseRows) if (isBarPaidExpense(row)) add(expenses, row.date, row);
+  const keys = new Set([...stock.keys(), ...expenses.keys()]);
+  return new Map([...keys].map((key) => [key, buildBarSummary({ stockRows: stock.get(key), expenseRows: expenses.get(key) })]));
+}
+
 export function buildDailyAnalysis(range: { from: string; to: string }, ledgers: AnalysisLedgers): DailyAnalysisRow[] {
   const rows = new Map(datesInRange(range).map((date) => [date, {
     date,
@@ -261,6 +291,7 @@ export function buildDailyAnalysis(range: { from: string; to: string }, ledgers:
     barCost: 0,
     gameClubExpenses: 0,
     barExpenses: 0,
+    barProfit: 0,
   } satisfies DailyAnalysisRow]));
   const at = (date: string) => rows.get(date);
 
@@ -272,17 +303,18 @@ export function buildDailyAnalysis(range: { from: string; to: string }, ledgers:
     const day = row.date ? at(row.date) : undefined;
     if (day) day.gameClubIncome += amountOf(row);
   }
-  for (const row of ledgers.stockRows) {
-    const day = at(row.date);
-    if (!day) continue;
-    day.barSales += Number(row.bar_income ?? 0);
-    day.barCost += Number(row.bar_cost ?? 0);
-  }
   for (const row of ledgers.expenseRows) {
     const day = at(row.date);
+    if (day && !isBarPaidExpense(row)) day.gameClubExpenses += amountOf(row);
+  }
+  // Each day's bar figures from the one bar function, over that day's counts and bar expenses.
+  for (const [date, bar] of barSummariesBy(range, ledgers, (day) => day)) {
+    const day = at(date);
     if (!day) continue;
-    if (row.payment_source === 'bar') day.barExpenses += amountOf(row);
-    else day.gameClubExpenses += amountOf(row);
+    day.barSales = bar.sales;
+    day.barCost = bar.goodsCost;
+    day.barExpenses = bar.expenses;
+    day.barProfit = bar.profit;
   }
 
   return Array.from(rows.values());
@@ -331,11 +363,9 @@ export function gameClubFlow(totals: DashboardTotals): { income: number; spent: 
   return { income, spent, left: income - spent };
 }
 
-/** Bar money: sales in, cost of goods sold and expenses paid from bar money out. */
+/** Bar money: sales in, cost of goods sold and expenses paid from bar money out; left is bar profit (`buildBarSummary`). */
 export function barFlow(totals: DashboardTotals): { income: number; spent: number; left: number } {
-  const income = totals.barSales;
-  const spent = totals.barCost + totals.barExpenses;
-  return { income, spent, left: income - spent };
+  return { income: totals.barSales, spent: totals.barCost + totals.barExpenses, left: totals.barProfit };
 }
 
 function sourceIndicators(flow: { income: number; spent: number; left: number }, days: number): SourceIndicators {
