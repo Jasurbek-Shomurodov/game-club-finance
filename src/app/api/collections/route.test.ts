@@ -164,13 +164,13 @@ describe('/api/collections', () => {
       p_amounts: { cash: 1_128_000, terminal: 180_000, playstation: 45_000 },
       p_comment: null,
     });
-    // The day-closed notice, then one notice for the collect (the bar left out).
-    expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(2);
-    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toBe('✅ День собран: 12 октября · Izzatilla');
-    const collectedText = mocks.sendTelegramMessage.mock.calls[1][0].text as string;
-    expect(collectedText).toMatch(/^💼 Деньги собраны: /);
-    expect(collectedText).toMatch(/Izzatilla/);
-    expect(collectedText).not.toMatch(/Бар/);
+    // One message: the day-closed notice ends with what was collected (the bar left out).
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
+    const text = (mocks.sendTelegramMessage.mock.calls[0][0].text as string).replace(/\s/g, ' ');
+    expect(text).toBe([
+      '✅ День собран: 12 октября · Izzatilla',
+      '💼 Собрано: 1 353 000 UZS (Наличные 1 128 000 · Терминал 180 000 · PlayStation 45 000)',
+    ].join(' '));
   });
 
   it('uses a fresh request id for each close', async () => {
@@ -259,8 +259,8 @@ describe('/api/collections', () => {
     expect(collects[1]).toEqual(expect.objectContaining({ p_club_id: CLUB, p_date: DATE, p_amounts: { cash: 900_000, playstation: 45_000 } }));
     expect(collects[1].p_request_id).not.toBe(collects[0].p_request_id);
     // The notice names what was taken by the retry.
-    expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(2);
-    expect(mocks.sendTelegramMessage.mock.calls[1][0].text).toMatch(/900 000/);
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toMatch(/💼 Собрано: .*900.000/);
   });
 
   it('logs and reports a collect that failed for another reason, or a till that could not be read', async () => {

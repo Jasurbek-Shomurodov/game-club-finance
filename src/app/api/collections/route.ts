@@ -88,9 +88,10 @@ export async function POST(request: Request) {
           console.error('[collections] day money read failed', { clubId, date, error: readError instanceof Error ? readError.message : String(readError) });
           return null;
         });
-        await sendClubNotice(clubId, buildDayCollectedNotice(date, actor, money), { date, action: 'collected' });
-      }
-      if (hasMethodSums(taken)) {
+        // One message per close: what was collected ends the day-closed notice.
+        await sendClubNotice(clubId, buildDayCollectedNotice(date, actor, money, taken), { date, action: 'collected' });
+      } else if (hasMethodSums(taken)) {
+        // A day already closed: only the collect happened, told by its own notice.
         await sendClubNotice(clubId, buildMoneyCollectedNotice(date, taken, actor, null), { date, action: 'money_collected' });
       }
     });

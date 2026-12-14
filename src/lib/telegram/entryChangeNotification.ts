@@ -156,11 +156,19 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
  * Game Club method, the bar's sales on their own line (never added to
  * the club) and the debt payments received that day, leaving out every line
  * whose amount is 0 (owner's ask, 13 Dec 2026); without it (the read
- * failed) only the first line goes.
+ * failed) only the first line goes. `taken`, what closing the day collected
+ * (`collectClosedDay`), ends it as a "💼 Собрано" line, so a close sends one
+ * message instead of a second "💼 Деньги собраны" (owner's ask, 14 Dec 2026).
  */
-export function buildDayCollectedNotice(isoDate: string, collectedBy: string, money?: CollectedDayMoney | null): string {
+export function buildDayCollectedNotice(
+  isoDate: string,
+  collectedBy: string,
+  money?: CollectedDayMoney | null,
+  taken?: Partial<Record<string, number>> | null,
+): string {
   const title = `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
-  if (!money) return title;
+  const takenLines = taken ? collectedLines(taken) : [];
+  if (!money) return lines(title, ...takenLines);
   return lines(
     title,
     money.gameClubTotal !== 0 && `🎮 Клуб: ${sum(money.gameClubTotal)}`,
@@ -168,7 +176,28 @@ export function buildDayCollectedNotice(isoDate: string, collectedBy: string, mo
     money.barSales !== 0 && `🍺 Бар: ${sum(money.barSales)}`,
     money.debtPaymentsTotal !== 0
       && `🤝 Погашено долгов: ${sum(money.debtPaymentsTotal)} (${money.debtPayments.map((line) => `${methodLabel(line.method)} ${formatCurrency(line.amount)}`).join(' · ')})`,
+    ...takenLines,
   );
+}
+
+/** What a collect took, by method, without zeros; the bar's cash on its own line, never in the Game Club sum. */
+function collectedParts(amounts: Partial<Record<string, number>>) {
+  const parts = Object.entries(amounts).filter(([method, amount]) => method !== 'bar' && Number(amount) > 0);
+  return {
+    parts,
+    total: parts.reduce((total, [, amount]) => total + Number(amount), 0),
+    bar: Number(amounts.bar ?? 0),
+    methods: parts.map(([method, amount]) => `${methodLabel(method)} ${formatCurrency(Number(amount))}`),
+  };
+}
+
+/** The collect folded into the day-closed notice (owner's ask, 14 Dec 2026): one message per close, not two. */
+function collectedLines(amounts: Partial<Record<string, number>>): string[] {
+  const { parts, total, bar, methods } = collectedParts(amounts);
+  return [
+    parts.length > 0 ? `💼 Собрано: ${sum(total)} (${methods.join(' · ')})` : '',
+    bar > 0 ? `💼 Собрано из бара: ${sum(bar)}` : '',
+  ].filter(Boolean);
 }
 
 /**
@@ -181,13 +210,11 @@ export function buildMoneyCollectedNotice(
   collectedBy: string,
   comment?: string | null,
 ): string {
-  const parts = Object.entries(amounts).filter(([method, amount]) => method !== 'bar' && Number(amount) > 0);
-  const total = parts.reduce((total, [, amount]) => total + Number(amount), 0);
-  const bar = Number(amounts.bar ?? 0);
+  const { parts, total, bar, methods } = collectedParts(amounts);
   return lines(
     parts.length > 0 ? `💼 Деньги собраны: ${sum(total)}` : '💼 Деньги собраны',
     bar > 0 && `🍺 Бар: ${sum(bar)}`,
-    details(...parts.map(([method, amount]) => `${methodLabel(method)} ${formatCurrency(Number(amount))}`), noticeDate(isoDate)),
+    details(...methods, noticeDate(isoDate)),
     authorLine(collectedBy, comment),
   );
 }

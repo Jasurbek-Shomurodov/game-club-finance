@@ -132,6 +132,21 @@ describe('entry change notices', () => {
       '🍺 Бар: 300 000 UZS',
       '🤝 Погашено долгов: 70 000 UZS (Наличные 50 000 · Карта 20 000)',
     ].join(' '));
+    // What closing the day collected ends the same message.
+    expect(buildDayCollectedNotice('2026-11-14', 'Owner', {
+      methods: [{ method: 'cash', amount: 1_000_000 }],
+      gameClubTotal: 1_000_000,
+      barSales: 0,
+      debtPaymentsTotal: 0,
+      debtPayments: [],
+    }, { cash: 900_000, terminal: 0, card: 50_000 }).replace(/\s/g, ' ')).toBe([
+      '✅ День собран: 14 ноября · Owner',
+      '🎮 Клуб: 1 000 000 UZS',
+      '💵 Наличные: 1 000 000 UZS',
+      '💼 Собрано: 950 000 UZS (Наличные 900 000 · Карта 50 000)',
+    ].join(' '));
+    expect(buildDayCollectedNotice('2026-11-14', 'Owner', null, { cash: 10_000 }).replace(/\s/g, ' '))
+      .toBe('✅ День собран: 14 ноября · Owner 💼 Собрано: 10 000 UZS (Наличные 10 000)');
     // A 0 line never goes: no bar, no debts paid, card 0.
     expect(buildDayCollectedNotice('2026-11-14', 'Owner', {
       methods: [{ method: 'cash', amount: 1_000_000 }, { method: 'card', amount: 0 }],
