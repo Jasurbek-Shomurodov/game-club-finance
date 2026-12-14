@@ -29,7 +29,8 @@ type Side = 'gameClub' | 'bar';
 
 /**
  * Six months of one side's owner profit, earned against withdrawn, ending at
- * the selected month. One business at a time; each month chip opens it.
+ * the selected month, on Owner Profit's history tab. One business at a time;
+ * each month chip selects that month for the tab.
  */
 export function OwnerProfitTrend({ balancesByMonth, month, currentMonth, onSelectMonth }: {
   balancesByMonth: Readonly<Record<string, { gameClub: SideBalance; bar: SideBalance }>>;

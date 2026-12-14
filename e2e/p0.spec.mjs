@@ -1213,12 +1213,15 @@ test('NAV-001 the bar, owner profit, reports and team sections each open from on
   }
   await expect(page).toHaveURL(/\/promotions$/);
 
-  // Owner Profit is the month on screen with its history as a second tab (OWN-R64); the reserve is the
-  // next sidebar item, lit on its own (not Owner Profit, not Team).
+  // Owner Profit is the month on screen with its trend and history as a second tab (OWN-R01, OWN-R64);
+  // the reserve is the next sidebar item, lit on its own (not Owner Profit, not Team).
   await open(page, 'Owner Profit');
   await expect(nav.getByRole('link', { name: 'Owner Profit', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Breakdown by source' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Owner profit by month' })).toHaveCount(0);
   await openTab(page, 'History', 'Owner Profit');
   await expect(page).toHaveURL(/\/money-taken\/history$/);
+  await expect(page.getByRole('heading', { name: 'Owner profit by month' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Withdrawal history' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Owner Profit', exact: true })).toHaveAttribute('aria-current', 'page');
   await open(page, 'Reserve');

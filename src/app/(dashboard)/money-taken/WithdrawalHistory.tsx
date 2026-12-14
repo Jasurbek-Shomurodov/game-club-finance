@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { forwardRef, useId, useImperativeHandle, useState } from 'react';
 import { CalendarArrowUp, CalendarDays, ChevronDown, ChevronRight, Clock, HandCoins, History, Layers, MessageSquareText, PiggyBank, Sprout, Trash2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -239,8 +239,13 @@ interface WithdrawalHistoryProps {
   onDelete: (row: HistoryRow) => void;
 }
 
+/** What a page can ask of the history: open a month's section and scroll to it. */
+export interface WithdrawalHistoryHandle {
+  showMonth: (month: string) => void;
+}
+
 /** Owner withdrawals and carryovers as a month-by-month timeline, filterable by source. */
-export function WithdrawalHistory({
+export const WithdrawalHistory = forwardRef<WithdrawalHistoryHandle, WithdrawalHistoryProps>(function WithdrawalHistory({
   rows,
   currentMonth,
   withdrawals,
@@ -254,7 +259,7 @@ export function WithdrawalHistory({
   methodLabel,
   deleteLabel,
   onDelete,
-}: WithdrawalHistoryProps) {
+}, ref) {
   const t = useTranslations('moneyTaken');
   const tc = useTranslations('common');
   const tr = useTranslations('ownerReserve');
@@ -324,6 +329,8 @@ export function WithdrawalHistory({
     setToggled((current) => ({ ...current, [month]: true }));
     requestAnimationFrame(() => document.getElementById(`${baseId}-section-${month}`)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }));
   }
+  // The page's trend chips open a month here (OWN-R21, OWN-R64).
+  useImperativeHandle(ref, () => ({ showMonth }));
 
   const filterOptions = (['all', ...OWNER_WITHDRAWAL_SOURCES] as const).map((source) => {
     const Icon = source === 'all' ? Layers : SOURCE_ICONS[source];
@@ -800,4 +807,4 @@ export function WithdrawalHistory({
       })() : null}
     </>
   );
-}
+});

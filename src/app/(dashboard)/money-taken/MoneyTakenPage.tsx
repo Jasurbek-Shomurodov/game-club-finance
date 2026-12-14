@@ -27,7 +27,6 @@ import {
   PageHeader,
   SectionHeading,
   SegmentedControl,
-  TableSkeleton,
   metricToneClassName,
   toneClasses,
   toneForAmount,
@@ -95,9 +94,9 @@ import { METHOD_ICONS, SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-mon
 import { useOwnerMoneyLabels } from './useOwnerMoneyLabels';
 import { OwnerMoneyPools, type CollectedPool } from './OwnerMoneyPools';
 import { ProfitSideCard, type ProfitSide } from './ProfitSideCard';
-import { CashShortagesSection } from './CashShortagesSection';
+import { CashShortagesSection, CashShortagesSectionSkeleton } from './CashShortagesSection';
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
-import { BarWriteOffsSection, barWriteOffChargeRow } from './BarWriteOffsSection';
+import { BarWriteOffsSection, BarWriteOffsSectionSkeleton, barWriteOffChargeRow } from './BarWriteOffsSection';
 import { fetchStockWriteOffRows } from '@/lib/repositories/ownerProfit';
 import { parseWriteOffReason, summarizeStockWriteOffs, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
@@ -119,7 +118,7 @@ import {
   type CashShortageSummary,
 } from '@/lib/calculations/cashShortages';
 import { collectedHref, moneyDetailsHref, ownerProfitHistoryHref, reportsHref } from '@/lib/detailLinks';
-import { OwnerProfitTrend, OwnerProfitTrendSkeleton } from './OwnerProfitTrend';
+import { BreakdownTableSkeleton, FORM_COLUMN, FORM_STICKY, LEFT_COLUMN, OWNER_PROFIT_COLUMNS, SIDE_CARDS_GRID } from './OwnerProfitSkeleton';
 
 type MoneySource = OwnerWithdrawalSource | 'all';
 
@@ -1039,13 +1038,14 @@ export default function MoneyTakenPage() {
             } : null}
           />
 
-          <div className={cn('grid gap-5', isOwner && 'xl:grid-cols-[minmax(0,1fr)_32rem] 2xl:grid-cols-[minmax(0,1fr)_42rem] xl:items-start')}>
+          {/* The owner's form takes a sticky right column from 1440px; without it the left column is the full width. */}
+          <div className={isOwner ? OWNER_PROFIT_COLUMNS : 'grid gap-5'}>
             {/* The withdrawal form comes first on small screens and sits in a sticky side column on wide ones. */}
             {isOwner ? (
               loading ? (
-                <FormSkeleton className="xl:col-start-2 xl:row-start-1" />
+                <FormSkeleton className={FORM_COLUMN} />
               ) : (
-                <Card as="form" onSubmit={handleSubmit} className="h-fit xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain">
+                <Card as="form" onSubmit={handleSubmit} className={cn(FORM_STICKY, FORM_COLUMN)}>
                   <SectionHeading
                     title={t('recordTitle')}
                     description={t('notAnExpense')}
@@ -1280,10 +1280,10 @@ export default function MoneyTakenPage() {
               )
             ) : null}
 
-            <div className="min-w-0 space-y-5 xl:col-start-1 xl:row-start-1">
+            <div className={LEFT_COLUMN}>
               {/* Each business on its own, never added together (OWN-R02, OWN-R05). */}
-              {/* Two to a row while they fit, one under the other beside the form on wide screens. */}
-              <div className="stagger grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3">
+              {/* Two to a row while each keeps 18rem, one under the other below that; a row shares its height. */}
+              <div className={SIDE_CARDS_GRID}>
                 {sideCards.map((side) => (
                   <ProfitSideCard
                     key={side.source}
@@ -1302,7 +1302,7 @@ export default function MoneyTakenPage() {
                 </CardHeader>
                 {/* What is left here waits for collected money, as the cards above do. */}
                 {loading || collectedStatus === 'loading' ? (
-                  <TableSkeleton rows={6} columns={5} className="rounded-none border-0 shadow-none" />
+                  <BreakdownTableSkeleton />
                 ) : (
                   <DataTable
                     bare
@@ -1318,17 +1318,12 @@ export default function MoneyTakenPage() {
                 )}
               </Card>
 
-              {/* Six months of one side for context, below the month's breakdown. */}
-              {loading ? <OwnerProfitTrendSkeleton /> : (
-                <OwnerProfitTrend balancesByMonth={balancesByMonth} month={form.month} currentMonth={currentMonth} onSelectMonth={(month) => setField('month', month)} />
-              )}
-
               {/* Reserve, shortages and write-offs keep their place while loading and say so when they fail. */}
               {isOwner && loading ? (
                 <>
                   <ReserveSectionSkeleton />
-                  <TableSkeleton rows={2} columns={3} />
-                  <TableSkeleton rows={1} columns={3} />
+                  <CashShortagesSectionSkeleton />
+                  <BarWriteOffsSectionSkeleton />
                 </>
               ) : null}
 
@@ -1349,7 +1344,7 @@ export default function MoneyTakenPage() {
                   {t('loadError')}
                 </LoadErrorAlert>
               ) : isOwner && !loading && shortageQuery.loading ? (
-                <TableSkeleton rows={2} columns={3} />
+                <CashShortagesSectionSkeleton />
               ) : isOwner && shortages.supported && !loading ? (
                 <Card as="section" padding="none" className="overflow-hidden">
                   <CashShortagesSection
@@ -1370,7 +1365,7 @@ export default function MoneyTakenPage() {
                   {t('loadError')}
                 </LoadErrorAlert>
               ) : isOwner && !loading && writeOffCardLoading ? (
-                <TableSkeleton rows={1} columns={3} />
+                <BarWriteOffsSectionSkeleton />
               ) : isOwner && !loading ? (
                 <Card as="section" padding="none" className="overflow-hidden">
                   <BarWriteOffsSection month={form.month} currentMonth={currentMonth} summary={writeOffSummary} charges={shortageChargeSummary} />

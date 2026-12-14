@@ -15,15 +15,18 @@ import { formatYearMonth } from '@/lib/formatters';
 import { summarizeCashShortages } from '@/lib/calculations/cashShortages';
 import { EMPTY_CASH_SHORTAGES, fetchCashShortages, type CashShortageData } from '@/lib/supabase/cashShortages';
 import type { OwnerProfitCarryover, OwnerReserveWithdrawal, OwnerWithdrawal } from '@/types';
-import { WithdrawalHistory, buildHistoryRows } from '../WithdrawalHistory';
+import { WithdrawalHistory, buildHistoryRows, type WithdrawalHistoryHandle } from '../WithdrawalHistory';
 import { useOwnerMoneyLabels } from '../useOwnerMoneyLabels';
 import { OwnerProfitHistorySkeleton } from './OwnerProfitHistorySkeleton';
+import { OwnerProfitTrend } from './OwnerProfitTrend';
 
 /**
- * Owner Profit's history tab (OWN-R64): every month's withdrawals, carryovers,
- * reserve withdrawals, reserve entries, investments and, for the owner, cash
- * shortages, from the same owner-profit read as the month page. It lists every
- * month, so it has no month picker. Only the owner deletes a withdrawal or a carryover.
+ * Owner Profit's history tab (OWN-R64): the six-month trend (OWN-R18), then every
+ * month's withdrawals, carryovers, reserve withdrawals, reserve entries,
+ * investments and, for the owner, cash shortages, from the same owner-profit
+ * read as the month page. It lists every month, so it has no month picker; a
+ * trend chip picks the trend's month and opens that month below (OWN-R21).
+ * Only the owner deletes a withdrawal or a carryover.
  */
 export default function OwnerProfitHistoryPage() {
   const t = useTranslations('moneyTaken');
@@ -41,7 +44,11 @@ export default function OwnerProfitHistoryPage() {
   const mutationPending = useRef(false);
 
   const ownerMoney = useOwnerProfit(selectedClubId, businessToday);
-  const { withdrawals, carryovers, investments, reserveEntries, reserveWithdrawals } = ownerMoney.data;
+  const { balancesByMonth, withdrawals, carryovers, investments, reserveEntries, reserveWithdrawals } = ownerMoney.data;
+  // The trend's month: the running business month until a chip picks another.
+  const [pickedMonth, setPickedMonth] = useState<string | null>(null);
+  const trendMonth = pickedMonth ?? currentMonth;
+  const historyRef = useRef<WithdrawalHistoryHandle>(null);
   const { loading, error, reload: loadData, loadKey } = ownerMoney;
   // A club switch or business-day rollover replaces the loader; a delete or
   // confirm dialog that started under the previous one is stale.
@@ -183,8 +190,19 @@ export default function OwnerProfitHistoryPage() {
               {t('loadError')}
             </LoadErrorAlert>
           ) : null}
+          {/* Six months of one side, earned against withdrawn; hidden when they hold nothing (OWN-R03). */}
+          <OwnerProfitTrend
+            balancesByMonth={balancesByMonth}
+            month={trendMonth}
+            currentMonth={currentMonth}
+            onSelectMonth={(month) => {
+              setPickedMonth(month);
+              historyRef.current?.showMonth(month);
+            }}
+          />
           <Card as="section" padding="none" className="overflow-hidden">
             <WithdrawalHistory
+              ref={historyRef}
               rows={historyRows}
               currentMonth={currentMonth}
               withdrawals={withdrawals}

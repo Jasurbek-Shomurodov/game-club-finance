@@ -5,7 +5,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { Badge, Button, ButtonLink, EmptyState, IconButton, IconChip, Modal, SectionHeading, TappableSurface } from '@/components/PresentationFoundation';
+import { Badge, Button, ButtonLink, EmptyState, HeadingSkeleton, IconButton, IconChip, Modal, SectionHeading, Skeleton, SkeletonCard, TappableSurface } from '@/components/PresentationFoundation';
 import { dayRange, employeeSalaryHref, reportsHref } from '@/lib/detailLinks';
 import { SHORTAGE_METHOD_ICONS } from '@/components/cash-shortages/CashShortageForm';
 import { cashShortageTotalsForMonth, recoverableAmount, type CashShortageSummary } from '@/lib/calculations/cashShortages';
@@ -251,5 +251,48 @@ export function CashShortagesSection({ month, summaries, employeeNames, busyId, 
         </Modal>
       ) : null}
     </>
+  );
+}
+
+/** The shortages card while it loads: its heading and button, the two side panels and two shortage rows. */
+export function CashShortagesSectionSkeleton() {
+  return (
+    <SkeletonCard padded={false} className="overflow-hidden">
+      <div className="flex items-start gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+        <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
+        <HeadingSkeleton action className="min-w-0 flex-1" />
+      </div>
+      <div className="grid gap-3 border-b border-gray-100 px-4 py-4 sm:grid-cols-2 sm:px-5">
+        {[0, 1].map((side) => (
+          <div key={side} className="rounded-2xl border border-gray-100 p-4">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-7 w-7 rounded-lg" />
+              <Skeleton className="h-4 w-24" />
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {[0, 1, 2].map((figure) => (
+                <div key={figure} className="space-y-1.5">
+                  <Skeleton className="h-3 w-14 bg-gray-100" />
+                  <Skeleton className="h-4 w-16" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="divide-y divide-gray-100">
+        {[0, 1].map((row) => (
+          <div key={row} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+            <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-40 max-w-full" />
+              <Skeleton className="h-3 w-56 max-w-full bg-gray-100" />
+              <Skeleton className="h-3 w-20 bg-gray-100" />
+            </div>
+            <Skeleton className="h-5 w-24 shrink-0" />
+          </div>
+        ))}
+      </div>
+    </SkeletonCard>
   );
 }

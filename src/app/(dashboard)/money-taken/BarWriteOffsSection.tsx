@@ -3,7 +3,7 @@
 import { ArrowRight, PackageMinus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { ButtonLink, EmptyState, IconChip, SectionHeading, StatTile } from '@/components/PresentationFoundation';
+import { ButtonLink, EmptyState, HeadingSkeleton, IconChip, SectionHeading, Skeleton, SkeletonCard, StatTile } from '@/components/PresentationFoundation';
 import { monthShortageChargeTotals, type ShortageChargeTotals } from '@/lib/calculations/shortageCharges';
 import type { ShortageChargeLedger } from '@/lib/supabase/shortageCharges';
 import { reportsHref, writeOffsHref } from '@/lib/detailLinks';
@@ -113,5 +113,25 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
         </section>
       )}
     </>
+  );
+}
+
+/** The write-offs card while it loads: its heading and link, then the loss and the two kinds. */
+export function BarWriteOffsSectionSkeleton() {
+  return (
+    <SkeletonCard padded={false} className="overflow-hidden">
+      <div className="flex items-start gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+        <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
+        <HeadingSkeleton action className="min-w-0 flex-1" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-4 sm:px-5">
+        {[0, 1, 2].map((figure) => (
+          <div key={figure} className="space-y-1.5">
+            <Skeleton className="h-3 w-20 bg-gray-100" />
+            <Skeleton className="h-5 w-28 max-w-full" />
+          </div>
+        ))}
+      </div>
+    </SkeletonCard>
   );
 }

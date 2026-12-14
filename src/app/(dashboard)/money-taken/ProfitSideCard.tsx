@@ -256,12 +256,13 @@ export function ProfitSideCard({ side, loading, href, collectedHref, carriedCell
     </>
   );
 
-  if (loading || collected === null) return <Card href={href}>{content}</Card>;
+  // Full height, so the two side cards of a row share their height (OWN-R01).
+  if (loading || collected === null) return <Card href={href} className="h-full">{content}</Card>;
 
   // The card's own link and the Collected line are two taps of their own: a link never holds another.
   return (
-    <Card padding="none" className="overflow-hidden">
-      <TappableSurface href={href} className="rounded-t-2xl p-4 pr-8 sm:p-5 sm:pr-9">{content}</TappableSurface>
+    <Card padding="none" className="flex h-full flex-col overflow-hidden">
+      <TappableSurface href={href} className="flex-1 rounded-t-2xl p-4 pr-8 sm:p-5 sm:pr-9">{content}</TappableSurface>
       <div className="border-t border-gray-100 px-2 py-1.5 sm:px-3">
         <StatTileRow
           icon={Wallet}
@@ -284,7 +285,7 @@ export function ProfitSideCard({ side, loading, href, collectedHref, carriedCell
 /** A side card while owner profit loads: its heading, the amount, the split bar and three fact rows. */
 export function ProfitSideCardSkeleton() {
   return (
-    <SkeletonCard>
+    <SkeletonCard className="h-full">
       <div className="flex items-center gap-2.5">
         <Skeleton className="h-9 w-9 rounded-xl" />
         <div className="space-y-1.5">
