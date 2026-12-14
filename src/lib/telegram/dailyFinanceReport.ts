@@ -22,6 +22,7 @@ import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calcul
 import type { CollectedMoneyMove, MoneyWhereabouts } from '../calculations/collectedMoney';
 import type { UncollectedDay } from '../calculations/uncollectedDays';
 import { salaryCashOutForMonth } from '../calculations/salaries';
+import { roundMoney, roundMoneyFields } from '../calculations/roundMoney';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -404,17 +405,19 @@ export function buildReportMonthForecast(businessDate: string, ledgers: Analysis
 }
 
 function bySource<T extends { payment_source?: string | null; amount: number | string }>(rows: readonly T[]): DailyFinanceBySource {
-  return rows.reduce((totals, row) => {
-    if (row.payment_source === 'bar') totals.bar += Number(row.amount ?? 0);
-    else totals.gameClub += Number(row.amount ?? 0);
-    return totals;
+  const totals = rows.reduce((sums, row) => {
+    if (row.payment_source === 'bar') sums.bar += Number(row.amount ?? 0);
+    else sums.gameClub += Number(row.amount ?? 0);
+    return sums;
   }, { gameClub: 0, bar: 0 });
+  return roundMoneyFields(totals, ['gameClub', 'bar']);
 }
 
 /**
  * The month's money at a glance: what each Game Club method holds, and what
  * left the businesses on purpose (investments, the owner reserve, owner
- * withdrawals, salaries). Every figure is month to date through the report day.
+ * withdrawals, salaries). Every figure is month to date through the report day,
+ * rounded to the tiyin at its end (`roundMoney`, D6).
  */
 export function summarizeMonthMoney(input: {
   month: string;
@@ -426,28 +429,28 @@ export function summarizeMonthMoney(input: {
   withdrawalRows?: DailyFinanceWithdrawalRow[];
 }): DailyFinanceMonthMoney {
   const moves = input.reserveMoves ?? [];
-  const deposited = moves.reduce((sum, move) => (move.amount > 0 ? sum + move.amount : sum), 0);
-  const returned = moves.reduce((sum, move) => (move.amount < 0 ? sum - move.amount : sum), 0);
+  const deposited = roundMoney(moves.reduce((sum, move) => (move.amount > 0 ? sum + move.amount : sum), 0));
+  const returned = roundMoney(moves.reduce((sum, move) => (move.amount < 0 ? sum - move.amount : sum), 0));
   return {
-    byMethod: calculateGameClubMoneyLeftByPaymentMethod(
+    byMethod: roundMoneyFields(calculateGameClubMoneyLeftByPaymentMethod(
       input.cashRows,
       input.expenseRows,
       input.debtPaymentRows,
       input.exchangeRows ?? [],
       moves,
-    ),
+    ), ['cash', 'terminal', 'card', 'playstation']),
     invested: bySource(input.expenseRows.filter((row) => row.category === 'investments')),
-    reserve: { deposited, returned, net: deposited - returned },
+    reserve: { deposited, returned, net: roundMoney(deposited - returned) },
     withdrawn: input.withdrawalRows === undefined
       ? undefined
       : bySource(input.withdrawalRows
         .filter((row) => row.period_month.slice(0, 7) === input.month && row.source !== 'reserve')
         .map((row) => ({ payment_source: row.source, amount: row.amount }))),
     // A reserve row's period_month is the month it was taken (218's check).
-    fromReserve: (input.withdrawalRows ?? [])
+    fromReserve: roundMoney((input.withdrawalRows ?? [])
       .filter((row) => row.period_month.slice(0, 7) === input.month && row.source === 'reserve')
-      .reduce((sum, row) => sum + Number(row.amount ?? 0), 0),
-    salaries: salaryCashOutForMonth(input.expenseRows, input.month),
+      .reduce((sum, row) => sum + Number(row.amount ?? 0), 0)),
+    salaries: roundMoney(salaryCashOutForMonth(input.expenseRows, input.month)),
   };
 }
 

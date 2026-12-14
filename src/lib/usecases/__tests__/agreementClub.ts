@@ -29,7 +29,7 @@ export interface AgreementClub {
   service: SupabaseClient;
   /**
    * The owner signed in on another client whose requests go through `fetch`,
-   * so a test can make one read fail (decision D5: the strict and lenient reserve reads).
+   * so a test can make one read fail (decision D5: a failed reserve read fails the figure).
    */
   signInOwner(fetch: typeof globalThis.fetch): Promise<SupabaseClient>;
   /** Stops the stand-in's server and closes its PGlite database. */

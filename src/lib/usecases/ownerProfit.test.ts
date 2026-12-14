@@ -59,7 +59,17 @@ describe('loadOwnerProfit', () => {
     expect(investments.calls).toContainEqual(['eq', ['category', 'investments']]);
     expect(result.investments).toEqual([{ date: '2026-10-03', amount: '2000', payment_source: 'bar' }]);
 
-    const failing = client({ expenses: query({ data: null, error: { message: 'denied' } }) }, () => ({ data: snapshotPayload, error: null }));
+    // Only the investments read fails; a failed reserve purchase or dollar read would fail the load (D5).
+    const failing = client({}, () => ({ data: snapshotPayload, error: null }));
+    (failing as unknown as { from: unknown }).from = vi.fn((table: string) => {
+      const read = empty();
+      read.chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(
+        table === 'expenses' && read.calls.some(([method, args]) => method === 'eq' && args[0] === 'category' && args[1] === 'investments')
+          ? { data: null, error: { message: 'denied' } }
+          : { data: [], error: null },
+      ).then(resolve);
+      return read.chain;
+    });
     await expect(loadOwnerProfit(failing, 'club-1', { businessToday: '2026-10-25' })).resolves.toMatchObject({ investments: [] });
   });
 

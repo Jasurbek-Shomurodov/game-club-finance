@@ -1,6 +1,8 @@
 import { addDays, differenceInCalendarDays, eachMonthOfInterval, format, parseISO } from 'date-fns';
 import { monthRange } from '../utils';
 import type { OwnerProfitMonthlyBalanceRow } from '@/lib/calculations/ownerProfitSnapshot';
+// The one money rounding rule (D6).
+import { roundMoney as money } from './roundMoney';
 
 /** A payroll profit month: Owner Profit cash plus investment expenses per pool (migration 109). */
 export interface SalaryProfitMonth extends OwnerProfitMonthlyBalanceRow {
@@ -128,7 +130,6 @@ export interface SalaryMonth {
   kpiByDay: Record<string, number>;
 }
 
-const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /**
  * Each salary rate chooses a KPI basis and the profit pools (Game Club, Bar) it

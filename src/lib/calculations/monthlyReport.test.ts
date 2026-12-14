@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome } from './dailyReport';
 import { buildMonthlyReport, EMPTY_MONTHLY_REPORT, type MonthlyReportRows } from './monthlyReport';
+import { roundMoney } from './roundMoney';
 import type { ReserveMove } from './reserveMoves';
 import type { FinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import type { DailyCashEntry, Expense } from '@/types';
@@ -11,10 +12,12 @@ import type { DailyCashEntry, Expense } from '@/types';
  * and `oldTotals` are `buildDayRows` and the totals `useMemo` of
  * `MonthlyReportPage.tsx` as they stood on 13 December 2026 (HEAD 40fbf0f),
  * copied verbatim. `buildMonthlyReport` must return the same rows, in the same
- * order, and the same totals to the last bit, on a hand-made month and on
- * generated ones with fractional unit costs that cross both boundary days
- * (2026-07-01, the bar's first day, and 2026-07-02, the first day stock
- * purchases come off bar money).
+ * order, on a hand-made month and on generated ones with fractional unit costs
+ * that cross both boundary days (2026-07-01, the bar's first day, and
+ * 2026-07-02, the first day stock purchases come off bar money). Its totals are
+ * no longer the day rows added up (D6, 14 Dec 2026): they are the month in one
+ * pass, rounded once, so they equal `oneMonthPass` exactly and stay within half
+ * a tiyin per day (plus the month's own half tiyin) of the old totals.
  */
 
 // --- The oracle: verbatim copies of the old page code. ---
@@ -120,6 +123,35 @@ const oldTotals = (rows: DayRow[]) => rows.reduce<DayTotals>((sum, row) => ({
   barCashLeft: sum.barCashLeft + row.barCashLeft,
   barProfit: sum.barProfit + row.barProfit,
 }), emptyTotals);
+
+/** The month as the Dashboard and Reports count it (D6): the day report's formula once over all of its rows. */
+function oneMonthPass(data: FinanceReportRows, reserveMoves: readonly ReserveMove[]): DayTotals {
+  const firstCashByDate = new Map<string, DailyCashEntry>();
+  for (const row of data.cashRows) if (!firstCashByDate.has(row.date)) firstCashByDate.set(row.date, row);
+  const manualIncome = roundMoney([...firstCashByDate.values()].reduce((sum, row) => sum + calculateManualIncome(row), 0));
+  const debtIncome = roundMoney(sumDebtIncome(data.debtRows));
+  const totals = calculateFinancialReportTotals({
+    manualIncome,
+    debtIncome,
+    stockRows: data.stockTotalRows,
+    purchaseRows: data.purchaseRows,
+    expenseRows: data.expenseRows,
+    reserveMoves: reserveMoves.filter((move) => move.source === 'bar'),
+  });
+  return {
+    manualIncome,
+    barSales: totals.barSales,
+    debtIncome,
+    gameClubIncome: totals.gameClubIncome,
+    gameClubExpenses: totals.gameClubExpenses,
+    gameClubProfit: totals.gameClubProfit,
+    barCost: totals.barCost,
+    stockPurchaseCost: totals.stockPurchaseCost,
+    barExpenses: totals.barExpenses,
+    barCashLeft: totals.barCashLeft,
+    barProfit: totals.barProfit,
+  };
+}
 
 // --- Months to compare on. ---
 
@@ -261,11 +293,17 @@ describe('golden: buildMonthlyReport returns what MonthlyReportPage computed', (
     expect(months.some((month) => month.rows.stockTotalRows.some((row) => !Number.isInteger(row.bar_cost)))).toBe(true);
   });
 
-  it.each(MONTHS)('%s: the same day rows in the same order, and the same totals', (_, { rows, reserveMoves }) => {
+  it.each(MONTHS)('%s: the same day rows in the same order, and the month in one pass (D6)', (_, { rows, reserveMoves }) => {
     const oldRows = oldBuildDayRows(rows, reserveMoves);
     const report = buildMonthlyReport(rows, reserveMoves);
     expect(report.days).toStrictEqual(oldRows);
-    expect(report.totals).toStrictEqual(oldTotals(oldRows));
+    expect(report.totals).toStrictEqual(oneMonthPass(rows, reserveMoves));
+    // Each day row and the month are each rounded once, so the old day sum is at most half a tiyin per day (and the month's own half) away.
+    const old = oldTotals(oldRows);
+    const bound = 0.005 * (oldRows.length + 1) + 1e-9;
+    for (const key of Object.keys(old) as (keyof DayTotals)[]) {
+      expect(Math.abs(report.totals[key] - old[key]), key).toBeLessThanOrEqual(bound);
+    }
   });
 
   it('the empty report is the old page before its first load', () => {
@@ -290,11 +328,37 @@ describe('buildMonthlyReport', () => {
     expect(report.days.find((row) => row.date === '2026-07-05')).toMatchObject({ manualIncome: 0, barSales: 0, barCashLeft: 10_000 });
   });
 
-  it('totals are the sum of the day rows (MR-R06)', () => {
+  it('totals are the month in one pass, equal to the day rows added up when no figure has a fraction of a tiyin (MR-R06)', () => {
     const rows = report.days;
+    expect(report.totals).toStrictEqual(oneMonthPass(HAND_MONTH.rows, HAND_MONTH.reserveMoves));
     expect(report.totals.manualIncome).toBe(rows.reduce((sum, row) => sum + row.manualIncome, 0));
     expect(report.totals.barCashLeft).toBe(rows.reduce((sum, row) => sum + row.barCashLeft, 0));
     expect(report.totals.gameClubProfit).toBe(rows.reduce((sum, row) => sum + row.gameClubProfit, 0));
+  });
+
+  it('totals are rounded once over the month, not per day, so they can differ from the day column by a tiyin (MR-R06, D6)', () => {
+    const days = ['2026-07-02', '2026-07-03', '2026-07-04'];
+    const rows: MonthlyReportRows = {
+      ...NO_ROWS,
+      stockTotalRows: days.map((date) => ({ date, bar_income: 5_000, bar_cost: 3_333.3333333333 })),
+      purchaseRows: days.map((date, index) => purchase(`p${index}`, date, 3, 333.3349)),
+    };
+    const month = buildMonthlyReport(rows, []);
+    // Each day: cost 3 333.33, profit 1 666.67, purchases 1 000.00 (1 000.0047), cash left 4 000.00 (3 999.9953).
+    expect(month.days.map((day) => [day.barCost, day.barProfit, day.stockPurchaseCost, day.barCashLeft]))
+      .toEqual(days.map(() => [3_333.33, 1_666.67, 1_000, 4_000]));
+    // The month: 10 000.00 cost (not 9 999.99), 5 000.00 profit (not 5 000.01), 3 000.01 purchases, 11 999.99 cash left (not 12 000.00).
+    expect(month.totals).toMatchObject({ barSales: 15_000, barCost: 10_000, barProfit: 5_000, stockPurchaseCost: 3_000.01, barCashLeft: 11_999.99 });
+  });
+
+  it('two days of a cost with four decimals: 2 000.49 for the month, though each day shows 1 000.25 (D6)', () => {
+    const rows: MonthlyReportRows = {
+      ...NO_ROWS,
+      stockTotalRows: ['2026-07-02', '2026-07-03'].map((date) => ({ date, bar_income: 0, bar_cost: 1_000.2474 })),
+    };
+    const month = buildMonthlyReport(rows, []);
+    expect(month.days.map((day) => day.barCost)).toEqual([1_000.25, 1_000.25]);
+    expect(month.totals.barCost).toBe(2_000.49);
   });
 
   it('accepts the rows the report repository returns as they are', () => {

@@ -138,7 +138,7 @@ export default function ReservePage() {
     }
   }, [pathname, searchParams, view]);
 
-  // Read leniently (D5): a failed purchase or dollar-expense read leaves that spending out. Only the owner reads it.
+  // Any failed read fails the load (D5): the load error with Retry, never a partial sum. Only the owner reads it.
   const query = useReserve(isOwner ? selectedClubId : '', { throughDate: businessToday, asOf: businessToday });
   const { reserve } = query;
   const { reserveEntries, reserveExpenses, exchangeRows, reserveWithdrawals } = reserve.ledgers;

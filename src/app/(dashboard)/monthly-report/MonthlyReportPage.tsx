@@ -54,7 +54,7 @@ export default function MonthlyReportPage() {
     if (linked && linked <= businessYearMonth) setMonth(linked);
   }, [businessYearMonth, setMonth]);
 
-  // The month's day rows and totals (newest day first; totals are the sum of the rows).
+  // The month's day rows and totals (newest day first; totals are the month in one pass, MR-R06).
   const report = useMonthlyReport(selectedClubId, month);
   const { showToast, toastElement } = useToast();
   const { days: rows, totals } = report.data;

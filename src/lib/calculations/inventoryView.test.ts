@@ -90,4 +90,18 @@ describe('lowStockAlertCount', () => {
     // The low-stock list (Telegram, the assistant) names the same products on these thresholds.
     expect(listLowStockProducts(products)).toHaveLength(4);
   });
+
+  it('D9: is the length of the low-stock list on every threshold (negative, unreadable) and leaves out inactive products', () => {
+    const products = [
+      // Out of stock under a negative threshold: the list names it, so the count does.
+      product(0, -1),
+      product(-2, -5),
+      // A threshold that is not a number reads as 5.
+      { ...product(3, null), low_stock_threshold: 'x' as unknown as number },
+      { ...product(1, 5), is_active: false },
+      { ...product(1, 5), is_deleted: true },
+    ];
+    expect(lowStockAlertCount(products)).toBe(listLowStockProducts(products).length);
+    expect(lowStockAlertCount(products)).toBe(3);
+  });
 });

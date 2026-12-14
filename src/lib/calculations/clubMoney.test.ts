@@ -22,6 +22,7 @@ import {
 import { exchangeFlowByMethod, exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { buildMoneyReport, type MoneyReport, type MoneyReportPaymentBreakdown } from './moneyReport';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
+import { roundMoney } from './roundMoney';
 
 /**
  * Golden test for the one totals formula (docs/plans/unified-repositories-use-cases.md,
@@ -32,7 +33,9 @@ import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserve
  * did not change. Every figure the rebuilt functions return must equal the
  * oracle's, on a hand-made month and on generated ones that cross both
  * boundary days: 2026-07-01 (the bar's first day) and 2026-07-02 (the first
- * day stock purchases come off bar money).
+ * day stock purchases come off bar money). Since decision D6 (14 December
+ * 2026) each money figure is rounded to the tiyin at its end: the new figure
+ * is the oracle's rounded (`tiyin`), never more than half a tiyin from it.
  */
 
 // --- The oracle: verbatim copies of the old code. ---
@@ -433,6 +436,31 @@ const reportInput = (month: Month): FinancialReportInput => ({
   reserveMoves: month.reserveMoves,
 });
 
+/** The oracle's figures as D6 rounds them: every number to the tiyin (counts are whole, so they stay). */
+function tiyin<T>(value: T): T {
+  if (typeof value === 'number') return roundMoney(value) as T;
+  if (Array.isArray(value)) return value.map(tiyin) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, tiyin(item)])) as T;
+  return value;
+}
+
+/** Every number of `actual` within half a tiyin of the oracle's: rounding, never a changed formula. */
+function expectWithinHalfTiyin(actual: unknown, old: unknown) {
+  if (typeof old === 'number') {
+    expect(Math.abs((actual as number) - old)).toBeLessThan(0.005);
+    return;
+  }
+  if (old && typeof old === 'object') {
+    for (const [key, item] of Object.entries(old)) expectWithinHalfTiyin((actual as Record<string, unknown>)[key], item);
+  }
+}
+
+/** The rebuilt figure is the oracle's rounded to the tiyin (D6). */
+function expectGolden(actual: unknown, old: unknown) {
+  expectWithinHalfTiyin(actual, old);
+  expect(actual).toStrictEqual(tiyin(old));
+}
+
 describe('golden: the totals formulas return what they returned before buildClubMoney', () => {
   it('the generated months cross both boundary days and every expense kind', () => {
     const months = MONTHS.map(([, month]) => month);
@@ -447,21 +475,23 @@ describe('golden: the totals formulas return what they returned before buildClub
 
   it.each(MONTHS)('%s: Dashboard totals', (_, month) => {
     const args = [month.cashRows, month.stockRows, month.purchaseRows, month.expenseRows, month.products, month.debts, month.debtPayments, month.activeDebts, month.reserveMoves] as const;
-    expect(calculateDashboardTotals(...args)).toStrictEqual(oldCalculateDashboardTotals(...args));
+    expectGolden(calculateDashboardTotals(...args), oldCalculateDashboardTotals(...args));
     // With the defaults the callers lean on (no payments, the period's debts as the snapshot, no reserve).
-    expect(calculateDashboardTotals(month.cashRows, month.stockRows, month.purchaseRows, month.expenseRows, month.products, month.debts))
-      .toStrictEqual(oldCalculateDashboardTotals(month.cashRows, month.stockRows, month.purchaseRows, month.expenseRows, month.products, month.debts));
+    expectGolden(
+      calculateDashboardTotals(month.cashRows, month.stockRows, month.purchaseRows, month.expenseRows, month.products, month.debts),
+      oldCalculateDashboardTotals(month.cashRows, month.stockRows, month.purchaseRows, month.expenseRows, month.products, month.debts),
+    );
   });
 
   it.each(MONTHS)('%s: report totals of the month and of each day', (_, month) => {
-    expect(calculateFinancialReportTotals(reportInput(month))).toStrictEqual(oldCalculateFinancialReportTotals(reportInput(month)));
+    expectGolden(calculateFinancialReportTotals(reportInput(month)), oldCalculateFinancialReportTotals(reportInput(month)));
     for (const date of DAYS) {
       const day = reportInput(dayOf(month, date));
-      expect(calculateFinancialReportTotals(day)).toStrictEqual(oldCalculateFinancialReportTotals(day));
+      expectGolden(calculateFinancialReportTotals(day), oldCalculateFinancialReportTotals(day));
     }
     const { manualIncome, stockRows, purchaseRows, expenseRows } = reportInput(month);
     const withoutDefaults = { manualIncome, stockRows, purchaseRows, expenseRows };
-    expect(calculateFinancialReportTotals(withoutDefaults)).toStrictEqual(oldCalculateFinancialReportTotals(withoutDefaults));
+    expectGolden(calculateFinancialReportTotals(withoutDefaults), oldCalculateFinancialReportTotals(withoutDefaults));
   });
 
   it.each(MONTHS)('%s: money left per method', (_, month) => {
@@ -471,7 +501,7 @@ describe('golden: the totals formulas return what they returned before buildClub
 
   it.each(MONTHS)('%s: the Reports method breakdown, its days and bar money left', (_, month) => {
     const report = buildMoneyReport(month.cashRows, month.expenseRows, month.debtPayments, month.stockRows, month.purchaseRows, month.exchanges, month.reserveMoves);
-    expect(report.paymentMethods).toStrictEqual(oldBuildPaymentMethods(month.cashRows, month.expenseRows, month.debtPayments, month.exchanges, month.reserveMoves));
+    expectGolden(report.paymentMethods, oldBuildPaymentMethods(month.cashRows, month.expenseRows, month.debtPayments, month.exchanges, month.reserveMoves));
     // Bar money left is now calculateBarMoneyLeft, the Dashboard's own sum, to the last bit; the old
     // order of operations (sales - purchases - every bar expense + the reserve's) could differ from it
     // in the last binary digit when a unit cost has a fraction, never in a shown figure.
@@ -483,7 +513,7 @@ describe('golden: the totals formulas return what they returned before buildClub
     for (const day of report.days) {
       const rows = dayOf(month, day.date);
       const methods = oldBuildPaymentMethods(rows.cashRows, rows.expenseRows.filter((row) => row.paid_from_collected !== true), rows.debtPayments, rows.exchanges);
-      expect({ cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation, total: day.total }).toStrictEqual({
+      expectGolden({ cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation, total: day.total }, {
         cash: methods.cash.left,
         terminal: methods.terminal.left,
         card: methods.card.left,

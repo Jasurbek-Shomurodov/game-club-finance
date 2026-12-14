@@ -466,7 +466,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const period = { from: range.from, to: range.to };
     const [money, collections, whereaboutsReads, earlierDollars, salaryExpenseKinds] = await Promise.all([
       // The period's ledgers with each dollar expense's dollars, and what collected money paid
-      // marked so a day's per-method money is the till's own (D4 in docs/plans/unified-repositories-use-cases.md).
+      // marked so a day's per-method money is the till's own (the assistant reads the same, D4).
       loadMoneyReport(supabase, selectedClubId, period, { dollarAmounts: true, collectedPaid: true, isCurrent }),
       fetchDailyCashCollections(supabase, selectedClubId, range.from, range.to),
       // The reserve's sums (owners), the till's balance when the period is not that span, and the bar till.

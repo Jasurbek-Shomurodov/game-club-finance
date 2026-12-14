@@ -67,12 +67,12 @@ const LEDGERS: ReserveLedgers = {
 };
 
 describe('useReserve', () => {
-  it('loads the club through the business date, with the read rule and isCurrent', async () => {
-    const { result } = renderReserve({ clubId: 'club', throughDate: '2026-12-13', asOf: '2026-12-13', strict: true });
+  it('loads the club through the business date, with isCurrent', async () => {
+    const { result } = renderReserve({ clubId: 'club', throughDate: '2026-12-13', asOf: '2026-12-13' });
     expect(result.current.loading).toBe(true);
     expect(requests).toHaveLength(1);
     expect(requests[0].args.slice(1, 3)).toEqual(['club', { throughDate: '2026-12-13', asOf: '2026-12-13' }]);
-    expect(requests[0].args[3]).toMatchObject({ strict: true, isCurrent: expect.any(Function) });
+    expect(requests[0].args[3]).toEqual({ isCurrent: expect.any(Function) });
     await act(async () => requests[0].resolve(buildReserveView(LEDGERS, { asOf: '2026-12-13' })));
     expect(result.current.loading).toBe(false);
     expect(result.current.reserve.on.sums).toBe(450_000);
@@ -97,8 +97,8 @@ describe('useReserve', () => {
     expect((requests[0].args[3] as { isCurrent: () => boolean }).isCurrent()).toBe(false);
   });
 
-  it('a failed load is an error with no figures', async () => {
-    const { result } = renderReserve({ clubId: 'club', throughDate: '2026-12-13', asOf: '2026-12-13', strict: true });
+  it('a failed load is an error with no figures (D5: the Dashboard and the Reserve page alike)', async () => {
+    const { result } = renderReserve({ clubId: 'club', throughDate: '2026-12-13', asOf: '2026-12-13' });
     await act(async () => requests[0].reject(new Error('purchases unavailable')));
     expect(result.current.error).toBe(true);
     expect(result.current.reserve.supported).toBe(false);

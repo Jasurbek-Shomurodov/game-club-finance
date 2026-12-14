@@ -12,6 +12,7 @@ import {
 } from './dashboardMetrics';
 import { exchangeFlowByMethod, heldDollars, type DollarExpenseRow, type ExchangeMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
+import { roundMoney, roundMoneyFields } from './roundMoney';
 import {
   calculateBarMoney,
   calculateBarMoneyLeft,
@@ -199,6 +200,17 @@ export type MoneyReportCategoryFilter =
   | 'exchange'
   | `expense:${string}`;
 
+/** Every figure of a method's breakdown, each rounded to the tiyin (D6). */
+const BREAKDOWN_FIELDS = [
+  'opening', 'collected', 'expenses', 'exchanged', 'exchangedIn', 'exchangedOut', 'reserved', 'left',
+] as const satisfies readonly (keyof MoneyReportPaymentBreakdown)[];
+
+/** Every money figure of a day, each rounded to the tiyin (D6). */
+const DAY_FIELDS = [
+  'cash', 'terminal', 'card', 'playstation', 'total', 'income', 'expenses', 'gameClubExpenses', 'barExpenses',
+  'barSales', 'barPurchases', 'barLeft',
+] as const satisfies readonly (keyof MoneyReportDay)[];
+
 function buildPaymentMethods(
   cashRows: DailyCashRow[],
   expenseRows: ExpenseRow[],
@@ -222,7 +234,7 @@ function buildPaymentMethods(
     return reserved === 0 ? {} : { reserved };
   };
   const flow = exchangeFlowByMethod(exchangeRows);
-  const method = (key: 'cash' | 'terminal' | 'card'): MoneyReportPaymentBreakdown => ({
+  const method = (key: 'cash' | 'terminal' | 'card'): MoneyReportPaymentBreakdown => roundMoneyFields({
     opening: 0,
     collected: collected[key],
     expenses: expenses[key],
@@ -231,13 +243,13 @@ function buildPaymentMethods(
     exchangedOut: flow[key].out,
     ...reservedField(key),
     left: left[key],
-  });
+  }, BREAKDOWN_FIELDS);
 
   return {
     cash: method('cash'),
     terminal: method('terminal'),
     card: method('card'),
-    playstation: {
+    playstation: roundMoneyFields({
       opening: 0,
       collected: collected.playstation,
       expenses: expenses.playstation,
@@ -246,7 +258,7 @@ function buildPaymentMethods(
       exchangedOut: 0,
       ...reservedField('playstation'),
       left: left.playstation,
-    },
+    }, BREAKDOWN_FIELDS),
   };
 }
 
@@ -276,7 +288,7 @@ function sumGameClubReservePaidExpenses(rows: readonly ExpenseRow[]): number {
  * Game Club money, and dollars sold come back into it.
  */
 function gameClubLeftOf(methods: MoneyReport['paymentMethods']): number {
-  return Object.values(methods).reduce((sum, method) => sum + method.left, 0);
+  return roundMoney(Object.values(methods).reduce((sum, method) => sum + method.left, 0));
 }
 
 function buildDailyActivities(
@@ -484,21 +496,22 @@ export function buildMoneyReport(
       dayExpenseRows.filter((row) => !isCollectedPaidExpense(row)),
     );
 
-    return day;
+    return roundMoneyFields(day, DAY_FIELDS);
   });
 
+  // Each figure rounded to the tiyin at its end (D6), over the period's rows in one pass (not its rounded days added up).
   return {
-    totalCollected,
-    gameClubExpenses,
-    gameClubAllExpenses: gameClubExpenses + gameClubReservePaidExpenses,
-    gameClubReservePaidExpenses,
-    barExpenses,
-    barSales: barMoney.barSales,
-    barPurchases: barMoney.stockPurchaseCost,
+    totalCollected: roundMoney(totalCollected),
+    gameClubExpenses: roundMoney(gameClubExpenses),
+    gameClubAllExpenses: roundMoney(gameClubExpenses + gameClubReservePaidExpenses),
+    gameClubReservePaidExpenses: roundMoney(gameClubReservePaidExpenses),
+    barExpenses: roundMoney(barExpenses),
+    barSales: roundMoney(barMoney.barSales),
+    barPurchases: roundMoney(barMoney.stockPurchaseCost),
     gameClubLeft,
-    barLeft,
+    barLeft: roundMoney(barLeft),
     paymentMethods,
-    usd,
+    usd: roundMoney(usd),
     days,
   };
 }

@@ -298,14 +298,14 @@ describe('golden: the period-ledger repository returns what Reports and the assi
       expect(freshDb.rpc.mock.calls.map(([name]) => name).sort()).toEqual(oracleDb.rpc.mock.calls.map(([name]) => name).sort());
     });
 
-    it(`the assistant's money report on the ${path} path (no dollar amounts or collected marks, D4)`, async () => {
+    it(`the report without dollar amounts or collected marks on the ${path} path (the assistant's read before D4)`, async () => {
       const oracle = await oldAssistantReport(fakeDb({ snapshot }).db, CLUB, RANGE);
       const { report } = await loadMoneyReport(fakeDb({ snapshot }).db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
       expect(report).toEqual(oracle);
     });
   }
 
-  it('Reports and the assistant differ only by what D4 leaves out (as level 2 finds on the seeded club)', async () => {
+  it('the two options change only the dollars held and the day collected money paid (why D4 gave the assistant both)', async () => {
     const reports = buildPeriodMoneyReport((await newReportsRows(fakeDb().db)).rows);
     const { report: assistant } = await loadMoneyReport(fakeDb().db, CLUB, RANGE, { dollarAmounts: false, collectedPaid: false });
     // The dollar expense is a 'usd' expense either way: it takes no sums from a method on either surface.

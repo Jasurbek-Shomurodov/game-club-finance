@@ -15,12 +15,10 @@ import type { OwnerReserveEntry, OwnerReserveWithdrawal } from '@/types';
  * ledgers in its bundle and turns them into these fields with
  * `reserveLedgersFromRows`, so every surface reads the reserve one way.
  *
- * Two readers, one per failure rule. `fetchReserveLedgers` is strict: a failed
- * dollar-expense or reserve-purchase read rejects, so a figure that must be
- * right or absent (the Dashboard card, the Telegram report) is absent.
- * `fetchReserveLedgersLenient` leaves that spending out instead (the Reserve
- * page, the assistant): open decision D5 of the plan. A failed exchange,
- * entries or withdrawal read rejects in both.
+ * One failure rule (decision D5, docs/plans/close-known-differences.md): any
+ * failed read rejects, so every surface's reserve figure is right or absent,
+ * never a partial sum that leaves spending out. A database without a part
+ * (before 124, 136 or 218) is not a failed read: that part reads as empty.
  */
 export type ReserveDb = SupabaseClient;
 
@@ -51,23 +49,13 @@ export const EMPTY_RESERVE_LEDGERS: ReserveLedgers = {
   poolWithdrawalsSupported: false,
 };
 
-/**
- * How a failed dollar-expense or reserve-expense read is handled. Lenient (the
- * pages): it leaves that spending out instead of failing. Strict (a figure that
- * must be right or absent, such as the Telegram caption): it rejects.
- */
-export interface ReserveReadOptions {
-  strict?: boolean;
-}
-
-/** The five reads behind the reserve, started together. A failed exchange read rejects. */
-export function readReserveLedgerRows(db: ReserveDb, clubId: string, throughDate: string, { strict = false }: ReserveReadOptions = {}) {
-  const dollarExpenses = fetchDollarExpenses(db, clubId, '2000-01-01', throughDate);
+/** The five reads behind the reserve, started together. A failed exchange or dollar-expense read rejects. */
+export function readReserveLedgerRows(db: ReserveDb, clubId: string, throughDate: string) {
   return Promise.all([
     // Exchanges move money between methods (092); neither balance source includes them.
     fetchMoneyExchanges(db, clubId, '2000-01-01', throughDate),
-    // Like investments, a failed read leaves dollar spending out instead of failing the page.
-    strict ? dollarExpenses : dollarExpenses.catch(() => [] as DollarExpense[]),
+    // Before 124 (no usd_amount) there are no dollar expenses: an empty list, not a failure.
+    fetchDollarExpenses(db, clubId, '2000-01-01', throughDate),
     // Every column, so entry_date (162) comes back where the database has it and is simply absent before.
     fetchAllRows<OwnerReserveEntry>(() => db
       .from('owner_reserve_entries')
@@ -93,18 +81,18 @@ export function readReserveLedgerRows(db: ReserveDb, clubId: string, throughDate
 
 export type ReserveLedgerRows = Awaited<ReturnType<typeof readReserveLedgerRows>>;
 
-/** Turns the raw reserve reads into the reserve's entries and purchases. Throws a failed entries read. */
+/** Turns the raw reserve reads into the reserve's entries and purchases. Throws any failed read (D5). */
 export function reserveLedgersFromRows(
   clubId: string,
   [exchangeRows, dollarExpenses, reserveRes, reserveExpenseRes, reserveWithdrawalRes]: ReserveLedgerRows,
-  { strict = false }: ReserveReadOptions = {},
 ): ReserveLedgers {
   // Before migration 136 there is no reserve: nothing is set aside.
   const reserveMissing = isMissingDatabaseTable(reserveRes.error as { code?: string; message?: string } | null, 'owner_reserve_entries')
     || isMissingDatabaseColumn(reserveExpenseRes.error as { code?: string; message?: string } | null, 'paid_from_reserve');
   const reserveError = reserveMissing ? null : reserveRes.error;
   if (reserveError) throw new Error(reserveError.message);
-  if (strict && !reserveMissing && reserveExpenseRes.error) throw new Error(reserveExpenseRes.error.message);
+  // A failed purchase read would show the reserve holding money it already spent: it rejects (D5).
+  if (!reserveMissing && reserveExpenseRes.error) throw new Error(reserveExpenseRes.error.message);
   // A failed withdrawal read would show the reserve holding money the owner already took: it rejects.
   const poolWithdrawalsMissing = isMissingDatabaseColumn(reserveWithdrawalRes.error as { code?: string; message?: string } | null, 'taken_on');
   if (reserveWithdrawalRes.error && !poolWithdrawalsMissing) throw new Error(reserveWithdrawalRes.error.message);
@@ -114,10 +102,9 @@ export function reserveLedgersFromRows(
       ...(reserveRes.data ?? []).map((row) => ({ ...row, amount: Number(row.amount) })),
       ...dollarReserveEntries(exchangeRows, clubId),
     ],
-    // Like investments, a failed expense read leaves reserve purchases out instead of failing the page:
-    // their months then show less left to take, never more. A USD-account purchase takes its dollars
-    // and cost per dollar from the dollar expense read, so its history row can lead with the dollars.
-    reserveExpenses: reserveMissing || reserveExpenseRes.error ? [] : withReservePurchaseDollars(
+    // A USD-account purchase takes its dollars and cost per dollar from the dollar expense read,
+    // so its history row can lead with the dollars.
+    reserveExpenses: reserveMissing ? [] : withReservePurchaseDollars(
       (reserveExpenseRes.data ?? []).map((row) => ({ ...row, amount: Number(row.amount) })),
       dollarExpenses,
     ),
@@ -131,18 +118,10 @@ export function reserveLedgersFromRows(
 
 /**
  * The reserve's ledgers through `throughDate` (exchanges and dollar expenses
- * up to it; deposits, returns, purchases and withdrawals whatever their date),
- * strictly: any failed read rejects, so the figure is right or absent. A
- * database without the reserve (before 136) reads as not supported.
+ * up to it; deposits, returns, purchases and withdrawals whatever their date).
+ * Any failed read rejects, so the figure is right or absent (D5). A database
+ * without the reserve (before 136) reads as not supported.
  */
 export async function fetchReserveLedgers(db: ReserveDb, clubId: string, throughDate: string): Promise<ReserveLedgers> {
-  return reserveLedgersFromRows(clubId, await readReserveLedgerRows(db, clubId, throughDate, { strict: true }), { strict: true });
-}
-
-/**
- * The same ledgers, leniently: a failed dollar-expense or reserve-purchase
- * read leaves that spending out instead of failing (decision D5).
- */
-export async function fetchReserveLedgersLenient(db: ReserveDb, clubId: string, throughDate: string): Promise<ReserveLedgers> {
   return reserveLedgersFromRows(clubId, await readReserveLedgerRows(db, clubId, throughDate));
 }

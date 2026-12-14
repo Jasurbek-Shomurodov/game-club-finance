@@ -197,7 +197,9 @@ const SCENARIOS: Scenario[] = [
   { name: 'before 071 (no carryovers table)', answers: (f) => separate(f, { owner_profit_carryovers: missingTable('owner_profit_carryovers') }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
   { name: 'before the reserve (no reserve tables)', answers: (f) => separate(f, { owner_reserve_entries: missingTable('owner_reserve_entries'), reserve_withdrawals: missingColumn('taken_on') }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
   { name: 'a failed investments read hides investments', answers: (f) => separate(f, { investments: fail({ code: '42501', message: 'investments denied' }) }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
+  // Since decision D5 both reject these two (the oracle reads the reserve through the same repository).
   { name: 'a failed dollar expense read', answers: (f) => separate(f, { dollar_expenses: fail({ code: '42501', message: 'dollars denied' }) }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
+  { name: 'a failed reserve purchase read', answers: (f) => separate(f, { reserve_expenses: fail({ code: '42501', message: 'purchases denied' }) }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
   { name: 'a failed carryovers read', answers: (f) => separate(f, { owner_profit_carryovers: fail({ code: '42501', message: 'carryovers denied' }) }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
   { name: 'a failed reserve read', answers: (f) => separate(f, { owner_reserve_entries: fail({ code: '42501', message: 'reserve denied' }) }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },
   { name: 'a failed exchange read', answers: (f) => separate(f, { money_exchanges: fail({ code: '42501', message: 'exchanges denied' }) }), rpcs: (f) => ({ get_owner_profit_snapshot_with_methods: ok(f.payload) }) },

@@ -28,7 +28,7 @@ What the business month earned, day by day: the Game Club and the bar side by si
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
 | MR-R05 | Each row: manual income = `calculateManualIncome` of the day's entry; debt income = `sumDebtIncome` of the day's new debts (principal, not payments); all other columns from `calculateFinancialReportTotals` over that day's stock totals, purchases, expenses and bar reserve moves. | `calculations/monthlyReport.ts`, `dailyReport.ts`, `clubMoney.ts` | `src/lib/calculations/dailyReport.test.ts`, `src/lib/calculations/monthlyReport.test.ts` |
-| MR-R06 | Month totals (cards and footer) are the plain sum of the day rows, so the month equals the sum of its daily reports. | `buildMonthlyReport` in `calculations/monthlyReport.ts` | `src/lib/calculations/monthlyReport.test.ts`, `src/lib/usecases/agreement.test.ts` (every row equals that day's `loadDailyReport`), `qa: REP-002` |
+| MR-R06 | Month totals (cards and footer) are the month computed in one pass: `calculateFinancialReportTotals` once over all of the month's rows (each date's first cash entry, every new debt, stock total, purchase, expense and bar reserve move), each figure rounded to the tiyin once (decision D6, 14 Dec 2026), so they equal the Dashboard's and Reports' month. Each day row is rounded per day, so the column added up may differ from its total by a tiyin when costs carry fractions of a tiyin. The export's Totals row is a spreadsheet sum of its rows (it follows the sheet's filter, MR-R15) and can show that tiyin. | `buildMonthlyReport` in `calculations/monthlyReport.ts` | `src/lib/calculations/monthlyReport.test.ts`, `src/lib/calculations/agreement.test.ts` (D6: sub-tiyin bar costs, Monthly Report = Dashboard = Reports), `src/lib/usecases/agreement.test.ts`, `qa: REP-002` |
 | MR-R07 | Game club expenses exclude bar-paid expenses; Bar profit = sales - cost of goods - bar expenses (purchases excluded); Bar cash left subtracts purchases and net bar deposits into the reserve (156). Game Club and bar never added together. | `dailyReport.ts` | `src/lib/calculations/dailyReport.test.ts` |
 | MR-R08 | Month Game club profit matches the owner profit snapshot for the same month. | `dailyReport.ts` | `qa: OWN-004` |
 | MR-R09 | Table colours: debt income warning; expenses, cost and purchases danger; profit and cash left green when >= 0, red below. Card tones as in `ReportTotals`. | `MonthlyReportPage.tsx` | gap |
@@ -86,7 +86,7 @@ What the business month earned, day by day: the Game Club and the bar side by si
 
 ## Test coverage gaps
 
-1. Closed 2026-12-13: MR-R04 / R05 / R06 are unit tested in `monthlyReport.test.ts` (golden against the old page code) and held to the Daily Report on one database club in `usecases/agreement.test.ts`.
+1. Closed 2026-12-13: MR-R04 / R05 / R06 are unit tested in `monthlyReport.test.ts` (golden against the old page code; since D6 the totals against one pass over the month) and held to the Daily Report (each row) and the Dashboard and Reports (the month) in the two agreement tests.
 2. MR-R17 to R23: e2e that each card and a table row open their targets, and are plain for a member without the target page.
 3. MR-R15 / R16: unit test of the exported sheet's columns, bands and totals row.
 4. MR-R10 / R11: e2e that `?month` opens that month and a future month is ignored.

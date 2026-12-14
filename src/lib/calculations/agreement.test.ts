@@ -15,6 +15,7 @@ import {
   type StockPurchaseCostRow,
 } from './dashboardMetrics';
 import { buildMoneyReport, dollarsHeldAtPeriodEnd, moneyLeftByMethod } from './moneyReport';
+import { buildMonthlyReport } from './monthlyReport';
 import { analysisTotals } from './financialAnalysis';
 import { buildDashboardDaySummary } from './dashboardDay';
 import { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './dashboardSnapshot';
@@ -253,6 +254,14 @@ const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
     },
   })),
   {
+    // Decision D7 (14 Dec 2026): a debt counts once, however often its row is read (`oncePerDebt`).
+    figure: 'Debts open when the rows repeat a debt',
+    values: {
+      dashboard: sumDebts(debtsOpenAsOf([debts[1], debts[1], debts[2]], [], TODAY)),
+      telegram: calculateOutstandingDebtsAsOf([debts[1], debts[1], debts[2]], [], TODAY),
+    },
+  },
+  {
     figure: 'Debts open today',
     values: { dashboardHeadline: dashboard.activeDebts, debtsOpenAsOf: sumDebts(debtsOpenAsOf(debts, debtPayments, TODAY)) },
   },
@@ -305,6 +314,53 @@ describe('cross-surface agreement, level 1 (July 2026)', () => {
   it.each(AGREEMENTS)('$figure', ({ values }) => {
     const [first] = Object.values(values);
     expect(values).toEqual(Object.fromEntries(Object.keys(values).map((surface) => [surface, first])));
+  });
+});
+
+/**
+ * Decision D6 (14 Dec 2026): a month whose bar costs have fractions of a tiyin.
+ * Each surface rounds the month once over all its rows; the Monthly Report's
+ * day rows are rounded per day and their column can be a tiyin off its total
+ * (MR-R06), so its total is not the days added up.
+ */
+describe('D6: the month is rounded once on every surface, with sub-tiyin bar costs', () => {
+  const days = ['2026-07-02', '2026-07-03', '2026-07-04'];
+  const fractionStock: StockCountRow[] = days.map((date) => ({ date, bar_income: 5_000, bar_cost: 3_333.3333333333, bar_profit: 1_666.6666666667, sold_quantity: 3 }));
+  const fractionPurchases: StockPurchaseCostRow[] = days.map((date) => ({ date, quantity: 3, cost_price: 333.3349 }));
+  const fractionExpenses: ExpenseRow[] = [expense('fb1', '2026-07-03', 1_000.2474, { payment_source: 'bar' }), expense('fb2', '2026-07-04', 1_000.2474, { payment_source: 'bar' })];
+  const noRows = { cashRows: [], debtRows: [] };
+  const monthlyReport = buildMonthlyReport({ ...noRows, stockTotalRows: fractionStock, purchaseRows: fractionPurchases, expenseRows: fractionExpenses }, []);
+  const monthly = monthlyReport.totals;
+  const dashboardMonth = calculateDashboardTotals([], fractionStock, fractionPurchases, fractionExpenses, [], []);
+  const reportsMonth = buildMoneyReport([], fractionExpenses, [], fractionStock, fractionPurchases);
+  const analysisMonth = analysisTotals({ cashRows: [], stockRows: fractionStock, purchaseRows: fractionPurchases, expenseRows: fractionExpenses, debtRows: [], debtPaymentRows: [], reserveMoves: [] });
+
+  it('the Monthly Report, the Dashboard and Reports show one month', () => {
+    expect({
+      barCost: { monthlyReport: monthly.barCost, dashboard: dashboardMonth.barCost },
+      barProfit: { monthlyReport: monthly.barProfit, dashboard: dashboardMonth.barProfit, analysis: analysisMonth.barProfit },
+      barCashLeft: { monthlyReport: monthly.barCashLeft, dashboard: dashboardMonth.barIncome, analysis: analysisMonth.barIncome, reports: reportsMonth.barLeft },
+      barExpenses: { monthlyReport: monthly.barExpenses, dashboard: dashboardMonth.barExpenses, reports: reportsMonth.barExpenses },
+      stockPurchaseCost: { monthlyReport: monthly.stockPurchaseCost, dashboard: dashboardMonth.stockPurchaseCost, reports: reportsMonth.barPurchases },
+    }).toEqual({
+      // 10 000.00 (each day 3 333.33: the days add to 9 999.99).
+      barCost: { monthlyReport: 10_000, dashboard: 10_000 },
+      // 15 000 - 10 000 - 2 000.4948 = 2 999.5052.
+      barProfit: { monthlyReport: 2_999.51, dashboard: 2_999.51, analysis: 2_999.51 },
+      // 15 000 - 3 000.0141 - 2 000.4948 = 9 999.4911 (the days add to 9 999.50).
+      barCashLeft: { monthlyReport: 9_999.49, dashboard: 9_999.49, analysis: 9_999.49, reports: 9_999.49 },
+      // 2 000.4948 (each day 1 000.25: the days add to 2 000.50).
+      barExpenses: { monthlyReport: 2_000.49, dashboard: 2_000.49, reports: 2_000.49 },
+      // 3 000.0141 (each day 1 000.00: the days add to 3 000.00).
+      stockPurchaseCost: { monthlyReport: 3_000.01, dashboard: 3_000.01, reports: 3_000.01 },
+    });
+  });
+
+  it("the Monthly Report's day rows, rounded per day, add up to a tiyin off its total (MR-R06)", () => {
+    const column = (key: 'barCost' | 'barCashLeft' | 'barExpenses' | 'stockPurchaseCost') =>
+      Math.round(monthlyReport.days.reduce((sum, day) => sum + day[key], 0) * 100) / 100;
+    expect({ barCost: column('barCost'), barCashLeft: column('barCashLeft'), barExpenses: column('barExpenses'), stockPurchaseCost: column('stockPurchaseCost') })
+      .toEqual({ barCost: 9_999.99, barCashLeft: 9_999.5, barExpenses: 2_000.5, stockPurchaseCost: 3_000 });
   });
 });
 
@@ -378,13 +434,6 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; a: [string, number]; b: [
     a: ['dashboard', calculateInventoryValue(inventoryProducts)],
     b: ['telegram', calculateInventoryValueFromLatestStockCounts(inventoryCounts, TODAY)],
     difference: 5_000,
-  },
-  {
-    id: 'D7',
-    figure: 'Debts open when the rows repeat a debt: debtsOpenAsOf counts it once, Telegram twice (latent: the Telegram reader never repeats a row today)',
-    a: ['dashboard', sumDebts(debtsOpenAsOf([debts[1], debts[1], debts[2]], [], TODAY))],
-    b: ['telegram', calculateOutstandingDebtsAsOf([debts[1], debts[1], debts[2]], [], TODAY)],
-    difference: -200_000,
   },
   {
     id: 'D8',

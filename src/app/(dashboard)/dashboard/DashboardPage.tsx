@@ -264,8 +264,8 @@ export default function DashboardPage({
   }, [fetchDashboard]);
 
   // The reserve is the owner's (/reserve): read only for those who can open it, and on its
-  // own, so a slow or failed read never holds up the rest of the page. Strict, like the
-  // Telegram report: a partial read would overstate it, so the figure is right or absent.
+  // own, so a slow or failed read never holds up the rest of the page. A failed read leaves
+  // the figure blank (D5): a partial read would overstate it, so it is right or absent.
   const canSeeReserve = canAccessPath(role, featureAccess, '/reserve');
   // Today in the running month; a past month ends with its last day, so later moves never show in it.
   // Another month re-derives the figures from the ledgers already read (read through the business today).
@@ -273,7 +273,6 @@ export default function DashboardPage({
   const reserveQuery = useReserve(selectedClubId, {
     throughDate: businessToday,
     asOf: reserveDate,
-    strict: true,
     enabled: Boolean(selectedClubId) && canSeeReserve,
   });
   const reserveKnown = !reserveQuery.error && reserveQuery.reserve.supported;

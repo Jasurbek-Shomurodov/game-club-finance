@@ -13,9 +13,12 @@ builder re-greps each call site before editing; the QA-fix slices
 ## Status (13 December 2026)
 
 Done. Slices 0, 1a, 1b, 2, 3a, 3b, 4a, 4b, 5a, 5b, 6, 7, 8a and 8b shipped
-(f2441794 to 67e2790d); slices 3c and 9 close the plan. The open decisions
-of section 5 (D1 to D9) and the by-design difference B1 stay pinned in the
-agreement tests, not resolved.
+(f2441794 to 67e2790d); slices 3c and 9 close the plan. The decisions of
+section 5 are being closed by `docs/plans/close-known-differences.md` (the
+owner, 14 December 2026: "do it all"): D4, D5, D6, D7 and D9 are closed (its
+slice 1, 14 December 2026) and are agreements in the agreement tests; D1, D2,
+D3 and D8 stay pinned in `KNOWN_DIFFERENCES` until its slices 2 and 3. The
+by-design difference B1 stays pinned.
 
 ## 0. Summary
 
@@ -481,12 +484,12 @@ readers, which count as repositories.
 | D1 | Telegram "Зарплаты за месяц": cash paid (incl. loans and advances) or the Salaries page's "paid"? | Telegram vs Salaries |
 | D2 | A day's per-method figure: with that day's exchanges and reserve moves (Reports) or without (Telegram, owner bot)? | Reports vs Telegram |
 | D3 | Inventory value for today: live stock (Dashboard) or last closing count (Telegram)? | Dashboard vs Telegram |
-| D4 | Assistant money report: apply dollar amounts and collected-paid marking like Reports? | Assistant vs Reports |
-| D5 | Reserve page: fail when a reserve ledger cannot be read, as Dashboard and Telegram do, instead of a partial figure? | Reserve, Owner Profit |
-| D6 | One rounding rule for money (2 decimals vs whole sums)? | all |
-| D7 | A debt row read twice: `debtsOpenAsOf` counts it once, Telegram's `calculateOutstandingDebtsAsOf` twice (latent, no such rows today). One rule? | 6 |
+| D4 | Assistant money report: apply dollar amounts and collected-paid marking like Reports? **Closed 14 Dec 2026:** yes, the assistant calls `loadMoneyReport` with Reports' options. | Assistant vs Reports |
+| D5 | Reserve page: fail when a reserve ledger cannot be read, as Dashboard and Telegram do, instead of a partial figure? **Closed 14 Dec 2026:** yes, one strict reader (`fetchReserveLedgers`, `reserveLedgersFromRows`) for every surface; the Reserve page and Owner Profit show their load error with Retry; `fetchReserveLedgersLenient` and the `strict` option are gone; a database without a part is still read as empty. | Reserve, Owner Profit |
+| D6 | One rounding rule for money (2 decimals vs whole sums)? **Closed 14 Dec 2026:** each money figure is rounded to the tiyin once, at its end, by `roundMoney` (`calculations/roundMoney.ts`, the salaries helper made shared): `buildClubMoney`, `calculateDashboardTotals`, `buildMoneyReport` and the Telegram month money; a period's total is one pass over its rows, never rounded days added up (the Monthly Report's totals, MR-R06); `wholeSums` of forms and limits stay. | all |
+| D7 | A debt row read twice: `debtsOpenAsOf` counts it once, Telegram's `calculateOutstandingDebtsAsOf` twice (latent, no such rows today). One rule? **Closed 14 Dec 2026:** once, through the shared `oncePerDebt`. | 6 |
 | D8 | A day's Game Club income: the Dashboard day sheet counts a debt written that day, Reports' day counts the debt payments received. Which should a day show? | 3, 6 |
-| D9 | Low stock: the Dashboard's alert count (`lowStockAlertCount`: `current_stock <= low_stock_threshold ?? 5`) and the low-stock list (`listLowStockProducts`: Telegram, the assistant, the restock list; any product at or below zero, an unreadable threshold read as 5) agree on every threshold of 0 and up, but not for an out-of-stock product with a negative threshold or a non-numeric threshold (latent, no such rows today). One rule? | 7 |
+| D9 | Low stock: the Dashboard's alert count (`lowStockAlertCount`: `current_stock <= low_stock_threshold ?? 5`) and the low-stock list (`listLowStockProducts`: Telegram, the assistant, the restock list; any product at or below zero, an unreadable threshold read as 5) agree on every threshold of 0 and up, but not for an out-of-stock product with a negative threshold or a non-numeric threshold (latent, no such rows today). One rule? **Closed 14 Dec 2026:** the list's rule; `lowStockAlertCount` is the length of `listLowStockProducts`. | 7 |
 
 ## 6. Cross-cutting risks
 

@@ -49,7 +49,7 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * other way fails here even when every formula agrees. Each surface is read by
  * the functions it calls itself: Reports' `loadReport` calls `loadMoneyReport`
  * and then `withMoneyReportAuthors`, the assistant's money dataset
- * `loadMoneyReport` alone (through `createDatasetLoader`), the Dashboard
+ * `loadMoneyReport` alone with Reports' options (through `createDatasetLoader`, D4), the Dashboard
  * `fetchDashboardSnapshot` and `buildDashboardDataFromSnapshot`, Salaries
  * `loadSalaryOverview`, Owner Profit `loadOwnerProfit` (its month through
  * `buildOwnerProfitMonth`, its History tab `withdrawnBySourceForMonth`),
@@ -57,10 +57,11 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * read, Telegram
  * `buildDailyFinanceTelegramReport`, the Monthly Report `loadMonthlyReport` (the
  * page's own use case: its rows and reserve moves, one
- * `calculateFinancialReportTotals` per day, the days added up) and the Daily
+ * `calculateFinancialReportTotals` per day for its rows and one over the whole
+ * month for its totals, D6) and the Daily
  * Report `loadDailyReport` for each of the month's days. The reserve: the
- * Dashboard and Telegram `loadReserve` strictly, the Reserve page and the
- * assistant's outlook leniently, Owner Profit's card `buildReserveView` over
+ * Dashboard, Telegram, the Reserve page and the assistant's outlook
+ * `loadReserve` (a failed read rejects on each, D5), Owner Profit's card `buildReserveView` over
  * its own `loadOwnerProfit` read, Reports (and the expense form)
  * `loadReserveSumsOn`, the database's two balance RPCs. Collected money and
  * the till: Reports' "Where the money is" (`readMoneyWhereabouts` and
@@ -74,8 +75,8 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * November seen from December through `debtsOpenAsOf`), the Debts page
  * (`loadDebts`, `buildDebtsView`, its dated card over `loadDebtPaymentsAfter`),
  * the command palette (`fetchCommandSearchData`), the assistant's debts table
- * and Telegram (`loadDebtsAsOf` with the service client), with D7 and D8
- * pinned. The bar stock: the stock value at November's end on the Dashboard
+ * and Telegram (`loadDebtsAsOf` with the service client), a debt counted once
+ * however often it is read (D7), with D8 pinned. The bar stock: the stock value at November's end on the Dashboard
  * (November seen from December, and December's "last month" comparison) and
  * in Telegram, with D3 (the running month's live value) pinned; units sold,
  * sales and cost of goods per product as Products and Stock Purchase read them
@@ -91,8 +92,10 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
- * (`shown`). Where two surfaces really disagree today the difference is pinned
- * in KNOWN_DIFFERENCES with the owner's decision id (section 5 of the plan).
+ * (`shown`); the money figures that add the month in one pass are rounded to
+ * it themselves (D6). Where two surfaces really disagree today the difference
+ * is pinned in KNOWN_DIFFERENCES with the owner's decision id (section 5 of the
+ * plan; docs/plans/close-known-differences.md closes them).
  */
 
 const telegramInputs: DailyFinanceReportInput[] = [];
@@ -109,7 +112,7 @@ vi.mock('@/lib/telegram/dailyFinanceReportImage', () => ({
 
 /** The day 360 000 cash went into dollars (D2) and the collect day. */
 const EXCHANGE_DAY = '2026-11-10';
-/** The day 70 000 of collected money paid a cleaning bill (D4). */
+/** The day 70 000 of collected money paid a cleaning bill (D4: the assistant's day reads it as Reports' does). */
 const COLLECTED_SPEND_DAY = '2026-11-21';
 /** A day before the cleaning bill, the salary (25 November) and the loan (26 November): B1. */
 const EARLIER_DAY = '2026-11-20';
@@ -140,9 +143,9 @@ interface Surfaces {
   monthlyDays: MonthlyReport['days'];
   /** The Daily Report of each Monthly Report row's date, in the same order. */
   dailyReports: ClubDailyReport[];
-  /** The Dashboard's Reserve card (useReserve, strict) for the running month. */
+  /** The Dashboard's Reserve card (useReserve) for the running month. */
   dashboardReserve: ClubReserve;
-  /** The Reserve page (useReserve, lenient). */
+  /** The Reserve page (useReserve). */
   reservePage: ClubReserve;
   /** Owner Profit's Reserve card: buildReserveView over the ledgers its loadOwnerProfit read carries. */
   ownerProfitReserve: ReturnType<typeof buildReserveView>;
@@ -152,9 +155,9 @@ interface Surfaces {
   reportsReserveToday: number | null;
   /** Reports' "In the reserve" for the same day seen from a later business today (get_owner_reserve_sums_on, 195). */
   reportsReserveOnTheDay: number | null;
-  /** D5: the Reserve page's lenient read when the reserve-purchase read fails, and what the strict read does then. */
-  reservePageOnFailedRead: ClubReserve;
-  strictOnFailedRead: unknown;
+  /** D5: what the Reserve page's read and the Dashboard's (counted at another day) do when the reserve-purchase read fails. */
+  reservePageOnFailedRead: unknown;
+  dashboardOnFailedRead: unknown;
   /** Reports' "Where the money is" for the month (it reaches today: the period's own cards and moves). */
   reportsWhereabouts: MoneyWhereaboutsView;
   /** The same for 15-30 November: the till's balance is read from the 1st of the month. */
@@ -248,8 +251,8 @@ beforeAll(async () => {
     // What the Reports page reads and builds (ReportsPage `loadReport`).
     loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true })
       .then((money) => withMoneyReportAuthors(member, clubId, RANGE, money)),
-    // The same use case as the assistant's money dataset calls it (D4: neither option).
-    loadMoneyReport(member, clubId, RANGE, { dollarAmounts: false, collectedPaid: false }),
+    // The same use case as the assistant's money dataset calls it: Reports' options (D4).
+    loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true }),
     fetchDashboardSnapshot(member, clubId, ranges),
     loadSalaryOverview(member, clubId, { throughDate: BUSINESS_DATE, month: MONTH }),
     fetchSalaryLedger(member, clubId, BUSINESS_DATE),
@@ -263,15 +266,16 @@ beforeAll(async () => {
     loader.load({ dataset: 'summary', ...RANGE }),
     loader.load({ dataset: 'outlook', ...RANGE }),
     // The Dashboard in the running month: read through the business today and counted at it.
-    loadReserve(member, clubId, { throughDate: BUSINESS_DATE, asOf: BUSINESS_DATE }, { strict: true }),
+    loadReserve(member, clubId, { throughDate: BUSINESS_DATE, asOf: BUSINESS_DATE }),
     loadReserve(member, clubId, { throughDate: BUSINESS_DATE }),
     loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: BUSINESS_DATE }),
     loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: '2026-12-13' }),
   ]);
   const failing = await club.signInOwner(failingReservePurchases);
-  const [reservePageOnFailedRead, strictOnFailedRead] = await Promise.all([
-    loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }),
-    loadReserve(failing, clubId, { throughDate: BUSINESS_DATE }, { strict: true }).then(() => 'read', (error: unknown) => error),
+  const settle = (read: Promise<unknown>) => read.then(() => 'read', (error: unknown) => error);
+  const [reservePageOnFailedRead, dashboardOnFailedRead] = await Promise.all([
+    settle(loadReserve(failing, clubId, { throughDate: BUSINESS_DATE })),
+    settle(loadReserve(failing, clubId, { throughDate: BUSINESS_DATE, asOf: '2026-11-15' })),
   ]);
   // Collected money and the till, as each surface reads them.
   const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, formSources, barShareReads, barFlows, ownerBot, barMoneyDetailsTillNow] = await Promise.all([
@@ -365,7 +369,7 @@ beforeAll(async () => {
     reportsReserveToday,
     reportsReserveOnTheDay,
     reservePageOnFailedRead,
-    strictOnFailedRead,
+    dashboardOnFailedRead,
     reportsWhereabouts: buildPeriodMoneyWhereabouts({
       period: RANGE,
       businessToday: BUSINESS_DATE,
@@ -437,9 +441,10 @@ const outlook = (metric: string) => s.assistantOutlook.find((row) => row.metric 
 const reportsDay = (report: MoneyReport, date: string) => report.days.find((day) => day.date === date)!;
 /**
  * A figure to the tiyin, the finest amount any screen, export or message shows. The club's Chips
- * cost a fraction of a sum, so a surface that adds the period's rows in another order (per day, or
- * in SQL) can land on the neighbouring double; that last binary digit is pinned under D6 below,
- * and every other difference still fails here.
+ * cost a fraction of a sum, so a figure not rounded at its end (the stock value, a figure a
+ * surface adds from rounded parts) can land on the neighbouring double of one added in another
+ * order; the money families round themselves (D6, held exactly below), and every other
+ * difference still fails here.
  */
 const shown = (amount: number | undefined) => Math.round(Number(amount) * 100) / 100;
 const sumOf = (rows: readonly { remaining?: unknown; remaining_amount?: unknown; remainingAmount?: unknown }[]) =>
@@ -534,6 +539,11 @@ describe('one club, every surface (level 2)', () => {
       },
     })),
     {
+      // D4: the assistant's days are Reports' days; the 70 000 collected money paid never left the till.
+      figure: `A day's cash left on ${COLLECTED_SPEND_DAY}`,
+      values: { reports: reportsDay(s.reports, COLLECTED_SPEND_DAY).cash, assistant: reportsDay(s.assistantReport, COLLECTED_SPEND_DAY).cash },
+    },
+    {
       figure: 'Game Club expenses in the month (every one the Bar did not pay)',
       values: { reports: s.reports.gameClubAllExpenses, dashboard: s.dashboard.gameClubExpenses, monthlyReport: s.monthlyReport.gameClubExpenses },
     },
@@ -622,6 +632,8 @@ describe('one club, every surface (level 2)', () => {
       figure: 'Dollars held at the month end',
       values: {
         reports: s.reports.usd,
+        // D4: the assistant gives the 20-dollar expense its dollars, as Reports does.
+        assistant: s.assistantReport.usd,
         telegramReserve: s.telegram.moneyWhereabouts!.reserveUsd,
         dashboardReserve: s.dashboardReserve.on.usd,
         reservePage: s.reservePage.dollarsHeld,
@@ -720,6 +732,17 @@ describe('one club, every surface (level 2)', () => {
         commandPalette: sumOf(s.commandPaletteDebtors),
         assistant: sumOf(s.assistantDebts),
       },
+    },
+    {
+      // D7: a debt counts once, however often its row is read (`oncePerDebt`).
+      figure: "Debts still owed when the Telegram report's own rows are read twice",
+      values: (() => {
+        const twice = [...s.telegramDebtRows.debts, ...s.telegramDebtRows.debts] as Parameters<typeof debtsOpenAsOf>[0];
+        return {
+          debtsOpenAsOf: sumOf(debtsOpenAsOf(twice, s.telegramDebtRows.laterPayments, BUSINESS_DATE)),
+          telegram: calculateOutstandingDebtsAsOf(twice, s.telegramDebtRows.laterPayments, BUSINESS_DATE),
+        };
+      })(),
     },
     {
       figure: `Debts still owed at the end of ${EXCHANGE_DAY} (before the 100 000 payment)`,
@@ -841,7 +864,7 @@ describe('one club, every surface (level 2)', () => {
     expect(Math.abs(s.barTillLines.reduce((sum, line) => sum + line.amount, 0) - s.reportsBarTill!)).toBeLessThan(1);
   });
 
-  it("every Monthly Report row is that day's Daily Report (MR-R06: the month is the sum of its days)", () => {
+  it("every Monthly Report row is that day's Daily Report (MR-R05)", () => {
     expect(s.monthlyDays.map((day) => day.date)).toEqual(['2026-11-26', '2026-11-25', '2026-11-21', '2026-11-20', '2026-11-18', '2026-11-16', '2026-11-15', '2026-11-12', '2026-11-10', '2026-11-08', '2026-11-04', '2026-11-03', '2026-11-02']);
     const keys = ['manualIncome', 'barSales', 'debtIncome', 'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'barCost', 'stockPurchaseCost', 'barExpenses', 'barCashLeft', 'barProfit'] as const;
     const asDay = (report: ClubDailyReport) => Object.fromEntries(keys.map((key) => [key, report.totals[key]]));
@@ -869,6 +892,8 @@ describe('one club, every surface (level 2)', () => {
       // 4 050 000 income - 2 130 000 profit: the reserve's purchase and the dollar one are Game Club expenses too.
       'Game Club expenses in the month (every one the Bar did not pay)': 1_920_000,
       'Bar expenses in the month': 40_000,
+      // Only the 70 000 cleaning bill that day, paid from collected money: nothing left the till (D4).
+      [`A day's cash left on ${COLLECTED_SPEND_DAY}`]: 0,
       'Bar cost of goods sold in the month': 246_999.99,
       // The owner bot's day message and Telegram's day lines. 4 November: no daily cash, the 120 000
       // cleaning bill paid in cash, no bar sales.
@@ -899,6 +924,8 @@ describe('one club, every surface (level 2)', () => {
       "The reserve's sums at the month end (its UZS account, without the dollars)": 100_000,
       // 300 000 written on 8 November, 100 000 paid back on 14 November.
       'Debts still owed': 200_000,
+      // D7: the same 200 000, read once or twice.
+      "Debts still owed when the Telegram report's own rows are read twice": 200_000,
       [`Debts still owed at the end of ${EXCHANGE_DAY} (before the 100 000 payment)`]: 300_000,
       'New debts in the month (the Monthly Report and the Debts page it links to)': 300_000,
       [`New debts on ${DEBT_DAY} (the Daily Report and the Debts page it links to)`]: 300_000,
@@ -970,33 +997,6 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
     difference: 50_000,
   },
   {
-    id: 'D4',
-    figure: 'Dollars held: the assistant gives the 20-dollar expense no dollars, Reports takes them off',
-    read: () => ({ a: ['assistant', s.assistantReport.usd], b: ['reports', s.reports.usd] }),
-    difference: 20,
-  },
-  {
-    id: 'D4',
-    figure: `A day's cash left (${COLLECTED_SPEND_DAY}): the assistant takes the 70 000 collected money paid off the till, Reports does not`,
-    read: () => ({
-      a: ['assistant', reportsDay(s.assistantReport, COLLECTED_SPEND_DAY).cash],
-      b: ['reports', reportsDay(s.reports, COLLECTED_SPEND_DAY).cash],
-    }),
-    difference: -70_000,
-  },
-  {
-    id: 'D7',
-    figure: "Debts still owed when the Telegram report's own rows are read twice: debtsOpenAsOf counts the debt once, the Telegram formula twice (latent: its reader gives each debt once)",
-    read: () => {
-      const twice = [...s.telegramDebtRows.debts, ...s.telegramDebtRows.debts] as Parameters<typeof debtsOpenAsOf>[0];
-      return {
-        a: ['debtsOpenAsOf', sumOf(debtsOpenAsOf(twice, s.telegramDebtRows.laterPayments, BUSINESS_DATE))],
-        b: ['telegram', calculateOutstandingDebtsAsOf(twice, s.telegramDebtRows.laterPayments, BUSINESS_DATE)],
-      };
-    },
-    difference: -200_000,
-  },
-  {
     id: 'D8',
     figure: `A day's Game Club income (${DEBT_DAY}): the Dashboard's day sheet counts the 300 000 debt written, Reports has no money that day`,
     read: () => ({ a: ['dashboardDay', dashboardDay(DEBT_DAY).gameClub.income], b: ['reportsDay', reportsDay(s.reports, DEBT_DAY)?.income ?? 0] }),
@@ -1007,12 +1007,6 @@ const KNOWN_DIFFERENCES: { id: string; figure: string; read: () => { a: [string,
     figure: `A day's Game Club income (${DEBT_PAYMENT_DAY}): Reports counts the 100 000 paid back, the Dashboard's day sheet nothing`,
     read: () => ({ a: ['dashboardDay', dashboardDay(DEBT_PAYMENT_DAY).gameClub.income], b: ['reportsDay', reportsDay(s.reports, DEBT_PAYMENT_DAY)?.income ?? 0] }),
     difference: -100_000,
-  },
-  {
-    id: 'D5',
-    figure: "The reserve's sums when its purchase read fails: the Reserve page (lenient) leaves the 300 000 purchase out, so it shows more than the reserve holds",
-    read: () => ({ a: ['reservePageOnFailedRead', s.reservePageOnFailedRead.sumsHeld], b: ['dashboard', s.dashboardReserve.on.sums] }),
-    difference: 300_000,
   },
 ];
 
@@ -1057,24 +1051,31 @@ describe('known differences on the same club (each waits on an owner decision)',
     expect(difference).not.toBe(0);
     expect(a[1] - b[1]).toBe(difference);
   });
+});
 
-  it('D6: bar money left differs below the tiyin between the surfaces that add the month in one pass and those that add it per day or in SQL', () => {
-    // 504 000 - 319 999.9 - 40 000 in doubles is 144 000.09999999998; adding the days (or Postgres numeric) gives 144 000.1.
-    const onePass = { reports: s.reports.barLeft, assistant: moneyLine('bar').left, dashboard: s.dashboard.barIncome, telegram: s.telegram.barMoneyLeft };
-    const perDayOrSql = { monthlyReport: s.monthlyReport.barCashLeft, ownerProfitEarned: s.ownerMonth.bar.earned, kpiBase: s.kpiBase.bar_earned };
-    expect(new Set(Object.values(onePass))).toEqual(new Set([144_000.09999999998]));
-    expect(new Set(Object.values(perDayOrSql))).toEqual(new Set([144_000.1]));
+describe('closed decisions on the same club (docs/plans/close-known-differences.md)', () => {
+  it('D6: bar money left is one number to the last bit, whether a surface adds the month in one pass or in SQL', () => {
+    // 504 000 - 319 999.9 - 40 000 in doubles is 144 000.09999999998: each figure is rounded to the tiyin at its end.
+    const onePass = {
+      reports: s.reports.barLeft, assistant: moneyLine('bar').left, dashboard: s.dashboard.barIncome, telegram: s.telegram.barMoneyLeft, monthlyReport: s.monthlyReport.barCashLeft,
+    };
+    const sql = { ownerProfitEarned: s.ownerMonth.bar.earned, kpiBase: s.kpiBase.bar_earned };
+    expect(new Set([...Object.values(onePass), ...Object.values(sql)])).toEqual(new Set([144_000.1]));
   });
 
-  it('D5: on the same failed read the strict reserve read (Dashboard, Telegram) rejects, so they show no figure', () => {
-    expect(s.strictOnFailedRead).toBeInstanceOf(Error);
-    expect((s.strictOnFailedRead as Error).message).toBe('reserve purchases unavailable');
-    // The lenient read still knows the dollars: only the purchases are missing.
-    expect(s.reservePageOnFailedRead).toMatchObject({ supported: true, dollarsHeld: 10 });
+  it('D5: a failed reserve read fails the figure on every surface (the Reserve page as the Dashboard and Telegram), never a partial sum', () => {
+    for (const read of [s.reservePageOnFailedRead, s.dashboardOnFailedRead]) {
+      expect(read).toBeInstanceOf(Error);
+      expect((read as Error).message).toBe('reserve purchases unavailable');
+    }
   });
 
-  it('D4 leaves the month totals the assistant shows alone on this club', () => {
+  it("D4: the assistant's month and days are Reports' (dollar amounts and collected-paid marks applied)", () => {
     expect(moneyLine('gameClub')).toMatchObject({ collected: s.reports.totalCollected, expenses: s.reports.gameClubExpenses, left: s.reports.gameClubLeft });
     expect(moneyLine('bar').left).toBe(s.reports.barLeft);
+    // Every figure of each day; the activity lists differ only by Reports' author names.
+    const days = (report: MoneyReport) => report.days.map((day) => ({ ...day, activities: day.activities.length }));
+    expect(days(s.assistantReport)).toEqual(days(s.reports));
+    expect(s.assistantReport.usd).toBe(s.reports.usd);
   });
 });

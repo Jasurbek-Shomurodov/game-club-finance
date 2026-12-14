@@ -302,14 +302,14 @@ behind the browser suite's Supabase stand-in (`e2e/fake-supabase.mjs`), then
 calls through supabase-js the functions each surface calls itself (no page
 is rendered): Reports' `loadReport` (`loadMoneyReport`, then
 `withMoneyReportAuthors`), the assistant's datasets (`createDatasetLoader`;
-its money dataset is `loadMoneyReport` alone), the Dashboard snapshot,
+its money dataset is `loadMoneyReport` alone, with Reports' options), the Dashboard snapshot,
 `loadSalaryOverview`, the KPI profit base, Owner Profit's `loadOwnerProfit`
 (its month through `buildOwnerProfitMonth`, its History tab's
 `withdrawnBySourceForMonth`, Financial Analysis' `buildOwnerProfitHistory`),
 the Monthly
 Report's `loadMonthlyReport` (and the Daily Report's `loadDailyReport` for each
-of its days, held to the month's rows), the reserve's `loadReserve` (strict as
-the Dashboard reads it, lenient as the Reserve page does), Owner Profit's
+of its days, held to the month's rows), the reserve's `loadReserve` (as the
+Dashboard and the Reserve page read it), Owner Profit's
 Reserve card (`buildReserveView` over `loadOwnerProfit`), the assistant's
 outlook, Reports' `loadReserveSumsOn`, collected money and the till (Reports'
 "Where the money is" through `readMoneyWhereabouts` and
@@ -331,12 +331,16 @@ Dashboard, in Telegram and in the assistant's stock table) and the Telegram
 report builder
 (its image renderer mocked to capture the figures). Each figure is held to one
 value on every surface and to its pinned number, to the tiyin: one product
-costs a fraction of a sum, and a surface that adds the month in another order
-(per day, or in SQL) can land on the neighbouring double, which is pinned
-under D6. Its own `KNOWN_DIFFERENCES` pins D1-D8 on the same club (D5 with a
-second owner client whose reserve-purchase read fails; D7 with the Telegram
-report's debt rows read twice; D8 on the day the debt was written and the day
-part of it was paid), and
+costs a fraction of a sum, and every money family rounds its figures to the
+tiyin at their end (D6), so bar money left is held to one number to the last
+bit whether a surface adds the month in one pass or in SQL (the Monthly
+Report's totals are one pass over the month, not its rounded days added up). The closed
+decisions are agreements there: D4 (the assistant's days and dollars are
+Reports'), D5 (a second owner client whose reserve-purchase read fails: the
+Reserve page's read rejects as the Dashboard's does), D7 (the Telegram
+report's debt rows read twice count each debt once). Its own
+`KNOWN_DIFFERENCES` pins D1, D2, D3 and D8 on the same club (D8 on the day the
+debt was written and the day part of it was paid), and
 `BY_DESIGN_DIFFERENCES` pins B1: on an earlier day Reports shows the till and
 collected money at the end of that day, while `get_collection_balances` (and
 the owner bot) gives what they can still give from that day on. It takes
@@ -345,7 +349,16 @@ about a second and replays whatever is in `migrations/`.
 **One totals formula.** `buildClubMoney` (`src/lib/calculations/clubMoney.ts`)
 computes a period's Game Club and Bar money from its rows once: income,
 expenses, profit and money left per side, bar sales, cost, stock purchases and
-bar money left (`calculateBarMoneyLeft`). `calculateDashboardTotals` (the
+bar money left (`calculateBarMoneyLeft`), each rounded to the tiyin at its end
+by `roundMoney` (`src/lib/calculations/roundMoney.ts`, decision D6, 14 Dec
+2026). `buildMoneyReport` (totals, method breakdowns and days),
+`calculateDashboardTotals` and the Telegram month money
+(`summarizeMonthMoney`) round theirs with the same helper, so a figure added
+in a different order or in SQL is the same number; a period's total is one
+pass over its rows, never rounded days added up (`buildMonthlyReport`'s
+totals too, MR-R06); the salary and
+shortage formulas use it too. Whole-sum rules of forms and limits
+(`wholeSums`) are a different rule and stay. `calculateDashboardTotals` (the
 Dashboard, Financial Analysis, the assistant's summary and Telegram) and
 `calculateFinancialReportTotals` (the daily and monthly reports, Daily Cash and
 the Dashboard's day sheet) are thin shapes over it, and `buildMoneyReport`'s
@@ -366,8 +379,8 @@ turns the rows into the period's `MoneyReport` with `buildPeriodMoneyReport`
 Reports lists them) and `loadTillBalance` (the till's methods on the
 whereabouts day, null before 047). The Reports page gets its whole-period
 report and till balance only from these; it builds the category- and
-method-filtered reports from the same rows. Reports reads both options, the
-assistant neither (decision D4).
+method-filtered reports from the same rows. Reports and the assistant read
+both options, so the assistant's money is Reports' (decision D4, 14 Dec 2026).
 
 **Day and month reports.** `src/lib/usecases/clubMoney.ts` reads a period's
 report rows (`loadFinanceReportRows`, the snapshot RPC or its table fallback)
@@ -388,9 +401,11 @@ tables itself to cross-check the report path.
 **Owner reserve.** `src/lib/repositories/reserve.ts` is the one reader of the
 reserve's ledgers (deposits and returns, the expenses it paid, exchanges and
 dollar expenses, the owner's reserve withdrawals): `fetchReserveLedgers`
-rejects any failed read, `fetchReserveLedgersLenient` leaves failed purchase or
-dollar-expense reads out (decision D5); the owner profit repository shapes the same
-ledgers from its bundle with `reserveLedgersFromRows`. `buildReserveView`
+rejects any failed read, so a reserve figure is right or absent on every
+surface, never a partial sum (decision D5, 14 Dec 2026; a database without a
+part, before 124, 136 or 218, reads that part as empty); the owner profit
+repository shapes the same ledgers from its bundle or its separate reads with
+`reserveLedgersFromRows`, which rejects the same failed reads. `buildReserveView`
 (`calculations/reserveView.ts`) computes every reserve figure once: per-side
 `balances`, the UZS account over every row read (`sumsHeld`) and the USD
 account (`dollarsHeld`) as the Reserve page, Owner Profit's card and the
@@ -398,9 +413,9 @@ assistant show them, and `on` / `monthMoves` at a day (`reserveHoldingsOn`,
 `reserveMonthMoves`) as the Dashboard and Telegram show them; the ledgers are
 read through the business today, so on it the two sums agree (the golden and
 agreement tests hold that). `src/lib/usecases/reserve.ts`: `loadReserve` (the
-Dashboard strictly and the Reserve page leniently through `useReserve`, which
-re-derives another day from the loaded ledgers; the assistant; Telegram
-strictly with the service client) and `loadReserveSumsOn` (Reports' "In the
+Dashboard and the Reserve page through `useReserve`, which re-derives another
+day from the loaded ledgers; the assistant; Telegram with the service client;
+one failure rule for all) and `loadReserveSumsOn` (Reports' "In the
 reserve" from the database's balance RPCs). Writes (`/api/reserve`, the
 deposit, return, exchange and withdrawal RPCs) are unchanged.
 
@@ -468,8 +483,9 @@ debtors (`fetchOpenDebtorRows`) and the assistant's debts table
 still owed once: `buildDebtsView` (the Debts page's lists, cards, person
 totals, oldest open debt and the over-30-days count), `debtsStillOwed` (the
 Dashboard's active debts: today's open rows, or `debtsOpenAsOf` at a past
-month's end), `calculateOutstandingDebtsAsOf` (the Telegram figure, which does
-not drop a repeated row: D7) and `namedDebtors` (the palette);
+month's end), `calculateOutstandingDebtsAsOf` (the Telegram figure; it and
+`debtsOpenAsOf` count each debt once through the shared `oncePerDebt`, decision
+D7) and `namedDebtors` (the palette);
 `buildDebtsPeriodView` (`debtPeriod.ts`) gives the Debts page's dated card.
 `src/lib/usecases/debts.ts`: `loadDebts` (through `useDebts`),
 `loadDebtPaymentsAfter`, `loadDebtPaidDates`, `loadDebtPayments`,
@@ -489,7 +505,9 @@ the cost saved with it (a past month on the Dashboard, its "last month"
 comparison, and the Telegram report). Saved counts are read as saved, never
 recomputed. The same file holds the one `productsNeedingEarlierCounts` (the
 products whose latest count is older than the window a surface read),
-`latestCountPerProduct` and the Dashboard's `lowStockAlertCount`.
+`latestCountPerProduct` and the Dashboard's `lowStockAlertCount`, the length
+of the low-stock list (`listLowStockProducts`, `calculations/stock.ts`) that
+Telegram, the assistant and the restock list show (decision D9, 14 Dec 2026).
 `src/lib/repositories/inventory.ts` holds the stock reads that sat in a page,
 a component or a report: the catalog behind the stock value and its older
 counts (`fetchInventoryCatalog`, `fetchCountsBefore`, 100 ids a read), the

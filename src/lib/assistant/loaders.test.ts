@@ -116,15 +116,21 @@ describe('createDatasetLoader: outlook', () => {
       ...await importOriginal<typeof import('@/lib/usecases/ownerProfit')>(),
       loadOwnerProfit: ownerMoney,
     }));
-    // The reserve's own read (loadReserve) is the repository's lenient one, as the Reserve page's.
+    // The reserve's own read (loadReserve) is the repository's, as the Reserve page's (D5: a failed read rejects).
     vi.doMock('@/lib/repositories/reserve', async (importOriginal) => ({
       ...await importOriginal<typeof import('@/lib/repositories/reserve')>(),
-      fetchReserveLedgersLenient: reserve,
+      fetchReserveLedgers: reserve,
     }));
-    // The period-ledger repository also takes withDollarAmounts from this module.
+    // The period-ledger repository also takes withDollarAmounts from this module; the money
+    // report reads the dollar expenses and collected money's moves as Reports does (D4).
     vi.doMock('@/lib/supabase/moneyExchanges', async (importOriginal) => ({
       ...await importOriginal<typeof import('@/lib/supabase/moneyExchanges')>(),
       fetchMoneyExchanges: vi.fn().mockResolvedValue([]),
+      fetchDollarExpenses: vi.fn().mockResolvedValue([]),
+    }));
+    vi.doMock('@/lib/supabase/moneyCollections', async (importOriginal) => ({
+      ...await importOriginal<typeof import('@/lib/supabase/moneyCollections')>(),
+      fetchCollectedMoneyMoves: vi.fn().mockResolvedValue([]),
     }));
     vi.doMock('@/lib/supabase/reserveMoves', () => ({ fetchReserveMoves: vi.fn().mockResolvedValue([]) }));
     vi.resetModules();
@@ -139,7 +145,7 @@ describe('createDatasetLoader: outlook', () => {
   }
 
   function cleanup() {
-    for (const path of ['@/lib/supabase/analysisLedgers', '@/lib/supabase/expensePresets', '@/lib/usecases/ownerProfit', '@/lib/repositories/reserve', '@/lib/supabase/moneyExchanges', '@/lib/supabase/reserveMoves']) {
+    for (const path of ['@/lib/supabase/analysisLedgers', '@/lib/supabase/expensePresets', '@/lib/usecases/ownerProfit', '@/lib/repositories/reserve', '@/lib/supabase/moneyExchanges', '@/lib/supabase/moneyCollections', '@/lib/supabase/reserveMoves']) {
       vi.doUnmock(path);
     }
     vi.resetModules();

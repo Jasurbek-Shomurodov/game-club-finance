@@ -4,6 +4,7 @@ import type { StockPurchaseCostRow } from './barMoney';
 import { buildClubMoney, isBarPaidExpense, sumDebtIncome } from './clubMoney';
 import { exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
+import { roundMoneyFields } from './roundMoney';
 
 export type { StockPurchaseCostRow } from './barMoney';
 export { isBarPaidExpense };
@@ -644,11 +645,20 @@ export function calculateGameClubDayByPaymentMethod(
   return { cash: flow('cash'), terminal: flow('terminal'), card: flow('card'), playstation: flow('playstation') };
 }
 
+/** Every money figure of `DashboardTotals`: all but the count of open debts. */
+const DASHBOARD_MONEY_FIELDS = [
+  'cashIncome', 'terminalIncome', 'cardIncome', 'debtIncome', 'debtPaymentsCollected', 'playstationIncome',
+  'computerIncome', 'gameClubIncome', 'barSales', 'barCost', 'stockPurchaseCost', 'barProfit', 'barIncome',
+  'totalExpenses', 'gameClubExpenses', 'barExpenses', 'gameClubMoneyLeft', 'gameClubProfit', 'inventoryValue',
+  'activeDebts',
+] as const satisfies readonly (keyof DashboardTotals)[];
+
 /**
  * The Dashboard's totals (Financial Analysis and Telegram use them too): each
  * side's money from `buildClubMoney`, the formula the daily and monthly
  * reports use, plus the Game Club income per method, inventory value and the
- * debts still open.
+ * debts still open. Each money figure is rounded to the tiyin at its end
+ * (`roundMoney`, D6).
  */
 export function calculateDashboardTotals(
   cashRows: DailyCashRow[],
@@ -679,7 +689,7 @@ export function calculateDashboardTotals(
     0,
   );
 
-  return {
+  return roundMoneyFields({
     ...collectedGameClub,
     computerIncome: collectedGameClub.computerIncome + debtIncome,
     gameClubIncome: money.gameClubIncome,
@@ -698,7 +708,7 @@ export function calculateDashboardTotals(
     inventoryValue: calculateInventoryValue(products),
     activeDebts,
     activeDebtCount: activeDebtRows.length,
-  };
+  }, DASHBOARD_MONEY_FIELDS);
 }
 
 /**

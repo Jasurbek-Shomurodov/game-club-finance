@@ -1,14 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadOwnerProfit } from '@/lib/usecases/ownerProfit';
-import { fetchReserveLedgers, fetchReserveLedgersLenient } from './reserve';
+import { fetchReserveLedgers } from './reserve';
 
 /**
  * The reserve repository. Its reads are `fetchOwnerReserve`'s as it stood on
  * 13 December 2026 (HEAD 88fa849, `src/lib/supabase/ownerMoney.ts`): these are
- * its tests, moved with it, for both readers, plus the strict rule the
- * Dashboard and Telegram used (`{ strict: true }`) against the lenient one the
- * Reserve page and the assistant used.
+ * its tests, moved with it, plus the one failure rule every surface reads the
+ * reserve by since decision D5 (14 December 2026): a failed read rejects.
  */
 
 /** A chainable query that records its filters and resolves to `result`. */
@@ -64,10 +63,9 @@ function expensesClient(purchases: { data: unknown; error: unknown }, dollars: {
 const entry = { id: 'r1', club_id: 'club-1', kind: 'deposit', period_month: '2026-10-01', source: 'bar', payment_method: null, amount: '500', comment: null, collection_date: null, created_by: 'u1', created_at: '2026-10-05T10:00:00Z' };
 const purchase = { id: 'e1', date: '2026-10-06', amount: '120', payment_source: 'bar', payment_method: 'cash', category: 'equipment', comment: null, created_at: '2026-10-06T10:00:00Z' };
 
-describe.each([
-  ['fetchReserveLedgersLenient', fetchReserveLedgersLenient],
-  ['fetchReserveLedgers', fetchReserveLedgers],
-] as const)('%s', (_name, read) => {
+describe('fetchReserveLedgers', () => {
+  const read = fetchReserveLedgers;
+
   it('reads only the reserve ledgers, never the owner profit snapshot', async () => {
     const entries = query({ data: [entry], error: null });
     const expenses = query({ data: [purchase], error: null });
@@ -134,23 +132,35 @@ describe.each([
   });
 });
 
-describe('strict and lenient reads of the reserve (decision D5)', () => {
+describe('a failed reserve read fails the figure (decision D5)', () => {
   const dollar = { id: 'e9', date: '2026-10-07', amount: '240000', payment_method: 'usd', usd_amount: '20', usd_rate: '12000' };
+  const rpc = () => ({ data: snapshotPayload, error: null });
 
-  it('both read the same ledgers when every read succeeds', async () => {
-    const answers = () => expensesClient({ data: [purchase], error: null }, { data: [dollar], error: null });
-    expect(await fetchReserveLedgers(answers(), 'club-1', '2026-10-25')).toEqual(await fetchReserveLedgersLenient(answers(), 'club-1', '2026-10-25'));
+  it('reads the purchases and the dollars when every read succeeds', async () => {
+    const ledgers = await fetchReserveLedgers(expensesClient({ data: [purchase], error: null }, { data: [dollar], error: null }), 'club-1', '2026-10-25');
+    expect(ledgers).toMatchObject({ reserveSupported: true, reserveExpenses: [{ ...purchase, amount: 120 }], dollarExpenses: [dollar] });
   });
 
-  it('a failed reserve-purchase read: lenient leaves the purchases out, strict rejects', async () => {
+  it('a club with no reserve rows (empty, not failed) holds nothing', async () => {
+    const ledgers = await fetchReserveLedgers(client({}, () => null), 'club-1', '2026-10-25');
+    expect(ledgers).toMatchObject({ reserveSupported: true, reserveEntries: [], reserveExpenses: [], dollarExpenses: [], reserveWithdrawals: [] });
+  });
+
+  it('a failed reserve-purchase read rejects, on the Reserve page and in Owner Profit\'s read alike', async () => {
     const failing = () => expensesClient({ data: null, error: { code: '500', message: 'purchases unavailable' } }, { data: [], error: null });
-    await expect(fetchReserveLedgersLenient(failing(), 'club-1', '2026-10-25')).resolves.toMatchObject({ reserveSupported: true, reserveExpenses: [] });
     await expect(fetchReserveLedgers(failing(), 'club-1', '2026-10-25')).rejects.toThrow('purchases unavailable');
+    const ownerProfitClient = failing();
+    (ownerProfitClient as unknown as { rpc: unknown }).rpc = vi.fn(async () => rpc());
+    await expect(loadOwnerProfit(ownerProfitClient, 'club-1', { businessToday: '2026-10-25' })).rejects.toThrow('purchases unavailable');
   });
 
-  it('a failed dollar-expense read: lenient leaves the dollar spending out, strict rejects', async () => {
+  it('a failed dollar-expense read rejects', async () => {
     const failing = () => expensesClient({ data: [], error: null }, { data: null, error: { code: '500', message: 'dollars unavailable' } });
-    await expect(fetchReserveLedgersLenient(failing(), 'club-1', '2026-10-25')).resolves.toMatchObject({ dollarExpenses: [] });
-    await expect(fetchReserveLedgers(failing(), 'club-1', '2026-10-25')).rejects.toThrow();
+    await expect(fetchReserveLedgers(failing(), 'club-1', '2026-10-25')).rejects.toMatchObject({ message: 'dollars unavailable' });
+  });
+
+  it('a database before 124 (no dollar amounts) is not a failed read: no dollar spending', async () => {
+    const before124 = expensesClient({ data: [], error: null }, { data: null, error: { code: '42703', message: 'column expenses.usd_amount does not exist' } });
+    await expect(fetchReserveLedgers(before124, 'club-1', '2026-10-25')).resolves.toMatchObject({ reserveSupported: true, dollarExpenses: [] });
   });
 });

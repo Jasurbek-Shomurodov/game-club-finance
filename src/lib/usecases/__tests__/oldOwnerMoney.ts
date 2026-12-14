@@ -4,7 +4,9 @@
  * December 2026), copied verbatim (only its relative imports point at the same
  * modules by alias). `loadOwnerProfit` must read the same rows in the same way
  * and give the same value, to the last bit. Test-only: nothing in the app
- * imports it.
+ * imports it. It reads the reserve through the reserve repository, so since
+ * decision D5 (14 December 2026) a failed dollar-expense or reserve-purchase
+ * read rejects here too, as it does in `loadOwnerProfit`.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/supabase/pagination';

@@ -1,3 +1,4 @@
+import { roundMoney as money } from './roundMoney';
 import { isEmployeeLoan, isShortageCharge, type SalaryEntry } from './salaries';
 
 /**
@@ -30,7 +31,6 @@ const SHORTAGE_REASON_PATTERN = /^shortage(?::\s*[\s\S]*)?$/;
 
 /** Units of thousandths: a stock row split between people carries three decimals. */
 const units3 = (value: number) => Math.round((value + Number.EPSILON) * 1000) / 1000;
-const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 /**
  * Units of a stock row that are a shortage: a negative adjustment with reason

@@ -1,5 +1,6 @@
 import { calculateBarMoney, calculateBarMoneyLeft, type BarSalesRow, type StockPurchaseCostRow } from './barMoney';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
+import { roundMoneyFields } from './roundMoney';
 
 /**
  * One period's Game Club and Bar money, computed once
@@ -97,7 +98,18 @@ function sumAmounts<T extends { amount?: number | string | null }>(rows: readonl
   return rows.reduce((sum, row) => (keep(row) ? sum + Number(row.amount ?? 0) : sum), 0);
 }
 
-/** The period's Game Club and Bar money from its rows: the one formula every totals surface uses. */
+/** Every money figure of `ClubMoney`: all but the units sold. */
+const CLUB_MONEY_FIELDS = [
+  'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'gameClubMoneyLeft', 'barSales', 'barCost',
+  'barGrossProfit', 'stockPurchaseCost', 'barExpenses', 'barProfit', 'barMoneyLeft', 'totalExpenses',
+] as const satisfies readonly (keyof ClubMoney)[];
+
+/**
+ * The period's Game Club and Bar money from its rows: the one formula every
+ * totals surface uses. Each figure is rounded to the tiyin at its end
+ * (`roundMoney`, D6). A period's total is one call over all of its rows, not
+ * days already rounded added up (those can be a tiyin off).
+ */
 export function buildClubMoney({
   collected,
   debtIncome = 0,
@@ -117,7 +129,7 @@ export function buildClubMoney({
   const reservePaidGameClub = sumAmounts(expenseRows, (row) => isReservePaidExpense(row) && !isBarPaidExpense(row));
   const gameClubIncome = collected + debtIncome;
 
-  return {
+  return roundMoneyFields({
     gameClubIncome,
     gameClubExpenses,
     gameClubProfit: gameClubIncome - gameClubExpenses,
@@ -132,5 +144,5 @@ export function buildClubMoney({
     barProfit: bar.barSales - barCost - barExpenses,
     barMoneyLeft: calculateBarMoneyLeft(bar.barMoney, expenseRows, reserveMoves),
     totalExpenses,
-  };
+  }, CLUB_MONEY_FIELDS);
 }

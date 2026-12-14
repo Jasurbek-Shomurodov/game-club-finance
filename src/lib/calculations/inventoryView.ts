@@ -4,7 +4,7 @@ import {
   type InventorySnapshotRow,
   type ProductValueRow,
 } from './dashboardMetrics';
-import type { Product } from '@/types';
+import { listLowStockProducts, type LowStockProductInput } from './stock';
 
 /**
  * The bar stock's figures, computed once (docs/plans/unified-repositories-use-cases.md,
@@ -93,17 +93,12 @@ export function buildInventoryValue(input: InventoryValueInput): number {
 }
 
 /**
- * The Dashboard's "{n} low stock alerts": tracked products at or below their
- * threshold (`low_stock_threshold ?? 5`), out of stock included. On the
- * catalog's usual thresholds (0 and up) it counts what `listLowStockProducts`
- * lists (the Telegram report, the assistant, the restock list); the agreement
- * test holds the two together.
+ * The Dashboard's "{n} low stock alerts": how many products the low-stock list
+ * (`listLowStockProducts`: the Telegram report, the assistant, the restock
+ * list) names, so the count and the list are one rule (decision D9): active,
+ * tracked products out of stock or at or below their threshold (5 when unset
+ * or unreadable).
  */
-export function lowStockAlertCount(
-  products: ReadonlyArray<Pick<Product, 'tracks_inventory' | 'current_stock' | 'low_stock_threshold'>>,
-): number {
-  return products.filter(
-    (product) => product.tracks_inventory !== false
-      && product.current_stock <= (product.low_stock_threshold ?? 5),
-  ).length;
+export function lowStockAlertCount(products: readonly LowStockProductInput[]): number {
+  return listLowStockProducts([...products]).length;
 }

@@ -1,7 +1,7 @@
 // Every figure about debts, computed once (docs/plans/unified-repositories-use-cases.md, slice 6):
 // the Debts page's totals, lists and ages, the debts still owed at the end of a day (the Dashboard
 // and the Debts page's `?asOf` by `debtsOpenAsOf`, the Telegram report by
-// `calculateOutstandingDebtsAsOf`: known difference D7), and who still owes (the Dashboard's
+// `calculateOutstandingDebtsAsOf`; both count a debt once, decision D7), and who still owes (the Dashboard's
 // debtors and the command palette). The rows come from src/lib/repositories/debts.ts through
 // src/lib/usecases/debts.ts, or from the Dashboard snapshot.
 
@@ -33,11 +33,25 @@ export interface LaterDebtPaymentRow {
 }
 
 /**
+ * Each debt once (decision D7): the first row of each id counts, a repeated
+ * row is dropped. A row without an id cannot be matched and is kept.
+ */
+export function oncePerDebt<T extends { id?: string }>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (row.id === undefined) return true;
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+}
+
+/**
  * Debts as they stood at the end of `asOf`: each debt dated on or before it,
  * with its live remaining balance plus the payments dated after it (the
  * payment ledger is append-only and the database keeps `remaining_amount` in
  * step with it), capped at the principal. Debts paid off by then are left out.
- * `debts` may repeat a debt; the first row of each id counts.
+ * `debts` may repeat a debt; the first row of each id counts (`oncePerDebt`).
  */
 export function debtsOpenAsOf<T extends DashboardDebtRow>(
   debts: readonly T[],
@@ -49,11 +63,8 @@ export function debtsOpenAsOf<T extends DashboardDebtRow>(
     if (payment.date <= asOf) continue;
     paidLater.set(payment.debt_id, (paidLater.get(payment.debt_id) ?? 0) + Number(payment.amount ?? 0));
   }
-  const seen = new Set<string>();
   const open: T[] = [];
-  for (const debt of debts) {
-    if (seen.has(debt.id)) continue;
-    seen.add(debt.id);
+  for (const debt of oncePerDebt(debts)) {
     if (debt.date > asOf) continue;
     const amount = Number(debt.amount ?? 0);
     const liveRemaining = debt.status === 'paid' ? 0 : Number(debt.remaining_amount ?? 0);
@@ -91,8 +102,7 @@ export interface OutstandingDebtRow {
  * later are added back to the live remaining balance (the payment ledger is
  * append-only and the database keeps `remaining_amount` in step with it), so
  * recovery runs for past dates show that day's balance rather than today's.
- * Unlike `debtsOpenAsOf` a repeated row counts twice (known difference D7;
- * the Telegram reader never repeats one).
+ * Like `debtsOpenAsOf` a repeated row counts once (`oncePerDebt`, decision D7).
  */
 export function calculateOutstandingDebtsAsOf(
   debtRows: readonly OutstandingDebtRow[],
@@ -106,7 +116,7 @@ export function calculateOutstandingDebtsAsOf(
     return map;
   }, new Map<string, number>());
 
-  return debtRows.reduce((sum, debt) => {
+  return oncePerDebt(debtRows).reduce((sum, debt) => {
     if (debt.date && debt.date > businessDate) return sum;
     const liveRemaining = debt.status === 'paid' ? 0 : Number(debt.remaining_amount ?? 0);
     const outstanding = liveRemaining + (debt.id ? laterPaidByDebt.get(debt.id) ?? 0 : 0);

@@ -2,7 +2,6 @@ import { buildReserveView, type ReserveView } from '@/lib/calculations/reserveVi
 import {
   EMPTY_RESERVE_LEDGERS,
   fetchReserveLedgers,
-  fetchReserveLedgersLenient,
   type ReserveDb,
   type ReserveLedgers,
 } from '@/lib/repositories/reserve';
@@ -14,7 +13,9 @@ import { fetchReserveHoldings, fetchReserveSumsOn } from '@/lib/supabase/ownerRe
  * `buildReserveView`. The Dashboard and the Reserve page (through
  * `useReserve`), the assistant and the Telegram report all call `loadReserve`
  * with their own client; Owner Profit derives the same view from its own read
- * of the ledgers (`loadOwnerProfit`) instead of reading them twice.
+ * of the ledgers (`loadOwnerProfit`) instead of reading them twice. Every one
+ * of them reads the reserve one way: a failed read rejects, so the figure is
+ * right or absent, never partial (decision D5).
  */
 
 /** The reserve's figures from its ledgers. */
@@ -28,12 +29,6 @@ export interface ReserveLoadParams {
 }
 
 export interface ReserveUseCaseOptions {
-  /**
-   * True: a failed dollar-expense or reserve-purchase read rejects, so the
-   * figure is right or absent (Dashboard, Telegram). False, the default: that
-   * spending is left out instead (Reserve page, assistant). Decision D5.
-   */
-  strict?: boolean;
   /** False once a newer request replaced this one: it stops before computing and returns the empty reserve. */
   isCurrent?: () => boolean;
 }
@@ -43,14 +38,14 @@ export function emptyReserve(asOf: string): ClubReserve {
   return buildReserveView(EMPTY_RESERVE_LEDGERS, { asOf });
 }
 
-/** The reserve of a club: its ledgers through `throughDate` and every figure of it at `asOf`. */
+/** The reserve of a club: its ledgers through `throughDate` and every figure of it at `asOf`. Rejects a failed read. */
 export async function loadReserve(
   db: ReserveDb,
   clubId: string,
   { throughDate, asOf = throughDate }: ReserveLoadParams,
-  { strict = false, isCurrent }: ReserveUseCaseOptions = {},
+  { isCurrent }: ReserveUseCaseOptions = {},
 ): Promise<ClubReserve> {
-  const ledgers = await (strict ? fetchReserveLedgers : fetchReserveLedgersLenient)(db, clubId, throughDate);
+  const ledgers = await fetchReserveLedgers(db, clubId, throughDate);
   if (isCurrent && !isCurrent()) return emptyReserve(asOf);
   return buildReserveView(ledgers, { asOf });
 }

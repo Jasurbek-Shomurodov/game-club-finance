@@ -44,6 +44,17 @@ it shows the month's remaining, earned and withdrawn owner profit of both sides
 added together. `totalExpenses` (every expense,
 whichever money paid it) exists only for expense-category breakdowns.
 
+Money is rounded to the tiyin (2 decimals) once, at the end of each figure,
+by `roundMoney` (`src/lib/calculations/roundMoney.ts`; decision D6, 14 Dec
+2026). `buildClubMoney`, `calculateDashboardTotals`, `buildMoneyReport` (totals,
+method breakdowns, days) and the Telegram month money round their results with
+it, so two surfaces that add the same rows in a different order, or in SQL,
+show the same number. A period's total is computed in one pass over its rows
+(the Monthly Report's totals too, MR-R06), never by adding day figures that
+are already rounded: those can be a tiyin off, so a day column added up may
+differ from its total by a tiyin. Do not add a second rounding helper.
+Whole-sum rules of forms and limits (`wholeSums`) are a different rule.
+
 Average daily income has one definition (`getAverageIncomeDayCounts` in
 `dashboardMetrics.ts`), used by the dashboard and financial analysis: each side
 divides its period income by the days from the range start through its own
@@ -348,6 +359,12 @@ The USD account's "bought for" is its `'usd'` bucket and its average price is
 that bucket over the dollars held (`reserveDollarRates`); both stay exact
 because a dollar purchase takes out exactly its dollars' cost.
 
+A reserve figure is right or absent: when any of its ledgers (entries,
+purchases, exchanges, dollar expenses, withdrawals) cannot be read, every
+surface (the Dashboard, the Reserve page, Owner Profit, the assistant,
+Telegram) shows its load error instead of a sum that leaves spending out
+(decision D5, 14 Dec 2026). A database without a part is not a failed read.
+
 ```text
 reserve held   = deposits - returns - reserve purchases - owner withdrawals from the reserve
                  (per side; per method on Game Club; a withdrawal (218) is taken from the Game Club cash bucket)
@@ -509,6 +526,9 @@ Game Club only and the bar sits in `.bar`.
 
 - New debts begin unpaid with `paid_amount = 0` and the full amount remaining.
 - Payment dates cannot precede the debt date or use a future club business date.
+- A debt counts once in what is still owed, however often its row is read
+  (`oncePerDebt` in `debtsView.ts`, shared by `debtsOpenAsOf` and the Telegram
+  report's `calculateOutstandingDebtsAsOf`; decision D7, 14 Dec 2026).
 - Payments cannot exceed the remaining debt.
 - Debt and payment rows are append-only for application users.
 - A database trigger updates the parent balance and status after payment insert.

@@ -118,16 +118,14 @@ describe('loadOwnerProfit on the snapshot path', () => {
     expect(result.balancesByMonth['2026-10'].gameClub).toMatchObject({ earned: 500, withdrawn: 0, available: 500 });
   });
 
-  it('returns the dollar expenses, and none when that read fails', async () => {
+  it('returns the dollar expenses, and fails the load when that read fails (D5)', async () => {
     const dollars = [{ id: 'e1', date: '2026-10-07', amount: 640_000, payment_method: 'usd', usd_amount: 50, usd_rate: 12_800 }];
     const read = fakeClient({ dollar_expenses: ok(dollars) }, withMethods(payload()));
     await expect(loadOwnerProfit(read.supabase, 'club-1', { businessToday: TODAY })).resolves.toMatchObject({ dollarExpenses: dollars });
 
+    // A partial reserve would overstate the dollars held: the page shows its load error with Retry instead.
     const denied = fakeClient({ dollar_expenses: fail({ code: '42501', message: 'denied' }) }, withMethods(payload()));
-    const result = await loadOwnerProfit(denied.supabase, 'club-1', { businessToday: TODAY });
-    expect(result.dollarExpenses).toEqual([]);
-    // The page still loads with its balances.
-    expect(result.balancesByMonth['2026-10'].bar.available).toBe(150);
+    await expect(loadOwnerProfit(denied.supabase, 'club-1', { businessToday: TODAY })).rejects.toMatchObject({ message: 'denied' });
   });
 
   it('throws a failed exchange read: method balances would be wrong without it', async () => {
@@ -220,7 +218,7 @@ describe('loadOwnerProfit owner reserve (fund)', () => {
     await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow('reserve denied');
   });
 
-  it('leaves reserve purchases out when their read fails, so the month shows less left, never more', async () => {
+  it('fails the load when the reserve purchase read fails, never a partial month (D5)', async () => {
     const { supabase } = fakeClient(
       {
         owner_reserve_entries: ok([entry('r1', 'deposit', 'game_club', '150')]),
@@ -228,10 +226,7 @@ describe('loadOwnerProfit owner reserve (fund)', () => {
       },
       withMethods(payload()),
     );
-    const result = await loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY });
-    expect(result).toMatchObject({ reserveSupported: true, reserveExpenses: [] });
-    expect(result.reserveEntries).toHaveLength(1);
-    expect(result.balancesByMonth['2026-10'].gameClub).toMatchObject({ earned: 500, available: 350 });
+    await expect(loadOwnerProfit(supabase, 'club-1', { businessToday: TODAY })).rejects.toThrow('expenses denied');
   });
 });
 

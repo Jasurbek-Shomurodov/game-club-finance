@@ -229,7 +229,8 @@ async function oldGetMoneyWhereaboutsRows(
   try {
     const [collectedMoves, reserve] = await Promise.all([
       fetchCollectedMoneyMoves(supabase, clubId, monthStart, businessDate),
-      loadReserve(supabase, clubId, { throughDate: businessDate }, { strict: true }),
+      // Read strictly, as every surface reads the reserve since D5.
+      loadReserve(supabase, clubId, { throughDate: businessDate }),
     ]);
     if (!reserve.supported) {
       console.error('[telegram/daily-finance] owner reserve not migrated (136); omitting money whereabouts');

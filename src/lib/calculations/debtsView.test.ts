@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDebtsView, calculateOutstandingDebtsAsOf, debtsOpenAsOf, debtsStillOwed, namedDebtors } from './debtsView';
+import { buildDebtsView, calculateOutstandingDebtsAsOf, debtsOpenAsOf, debtsStillOwed, namedDebtors, oncePerDebt } from './debtsView';
 
 const debt = (id: string, person_name: string, date: string, amount: number, paid_amount: number, status = paid_amount >= amount ? 'paid' : paid_amount > 0 ? 'partial' : 'unpaid') => ({
   id, person_name, date, amount, paid_amount, remaining_amount: amount - paid_amount, status,
@@ -74,10 +74,20 @@ describe('the debts still owed at the end of a day: debtsOpenAsOf and Telegram',
     expect(sum).toBe(350);
   });
 
-  it('D7: a repeated row counts once in debtsOpenAsOf and twice in the Telegram formula', () => {
+  it('D7: a repeated row counts once in both (oncePerDebt)', () => {
     const repeated = [rows[0], rows[0]];
     expect(debtsOpenAsOf(repeated, [], '2026-11-03')).toHaveLength(1);
-    expect(calculateOutstandingDebtsAsOf(repeated, [], '2026-11-03')).toBe(400);
+    expect(calculateOutstandingDebtsAsOf(repeated, [], '2026-11-03')).toBe(200);
+    expect(calculateOutstandingDebtsAsOf(repeated, later, '2026-11-03')).toBe(300);
+  });
+
+  it('oncePerDebt keeps the first row of each id, and every row without an id', () => {
+    type Row = { id?: string; remaining_amount: number };
+    const first: Row = { id: 'a', remaining_amount: 1 };
+    const second: Row = { id: 'a', remaining_amount: 2 };
+    const noId: Row = { remaining_amount: 3 };
+    const other: Row = { id: 'b', remaining_amount: 4 };
+    expect(oncePerDebt([first, noId, second, noId, other])).toEqual([first, noId, noId, other]);
   });
 
   it('Telegram: a row without an amount is not capped and a row without an id gets no later payments', () => {

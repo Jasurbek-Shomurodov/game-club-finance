@@ -227,10 +227,9 @@ report date, as the Dashboard counts it) because
 `get_owner_reserve_balances` answers only a signed-in owner and the cron runs
 under the service role. Migration `186_collected_money_moves_service_role.sql`
 grants `get_collected_money_moves` to the service role explicitly. The reserve
-is read strictly (`loadReserve(..., { strict: true })`, the repository's
-`fetchReserveLedgers`): unlike the
-Reserve page, a failed dollar-expense or purchase read is not shrugged off, since
-it would overstate the reserve. If any of it cannot be read, or the database has
+is read by `loadReserve` (the repository's `fetchReserveLedgers`), as every
+surface reads it since decision D5: a failed dollar-expense or purchase read is
+not shrugged off, since it would overstate the reserve. If any of it cannot be read, or the database has
 no reserve (136), the four lines are left out and the report is still sent. The flags (internet, promo bonuses,
 write-offs, corrections, money checks) follow unchanged.
 

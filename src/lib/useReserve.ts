@@ -16,8 +16,6 @@ export interface UseReserveParams {
   throughDate: string;
   /** The day the dated figures (`on`, `monthMoves`) are counted at. Another day re-derives them without reading again. */
   asOf: string;
-  /** See `loadReserve`: the Dashboard reads strictly, the Reserve page leniently (D5). */
-  strict?: boolean;
   /** False: nothing is read and nothing is loading (a member who may not see the reserve). */
   enabled?: boolean;
 }
@@ -28,14 +26,14 @@ export interface UseReserveParams {
  * silent reload keeps the screen. With no club it reads nothing and gives the
  * empty reserve. A new `asOf` re-derives the figures from the loaded ledgers.
  */
-export function useReserve(clubId: string, { throughDate, asOf, strict = false, enabled = true }: UseReserveParams): ReserveQuery {
+export function useReserve(clubId: string, { throughDate, asOf, enabled = true }: UseReserveParams): ReserveQuery {
   // The loader reads the day through a ref so picking another day is not a new loader (which would read again).
   const asOfRef = useRef(asOf);
   useEffect(() => { asOfRef.current = asOf; }, [asOf]);
   const load = useCallback(async (isCurrent: () => boolean) => {
     if (!clubId) return emptyReserve(asOfRef.current);
-    return loadReserve(createClient(), clubId, { throughDate, asOf: asOfRef.current }, { strict, isCurrent });
-  }, [clubId, strict, throughDate]);
+    return loadReserve(createClient(), clubId, { throughDate, asOf: asOfRef.current }, { isCurrent });
+  }, [clubId, throughDate]);
   const [initial] = useState(() => emptyReserve(asOf));
   const { data, loading, refreshing, error, reload } = useClubQuery<ClubReserve>(enabled ? load : null, initial);
   const reserve = useMemo(() => (data.asOf === asOf ? data : buildReserveView(data.ledgers, { asOf })), [data, asOf]);

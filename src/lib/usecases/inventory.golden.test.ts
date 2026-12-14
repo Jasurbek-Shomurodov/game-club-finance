@@ -232,7 +232,7 @@ const iso = (day: number) => new Date(Date.UTC(2026, 6, 1 + day)).toISOString().
 
 interface Club {
   catalog: InventoryCatalogRow[];
-  products: Array<ProductValueRow & { id: string; low_stock_threshold: number | null }>;
+  products: Array<ProductValueRow & { id: string; name: string; low_stock_threshold: number | null }>;
   inactive: ProductValueRow[];
   counts: InventorySnapshotRow[];
   hour: number;
@@ -258,7 +258,8 @@ function club(seed: number): Club {
     const cost = Math.round(next() * 40) * 250 + (next() < 0.2 ? 0.33 : 0);
     const stock = Math.floor(next() * 30);
     const threshold = next() < 0.2 ? null : Math.floor(next() * 8);
-    if (next() < 0.8) products.push({ id, current_stock: stock, cost_price: cost, tracks_inventory: tracks, low_stock_threshold: threshold });
+    // Thresholds of 0 and up: there the old count and the low-stock list agree (D9 made the count the list's length).
+    if (next() < 0.8) products.push({ id, name: id, current_stock: stock, cost_price: cost, tracks_inventory: tracks, low_stock_threshold: threshold });
     else if (stock > 0) inactive.push({ current_stock: stock, cost_price: cost, tracks_inventory: tracks });
     for (let count = Math.floor(next() * 6); count > 0; count -= 1) {
       counts.push({

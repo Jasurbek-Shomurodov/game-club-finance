@@ -108,8 +108,8 @@ async function tableRows(db: PeriodLedgerDb, clubId: string, range: { from: stri
  * Every ledger of a club's money report between two dates: the snapshot RPC
  * (047) with exchanges (092) and reserve moves (156) read beside it, or the
  * same tables on a database without the snapshot. `options` add what the
- * snapshot omits (decision D4 of docs/plans/unified-repositories-use-cases.md:
- * Reports asks for both, the assistant for neither). Throws a failed read; a
+ * snapshot omits (Reports and the assistant ask for both, decision D4 of
+ * docs/plans/unified-repositories-use-cases.md). Throws a failed read; a
  * member without the reports feature gets the snapshot's refusal. With
  * `tablesFallback: false` a database without the snapshot gives null.
  */

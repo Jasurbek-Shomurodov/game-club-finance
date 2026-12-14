@@ -5,16 +5,15 @@ import { EMPTY_RESERVE_LEDGERS, type ReserveLedgers } from '@/lib/repositories/r
 import { emptyReserve, loadReserve, loadReserveSumsOn } from './reserve';
 
 /**
- * The reserve use case: the strict or lenient repository read the surfaces
- * made themselves, then `buildReserveView` (whose golden test holds it to the
+ * The reserve use case: the repository's one read (a failed read rejects,
+ * decision D5), then `buildReserveView` (whose golden test holds it to the
  * old surface code), and Reports' choice between the two balance RPCs.
  */
 
-const reads = vi.hoisted(() => ({ strict: vi.fn(), lenient: vi.fn() }));
+const reads = vi.hoisted(() => ({ ledgers: vi.fn() }));
 vi.mock('@/lib/repositories/reserve', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/repositories/reserve')>(),
-  fetchReserveLedgers: reads.strict,
-  fetchReserveLedgersLenient: reads.lenient,
+  fetchReserveLedgers: reads.ledgers,
 }));
 
 const LEDGERS: ReserveLedgers = {
@@ -30,32 +29,29 @@ const LEDGERS: ReserveLedgers = {
 const db = {} as SupabaseClient;
 
 beforeEach(() => {
-  reads.strict.mockReset().mockResolvedValue(LEDGERS);
-  reads.lenient.mockReset().mockResolvedValue(LEDGERS);
+  reads.ledgers.mockReset().mockResolvedValue(LEDGERS);
 });
 
 describe('loadReserve', () => {
-  it('reads leniently by default (Reserve page, assistant) and computes the view at the business date', async () => {
+  it('reads the ledgers through the business date and computes the view at it', async () => {
     const reserve = await loadReserve(db, 'club-1', { throughDate: '2026-12-13' });
-    expect(reads.lenient).toHaveBeenCalledWith(db, 'club-1', '2026-12-13');
-    expect(reads.strict).not.toHaveBeenCalled();
+    expect(reads.ledgers).toHaveBeenCalledWith(db, 'club-1', '2026-12-13');
     expect(reserve).toStrictEqual(buildReserveView(LEDGERS, { asOf: '2026-12-13' }));
     expect(reserve.sumsHeld).toBe(150_000);
   });
 
-  it('reads strictly when asked (Dashboard, Telegram), through the business date, counting at another day', async () => {
-    const reserve = await loadReserve(db, 'club-1', { throughDate: '2026-12-13', asOf: '2026-11-30' }, { strict: true });
-    expect(reads.strict).toHaveBeenCalledWith(db, 'club-1', '2026-12-13');
-    expect(reads.lenient).not.toHaveBeenCalled();
+  it('reads through the business date, counting at another day', async () => {
+    const reserve = await loadReserve(db, 'club-1', { throughDate: '2026-12-13', asOf: '2026-11-30' });
+    expect(reads.ledgers).toHaveBeenCalledWith(db, 'club-1', '2026-12-13');
     expect(reserve.asOf).toBe('2026-11-30');
     // The December bar deposit is after the day: not in its figure.
     expect(reserve.on).toEqual({ sums: 100_000, usd: 0 });
     expect(reserve.monthMoves).toEqual({ in: 400_000, out: 300_000 });
   });
 
-  it('rejects what the repository rejects', async () => {
-    reads.strict.mockRejectedValue(new Error('purchases unavailable'));
-    await expect(loadReserve(db, 'club-1', { throughDate: '2026-12-13' }, { strict: true })).rejects.toThrow('purchases unavailable');
+  it('rejects what the repository rejects (D5: a failed read fails the figure on every surface)', async () => {
+    reads.ledgers.mockRejectedValue(new Error('purchases unavailable'));
+    await expect(loadReserve(db, 'club-1', { throughDate: '2026-12-13' })).rejects.toThrow('purchases unavailable');
   });
 
   it('a superseded load returns the empty reserve', async () => {

@@ -239,9 +239,14 @@ describe('debts: the new code gives what the old code gave (300 generated ledger
 
   it("the Telegram report's active debts (calculateOutstandingDebtsAsOf), repeated rows and rows without an id too", () => {
     for (const { debts, payments, today } of LEDGERS) {
-      const rows: OldReportDebtRow[] = [...debts, ...debts.slice(0, 2), { remaining_amount: 70_000, status: 'unpaid' }];
+      const noId: OldReportDebtRow = { remaining_amount: 70_000, status: 'unpaid' };
+      const rows: OldReportDebtRow[] = [...debts, ...debts.slice(0, 2), noId];
       for (const day of [iso(10), iso(45), today]) {
-        expect(calculateOutstandingDebtsAsOf(rows, payments, day)).toBe(oldCalculateOutstandingDebtsAsOf(rows, payments, day));
+        // Decision D7 (14 Dec 2026): a repeated row counts once, so the old code is given each debt once;
+        // a row without an id cannot be matched and still counts.
+        expect(calculateOutstandingDebtsAsOf(rows, payments, day)).toBe(oldCalculateOutstandingDebtsAsOf([...debts, noId], payments, day));
+        expect(calculateOutstandingDebtsAsOf(rows, payments, day))
+          .toBe(debtsOpenAsOf(debts, payments, day).reduce((sum, debt) => sum + debt.remaining_amount, 0) + 70_000);
       }
     }
   });

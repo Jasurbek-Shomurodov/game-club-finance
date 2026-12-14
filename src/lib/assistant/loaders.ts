@@ -169,13 +169,12 @@ export function createDatasetLoader(context: AssistantDataContext) {
   }
 
   /**
-   * The Reports page's money for a range, reserve moves kept out as the page
-   * does, read through the same repository. Unlike Reports it gives dollar
-   * expenses no dollars and marks nothing collected money paid: decision D4
-   * in docs/plans/unified-repositories-use-cases.md is the owner's.
+   * The Reports page's money for a range, read through the same use case with
+   * the same options: dollar expenses take their dollars and the expenses
+   * collected money paid are marked, as Reports does (decision D4).
    */
   async function moneyReportFor(range: { from: string; to: string }): Promise<MoneyReport> {
-    const { report } = await loadMoneyReport(context.supabase, context.clubId, range, { dollarAmounts: false, collectedPaid: false });
+    const { report } = await loadMoneyReport(context.supabase, context.clubId, range, { dollarAmounts: true, collectedPaid: true });
     return report;
   }
 
@@ -237,7 +236,7 @@ export function createDatasetLoader(context: AssistantDataContext) {
       canReadReserve
         ? outlookPart('reserve', true, async () => {
           const owner = ownerMoneyRead ? await ownerMoneyRead.catch(() => null) : null;
-          // As the Reserve page reads it (leniently, D5) and shows its UZS account.
+          // As the Reserve page reads it (strictly: a failed read is a gap, D5) and shows its UZS account.
           const reserve = owner
             ? buildReserveView(owner, { asOf: context.businessToday })
             : await loadReserve(context.supabase, context.clubId, { throughDate: context.businessToday });
