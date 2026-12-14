@@ -489,6 +489,7 @@
     "barPurchases": "Bar xaridi",
     "barTill": {
       "description": "{from} – {to}: bar kassasidagi pul nimadan iborat.",
+      "sinceStart": "{date} dan beri",
       "sales": "Bar savdosi",
       "purchases": "Bar kassasidan olingan tovar",
       "purchasesUncounted": "Oxirgi ombor yopilishidan ({date}) keyin olingan, hali ayirilmagan",
@@ -3792,6 +3793,20 @@
       "reservePaidExpenses": "Jamg‘armadan to‘langan bar xarajatlari",
       "collectedPaid": "Yig‘ilgan bar pulidan to‘langan",
       "reserveNet": "Jamg‘armaga qo‘yilgan"
+    },
+    "tillBridge": {
+      "title": "{period} qoldig‘idan hozirgi kassaga",
+      "hint": "Davrdan oldin bar kassasida bo‘lgan puldan boshlanadi, davr uchun bar qoldig‘ini va kassa boshqacha hisoblaganlarni qo‘shadi va hozir kassadagi summa bilan tugaydi.",
+      "carriedIn": "Kassada bo‘lgan ({date} gacha)",
+      "beforeTillStart": "Kassa boshlanishidan oldin ({date})",
+      "collectedPaid": "Kassadan emas, yig‘ilgan puldan to‘langan",
+      "uncountedPurchases": "Oxirgi sanoqdan ({date}) keyin olingan",
+      "withdrawals": "Egasi kassadan olgan",
+      "otherTaken": "Kassadan olingan boshqa pullar",
+      "collected": "Bar kassasidan yig‘ilgan",
+      "afterPeriod": "Keyingi kunlar ({date} dan keyin)",
+      "datedAfterToday": "Bugundan keyingi kunlarga yozilgan",
+      "other": "Boshqa: noldan past emas, keyingi kunlar hisobga olingan"
     }
   }
 }

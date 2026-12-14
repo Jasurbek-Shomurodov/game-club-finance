@@ -2,10 +2,10 @@
 
 import { useCallback, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
-import MoneyDetailsPage from '@/components/money-details/MoneyDetailsPage';
+import MoneyDetailsPage, { type TillBridgeRead } from '@/components/money-details/MoneyDetailsPage';
 import { reportsHref, type DateRange } from '@/lib/detailLinks';
 import { createClient } from '@/lib/supabase/client';
-import { loadBarTillNow } from '@/lib/usecases/bar';
+import { loadBarTillBridge, loadBarTillNow } from '@/lib/usecases/bar';
 import { loadBarMoneyDetails } from '@/lib/usecases/moneyDetails';
 
 export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { requestedFrom?: string; requestedTo?: string }) {
@@ -24,9 +24,17 @@ export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { re
     async (clubId: string, today: string) => loadBarTillNow(createClient(), clubId, today),
     [],
   );
+  // The bridge to it from the range's bar left (MD-R25): the range's figures the rows came with
+  // (`loadBarMoneyDetails`' `bar`) and the till above; only the till's flows and collected money are read.
+  const loadTillBridge = useCallback(
+    async (clubId: string, today: string, { range, details, tillNow }: TillBridgeRead) => (details.bar
+      ? loadBarTillBridge(createClient(), clubId, { range, ...details.bar, tillNow }, today)
+      : null),
+    [],
+  );
   const tillNow = useMemo(
-    () => ({ label: tb('tillNow'), load: loadTillNow, href: (range: DateRange) => reportsHref(range) }),
-    [loadTillNow, tb],
+    () => ({ label: tb('tillNow'), load: loadTillNow, href: (range: DateRange) => reportsHref(range), bridge: loadTillBridge }),
+    [loadTillBridge, loadTillNow, tb],
   );
 
   return (

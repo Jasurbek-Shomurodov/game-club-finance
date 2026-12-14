@@ -489,6 +489,7 @@
     "barPurchases": "Bar purchases",
     "barTill": {
       "description": "From {from} through {to}: what is in the bar till now.",
+      "sinceStart": "Since {date}",
       "sales": "Bar sales",
       "purchases": "Stock bought from bar cash",
       "purchasesUncounted": "Bought after the last stock count ({date}), not taken off yet",
@@ -3792,6 +3793,20 @@
       "reservePaidExpenses": "Bar expenses the reserve paid",
       "collectedPaid": "Paid from collected bar money",
       "reserveNet": "Put into the reserve"
+    },
+    "tillBridge": {
+      "title": "From bar left for {period} to the till now",
+      "hint": "Starts from what was in the bar till before the period, adds the period’s bar left and what the till counts differently, and ends in what is in the till now.",
+      "carriedIn": "In the till before {date}",
+      "beforeTillStart": "Before the till began ({date})",
+      "collectedPaid": "Paid from collected money, not the till",
+      "uncountedPurchases": "Bought after the last count ({date})",
+      "withdrawals": "Taken by the owner from the till",
+      "otherTaken": "Other money taken from the till",
+      "collected": "Collected from the bar till",
+      "afterPeriod": "After {date}",
+      "datedAfterToday": "Entered for days after today",
+      "other": "Other: never below zero, capped by later days"
     }
   }
 }

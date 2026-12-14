@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MoneyCheck } from './calculations/moneyChecks';
 import {
   barBridgeLinks,
+  barTillBridgeLinks,
   cashShortagesHref,
   closingStockHref,
   dailyReportHref,
@@ -137,6 +138,21 @@ describe('the bar bridge lines', () => {
       reserveNet: '/reserve?view=history',
       moneyLeft: moneyDetailsHref('bar', november),
     });
+  });
+
+  it('opens the records behind each line of the bridge to the till now, and leaves the rest plain', () => {
+    const lines = [{ key: 'periodLeft' as const, amount: 1 }, { key: 'uncountedPurchases' as const, amount: 2, date: '2026-12-11' }];
+    expect(barTillBridgeLinks(november, lines, { today: '2026-12-14', canOpen: everything })).toEqual({
+      periodLeft: moneyDetailsHref('bar', november),
+      collectedPaid: '/collected?from=2026-11-01&to=2026-11-30',
+      collected: '/collected?from=2026-11-01&to=2026-11-30',
+      withdrawals: '/money-taken',
+      uncountedPurchases: '/stock-purchase?period=range&from=2026-12-12&to=2026-12-14',
+    });
+    const plain = barTillBridgeLinks(november, [], { today: '2026-12-14', canOpen: (path) => path !== '/collected', periodLeft: false });
+    expect(plain).toEqual({ withdrawals: '/money-taken' });
+    // The owner's withdrawals open Owner Profit only for a member who may open it.
+    expect(barTillBridgeLinks(november, [], { today: '2026-12-14', canOpen: (path) => path !== '/money-taken' }).withdrawals).toBeUndefined();
   });
 
   it('leaves plain what the member may not open, money left on its own page, and profit over two months', () => {

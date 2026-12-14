@@ -89,6 +89,56 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain(`Bar left for December 2026: ${formatCurrency(1_589_862)}`);
   });
 
+  it('starts with the period from its bar left to the card\'s till, above the since-July list', () => {
+    const html = render({
+      periodLeft: 1_589_862,
+      tillBridge: [
+        { key: 'carriedIn', amount: 6_151_252, date: '2026-12-01' },
+        { key: 'periodLeft', amount: 1_589_862 },
+        { key: 'collected', amount: -1_500_000 },
+        { key: 'tillNow', amount: 6_241_114 },
+      ],
+      tillBridgeLinks: { collected: '/collected?from=2026-12-01&to=2026-12-31' },
+    });
+    const shown = text(html);
+    const order = [
+      'From bar left for December 2026 to the till now',
+      'In the till before 1 December 2026',
+      'Bar left for December 2026',
+      'Collected from the bar till',
+      'Since 1 July 2026',
+      'Bar sales',
+    ].map((label) => shown.indexOf(label));
+    expect(order.every((index) => index >= 0), shown).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // Its period line opens the period's bar money details; collected its ledger.
+    expect(html).toContain(`href="${periodHref.replace(/&/g, '&amp;')}"`);
+    expect(html).toContain('href="/collected?from=2026-12-01&amp;to=2026-12-31"');
+  });
+
+  it("names the owner's withdrawals in the bridge to the till only for a member who may open Owner Profit", () => {
+    const tillBridge = [
+      { key: 'periodLeft' as const, amount: 1_589_862 },
+      { key: 'withdrawals' as const, amount: -200_000 },
+      { key: 'tillNow' as const, amount: 1_389_862 },
+    ];
+    const bridgeText = (html: string) => text(html).split('Since 1 July 2026')[0];
+    const member = bridgeText(render({ periodLeft: 1_589_862, till: 1_389_862, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' } }));
+    expect(member).toContain('Other money taken from the till');
+    expect(member).not.toContain('Taken by the owner from the till');
+    const ownerHtml = render({ periodLeft: 1_589_862, till: 1_389_862, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' }, ownerWithdrawals: true });
+    expect(bridgeText(ownerHtml)).toContain('Taken by the owner from the till');
+    expect(ownerHtml).toContain('href="/money-taken"');
+  });
+
+  it('leaves the bridge to the till out when it does not end in the card\'s figure (the till moved since)', () => {
+    const shown = text(render({
+      tillBridge: [{ key: 'periodLeft', amount: 1_589_862 }, { key: 'tillNow', amount: 6_000_000 }],
+    }));
+    expect(shown).not.toContain('to the till now');
+    expect(shown).not.toContain('Since 1 July 2026');
+  });
+
   it('holds the bridge\'s place while it loads', () => {
     const shown = text(render({ bridgeLoading: true }));
     expect(shown).not.toContain('Bar left for December 2026');

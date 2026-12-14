@@ -45,6 +45,7 @@ import {
   Money,
   PageHeader,
   SectionHeading,
+  SkeletonCard,
   SkeletonStatus,
   StatTile,
   TappableSurface,
@@ -56,16 +57,18 @@ import { ShareBar } from '@/components/charts/ShareBar';
 import { chartColors, paymentMethodColor } from '@/components/dashboard/ChartCard';
 import { MoneyDetailsSkeleton } from './MoneyDetailsSkeleton';
 import { BarBridge } from '@/components/bar/BarBridge';
+import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { capitalizeFirst, formatCurrency, formatDateShort, formatNumber, formatPeriodName } from '@/lib/formatters';
 import { canAccessPath } from '@/lib/permissions';
 import { scrollBehavior } from '@/lib/scroll';
 import { cn, isoDateParam } from '@/lib/utils';
-import { barBridgeLinks, moneyDetailLineHref, rangeThrough, type DateRange } from '@/lib/detailLinks';
+import { barBridgeLinks, barTillBridgeLinks, moneyDetailLineHref, ownerProfitHref, rangeThrough, type DateRange } from '@/lib/detailLinks';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { summarizeMoneyDetailRows } from '@/lib/calculations/moneyDetailsSummary';
 import type { MoneyDetailCollectedKey, MoneyDetailLine, MoneyDetails } from '@/lib/calculations/moneyDetails';
+import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
 import { DASHBOARD_PATH } from '@/lib/routes';
 
 export type { MoneyDetailCollectedKey, MoneyDetailLine, MoneyDetailRow, MoneyDetails } from '@/lib/calculations/moneyDetails';
@@ -93,12 +96,22 @@ export interface MoneyDetailsPageProps {
    * A figure from outside the period shown under the headline's range (the bar's
    * "In the bar till now", MD-R23): read beside the rows, hidden when it is null
    * or its read fails, and opening `href(range)` when the member may open it.
+   * `bridge` reads, once the rows and the figure are in, the lines from the
+   * range's money left to it (MD-R25); a failed read hides only those lines.
    */
   tillNow?: {
     label: string;
     load: (clubId: string, today: string) => Promise<number | null>;
     href: (range: DateRange) => string;
+    bridge?: (clubId: string, today: string, read: TillBridgeRead) => Promise<BarTillBridgeLine[] | null>;
   };
+}
+
+/** What the bridge to the till starts from: the range, its details as read and the till now. */
+export interface TillBridgeRead {
+  range: DateRange;
+  details: MoneyDetails;
+  tillNow: number;
 }
 
 const EMPTY_DETAILS: MoneyDetails = { rows: [] };
@@ -247,6 +260,22 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
   const tillNowQuery = useClubQuery<number | null>(fetchTillNow, null);
   // Hidden while it loads, so another club's figure never shows after a switch.
   const tillNowAmount = tillNowQuery.loading ? null : tillNowQuery.data;
+  // The bridge from the range's money left to the till (MD-R25): the details already read and the figure
+  // above, read once both are in; a failed read hides only the bridge.
+  const loadTillBridge = tillNow?.bridge;
+  const shownDetails = loading || error ? null : details.data;
+  const fetchTillBridge = useMemo(
+    () => (loadTillBridge && selectedClubId && shownDetails && tillNowAmount !== null
+      ? () => loadTillBridge(selectedClubId, fallbackDate, { range: { from: range.from, to: range.to }, details: shownDetails, tillNow: tillNowAmount })
+      : null),
+    [fallbackDate, loadTillBridge, range.from, range.to, selectedClubId, shownDetails, tillNowAmount],
+  );
+  const tillBridgeQuery = useClubQuery<BarTillBridgeLine[] | null>(fetchTillBridge, null);
+  const tillBridgeLoading = Boolean(tillNow?.bridge) && (tillNowQuery.loading || tillBridgeQuery.loading);
+  const tillBridge = tillNowAmount !== null && !tillBridgeQuery.loading && !tillBridgeQuery.error
+    && tillBridgeQuery.data?.at(-1)?.amount === tillNowAmount
+    ? tillBridgeQuery.data
+    : null;
   // Capitalized: in Uzbek the label starts with the period ("dekabr 2026 uchun …").
   const resultLabel = capitalizeFirst(labels.resultLabel(formatPeriodName(range.from, range.to, locale)), locale);
   // The bar's "From profit to money left" (MD-R24): the range's own lines, ending in the headline.
@@ -261,6 +290,8 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
 
   // The headline is the range's own totals where the side has them (the bar's one pass, MD-R08); the day figures are the rows'.
   const summary = useMemo(() => summarizeMoneyDetailRows(rows, { range, side }, totals), [rows, range, side, totals]);
+  // The bridge to the till starts at the headline's figure (its own read, MD-R25); a read that saw other rows is left out.
+  const tillBridgeShown = tillBridge?.find((line) => line.key === 'periodLeft')?.amount === summary.moneyLeft ? tillBridge : null;
   const allRowsExpanded = rows.length > 0 && rows.every((row) => expandedDates.has(row.date));
   // Collected against deducted per day, oldest first, for the shared in/out chart.
   const dailyFlow = useMemo(
@@ -352,7 +383,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
       ) : null}
 
       {loading ? (
-        <SkeletonStatus><MoneyDetailsSkeleton tillNow={Boolean(tillNow)} bridge={variant === 'bar'} /></SkeletonStatus>
+        <SkeletonStatus><MoneyDetailsSkeleton tillNow={Boolean(tillNow)} bridge={variant === 'bar'} tillBridge={Boolean(tillNow?.bridge)} /></SkeletonStatus>
       ) : error ? null : rows.length === 0 ? (
         <Card><EmptyState icon={CalendarDays} title={labels.emptyLabel} /></Card>
       ) : (
@@ -419,6 +450,21 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
               />
             </Card>
           )}
+
+          {/* From the range's money left (the headline) to the till now (the line under it), MD-R25: its own read, so it has its own loading shape. */}
+          {tillBridgeLoading ? (
+            <SkeletonCard><BarTillBridgeSkeleton /></SkeletonCard>
+          ) : tillBridgeShown ? (
+            <Card>
+              <BarTillBridge
+                lines={tillBridgeShown}
+                period={formatPeriodName(range.from, range.to, locale)}
+                // The range's money left is the headline above, so its line stays plain here.
+                links={barTillBridgeLinks(range, tillBridgeShown, { today: fallbackDate, canOpen: (path) => Boolean(linkIfAllowed(path)), periodLeft: false })}
+                ownerWithdrawals={Boolean(linkIfAllowed(ownerProfitHref()))}
+              />
+            </Card>
+          ) : null}
 
           {/* Day by day: the best, weakest and average day, then money in against money out. */}
           <Card as="section" aria-label={t('dayByDay')}>

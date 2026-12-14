@@ -10,6 +10,7 @@ import {
   type BarSummaryStockRow,
   type StockPurchaseCostRow,
 } from './barSummary';
+import { barSummaryInTill, type BarTillBridgePeriod } from './barTillBridge';
 import {
   isBarPaidExpense,
   sumGameClubRows,
@@ -77,6 +78,13 @@ export interface MoneyDetails {
    * `bridge`), ending in `totals.moneyLeft`. Absent for the game club.
    */
   bridge?: BarBridgeLine[];
+  /**
+   * The bar's figures of the range (`buildBarSummary`, the same call as
+   * `totals`) and its part from 1 July 2026 (`barSummaryInTill`): what the
+   * bridge to the till now starts from (`loadBarTillBridge`, MD-R25). Absent
+   * for the game club.
+   */
+  bar?: BarTillBridgePeriod;
 }
 
 export type MoneyDetailCashRow = DailyCashRow;
@@ -295,6 +303,7 @@ export function buildBarMoneyDetails(
   reserveMoves: readonly ReserveMove[] = [],
 ): Required<MoneyDetails> {
   const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves });
+  const inTill = barSummaryInTill({ stockRows, purchaseRows, expenseRows, reserveMoves });
   return {
     rows: buildBarMoneyDetailRows(stockRows, purchaseRows, expenseRows, reserveMoves),
     totals: {
@@ -304,5 +313,6 @@ export function buildBarMoneyDetails(
       moneyLeft: bar.moneyLeft,
     },
     bridge: bar.bridge,
+    bar: inTill ? { period: bar, inTill } : { period: bar },
   };
 }

@@ -8,6 +8,7 @@ import {
   SkeletonCard,
 } from '@/components/PresentationFoundation';
 import { BarBridgeSkeleton } from '@/components/bar/BarBridge';
+import { BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import { ChartHeadlineSkeleton } from '@/components/charts/ChartHeadline';
 import { SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 
@@ -33,7 +34,7 @@ export function DashboardSkeleton({ withReserve = true }: { withReserve?: boolea
       <GlanceSectionSkeleton />
       <div className="grid gap-3 2xl:grid-cols-2" aria-hidden="true">
         <FlowCardSkeleton />
-        <FlowCardSkeleton bridge />
+        <FlowCardSkeleton bridge tillBridge />
       </div>
       <div className="space-y-4" aria-hidden="true">
         <TrendChartSkeleton chart="dailySales" />
@@ -63,8 +64,10 @@ export function GlanceSectionSkeleton() {
  * One side's money flow card: heading with its details link, the Sankey, then four figures.
  * The bar's card (`bridge`) has its "From profit to money left" lines between the two, and
  * its first figure one line under it for "In the bar till now" (shown in the running month).
+ * `tillBridge`: the bar card's "From bar left for {period} to the till now" under the figures
+ * (DASH-R52, the running month only).
  */
-export function FlowCardSkeleton({ bridge = false }: { bridge?: boolean }) {
+export function FlowCardSkeleton({ bridge = false, tillBridge = false }: { bridge?: boolean; tillBridge?: boolean }) {
   return (
     <SkeletonCard>
       <HeadingSkeleton action />
@@ -79,6 +82,7 @@ export function FlowCardSkeleton({ bridge = false }: { bridge?: boolean }) {
           </div>
         ))}
       </div>
+      {tillBridge && <BarTillBridgeSkeleton className="mt-4" />}
     </SkeletonCard>
   );
 }

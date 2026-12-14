@@ -2,6 +2,7 @@
 
 import { useCallback, type ReactNode } from 'react';
 import { BarBridge, BarBridgeSkeleton } from '@/components/bar/BarBridge';
+import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   Button,
@@ -11,6 +12,7 @@ import {
   LoadErrorAlert,
   Modal,
   Money,
+  SectionHeading,
   Skeleton,
   toneClasses,
 } from '@/components/PresentationFoundation';
@@ -21,9 +23,10 @@ import {
   type BarTillLine,
 } from '@/lib/calculations/barTillBreakdown';
 import type { BarBridgeLine } from '@/lib/calculations/barSummary';
+import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
 import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
 import { capitalizeFirst, formatDateOnly } from '@/lib/formatters';
-import { barBridgeLinks, collectedHref, type DateRange } from '@/lib/detailLinks';
+import { barBridgeLinks, barTillBridgeLinks, collectedHref, ownerProfitHref, type DateRange } from '@/lib/detailLinks';
 import { canAccessPath } from '@/lib/permissions';
 import { useClub } from '@/components/layout/DashboardShell';
 import { createClient } from '@/lib/supabase/client';
@@ -35,6 +38,9 @@ import { useClubQuery } from '@/lib/useClubQuery';
 type Loaded = { flows: BarTillFlows | null };
 
 const NOT_LOADED: Loaded = { flows: null };
+
+/** The picked period's two bridges, from `loadBarSummary`. */
+type Bridges = { bridge: BarBridgeLine[]; tillBridge: BarTillBridgeLine[] | null };
 
 export interface BarTillBreakdownModalProps {
   open: boolean;
@@ -55,10 +61,12 @@ export interface BarTillBreakdownModalProps {
 }
 
 /**
- * Reports' "In the bar till now" tapped (REP-R88): how the bar till is made, from
- * 1 July 2026 through today, line by line, ending in the card's figure; then
- * the picked period's "From profit to money left" (REP-R94, `loadBarSummary`),
- * ending in its bar money left, which opens its bar money details.
+ * Reports' "In the bar till now" tapped (REP-R88): first the picked period's
+ * "From bar left for {period} to the till now" (REP-R95), then how the bar till
+ * is made, from 1 July 2026 through today, line by line, both ending in the
+ * card's figure; then the picked period's "From profit to money left"
+ * (REP-R94), ending in its bar money left, which opens its bar money details.
+ * Both bridges come from one `loadBarSummary` read when the dialog opens.
  */
 export function BarTillBreakdownModal(props: BarTillBreakdownModalProps) {
   if (!props.open || !props.clubId) return null;
@@ -75,13 +83,15 @@ function BarTillBreakdownDialog({ clubId, today, till, range, periodLabel, perio
     flows: await fetchBarTillBreakdown(createClient(), clubId, today),
   }), [clubId, today]);
   const query = useClubQuery<Loaded>(load, NOT_LOADED);
-  // The period's bridge, read only when the dialog opens; a failed read leaves the period link alone.
+  // The period's two bridges, read only when the dialog opens; a failed read leaves the period link alone.
   const { from, to } = range;
-  const loadBridge = useCallback(
-    async () => (await loadBarSummary(createClient(), clubId, { from, to }, today)).period.bridge,
-    [clubId, from, to, today],
-  );
-  const bridge = useClubQuery<BarBridgeLine[] | null>(loadBridge, null);
+  const loadBridges = useCallback(async (): Promise<Bridges> => {
+    const summary = await loadBarSummary(createClient(), clubId, { from, to }, today);
+    return { bridge: summary.period.bridge, tillBridge: summary.tillBridge };
+  }, [clubId, from, to, today]);
+  const bridges = useClubQuery<Bridges | null>(loadBridges, null);
+  const canOpen = (path: string) => Boolean(role && canAccessPath(role, featureAccess, path));
+  const tillBridge = bridges.error ? null : bridges.data?.tillBridge ?? null;
 
   return (
     <Modal
@@ -105,9 +115,12 @@ function BarTillBreakdownDialog({ clubId, today, till, range, periodLabel, perio
         periodLabel={periodLabel}
         periodLeft={periodLeft}
         periodHref={periodHref}
-        bridge={bridge.error ? null : bridge.data}
-        bridgeLoading={bridge.loading}
-        bridgeLinks={barBridgeLinks(range, (path) => Boolean(role && canAccessPath(role, featureAccess, path)))}
+        bridge={bridges.error ? null : bridges.data?.bridge ?? null}
+        bridgeLoading={bridges.loading}
+        bridgeLinks={barBridgeLinks(range, canOpen)}
+        tillBridge={tillBridge}
+        tillBridgeLinks={tillBridge ? barTillBridgeLinks(range, tillBridge, { today, canOpen }) : {}}
+        ownerWithdrawals={canOpen(ownerProfitHref())}
       />
     </Modal>
   );
@@ -129,10 +142,19 @@ export interface BarTillBreakdownViewProps {
   bridgeLoading?: boolean;
   /** What each bridge line opens (`barBridgeLinks`); money left opens `periodHref`. */
   bridgeLinks?: ReturnType<typeof barBridgeLinks>;
+  /**
+   * From the period's bar left to the till now (`loadBarSummary`'s `tillBridge`); null while
+   * unknown. Shown only when it ends in the card's figure (`till`), so the dialog never shows two tills.
+   */
+  tillBridge?: readonly BarTillBridgeLine[] | null;
+  /** What each line of the bridge to the till opens (`barTillBridgeLinks`). */
+  tillBridgeLinks?: ReturnType<typeof barTillBridgeLinks>;
+  /** The member may open Owner Profit: the owner's withdrawals keep their name in the bridge to the till. */
+  ownerWithdrawals?: boolean;
 }
 
 /** The dialog's body: the lines, the total, then the period's own bar money with its links. */
-export function BarTillBreakdownView({ loading, failed, onRetry, flows, till, today, periodLabel, periodLeft, periodHref, bridge = null, bridgeLoading = false, bridgeLinks = {} }: BarTillBreakdownViewProps) {
+export function BarTillBreakdownView({ loading, failed, onRetry, flows, till, today, periodLabel, periodLeft, periodHref, bridge = null, bridgeLoading = false, bridgeLinks = {}, tillBridge = null, tillBridgeLinks = {}, ownerWithdrawals = false }: BarTillBreakdownViewProps) {
   const tb = useTranslations('bar');
   const t = useTranslations('reports');
   const tc = useTranslations('common');
@@ -141,6 +163,8 @@ export function BarTillBreakdownView({ loading, failed, onRetry, flows, till, to
   const showsCollected = lines.some((line) => line.key === 'collected');
   const showsBridge = !bridgeLoading && Boolean(bridge && bridge.length > 0);
   const showsPeriodLink = !bridgeLoading && !showsBridge;
+  // The bridge to the till ends in the card's figure; a read that saw the till move since is left out.
+  const showsTillBridge = !bridgeLoading && Boolean(tillBridge && tillBridge.at(-1)?.amount === till);
 
   const label = (line: BarTillLine): ReactNode => {
     switch (line.key) {
@@ -165,27 +189,39 @@ export function BarTillBreakdownView({ loading, failed, onRetry, flows, till, to
 
   return (
     <div className="space-y-4" data-testid="bar-till-breakdown">
-      {loading ? (
-        <div className="space-y-2.5 rounded-xl border border-gray-100 px-4 py-3" role="status" aria-label={tc('loading')} aria-busy="true">
-          {Array.from({ length: 5 }).map((_, index) => (
-            <div key={index} className="flex items-center justify-between gap-4">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="h-4 w-24" />
-            </div>
-          ))}
-        </div>
-      ) : failed ? (
-        <LoadErrorAlert onRetry={onRetry}>{t('barTill.loadFailed')}</LoadErrorAlert>
-      ) : !flows ? (
-        <InlineAlert variant="info">{t('barTill.unavailable')}</InlineAlert>
-      ) : (
-        <DetailList
-          items={[
-            ...lines.map((line) => ({ key: line.key, label: label(line), value: signed(line.amount) })),
-            { key: 'total', label: <span className="font-semibold text-gray-900">{tb('tillNow')}</span>, value: <Money amount={till} className="font-bold" /> },
-          ]}
-        />
-      )}
+      {/* The picked period: from its bar left (the card's second line) to the till now (the card's figure). */}
+      {bridgeLoading ? (
+        <BarTillBridgeSkeleton />
+      ) : showsTillBridge && tillBridge ? (
+        <BarTillBridge lines={tillBridge} period={periodLabel} links={{ ...tillBridgeLinks, periodLeft: periodHref }} ownerWithdrawals={ownerWithdrawals} help={false} />
+      ) : null}
+      <div>
+        {/* Under the bridge, the since-July list gets its own name: both end in the till now. */}
+        {showsTillBridge && (
+          <SectionHeading as="h3" size="label" className="mb-1" title={t('barTill.sinceStart', { date: formatDateOnly(BAR_BALANCE_START, locale) })} />
+        )}
+        {loading ? (
+          <div className="space-y-2.5 rounded-xl border border-gray-100 px-4 py-3" role="status" aria-label={tc('loading')} aria-busy="true">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="flex items-center justify-between gap-4">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-4 w-24" />
+              </div>
+            ))}
+          </div>
+        ) : failed ? (
+          <LoadErrorAlert onRetry={onRetry}>{t('barTill.loadFailed')}</LoadErrorAlert>
+        ) : !flows ? (
+          <InlineAlert variant="info">{t('barTill.unavailable')}</InlineAlert>
+        ) : (
+          <DetailList
+            items={[
+              ...lines.map((line) => ({ key: line.key, label: label(line), value: signed(line.amount) })),
+              { key: 'total', label: <span className="font-semibold text-gray-900">{tb('tillNow')}</span>, value: <Money amount={till} className="font-bold" /> },
+            ]}
+          />
+        )}
+      </div>
       {/* The picked period: from its profit to its own bar money left (the card's second line), which opens its bar money details. */}
       {bridgeLoading ? (
         <BarBridgeSkeleton />

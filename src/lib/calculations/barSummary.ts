@@ -18,7 +18,9 @@ import { roundMoney } from './roundMoney';
  *   `STOCK_PURCHASE_DEDUCTION_START_DATE`) - the expenses the bar paid - the
  *   bar's net deposits into the owner reserve.
  * - **In the bar till now**: the running balance since 1 July 2026, read by
- *   `loadBarTillNow` (`src/lib/usecases/bar.ts`), not computed here.
+ *   `loadBarTillNow` (`src/lib/usecases/bar.ts`), not computed here. How it
+ *   comes from the period's bar left is `buildBarTillBridge`
+ *   (`barTillBridge.ts`), `loadBarSummary`'s `tillBridge`.
  *
  * `buildBarSummary` is the one home of the first two: the Dashboard and the
  * reports (`buildClubMoney`), Reports (`buildMoneyReport`, its period and its

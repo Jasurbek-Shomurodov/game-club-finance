@@ -194,3 +194,73 @@ with the definitions and the bridge; `docs/agents/architecture.md` names
   left) and the period rule differ on purpose; keep both through the one
   function's option and say so in its doc.
 - Telegram text changes are names only; nothing is sent from a local check.
+
+## Slice 3: from the period's bar left to the till now
+
+Owner, 14 Dec 2026 (third message): "still different why? 3 653 353 what is
+1 589 862?" Reports' card shows "In the bar till now 3 653 353" over "Bar left
+for December 2026: 1 589 862", the bar money details page shows the same pair,
+and nothing says how one becomes the other. The existing till dialog explains
+the till from 1 July 2026, not from the period.
+
+### Goal
+
+Wherever "In the bar till now" and "Bar left for {period}" are both in view, a
+second bridge, "From {period} to the till now", in plain lines that sum
+exactly to the till figure shown:
+
+| Key | Line | Sign |
+|---|---|---|
+| `carriedIn` | In the till before {period start} | + (the till as of the day before `from`; left out when `from` is on or before `BAR_BALANCE_START`) |
+| `periodLeft` | Bar left for {period} | the figure shown beside it (`BarSummary.moneyLeft`) |
+| `collectedPaid` | Paid from collected money, not from the till | + |
+| `reserveNotFromTill` | any part of the period rule's reserve/expense terms the till does not count (name each term found by reading both rules) | ± |
+| `uncountedPurchases` | Stock bought after the last counted day | + |
+| `withdrawals` | Taken by the owner from the till | − |
+| `collected` | Collected from the bar till | − |
+| `afterPeriod` | After {period end} | ± (only when `to` is before the business today: the till's movement after the period) |
+| `other` | Other (the till's floor at zero and cap) | ± only when a whole sum or more, as `barTillBreakdown` does |
+| `tillNow` | In the bar till now | the card's figure |
+
+### Architecture (no migration)
+
+- `get_collection_balances(club, date)` and `get_bar_till_breakdown(club, date)`
+  both take a date. The period's till flows are
+  `flows(min(to, today)) − flows(from − 1 day)`, the carried-in till is
+  `get_collection_balances(club, from − 1).bar.till`, and the after-period part
+  is `till(today) − till(to)`. Read both through the existing readers
+  (`fetchBarTillBreakdown`, `fetchCollectionBalances`).
+- Pure `buildBarTillBridge(input)` in `src/lib/calculations/barSummary.ts` (or a
+  sibling file imported only by it and the use case) takes the period's
+  `BarSummary`, the two flow snapshots, the carried-in till and the till now,
+  and returns the ordered signed lines. Invariant, with a generated-rows test:
+  the lines sum to `tillNow` exactly; zero lines are left out except
+  `periodLeft` and `tillNow`. Derive the middle terms by reading the till rule
+  (`barTillBreakdown.ts`, migrations 204, 205, 217, 219) against the period rule
+  (`buildBarSummary`); whatever the named lines do not explain goes to `other`,
+  never hidden inside another line.
+- `loadBarSummary` returns it as `tillBridge` (null when the till is unknown,
+  the breakdown RPC is missing, or a read fails; the period still loads). It is
+  the only reader; no page computes a line.
+- Agreement test: on the agreement club the bridge's first-to-last sum equals
+  `tillNow`, `periodLeft` equals every surface's bar left, and `tillNow` equals
+  Reports' card.
+
+### UI
+
+- `BarBridge` gains a variant (or a sibling `BarTillBridge` in the same folder,
+  same row component and skeleton) with these labels under `bar.tillBridge.*`
+  in en, ru and uz (ru: "Было в кассе до {date}", "Остаток бара за {period}",
+  "Оплачено из собранных денег, не из кассы", "Куплено после последнего
+  подсчёта", "Взято владельцем из кассы", "Собрано из кассы бара", "После
+  {date}", "Прочее", "В кассе бара сейчас"; title "От остатка за {period} к
+  кассе сейчас"; uz and en to match).
+- Shown on: Reports' bar till dialog (above the since-July list, which stays,
+  REP-R88), the bar money details page under the profit bridge (MD-R24 stays),
+  and the Dashboard's bar card in the running month under its till line.
+- Links: `collected` to the collected page's bar lines of the range,
+  `carriedIn` and `tillNow` plain, others as `barBridgeLinks` already maps
+  where a ledger exists; dropped for a member without access.
+- Skeletons follow; new requirement IDs in `reports.md`, `money-details.md`,
+  `dashboard.md`; "Bar: three figures" in `domain-finance.md` gains the second
+  bridge.

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatasetLoader } from '@/lib/assistant/loaders';
 import { barTillBreakdown } from '@/lib/calculations/barTillBreakdown';
+import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
 import { COLLECTED_METHODS, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
 import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
@@ -36,7 +37,7 @@ import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/
 import { fetchOwnerBotDayOn } from '@/lib/telegram/ownerBot/day';
 import type { OwnerBotDay } from '@/lib/telegram/ownerBot/texts';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
-import { loadBarSummary, type ClubBarSummary } from './bar';
+import { loadBarSummary, loadBarTillBridge, type ClubBarSummary } from './bar';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
 import { loadProductSales, loadPurchaseSpendingRows } from './inventory';
@@ -106,8 +107,9 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * month and "In the bar till now" from the one use case (`loadBarSummary`)
  * against every surface that shows them, the bar money details page
  * (`loadBarMoneyDetails`, its headline as the page shows it) and Financial
- * Analysis (`fetchAnalysisLedgers`, `buildFinancialAnalysis`) among them, and
- * its bridge from profit to money left.
+ * Analysis (`fetchAnalysisLedgers`, `buildFinancialAnalysis`) among them, its
+ * bridge from profit to money left, and its bridge from the month's bar left to
+ * the till now, ending in Reports' card.
  * A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
@@ -242,6 +244,11 @@ interface Surfaces {
   bar: ClubBarSummary;
   /** The bar money details page's rows and range totals for November (`loadBarMoneyDetails`). */
   barMoneyDetails: Required<MoneyDetails>;
+  /**
+   * The bridge to the till as the Dashboard (over its month's `data.bar`) and the bar money details page
+   * (over `loadBarMoneyDetails`' `bar`) read it: `loadBarTillBridge` with the till line's figure.
+   */
+  pageTillBridges: { dashboard: BarTillBridgeLine[] | null; barMoneyDetails: BarTillBridgeLine[] | null };
   /** Financial Analysis of November as its page builds it (`fetchAnalysisLedgers`, `ledgersInRange`, `buildFinancialAnalysis`). */
   analysis: FinancialAnalysis;
 }
@@ -464,6 +471,12 @@ beforeAll(async () => {
     },
     bar,
     barMoneyDetails,
+    pageTillBridges: {
+      dashboard: barMoneyDetailsTillNow === null ? null
+        : await loadBarTillBridge(member, clubId, { range: RANGE, period: dashboard.bar, tillNow: barMoneyDetailsTillNow }, BUSINESS_DATE),
+      barMoneyDetails: barMoneyDetailsTillNow === null ? null
+        : await loadBarTillBridge(member, clubId, { range: RANGE, ...barMoneyDetails.bar, tillNow: barMoneyDetailsTillNow }, BUSINESS_DATE),
+    },
     analysis: buildFinancialAnalysis(RANGE, ledgersInRange(analysisLedgers, RANGE)),
   };
 }, 60_000);
@@ -1208,6 +1221,30 @@ describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)'
     expect(s.bar.tillNow).not.toBeNull();
     expect(s.reportsBarTill).toBe(s.bar.tillNow);
     expect(s.barMoneyDetailsTillNow).toBe(s.bar.tillNow);
+  });
+
+  it("the bridge from bar left for the month to the till now starts at every surface's bar left and ends in Reports' card, adding up as shown", () => {
+    const lines = s.bar.tillBridge!;
+    expect(lines).not.toBeNull();
+    const periodLeft = lines.find((line) => line.key === 'periodLeft')!.amount;
+    for (const [surface, left] of Object.entries({
+      barSummary: s.bar.period.moneyLeft, dashboard: s.dashboard.barIncome, reports: s.reports.barLeft, barMoneyDetails: barMoneyDetailsHeadline().moneyLeft,
+    })) expect(periodLeft, surface).toBe(left);
+    expect(lines.at(-1)).toEqual({ key: 'tillNow', amount: s.reportsBarTill });
+    // The Dashboard and the bar money details read it over the figures they already have: the same lines.
+    expect(s.pageTillBridges).toEqual({ dashboard: lines, barMoneyDetails: lines });
+    // Nothing in the till before November; 144 000.10 left for November, the 50 000 Cola restock bought after
+    // the last count (20 November) added back as the till does, exactly the 100 000 collected on 20 November.
+    // The till keeps whole sums: the 0.10 has no line before or after the period to take it, so it is not
+    // shown, and the lines as shown (144 000 + 50 000 - 100 000) are the till's 94 000.
+    expect(lines).toEqual([
+      { key: 'periodLeft', amount: 144_000.1 },
+      { key: 'uncountedPurchases', amount: 50_000, date: '2026-11-20' },
+      { key: 'collected', amount: -100_000 },
+      { key: 'tillNow', amount: 94_000 },
+    ]);
+    const shown = (amount: number) => Math.sign(amount) * Math.round(Math.abs(amount));
+    expect(lines.slice(0, -1).reduce((sum, line) => sum + shown(line.amount), 0)).toBe(s.reportsBarTill);
   });
 
   it('the bridge goes from bar profit to bar left for the month, its lines adding up exactly', () => {

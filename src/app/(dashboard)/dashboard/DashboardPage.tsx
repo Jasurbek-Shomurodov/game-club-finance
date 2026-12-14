@@ -63,9 +63,11 @@ import {
   markPerformanceRpcMissing,
   shouldTryPerformanceRpc,
 } from '@/lib/supabase/performanceRpc';
-import { barBridgeLinks, closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { barBridgeLinks, barTillBridgeLinks, closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, ownerProfitHref, reportsHref } from '@/lib/detailLinks';
 import { BarBridge } from '@/components/bar/BarBridge';
-import { loadBarTillNow } from '@/lib/usecases/bar';
+import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
+import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
+import { loadBarTillBridge, loadBarTillNow } from '@/lib/usecases/bar';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { expenseTotalsByCategory, periodProgress, valuesByDate } from '@/lib/calculations/insights';
 import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
@@ -295,6 +297,22 @@ export default function DashboardPage({
   );
   const tillNowQuery = useClubQuery<number | null>(loadTillNow, null);
   const barTillNow = isCurrentMonth && !tillNowQuery.loading ? tillNowQuery.data : null;
+  // From the month's bar left to the till now (DASH-R52): the month's figures the page already has
+  // (`data.bar`) and the till above, so it reads only the till's flows and collected money's moves;
+  // a failed read hides only the bridge.
+  const barPeriodFigures = loading || error ? null : data.bar;
+  const loadTillBridge = useMemo(
+    () => (selectedClubId && barPeriodFigures && barTillNow !== null
+      ? () => loadBarTillBridge(
+        createClient(),
+        selectedClubId,
+        { range: { from: range.from, to: range.to }, period: barPeriodFigures, tillNow: barTillNow },
+        businessToday,
+      )
+      : null),
+    [barPeriodFigures, barTillNow, businessToday, range.from, range.to, selectedClubId],
+  );
+  const tillBridgeQuery = useClubQuery<BarTillBridgeLine[] | null>(loadTillBridge, null);
 
   useEffect(() => {
     if (loading || renderCharts) return;
@@ -456,6 +474,12 @@ export default function DashboardPage({
   // The bar's three figures by one name on every screen (docs/plans/one-bar-use-case.md).
   const barPeriod = formatPeriodName(range.from, range.to, locale);
   const barBridgeLinksForMonth = barBridgeLinks(range, (path) => Boolean(pathIfAllowed(path)));
+  // The bridge starts at the month's bar left the first figure shows; a read that saw other rows is left out.
+  const barTillBridge = barTillNow !== null && !tillBridgeQuery.loading && !tillBridgeQuery.error
+    && tillBridgeQuery.data?.find((line) => line.key === 'periodLeft')?.amount === totals.barIncome
+    && tillBridgeQuery.data.at(-1)?.amount === barTillNow
+    ? tillBridgeQuery.data
+    : null;
   const barTillNowRow = barTillNow !== null ? (
     <StatTileRow
       label={tb('tillNow')}
@@ -643,7 +667,7 @@ export default function DashboardPage({
           {loading ? (
             <div className="grid gap-3 2xl:grid-cols-2" role="status" aria-label={t('loading')}>
               <FlowCardSkeleton />
-              <FlowCardSkeleton bridge />
+              <FlowCardSkeleton bridge tillBridge={isCurrentMonth} />
             </div>
           ) : (
             <MoneyFlowSankeys
@@ -696,6 +720,18 @@ export default function DashboardPage({
                         { label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
                       ]}
                     />
+                    {/* From the month's bar left (the first figure) to the till now (the line under it), DASH-R52: its own read, its own loading shape. */}
+                    {isCurrentMonth && (tillNowQuery.loading || tillBridgeQuery.loading) ? (
+                      <BarTillBridgeSkeleton className="mt-4" />
+                    ) : barTillBridge ? (
+                      <BarTillBridge
+                        className="mt-4"
+                        lines={barTillBridge}
+                        period={barPeriod}
+                        links={{ ...barTillBridgeLinks(range, barTillBridge, { today: businessToday, canOpen: (path) => Boolean(pathIfAllowed(path)), periodLeft: false }), periodLeft: barDetailsHref }}
+                        ownerWithdrawals={Boolean(pathIfAllowed(ownerProfitHref()))}
+                      />
+                    ) : null}
                   </>
                 ),
               }}

@@ -1,5 +1,6 @@
 import { HeadingSkeleton, InOutChartSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { BarBridgeSkeleton } from '@/components/bar/BarBridge';
+import { BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 
 /**
  * Money details while the period loads (game club and bar share it): the
@@ -8,8 +9,10 @@ import { BarBridgeSkeleton } from '@/components/bar/BarBridge';
  * in step with MoneyDetailsPage. `tillNow`: the bar page's "In the bar till now"
  * line under the money-left card's range (MD-R23). `bridge`: the bar page's
  * "From profit to money left" card under the three cards (MD-R24).
+ * `tillBridge`: the bar page's "From bar left for {period} to the till now"
+ * card under it (MD-R25).
  */
-export function MoneyDetailsSkeleton({ tillNow = false, bridge = false }: { tillNow?: boolean; bridge?: boolean } = {}) {
+export function MoneyDetailsSkeleton({ tillNow = false, bridge = false, tillBridge = false }: { tillNow?: boolean; bridge?: boolean; tillBridge?: boolean } = {}) {
   return (
     <div className="space-y-5 sm:space-y-6" aria-hidden="true">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -27,6 +30,7 @@ export function MoneyDetailsSkeleton({ tillNow = false, bridge = false }: { till
         ))}
       </div>
       {bridge && <SkeletonCard><BarBridgeSkeleton /></SkeletonCard>}
+      {tillBridge && <SkeletonCard><BarTillBridgeSkeleton /></SkeletonCard>}
       <SkeletonCard>
         <HeadingSkeleton />
         <div className="mt-4 grid gap-2 sm:grid-cols-3">

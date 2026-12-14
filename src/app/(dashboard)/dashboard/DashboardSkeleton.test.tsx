@@ -39,7 +39,16 @@ describe('DashboardSkeleton', () => {
     const rows = (html: string) => (html.match(/h-3 w-40 max-w-\[60%\] bg-gray-100/g) ?? []).length;
     expect(rows(render(<FlowCardSkeleton bridge />))).toBe(3);
     expect(rows(render(<FlowCardSkeleton />))).toBe(0);
-    expect(rows(render(<DashboardSkeleton />))).toBe(3);
+    expect(rows(render(<DashboardSkeleton />))).toBe(3 + 4);
+  });
+
+  it('draws the bar card\'s bridge to the till now under its figures in the running month', async () => {
+    const { FlowCardSkeleton } = await import('./DashboardSkeleton');
+    const rows = (html: string) => (html.match(/h-3 w-40 max-w-\[60%\] bg-gray-100/g) ?? []).length;
+    expect(rows(render(<FlowCardSkeleton bridge tillBridge />))).toBe(3 + 4);
+    const html = render(<FlowCardSkeleton bridge tillBridge />);
+    // After the four figures, as on the page.
+    expect(html.lastIndexOf('max-w-[60%]')).toBeGreaterThan(html.indexOf('data-skeleton="till-now"'));
   });
 
   it('gives the bar card\'s first figure one line for "In the bar till now", the game club card none', async () => {

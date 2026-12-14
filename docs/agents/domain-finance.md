@@ -190,6 +190,52 @@ spending as bar money spent, so with a one-day range the two can differ by
 bar primitives in `barMoney.ts` are imported only by `barSummary.ts`
 (guard R5).
 
+The till now and the period's bar left are joined by a second bridge,
+`buildBarTillBridge` (`src/lib/calculations/barTillBridge.ts`), loaded by
+`loadBarTillBridge` (REP-R95, MD-R25, DASH-R52) from the period's figures a
+page already has (the Dashboard's `data.bar`, the bar money details'
+`loadBarMoneyDetails(...).bar`, `loadBarSummary`'s period for Reports' dialog,
+which returns it as `tillBridge`) and "In the bar till now" as `loadBarTillNow`
+read it. The till line stays its own read (one RPC, never throws, independent
+of the period), so a failed period or bridge read never hides it. The bridge
+reads the till rule (204, 205, 217, 219: a running sum from 2026-07-01 of
+sales, minus stock bought from 2026-07-02 not paid from collected money, minus
+bar expenses not paid by the reserve, dollars or collected money, minus bar
+reserve moves not from collected money by entry date, minus owner bar
+withdrawals before 2026-12-04, minus collections; stock bought after the last
+counted day added back; floored at zero and capped by later days) against the
+period rule above, through `get_bar_till_breakdown` as of the day before the
+period, the period's end (when before today) and today, and
+`get_collected_money_moves` for the period:
+
+```text
+in the till before the period            carriedIn (the running sum, before floor and cap)
++ bar left for the period                periodLeft
++ the period's part before 2026-07-01    beforeTillStart (the till never counted it)
++ what collected money paid              collectedPaid (expenses, stock, reserve deposits)
++ stock bought after the last count      uncountedPurchases
+- taken by the owner from the till       withdrawals ("other money taken" for a member who cannot open /money-taken)
+- collected from the bar till            collected
++ what moved after the period            afterPeriod (or datedAfterToday for a running period)
++ the till's floor and cap               other (one sum or more, only what nothing else explains)
+= in the bar till now
+```
+
+Both rules date a reserve move by its entry date (get_reserve_moves since
+162, the till since 204), so the reserve has no line: the till's reserve
+moves plus what collected money deposited must equal the period's, as its
+sales and its spending (less what collected money paid) must match the
+period's own rows; when they do not (a write between reads, rows the member
+cannot see) the bridge is null rather than a guess.
+
+Rounding: the ledger lines (periodLeft, collectedPaid, uncountedPurchases,
+withdrawals, collected) always equal their ledger. What is left under one sum
+(the till keeps whole sums) goes onto carriedIn, else onto afterPeriod, else
+is not shown, so the lines then miss the till by under one sum (1 July 2026 to
+today, bar left 1 000.40, till 1 000: 1 000 over 1 000, no "other"). The line
+that took it (else `other`) is set so the lines as shown in whole sums add up
+to the till as shown.
+
 ## Owner available money
 
 `src/lib/calculations/availableMoney.ts` calculates independent monthly and
