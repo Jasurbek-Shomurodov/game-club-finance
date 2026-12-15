@@ -6902,5 +6902,9 @@
         "signature": "public.bar_till_shown_from(uuid,date)"
       }
     ]
+  },
+  {
+    "file": "226_square_duplicate_bar_purchases_7_dec.sql",
+    "probes": []
   }
 ]
