@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Product } from '@/types';
 import type { ClosingStockExistingCount, ClosingStockPurchaseQuantity, ClosingStockSavedValues } from '../closingStock';
+import { isMissingDatabaseColumn } from './errors';
 import { fetchActiveProductsOrdered, isMissingSortOrder } from './products';
 import { fetchStockOpeningBalances, fetchStockPurchasesForDate } from './stockOpeningBalances';
 
@@ -22,12 +23,15 @@ interface SavedStockCountRow {
   cost_price: number;
   giveaway_quantity?: number | null;
   promotion_id?: string | null;
+  charge_credit?: number | null;
   products?: SavedProductRelation | SavedProductRelation[] | null;
 }
 
 const SAVED_COUNT_COLUMNS = 'product_id,previous_stock,added_today,adjustment_quantity,adjustment_reason,closing_stock,sold_quantity,sale_price,cost_price';
 // Migration 078; older databases have no giveaway columns.
 const GIVEAWAY_COLUMNS = 'giveaway_quantity,promotion_id';
+// Migration 228: what shortages charged to staff took off the row's bar cost.
+const CHARGE_CREDIT_COLUMN = 'charge_credit';
 const SAVED_PRODUCT_COLUMNS = 'id,club_id,name,category,current_stock,tracks_inventory,low_stock_threshold,is_active,is_deleted,created_at,updated_at';
 
 /** Everything the closing-stock page needs to build its editable rows for one date. */
@@ -79,21 +83,27 @@ function productFromSavedCount(count: SavedStockCountRow, clubId: string, unknow
 }
 
 async function fetchSavedCountsWithProducts(supabase: SupabaseClient, clubId: string, date: string) {
-  const query = (productColumns: string, countColumns = `${SAVED_COUNT_COLUMNS},${GIVEAWAY_COLUMNS}`) => supabase
-    .from('daily_stock_counts')
-    .select(`${countColumns},products(${productColumns})`)
-    .eq('club_id', clubId)
-    .eq('date', date)
-    .order('updated_at', { ascending: false })
-    .returns<SavedStockCountRow[]>();
+  const read = async (withCredit: boolean) => {
+    const credit = withCredit ? `,${CHARGE_CREDIT_COLUMN}` : '';
+    const query = (productColumns: string, countColumns = `${SAVED_COUNT_COLUMNS},${GIVEAWAY_COLUMNS}`) => supabase
+      .from('daily_stock_counts')
+      .select(`${countColumns}${credit},products(${productColumns})`)
+      .eq('club_id', clubId)
+      .eq('date', date)
+      .order('updated_at', { ascending: false })
+      .returns<SavedStockCountRow[]>();
 
-  let result = await query(`${SAVED_PRODUCT_COLUMNS},sort_order`);
-  if (isMissingGiveawayColumns(result.error)) result = await query(`${SAVED_PRODUCT_COLUMNS},sort_order`, SAVED_COUNT_COLUMNS);
-  if (isMissingSortOrder(result.error)) {
-    result = await query(SAVED_PRODUCT_COLUMNS);
-    if (isMissingGiveawayColumns(result.error)) result = await query(SAVED_PRODUCT_COLUMNS, SAVED_COUNT_COLUMNS);
-  }
-  return result;
+    let result = await query(`${SAVED_PRODUCT_COLUMNS},sort_order`);
+    if (isMissingGiveawayColumns(result.error)) result = await query(`${SAVED_PRODUCT_COLUMNS},sort_order`, SAVED_COUNT_COLUMNS);
+    if (isMissingSortOrder(result.error)) {
+      result = await query(SAVED_PRODUCT_COLUMNS);
+      if (isMissingGiveawayColumns(result.error)) result = await query(SAVED_PRODUCT_COLUMNS, SAVED_COUNT_COLUMNS);
+    }
+    return result;
+  };
+  // Before migration 228 there is no charge credit: read the same columns without it.
+  const result = await read(true);
+  return isMissingDatabaseColumn(result.error, CHARGE_CREDIT_COLUMN) ? read(false) : result;
 }
 
 function isMissingGiveawayColumns(error: { message?: string } | null): boolean {

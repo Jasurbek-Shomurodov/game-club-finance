@@ -195,7 +195,7 @@ interface ClosingStockDayData {
   draftApplied: boolean;
   /** What each saved count held when the day loaded, to refuse a save over a newer one. */
   savedFingerprints: ReadonlyMap<string, string>;
-  /** Owner only: what live charges put on this day's shortages (migration 215), null when none or unreadable. */
+  /** Owner only: who live charges put this day's shortages on (migration 215), null when none or unreadable. */
   chargedToStaff: { amount: number; names: string[] } | null;
 }
 
@@ -820,9 +820,12 @@ export default function ClosingStockPage() {
     { href: dayMoneyHref, label: t('barIncomeEst'), value: <MetricMoney amount={totals.income} />, icon: Banknote, tone: 'success' },
     // Profit is accounting profit: Financial Analysis of the month explains it, not the cash-left page.
     { href: financialAnalysisHref(date.slice(0, 7)), label: t('barProfitEst'), value: <MetricMoney amount={totals.profit} />, icon: TrendingUp, tone: toneForAmount(totals.profit),
-      // Display only: the write-off cost stays in bar profit; the charge comes back through salaries (CLS-R57).
-      helper: chargedToStaff && chargedToStaff.amount > 0
-        ? t('chargedToStaffHelper', { amount: formatCurrency(chargedToStaff.amount), names: chargedToStaff.names.join(', ') })
+      // Bar profit is the saved one: shortages charged to staff came off bar cost (228). The helper says
+      // how much to whoever sees the card; who was charged is the owner's to read (CLS-R57).
+      helper: totals.chargeCredit > 0
+        ? chargedToStaff?.names.length
+          ? t('chargedToStaffNamesHelper', { amount: formatCurrency(totals.chargeCredit), names: chargedToStaff.names.join(', ') })
+          : t('chargedToStaffHelper', { amount: formatCurrency(totals.chargeCredit) })
         : undefined },
     { href: '/products', label: t('stockValue'), value: <MetricMoney amount={totals.stockValue} />, icon: Package, accent: 'bar' },
     { href: purchaseHistoryHref(date), label: t('stockPurchased'), value: `${formatNumber(totals.added)} ${t('pcs')}`, icon: PackagePlus, accent: 'bar' },

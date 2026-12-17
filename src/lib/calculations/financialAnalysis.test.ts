@@ -133,9 +133,9 @@ describe('buildFinancialAnalysis', () => {
   it('builds one daily row per date with spending groups by payment source', () => {
     expect(analysis.daily.map((day) => day.date)).toEqual(['2026-09-01', '2026-09-02', '2026-09-03']);
     expect(analysis.daily).toEqual([
-      { date: '2026-09-01', gameClubIncome: 170_000, barSales: 40_000, barCost: 25_000, gameClubExpenses: 60_000, gameClubSalaryRepaidShortages: 0, barExpenses: 0, barProfit: 15_000 },
-      { date: '2026-09-02', gameClubIncome: 125_000, barSales: 0, barCost: 0, gameClubExpenses: 30_000, gameClubSalaryRepaidShortages: 0, barExpenses: 0, barProfit: 0 },
-      { date: '2026-09-03', gameClubIncome: 0, barSales: 10_000, barCost: 5_000, gameClubExpenses: 0, gameClubSalaryRepaidShortages: 0, barExpenses: 10_000, barProfit: -5_000 },
+      { date: '2026-09-01', gameClubIncome: 170_000, barSales: 40_000, barCost: 25_000, barChargedToStaff: 0, gameClubExpenses: 60_000, gameClubSalaryRepaidShortages: 0, barExpenses: 0, barSalaryRepaidShortages: 0, barProfit: 15_000 },
+      { date: '2026-09-02', gameClubIncome: 125_000, barSales: 0, barCost: 0, barChargedToStaff: 0, gameClubExpenses: 30_000, gameClubSalaryRepaidShortages: 0, barExpenses: 0, barSalaryRepaidShortages: 0, barProfit: 0 },
+      { date: '2026-09-03', gameClubIncome: 0, barSales: 10_000, barCost: 5_000, barChargedToStaff: 0, gameClubExpenses: 0, gameClubSalaryRepaidShortages: 0, barExpenses: 10_000, barSalaryRepaidShortages: 0, barProfit: -5_000 },
     ]);
   });
 

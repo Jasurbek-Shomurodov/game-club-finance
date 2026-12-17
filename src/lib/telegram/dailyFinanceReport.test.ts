@@ -907,6 +907,7 @@ describe('stock corrections in the daily report', () => {
       businessDate: '2026-11-18', businessDateLabel: '18 ноября 2026', clubName: 'Club',
       cashRows: [], stockRows: [], stockPurchaseRows: [], expenseRows: [], debtRows: [], writeOffRows: rows,
     };
+    // No stock rows, so no charge credit: the line says nothing about bar cost (228).
     const line = '👤 На сотрудников: 1 250 000 UZS (Бобур, Иззат)';
     const charged = buildDailyFinanceReportInput({ ...base, shortageCharges: { amount: 1_250_000, names: ['Бобур', 'Иззат'] } } as never);
     expect(formatRussianStockAdjustmentsCaption(charged).split('\n')).toEqual([
@@ -930,6 +931,84 @@ describe('stock corrections in the daily report', () => {
     // The line belongs to the write-offs: with none listed it is not printed.
     const noWriteOffs = buildDailyFinanceReportInput({ ...base, writeOffRows: undefined, shortageCharges: { amount: 5_000, names: ['Бобур'] } } as never);
     expect(formatRussianDailyFinanceReportCaption(noWriteOffs)).not.toContain('На сотрудников');
+  });
+});
+
+describe('shortages charged to staff and repaid from salary (228)', () => {
+  const stockRow = (date: string, chargeCredit: number) => ({
+    product_id: 'cola', date, bar_income: 100_000, bar_cost: 60_000 - chargeCredit, bar_profit: 40_000 + chargeCredit,
+    sold_quantity: 10, closing_stock: 5, cost_price: 6_000, charge_credit: chargeCredit,
+  });
+  const base = {
+    businessDate: '2026-11-18', businessDateLabel: '18 ноября 2026', clubName: 'Club',
+    cashRows: [], stockPurchaseRows: [], expenseRows: [], debtRows: [],
+  };
+
+  it('prints what charges took off bar cost under the day\'s cost and under the month\'s bar profit', () => {
+    const input = buildDailyFinanceReportInput({
+      ...base,
+      stockRows: [stockRow('2026-11-18', 12_000)],
+      monthStockRows: [stockRow('2026-11-05', 30_000), stockRow('2026-11-18', 12_000)],
+    } as never);
+    expect(input.barCost).toBe(48_000);
+    expect(input.barChargedToStaff).toBe(12_000);
+    expect(input.monthBarChargedToStaff).toBe(42_000);
+    const message = formatRussianDailyFinanceReport(input);
+    expect(message).toContain('📉 Себестоимость бара: 48 000 UZS\n👤 Возмещено сотрудниками: −12 000 UZS\n💸 Расходы из денег бара');
+    // Under the profit the credit raised it, so it is written with a plus.
+    expect(message).toContain('🍫 Прибыль бара за месяц: 122 000 UZS\n👤 Возмещено сотрудниками: +42 000 UZS (снижена себестоимость)\n');
+
+    // Nothing charged: no line, day or month.
+    const plain = formatRussianDailyFinanceReport(buildDailyFinanceReportInput({
+      ...base, stockRows: [stockRow('2026-11-18', 0)], monthStockRows: [stockRow('2026-11-18', 0)],
+    } as never));
+    expect(plain).not.toContain('Возмещено сотрудниками');
+  });
+
+  it('says what of the charged money came off bar cost: all of it, part of it, or nothing', () => {
+    const writeOffRows = [{ product_id: 'cola', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 6_000, products: { name: 'Cola' } }];
+    const input = (chargeCredit: number, amount: number) => buildDailyFinanceReportInput({
+      ...base, stockRows: [stockRow('2026-11-18', chargeCredit)], writeOffRows,
+      shortageCharges: { amount, names: ['Бобур'] },
+    } as never);
+    // Charged at cost: the whole charge came off.
+    const whole = input(12_000, 12_000);
+    const wholeLine = '👤 На сотрудников: 12 000 UZS (Бобур), вычтено из себестоимости';
+    expect(formatRussianDailyFinanceReport(whole)).toContain(wholeLine);
+    expect(formatRussianDailyFinanceReportCaption(whole)).toContain(wholeLine);
+    expect(formatRussianStockAdjustmentsCaption(whole)).toContain(wholeLine);
+    // Charged at sale price: only the write-off cost came off.
+    const part = input(12_000, 20_000);
+    const partLine = '👤 На сотрудников: 20 000 UZS (Бобур), из себестоимости вычтено 12 000 UZS';
+    expect(formatRussianDailyFinanceReport(part)).toContain(partLine);
+    expect(formatRussianDailyFinanceReportCaption(part)).toContain(partLine);
+    expect(formatRussianStockAdjustmentsCaption(part)).toContain(partLine);
+    // Nothing came off (a database before 228): no note.
+    expect(formatRussianDailyFinanceReport(input(0, 20_000))).toMatch(/^👤 На сотрудников: 20 000 UZS \(Бобур\)$/m);
+  });
+
+  it('prints the month\'s shortages kept back from salary under the salaries, both sides, with no cash', () => {
+    const input = buildDailyFinanceReportInput({
+      ...base,
+      stockRows: [],
+      salaryMonth: { paid: 900_000, loans: 200_000 },
+      shortageSalaryRows: [
+        { date: '2026-10-30', amount: 99_000, payment_source: 'game_club' },
+        { date: '2026-11-03', amount: 50_000, payment_source: 'game_club' },
+        { date: '2026-11-18', amount: 25_000, payment_source: 'bar' },
+      ],
+    } as never);
+    expect(input.monthMoney?.salaryRepaidShortages).toBe(75_000);
+    expect(formatRussianDailyFinanceReport(input)).toContain([
+      '👥 Зарплаты за месяц: 900 000 UZS',
+      '↩️ Удержано из зарплаты за недостачи: 75 000 UZS (без наличных)',
+      '🤝 Займы сотрудникам: 200 000 UZS',
+    ].join('\n'));
+    // The month's money is unchanged by it: it is a profit line, not cash.
+    const none = buildDailyFinanceReportInput({ ...base, stockRows: [], salaryMonth: { paid: 900_000, loans: 0 } } as never);
+    expect(none.monthMoney?.byMethod).toEqual(input.monthMoney?.byMethod);
+    expect(none.monthMoney?.salaryRepaidShortages).toBe(0);
+    expect(formatRussianDailyFinanceReport(none)).not.toContain('Удержано из зарплаты');
   });
 });
 

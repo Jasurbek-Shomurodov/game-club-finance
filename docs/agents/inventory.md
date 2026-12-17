@@ -199,8 +199,11 @@ to bar profit (migration 141):
 
 ```text
 writeoff_cost = stock_write_off_quantity(adjustment, reason) * cost_price
-bar_cost      = (sold + giveaway) * cost_price + writeoff_cost
+bar_cost      = (sold + giveaway) * cost_price + writeoff_cost - charge_credit
 ```
+
+`charge_credit` (migration 228) is 0 unless the shortage is charged to staff:
+see the next section.
 
 `stock_write_off_quantity` counts only "shortage"/"expired" reasons, so older
 negative adjustments with free text keep `writeoff_cost = 0` and their saved
@@ -250,13 +253,42 @@ row status   = not / partly / fully charged (shortageChargeStatus)
 
 Each person's share is a `shortage_charge` salary entry in the same "owes" pot
 as an employee loan, repaid by loan repayments (see `domain-finance.md`).
-Bar cost and bar profit do not change: the write-off cost stays in `bar_cost`.
+
+Since migration 228 a charge comes off bar cost of the write-off's day
+(owner's rule, 17 Dec 2026; it replaces "bar cost and bar profit do not
+change"):
+
+```text
+charged money(row) = sum of live lines on the row of
+                     charge.amount x line.amount / sum(line.amount of that charge)
+charge_credit(row) = round(least(charged money(row), writeoff_cost), 2), 0 or more
+bar_cost(row)      = (sold + giveaway) x cost_price + writeoff_cost - charge_credit
+bar_profit(row)    = bar_income - bar_cost
+```
+
+The database keeps it: `daily_stock_counts.charge_credit` (checked `0 <=
+charge_credit <= writeoff_cost`) is worked out by
+`validate_daily_stock_count_integrity()` on every save, which stores
+`bar_cost`/`bar_profit` net of it. Writers (`save_closing_stock_counts`,
+`record_stock_write_off`, `delete_stock_purchase`, the page's upserts) keep
+sending the cost before the credit; the trigger also accepts a row an update
+leaves alone with its old net cost. A new charge re-saves its rows when it
+commits (deferred constraint trigger on `stock_shortage_charge_lines`), and
+deleting a charge's salary entry re-saves them again, putting the cost back.
+`writeoff_cost` stays the loss at cost: the Write-off cost tile and Reports →
+Write-offs still show it whole; "Charged to staff" is shown beside it.
+
 Where it shows: the Write-offs ledger (status, names, "Charged to staff",
-charging), Reports → Write-offs (the same, read-only), Owner Profit's
-write-offs card (charged, recovered, still lost) and the daily Telegram
-report's write-offs (`👤 На сотрудников`). Formulas live in
-`src/lib/calculations/shortageCharges.ts`; reads in
-`src/lib/supabase/shortageCharges.ts`.
+charging), Reports → Write-offs (the same, read-only), Closing Stock's Bar
+profit (the saved net figure, with "Charged to staff +X", names for the owner;
+`summarizeStockRow` takes the saved credit, capped at the row's write-off cost),
+every page that shows bar cost ("Charged to staff −X"), Owner Profit's
+write-offs card (loss at cost, charged to staff, left in bar cost, repaid so
+far) and the daily Telegram report (`👤 На сотрудников: …` with the write-offs, ending with what came off
+bar cost; `👤 Возмещено сотрудниками: −X` under bar cost and `+X (снижена
+себестоимость)` under the month's bar profit). Formulas live in
+`src/lib/calculations/shortageCharges.ts` and `calculations/stock.ts`
+(`rowChargeCredit`); reads in `src/lib/supabase/shortageCharges.ts`.
 
 ## Historical snapshot rule
 

@@ -424,21 +424,55 @@ as a debt (migration 215). It is not a fine and not an expense: each person's
 share is a `salary_entries` row of kind `shortage_charge` with no expense and
 no cash move, counted with employee loans in what they owe.
 
+Since migration 228 (owner's rule, 17 Dec 2026,
+`docs/plans/shortage-charge-bar-cost-credit.md`) a charge takes its money off
+bar cost of the write-off's day, and the shortage part of a repayment from
+salary is a salary cost in profit. Together they raise profit by exactly the
+write-off cost recovered, never more, and no figure counts the money twice:
+
 ```text
-owes(employee) = live loans + live shortage charges - live loan repayments
-earned, paid, salary balance, KPI, bar cost, bar profit = unchanged by a charge
-recovered(charge) = its share of the employee's live repayments, matched to
-                    their loans and charges oldest first (recoveredByCharge)
-still lost (period) = shortage write-off cost - recovered, never below 0
+row write-off cost  = daily_stock_counts.writeoff_cost              (141, at cost)
+charged money(row)  = sum of live lines on the row of
+                      charge.amount x line.amount / sum(line.amount of that charge)
+charge_credit(row)  = round(least(charged money(row), writeoff_cost), 2), 0 or more
+bar_cost(row)       = (sold + giveaway) x cost_price + writeoff_cost - charge_credit
+bar_profit(row)     = bar_income - bar_cost
+
+owes(employee)      = live loans + live shortage charges - live loan repayments
+recovered(charge)   = its share of the employee's live repayments, matched to
+                      their loans and charges oldest first (recoveredByCharge)
+shortage repaid from salary (repayment r, loan_repaid_from = 'salary')
+                    = the part of r paying back shortage charges
+                      (shortageRepaidByRepayment; the loan part is as before)
+accounting profit of side S, on r's date  -= that part      (shortageSalaryRows)
+  S = the side of the employee's latest live salary payment on or before r,
+      else the Game Club
+money left, tills, method balances, collected money, owner money, KPI,
+earned, salary balance = unchanged by a charge or by its repayment
 ```
 
-A repayment "from salary" counts as salary paid with no cash leaving, so the
-recovery already shows as lower salary cash; one "to the owner" is cash the
-owner received. So nothing is subtracted from owner money a second time: the
-write-off cost is already in bar cost, and Owner Profit's charged / recovered /
-still lost line (`monthShortageChargeTotals`) is display only, as cash
-shortages' "actually lost" is. A charge is reversed only by deleting its salary
-entry (refused while repayments cover it).
+- The credit lives in the database: `bar_cost`/`bar_profit` are stored net of
+  `charge_credit`, so every reader (snapshot RPCs, `get_bar_product_sales`,
+  repositories, Telegram, assistant) shows the same figure without
+  subtracting anything. Never subtract `charge_credit` again on read.
+- "Charged to staff" (`barChargedToStaff`, `bar.chargedToStaff`, the sum of
+  `charge_credit`) is shown as its own line wherever bar cost is shown, and
+  the bar bridge's `stockNotSold` uses the cost before the credit.
+- "Repaid from salary (shortages)" (`gameClubSalaryRepaidShortages`,
+  `barSalaryRepaidShortages`, expense-category key `salaryRepaidShortages`)
+  is a salary cost with no cash: it lowers its side's profit only (like
+  reserve-paid expenses, 156) and is never mixed with cash `salary`. Without
+  it the money would count twice: once as the credit, once as salary cash not
+  paid.
+- A repayment "to the owner" adds no salary line: the credit stays, and the
+  cash went to the owner outside the tills, as before.
+- Owner Profit's write-offs card shows loss at cost W, charged to staff -C,
+  left in bar cost W - C and repaid so far R of C (`monthShortageChargeTotals`,
+  display only, as cash shortages' "actually lost" is).
+- Reversing: deleting the charge's salary entry (refused while repayments
+  cover it) puts the cost back; deleting a repayment removes its salary cost.
+- Past days with live charges changed when 228 backfilled them; Telegram
+  reports already sent are not resent.
 
 ## Owner reserve
 

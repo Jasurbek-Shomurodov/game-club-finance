@@ -124,7 +124,10 @@ describe('closingStockRowTotalsInput', () => {
       salePrice: 15_000,
       costPrice: 9_000,
       purchaseCost: 0,
+      // No saved charge credit on the row (228).
+      chargeCredit: 0,
     });
+    expect(closingStockRowTotalsInput({ ...withoutReason, chargeCredit: 4_500 }).chargeCredit).toBe(4_500);
   });
 
   it('passes the purchase cost through and marks a made-to-order row', () => {

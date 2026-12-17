@@ -13,6 +13,7 @@ import { buildMoneyWhereabouts } from '@/lib/calculations/moneyWhereaboutsView';
 import { buildDrillSankey } from '@/lib/calculations/sankeyDrill';
 import { listLowStockProducts } from '@/lib/calculations/stock';
 import { listUncollectedDays } from '@/lib/calculations/uncollectedDays';
+import { roundMoney } from '@/lib/calculations/roundMoney';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import {
   buildDailyGameClubIncomeSeries,
@@ -172,17 +173,21 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     debtPaymentRows: monthDebtPaymentRows,
     shortageSalaryRows: repaidIn(monthRange),
   };
-  const monthMoney = summarizeMonthMoney({
-    month: monthRange.from.slice(0, 7),
-    cashRows: rows.monthCashRows ?? rows.cashRows,
-    expenseRows: rows.monthExpenseRows ?? rows.expenseRows,
-    debtPaymentRows: monthDebtPaymentRows,
-    exchangeRows: rows.monthExchangeRows,
-    reserveMoves: movesIn(monthRange),
-    withdrawalRows: rows.withdrawalRows,
-    // The Salaries page's paid and the month's loans (D1).
-    salaryMonth: rows.salaryMonth,
-  });
+  const monthMoney = {
+    ...summarizeMonthMoney({
+      month: monthRange.from.slice(0, 7),
+      cashRows: rows.monthCashRows ?? rows.cashRows,
+      expenseRows: rows.monthExpenseRows ?? rows.expenseRows,
+      debtPaymentRows: monthDebtPaymentRows,
+      exchangeRows: rows.monthExchangeRows,
+      reserveMoves: movesIn(monthRange),
+      withdrawalRows: rows.withdrawalRows,
+      // The Salaries page's paid and the month's loans (D1).
+      salaryMonth: rows.salaryMonth,
+    }),
+    // Shortage charges repaid from salary, both sides: in profit with no cash (228).
+    salaryRepaidShortages: roundMoney(monthTotals.gameClubSalaryRepaidShortages + monthTotals.barSalaryRepaidShortages),
+  };
   // Where the money is at the end of the report date, counted as Reports counts it (`buildMoneyWhereabouts`).
   const whereabouts = rows.collectedMoves
     ? buildMoneyWhereabouts({ day: rows.businessDate, left: monthMoney.byMethod, collectedMoves: rows.collectedMoves, reserve: rows.reserveHoldings ?? null })
@@ -198,6 +203,8 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     playstationIncome: dailyTotals.playstationIncome,
     barSales: dailyTotals.barSales,
     barCost: dailyTotals.barCost,
+    // The stock rows' charge credit: what shortages charged to staff took off bar cost (228).
+    barChargedToStaff: dailyTotals.barChargedToStaff,
     gameClubProfit: dailyTotals.gameClubIncome - dailyTotals.gameClubExpenses - dailyTotals.gameClubSalaryRepaidShortages,
     barProfit: dailyTotals.barProfit,
     stockPurchases: dailyTotals.stockPurchaseCost,
@@ -224,6 +231,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     monthBarSales: monthTotals.barSales,
     monthGameClubProfit: monthTotals.gameClubIncome - monthTotals.gameClubExpenses - monthTotals.gameClubSalaryRepaidShortages,
     monthBarProfit: monthTotals.barProfit,
+    monthBarChargedToStaff: monthTotals.barChargedToStaff,
     monthGameClubSankey: buildDrillSankey({ kind: 'gameClub' }, monthLedgers),
     monthBarSankey: buildDrillSankey({ kind: 'bar' }, monthLedgers),
     monthDailyGameClubIncome: buildDailyGameClubIncomeSeries(

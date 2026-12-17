@@ -21,6 +21,12 @@ describe('ASSISTANT_SYSTEM_PROMPT', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).not.toContain('gameClub, bar and total');
   });
 
+  it('explains shortages charged to staff and repaid from salary, and says neither is cash (228, AI-R24)', () => {
+    for (const key of ['barChargedToStaff', 'gameClubSalaryRepaidShortages', 'barSalaryRepaidShortages']) expect(ASSISTANT_SYSTEM_PROMPT).toContain(key);
+    expect(ASSISTANT_SYSTEM_PROMPT).toContain('barCost is already net of it');
+    expect(ASSISTANT_SYSTEM_PROMPT).toContain('Neither is cash');
+  });
+
   it('says the money dataset counts only expenses that left the till', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain("The money dataset's expenses are only what left the till");
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('owner reserve or in dollars');

@@ -23,6 +23,11 @@ export interface ClosingStockRowData {
   promotionId?: string | null;
   closingStock: string;
   soldQuantity: string;
+  /**
+   * The saved count's charge credit (migration 228): what shortages charged to
+   * staff took off its bar cost. Read only, never saved from the page or a draft.
+   */
+  chargeCredit?: number;
 }
 
 export interface ClosingStockDraft {
@@ -83,6 +88,8 @@ export interface ClosingStockExistingCount {
   promotion_id?: string | null;
   closing_stock?: number | string | null;
   sold_quantity?: number | string | null;
+  /** Migration 228; absent on a database before it. */
+  charge_credit?: number | string | null;
 }
 
 export interface BulkStockOrderItem {
@@ -209,6 +216,7 @@ export function closingStockRowTotalsInput(
     salePrice: Number(row.product.sale_price ?? 0),
     costPrice: Number(row.product.cost_price ?? 0),
     purchaseCost,
+    chargeCredit: row.chargeCredit ?? 0,
   };
 }
 
@@ -373,7 +381,8 @@ export function reapplyClosingStockEdits(
     const edit = edits.get(row.product.id);
     const before = loadedById.get(row.product.id);
     if (!edit || !before || stale.has(row.product.id) || closingRowBase(before) !== closingRowBase(row)) return row;
-    return { ...edit, product: row.product };
+    // The saved charge credit is the database's (228): the fresh row's, never the edited copy's.
+    return { ...edit, product: row.product, chargeCredit: row.chargeCredit };
   });
 }
 
@@ -665,6 +674,12 @@ export function applyClosingStockDraft(
   });
 }
 
+/** A saved count's charge credit (228), only when there is one, so rows without it stay as they were. */
+function savedChargeCredit(existing: ClosingStockExistingCount | undefined): Pick<ClosingStockRowData, 'chargeCredit'> {
+  const credit = Number(existing?.charge_credit ?? 0) || 0;
+  return credit > 0 ? { chargeCredit: credit } : {};
+}
+
 export function buildEditableClosingStockRows({
   products,
   counts,
@@ -705,6 +720,7 @@ export function buildEditableClosingStockRows({
         promotionId: existing?.promotion_id ?? null,
         closingStock: '0',
         soldQuantity: formatStockValue(existing?.sold_quantity ?? 0),
+        ...savedChargeCredit(existing),
       };
     }
 
@@ -735,6 +751,7 @@ export function buildEditableClosingStockRows({
         promotionId: existing.promotion_id ?? null,
         closingStock: formatStockValue(existing.closing_stock),
         soldQuantity: formatStockValue(existing.sold_quantity),
+        ...savedChargeCredit(existing),
       };
 
       // An already-saved historical row is an accounting snapshot. Purchases

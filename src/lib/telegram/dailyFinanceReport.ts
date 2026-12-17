@@ -39,7 +39,13 @@ export interface DailyFinanceReportInput {
   debtPaymentsReceived?: number;
   playstationIncome: number;
   barSales: number;
+  /** The day's saved bar cost: already less what shortages charged to staff took off it (228). */
   barCost: number;
+  /**
+   * What the report date's bar shortages charged to staff took off bar cost
+   * (the day's stock rows' `charge_credit`, migration 228). Absent or 0: no line.
+   */
+  barChargedToStaff?: number;
   /** Game club income minus expenses paid from game club money. */
   gameClubProfit: number;
   /** Bar sales minus bar cost and expenses paid from bar money. */
@@ -64,6 +70,8 @@ export interface DailyFinanceReportInput {
   monthGameClubProfit?: number;
   /** Month-to-date bar sales minus bar cost and expenses paid from bar money. */
   monthBarProfit?: number;
+  /** Month-to-date `charge_credit`: what shortages charged to staff took off bar cost (228). Absent or 0: no line. */
+  monthBarChargedToStaff?: number;
   /**
    * Month-to-date flow of game club money: its income sources → its expense
    * categories and what is left. Club and bar money are never pooled.
@@ -217,6 +225,11 @@ export interface DailyFinanceMonthMoney {
   salaries?: number;
   /** Lent to employees this month (`loans`, D1): cash out, but not salary. Absent with `salaries`. */
   loans?: number;
+  /**
+   * The month's shortage charges repaid from salary, both sides (228): a
+   * salary expense in profit with no cash. Absent or 0: no line.
+   */
+  salaryRepaidShortages?: number;
 }
 
 /** An owner withdrawal as the report reads it. */
@@ -521,6 +534,8 @@ function monthMoneyLines(value: DailyFinanceMonthMoney | undefined): string[] {
     ...(value.fromReserve ? [`🏦 Из резерва владельцем: ${money(value.fromReserve)}`] : []),
     // The Salaries page's paid (D1); a loan is not salary, so it has its own line right under it.
     ...(value.salaries === undefined ? [] : [`👥 Зарплаты за месяц: ${money(value.salaries)}`]),
+    // Part of the salaries kept back for bar shortages: no cash moved (228).
+    ...(value.salaryRepaidShortages ? [salaryRepaidShortagesLine(value.salaryRepaidShortages)] : []),
     ...(value.loans ? [`🤝 Займы сотрудникам: ${money(value.loans)}`] : []),
   ];
 }
@@ -634,15 +649,44 @@ export function stockWriteOffItemLabel(item: DailyFinanceStockWriteOff): string 
 }
 
 /**
- * `👤 На сотрудников: X UZS (<имена>)`: the report date's shortages charged
- * to employees, shown with the write-offs; none when nothing was charged.
+ * What of the day's charged money came off bar cost (228): the charge credit,
+ * capped at the write-off cost, so it can be less than a charge at sale price.
+ * "вычтено из себестоимости" when it is the whole charge, "из себестоимости
+ * вычтено X UZS" when less, nothing when nothing came off (or before 228).
  */
-export function shortageChargesLine(charges: DailyFinanceShortageCharges | undefined): string[] {
-  if (!charges?.names.length) return [];
-  return [`👤 На сотрудников: ${money(charges.amount)} (${charges.names.join(', ')})`];
+export function chargeDeductionNote(charged: number, deducted: number | undefined): string | null {
+  const credit = Math.round(Number(deducted ?? 0));
+  if (credit <= 0) return null;
+  return credit >= Math.round(charged) ? 'вычтено из себестоимости' : `из себестоимости вычтено ${money(credit)}`;
 }
 
-function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined, charges: DailyFinanceShortageCharges | undefined): string[] {
+/**
+ * `👤 На сотрудников: X UZS (<имена>)` with what of it came off bar cost
+ * (`chargeDeductionNote`): the report date's shortages charged to employees,
+ * shown with the write-offs; none when nothing was charged.
+ */
+export function shortageChargesLine(charges: DailyFinanceShortageCharges | undefined, deducted?: number): string[] {
+  if (!charges?.names.length) return [];
+  const note = chargeDeductionNote(charges.amount, deducted);
+  return [`👤 На сотрудников: ${money(charges.amount)} (${charges.names.join(', ')})${note ? `, ${note}` : ''}`];
+}
+
+/** `👤 Возмещено сотрудниками: −X UZS` under bar cost: what charges took off it (228); none at 0. */
+function chargedToStaffCostLines(amount: number | undefined): string[] {
+  return amount ? [`👤 Возмещено сотрудниками: −${money(amount)}`] : [];
+}
+
+/** Under bar profit the same credit raised it: `+X UZS (снижена себестоимость)`; none at 0. */
+function chargedToStaffProfitLines(amount: number | undefined): string[] {
+  return amount ? [`👤 Возмещено сотрудниками: +${money(amount)} (снижена себестоимость)`] : [];
+}
+
+/** `↩️ Удержано из зарплаты за недостачи: X UZS (без наличных)` (228). */
+export function salaryRepaidShortagesLine(amount: number): string {
+  return `↩️ Удержано из зарплаты за недостачи: ${money(amount)} (без наличных)`;
+}
+
+function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined, charges: DailyFinanceShortageCharges | undefined, deducted: number | undefined): string[] {
   if (!items?.length) return [];
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
@@ -650,7 +694,7 @@ function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined, char
     '',
     `🗑 Списания бара: ${quantityLabel(units)}, убыток ${money(cost)}`,
     ...items.map((item) => `  • ${stockWriteOffItemLabel(item)}: ${quantityLabel(item.quantity)}, ${money(item.cost)}`),
-    ...shortageChargesLine(charges),
+    ...shortageChargesLine(charges, deducted),
   ];
 }
 
@@ -881,6 +925,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     '',
     `🍫 Продажи бара: ${money(input.barSales)}`,
     `📉 Себестоимость бара: ${money(input.barCost)}`,
+    ...chargedToStaffCostLines(input.barChargedToStaff),
     `💸 Расходы из денег бара: ${money(input.barExpenses)}`,
     ...categoryLines(input.barExpenseCategories),
     `🍫 Прибыль бара: ${money(input.barProfit)}`,
@@ -893,7 +938,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
       : [`🎮 Прибыль клуба за месяц: ${money(input.monthGameClubProfit)}`]),
     ...(input.monthBarProfit === undefined
       ? []
-      : [`🍫 Прибыль бара за месяц: ${money(input.monthBarProfit)}`]),
+      : [`🍫 Прибыль бара за месяц: ${money(input.monthBarProfit)}`, ...chargedToStaffProfitLines(input.monthBarChargedToStaff)]),
     `💰 Остаток денег клуба за месяц: ${money(input.gameClubMoneyLeft)}`,
     `📈 Средний дневной доход клуба за месяц: ${money(input.averageDailyGameClubIncome)}`,
     ...playstationMonthLines(input),
@@ -906,7 +951,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     `🤝 Активные долги: ${money(input.activeDebts)}`,
     ...monthMoneyLines(input.monthMoney),
     ...promoGiveawayLines(input.promoGiveaways),
-    ...stockWriteOffLines(input.stockWriteOffs, input.stockShortageCharges),
+    ...stockWriteOffLines(input.stockWriteOffs, input.stockShortageCharges, input.barChargedToStaff),
     ...stockCorrectionLines(input.stockCorrections),
     ...(input.uncollectedDays ? ['', ...uncollectedDayLines(input.uncollectedDays)] : []),
     ...moneyCheckLines(input.moneyChecks),
@@ -977,7 +1022,7 @@ export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReport
       ? [`🎁 Бонусы по акциям: ${quantityLabel(input.promoGiveaways.reduce((sum, item) => sum + item.quantity, 0))}`]
       : []),
     ...(input.stockWriteOffs?.length
-      ? [`🗑 Списания бара: ${money(input.stockWriteOffs.reduce((sum, item) => sum + item.cost, 0))}`, ...shortageChargesLine(input.stockShortageCharges)]
+      ? [`🗑 Списания бара: ${money(input.stockWriteOffs.reduce((sum, item) => sum + item.cost, 0))}`, ...shortageChargesLine(input.stockShortageCharges, input.barChargedToStaff)]
       : []),
     ...(input.stockCorrections?.length
       ? [`➕ Корректировки остатка: +${quantityLabel(input.stockCorrections.reduce((sum, item) => sum + item.quantity, 0))}`]
@@ -998,7 +1043,7 @@ export function formatRussianStockAdjustmentsCaption(input: DailyFinanceReportIn
     ...(writeOffs.length
       ? [
           `Списано: ${quantityLabel(writeOffs.reduce((sum, item) => sum + item.quantity, 0))}, убыток ${money(writeOffs.reduce((sum, item) => sum + item.cost, 0))}`,
-          ...shortageChargesLine(input.stockShortageCharges),
+          ...shortageChargesLine(input.stockShortageCharges, input.barChargedToStaff),
         ]
       : []),
     ...(corrections.length

@@ -3,7 +3,7 @@ import { isEmployeeLoan, isShortageCharge, type SalaryEntry } from './salaries';
 
 /**
  * Bar shortages charged to employees as a debt (migration 215,
- * docs/plans/shortage-charged-to-employee.md). The stock count is never
+ * docs/plans/shortage-charged-to-employee.md). The stock quantities are never
  * changed: a charge is its own ledger pointing at the write-off, and each
  * person's share is a `shortage_charge` salary entry in the same "owes" pot as
  * a loan, repaid by `loan_repayment` entries.
@@ -11,6 +11,13 @@ import { isEmployeeLoan, isShortageCharge, type SalaryEntry } from './salaries';
  *   unit price   = the saved count's sale price ('sale') or cost price ('cost')
  *   charge total = round(sum(units x unit price))     -- whole UZS
  *   shares       = whole UZS per employee, sum <= total; the rest is the club's loss
+ *
+ * Since migration 228 (docs/plans/shortage-charge-bar-cost-credit.md) a charge
+ * lowers bar cost of its write-off's day: the database stores the row's
+ * `charge_credit` (the charged money, capped at its write-off cost) and keeps
+ * `bar_cost`/`bar_profit` net of it. The shortage part of a repayment from
+ * salary is then a salary cost in profit with no cash (`shortageSalaryRows`),
+ * so profit rises by exactly the write-off cost recovered.
  */
 
 export type ShortageChargeBasis = 'sale' | 'cost';
@@ -270,8 +277,9 @@ export function shortageChargeTotals({ shortageCost, charges }: {
  * on the month's shortage rows, what came back of it (each charge's
  * `recoveredByCharge` share spread over its rows like its amount,
  * `shortageChargePartsTotals`) and what is still lost at cost. Display only:
- * the write-off cost already sits in bar cost and a repayment from salary
- * already lowers salary cash, so nothing here is taken off owner money again.
+ * bar cost already holds the write-off cost less the charge credit (228), and
+ * a repayment from salary is already a non-cash salary cost in profit
+ * (`shortageSalaryRows`), so nothing here is taken off owner money again.
  */
 export function monthShortageChargeTotals(
   shortageCost: number,

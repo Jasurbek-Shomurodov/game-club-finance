@@ -10,7 +10,7 @@ import { layoutSankey } from '../sankeyLayout';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { MoneyCheck } from '../calculations/moneyChecks';
 import type { MoneyWhereabouts } from '../calculations/collectedMoney';
-import { hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
+import { chargeDeductionNote, hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
 import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
 const WIDTH = 1600;
@@ -325,10 +325,11 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
       amount: value.withdrawn.gameClub + value.withdrawn.bar,
       footer: `клуб ${compactMoney(value.withdrawn.gameClub)} · бар ${compactMoney(value.withdrawn.bar)}`,
     }] : []),
-    // The Salaries page's paid (D1); the month's loans to employees, not salary, under it.
+    // The Salaries page's paid (D1); the month's loans to employees, not salary, and what of the
+    // salaries was kept back for bar shortages with no cash (228) under it.
     ...(value.salaries === undefined ? [] : [{
       label: 'ЗАРПЛАТЫ', color: BLUE, fill: '#19302C', glyph: GLYPH_PEOPLE, amount: value.salaries,
-      footer: value.loans ? `займы сотрудникам ${compactMoney(value.loans)}` : 'выплачено за месяц',
+      footer: salariesFooter(value),
     }]),
   ];
   const flowWidth = (innerWidth - gap * (flows.length - 1)) / flows.length;
@@ -350,6 +351,16 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
     <text x="${innerX}" y="${flowHeadingY}" font-size="16" font-weight="800" fill="${MUTED}">КУДА НАПРАВЛЕНЫ ДЕНЬГИ</text>
     ${flowTiles}`,
   };
+}
+
+/** Under the salaries tile: loans and shortages kept back from salary (no cash), or "paid this month". */
+function salariesFooter(value: DailyFinanceMonthMoney): string {
+  const parts = [
+    ...(value.loans ? [`займы ${compactMoney(value.loans)}`] : []),
+    ...(value.salaryRepaidShortages ? [`за недостачи ${compactMoney(value.salaryRepaidShortages)}`] : []),
+  ];
+  if (parts.length === 0) return 'выплачено за месяц';
+  return parts.length === 1 && value.loans ? `займы сотрудникам ${compactMoney(value.loans)}` : parts.join(' · ');
 }
 
 const DAY_METHOD_TILE_HEIGHT = 214;
@@ -712,15 +723,17 @@ const ADJUSTMENT_MAX_ITEMS = 30;
 /**
  * Bar units written off (shortage/expired) on the report date; their cost is
  * in bar cost. When some of the day's shortages were charged to employees
- * (215), a last line says how much and to whom (the caption's
- * `👤 На сотрудников`, without the emoji the bundled font cannot draw).
+ * (215), a last line says how much, that it came off bar cost (228) and to
+ * whom (the caption's `👤 На сотрудников`, without the emoji the bundled font
+ * cannot draw).
  */
-function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, charges?: DailyFinanceShortageCharges): { svg: string; height: number } {
+function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, charges?: DailyFinanceShortageCharges, deducted?: number): { svg: string; height: number } {
   const visible = items.slice(0, ADJUSTMENT_MAX_ITEMS);
   const hidden = items.length - visible.length;
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
   const charged = charges?.names.length ? charges : null;
+  const deduction = charged ? chargeDeductionNote(charged.amount, deducted) : null;
   const listHeight = 96 + visible.length * PROMO_ROW_HEIGHT + (hidden > 0 ? 36 : 0);
   const height = listHeight + (charged ? 44 : 0) + 16;
   const x = PAGE_X + 28;
@@ -738,8 +751,8 @@ function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, cha
   const chargedY = y + listHeight + 20;
   const chargedSvg = charged
     ? `<line x1="${x}" y1="${chargedY - 30}" x2="${right}" y2="${chargedY - 30}" stroke="#4A2925" stroke-width="2"/>
-    <text x="${x}" y="${chargedY}" font-size="20" font-weight="800" fill="${INK}">НА СОТРУДНИКОВ · ${escapeXml(money(charged.amount))}</text>
-    <text x="${right}" y="${chargedY}" text-anchor="end" font-size="18" fill="${MUTED}">${escapeXml(truncate(charged.names.join(', '), 70))}</text>`
+    <text x="${x}" y="${chargedY}" font-size="20" font-weight="800" fill="${INK}">НА СОТРУДНИКОВ · ${escapeXml(money(charged.amount))}${deduction ? ` <tspan font-size="16" font-weight="400" fill="${MUTED}">· ${escapeXml(deduction)}</tspan>` : ''}</text>
+    <text x="${right}" y="${chargedY}" text-anchor="end" font-size="18" fill="${MUTED}">${escapeXml(truncate(charged.names.join(', '), 50))}</text>`
     : '';
 
   return {
@@ -817,7 +830,7 @@ export function buildStockAdjustmentsReportSvg(input: DailyFinanceReportInput): 
   const tileWidth = (PAGE_WIDTH - 2 * 24) / 3;
   const tileX = (index: number) => PAGE_X + index * (tileWidth + 24);
   let y = tilesY + 150 + 24;
-  const writeOffList = writeOffs.length ? stockWriteOffSection(writeOffs, y, input.stockShortageCharges) : null;
+  const writeOffList = writeOffs.length ? stockWriteOffSection(writeOffs, y, input.stockShortageCharges, input.barChargedToStaff) : null;
   if (writeOffList) y += writeOffList.height + 24;
   const correctionList = corrections.length ? stockCorrectionSection(corrections, y) : null;
   if (correctionList) y += correctionList.height + 24;
@@ -1030,12 +1043,15 @@ export function buildDailyFinanceReportSvg(input: DailyFinanceReportInput): stri
     ? clubExpenseRows
     : [{ name: 'Нет расходов', amount: 0 }];
   const barExpenseRows = limitCategories(input.barExpenseCategories, 3);
+  // What shortages charged to staff took off bar cost (228): its own row under the cost.
+  const barChargedToStaff = input.barChargedToStaff ?? 0;
+  const chargedShift = barChargedToStaff > 0 ? 34 : 0;
   const detailY = todayY + todayHeight + 24;
   // Debt repayments sit under the income rows, outside the income total.
   const hasDebtPayments = input.debtPaymentsReceived !== undefined;
   const debtPaymentsShift = hasDebtPayments ? 64 : 0;
   const clubContentHeight = 350 + debtPaymentsShift + visibleClubExpenseRows.length * 38;
-  const barContentHeight = 190 + 3 * 42 + barExpenseRows.length * 34;
+  const barContentHeight = 190 + 3 * 42 + barExpenseRows.length * 34 + chargedShift;
   const detailHeight = Math.max(clubContentHeight, barContentHeight) + 112;
   const detailWidth = (PAGE_WIDTH - 24) / 2;
   const barX = PAGE_X + detailWidth + 24;
@@ -1085,13 +1101,16 @@ export function buildDailyFinanceReportSvg(input: DailyFinanceReportInput): stri
 
   const barRowsSvg: string[] = [
     leaderRow(barX + 28, barX + detailWidth - 28, detailY + 170, 'Себестоимость', input.barCost, SLATE),
-    leaderRow(barX + 28, barX + detailWidth - 28, detailY + 212, 'Расходы бара', input.barExpenses, RED),
+    ...(chargedShift
+      ? [leaderRow(barX + 28, barX + detailWidth - 28, detailY + 204, 'Возмещено сотрудниками', -barChargedToStaff, GREEN, true, 22)]
+      : []),
+    leaderRow(barX + 28, barX + detailWidth - 28, detailY + 212 + chargedShift, 'Расходы бара', input.barExpenses, RED),
   ];
   barExpenseRows.forEach((category, index) => {
     barRowsSvg.push(leaderRow(
       barX + 28,
       barX + detailWidth - 28,
-      detailY + 246 + index * 34,
+      detailY + 246 + chargedShift + index * 34,
       category.name,
       category.amount,
       RED,
@@ -1102,7 +1121,7 @@ export function buildDailyFinanceReportSvg(input: DailyFinanceReportInput): stri
   barRowsSvg.push(leaderRow(
     barX + 28,
     barX + detailWidth - 28,
-    detailY + 254 + barExpenseRows.length * 34,
+    detailY + 254 + chargedShift + barExpenseRows.length * 34,
     'Закупки склада',
     input.stockPurchases,
     MUTED,

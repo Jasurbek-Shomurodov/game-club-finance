@@ -318,14 +318,30 @@ export interface StockTotalsRowInput {
   costPrice: number;
   /** Cost of the selected date's purchase receipts for this product. */
   purchaseCost?: number;
+  /**
+   * The saved count's `charge_credit` (migration 228): what shortages charged
+   * to staff took off this row's bar cost. Never more than the row's write-off
+   * cost as shown. Absent or 0: nothing charged.
+   */
+  chargeCredit?: number;
+}
+
+/** A row's figures with its charge credit already taken off `barCost` and added to `barProfit`. */
+export interface StockRowSummary extends StockCountResult {
+  /** What charges took off this row's bar cost: the saved credit, capped at its write-off cost. */
+  chargeCredit: number;
 }
 
 export interface StockTotals {
   sold: number;
   giveaways: number;
   giveawayCost: number;
+  /** Write-offs at cost, before any charge credit: the loss. */
   writeOffCost: number;
+  /** What shortages charged to staff took off bar cost (Σ `chargeCredit`, 228). */
+  chargeCredit: number;
   income: number;
+  /** Bar profit as saved: net of `chargeCredit`. */
   profit: number;
   stockValue: number;
   previous: number;
@@ -333,22 +349,40 @@ export interface StockTotals {
   purchaseCost: number;
 }
 
-/** Per-row sold quantity, income, cost and profit using the canonical formulas. */
-export function summarizeStockRow(row: StockTotalsRowInput): StockCountResult {
-  if (!row.tracksInventory) {
-    return calculateDirectSalesSummary(row.soldQuantity, row.salePrice, row.costPrice, row.giveawayQuantity);
-  }
+/**
+ * The part of a saved charge credit a row keeps: never below 0 and never more
+ * than the row's write-off cost (the database's cap, 228), so an unsaved edit
+ * that lowers the write-off lowers it too. The database recalculates it on save.
+ */
+export function rowChargeCredit(chargeCredit: number | undefined, writeOffCost: number): number {
+  const credit = Number(chargeCredit ?? 0) || 0;
+  return Math.max(0, Math.min(credit, writeOffCost));
+}
 
-  return calculateStockCountSummary({
-    previousStock: row.previousStock,
-    addedToday: row.addedToday,
-    adjustmentQuantity: row.adjustmentQuantity,
-    adjustmentReason: row.adjustmentReason,
-    giveawayQuantity: row.giveawayQuantity,
-    closingStock: row.closingStock,
-    salePrice: row.salePrice,
-    costPrice: row.costPrice,
-  });
+/**
+ * Per-row sold quantity, income, cost and profit using the canonical formulas.
+ * Cost and profit are the saved figures': less the row's charge credit (228).
+ */
+export function summarizeStockRow(row: StockTotalsRowInput): StockRowSummary {
+  const summary = row.tracksInventory
+    ? calculateStockCountSummary({
+      previousStock: row.previousStock,
+      addedToday: row.addedToday,
+      adjustmentQuantity: row.adjustmentQuantity,
+      adjustmentReason: row.adjustmentReason,
+      giveawayQuantity: row.giveawayQuantity,
+      closingStock: row.closingStock,
+      salePrice: row.salePrice,
+      costPrice: row.costPrice,
+    })
+    : calculateDirectSalesSummary(row.soldQuantity, row.salePrice, row.costPrice, row.giveawayQuantity);
+  const chargeCredit = rowChargeCredit(row.chargeCredit, summary.writeOffCost);
+  return {
+    ...summary,
+    barCost: summary.barCost - chargeCredit,
+    barProfit: summary.barProfit + chargeCredit,
+    chargeCredit,
+  };
 }
 
 /**
@@ -363,6 +397,7 @@ export function summarizeStockRows(rows: StockTotalsRowInput[]): StockTotals {
       acc.giveaways += summary.giveawayQuantity;
       acc.giveawayCost += summary.giveawayCost;
       acc.writeOffCost += summary.writeOffCost;
+      acc.chargeCredit += summary.chargeCredit;
       acc.income += summary.barIncome;
       acc.profit += summary.barProfit;
       if (row.tracksInventory) {
@@ -373,6 +408,6 @@ export function summarizeStockRows(rows: StockTotalsRowInput[]): StockTotals {
       }
       return acc;
     },
-    { sold: 0, giveaways: 0, giveawayCost: 0, writeOffCost: 0, income: 0, profit: 0, stockValue: 0, previous: 0, added: 0, purchaseCost: 0 },
+    { sold: 0, giveaways: 0, giveawayCost: 0, writeOffCost: 0, chargeCredit: 0, income: 0, profit: 0, stockValue: 0, previous: 0, added: 0, purchaseCost: 0 },
   );
 }

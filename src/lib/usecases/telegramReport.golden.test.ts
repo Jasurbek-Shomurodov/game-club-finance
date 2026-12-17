@@ -847,7 +847,17 @@ function withReportBarProfit(old: ReportOutcome, next: ReportOutcome, label: str
     const tiyin = (input: DailyFinanceReportInput) => Math.round(Number(input[field] ?? 0) * 100);
     expect(Math.abs(tiyin(oldBuilt.input) - tiyin(nextInput)), `${label}: ${field}`).toBeLessThanOrEqual(1);
   }
-  const input = { ...oldBuilt.input, barProfit: nextInput.barProfit, monthBarProfit: nextInput.monthBarProfit };
+  // The charge credit and the shortages repaid from salary are new fields (228, slice 3): taken as built.
+  const input = {
+    ...oldBuilt.input,
+    barProfit: nextInput.barProfit,
+    monthBarProfit: nextInput.monthBarProfit,
+    barChargedToStaff: nextInput.barChargedToStaff,
+    monthBarChargedToStaff: nextInput.monthBarChargedToStaff,
+    ...(oldBuilt.input.monthMoney && nextInput.monthMoney
+      ? { monthMoney: { ...oldBuilt.input.monthMoney, salaryRepaidShortages: nextInput.monthMoney.salaryRepaidShortages } }
+      : {}),
+  };
   return { ok: { ...oldBuilt, input } };
 }
 

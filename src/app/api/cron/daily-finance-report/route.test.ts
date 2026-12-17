@@ -713,7 +713,7 @@ describe('daily finance report cron route', () => {
   });
 
   it('carries the day\'s shortages charged to employees in the album caption and the write-offs image caption, once', async () => {
-    const charged = '👤 На сотрудников: 1 250 000 UZS (Бобур, Иззат)';
+    const charged = '👤 На сотрудников: 1 250 000 UZS (Бобур, Иззат), вычтено из себестоимости';
     const report = {
       clubId: CLUB_ID,
       chatId: '-1001',

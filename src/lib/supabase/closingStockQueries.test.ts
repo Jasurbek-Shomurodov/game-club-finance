@@ -341,6 +341,8 @@ describe('loadClosingStockDay: past date', () => {
     expect(countColumnsOf(countsQuery).split(',')).toEqual(expect.arrayContaining([
       'product_id', 'previous_stock', 'added_today', 'adjustment_quantity', 'adjustment_reason',
       'closing_stock', 'sold_quantity', 'sale_price', 'cost_price', 'giveaway_quantity', 'promotion_id',
+      // What shortages charged to staff took off the row's bar cost (228).
+      'charge_credit',
     ]));
     expect(productColumnsOf(countsQuery)).toContain('sort_order');
     expect(filtersOf(ofKind('purchases')[0])).toEqual([['club_id', 'club-1'], ['date', PAST]]);
@@ -501,6 +503,22 @@ describe('loadClosingStockDay: past date', () => {
 
   describe('older databases', () => {
     const noGiveaway = fail('column daily_stock_counts.giveaway_quantity does not exist', '42703');
+
+    it('reads the counts again without the charge credit before migration 228', async () => {
+      const noCredit = fail('column daily_stock_counts.charge_credit does not exist', '42703');
+      const { supabase, ofKind } = fakeClient({ counts: [noCredit, ok([savedCount()])], purchases: ok([]) });
+
+      const result = await loadClosingStockDay(supabase, input({ date: PAST }));
+
+      expect(result.error).toBeNull();
+      expect(result.data?.counts).toEqual([savedCount()]);
+      const [first, second] = ofKind('counts');
+      expect(ofKind('counts')).toHaveLength(2);
+      expect(countColumnsOf(first)).toContain('charge_credit');
+      expect(countColumnsOf(second)).not.toContain('charge_credit');
+      expect(countColumnsOf(second)).toContain('giveaway_quantity');
+      expectClubScoped(ofKind('counts'), 'club-1');
+    });
     const noSortOrder = fail('column products_1.sort_order does not exist', '42703');
     const legacyCount = savedCount({ giveaway_quantity: undefined, promotion_id: undefined });
 

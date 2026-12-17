@@ -207,6 +207,28 @@ describe('closing stock row defaults', () => {
     });
   });
 
+  it('carries a saved count\'s charge credit into the row and its totals, never into the save (228)', () => {
+    const rows = buildEditableClosingStockRows({
+      products: [product({ id: 'cola', cost_price: 6000, sale_price: 10000 }), product({ id: 'fanta', cost_price: 6000, sale_price: 10000 })],
+      counts: [
+        { product_id: 'cola', previous_stock: 10, added_today: 0, adjustment_quantity: -3, adjustment_reason: 'shortage', closing_stock: 4, sold_quantity: 3, sale_price: 10000, cost_price: 6000, charge_credit: '12000' },
+        { product_id: 'fanta', previous_stock: 10, added_today: 0, adjustment_quantity: 0, closing_stock: 7, sold_quantity: 3, sale_price: 10000, cost_price: 6000, charge_credit: 0 },
+      ],
+      purchases: [],
+      previousClosings: {},
+      isCurrentDate: false,
+    });
+    expect(rows[0].chargeCredit).toBe(12000);
+    expect(rows[1]).not.toHaveProperty('chargeCredit');
+    const totals = summarizeStockRows(rows.map((item) => closingStockRowTotalsInput(item)));
+    // Cola: 30 000 sold - (3 sold + 3 written off) × 6 000 + 12 000 back from staff; Fanta: 30 000 - 18 000.
+    expect(totals).toMatchObject({ writeOffCost: 18000, chargeCredit: 12000, profit: 6000 + 12000 });
+    // The save sends the cost before the credit; the database takes the credit off (228).
+    const { upserts } = buildClosingStockUpserts({ date: '2026-06-28', createdBy: null, updatedAt: 'now', rows: [rows[0]] });
+    expect(upserts[0]).toMatchObject({ bar_cost: 36000, bar_profit: -6000 });
+    expect(upserts[0]).not.toHaveProperty('charge_credit');
+  });
+
   it('does not leak current stock from later purchases into an unsaved historical date', () => {
     const rows = buildEditableClosingStockRows({
       products: [
@@ -680,7 +702,7 @@ describe('closing stock save payloads', () => {
       row({ product: product({ id: 'b', tracks_inventory: false, sale_price: 50, cost_price: 10 }), previousStock: '0', addedToday: '0', closingStock: '0', soldQuantity: '4' }),
     ];
     const totals = summarizeStockRows(rows.map((item) => closingStockRowTotalsInput(item, item.product.id === 'a' ? 80 : 0)));
-    expect(totals).toEqual({ sold: 9, giveaways: 0, giveawayCost: 0, writeOffCost: 0, income: 700, profit: 460, stockValue: 280, previous: 10, added: 2, purchaseCost: 80 });
+    expect(totals).toEqual({ sold: 9, giveaways: 0, giveawayCost: 0, writeOffCost: 0, chargeCredit: 0, income: 700, profit: 460, stockValue: 280, previous: 10, added: 2, purchaseCost: 80 });
   });
 
   it('treats promo giveaways as units that left stock unsold', () => {
@@ -1089,6 +1111,16 @@ describe('closing stock row edits', () => {
       const [next] = reapplyClosingStockEdits([repriced], [withClosingStock(tea, '6')], [tea], []);
       expect(next.product.sale_price).toBe(20000);
       expect(next.closingStock).toBe('6');
+    });
+
+    it('takes the fresh charge credit, never the edited copy\'s (228)', () => {
+      const credited = { ...tea, chargeCredit: 3000 };
+      const [charged] = reapplyClosingStockEdits([{ ...tea, chargeCredit: 9000 }], [withClosingStock(credited, '6')], [credited], []);
+      expect(charged).toMatchObject({ closingStock: '6', chargeCredit: 9000 });
+      // The charge was deleted meanwhile: the fresh row has no credit, so neither has the edit.
+      const [uncharged] = reapplyClosingStockEdits([tea], [withClosingStock(credited, '6')], [credited], []);
+      expect(uncharged.closingStock).toBe('6');
+      expect(uncharged.chargeCredit).toBeUndefined();
     });
   });
 

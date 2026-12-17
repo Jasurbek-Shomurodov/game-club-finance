@@ -307,6 +307,7 @@ describe('buildDailyFinanceTelegramReport shortages charged to employees (215)',
     salary_entries: [{ id: 'e1' }, { id: 'e2' }],
     salary_employees: [{ id: 'bobur', name: 'Bobur' }, { id: 'aziz', name: 'Aziz' }, { id: 'izzat', name: 'Izzat' }],
   };
+  // These stock rows carry no charge credit, so the line says nothing came off bar cost (228).
   const line = '👤 На сотрудников: 105 000 UZS (Bobur, Aziz)';
 
   it('says how much of the day\'s shortages was charged and to whom, in the caption, the write-offs caption and the text', async () => {

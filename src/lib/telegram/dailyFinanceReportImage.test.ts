@@ -286,6 +286,17 @@ describe('daily finance report image', () => {
     expect(expanded).toContain('height="1168"');
   });
 
+  it('shows what shortages charged to staff took off bar cost under it on the bar card, and nothing at 0 (228)', () => {
+    const plain = buildDailyFinanceReportSvg(reportInput());
+    expect(buildDailyFinanceReportSvg({ ...reportInput(), barChargedToStaff: 0 })).toBe(plain);
+    const svg = buildDailyFinanceReportSvg({ ...reportInput(), barChargedToStaff: 12_000 });
+    expect(svg).toContain('>Возмещено сотрудниками</text>');
+    expect(svg).toMatch(/>[-–−]12 000 UZS<\/text>/);
+    expect(svg.indexOf('>Себестоимость</text>')).toBeLessThan(svg.indexOf('>Возмещено сотрудниками</text>'));
+    expect(svg.indexOf('>Возмещено сотрудниками</text>')).toBeLessThan(svg.indexOf('>Расходы бара</text>'));
+    expect(plain).not.toContain('Возмещено сотрудниками');
+  });
+
   it('adds a low-stock card only when products are running out', () => {
     const lowStockProducts = Array.from({ length: 14 }, (_, index) => ({
       name: index === 0 ? 'Очень длинное название напитка без сахара 0,5 л' : `Товар ${index}`,
@@ -399,7 +410,15 @@ describe('daily finance report image', () => {
     expect(plain).not.toContain('НА СОТРУДНИКОВ');
     const svg = buildStockAdjustmentsReportSvg({ ...reportInput(), stockWriteOffs, stockShortageCharges: { amount: 1_250_000, names: ['Бобур', 'Иззат'] } });
     expect(svg).toContain('НА СОТРУДНИКОВ · 1 250 000 UZS');
+    // Nothing came off bar cost here (no credit): no note.
+    expect(svg).not.toContain('вычтено');
     expect(svg).toContain('Бобур, Иззат');
+    // The credit came off bar cost (228): whole, or only up to the write-off cost.
+    const charges = { amount: 1_250_000, names: ['Бобур', 'Иззат'] };
+    expect(buildStockAdjustmentsReportSvg({ ...reportInput(), stockWriteOffs, stockShortageCharges: charges, barChargedToStaff: 1_250_000 }))
+      .toContain('· вычтено из себестоимости</tspan>');
+    expect(buildStockAdjustmentsReportSvg({ ...reportInput(), stockWriteOffs, stockShortageCharges: charges, barChargedToStaff: 11_749 }))
+      .toContain('· из себестоимости вычтено 11 749 UZS</tspan>');
     // The card grows by the line, so the image does too.
     const height = (value: string) => Number(/height="(\d+)"/.exec(value)?.[1]);
     expect(height(svg)).toBe(height(plain) + 44);
@@ -569,6 +588,20 @@ describe('month money section', () => {
     expect(lent).not.toContain('выплачено за месяц');
     const unread = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney });
     expect(unread).not.toContain('ЗАРПЛАТЫ');
+  });
+
+  it('says under the salaries what was kept back from them for bar shortages, with or without loans (228)', () => {
+    const monthMoney = {
+      byMethod: { cash: 5_226_000, terminal: 0, card: 0, playstation: 0 },
+      invested: { gameClub: 0, bar: 0 },
+      reserve: { deposited: 0, returned: 0, net: 0 },
+      salaries: 900_000,
+    };
+    const kept = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney: { ...monthMoney, loans: 0, salaryRepaidShortages: 75_000 } });
+    expect(kept).toMatch(/за недостачи 75[\s\u00a0\u202f]тыс/);
+    expect(kept).not.toContain('выплачено за месяц');
+    const both = buildMonthlyFinanceReportSvg({ ...reportInput(), monthMoney: { ...monthMoney, loans: 200_000, salaryRepaidShortages: 75_000 } });
+    expect(both).toMatch(/займы 200[\s\u00a0\u202f]тыс\. · за недостачи 75[\s\u00a0\u202f]тыс/);
   });
 
   it('is absent when the report has no month money', () => {

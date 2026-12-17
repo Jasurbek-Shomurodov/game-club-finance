@@ -92,11 +92,16 @@ export interface DailyAnalysisRow {
   date: string;
   gameClubIncome: number;
   barSales: number;
+  /** Cost of goods, already less `barChargedToStaff`. */
   barCost: number;
+  /** What the day's shortages charged to staff took off bar cost (the stock rows' `charge_credit`, 228). */
+  barChargedToStaff: number;
   gameClubExpenses: number;
   /** Shortages repaid from salaries the Game Club pays that day: lower its profit, no cash. */
   gameClubSalaryRepaidShortages: number;
   barExpenses: number;
+  /** Shortages repaid from salaries the bar pays that day: lower its profit, no cash. */
+  barSalaryRepaidShortages: number;
   /** The day's bar profit (`buildBarSummary` over the day's rows): sales - cost of goods - bar expenses - shortages repaid from bar salaries. */
   barProfit: number;
 }
@@ -310,9 +315,11 @@ export function buildDailyAnalysis(range: { from: string; to: string }, ledgers:
     gameClubIncome: 0,
     barSales: 0,
     barCost: 0,
+    barChargedToStaff: 0,
     gameClubExpenses: 0,
     gameClubSalaryRepaidShortages: 0,
     barExpenses: 0,
+    barSalaryRepaidShortages: 0,
     barProfit: 0,
   } satisfies DailyAnalysisRow]));
   const at = (date: string) => rows.get(date);
@@ -339,7 +346,9 @@ export function buildDailyAnalysis(range: { from: string; to: string }, ledgers:
     if (!day) continue;
     day.barSales = bar.sales;
     day.barCost = bar.goodsCost;
+    day.barChargedToStaff = bar.chargedToStaff;
     day.barExpenses = bar.expenses;
+    day.barSalaryRepaidShortages = bar.salaryRepaidShortages;
     day.barProfit = bar.profit;
   }
 

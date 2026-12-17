@@ -28,8 +28,8 @@ const render = (element: ReactElement) => renderToStaticMarkup(
 const card = { title: 'Chart title' };
 
 const daily = [
-  { date: '2026-11-01', gameClubIncome: 1_000_000, barSales: 200_000, barCost: 80_000, gameClubExpenses: 50_000, gameClubSalaryRepaidShortages: 0, barExpenses: 10_000, barProfit: 110_000 },
-  { date: '2026-11-02', gameClubIncome: 1_500_000, barSales: 300_000, barCost: 120_000, gameClubExpenses: 0, gameClubSalaryRepaidShortages: 0, barExpenses: 0, barProfit: 180_000 },
+  { date: '2026-11-01', gameClubIncome: 1_000_000, barSales: 200_000, barCost: 80_000, barChargedToStaff: 0, gameClubExpenses: 50_000, gameClubSalaryRepaidShortages: 0, barExpenses: 10_000, barSalaryRepaidShortages: 0, barProfit: 110_000 },
+  { date: '2026-11-02', gameClubIncome: 1_500_000, barSales: 300_000, barCost: 120_000, barChargedToStaff: 0, gameClubExpenses: 0, gameClubSalaryRepaidShortages: 0, barExpenses: 0, barSalaryRepaidShortages: 0, barProfit: 180_000 },
 ];
 
 const period = (period: string, end: string, gameClubLeft: number, barLeft: number, gameClubCumulative: number, barCumulative: number): PeriodSeriesRow => ({

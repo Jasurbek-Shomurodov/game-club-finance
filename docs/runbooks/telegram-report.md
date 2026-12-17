@@ -178,13 +178,29 @@ result reports `writeOffsImageSent`.
 When the owner charged some of the report date's shortages to employees as a
 debt (migration 215), the write-offs gain one line, `👤 На сотрудников: X UZS
 (<имена>)`: in the album caption under `🗑 Списания бара`, in the write-offs
-image's caption and text fallback, and as "НА СОТРУДНИКОВ" at the foot of the
-image's write-offs card. X is each live charge's money spread over its lines by
+image's caption and text fallback, and as "НА СОТРУДНИКОВ · X UZS" at the foot
+of the image's write-offs card. Since 228 it ends with what came off bar cost:
+`, вычтено из себестоимости` when the whole charge did, `, из себестоимости
+вычтено Y UZS` when only the write-off cost Y did (a charge at sale price),
+nothing when nothing did. X is each live charge's money spread over its lines by
 value, the date's part summed (as Write-offs shows it). The cron runs with the
 service client, and `get_stock_shortage_charges` answers only a signed-in
 owner, so `fetchShortageChargesOfDay` reads the charge tables directly, each
 read filtered by the club. Nothing charged, a database before 215 or a failed
 read leaves the line out; the report is never held or failed by it.
+
+Since migration 228 a charge comes off bar cost of the write-off's day (the
+saved `charge_credit`, capped at the write-off cost; `bar_cost` is stored net
+of it). The text report says so under `📉 Себестоимость бара` with
+`👤 Возмещено сотрудниками: −X UZS` (the day's credit) and under `🍫 Прибыль
+бара за месяц` with `👤 Возмещено сотрудниками: +X UZS (снижена
+себестоимость)` (the month's), each only above 0, and the day image's bar card has a
+"Возмещено сотрудниками" row under "Себестоимость". The shortage part of debt
+repaid from salary is a salary cost in profit with no cash: the month's total,
+both sides, is `↩️ Удержано из зарплаты за недостачи: Y UZS (без наличных)`
+right under `👥 Зарплаты за месяц` (on the ЗАРПЛАТЫ tile: "за недостачи Y"),
+only above 0. It never changes the month's money by method. Reports sent
+before 228 are not resent.
 
 Corrections send no instant group notice when saved
 (`shouldNotifyStockAdjustment`; `/api/stock-write-offs` also skips them); they

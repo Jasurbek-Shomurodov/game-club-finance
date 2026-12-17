@@ -98,6 +98,8 @@ export function summaryTable(analysis: FinancialAnalysis): DataTable {
     ['newDebts', source('debts'), 'money'],
     ['debtPayments', totals.debtPaymentsCollected, 'money'],
     ['gameClubExpenses', totals.gameClubExpenses, 'money'],
+    // Shortages kept back from salary (228): in profit, never cash; one figure per side.
+    ['gameClubSalaryRepaidShortages', totals.gameClubSalaryRepaidShortages, 'money'],
     ['gameClubProfit', indicators.gameClub.left, 'money'],
     ['gameClubMarginPct', indicators.gameClub.marginPct, 'percent'],
     ['gameClubAverageDailyIncome', indicators.gameClub.averageDailyIncome, 'money'],
@@ -110,7 +112,10 @@ export function summaryTable(analysis: FinancialAnalysis): DataTable {
       : null, 'percent'],
     ['barSales', indicators.bar.income, 'money'],
     ['barCost', totals.barCost, 'money'],
+    // What shortages charged to staff took off bar cost (228): already out of barCost, not cash.
+    ['barChargedToStaff', totals.barChargedToStaff, 'money'],
     ['barExpenses', totals.barExpenses, 'money'],
+    ['barSalaryRepaidShortages', totals.barSalaryRepaidShortages, 'money'],
     ['barSpent', indicators.bar.spent, 'money'],
     ['barProfit', indicators.bar.left, 'money'],
     ['barMarginPct', indicators.bar.marginPct, 'percent'],
@@ -173,10 +178,13 @@ export function dailyTable(rows: DailyAnalysisRow[], cashRows: readonly DailyCas
       { key: 'gameClubIncome', type: 'money' },
       { key: 'playstation', type: 'money' },
       { key: 'gameClubExpenses', type: 'money' },
+      { key: 'gameClubSalaryRepaidShortages', type: 'money' },
       { key: 'gameClubProfit', type: 'money' },
       { key: 'barSales', type: 'money' },
       { key: 'barCost', type: 'money' },
+      { key: 'barChargedToStaff', type: 'money' },
       { key: 'barExpenses', type: 'money' },
+      { key: 'barSalaryRepaidShortages', type: 'money' },
       { key: 'barProfit', type: 'money' },
     ],
     rows: rows.map((row) => ({
@@ -184,11 +192,14 @@ export function dailyTable(rows: DailyAnalysisRow[], cashRows: readonly DailyCas
       gameClubIncome: row.gameClubIncome,
       playstation: playstation.get(row.date) ?? 0,
       gameClubExpenses: row.gameClubExpenses,
+      gameClubSalaryRepaidShortages: row.gameClubSalaryRepaidShortages,
       // Shortages repaid from Game Club salaries are in its profit, not its expenses (no cash).
       gameClubProfit: row.gameClubIncome - row.gameClubExpenses - row.gameClubSalaryRepaidShortages,
       barSales: row.barSales,
       barCost: row.barCost,
+      barChargedToStaff: row.barChargedToStaff,
       barExpenses: row.barExpenses,
+      barSalaryRepaidShortages: row.barSalaryRepaidShortages,
       barProfit: row.barProfit,
     })),
   };

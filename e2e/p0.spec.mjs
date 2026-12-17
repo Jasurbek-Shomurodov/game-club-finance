@@ -1211,6 +1211,10 @@ test.describe('as an admin', () => {
       // The daily report names it under the cost of goods and opens Write-offs from it (DR-R33).
       await owner.goto(`/daily-report?date=${today}`);
       await expect(owner.getByRole('link', { name: /^Charged to staff \(shortages\)/ })).toHaveAttribute('href', '/write-offs');
+      // Closing Stock's Bar profit is the saved one, credit included, and says so; the owner sees who (CLS-R57).
+      // (The amount is left loose: other tests may charge shortages of the same day.)
+      await owner.goto('/closing-stock');
+      await expect.poll(() => pageText(owner)).toMatch(/Charged to staff \+[^\n]+ UZS: [^\n]*E2E Dilshod/);
 
       // Reports' Write-offs tab shows the charge read-only: status and names, no charge action.
       await owner.goto(`/reports?from=${today}&to=${today}&view=writeOffs`);

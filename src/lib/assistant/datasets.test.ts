@@ -159,6 +159,39 @@ describe('dataset labels', () => {
   });
 });
 
+describe('shortages charged to staff in the assistant datasets (228, AI-R24)', () => {
+  const ledgers = {
+    cashRows: [{ date: '2026-11-01', cash_income: 1_000_000, terminal_income: 0, card_income: 0, playstation_income: 0 }],
+    // Saved net of the charge credit: 30 000 of the write-off came back from staff.
+    stockRows: [{ date: '2026-11-01', bar_income: 200_000, bar_cost: 90_000, bar_profit: 110_000, sold_quantity: 10, charge_credit: 30_000 }],
+    purchaseRows: [],
+    expenseRows: [],
+    debtRows: [],
+    debtPaymentRows: [],
+    shortageSalaryRows: [
+      { date: '2026-11-01', amount: 20_000, payment_source: 'game_club' as const },
+      { date: '2026-11-01', amount: 5_000, payment_source: 'bar' as const },
+    ],
+  };
+
+  it('gives the charge credit and each side\'s shortages repaid from salary, in the summary and per day', async () => {
+    const { buildFinancialAnalysis } = await import('@/lib/calculations/financialAnalysis');
+    const { summaryTable, dailyTable } = await import('./datasets');
+    const analysis = buildFinancialAnalysis({ from: '2026-11-01', to: '2026-11-01' }, ledgers);
+    const metric = (name: string) => summaryTable(analysis).rows.find((row) => row.metric === name)?.value;
+    expect(metric('barCost')).toBe(90_000);
+    expect(metric('barChargedToStaff')).toBe(30_000);
+    expect(metric('gameClubSalaryRepaidShortages')).toBe(20_000);
+    expect(metric('barSalaryRepaidShortages')).toBe(5_000);
+    expect(metric('gameClubProfit')).toBe(980_000);
+    expect(metric('barProfit')).toBe(105_000);
+    expect(dailyTable(analysis.daily).rows[0]).toMatchObject({
+      barCost: 90_000, barChargedToStaff: 30_000, gameClubSalaryRepaidShortages: 20_000, barSalaryRepaidShortages: 5_000,
+      gameClubProfit: 980_000, barProfit: 105_000,
+    });
+  });
+});
+
 describe('PlayStation in the assistant datasets', () => {
   const cashRows = [
     { date: '2026-11-01', cash_income: 1_000_000, terminal_income: 0, card_income: 0, playstation_income: 30_000 },

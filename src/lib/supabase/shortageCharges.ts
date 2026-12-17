@@ -162,7 +162,8 @@ export async function fetchShortageSalaryRows(db: SupabaseClient, clubId: string
 
 /**
  * What live charges put on one day's shortages, for the daily Telegram report
- * (`shortageChargesOfDay`): read straight from the charge tables, because the
+ * and the names under Closing Stock's Bar profit (`shortageChargesOfDay`, CLS-R57):
+ * read straight from the charge tables, because the
  * cron runs with the service client and `get_stock_shortage_charges` answers
  * only a signed-in owner. Every read names `clubId`. Null when nothing of that
  * day is charged, or on a database before 215; any other failure throws and

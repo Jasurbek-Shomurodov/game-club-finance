@@ -18,6 +18,7 @@ import {
   LOW_STOCK_DEFAULT,
   normalizeGiveawayQuantity,
   stockLevel,
+  summarizeStockRow,
   summarizeStockRows,
 } from './stock';
 
@@ -372,6 +373,7 @@ describe('summarizeStockRows', () => {
       giveaways: 0,
       giveawayCost: 0,
       writeOffCost: 0,
+      chargeCredit: 0,
       income: 1_150,
       profit: 490,
       stockValue: 240,
@@ -383,8 +385,25 @@ describe('summarizeStockRows', () => {
 
   it('returns zero totals for no rows', () => {
     expect(summarizeStockRows([])).toEqual({
-      sold: 0, giveaways: 0, giveawayCost: 0, writeOffCost: 0, income: 0, profit: 0, stockValue: 0, previous: 0, added: 0, purchaseCost: 0,
+      sold: 0, giveaways: 0, giveawayCost: 0, writeOffCost: 0, chargeCredit: 0, income: 0, profit: 0, stockValue: 0, previous: 0, added: 0, purchaseCost: 0,
     });
+  });
+
+  it('takes each row\'s saved charge credit off its cost, capped at its write-off cost, as bar profit is saved (228)', () => {
+    // 3 units written off as a shortage at 60: a write-off cost of 180.
+    const row = {
+      tracksInventory: true, previousStock: 10, addedToday: 0, adjustmentQuantity: -3, adjustmentReason: 'shortage',
+      closingStock: 4, soldQuantity: 0, salePrice: 100, costPrice: 60,
+    };
+    const gross = summarizeStockRow(row);
+    expect(gross).toMatchObject({ soldQuantity: 3, writeOffCost: 180, barCost: 360, barProfit: -60, chargeCredit: 0 });
+    // A partial credit comes off the cost and onto the profit.
+    expect(summarizeStockRow({ ...row, chargeCredit: 100 })).toMatchObject({ barCost: 260, barProfit: 40, chargeCredit: 100, writeOffCost: 180 });
+    // Never more than the write-off cost, even if an unsaved edit lowered the write-off.
+    expect(summarizeStockRow({ ...row, adjustmentQuantity: -1, closingStock: 6, chargeCredit: 150 })).toMatchObject({ writeOffCost: 60, chargeCredit: 60 });
+    expect(summarizeStockRow({ ...row, chargeCredit: -5 }).chargeCredit).toBe(0);
+    const totals = summarizeStockRows([{ ...row, chargeCredit: 100 }, row]);
+    expect(totals).toMatchObject({ writeOffCost: 360, chargeCredit: 100, profit: -20 });
   });
 });
 
