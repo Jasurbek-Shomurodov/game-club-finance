@@ -974,6 +974,7 @@
     "totalSold": "Sotildi (taxmin)",
     "barIncomeEst": "Bar daromadi (taxmin)",
     "barProfitEst": "Bar foydasi (taxmin)",
+    "chargedToStaffHelper": "{amount} UZS xodimlarga yozildi: {names}",
     "stockValue": "Ombor qiymati",
     "pcs": "dona",
     "products": "Mahsulotlar",

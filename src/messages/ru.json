@@ -974,6 +974,7 @@
     "totalSold": "Продано (оценка)",
     "barIncomeEst": "Доход бара (оценка)",
     "barProfitEst": "Прибыль бара (оценка)",
+    "chargedToStaffHelper": "{amount} UZS на сотрудников: {names}",
     "stockValue": "Стоимость склада",
     "pcs": "шт",
     "products": "Товары",

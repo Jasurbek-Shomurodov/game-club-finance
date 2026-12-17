@@ -974,6 +974,7 @@
     "totalSold": "Total Sold (Est.)",
     "barIncomeEst": "Bar Income (Est.)",
     "barProfitEst": "Bar Profit (Est.)",
+    "chargedToStaffHelper": "{amount} UZS charged to staff: {names}",
     "stockValue": "Stock Value",
     "pcs": "pcs",
     "products": "Products",

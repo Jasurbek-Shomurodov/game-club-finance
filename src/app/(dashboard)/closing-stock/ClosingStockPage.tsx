@@ -9,6 +9,7 @@ import { createClient, invalidateReadCache } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
 import { fetchSavedCountValues, loadClosingStockDay } from '@/lib/supabase/closingStockQueries';
 import { fetchPromotions } from '@/lib/supabase/promotions';
+import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
 import { promotionsForProduct } from '@/lib/promotions';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useLeaveGuard } from '@/components/layout/LeaveGuard';
@@ -194,9 +195,11 @@ interface ClosingStockDayData {
   draftApplied: boolean;
   /** What each saved count held when the day loaded, to refuse a save over a newer one. */
   savedFingerprints: ReadonlyMap<string, string>;
+  /** Owner only: what live charges put on this day's shortages (migration 215), null when none or unreadable. */
+  chargedToStaff: { amount: number; names: string[] } | null;
 }
 
-const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map() };
+const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null };
 
 /** `null` date means "follow the club's current business day". */
 interface DateSelection {
@@ -279,7 +282,7 @@ export default function ClosingStockPage() {
     const canUseDraft = currentRole === 'owner' || (currentRole === 'admin' && !readOnlyDate);
     const draftMode = usesSoldEntry ? 'soldQuantity' : 'closingStock';
 
-    const [{ data: day }, promotionsRes] = await Promise.all([
+    const [{ data: day }, promotionsRes, chargedToStaff] = await Promise.all([
       loadClosingStockDay(supabase, {
         clubId: selectedClubId,
         date,
@@ -288,6 +291,10 @@ export default function ClosingStockPage() {
         unknownProductName: tRef.current('unknownProduct'),
       }),
       fetchPromotions(supabase, selectedClubId),
+      // Charges are the owner's to read; a failed read only drops the note under Bar profit.
+      currentRole === 'owner'
+        ? fetchShortageChargesOfDay(supabase, selectedClubId, date).catch(() => null)
+        : Promise.resolve(null),
     ]);
     if (!day) throw new Error('Closing stock day failed to load');
 
@@ -314,11 +321,12 @@ export default function ClosingStockPage() {
       promotions: promotionsRes.data ?? [],
       promotionsFailed: Boolean(promotionsRes.error),
       purchaseCostsByProduct: calculatePurchaseCostsByProduct(day.purchases),
+      chargedToStaff,
     };
   }, [buildEditableRows, businessDayStartHour, currentRole, date, selectedClubId, today, usesSoldEntry, tRef]);
   const dayQuery = useClubQuery(loadDay, EMPTY_DAY);
   const { loading, refreshing, error: loadError, reload } = dayQuery;
-  const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct } = dayQuery.data;
+  const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff } = dayQuery.data;
 
   // Each landed load replaces the editable rows. Inputs are hidden while a
   // full load runs and disabled while a silent one runs, so no unsaved edit
@@ -807,11 +815,15 @@ export default function ClosingStockPage() {
   const day = dayRange(date);
   const dayMoneyHref = moneyDetailsHref('bar', day);
   // Five headline figures; the rest of the day's figures sit in the glance below.
-  const kpis: Array<{ label: string; value: ReactNode; icon: LucideIcon; tone?: MetricTone; accent?: Tone; href: string }> = [
+  const kpis: Array<{ label: string; value: ReactNode; icon: LucideIcon; tone?: MetricTone; accent?: Tone; href: string; helper?: ReactNode }> = [
     { href: dayMoneyHref, label: t('totalSold'), value: `${formatNumber(totals.sold)} ${t('pcs')}`, icon: ShoppingCart, accent: 'bar' },
     { href: dayMoneyHref, label: t('barIncomeEst'), value: <MetricMoney amount={totals.income} />, icon: Banknote, tone: 'success' },
     // Profit is accounting profit: Financial Analysis of the month explains it, not the cash-left page.
-    { href: financialAnalysisHref(date.slice(0, 7)), label: t('barProfitEst'), value: <MetricMoney amount={totals.profit} />, icon: TrendingUp, tone: toneForAmount(totals.profit) },
+    { href: financialAnalysisHref(date.slice(0, 7)), label: t('barProfitEst'), value: <MetricMoney amount={totals.profit} />, icon: TrendingUp, tone: toneForAmount(totals.profit),
+      // Display only: the write-off cost stays in bar profit; the charge comes back through salaries (CLS-R57).
+      helper: chargedToStaff && chargedToStaff.amount > 0
+        ? t('chargedToStaffHelper', { amount: formatCurrency(chargedToStaff.amount), names: chargedToStaff.names.join(', ') })
+        : undefined },
     { href: '/products', label: t('stockValue'), value: <MetricMoney amount={totals.stockValue} />, icon: Package, accent: 'bar' },
     { href: purchaseHistoryHref(date), label: t('stockPurchased'), value: `${formatNumber(totals.added)} ${t('pcs')}`, icon: PackagePlus, accent: 'bar' },
   ];
@@ -983,6 +995,7 @@ export default function ClosingStockPage() {
                   icon={kpi.icon}
                   tone={kpi.tone}
                   accent={kpi.accent}
+                  helper={kpi.helper}
                 />
               ))}
             </section>
