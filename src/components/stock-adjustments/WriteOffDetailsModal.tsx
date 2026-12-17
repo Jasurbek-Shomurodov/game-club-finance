@@ -30,6 +30,9 @@ export interface WriteOffChargeDetails {
 
 const STATUS_BADGE: Record<ShortageChargeStatus, BadgeVariant> = { not_charged: 'neutral', partly_charged: 'warning', charged: 'success' };
 
+/** Long uz/ru labels wrap onto a second line instead of widening the sheet. */
+const WRAP_LABEL = 'min-w-0 whitespace-normal py-2 text-center';
+
 /**
  * One bar write-off's or correction's details, with a link to the closing
  * stock count it was recorded on. `showCost` false hides the money (non-owners).
@@ -56,31 +59,43 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
   return (
     <Modal open={Boolean(entry)} onClose={onClose} title={added ? t('correctionDetails') : t('writeOffDetails')}>
       {entry && (
-        <div className="space-y-5">
+        // `min-w-0` and wrapping labels keep every line inside the sheet: a
+        // nowrap button row wider than the sheet scrolled the body sideways.
+        <div className="min-w-0 space-y-5">
           <DetailHero
-            badge={<Badge variant={writeOffKindVariant(added ? 'correction' : entry.kind)}>{tcs(`writeOffKinds.${added ? 'correction' : entry.kind}`)}</Badge>}
+            badge={(
+              <>
+                <Badge variant={writeOffKindVariant(added ? 'correction' : entry.kind)}>{tcs(`writeOffKinds.${added ? 'correction' : entry.kind}`)}</Badge>
+                {charges?.status && (
+                  <Badge variant={STATUS_BADGE[charges.status]} aria-label={`${tw('statusLabel')}: ${tw(`status.${charges.status}`)}`}>
+                    {tw(`status.${charges.status}`)}
+                  </Badge>
+                )}
+              </>
+            )}
             title={entry.productName || tcs('unknownProduct')}
+            subtitle={formatDateOnly(entry.date, locale)}
             tone={added ? 'success' : 'danger'}
             amount={showCost
               ? <Money amount={entry.cost} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />
               : quantityText}
           />
           <DetailList
+            stack
             items={[
-              { label: t('date'), value: formatDateOnly(entry.date, locale) },
               { label: t('writeOffsQuantity'), value: quantityText },
               showCost && {
                 label: t('writeOffsUnitCost'),
                 value: unitCost === null ? '—' : `${formatUnitCurrency(unitCost)} ${tc('currency')}`,
               },
               { label: t('writeOffsNote'), value: entry.note || '—' },
-              charges?.status ? { label: tw('statusLabel'), value: <Badge variant={STATUS_BADGE[charges.status]} size="sm">{tw(`status.${charges.status}`)}</Badge> } : null,
             ]}
           />
           {charges && charges.parts.length > 0 && (
             <section className="space-y-2" aria-label={tw('chargedTo')}>
               <h3 className="text-sm font-semibold text-gray-900">{tw('chargedTo')}</h3>
               <DetailList
+                stack
                 items={charges.parts.map((part) => ({
                   key: part.chargeId,
                   label: <TextLink href={employeeSalaryHref(part.employeeId)}>{part.employeeName || '—'}</TextLink>,
@@ -101,28 +116,26 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
               })}
             </InlineAlert>
           )}
-          {charges && (charges.onCharge || charges.onChargeDay) && (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              {charges.onCharge && (
-                <Button variant="primary" className="flex-1" icon={<UserRoundPlus size={15} aria-hidden="true" />} onClick={charges.onCharge}>
-                  {tw('action')}
-                </Button>
-              )}
-              {charges.onChargeDay && (
-                <Button variant="secondary" className="flex-1" onClick={charges.onChargeDay}>
-                  {tw('actionDay', { count: charges.dayCount })}
-                </Button>
-              )}
-            </div>
-          )}
-          <ButtonLink
-            href={closingStockHref(entry.date)}
-            variant="secondary"
-            className="w-full"
-            iconRight={<ArrowRight size={15} aria-hidden="true" />}
-          >
-            {t('writeOffsOpenDay')}
-          </ButtonLink>
+          <div className="flex flex-col gap-2 border-t border-gray-100 pt-5">
+            {charges?.onCharge && (
+              <Button variant="primary" fullWidth className={WRAP_LABEL} icon={<UserRoundPlus size={15} aria-hidden="true" />} onClick={charges.onCharge}>
+                {tw('action')}
+              </Button>
+            )}
+            {charges?.onChargeDay && (
+              <Button variant="secondary" fullWidth className={WRAP_LABEL} onClick={charges.onChargeDay}>
+                {tw('actionDay', { count: charges.dayCount })}
+              </Button>
+            )}
+            <ButtonLink
+              href={closingStockHref(entry.date)}
+              variant={charges?.onCharge || charges?.onChargeDay ? 'ghost' : 'secondary'}
+              className={`w-full ${WRAP_LABEL}`}
+              iconRight={<ArrowRight size={15} aria-hidden="true" />}
+            >
+              {t('writeOffsOpenDay')}
+            </ButtonLink>
+          </div>
         </div>
       )}
     </Modal>
