@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome } from './dailyReport';
-import { buildMonthlyReport, EMPTY_MONTHLY_REPORT, type MonthlyReportRows } from './monthlyReport';
+import { calculateFinancialReportTotals as calculateFinancialReportTotalsOf, calculateManualIncome, sumDebtIncome, type FinancialReportInput } from './dailyReport';
+import { buildMonthlyReport as buildMonthlyReportOf, EMPTY_MONTHLY_REPORT, type MonthlyReportRows } from './monthlyReport';
 import { roundMoney } from './roundMoney';
 import type { ReserveMove } from './reserveMoves';
 import type { FinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import type { DailyCashEntry, Expense } from '@/types';
+
+/** These months have no shortage repaid from salary (the old pages had none to read). */
+const calculateFinancialReportTotals = (input: Omit<FinancialReportInput, 'shortageSalaryRows'>) => (
+  calculateFinancialReportTotalsOf({ ...input, shortageSalaryRows: [] })
+);
+const buildMonthlyReport = (rows: MonthlyReportRows, reserveMoves: readonly ReserveMove[]) => buildMonthlyReportOf(rows, reserveMoves, []);
 
 /**
  * Golden test for the Monthly Report's figures moving out of the page
@@ -32,6 +38,10 @@ interface DayRow {
   gameClubExpenses: number;
   gameClubProfit: number;
   barCost: number;
+  /** Added with shortage charges (228): zero in these months. */
+  barChargedToStaff: number;
+  barSalaryRepaidShortages: number;
+  gameClubSalaryRepaidShortages: number;
   stockPurchaseCost: number;
   barExpenses: number;
   barCashLeft: number;
@@ -48,6 +58,9 @@ const emptyTotals: DayTotals = {
   gameClubExpenses: 0,
   gameClubProfit: 0,
   barCost: 0,
+  barChargedToStaff: 0,
+  barSalaryRepaidShortages: 0,
+  gameClubSalaryRepaidShortages: 0,
   stockPurchaseCost: 0,
   barExpenses: 0,
   barCashLeft: 0,
@@ -102,6 +115,9 @@ function oldBuildDayRows(data: FinanceReportRows, reserveMoves: readonly Reserve
       gameClubExpenses: totals.gameClubExpenses,
       gameClubProfit: totals.gameClubProfit,
       barCost: totals.barCost,
+      barChargedToStaff: totals.barChargedToStaff,
+      barSalaryRepaidShortages: totals.barSalaryRepaidShortages,
+      gameClubSalaryRepaidShortages: totals.gameClubSalaryRepaidShortages,
       stockPurchaseCost: totals.stockPurchaseCost,
       barExpenses: totals.barExpenses,
       barCashLeft: totals.barCashLeft,
@@ -118,6 +134,9 @@ const oldTotals = (rows: DayRow[]) => rows.reduce<DayTotals>((sum, row) => ({
   gameClubExpenses: sum.gameClubExpenses + row.gameClubExpenses,
   gameClubProfit: sum.gameClubProfit + row.gameClubProfit,
   barCost: sum.barCost + row.barCost,
+  barChargedToStaff: sum.barChargedToStaff + row.barChargedToStaff,
+  barSalaryRepaidShortages: sum.barSalaryRepaidShortages + row.barSalaryRepaidShortages,
+  gameClubSalaryRepaidShortages: sum.gameClubSalaryRepaidShortages + row.gameClubSalaryRepaidShortages,
   stockPurchaseCost: sum.stockPurchaseCost + row.stockPurchaseCost,
   barExpenses: sum.barExpenses + row.barExpenses,
   barCashLeft: sum.barCashLeft + row.barCashLeft,
@@ -146,6 +165,9 @@ function oneMonthPass(data: FinanceReportRows, reserveMoves: readonly ReserveMov
     gameClubExpenses: totals.gameClubExpenses,
     gameClubProfit: totals.gameClubProfit,
     barCost: totals.barCost,
+    barChargedToStaff: totals.barChargedToStaff,
+    barSalaryRepaidShortages: totals.barSalaryRepaidShortages,
+    gameClubSalaryRepaidShortages: totals.gameClubSalaryRepaidShortages,
     stockPurchaseCost: totals.stockPurchaseCost,
     barExpenses: totals.barExpenses,
     barCashLeft: totals.barCashLeft,

@@ -15,7 +15,10 @@ export type FinanceReportSection =
 export interface FinanceStockTotalRow {
   date: string;
   bar_income: number;
+  /** Net of `charge_credit` (228). */
   bar_cost: number;
+  /** What shortages charged to staff took off the day's bar cost (228); absent before it. */
+  charge_credit?: number | null;
 }
 
 export interface FinanceStockCountRow extends DailyStockCount {

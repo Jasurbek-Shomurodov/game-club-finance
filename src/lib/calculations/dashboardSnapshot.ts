@@ -26,6 +26,7 @@ import { debtsStillOwed, type DashboardDebtRow, type LaterDebtPaymentRow } from 
 import { buildInventoryValue, inventoryValueOn, lowStockAlertCount } from './inventoryView';
 import { monthRange, previousYearMonth } from '@/lib/utils';
 import type { ReserveMove } from './reserveMoves';
+import type { ShortageSalaryRow } from './shortageCharges';
 
 // The debt rows and the as-of rule live in the debts view; re-exported for the snapshot's readers.
 export { debtsOpenAsOf, type DashboardDebtRow, type LaterDebtPaymentRow } from './debtsView';
@@ -47,6 +48,11 @@ export interface DashboardSnapshotPayload {
   products: Product[];
   /** Money moved into or out of the owner reserve (156); absent before it, when nothing moves. */
   reserveMoves?: ReserveMove[];
+  /**
+   * Shortages repaid from salary over the range and the compared period
+   * (`fetchShortageSalaryRows`): each side's profit, never its money.
+   */
+  shortageSalaryRows?: ShortageSalaryRow[];
   /**
    * Current month: deactivated (not deleted) products still holding stock.
    * They are off the restock list but their stock is still worth money, as in
@@ -131,7 +137,7 @@ export const emptyDashboardData: DashboardData = {
   latestDailyCashEntryDate: null,
   latestBarEntryDate: null,
   ledgers: emptyDashboardLedgers,
-  bar: buildBarSummary({}),
+  bar: buildBarSummary({ shortageSalaryRows: [] }),
 };
 
 type DateRange = { from: string; to: string };
@@ -177,9 +183,10 @@ function rowsInRange<T extends { date: string }>(rows: T[], range: { from: strin
 function dailyStockTotals(rows: StockCountRow[]): StockCountRow[] {
   const byDate = new Map<string, StockCountRow>();
   for (const row of rows) {
-    const total = byDate.get(row.date) ?? { date: row.date, bar_income: 0, bar_cost: 0, bar_profit: 0, sold_quantity: 0 };
+    const total = byDate.get(row.date) ?? { date: row.date, bar_income: 0, bar_cost: 0, charge_credit: 0, bar_profit: 0, sold_quantity: 0 };
     total.bar_income += Number(row.bar_income ?? 0);
     total.bar_cost += Number(row.bar_cost ?? 0);
+    total.charge_credit = Number(total.charge_credit ?? 0) + Number(row.charge_credit ?? 0);
     total.bar_profit += Number(row.bar_profit ?? 0);
     total.sold_quantity += Number(row.sold_quantity ?? 0);
     byDate.set(row.date, total);
@@ -233,6 +240,7 @@ export function buildDashboardDataFromSnapshot({
   // Stock value counts deactivated products too; the restock list below does not.
   const valueProducts = [...payload.products, ...(payload.inactiveStockProducts ?? [])];
   const reserveMoves = rowsInRange(payload.reserveMoves ?? [], range);
+  const shortageSalaryRows = rowsInRange(payload.shortageSalaryRows ?? [], range);
   const liveTotals = calculateDashboardTotals(
     cashRows,
     stockRows,
@@ -243,6 +251,7 @@ export function buildDashboardDataFromSnapshot({
     debtPaymentRows,
     activeDebts,
     reserveMoves,
+    shortageSalaryRows,
   );
   const totals = {
     ...liveTotals,
@@ -267,6 +276,7 @@ export function buildDashboardDataFromSnapshot({
     previousDebtPaymentRows,
     activeDebts,
     rowsInRange(payload.reserveMoves ?? [], previousRange),
+    rowsInRange(payload.shortageSalaryRows ?? [], previousRange),
   );
   // "vs last month" per side; the payload's comparison period already covers both stretches.
   const totalsFor = (stretch: { from: string; to: string }) => calculateDashboardTotals(
@@ -279,6 +289,7 @@ export function buildDashboardDataFromSnapshot({
     rowsInRange(payload.debtPaymentRows, stretch),
     [],
     rowsInRange(payload.reserveMoves ?? [], stretch),
+    rowsInRange(payload.shortageSalaryRows ?? [], stretch),
   );
   const sideTotals = (side: SideComparisonRanges): SideComparisonTotals => ({
     current: totalsFor(side.current),
@@ -333,8 +344,9 @@ export function buildDashboardDataFromSnapshot({
       expenseRows,
       debtRows: rangeDebts,
       debtPaymentRows,
+      shortageSalaryRows,
     },
     // The bar card's bridge: the one bar function over the rows its totals read, so it ends in `totals.barIncome`.
-    bar: buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves }),
+    bar: buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves, shortageSalaryRows }),
   };
 }

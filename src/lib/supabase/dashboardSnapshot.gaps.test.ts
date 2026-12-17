@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchDashboardSnapshot, fetchDashboardSnapshotFromTables, normalizeDashboardSnapshotPayload } from './dashboardSnapshot';
 
+// Shortages repaid from salary are their own read (`fetchShortageSalaryRows`, tested with it).
+const repaid = vi.hoisted(() => ({ rows: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []) }));
+vi.mock('./shortageCharges', () => ({ fetchShortageSalaryRows: repaid.rows }));
+
 type Result = { data: unknown; error: unknown };
 type Call = [string, unknown[]];
 interface Read { table: string; calls: Call[] }
@@ -73,7 +77,7 @@ describe('fetchDashboardSnapshot', () => {
     const supabase = { from: tables.from, rpc: vi.fn().mockResolvedValue({ data: null, error: null }) } as unknown as SupabaseClient;
     // Nothing moved in or out of the reserve either (156), and no product is deactivated with stock.
     await expect(fetchDashboardSnapshot(supabase, 'club-1', ranges)).resolves.toEqual({
-      data: { ...empty, reserveMoves: [], inactiveStockProducts: [], earlierInventoryRows: [] },
+      data: { ...empty, reserveMoves: [], shortageSalaryRows: [], inactiveStockProducts: [], earlierInventoryRows: [] },
       error: null,
       fallbackRequired: false,
     });
@@ -123,6 +127,26 @@ describe('fetchDashboardSnapshotFromTables', () => {
     expect(result.error).toBeNull();
     expect(result.data?.expenseRows).toEqual(expenses);
     const retry = reads.filter((read) => read.table === 'expenses')[1];
+    expect(retry.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
+  });
+
+  it('reads each stock row\'s charge credit (228), and again without it on a database before that', async () => {
+    const stock = [{ date: '2026-10-02', bar_income: 100, bar_profit: 40, bar_cost: 60, sold_quantity: 1 }];
+    const isFinanceStockRead = (read: Read) => read.table === 'daily_stock_counts' && selected(read).includes('bar_cost');
+    const { supabase, reads } = fakeClient((read) => {
+      if (!isFinanceStockRead(read)) return undefined;
+      return selected(read).includes('charge_credit')
+        ? { data: null, error: { code: '42703', message: 'column daily_stock_counts.charge_credit does not exist' } }
+        : { data: stock, error: null };
+    });
+
+    const result = await fetchDashboardSnapshotFromTables(supabase, 'club-1', ranges);
+
+    expect(result.error).toBeNull();
+    expect(result.data?.stockRows).toEqual(stock);
+    const [first, retry] = reads.filter(isFinanceStockRead);
+    expect(selected(first)).toContain('charge_credit');
+    expect(selected(retry)).not.toContain('charge_credit');
     expect(retry.calls).toContainEqual(['eq', ['club_id', 'club-1']]);
   });
 
@@ -236,6 +260,7 @@ describe('fetchDashboardSnapshotFromTables', () => {
         debtPaymentRows: rows.debt_payments,
         products: rows.products,
         reserveMoves: [],
+        shortageSalaryRows: [],
         inactiveStockProducts: inactive,
         // p1 has a count in the comparison window: no older count is read.
         earlierInventoryRows: [],

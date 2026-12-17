@@ -2005,10 +2005,6 @@
       {
         "kind": "function",
         "signature": "public.protect_product_history()"
-      },
-      {
-        "kind": "function",
-        "signature": "public.reject_archived_product_write()"
       }
     ]
   },
@@ -4578,11 +4574,6 @@
         "name": "daily_stock_counts_writeoff_cost_nonnegative"
       },
       {
-        "kind": "functionBody",
-        "signature": "public.validate_daily_stock_count_integrity()",
-        "md5": "9f722f1b7bba1966234d19e606b846a0"
-      },
-      {
         "kind": "function",
         "signature": "public.stock_write_off_quantity(numeric,text)"
       }
@@ -4875,11 +4866,6 @@
         "kind": "functionBody",
         "signature": "public.get_money_report_snapshot(uuid,date,date)",
         "md5": "324302044d214da229b630347e1a5624"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_finance_report_snapshot(uuid,date,date,text[])",
-        "md5": "9084ac92140633de48cc93e8cd95455e"
       }
     ]
   },
@@ -5307,13 +5293,7 @@
   },
   {
     "file": "180_deleted_products_leave_stock_value.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.get_dashboard_snapshot(uuid,date,date,date,date,date,date)",
-        "md5": "ef47392b816e76203fa86aa2fb80bed3"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "181_pixel_exchange_rate_correction.sql",
@@ -6910,5 +6890,66 @@
   {
     "file": "227_square_shortage_write_offs_17_dec.sql",
     "probes": []
+  },
+  {
+    "file": "228_shortage_charge_bar_cost_credit.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.daily_stock_counts",
+        "column": "charge_credit"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.daily_stock_counts",
+        "name": "daily_stock_counts_charge_credit_range"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_shortage_charge_lines",
+        "name": "stock_shortage_charge_lines_credit"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "salary_entries_shortage_charge_credit"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_dashboard_snapshot(uuid,date,date,date,date,date,date)",
+        "md5": "02e3d749c5d7d73eeee0d9352ff9f79e"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.validate_daily_stock_count_integrity()",
+        "md5": "ae9a3022ceead38140c03cee165fc294"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_finance_report_snapshot(uuid,date,date,text[])",
+        "md5": "14bc6a0c3ceefb593c2fab1cabf12649"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.reject_archived_product_write()",
+        "md5": "37a89d16e0162e0d0485d5bcebd015cd"
+      },
+      {
+        "kind": "function",
+        "signature": "public.stock_shortage_charged_money(uuid,date,uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.resave_stock_row_charge_credit(uuid,date,uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.sync_charge_credit_from_line()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.sync_charge_credit_from_deleted_entry()"
+      }
+    ]
   }
 ]

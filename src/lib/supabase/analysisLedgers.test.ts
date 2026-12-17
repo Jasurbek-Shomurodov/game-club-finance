@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
+// The shortages repaid from salary are their own read (`fetchShortageSalaryRows`, tested with it).
+const repaid = vi.hoisted(() => ({ rows: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []) }));
+vi.mock('./shortageCharges', () => ({ fetchShortageSalaryRows: repaid.rows }));
 import { fetchAnalysisLedgers } from './analysisLedgers';
 
 type Result = { data: unknown; error: unknown };
@@ -31,7 +34,7 @@ describe('fetchAnalysisLedgers', () => {
     const { supabase, rpc, from } = fakeClient({ data: {}, error: null });
 
     await expect(fetchAnalysisLedgers(supabase, 'club-1', range)).resolves.toEqual({
-      cashRows: [], stockRows: [], purchaseRows: [], expenseRows: [], debtRows: [], debtPaymentRows: [], reserveMoves: [],
+      cashRows: [], stockRows: [], purchaseRows: [], expenseRows: [], debtRows: [], debtPaymentRows: [], reserveMoves: [], shortageSalaryRows: [],
     });
 
     expect(rpc).toHaveBeenCalledWith('get_finance_report_snapshot', {
@@ -51,7 +54,7 @@ describe('fetchAnalysisLedgers', () => {
       data: {
         cashRows,
         stockTotalRows: [
-          { date: '2026-10-02', bar_income: '120000', bar_cost: '70000' },
+          { date: '2026-10-02', bar_income: '120000', bar_cost: '70000', charge_credit: '5000' },
           { date: '2026-10-03', bar_income: null, bar_cost: null },
         ],
         expenseRows: [
@@ -68,9 +71,11 @@ describe('fetchAnalysisLedgers', () => {
 
     expect(ledgers.cashRows).toBe(cashRows);
     expect(ledgers.stockRows).toEqual([
-      // 120 000 sold - 70 000 cost of goods = 50 000 accounting profit.
-      { date: '2026-10-02', bar_income: 120_000, bar_cost: 70_000, bar_profit: 50_000, sold_quantity: 0 },
-      { date: '2026-10-03', bar_income: 0, bar_cost: 0, bar_profit: 0, sold_quantity: 0 },
+      // 120 000 sold - 70 000 cost of goods = 50 000 accounting profit; the cost is already net of
+      // the 5 000 shortages charged to staff took off it (228), kept for the explanation lines.
+      { date: '2026-10-02', bar_income: 120_000, bar_cost: 70_000, charge_credit: 5_000, bar_profit: 50_000, sold_quantity: 0 },
+      // A snapshot before 228 has no charge credit: zero.
+      { date: '2026-10-03', bar_income: 0, bar_cost: 0, charge_credit: 0, bar_profit: 0, sold_quantity: 0 },
     ]);
     // Purchases are cash outflow, not part of accounting profit: the analysis reads none.
     expect(ledgers.purchaseRows).toEqual([]);
@@ -104,7 +109,7 @@ describe('fetchAnalysisLedgers', () => {
     });
 
     await expect(fetchAnalysisLedgers(supabase, 'club-1', range)).resolves.toEqual({
-      cashRows: cash, stockRows: stock, purchaseRows: [], expenseRows: expenses, debtRows: debts, debtPaymentRows: payments, reserveMoves: [],
+      cashRows: cash, stockRows: stock, purchaseRows: [], expenseRows: expenses, debtRows: debts, debtPaymentRows: payments, reserveMoves: [], shortageSalaryRows: [],
     });
 
     // Current ledgers only; the retired transaction tables are never read.
@@ -158,7 +163,7 @@ describe('fetchAnalysisLedgers', () => {
       daily_cash_entries: none, daily_stock_counts: none, expenses: none, new_debts: none, debt_payments: none,
     });
     await expect(fetchAnalysisLedgers(supabase, 'club-1', range)).resolves.toEqual({
-      cashRows: [], stockRows: [], purchaseRows: [], expenseRows: [], debtRows: [], debtPaymentRows: [], reserveMoves: [],
+      cashRows: [], stockRows: [], purchaseRows: [], expenseRows: [], debtRows: [], debtPaymentRows: [], reserveMoves: [], shortageSalaryRows: [],
     });
   });
 

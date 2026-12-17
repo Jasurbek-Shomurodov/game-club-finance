@@ -272,6 +272,7 @@ export async function buildDailyFinanceTelegramReport(
     shortageCharges: reads.shortageCharges,
     internetPaymentDay: reads.internetPaymentDay,
     reserveMoves: reads.reserveMoves,
+    shortageSalaryRows: reads.shortageSalaryRows,
     monthExchangeRows: reads.monthExchangeRows,
     withdrawalRows: reads.withdrawalRows,
     // The window already spans all of last month, so its full totals are known.
@@ -283,6 +284,7 @@ export async function buildDailyFinanceTelegramReport(
       debtRows,
       debtPaymentRows,
       reserveMoves: reads.reserveMoves,
+      shortageSalaryRows: reads.shortageSalaryRows,
     },
     // Calendar date in the club's time zone, independent of its business-day start.
     sendDate: serverTodayIso(now, 0),

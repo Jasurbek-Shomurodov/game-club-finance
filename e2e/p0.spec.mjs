@@ -1204,18 +1204,27 @@ test.describe('as an admin', () => {
       });
       expect(reducedCharged.ok).toBe(false);
 
+      // The charge takes its money, at most the write-off's cost, off the day's bar cost (228):
+      // charged at sale price, the credit is the whole cost, so the row's bar cost loses it.
+      const [credited] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=charge_credit,writeoff_cost&club_id=eq.${clubs.arcade.id}&product_id=eq.${products.cola.id}&date=eq.${today}`)).json();
+      expect(Number(credited.charge_credit)).toBe(Math.min(charge, Number(credited.writeoff_cost)));
+      // The daily report names it under the cost of goods and opens Write-offs from it (DR-R33).
+      await owner.goto(`/daily-report?date=${today}`);
+      await expect(owner.getByRole('link', { name: /^Charged to staff \(shortages\)/ })).toHaveAttribute('href', '/write-offs');
+
       // Reports' Write-offs tab shows the charge read-only: status and names, no charge action.
       await owner.goto(`/reports?from=${today}&to=${today}&view=writeOffs`);
       await expect(owner.getByRole('cell', { name: products.cola.name }).first()).toBeVisible();
       await expect.poll(() => pageText(owner)).toContain('Charged to E2E Dilshod');
       await expect(owner.getByRole('button', { name: 'Charge to employee' })).toHaveCount(0);
 
-      // Owner Profit's write-offs card says what was charged, what came back and what is still lost.
+      // Owner Profit's write-offs card says what the charges took off bar cost, what is left in it
+      // and what staff repaid so far (OWN-R58).
       await owner.goto('/money-taken');
       // (Amounts are left loose: other tests may charge shortages of the same month.)
       const chargedRow = owner.getByRole('region', { name: 'Shortages charged to staff' });
       await expect(chargedRow).toBeVisible();
-      for (const label of ['Charged', 'Recovered', 'Still lost']) {
+      for (const label of ['Charged to staff', 'Left in bar cost', 'Repaid so far']) {
         await expect(chargedRow.getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute('href', '/write-offs');
       }
 
@@ -2155,6 +2164,10 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
     p_lines: [{ date: today, product_id: products.cola.id, units: 2 }],
     p_shares: [{ employee_id: employee, amount: 2 * products.cola.sale_price }], p_comment: '',
   })).ok).toBe(true);
+  // The charge takes its money, at most the shortage's cost, off the day's bar cost (228).
+  const [credited] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=charge_credit,writeoff_cost&club_id=eq.${clubs.arcade.id}&product_id=eq.${products.cola.id}&date=eq.${today}`)).json();
+  expect(Number(credited.charge_credit)).toBeGreaterThan(0);
+  expect(Number(credited.charge_credit)).toBeLessThanOrEqual(Number(credited.writeoff_cost));
   await page.goto(`/salaries/employees/${employee}`);
   const owesTile = page.locator('#main-content').getByRole('button', { name: /Owes/ });
   await expect(owesTile).toContainText(uzs(166_000));
@@ -2178,6 +2191,11 @@ test('SAL-010 a history row opens its details with a link to the employee, an ad
   await page.locator('#salary-entry-repaid-from').selectOption('owner');
   await entryForm.getByRole('button', { name: 'Record repayment' }).click();
   await expect.poll(loanRows).toEqual([['payment', 200000, null], ['loan_repayment', 50000, 'owner'], ['loan_repayment', 16000, 'owner']]);
+  // Handed to the owner, a repayment is no salary: no row names a part of it as shortages repaid from salary (SAL-R83).
+  await page.goto(`/salaries/employees/${employee}`);
+  await page.locator('#main-content').getByRole('button', { name: /Owes/ }).click();
+  await expect(page.locator('#salary-transactions').getByRole('button', { name: /^Debt repayment/ }).first()).toBeVisible();
+  expect(await pageText(page)).not.toContain('Of which bar shortages');
   await page.goto('/salaries/employees');
   await expect(loanCard).toContainText(`${uzs(150_000)} UZS`);
   await expect(loanCard).toContainText(`Loans ${uzs(134_000)} UZS · Bar shortages ${uzs(16_000)} UZS`);

@@ -28,6 +28,8 @@ export interface ReportTotalFigure {
   amount: number;
   /** The records behind the figure; leave out when the viewer may not open them. */
   href?: string;
+  /** `StatTileRow` lines under the figure, each opening its own records (what explains it). */
+  rows?: ReactNode;
 }
 
 /**
@@ -95,6 +97,7 @@ export function ReportTotals({ figures, currency, barNote }: {
                 icon={icon}
                 accent={accent}
                 tone={tone === 'signed' ? toneForAmount(figure.amount) : tone}
+                rows={figure.rows}
               />
             );
           })}

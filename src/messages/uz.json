@@ -1419,7 +1419,8 @@
       "supplies": "Sarf materiallari va xo‘jalik mollari",
       "investments": "Investitsiyalar",
       "other": "Boshqa",
-      "shortage": "Kamomad"
+      "shortage": "Kamomad",
+      "salaryRepaidShortages": "Kamomad uchun oyliqdan ushlangan · naqd pulsiz"
     },
     "errors": {
       "unauthorized": "Sessiya muddati tugadi. Qayta kiring va yana urinib ko‘ring.",
@@ -2001,9 +2002,10 @@
     "writeOffsEmpty": "Bu oy bar hisobdan chiqarishlari yo‘q",
     "writeOffsLoss": "Tannarx bo‘yicha zarar",
     "writeOffsChargedTitle": "Xodimlarga yozilgan kamomadlar",
-    "writeOffsCharged": "Yozildi",
-    "writeOffsRecovered": "Qaytdi",
-    "writeOffsStillLost": "Hali yo'qotilgan",
+    "writeOffsCharged": "Xodimlar zimmasiga",
+    "writeOffsLeftInBarCost": "Bar tannarxida qoldi",
+    "writeOffsRecovered": "Hozircha qaytarildi",
+    "writeOffsRecoveredOf": "yozilgan {amount} dan",
     "heroWriteOffs": "Bar hisobdan chiqarishlari",
     "historyFilter": "Qaysi manbadan yechilganini ko‘rsatish",
     "historyEntries": "{count, plural, other {# ta yozuv}}",
@@ -2247,6 +2249,7 @@
     "loanOutstanding": "Qarzi",
     "loanGivenTotal": "Jami berilgan: {amount}",
     "loanRepaidHow": "Qanday qaytariladi",
+    "repaidShortagesPart": "Shundan bar kamomadlari: {amount} · oylik sifatida, naqd pulsiz",
     "loanRepaidFrom": {
       "salary": "Maoshdan ushlab qolindi",
       "owner": "Egasiga berildi"
@@ -3778,6 +3781,7 @@
       "chartDescription": "Barcha xodimlar birga, oxirgi {count} oy.",
       "earnedThisMonth": "{month} uchun hisoblangan",
       "paidThisMonth": "Shu oy to‘langan",
+      "paidRepaidShortages": "Shundan kamomad uchun oyliqdan ushlangan: {amount} · naqd pulsiz",
       "kpiShare": "KPI ulushi",
       "kpiShareHint": "Shu oy hisoblanganidan",
       "composition": "Shu oygi maosh tarkibi",
@@ -3870,13 +3874,21 @@
     "tillHint": "Faqat shu davr emas, 2026-yil 1-iyuldan beri hammasi",
     "tillForDay": "Kun davomida bar kassasiga",
     "tillForDayHint": "Savdo minus shu kuni bar kassasidan to‘langanlar; yig‘ilgan puldan xarajatlar ayirilmaydi",
+    "shortages": {
+      "chargedToStaff": "Xodimlar zimmasiga (kamomadlar)",
+      "chargedToStaffHint": "Xodimlarga yozilgan bar kamomadlari: tannarxdan kelish narxida ayirildi, naqd pul kelmadi",
+      "salaryRepaid": "Kamomad uchun oyliqdan ushlangan · naqd pulsiz",
+      "salaryRepaidHint": "Xodimlar yozilgan kamomadlardan oyliqdan qaytargani: oylik sifatida hisoblanadi, naqd pul harakatlanmadi"
+    },
     "bridge": {
       "title": "Foydadan qoldiqqa",
       "stockNotSold": "Sotib olingan, hali sotilmagan",
       "soldFromEarlierStock": "Avvalgi zaxiradan sotilgan",
       "reservePaidExpenses": "Jamg‘armadan to‘langan bar xarajatlari",
       "collectedPaid": "Yig‘ilgan bar pulidan to‘langan",
-      "reserveNet": "Jamg‘armaga qo‘yilgan"
+      "reserveNet": "Jamg‘armaga qo‘yilgan",
+      "chargedToStaff": "Xodimlarga yozilgan kamomadlar, naqd pulsiz",
+      "salaryRepaidShortages": "Oyliqdan ushlangan kamomadlar, naqd pulsiz"
     },
     "tillBridge": {
       "title": "{period} qoldig‘idan hozirgi kassaga",

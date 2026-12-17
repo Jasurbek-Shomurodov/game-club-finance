@@ -3,6 +3,7 @@ import { toneClasses } from '@/components/PresentationFoundation';
 import { formatCurrency, intlLocaleFor } from '@/lib/formatters';
 import {
   BAR_COST_TARGET,
+  SALARY_REPAID_SHORTAGES_KEY,
   OTHER_CATEGORY,
   type CategoryAmount,
   type IncomeSourceKey,
@@ -114,6 +115,8 @@ const DRILL_COLORS: Record<string, string> = {
   [PAID_FROM_BAR]: chartColors.bar,
   [NO_COMMENT]: chartColors.gray,
   [MORE_PAYMENTS]: chartColors.gray,
+  // Shortages repaid from salary: spent with no cash, muted so no category hue repeats.
+  [SALARY_REPAID_SHORTAGES_KEY]: chartColors.gray,
 };
 
 /**

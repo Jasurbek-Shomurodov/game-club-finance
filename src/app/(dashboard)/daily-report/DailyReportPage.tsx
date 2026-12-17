@@ -24,6 +24,7 @@ import {
   TappableSurface,
 } from '@/components/PresentationFoundation';
 import { ReportTotals } from '@/components/reports/ReportTotals';
+import { ChargedToStaffRow, SalaryRepaidShortagesRow } from '@/components/bar/ShortageChargeRows';
 import { DailyReportSkeleton } from './DailyReportSkeleton';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
@@ -35,7 +36,7 @@ import { PaymentDetails } from '@/components/financial-analysis/PaymentDetails';
 import { canAccessPath } from '@/lib/permissions';
 import { ChevronRight, FileText } from 'lucide-react';
 import type { Expense } from '@/types';
-import { closingStockHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref } from '@/lib/detailLinks';
+import { closingStockHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
 
 export default function DailyReportPage() {
   const t = useTranslations('dailyReport');
@@ -78,16 +79,25 @@ export default function DailyReportPage() {
   const barHref = linkIfAllowed(moneyDetailsHref('bar', day));
   const stockHref = linkIfAllowed(closingStockHref(date));
   const incomeHref = linkIfAllowed(reportsHref(day, { category: 'income' }));
+  const linkTo = (href: string | undefined) => (href ? linkIfAllowed(href) : undefined);
+  // Why profit is not sales - cost - expenses (DR-R33, DR-R34): shortages charged to staff took
+  // their cost off the bar's, and what staff repaid of them from salary is salary with no cash.
+  const chargedRow = reportTotals.barChargedToStaff > 0
+    ? <ChargedToStaffRow amount={reportTotals.barChargedToStaff} href={linkTo(chargedToStaffHref(day, businessToday.slice(0, 7), role === 'owner'))} />
+    : undefined;
+  const repaidRow = (amount: number) => (amount > 0
+    ? <SalaryRepaidShortagesRow amount={amount} href={linkIfAllowed(salaryHistoryHref())} />
+    : undefined);
   const totalFigures = {
     manualIncome: { href: incomeHref, label: t('manualIncome'), amount: manualIncome },
     // Debt income is new debt principal, not payments: it opens the debts added that day.
     debtIncome: { href: linkIfAllowed(debtsHref(day)), label: t('debtIncome'), amount: debtIncome },
-    gameClubExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'game_club' })), label: t('gameClubExpenses'), amount: reportTotals.gameClubExpenses },
+    gameClubExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'game_club' })), label: t('gameClubExpenses'), amount: reportTotals.gameClubExpenses, rows: repaidRow(reportTotals.gameClubSalaryRepaidShortages) },
     gameClubProfit: { href: profitHref, label: t('gameClubProfit'), amount: reportTotals.gameClubProfit },
     barSales: { href: stockHref, label: t('barSales'), amount: reportTotals.barSales },
     // Goods cost is part of the bar's profit, which Financial Analysis breaks down.
-    costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: reportTotals.barCost },
-    barExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: reportTotals.barExpenses },
+    costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: reportTotals.barCost, rows: chargedRow },
+    barExpenses: { href: linkIfAllowed(reportsHref(day, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: reportTotals.barExpenses, rows: repaidRow(reportTotals.barSalaryRepaidShortages) },
     barProfit: { href: profitHref, label: tb('profit'), amount: reportTotals.barProfit },
     inventoryPurchases: { href: barHref, label: t('inventoryPurchases'), amount: reportTotals.stockPurchaseCost },
     barCashLeft: { href: barHref, label: capitalizeFirst(tb('leftForPeriod', { period: formatPeriodName(date, date, locale) }), locale), amount: reportTotals.barCashLeft },

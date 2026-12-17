@@ -324,9 +324,10 @@ describe('buildDailyFinanceTelegramReport shortages charged to employees (215)',
       line,
     ]);
     // Every charge read is the club's, through the service client's plain table reads; the month's
-    // salaries add one read each of salary_employees and salary_entries (D1).
+    // salaries add one read each of salary_employees and salary_entries (D1), and the shortages repaid
+    // from salary one of salary_entries (none here are repayments, so no second read).
     const chargeReads = queries.filter((query) => query.table.startsWith('stock_shortage_charge') || query.table.startsWith('salary_'));
-    expect(chargeReads.length).toBe(7);
+    expect(chargeReads.length).toBe(8);
     expect(chargeReads.every((query) => query.filters.includes('club_id=club'))).toBe(true);
     expect(queries).toContainEqual(expect.objectContaining({ table: 'salary_entries', filters: expect.arrayContaining(['deleted_at is null']) }));
   });

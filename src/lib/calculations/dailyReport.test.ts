@@ -1,12 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateManualIncome,
-  calculateFinancialReportTotals,
+  calculateFinancialReportTotals as calculateFinancialReportTotalsOf,
   sumDebtIncome,
+  type FinancialReportInput,
 } from './dailyReport';
 import { calculateDashboardTotals } from './dashboardMetrics';
 import { buildBarMoneyDetailRows } from './moneyDetails';
 import type { ReserveMove } from './reserveMoves';
+
+/** These cases have no shortage repaid from salary unless they say so. */
+const calculateFinancialReportTotals = (input: Omit<FinancialReportInput, 'shortageSalaryRows'> & Partial<Pick<FinancialReportInput, 'shortageSalaryRows'>>) => (
+  calculateFinancialReportTotalsOf({ shortageSalaryRows: [], ...input })
+);
 
 describe('calculateManualIncome', () => {
   it('sums game club payment method fields', () => {
@@ -54,6 +60,9 @@ describe('calculateFinancialReportTotals', () => {
       barGrossProfit: 0,
       barSales: 100000,
       barCost: 37500,
+      barChargedToStaff: 0,
+      barSalaryRepaidShortages: 0,
+      gameClubSalaryRepaidShortages: 0,
       stockPurchaseCost: 40000,
       barExpenses: 10000,
       gameClubExpenses: 50000,
@@ -226,12 +235,47 @@ describe('report totals with incomplete rows', () => {
       barGrossProfit: 0,
       barSales: 120_000,
       barCost: 40_000,
+      barChargedToStaff: 0,
+      barSalaryRepaidShortages: 0,
+      gameClubSalaryRepaidShortages: 0,
       stockPurchaseCost: 30_000,
       barExpenses: 70_000,
       gameClubExpenses: 75_000,
       barCashLeft: 20_000, // 120 000 sales − 30 000 purchases − 70 000 bar expenses
       gameClubProfit: 425_000, // 500 000 − 75 000
       barProfit: 10_000, // 120 000 − 40 000 cost of goods − 70 000
+    });
+  });
+});
+
+describe('report totals with shortages charged to staff (228)', () => {
+  it('shows the credit already in the saved cost, and takes repaid shortages off each side\'s profit, never cash left', () => {
+    const base = {
+      manualIncome: 500_000,
+      // 60 000 of write-offs at cost, 25 000 of it charged to staff: the saved cost is net.
+      stockRows: [{ bar_income: 120_000, bar_cost: 75_000, charge_credit: 25_000 }],
+      purchaseRows: [],
+      expenseRows: [{ amount: 10_000, payment_source: 'bar' as const }],
+    };
+    const without = calculateFinancialReportTotals(base);
+    const totals = calculateFinancialReportTotals({
+      ...base,
+      shortageSalaryRows: [
+        { amount: 15_000, payment_source: 'bar' },
+        { amount: 4_000, payment_source: 'game_club' },
+      ],
+    });
+    expect(without).toMatchObject({ barCost: 75_000, barChargedToStaff: 25_000, barProfit: 35_000 });
+    expect(totals).toMatchObject({
+      barCost: 75_000,
+      barChargedToStaff: 25_000,
+      barSalaryRepaidShortages: 15_000,
+      gameClubSalaryRepaidShortages: 4_000,
+      barProfit: 20_000,
+      gameClubProfit: without.gameClubProfit - 4_000,
+      gameClubExpenses: without.gameClubExpenses,
+      barExpenses: without.barExpenses,
+      barCashLeft: without.barCashLeft,
     });
   });
 });

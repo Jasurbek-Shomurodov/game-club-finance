@@ -8,6 +8,7 @@ import {
   type FinancialReportStockRow,
 } from './dailyReport';
 import type { ReserveMove } from './reserveMoves';
+import type { ShortageSalaryRow } from './shortageCharges';
 import { roundMoney } from './roundMoney';
 
 /**
@@ -43,7 +44,14 @@ export interface MonthlyReportDay {
   gameClubIncome: number;
   gameClubExpenses: number;
   gameClubProfit: number;
+  /** Net of what shortages charged to staff brought back (`barChargedToStaff`). */
   barCost: number;
+  /** What bar shortages charged to staff took off `barCost` (the stock rows' `charge_credit`). */
+  barChargedToStaff: number;
+  /** Shortages repaid from salaries the bar pays: in `barProfit`, no cash. */
+  barSalaryRepaidShortages: number;
+  /** Shortages repaid from salaries the Game Club pays: in `gameClubProfit`, no cash. */
+  gameClubSalaryRepaidShortages: number;
   stockPurchaseCost: number;
   barExpenses: number;
   barCashLeft: number;
@@ -67,6 +75,9 @@ const EMPTY_TOTALS: MonthlyReportTotals = {
   gameClubExpenses: 0,
   gameClubProfit: 0,
   barCost: 0,
+  barChargedToStaff: 0,
+  barSalaryRepaidShortages: 0,
+  gameClubSalaryRepaidShortages: 0,
   stockPurchaseCost: 0,
   barExpenses: 0,
   barCashLeft: 0,
@@ -91,9 +102,10 @@ interface RowsByDate {
   expenses: Map<string, (FinancialReportExpenseRow & Dated)[]>;
   debts: Map<string, (Dated & { amount: number })[]>;
   barReserve: Map<string, ReserveMove[]>;
+  repaidShortages: Map<string, ShortageSalaryRow[]>;
 }
 
-function groupMonthlyReportRows(data: MonthlyReportRows, reserveMoves: readonly ReserveMove[]): RowsByDate {
+function groupMonthlyReportRows(data: MonthlyReportRows, reserveMoves: readonly ReserveMove[], shortageSalaryRows: readonly ShortageSalaryRow[]): RowsByDate {
   return {
     cash: groupRowsByDate(data.cashRows),
     stock: groupRowsByDate(data.stockTotalRows),
@@ -101,6 +113,7 @@ function groupMonthlyReportRows(data: MonthlyReportRows, reserveMoves: readonly 
     expenses: groupRowsByDate(data.expenseRows),
     debts: groupRowsByDate(data.debtRows),
     barReserve: groupRowsByDate(reserveMoves.filter((move) => move.source === 'bar')),
+    repaidShortages: groupRowsByDate(shortageSalaryRows),
   };
 }
 
@@ -119,6 +132,9 @@ function pickFigures(totals: ReturnType<typeof calculateFinancialReportTotals>):
     gameClubExpenses: totals.gameClubExpenses,
     gameClubProfit: totals.gameClubProfit,
     barCost: totals.barCost,
+    barChargedToStaff: totals.barChargedToStaff,
+    barSalaryRepaidShortages: totals.barSalaryRepaidShortages,
+    gameClubSalaryRepaidShortages: totals.gameClubSalaryRepaidShortages,
     stockPurchaseCost: totals.stockPurchaseCost,
     barExpenses: totals.barExpenses,
     barCashLeft: totals.barCashLeft,
@@ -139,6 +155,7 @@ function buildMonthlyReportDays(byDate: RowsByDate): MonthlyReportDay[] {
     ...byDate.expenses.keys(),
     ...byDate.debts.keys(),
     ...byDate.barReserve.keys(),
+    ...byDate.repaidShortages.keys(),
   ]);
   const dates = Array.from(datesSet).sort().reverse();
 
@@ -152,6 +169,7 @@ function buildMonthlyReportDays(byDate: RowsByDate): MonthlyReportDay[] {
       purchaseRows: byDate.purchases.get(date) ?? [],
       expenseRows: byDate.expenses.get(date) ?? [],
       reserveMoves: byDate.barReserve.get(date) ?? [],
+      shortageSalaryRows: byDate.repaidShortages.get(date) ?? [],
     });
     const { barSales, ...rest } = pickFigures(totals);
     return { date, manualIncome, barSales, debtIncome, ...rest };
@@ -175,14 +193,19 @@ function buildMonthlyReportTotals(data: MonthlyReportRows, byDate: RowsByDate): 
     purchaseRows: data.purchaseRows,
     expenseRows: data.expenseRows,
     reserveMoves: [...byDate.barReserve.values()].flat(),
+    shortageSalaryRows: [...byDate.repaidShortages.values()].flat(),
   });
   const { barSales, ...rest } = pickFigures(totals);
   return { manualIncome, barSales, debtIncome, ...rest };
 }
 
 /** The period's day rows and its totals. */
-export function buildMonthlyReport(data: MonthlyReportRows, reserveMoves: readonly ReserveMove[]): MonthlyReport {
-  const byDate = groupMonthlyReportRows(data, reserveMoves);
+export function buildMonthlyReport(
+  data: MonthlyReportRows,
+  reserveMoves: readonly ReserveMove[],
+  shortageSalaryRows: readonly ShortageSalaryRow[],
+): MonthlyReport {
+  const byDate = groupMonthlyReportRows(data, reserveMoves, shortageSalaryRows);
   const days = buildMonthlyReportDays(byDate);
   return { days, totals: buildMonthlyReportTotals(data, byDate) };
 }

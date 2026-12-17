@@ -1216,12 +1216,12 @@ describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)'
       purchaseRows: ['2026-11-01', '2026-11-02'].map((date) => ({ date, quantity: 1, cost_price: 1_000.7549, comment: null })),
       expenseRows: [],
     };
-    const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows);
+    const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows, [], []);
     const headline = summarizeMoneyDetailRows(details.rows, undefined, details.totals).moneyLeft;
     expect(details.rows.map((row) => row.moneyLeft)).toEqual([999.25, 999.25]);
     expect(headline).toBe(1_998.49);
-    expect(headline).toBe(buildClubMoney({ collected: 0, ...twoDays }).barMoneyLeft);
-    expect(headline).toBe(buildBarSummary(twoDays).moneyLeft);
+    expect(headline).toBe(buildClubMoney({ collected: 0, ...twoDays, shortageSalaryRows: [] }).barMoneyLeft);
+    expect(headline).toBe(buildBarSummary({ ...twoDays, shortageSalaryRows: [] }).moneyLeft);
   });
 
   it('"In the bar till now" is loadBarSummary\'s on Reports and the bar money details page', () => {

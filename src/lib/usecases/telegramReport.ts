@@ -19,7 +19,8 @@ import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
-import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
+import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
+import { fetchShortageChargesOfDay, fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
 import type {
   DailyFinanceGiveawayRow,
   DailyFinanceReportDebtPaymentRow,
@@ -344,6 +345,8 @@ export interface DailyFinanceReportReads {
   shortageCharges: DailyFinanceShortageCharges | null;
   internetPaymentDay: number | null;
   reserveMoves: ReserveMove[];
+  /** Shortages repaid from salary from `windowFrom` through the report date: each side's profit, no cash. */
+  shortageSalaryRows: ShortageSalaryRow[];
   monthExchangeRows: MoneyExchangeRow[];
   withdrawalRows: DailyFinanceWithdrawalRow[] | undefined;
   /** The club's business date at `now`; null when its start hour cannot be read. */
@@ -377,7 +380,7 @@ export async function loadDailyFinanceReportReads(
   const inventoryProductsPromise = getInventoryProductRows(supabase, clubId);
   // The money checks' current day and the warehouse value's deletion days both use it.
   const businessDayStartHourPromise = getClubBusinessDayStartHourOrNull(supabase, clubId);
-  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
+  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, shortageSalaryRows, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
     fetchClubName(supabase, clubId),
     fetchReportWindowLedgers(supabase, clubId, { from: windowFrom, incomeFrom, to: businessDate }),
     // Debts that can affect the report: those recorded in the comparison window
@@ -390,6 +393,8 @@ export async function loadDailyFinanceReportReads(
     getShortageChargesOfDay(supabase, clubId, businessDate),
     getInternetPaymentDay(supabase, clubId),
     fetchReserveMoves(supabase, clubId, windowFrom, businessDate),
+    // A failed read fails the report, as a ledger does: profit would otherwise count a shortage twice.
+    fetchShortageSalaryRows(supabase, clubId, windowFrom, businessDate),
     fetchMoneyExchanges(supabase, clubId, monthStart, businessDate),
     getMonthWithdrawalRows(supabase, clubId, monthStart),
     getCurrentBusinessDateOrNull(businessDayStartHourPromise, now),
@@ -439,6 +444,7 @@ export async function loadDailyFinanceReportReads(
     shortageCharges,
     internetPaymentDay,
     reserveMoves,
+    shortageSalaryRows,
     monthExchangeRows,
     withdrawalRows,
     currentBusinessDate,

@@ -1,6 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { loadDailyCashSummary } from './dailyCashSummary';
+
+// The shortages repaid from salary are their own read (`fetchShortageSalaryRows`, tested with it).
+const repaid = vi.hoisted(() => ({ rows: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []) }));
+vi.mock('./shortageCharges', () => ({ fetchShortageSalaryRows: repaid.rows }));
 import { calculateFinancialReportTotals } from '../calculations/dailyReport';
 import { canReadFinanceReportSnapshot, canReadFinancialTotals, FINANCE_REPORT_SNAPSHOT_FEATURES } from '../permissions';
 import { readFileSync } from 'node:fs';
@@ -102,4 +106,16 @@ it('names the features get_finance_report_snapshot accepts', () => {
   expect(check?.[1].replace(/['\s]/g, '').split(',')).toEqual([...FINANCE_REPORT_SNAPSHOT_FEATURES]);
   for (const feature of FINANCE_REPORT_SNAPSHOT_FEATURES) expect(canReadFinanceReportSnapshot('admin', [feature])).toBe(true);
   expect(canReadFinanceReportSnapshot('owner', null)).toBe(true);
+});
+
+it('reads the day\'s shortages repaid from salary only with the profit inputs: they lower profit, never cash left', async () => {
+  const { db } = database();
+  repaid.rows.mockClear();
+  await loadDailyCashSummary(db, 'club-a', '2026-09-26', false);
+  expect(repaid.rows).not.toHaveBeenCalled();
+  repaid.rows.mockResolvedValueOnce([{ date: '2026-09-26', amount: 30_000, payment_source: 'bar' }]);
+  const summary = await loadDailyCashSummary(db, 'club-a', '2026-09-26', true);
+  expect(repaid.rows).toHaveBeenCalledWith(db, 'club-a', '2026-09-26', '2026-09-26');
+  const totals = calculateFinancialReportTotals({ ...summary, manualIncome: 1000000 });
+  expect(totals).toMatchObject({ barSalaryRepaidShortages: 30000, barProfit: 120000, barCashLeft: 250000 });
 });

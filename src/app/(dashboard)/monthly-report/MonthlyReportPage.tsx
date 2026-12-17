@@ -18,6 +18,7 @@ import {
   SkeletonStatus,
 } from '@/components/PresentationFoundation';
 import { ReportTotals } from '@/components/reports/ReportTotals';
+import { ChargedToStaffRow, SalaryRepaidShortagesRow } from '@/components/bar/ShortageChargeRows';
 import { MonthlyReportSkeleton } from './MonthlyReportSkeleton';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { monthRange, yearMonthParam } from '@/lib/utils';
@@ -30,7 +31,7 @@ import type { MonthlyReportTotals } from '@/lib/calculations/monthlyReport';
 import { BarChart2 } from 'lucide-react';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
-import { dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, rangeThrough, reportsHref } from '@/lib/detailLinks';
+import { dailyReportHref, debtsHref, financialAnalysisHref, moneyDetailsHref, rangeThrough, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
 
 export default function MonthlyReportPage() {
   const t = useTranslations('monthlyReport');
@@ -108,17 +109,27 @@ export default function MonthlyReportPage() {
   const barHref = linkIfAllowed(moneyDetailsHref('bar', monthBounds));
   // Profit is accounting profit: Financial Analysis of the month explains it, not the cash-left pages.
   const profitHref = linkIfAllowed(financialAnalysisHref(month));
+  // Write-offs in the running month, that month's write-offs on Reports (owner) for a past one.
+  const chargedHref = chargedToStaffHref(monthBounds, businessYearMonth, role === 'owner');
+  // Why profit is not sales - cost - expenses (MR-R30, MR-R31): shortages charged to staff took
+  // their cost off the bar's, and what staff repaid of them from salary is salary with no cash.
+  const chargedRow = totals.barChargedToStaff > 0
+    ? <ChargedToStaffRow amount={totals.barChargedToStaff} href={chargedHref ? linkIfAllowed(chargedHref) : undefined} />
+    : undefined;
+  const repaidRow = (amount: number) => (amount > 0
+    ? <SalaryRepaidShortagesRow amount={amount} href={linkIfAllowed(salaryHistoryHref())} />
+    : undefined);
   const totalFigures = {
     // Game Club income in its two parts, as on the daily report: each opens its own records.
     manualIncome: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'income' })), label: t('manualIncome'), amount: totals.manualIncome },
     // New debt principal, not payments: the debts added in the month.
     debtIncome: { href: linkIfAllowed(debtsHref(monthBounds)), label: t('debtIncome'), amount: totals.debtIncome },
-    gameClubExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'game_club' })), label: t('gameClubExpenses'), amount: totals.gameClubExpenses },
+    gameClubExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'game_club' })), label: t('gameClubExpenses'), amount: totals.gameClubExpenses, rows: repaidRow(totals.gameClubSalaryRepaidShortages) },
     gameClubProfit: { href: profitHref, label: t('gameClubProfit'), amount: totals.gameClubProfit },
     barSales: { href: barHref, label: t('barSales'), amount: totals.barSales },
     // Goods cost is part of the bar's profit, which Financial Analysis breaks down; bar money details show cash, not it.
-    costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: totals.barCost },
-    barExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: totals.barExpenses },
+    costOfGoodsSold: { href: profitHref, label: t('costOfGoodsSold'), amount: totals.barCost, rows: chargedRow },
+    barExpenses: { href: linkIfAllowed(reportsHref(monthBounds, { category: 'expense', source: 'bar' })), label: t('barExpenses'), amount: totals.barExpenses, rows: repaidRow(totals.barSalaryRepaidShortages) },
     barProfit: { href: profitHref, label: tb('profit'), amount: totals.barProfit },
     inventoryPurchases: { href: barHref, label: t('inventoryPurchases'), amount: totals.stockPurchaseCost },
     barCashLeft: { href: barHref, label: capitalizeFirst(tb('leftForPeriod', { period: formatYearMonth(month, locale) }), locale), amount: totals.barCashLeft },

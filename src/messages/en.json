@@ -1419,7 +1419,8 @@
       "supplies": "Supplies & household goods",
       "investments": "Investments",
       "other": "Other",
-      "shortage": "Cash shortage"
+      "shortage": "Cash shortage",
+      "salaryRepaidShortages": "Repaid from salary (shortages) · no cash"
     },
     "errors": {
       "unauthorized": "Your session has expired. Sign in again and retry.",
@@ -2001,9 +2002,10 @@
     "writeOffsEmpty": "No bar write-offs this month",
     "writeOffsLoss": "Loss at cost",
     "writeOffsChargedTitle": "Shortages charged to staff",
-    "writeOffsCharged": "Charged",
-    "writeOffsRecovered": "Recovered",
-    "writeOffsStillLost": "Still lost",
+    "writeOffsCharged": "Charged to staff",
+    "writeOffsLeftInBarCost": "Left in bar cost",
+    "writeOffsRecovered": "Repaid so far",
+    "writeOffsRecoveredOf": "of {amount} charged",
     "heroWriteOffs": "Bar write-offs",
     "historyFilter": "Show withdrawals from",
     "historyEntries": "{count, plural, one {# entry} other {# entries}}",
@@ -2247,6 +2249,7 @@
     "loanOutstanding": "Owes",
     "loanGivenTotal": "Lent in total: {amount}",
     "loanRepaidHow": "How it is paid back",
+    "repaidShortagesPart": "Of which bar shortages: {amount} · counted as salary, no cash",
     "loanRepaidFrom": {
       "salary": "Taken from salary",
       "owner": "Handed to the owner"
@@ -3778,6 +3781,7 @@
       "chartDescription": "Every employee together, the last {count} months.",
       "earnedThisMonth": "Earned in {month}",
       "paidThisMonth": "Paid this month",
+      "paidRepaidShortages": "Of which shortages repaid from salary: {amount} · no cash",
       "kpiShare": "KPI share",
       "kpiShareHint": "Of this month's earned pay",
       "composition": "This month's pay",
@@ -3870,13 +3874,21 @@
     "tillHint": "Everything since 1 July 2026, not only this period",
     "tillForDay": "Bar till for the day",
     "tillForDayHint": "Sales minus what bar cash paid that day; spending from collected money is left out",
+    "shortages": {
+      "chargedToStaff": "Charged to staff (shortages)",
+      "chargedToStaffHint": "Bar shortages charged to staff: taken off bar cost at cost, no cash came in",
+      "salaryRepaid": "Repaid from salary (shortages) · no cash",
+      "salaryRepaidHint": "What staff paid back of charged shortages from their salary: counted as salary, no cash moved"
+    },
     "bridge": {
       "title": "From profit to money left",
       "stockNotSold": "Stock bought, not sold yet",
       "soldFromEarlierStock": "Sold from earlier stock",
       "reservePaidExpenses": "Bar expenses the reserve paid",
       "collectedPaid": "Paid from collected bar money",
-      "reserveNet": "Put into the reserve"
+      "reserveNet": "Put into the reserve",
+      "chargedToStaff": "Shortages charged to staff, no cash in",
+      "salaryRepaidShortages": "Shortages repaid from salary, no cash out"
     },
     "tillBridge": {
       "title": "From bar left for {period} to the till now",

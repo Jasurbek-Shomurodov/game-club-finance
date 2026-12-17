@@ -53,6 +53,19 @@ describe('tappable cards', () => {
     expect(html).toContain('pl-3');
   });
 
+  it('moves a metric card\'s own link to its head when its rows open things of their own', () => {
+    const html = render(
+      <MetricCard label="Cost of goods" value="75 000" href="/financial-analysis" rows={<StatTileRow label="Charged to staff" value="−25 000" href="/write-offs" />} />,
+    );
+    // A box, not a link: the head links to the figure's records and the row to its own, side by side.
+    expect(html).toMatch(/^<div /);
+    expect(html).toContain('href="/financial-analysis"');
+    expect(html).toContain('href="/write-offs"');
+    expect(html).not.toMatch(/<a[^>]*href="\/financial-analysis"(?:(?!<\/a>)[\s\S])*<a /);
+    // Without rows the card stays one link.
+    expect(render(<MetricCard label="Cost of goods" value="75 000" href="/financial-analysis" />)).toMatch(/^<a /);
+  });
+
   it('colours a tile\'s or a line\'s icon with its accent and leaves the figure in its own tone', () => {
     const tile = render(<StatTile label="Collected" value="2 867 000" icon={PackageMinus} accent="success" />);
     expect(tile).toMatch(/<svg[^>]*class="[^"]*text-success-600/);

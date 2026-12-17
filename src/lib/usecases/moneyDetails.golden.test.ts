@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   buildBarMoneyDetailRows,
@@ -15,6 +15,13 @@ import { fetchAllRows } from '@/lib/supabase/pagination';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import { loadBarMoneyDetails, loadGameClubMoneyDetails } from './moneyDetails';
 import { standIn, type Failure, type Read, type Row } from './__tests__/loggingSupabase';
+
+// Shortages repaid from salary came after the oracle: none here, so its reads stay the oracle's
+// (the read is `fetchShortageSalaryRows`'s own test; the figures, agreement.test.ts).
+vi.mock('@/lib/supabase/shortageCharges', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/supabase/shortageCharges')>(),
+  fetchShortageSalaryRows: async () => [],
+}));
 
 /**
  * Golden test for the money-details reads moving into a repository and a use

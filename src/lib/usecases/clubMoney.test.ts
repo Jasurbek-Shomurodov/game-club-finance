@@ -6,6 +6,11 @@ import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import { EMPTY_DAILY_REPORT, EMPTY_MONTHLY_REPORT, loadDailyReport, loadMonthlyReport } from './clubMoney';
 
+// The shortages repaid from salary are their own read (`fetchShortageSalaryRows`, tested with it).
+const repaid = vi.hoisted(() => ({ rows: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []) }));
+vi.mock('@/lib/supabase/shortageCharges', () => ({ fetchShortageSalaryRows: repaid.rows }));
+const REPAID = [{ date: '2026-11-02', amount: 30_000, payment_source: 'bar' as const }];
+
 /**
  * The day and month report use case: the two reads the pages made themselves
  * (the report snapshot and the reserve moves), started together, then the
@@ -88,12 +93,23 @@ describe('loadDailyReport', () => {
     const { db } = answeringDb(ANSWERS);
     const { rows, reserveMoves } = await oldPageReads(db, '2026-11-02', '2026-11-02', 'day');
     const report = await loadDailyReport(db, 'club-1', '2026-11-02');
-    expect(report).toStrictEqual(buildDailyReport(rows, reserveMoves));
+    expect(report).toStrictEqual(buildDailyReport(rows, reserveMoves, []));
     // Products in their configured order, expenses in the order they were recorded (the reader's sort).
     expect(report.stockCounts.map((row) => row.product_name)).toEqual(['Cola', 'Chips']);
     expect(report.expenses.map((row) => row.id)).toEqual(['e1', 'e2']);
     // The bar's 40 000 into the reserve comes off its cash left.
-    expect(report.totals.barCashLeft).toBe(buildDailyReport(rows, []).totals.barCashLeft - 40_000);
+    expect(report.totals.barCashLeft).toBe(buildDailyReport(rows, [], []).totals.barCashLeft - 40_000);
+  });
+
+  it("reads the day's shortages repaid from salary: they lower bar profit, never its cash left", async () => {
+    const { db } = answeringDb(ANSWERS);
+    repaid.rows.mockResolvedValueOnce(REPAID);
+    const report = await loadDailyReport(db, 'club-1', '2026-11-02');
+    expect(repaid.rows).toHaveBeenLastCalledWith(db, 'club-1', '2026-11-02', '2026-11-02');
+    const without = buildDailyReport((await oldPageReads(db, '2026-11-02', '2026-11-02', 'day')).rows, report.reserveMoves, []);
+    expect(report.totals.barSalaryRepaidShortages).toBe(30_000);
+    expect(report.totals.barProfit).toBeCloseTo(without.totals.barProfit - 30_000, 6);
+    expect(report.totals.barCashLeft).toBe(without.totals.barCashLeft);
   });
 
   it('throws when the report rows cannot be read, with the database message', async () => {
@@ -132,7 +148,7 @@ describe('loadMonthlyReport', () => {
   it('returns what the old page computed from the same reads', async () => {
     const { db } = answeringDb(ANSWERS);
     const { rows, reserveMoves } = await oldPageReads(db, '2026-11-01', '2026-11-30', 'range');
-    expect(await loadMonthlyReport(db, 'club-1', { from: '2026-11-01', to: '2026-11-30' })).toStrictEqual(buildMonthlyReport(rows, reserveMoves));
+    expect(await loadMonthlyReport(db, 'club-1', { from: '2026-11-01', to: '2026-11-30' })).toStrictEqual(buildMonthlyReport(rows, reserveMoves, []));
   });
 
   it('throws when the report rows cannot be read', async () => {

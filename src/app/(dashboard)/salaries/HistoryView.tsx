@@ -236,6 +236,10 @@ export function HistoryView({
                         </span>
                       )}
                       {entry.loan_repaid_from && <span className="mt-1 block text-xs text-gray-500">{t(`loanRepaidFrom.${entry.loan_repaid_from}`)}</span>}
+                      {/* The part that paid back bar shortages is salary with no cash (SAL-R83). */}
+                      {!entry.deleted_at && (history.shortageRepaidByEntry[entry.id] ?? 0) > 0 && (
+                        <span className="mt-1 block text-xs text-gray-500">{t('repaidShortagesPart', { amount: currency(history.shortageRepaidByEntry[entry.id]) })}</span>
+                      )}
                       {entry.comment && <span className="mt-1.5 block hyphens-auto whitespace-pre-line break-words text-gray-600">{entry.comment}</span>}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">

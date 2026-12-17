@@ -275,9 +275,10 @@ export async function fetchStockWriteOffRows(
   clubId: string,
   { from, to }: { from: string; to: string },
 ): Promise<StockWriteOffCountRow[] | null> {
-  const { data, error } = await fetchAllRows<StockWriteOffCountRow>(() => supabase
+  // With each row's charge credit (228): what shortages charged to staff took off bar cost.
+  const read = (columns: string) => fetchAllRows<StockWriteOffCountRow>(() => supabase
     .from('daily_stock_counts')
-    .select('date,product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
+    .select(columns)
     .eq('club_id', clubId)
     .gte('date', from)
     .lte('date', to)
@@ -285,6 +286,10 @@ export async function fetchStockWriteOffRows(
     .order('date', { ascending: false })
     .order('product_id', { ascending: true })
     .returns<StockWriteOffCountRow[]>());
+  const withCredit = await read('date,product_id,adjustment_quantity,adjustment_reason,cost_price,charge_credit,products(name)');
+  const { data, error } = isMissingDatabaseColumn(withCredit.error, 'charge_credit')
+    ? await read('date,product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
+    : withCredit;
   if (error) throw error;
   return data;
 }

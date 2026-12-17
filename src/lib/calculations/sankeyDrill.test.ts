@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExpenseRow } from './dashboardMetrics';
-import { BAR_COST_TARGET, OTHER_CATEGORY, buildFinancialAnalysis, type AnalysisLedgers } from './financialAnalysis';
+import { BAR_COST_TARGET, OTHER_CATEGORY, SALARY_REPAID_SHORTAGES_KEY, buildFinancialAnalysis, type AnalysisLedgers } from './financialAnalysis';
 import {
   BAR_LEFT,
   GAME_CLUB_LEFT,
@@ -71,6 +71,23 @@ describe('sankey drill-downs', () => {
     expect(total(sankey.sources)).toBe(total(sankey.targets));
     expect(sankey.targets.find((node) => node.key === BAR_LEFT)?.amount).toBe(analysis.totals.barProfit);
     expect(sankey.targets.find((node) => node.key === BAR_LEFT)?.open).toBeUndefined();
+  });
+
+  it('draws shortages repaid from salary as each side\'s own node, never folded into cash salary (FA-R43)', () => {
+    const withRepaid: AnalysisLedgers = {
+      ...ledgers,
+      shortageSalaryRows: [
+        { date: '2026-09-02', amount: 2_000, payment_source: 'bar' },
+        { date: '2026-09-02', amount: 8_000, payment_source: 'game_club' },
+      ],
+    };
+    const bar = buildDrillSankey({ kind: 'bar' }, withRepaid);
+    expect(amounts(bar.targets)).toEqual({ [BAR_COST_TARGET]: 30_000, supplies: 10_000, rent: 4_000, [SALARY_REPAID_SHORTAGES_KEY]: 2_000, [BAR_LEFT]: 4_000 });
+    expect(total(bar.sources)).toBe(total(bar.targets));
+    const gameClub = buildDrillSankey({ kind: 'gameClub' }, withRepaid);
+    expect(amounts(gameClub.targets)).toEqual({ rent: 60_000, salary: 30_000, [SALARY_REPAID_SHORTAGES_KEY]: 8_000, [GAME_CLUB_LEFT]: 200_000 });
+    // No payments lie behind it, so it opens nothing.
+    expect(gameClub.targets.find((node) => node.key === SALARY_REPAID_SHORTAGES_KEY)?.open).toBeUndefined();
   });
 
   it('covers a bar loss with a shortfall instead of game club money', () => {

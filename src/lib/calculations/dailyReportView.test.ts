@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { calculateFinancialReportTotals, calculateManualIncome, sumDebtIncome } from './dailyReport';
-import { buildDailyReport } from './dailyReportView';
+import { buildDailyReport as buildDailyReportOf, type DailyReportRows } from './dailyReportView';
 import type { ReserveMove } from './reserveMoves';
 import type { FinanceReportRows, FinanceStockCountRow } from '@/lib/supabase/financeReportSnapshot';
 import type { DailyCashEntry, Expense, StockPurchase } from '@/types';
+
+/** These days have no shortage repaid from salary (the old page had none to read). */
+const buildDailyReport = <R extends DailyReportRows>(rows: R, reserveMoves: ReserveMove[]) => buildDailyReportOf(rows, reserveMoves, []);
 
 /**
  * Golden test for the Daily Report's figures moving out of the page
@@ -48,12 +51,14 @@ function oldDailyReport(data: FinanceReportRows, reserveMoves: ReserveMove[]) {
     purchaseRows: stockPurchases,
     expenseRows: expenses,
     reserveMoves,
+    shortageSalaryRows: [],
   });
 
   // A bar reserve move alone still changes the day's bar cash left.
   const hasBarReserveMove = reserveMoves.some((move) => move.source === 'bar');
   const hasData = cashEntry !== null || stockCounts.length > 0 || stockPurchases.length > 0 || expenses.length > 0 || debtIncome > 0 || hasBarReserveMove;
-  return { ...loaded, manualIncome, totals: reportTotals, hasData };
+  // The day's shortages repaid from salary (228) came after this page: none here.
+  return { ...loaded, shortageSalaryRows: [], manualIncome, totals: reportTotals, hasData };
 }
 
 // --- Days to compare on. ---

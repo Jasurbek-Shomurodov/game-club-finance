@@ -221,6 +221,22 @@ describe('buildMonthForecast', () => {
     expect(forecast.days[30].gameClubLastMonth).toBeNull();
   });
 
+  it('counts shortages repaid from salary once, like a bill, in each side\'s projected profit (228)', () => {
+    const withRepaid: AnalysisLedgers = {
+      ...ledgers,
+      shortageSalaryRows: [
+        { date: '2026-10-03', amount: 2_000, payment_source: 'bar' },
+        { date: '2026-10-03', amount: 3_000, payment_source: 'game_club' },
+      ],
+    };
+    const plain = buildMonthForecast('2026-10-06', ledgers);
+    const forecast = buildMonthForecast('2026-10-06', withRepaid);
+    expect(forecast.bar.profitToDate).toBe(plain.bar.profitToDate - 2_000);
+    expect(forecast.bar.projectedProfit).toBe((plain.bar.projectedProfit ?? 0) - 2_000);
+    expect(forecast.gameClub.profitToDate).toBe(plain.gameClub.profitToDate - 3_000);
+    expect(forecast.gameClub.projectedProfit).toBe((plain.gameClub.projectedProfit ?? 0) - 3_000);
+  });
+
   it('forecasts PlayStation money on its own, over the Game Club days counted', () => {
     const forecast = buildMonthForecast('2026-10-06', ledgers);
     // 10 000 on 5 Oct; the Game Club has 5 days counted, so 2 000 a day over 31 days.

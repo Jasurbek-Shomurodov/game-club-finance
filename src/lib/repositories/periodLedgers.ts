@@ -218,6 +218,8 @@ export interface ReportWindowLedgerResults {
   debtPayments: PagedQueryResult<DebtPaymentValueRow>;
 }
 
+const STOCK_WINDOW_COLUMNS = 'product_id,date,bar_income,bar_profit,bar_cost,sold_quantity,closing_stock,cost_price,products(tracks_inventory,deleted_at)';
+
 /**
  * The report's five ledgers, each read once (every page of it) through `to`:
  * daily cash and stock counts from `incomeFrom`, stock purchases, expenses and
@@ -245,12 +247,15 @@ export async function fetchReportWindowLedgers(
   const [cash, stock, purchases, expenses, debtPayments] = await Promise.all([
     windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
+    // With each row's charge credit (228), read again without it on a database before that.
     windowed<StockCountRow & InventorySnapshotRow>(
       'daily_stock_counts',
-      'product_id,date,bar_income,bar_profit,bar_cost,sold_quantity,closing_stock,cost_price,products(tracks_inventory,deleted_at)',
+      `${STOCK_WINDOW_COLUMNS},charge_credit`,
       ['date', 'product_id'],
       incomeFrom,
-    ),
+    ).then((result) => (result.error && isMissingDatabaseColumn(result.error, 'charge_credit')
+      ? windowed<StockCountRow & InventorySnapshotRow>('daily_stock_counts', STOCK_WINDOW_COLUMNS, ['date', 'product_id'], incomeFrom)
+      : result)),
     windowed<StockPurchaseCostRow>('stock_purchases', 'id,date,quantity,cost_price', ['date', 'id']),
     // The method and reserve flag keep reserve purchases out of money left (156).
     windowed<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['date', 'id']),

@@ -16,6 +16,7 @@ import { RadialMeter } from '@/components/charts/RadialMeter';
 import { WeekdayBars } from '@/components/charts/WeekdayBars';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { financialAnalysisHref, moneyDetailsHref, reportsHref, type MoneySide } from '@/lib/detailLinks';
+import { SALARY_REPAID_SHORTAGES_KEY } from '@/lib/calculations/financialAnalysis';
 import { categoricalColors, chartColors } from './ChartCard';
 
 export interface SideGlanceSpending {
@@ -96,7 +97,8 @@ export function SideGlanceCard({
   const extremes = useMemo(() => bestAndWorstDays(values), [values]);
 
   const expenseKeys = useMemo(
-    () => new Set(spending.filter((item) => item.key !== 'barCost').map((item) => item.key)),
+    // Goods cost and shortages repaid from salary have no expense rows to list.
+    () => new Set(spending.filter((item) => item.key !== 'barCost' && item.key !== SALARY_REPAID_SHORTAGES_KEY).map((item) => item.key)),
     [spending],
   );
   const slices: DonutSlice[] = useMemo(() => {

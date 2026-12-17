@@ -184,7 +184,8 @@ export function dailyTable(rows: DailyAnalysisRow[], cashRows: readonly DailyCas
       gameClubIncome: row.gameClubIncome,
       playstation: playstation.get(row.date) ?? 0,
       gameClubExpenses: row.gameClubExpenses,
-      gameClubProfit: row.gameClubIncome - row.gameClubExpenses,
+      // Shortages repaid from Game Club salaries are in its profit, not its expenses (no cash).
+      gameClubProfit: row.gameClubIncome - row.gameClubExpenses - row.gameClubSalaryRepaidShortages,
       barSales: row.barSales,
       barCost: row.barCost,
       barExpenses: row.barExpenses,

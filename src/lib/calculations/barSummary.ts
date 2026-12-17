@@ -87,8 +87,13 @@ export interface BarSummaryInput {
   reserveMoves?: readonly ReserveMove[];
   /** The stock purchases collected bar money paid; read only with `tillOnly`. */
   collectedPaidPurchases?: readonly BarSummaryCollectedPurchase[];
-  /** Shortages repaid from salary; only the bar's count. They lower profit, never money left. */
-  shortageSalaryRows?: readonly BarSummaryShortageSalaryRow[];
+  /**
+   * Shortages repaid from salary (`fetchShortageSalaryRows`); only the bar's
+   * count. They lower profit, never money left. Required, so no surface counts
+   * a charge's credit without the salary that paid it back; `[]` where only
+   * sales, purchases or money left are read.
+   */
+  shortageSalaryRows: readonly BarSummaryShortageSalaryRow[];
 }
 
 export interface BarSummaryOptions {
@@ -226,7 +231,7 @@ export function buildBarSummary(input: BarSummaryInput, { tillOnly = false }: Ba
   const goodsCost = stockRows.reduce((sum, row) => sum + Number(row.bar_cost ?? 0), 0);
   const chargedToStaff = stockRows.reduce((sum, row) => sum + Number(row.charge_credit ?? 0), 0);
   const expenses = sumAmounts(expenseRows, isBar);
-  const salaryRepaidShortages = sumAmounts(input.shortageSalaryRows ?? [], isBar);
+  const salaryRepaidShortages = sumAmounts(input.shortageSalaryRows, isBar);
   const reservePaidExpenses = sumAmounts(expenseRows, (row) => isBar(row) && isReservePaidExpense(row));
   // The till rule: collected bar money's spending never left the till (REP-R89).
   const leftOutOfTill = (row: BarSummaryExpenseRow) => tillOnly && row.paid_from_collected === true;

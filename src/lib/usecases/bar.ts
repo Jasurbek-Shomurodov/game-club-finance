@@ -14,6 +14,7 @@ import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
 import { fetchCollectedMoneyMoves, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
+import { fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
 
 /**
  * The bar's figures (docs/plans/one-bar-use-case.md): the one use case for
@@ -118,9 +119,11 @@ export async function loadBarSummary(
   businessToday: string,
 ): Promise<ClubBarSummary> {
   const { from, to } = range;
-  const [rows, reserveMoves, tillNow] = await Promise.all([
+  const [rows, reserveMoves, shortageSalaryRows, tillNow] = await Promise.all([
     loadFinanceReportRows(db, clubId, from, to, 'range'),
     fetchReserveMoves(db, clubId, from, to),
+    // Shortages repaid from salary: in bar profit, never money left (shortage-charge-bar-cost-credit.md).
+    fetchShortageSalaryRows(db, clubId, from, to),
     loadBarTillNow(db, clubId, businessToday),
   ]);
   if (!rows.data) throw new Error(rows.error?.message);
@@ -129,6 +132,7 @@ export async function loadBarSummary(
     purchaseRows: rows.data.purchaseRows,
     expenseRows: rows.data.expenseRows,
     reserveMoves,
+    shortageSalaryRows,
   } satisfies BarSummaryInput;
   const period = buildBarSummary(input);
   // The till starts on 1 July 2026: a period that starts earlier is read against it from that day.

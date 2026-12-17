@@ -62,6 +62,18 @@ export function writeOffsHref(): string {
   return '/write-offs';
 }
 
+/**
+ * Where the shortages charged to staff over a period open: the Write-offs page
+ * when the period lies in the running business month (`currentMonth`,
+ * `YYYY-MM`; the page shows only that month), otherwise that period's
+ * write-offs on Reports, which show the same charges read-only for the owner
+ * only (REP-R85); for anyone else a past period has nowhere to open.
+ */
+export function chargedToStaffHref(range: DateRange, currentMonth: string, owner: boolean): string | undefined {
+  if (range.from.slice(0, 7) === currentMonth && range.to.slice(0, 7) === currentMonth) return writeOffsHref();
+  return owner ? reportsHref(range, { view: 'writeOffs' }) : undefined;
+}
+
 /** The daily report for a day. */
 export function dailyReportHref(date: string): string {
   return `/daily-report?date=${encodeURIComponent(date)}`;
@@ -121,7 +133,11 @@ export function purchaseHistoryRangeHref(range: DateRange): string {
  * What each line of the bar's bridge from profit to money left opens
  * (`buildBarSummary`'s `bridge`), for a period: profit its month's Financial
  * Analysis (only when the period is within one month), the stock line the
- * period's purchases, the reserve-paid expenses Reports' bar expenses, the
+ * period's purchases, shortages charged to staff the Write-offs page in the
+ * running business month (`currentMonth`) or the period's write-offs on
+ * Reports for the owner (`chargedToStaffHref`), shortages repaid from salary
+ * the salary history, the
+ * reserve-paid expenses Reports' bar expenses, the
  * reserve line the reserve's ledger, collected money its ledger, and money left
  * the bar money details. A line whose page the member may not open
  * (`canOpen(path)`) stays plain; so does money left with `moneyLeft: false` (on
@@ -130,13 +146,15 @@ export function purchaseHistoryRangeHref(range: DateRange): string {
 export function barBridgeLinks(
   range: DateRange,
   canOpen: (path: string) => boolean,
-  { moneyLeft = true }: { moneyLeft?: boolean } = {},
+  { moneyLeft = true, currentMonth = '', owner = false }: { moneyLeft?: boolean; currentMonth?: string; owner?: boolean } = {},
 ): Partial<Record<BarBridgeKey, string>> {
   const purchases = purchaseHistoryRangeHref(range);
   const candidates: Partial<Record<BarBridgeKey, string>> = {
     profit: range.from.slice(0, 7) === range.to.slice(0, 7) ? financialAnalysisHref(range.from.slice(0, 7)) : undefined,
     stockNotSold: purchases,
     soldFromEarlierStock: purchases,
+    chargedToStaff: chargedToStaffHref(range, currentMonth, owner),
+    salaryRepaidShortages: salaryHistoryHref(),
     reservePaidExpenses: reportsHref(range, { category: 'expense', source: 'bar' }),
     collectedPaid: collectedHref(range),
     reserveNet: reserveHistoryHref(),

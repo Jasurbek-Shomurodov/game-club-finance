@@ -176,6 +176,8 @@ export interface StockWriteOffCountRow {
   cost_price: number | string | null;
   /** The count's saved sale price; read where a shortage can be charged to staff (215). */
   sale_price?: number | string | null;
+  /** What shortages charged to staff took off this row's bar cost (228); absent before it. */
+  charge_credit?: number | string | null;
   products?: { name: string | null } | null;
 }
 
@@ -251,6 +253,16 @@ export function summarizeStockWriteOffs(rows: StockWriteOffCountRow[]): StockWri
 
   summary.entries.sort((a, b) => b.date.localeCompare(a.date) || a.productName.localeCompare(b.productName));
   return summary;
+}
+
+/**
+ * What shortages charged to staff took off bar cost over these rows (228): the
+ * sum of each row's saved `charge_credit` (the charged money, at most the
+ * row's write-off cost). Bar cost already holds the write-offs less this.
+ */
+export function writeOffChargeCredit(rows: readonly StockWriteOffCountRow[]): number {
+  const total = rows.reduce((sum, row) => sum + (Number(row.charge_credit ?? 0) || 0), 0);
+  return Math.round(total * 100) / 100;
 }
 
 /** How a period's adjustments are grouped on screen: the two losses, older free-text removals, and stock found. */

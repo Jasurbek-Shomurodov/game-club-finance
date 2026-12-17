@@ -139,6 +139,8 @@ export interface DailyStockCount {
   giveaway_cost?: number;
   /** Cost of a shortage/expired write-off; included in bar_cost (migration 141). */
   writeoff_cost?: number;
+  /** What shortage charges to staff brought back of writeoff_cost, capped at it; bar_cost is already net of it (migration 228). */
+  charge_credit?: number;
   promotion_id?: string | null;
   created_by: string | null;
   created_at: string;

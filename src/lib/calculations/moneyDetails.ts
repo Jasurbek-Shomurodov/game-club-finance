@@ -20,6 +20,7 @@ import {
 import { buildMoneyReport } from './moneyReport';
 import { roundMoney } from './roundMoney';
 import { isReservePaidExpense, type ReserveMove } from './reserveMoves';
+import type { ShortageSalaryRow } from './shortageCharges';
 
 /** Collected-money buckets; translated at render time so language changes never refetch. */
 export type MoneyDetailCollectedKey = 'barSales' | 'cash' | 'terminal' | 'card' | 'playstation' | 'debtPayments';
@@ -263,7 +264,8 @@ export function buildBarMoneyDetailRows(
     const dayPurchases = purchasesByDate.get(date) ?? [];
     const dayExpenses = barExpensesByDate.get(date) ?? [];
     const dayReserveMoves = reserveMovesByDate.get(date) ?? [];
-    const bar = buildBarSummary({ stockRows: stockByDate.get(date) ?? [], purchaseRows: dayPurchases, expenseRows: dayExpenses, reserveMoves: dayReserveMoves });
+    // A day row is money only: shortages repaid from salary move no cash.
+    const bar = buildBarSummary({ stockRows: stockByDate.get(date) ?? [], purchaseRows: dayPurchases, expenseRows: dayExpenses, reserveMoves: dayReserveMoves, shortageSalaryRows: [] });
     const deductions: MoneyDetailLine[] = [
       ...dayPurchases.map((row): MoneyDetailLine => ({
         kind: 'purchase',
@@ -294,16 +296,19 @@ export function buildBarMoneyDetailRows(
 /**
  * The bar money details of a range: the day rows, and the headline totals as
  * `buildBarSummary` over the whole range's rows in one pass (D6), so the
- * headline is the Dashboard's and Reports' bar money left to the tiyin.
+ * headline is the Dashboard's and Reports' bar money left to the tiyin. The
+ * shortages repaid from salary (`fetchShortageSalaryRows`) enter only the
+ * bridge's profit and its "repaid from salary" line, never money left.
  */
 export function buildBarMoneyDetails(
   stockRows: MoneyDetailStockRow[],
   purchaseRows: MoneyDetailPurchaseRow[],
   expenseRows: MoneyDetailExpenseRow[],
-  reserveMoves: readonly ReserveMove[] = [],
+  reserveMoves: readonly ReserveMove[],
+  shortageSalaryRows: readonly ShortageSalaryRow[],
 ): Required<MoneyDetails> {
-  const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves });
-  const inTill = barSummaryInTill({ stockRows, purchaseRows, expenseRows, reserveMoves });
+  const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves, shortageSalaryRows });
+  const inTill = barSummaryInTill({ stockRows, purchaseRows, expenseRows, reserveMoves, shortageSalaryRows });
   return {
     rows: buildBarMoneyDetailRows(stockRows, purchaseRows, expenseRows, reserveMoves),
     totals: {

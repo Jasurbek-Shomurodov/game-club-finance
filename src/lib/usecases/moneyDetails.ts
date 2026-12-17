@@ -46,5 +46,5 @@ export async function loadBarMoneyDetails(
   to: string,
 ): Promise<Required<MoneyDetails>> {
   const ledgers = await fetchBarMoneyDetailLedgers(db, clubId, from, to);
-  return buildBarMoneyDetails(ledgers.stockRows, ledgers.purchaseRows, ledgers.expenseRows, ledgers.reserveMoves);
+  return buildBarMoneyDetails(ledgers.stockRows, ledgers.purchaseRows, ledgers.expenseRows, ledgers.reserveMoves, ledgers.shortageSalaryRows);
 }

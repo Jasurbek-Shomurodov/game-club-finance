@@ -37,7 +37,7 @@ describe('dayIncomeAndReceived (D8)', () => {
     const rows = { cashRows: [cash(0.1, 0.2)], debtRows: [{ amount: 0.1 }], debtPaymentRows: [{ amount: 0.7 }] };
     const day = dayIncomeAndReceived(rows);
     expect(day).toEqual({ takings: 0.3, debtsWritten: 0.1, debtsPaidBack: 0.7, income: 0.4, received: 1 });
-    const totals = calculateFinancialReportTotals({ manualIncome: 0.1 + 0.2, debtIncome: 0.1, stockRows: [], purchaseRows: [], expenseRows: [] });
+    const totals = calculateFinancialReportTotals({ manualIncome: 0.1 + 0.2, debtIncome: 0.1, stockRows: [], purchaseRows: [], expenseRows: [], shortageSalaryRows: [] });
     expect(day.income).toBe(totals.gameClubIncome);
   });
 });

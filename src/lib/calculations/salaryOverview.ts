@@ -148,6 +148,12 @@ export interface SalaryHistoryFigures {
   debt: SalaryDebtTotals;
   /** Anything was ever lent or charged. */
   everOwed: boolean;
+  /**
+   * The shortage part of each live debt repayment from salary through the
+   * business date, by salary entry id (`shortageRepaidByRepayment`): what the
+   * transaction row names as repaid shortages, a salary cost with no cash (228).
+   */
+  shortageRepaidByEntry: Record<string, number>;
 }
 
 export interface SalaryClubFigures {
@@ -372,6 +378,7 @@ export function buildSalaryOverview(ledger: SalaryLedger, params: SalaryOverview
     due: employeeId ? shownSalaryBalance(historyMonths) : activeDue,
     debt,
     everOwed: debt.given + debt.shortagesCharged > 0,
+    shortageRepaidByEntry: repaidParts,
   };
 
   return { throughDate, month, employeeId, ledger, balances, summaries, employees, rates, entries, byEmployee, club, history };

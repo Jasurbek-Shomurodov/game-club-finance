@@ -6,6 +6,7 @@ import {
   cashShortagesHref,
   closingStockHref,
   dailyReportHref,
+  chargedToStaffHref,
   dayRange,
   debtsHref,
   employeeSalaryHref,
@@ -134,10 +135,13 @@ describe('the bar bridge lines', () => {
 
   it('opens the records behind each line of the period', () => {
     expect(purchaseHistoryRangeHref(november)).toBe('/stock-purchase?period=range&from=2026-11-01&to=2026-11-30');
-    expect(barBridgeLinks(november, everything)).toEqual({
+    expect(barBridgeLinks(november, everything, { currentMonth: '2026-11' })).toEqual({
       profit: '/financial-analysis?month=2026-11',
       stockNotSold: '/stock-purchase?period=range&from=2026-11-01&to=2026-11-30',
       soldFromEarlierStock: '/stock-purchase?period=range&from=2026-11-01&to=2026-11-30',
+      // Shortages charged to staff open where they are charged; those repaid from salary, the salary history.
+      chargedToStaff: '/write-offs',
+      salaryRepaidShortages: '/salaries/history',
       reservePaidExpenses: '/reports?from=2026-11-01&to=2026-11-30&category=expense&source=bar',
       collectedPaid: '/collected?from=2026-11-01&to=2026-11-30',
       reserveNet: '/reserve?view=history',
@@ -164,6 +168,23 @@ describe('the bar bridge lines', () => {
     expect(links.reserveNet).toBeUndefined();
     expect(links.moneyLeft).toBeUndefined();
     expect(links.stockNotSold).toBe('/stock-purchase?period=range&from=2026-11-20&to=2026-12-05');
+    // An admin without the Write-offs page or Salaries sees both shortage lines plain.
+    const admin = barBridgeLinks(november, (path) => path !== '/write-offs' && !path.startsWith('/salaries'), { currentMonth: '2026-11' });
+    expect(admin.chargedToStaff).toBeUndefined();
+    expect(admin.salaryRepaidShortages).toBeUndefined();
+  });
+});
+
+describe('chargedToStaffHref', () => {
+  it('opens Write-offs in the running month, a past period\'s write-offs on Reports for the owner, and nothing for anyone else', () => {
+    expect(chargedToStaffHref(november, '2026-11', false)).toBe('/write-offs');
+    expect(chargedToStaffHref(dayRange('2026-11-05'), '2026-11', true)).toBe('/write-offs');
+    expect(chargedToStaffHref(november, '2026-12', true)).toBe('/reports?from=2026-11-01&to=2026-11-30&view=writeOffs');
+    expect(chargedToStaffHref({ from: '2026-11-20', to: '2026-12-05' }, '2026-12', true)).toBe('/reports?from=2026-11-20&to=2026-12-05&view=writeOffs');
+    expect(chargedToStaffHref(november, '2026-12', false)).toBeUndefined();
+    // The bridge takes the same rule.
+    expect(barBridgeLinks(november, () => true, { currentMonth: '2026-12', owner: true }).chargedToStaff).toBe('/reports?from=2026-11-01&to=2026-11-30&view=writeOffs');
+    expect(barBridgeLinks(november, () => true, { currentMonth: '2026-12' }).chargedToStaff).toBeUndefined();
   });
 });
 

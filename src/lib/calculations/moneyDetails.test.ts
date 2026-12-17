@@ -195,13 +195,13 @@ describe('bar money details: the headline is the range in one pass (MD-R07, MD-R
     ],
     expenseRows: [] as ExpenseRow[],
   };
-  const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows);
+  const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows, [], []);
   const range = { from: '2026-11-01', to: '2026-11-02' };
   const summary = summarizeMoneyDetailRows(details.rows, { range, side: 'bar' }, details.totals);
 
   it("shows the Dashboard's and Reports' bar money left, not the sum of the rounded days", () => {
-    const clubMoney = buildClubMoney({ collected: 0, ...twoDays });
-    const bar = buildBarSummary(twoDays);
+    const clubMoney = buildClubMoney({ collected: 0, ...twoDays, shortageSalaryRows: [] });
+    const bar = buildBarSummary({ ...twoDays, shortageSalaryRows: [] });
     expect(details.rows.map((row) => row.moneyLeft)).toEqual([999.25, 999.25]);
     expect(summary.moneyLeft).toBe(1_998.49);
     expect(summary.moneyLeft).toBe(clubMoney.barMoneyLeft);
@@ -218,7 +218,7 @@ describe('bar money details: the headline is the range in one pass (MD-R07, MD-R
   });
 
   it('carries the range\'s bridge from profit, ending in exactly the headline money left', () => {
-    expect(details.bridge).toEqual(buildBarSummary(twoDays).bridge);
+    expect(details.bridge).toEqual(buildBarSummary({ ...twoDays, shortageSalaryRows: [] }).bridge);
     expect(details.bridge[0].key).toBe('profit');
     expect(details.bridge.at(-1)).toEqual({ key: 'moneyLeft', amount: summary.moneyLeft });
   });

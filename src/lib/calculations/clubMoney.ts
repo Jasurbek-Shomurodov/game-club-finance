@@ -18,7 +18,7 @@ import { roundMoneyFields } from './roundMoney';
 export interface ClubMoneyStockRow extends BarSalesRow {
   /** Cost of goods sold, already less `charge_credit`. */
   bar_cost: number;
-  /** What bar shortages charged to staff took off the row's write-off cost; absent: none. */
+  /** What bar shortages charged to staff took off the row's write-off cost (228); absent: none. */
   charge_credit?: number | null;
   /** Units sold; only the per-product rows of a day carry it. */
   sold_quantity?: number | null;
@@ -54,7 +54,7 @@ export interface ClubMoneyRows {
    * salary expense of the side that pays the employee, with no cash moving.
    * They lower that side's profit only, never its money left.
    */
-  shortageSalaryRows?: readonly BarSummaryShortageSalaryRow[];
+  shortageSalaryRows: readonly BarSummaryShortageSalaryRow[];
 }
 
 export interface ClubMoney {
@@ -134,7 +134,7 @@ export function buildClubMoney({
   purchaseRows,
   expenseRows,
   reserveMoves = [],
-  shortageSalaryRows = [],
+  shortageSalaryRows,
 }: ClubMoneyRows): ClubMoney {
   // Every bar figure from the one bar function (docs/plans/one-bar-use-case.md), already rounded.
   const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves, shortageSalaryRows });

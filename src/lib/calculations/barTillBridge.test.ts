@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildBarSummary, type BarSummary } from './barSummary';
+import { buildBarSummary as buildBarSummaryOf, type BarSummary, type BarSummaryInput } from './barSummary';
 import {
-  barSummaryInTill,
+  barSummaryInTill as barSummaryInTillOf,
+  type DatedBarSummaryInput,
   buildBarTillBridge,
   foldOwnerWithdrawals,
   type BarTillBridgeInput,
@@ -10,6 +11,10 @@ import {
 } from './barTillBridge';
 import type { BarTillFlows } from './barTillBreakdown';
 import type { ReserveMove } from './reserveMoves';
+
+/** These cases have no shortage repaid from salary. */
+const buildBarSummary = (input: Partial<BarSummaryInput>) => buildBarSummaryOf({ shortageSalaryRows: [], ...input });
+const barSummaryInTill = (input: Partial<DatedBarSummaryInput>) => barSummaryInTillOf({ shortageSalaryRows: [], ...input });
 
 /**
  * From the period's bar left to the till now (docs/plans/one-bar-use-case.md,

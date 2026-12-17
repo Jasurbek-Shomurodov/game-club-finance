@@ -59,15 +59,34 @@ describe('buildDashboardDaySummary', () => {
       received: 1_140_000,
       debtsPaidBack: 40_000,
       expenses: 150_000,
+      salaryRepaidShortages: 0,
       profit: 1_030_000,
     });
     expect(day.bar).toEqual({
       recorded: true,
       sales: 500_000,
       cost: 310_000,
+      chargedToStaff: 0,
       expenses: 50_000,
+      salaryRepaidShortages: 0,
       profit: 140_000,
     });
+  });
+
+  it('shows the day\'s charge credit and takes shortages repaid from salary off each side\'s profit (228)', () => {
+    const withCharges = {
+      ...ledgers,
+      stockRows: [{ ...stock('2026-11-02', 400_000, 250_000), charge_credit: 20_000 }, ...ledgers.stockRows.slice(1)],
+      shortageSalaryRows: [
+        { date: '2026-11-02', amount: 9_000, payment_source: 'bar' as const },
+        { date: '2026-11-02', amount: 5_000, payment_source: 'game_club' as const },
+        // Another day's stays there.
+        { date: '2026-11-03', amount: 7_000, payment_source: 'game_club' as const },
+      ],
+    };
+    const day = buildDashboardDaySummary(withCharges, '2026-11-02');
+    expect(day.bar).toMatchObject({ cost: 310_000, chargedToStaff: 20_000, salaryRepaidShortages: 9_000, expenses: 50_000, profit: 131_000 });
+    expect(day.gameClub).toMatchObject({ expenses: 150_000, salaryRepaidShortages: 5_000, profit: 1_025_000, received: 1_140_000 });
   });
 
   it('keeps the methods, PlayStation and new debts adding up to the game club\'s income', () => {
@@ -83,7 +102,7 @@ describe('buildDashboardDaySummary', () => {
     expect(day.gameClub.playstation).toBe(20_000);
     expect(day.gameClub.expenses).toBe(0);
     expect(day.gameClub.profit).toBe(720_000);
-    expect(day.bar).toEqual({ recorded: false, sales: 0, cost: 0, expenses: 0, profit: 0 });
+    expect(day.bar).toEqual({ recorded: false, sales: 0, cost: 0, chargedToStaff: 0, expenses: 0, salaryRepaidShortages: 0, profit: 0 });
   });
 
   it('counts a new debt as a recorded game club day without a cash entry', () => {
@@ -118,9 +137,9 @@ describe('buildDashboardDaySummary', () => {
   it('ignores every other day\'s rows, and a day with nothing is not recorded', () => {
     const day = buildDashboardDaySummary(ledgers, '2026-11-01');
     expect(day.gameClub).toEqual({
-      recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 0, debtsPaidBack: 0, expenses: 0, profit: 0,
+      recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 0, debtsPaidBack: 0, expenses: 0, salaryRepaidShortages: 0, profit: 0,
     });
-    expect(day.bar).toEqual({ recorded: false, sales: 0, cost: 0, expenses: 0, profit: 0 });
+    expect(day.bar).toEqual({ recorded: false, sales: 0, cost: 0, chargedToStaff: 0, expenses: 0, salaryRepaidShortages: 0, profit: 0 });
     // The 5th's large expense and sales stay on the 5th.
     const fifth = buildDashboardDaySummary(ledgers, '2026-11-05');
     expect(fifth.gameClub.expenses).toBe(999_000);

@@ -22,6 +22,8 @@ export interface DashboardDayGameClub {
   debtsPaidBack: number;
   /** Every expense dated that day that the bar did not pay. */
   expenses: number;
+  /** Shortages repaid that day from salaries the Game Club pays: in `profit`, no cash moved. */
+  salaryRepaidShortages: number;
   profit: number;
 }
 
@@ -30,8 +32,12 @@ export interface DashboardDayBar {
   /** A closing stock count exists that day. */
   recorded: boolean;
   sales: number;
-  /** Cost of the goods sold that day. */
+  /** Cost of the goods sold that day, less what shortages charged to staff brought back (`chargedToStaff`). */
   cost: number;
+  /** What the day's bar shortages charged to staff took off `cost` (the rows' `charge_credit`). */
+  chargedToStaff: number;
+  /** Shortages repaid that day from salaries the bar pays: in `profit`, no cash moved. */
+  salaryRepaidShortages: number;
   /** Expenses dated that day that the bar paid. */
   expenses: number;
   /** Accounting profit: sales minus cost of goods and bar-paid expenses (not bar cash left). */
@@ -55,7 +61,7 @@ export interface DashboardDaySummary {
  * `barSales`.
  */
 export function buildDashboardDaySummary(
-  ledgers: Pick<AnalysisLedgers, 'cashRows' | 'stockRows' | 'expenseRows' | 'debtRows' | 'debtPaymentRows'>,
+  ledgers: Pick<AnalysisLedgers, 'cashRows' | 'stockRows' | 'expenseRows' | 'debtRows' | 'debtPaymentRows' | 'shortageSalaryRows'>,
   date: string,
 ): DashboardDaySummary {
   const cashRows = ledgers.cashRows.filter((row) => row.date === date);
@@ -73,6 +79,7 @@ export function buildDashboardDaySummary(
     // Stock purchases only move bar cash left, which a day's summary does not show.
     purchaseRows: [],
     expenseRows,
+    shortageSalaryRows: (ledgers.shortageSalaryRows ?? []).filter((row) => row.date === date),
   });
 
   return {
@@ -88,12 +95,15 @@ export function buildDashboardDaySummary(
       received: money.received,
       debtsPaidBack: money.debtsPaidBack,
       expenses: totals.gameClubExpenses,
+      salaryRepaidShortages: totals.gameClubSalaryRepaidShortages,
       profit: totals.gameClubProfit,
     },
     bar: {
       recorded: stockRows.length > 0,
       sales: totals.barSales,
       cost: totals.barCost,
+      chargedToStaff: totals.barChargedToStaff,
+      salaryRepaidShortages: totals.barSalaryRepaidShortages,
       expenses: totals.barExpenses,
       profit: totals.barProfit,
     },

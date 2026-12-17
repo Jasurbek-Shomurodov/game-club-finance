@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchShortageChargeLedger, fetchShortageChargeOfEntry, fetchShortageChargePeople, shortageChargeErrorCode } from './shortageCharges';
+import { fetchShortageChargeLedger, fetchShortageChargeOfEntry, fetchShortageChargePeople, fetchShortageSalaryRows, shortageChargeErrorCode } from './shortageCharges';
 
 type Result = { data: unknown; error: { code?: string; message?: string } | null };
 
@@ -70,6 +70,40 @@ describe('fetchShortageChargeLedger', () => {
     expect(filters['rpc:get_stock_shortage_charges']).toContainEqual(['args', { p_club_id: 'club', p_from: '2026-12-01', p_to: '2026-12-31' }]);
     expect(filters.salary_entries).toContainEqual(['club_id', 'club']);
     expect(filters.salary_entries).toContainEqual(['in', 'employee_id']);
+  });
+});
+
+describe('fetchShortageSalaryRows', () => {
+  // A bar salary paid on the 1st, a 50 000 charge on the 5th, then 80 000 repaid from salary on the 10th:
+  // 50 000 of it pays the shortage (dated the 10th), the rest the older loan.
+  const entries = [
+    { id: 'l1', employee_id: 'izzat', date: '2026-11-20', kind: 'loan', amount: 30_000, created_at: 't0' },
+    { id: 'p1', employee_id: 'izzat', date: '2026-12-01', kind: 'payment', amount: 1_000_000, payment_source: 'bar', created_at: 't1' },
+    { id: 'c1', employee_id: 'izzat', date: '2026-12-05', kind: 'shortage_charge', amount: 50_000, created_at: 't2' },
+    { id: 'r1', employee_id: 'izzat', date: '2026-12-10', kind: 'loan_repayment', amount: 80_000, loan_repaid_from: 'salary', created_at: 't3' },
+  ];
+
+  it('reads the club\'s live salary repayments, then their employees\' debts and payments, through the end date', async () => {
+    const { db, filters } = client({ tables: { salary_entries: { data: entries, error: null } } });
+    expect(await fetchShortageSalaryRows(db, 'club', '2026-12-01', '2026-12-31')).toEqual([{ date: '2026-12-10', amount: 50_000, payment_source: 'bar' }]);
+    // The second read (the entries) is the one left recorded.
+    expect(filters.salary_entries).toEqual(expect.arrayContaining([['club_id', 'club'], ['in', 'employee_id'], ['is', 'deleted_at'], ['lte', 'date']]));
+    // Outside the range: nothing.
+    expect(await fetchShortageSalaryRows(db, 'club', '2026-11-01', '2026-11-30')).toEqual([]);
+  });
+
+  it('reads nothing with no salary repayment, an empty range, or a database before loan_repaid_from', async () => {
+    const none = client({ tables: { salary_entries: { data: [], error: null } } });
+    expect(await fetchShortageSalaryRows(none.db, 'club', '2026-12-01', '2026-12-31')).toEqual([]);
+    expect(none.db.from).toHaveBeenCalledTimes(1);
+    expect(await fetchShortageSalaryRows(none.db, 'club', '2026-12-31', '2026-12-01')).toEqual([]);
+    const old = client({ tables: { salary_entries: { data: null, error: { code: '42703', message: 'column salary_entries.loan_repaid_from does not exist' } } } });
+    expect(await fetchShortageSalaryRows(old.db, 'club', '2026-12-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('throws any other failure, so no profit leaves out a shortage repaid from salary', async () => {
+    const { db } = client({ tables: { salary_entries: { data: null, error: { code: '42501', message: 'permission denied' } } } });
+    await expect(fetchShortageSalaryRows(db, 'club', '2026-12-01', '2026-12-31')).rejects.toMatchObject({ code: '42501' });
   });
 });
 

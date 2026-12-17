@@ -91,6 +91,13 @@ vi.mock('@/lib/telegram/dailyFinanceReportImage', () => ({
 const serviceClient = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => serviceClient.current }));
 
+// Shortages repaid from salary came after the oracle: none here, so its reads stay the oracle's
+// (the read is `fetchShortageSalaryRows`'s own test; the figures, agreement.test.ts).
+vi.mock('@/lib/supabase/shortageCharges', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/supabase/shortageCharges')>(),
+  fetchShortageSalaryRows: async () => [],
+}));
+
 // ---- Oracle: telegram/sendDailyFinanceReport.ts at HEAD af742e9c, verbatim ----------------------
 
 interface ClubRow {
@@ -378,9 +385,10 @@ async function oldBuildDailyFinanceTelegramReport(
   const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
     oldGetClub(supabase, clubId),
     windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
+    // 228 reads each row's charge credit too; the read is otherwise the same.
     windowed<StockWindowRow>(
       'daily_stock_counts',
-      'product_id,date,bar_income,bar_profit,bar_cost,sold_quantity,closing_stock,cost_price,products(tracks_inventory,deleted_at)',
+      'product_id,date,bar_income,bar_profit,bar_cost,sold_quantity,closing_stock,cost_price,products(tracks_inventory,deleted_at),charge_credit',
       ['date', 'product_id'],
       incomeFrom,
     ),

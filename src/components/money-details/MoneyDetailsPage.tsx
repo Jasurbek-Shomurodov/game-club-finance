@@ -446,7 +446,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
                 lines={bridge}
                 period={formatPeriodName(range.from, range.to, locale)}
                 // Money left is the headline above, so its line stays plain here.
-                links={barBridgeLinks(range, (path) => Boolean(linkIfAllowed(path)), { moneyLeft: false })}
+                links={barBridgeLinks(range, (path) => Boolean(linkIfAllowed(path)), { moneyLeft: false, currentMonth: fallbackDate.slice(0, 7), owner: role === 'owner' })}
               />
             </Card>
           )}

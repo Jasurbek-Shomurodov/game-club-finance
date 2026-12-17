@@ -15,5 +15,7 @@ export const RUSSIAN_EXPENSE_CATEGORY_LABELS: Readonly<Record<string, string>> =
   supplies: 'Расходные материалы и хозтовары',
   investments: 'Инвестиции',
   shortage: 'Недостача',
+  // Not an expense row: shortages repaid from salary, in profit with no cash (228).
+  salaryRepaidShortages: 'Удержано из зарплаты за недостачи',
   other: 'Другое',
 };

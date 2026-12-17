@@ -10,6 +10,10 @@ import {
   normalizeDashboardSnapshotPayload,
 } from './dashboardSnapshot';
 
+// Shortages repaid from salary are their own read (`fetchShortageSalaryRows`, tested with it).
+const repaid = vi.hoisted(() => ({ rows: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []) }));
+vi.mock('./shortageCharges', () => ({ fetchShortageSalaryRows: repaid.rows }));
+
 const ranges = getDashboardSnapshotRanges('2026-10-14');
 
 const product = {

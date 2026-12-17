@@ -1014,7 +1014,7 @@ function reportFooter(y: number, text: string): string {
 
 /** The day: each business's money today, its breakdown, giveaways and what is running out. */
 export function buildDailyFinanceReportSvg(input: DailyFinanceReportInput): string {
-  const clubNetProfit = input.gameClubIncome - input.gameClubExpenses;
+  const clubNetProfit = input.gameClubProfit;
   const barNetProfit = input.barProfit;
 
   // Today's money: club, PlayStation and bar side by side, each with its average per day.

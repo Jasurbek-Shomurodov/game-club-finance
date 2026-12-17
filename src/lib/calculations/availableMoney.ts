@@ -156,6 +156,8 @@ function calculateMonthResult({
     stockRows,
     purchaseRows,
     expenseRows: expenseRows.map((row) => ({ amount: row.amount, payment_source: row.payment_source })),
+    // Owner money is cash: shortages repaid from salary move none (shortage-charge-bar-cost-credit.md).
+    shortageSalaryRows: [],
   }).moneyLeft;
   const sourceExpenses = expenseRows.reduce<Record<OwnerWithdrawalSource, number>>(
     (totals, row) => {

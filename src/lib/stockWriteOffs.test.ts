@@ -4,6 +4,7 @@ import { summarizeStockRow } from './calculations/stock';
 import { buildClosingStockUpserts, closingStockRowTotalsInput, validateClosingStockRows, type ClosingStockRowData } from './closingStock';
 import {
   applyStockWriteOff,
+  writeOffChargeCredit,
   rowStockAdjustment,
   shouldNotifyStockAdjustment,
   formatWriteOffReason,
@@ -143,6 +144,19 @@ describe('summarizeStockWriteOffs', () => {
     expect(summary.byKind.expired).toEqual({ quantity: 3, cost: 12_001.5 });
     expect(summary.byKind.other).toEqual({ quantity: 1, cost: 2_000 });
     expect(summary.total).toEqual({ quantity: 6, cost: 26_001.5 });
+  });
+});
+
+describe('writeOffChargeCredit', () => {
+  it('sums what charges to staff took off bar cost over the rows, absent (before 228) as zero', () => {
+    const row = { date: '2026-12-08', product_id: 'cola', adjustment_quantity: -10, adjustment_reason: 'shortage', cost_price: 6_000 };
+    expect(writeOffChargeCredit([
+      { ...row, charge_credit: '40000.10' },
+      { ...row, product_id: 'milk', charge_credit: 20_000.2 },
+      { ...row, product_id: 'tea' },
+      { ...row, product_id: 'gum', charge_credit: null },
+    ])).toBe(60_000.3);
+    expect(writeOffChargeCredit([])).toBe(0);
   });
 });
 

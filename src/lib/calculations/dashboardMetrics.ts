@@ -1,6 +1,7 @@
 import { serverTodayIso } from '@/lib/utils';
 import { calculateGameClubIncome } from './dailyCash';
 import type { StockPurchaseCostRow } from './barMoney';
+import type { BarSummaryShortageSalaryRow } from './barSummary';
 import { buildClubMoney, isBarPaidExpense, sumDebtIncome } from './clubMoney';
 import { exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
@@ -35,6 +36,8 @@ export interface StockCountRow {
   bar_income: number;
   bar_profit: number;
   bar_cost: number;
+  /** What shortages charged to staff took off `bar_cost` (228); every reader selects it, absent on older rows. */
+  charge_credit?: number | null;
   sold_quantity: number;
   updated_at?: string;
 }
@@ -113,9 +116,16 @@ export interface DashboardTotals {
   computerIncome: number;
   gameClubIncome: number;
   barSales: number;
+  /** Cost of goods sold, giveaways and write-offs, less `barChargedToStaff`. */
   barCost: number;
+  /** What bar shortages charged to staff took off `barCost` (the stock rows' `charge_credit`). */
+  barChargedToStaff: number;
   stockPurchaseCost: number;
-  /** Accounting profit: sales minus cost of goods sold and bar-paid expenses. */
+  /** Shortages repaid from salaries the bar pays: in `barProfit`, no cash moved. */
+  barSalaryRepaidShortages: number;
+  /** Shortages repaid from salaries the Game Club pays: in `gameClubProfit`, no cash moved. */
+  gameClubSalaryRepaidShortages: number;
+  /** Accounting profit: sales minus cost of goods sold, bar-paid expenses and shortages repaid from bar salaries. */
   barProfit: number;
   /** Cash left in the bar: sales minus inventory purchases and bar-paid expenses. */
   barIncome: number;
@@ -167,7 +177,10 @@ export const emptyDashboardTotals: DashboardTotals = {
   gameClubIncome: 0,
   barSales: 0,
   barCost: 0,
+  barChargedToStaff: 0,
   stockPurchaseCost: 0,
+  barSalaryRepaidShortages: 0,
+  gameClubSalaryRepaidShortages: 0,
   barProfit: 0,
   barIncome: 0,
   totalExpenses: 0,
@@ -655,7 +668,8 @@ export function calculateGameClubDayByPaymentMethod(
 /** Every money figure of `DashboardTotals`: all but the count of open debts. */
 const DASHBOARD_MONEY_FIELDS = [
   'cashIncome', 'terminalIncome', 'cardIncome', 'debtIncome', 'debtPaymentsCollected', 'playstationIncome',
-  'computerIncome', 'gameClubIncome', 'barSales', 'barCost', 'stockPurchaseCost', 'barProfit', 'barIncome',
+  'computerIncome', 'gameClubIncome', 'barSales', 'barCost', 'barChargedToStaff', 'stockPurchaseCost',
+  'barSalaryRepaidShortages', 'gameClubSalaryRepaidShortages', 'barProfit', 'barIncome',
   'totalExpenses', 'gameClubExpenses', 'barExpenses', 'gameClubMoneyLeft', 'gameClubProfit', 'inventoryValue',
   'activeDebts',
 ] as const satisfies readonly (keyof DashboardTotals)[];
@@ -677,6 +691,8 @@ export function calculateDashboardTotals(
   debtPaymentRows: DebtPaymentValueRow[] = [],
   activeDebtSnapshot: DebtValueRow[] = debts,
   reserveMoves: readonly ReserveMove[] = [],
+  /** Shortages repaid from salary in the period (`fetchShortageSalaryRows`); every page and report passes them. */
+  shortageSalaryRows: readonly BarSummaryShortageSalaryRow[] = [],
 ): DashboardTotals {
   const collectedGameClub = sumGameClubRows(cashRows);
   const debtIncome = sumDebtIncome(debts);
@@ -689,6 +705,7 @@ export function calculateDashboardTotals(
     purchaseRows,
     expenseRows,
     reserveMoves,
+    shortageSalaryRows,
   });
   const activeDebtRows = activeDebtSnapshot.filter((debt) => debt.status !== 'paid');
   const activeDebts = activeDebtRows.reduce(
@@ -704,7 +721,10 @@ export function calculateDashboardTotals(
     debtPaymentsCollected,
     barSales: money.barSales,
     barCost: money.barCost,
+    barChargedToStaff: money.barChargedToStaff,
     stockPurchaseCost: money.stockPurchaseCost,
+    barSalaryRepaidShortages: money.barSalaryRepaidShortages,
+    gameClubSalaryRepaidShortages: money.gameClubSalaryRepaidShortages,
     barProfit: money.barProfit,
     barIncome: money.barMoneyLeft,
     totalExpenses: money.totalExpenses,

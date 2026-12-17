@@ -63,7 +63,7 @@ import {
   markPerformanceRpcMissing,
   shouldTryPerformanceRpc,
 } from '@/lib/supabase/performanceRpc';
-import { barBridgeLinks, barTillBridgeLinks, closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, ownerProfitHref, reportsHref } from '@/lib/detailLinks';
+import { barBridgeLinks, barTillBridgeLinks, closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, ownerProfitHref, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
 import { BarBridge } from '@/components/bar/BarBridge';
 import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
@@ -74,6 +74,7 @@ import { SideGlanceCard, SideGlanceCardSkeleton } from '@/components/dashboard/S
 import { DashboardDayDetails } from '@/components/dashboard/DashboardDayDetails';
 import { ChartDayDetails } from '@/components/charts/ChartDayDetails';
 import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
+import { SALARY_REPAID_SHORTAGES_KEY } from '@/lib/calculations/financialAnalysis';
 import { chartColors } from '@/components/dashboard/ChartCard';
 import { FlowCardSkeleton, HEADLINE_GRID_CLASS, HEADLINE_GRID_FOUR_CLASS, TrendChartSkeleton } from './DashboardSkeleton';
 
@@ -372,18 +373,31 @@ export default function DashboardPage({
   // The day's figures come from the rows already on the page, the same ones the cards and charts read.
   // Money received and the debts paid back open that day's entries in Reports, for a member who may open it (D8).
   const canOpenReports = Boolean(pathIfAllowed('/reports'));
+  // The shortage lines open where they are recorded: write-offs and salary history (DASH-R53).
+  const canOpenSalaryHistory = Boolean(pathIfAllowed(salaryHistoryHref()));
+  // A day of the running month opens Write-offs; an earlier day that day's write-offs on Reports (owner).
+  const canOpenWriteOffs = Boolean(pathIfAllowed('/write-offs'));
+  const ownerReports = role === 'owner' && canOpenReports;
+  const chargedLinkOf = useCallback((iso: string) => {
+    const href = chargedToStaffHref(dayRange(iso), currentMonth, ownerReports);
+    return href && (href.startsWith('/reports') || canOpenWriteOffs) ? href : undefined;
+  }, [canOpenWriteOffs, currentMonth, ownerReports]);
   const renderDayDetails = useCallback(
     (iso: string) => (
       <DashboardDayDetails
         summary={buildDashboardDaySummary(data.ledgers, iso)}
         paymentMethods={enabledPaymentMethods}
-        links={canOpenReports ? {
-          received: reportsHref(dayRange(iso), { category: 'money_in' }),
-          debtsPaidBack: reportsHref(dayRange(iso), { category: 'debt_payment' }),
-        } : undefined}
+        links={{
+          ...(canOpenReports ? {
+            received: reportsHref(dayRange(iso), { category: 'money_in' }),
+            debtsPaidBack: reportsHref(dayRange(iso), { category: 'debt_payment' }),
+          } : {}),
+          chargedToStaff: chargedLinkOf(iso),
+          salaryRepaidShortages: canOpenSalaryHistory ? salaryHistoryHref() : undefined,
+        }}
       />
     ),
-    [canOpenReports, data.ledgers, enabledPaymentMethods],
+    [canOpenReports, canOpenSalaryHistory, chargedLinkOf, data.ledgers, enabledPaymentMethods],
   );
   // A day tapped in a glance card (its calendar, its best or weakest day) opens the same details, named for that side.
   const [glanceDay, setGlanceDay] = useState<{ date: string; side: 'game_club' | 'bar' } | null>(null);
@@ -458,22 +472,31 @@ export default function DashboardPage({
     return te.has(key) ? te(key as Parameters<typeof te>[0]) : category.replace(/_/g, ' ');
   }, [te]);
   // Reserve-paid purchases stay in each side's expenses and profit, so the donut keeps them too.
+  // Shortages repaid from salary are each side's own slice (DASH-R53): in profit, never cash
+  // salary, so the ring still closes on income; the bar's cost is already net of what was charged.
+  const repaidSlice = useCallback((value: number) => (value > 0
+    ? [{ key: SALARY_REPAID_SHORTAGES_KEY, label: tb('shortages.salaryRepaid'), value }]
+    : []), [tb]);
   const gameClubSpending = useMemo(
-    () => expenseTotalsByCategory(ledgers.expenseRows, 'game_club', { includeReservePaid: true }).map(({ category, value }) => ({ key: category, label: categoryLabel(category), value })),
-    [ledgers.expenseRows, categoryLabel],
+    () => [
+      ...expenseTotalsByCategory(ledgers.expenseRows, 'game_club', { includeReservePaid: true }).map(({ category, value }) => ({ key: category, label: categoryLabel(category), value })),
+      ...repaidSlice(totals.gameClubSalaryRepaidShortages),
+    ],
+    [ledgers.expenseRows, categoryLabel, repaidSlice, totals.gameClubSalaryRepaidShortages],
   );
   const barSpending = useMemo(
     () => [
       { key: 'barCost', label: tf('barCost'), value: totals.barCost },
       ...expenseTotalsByCategory(ledgers.expenseRows, 'bar', { includeReservePaid: true }).map(({ category, value }) => ({ key: category, label: categoryLabel(category), value })),
+      ...repaidSlice(totals.barSalaryRepaidShortages),
     ],
-    [ledgers.expenseRows, categoryLabel, totals.barCost, tf],
+    [ledgers.expenseRows, categoryLabel, repaidSlice, totals.barCost, totals.barSalaryRepaidShortages, tf],
   );
   const monthProgress = periodProgress(range, businessToday);
 
   // The bar's three figures by one name on every screen (docs/plans/one-bar-use-case.md).
   const barPeriod = formatPeriodName(range.from, range.to, locale);
-  const barBridgeLinksForMonth = barBridgeLinks(range, (path) => Boolean(pathIfAllowed(path)));
+  const barBridgeLinksForMonth = barBridgeLinks(range, (path) => Boolean(pathIfAllowed(path)), { currentMonth, owner: role === 'owner' });
   // The bridge starts at the month's bar left the first figure shows; a read that saw other rows is left out.
   const barTillBridge = barTillNow !== null && !tillBridgeQuery.loading && !tillBridgeQuery.error
     && tillBridgeQuery.data?.find((line) => line.key === 'periodLeft')?.amount === totals.barIncome

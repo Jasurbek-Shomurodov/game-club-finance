@@ -95,7 +95,7 @@ import { CashShortagesSection, CashShortagesSectionSkeleton } from './CashShorta
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
 import { BarWriteOffsSection, BarWriteOffsSectionSkeleton, barWriteOffChargeRow } from './BarWriteOffsSection';
 import { fetchStockWriteOffRows } from '@/lib/repositories/ownerProfit';
-import { parseWriteOffReason, summarizeStockWriteOffs, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
+import { parseWriteOffReason, summarizeStockWriteOffs, writeOffChargeCredit, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { requestReserveMove, requestReserveMoveParts } from '@/lib/ownerReserveRequests';
@@ -212,6 +212,8 @@ export default function MoneyTakenPage() {
   const writeOffSummary = useMemo(() => summarizeStockWriteOffs(
     writeOffQuery.data.filter((row) => parseWriteOffReason(row.adjustment_reason).kind !== 'other'),
   ), [writeOffQuery.data]);
+  // What the month's charges took off bar cost (228), from the same rows (OWN-R58).
+  const writeOffCredit = useMemo(() => writeOffChargeCredit(writeOffQuery.data), [writeOffQuery.data]);
   // The month's shortages charged to staff (215) and what came back of them, through the
   // business today. Owner-only like the charges themselves; before 215 the read says so and
   // the card shows no charge line.
@@ -1130,7 +1132,7 @@ export default function MoneyTakenPage() {
                 </LoadErrorAlert>
               ) : (
                 <Card as="section" padding="none" className="h-full overflow-hidden">
-                  <BarWriteOffsSection month={form.month} currentMonth={currentMonth} summary={writeOffSummary} charges={shortageChargeSummary} />
+                  <BarWriteOffsSection month={form.month} currentMonth={currentMonth} summary={writeOffSummary} charges={shortageChargeSummary} chargeCredit={writeOffCredit} />
                 </Card>
               )}
             </div>

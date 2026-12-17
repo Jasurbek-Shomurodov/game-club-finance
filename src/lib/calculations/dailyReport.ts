@@ -1,5 +1,6 @@
 import { calculateGameClubIncome } from './dailyCash';
 import type { StockPurchaseCostRow } from './barMoney';
+import type { BarSummaryShortageSalaryRow } from './barSummary';
 import { buildClubMoney, sumDebtIncome, type ClubMoneyExpenseRow, type ClubMoneyStockRow } from './clubMoney';
 import type { ReserveMove } from './reserveMoves';
 
@@ -24,6 +25,8 @@ export interface FinancialReportInput {
   expenseRows: FinancialReportExpenseRow[];
   /** Money moved into or out of the owner reserve in the period (156); only bar cash left reads them. */
   reserveMoves?: readonly ReserveMove[];
+  /** Shortages repaid from salary in the period (`fetchShortageSalaryRows`): each side's profit only. */
+  shortageSalaryRows: readonly BarSummaryShortageSalaryRow[];
 }
 
 export interface FinancialReportTotals {
@@ -37,8 +40,14 @@ export interface FinancialReportTotals {
   barGrossProfit: number;
   /** Gross bar revenue recorded by closing stock. */
   barSales: number;
-  /** Cost of the products sold during the report period. */
+  /** Cost of the products sold, giveaways and write-offs during the report period, less `barChargedToStaff`. */
   barCost: number;
+  /** What bar shortages charged to staff took off `barCost` (the stock rows' `charge_credit`). */
+  barChargedToStaff: number;
+  /** Shortages repaid from salaries the bar pays: in `barProfit`, no cash. */
+  barSalaryRepaidShortages: number;
+  /** Shortages repaid from salaries the Game Club pays: in `gameClubProfit`, no cash. */
+  gameClubSalaryRepaidShortages: number;
   /** Inventory cash outflow included in bar money from the configured cutoff date. */
   stockPurchaseCost: number;
   barExpenses: number;
@@ -81,8 +90,9 @@ export function calculateFinancialReportTotals({
   purchaseRows,
   expenseRows,
   reserveMoves = [],
+  shortageSalaryRows,
 }: FinancialReportInput): FinancialReportTotals {
-  const money = buildClubMoney({ collected: manualIncome, debtIncome, stockRows, purchaseRows, expenseRows, reserveMoves });
+  const money = buildClubMoney({ collected: manualIncome, debtIncome, stockRows, purchaseRows, expenseRows, reserveMoves, shortageSalaryRows });
 
   return {
     manualIncome,
@@ -92,6 +102,9 @@ export function calculateFinancialReportTotals({
     barGrossProfit: money.barGrossProfit,
     barSales: money.barSales,
     barCost: money.barCost,
+    barChargedToStaff: money.barChargedToStaff,
+    barSalaryRepaidShortages: money.barSalaryRepaidShortages,
+    gameClubSalaryRepaidShortages: money.gameClubSalaryRepaidShortages,
     stockPurchaseCost: money.stockPurchaseCost,
     barExpenses: money.barExpenses,
     gameClubExpenses: money.gameClubExpenses,

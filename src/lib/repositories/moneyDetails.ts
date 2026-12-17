@@ -10,6 +10,8 @@ import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { fetchFinanceReportSnapshot } from '@/lib/supabase/financeReportSnapshot';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
+import { fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
+import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 
 /**
  * The money-details repository (docs/plans/unified-repositories-use-cases.md,
@@ -51,6 +53,8 @@ export interface BarMoneyDetailLedgers {
   purchaseRows: MoneyDetailPurchaseRow[];
   expenseRows: MoneyDetailExpenseRow[];
   reserveMoves: ReserveMove[];
+  /** Shortages repaid from salary: the bridge's profit only, no cash (shortage-charge-bar-cost-credit.md). */
+  shortageSalaryRows: ShortageSalaryRow[];
 }
 
 interface FallbackPurchaseRow extends Omit<MoneyDetailPurchaseRow, 'product_name'> {
@@ -107,9 +111,10 @@ export async function fetchBarMoneyDetailLedgers(
   from: string,
   to: string,
 ): Promise<BarMoneyDetailLedgers> {
-  const [snapshotResult, reserveMoves] = await Promise.all([
+  const [snapshotResult, reserveMoves, shortageSalaryRows] = await Promise.all([
     fetchFinanceReportSnapshot(supabase, clubId, from, to, ['stock_totals', 'purchases', 'expenses']),
     fetchReserveMoves(supabase, clubId, from, to),
+    fetchShortageSalaryRows(supabase, clubId, from, to),
   ]);
   if (snapshotResult.error) throw new Error(snapshotResult.error.message);
 
@@ -119,6 +124,7 @@ export async function fetchBarMoneyDetailLedgers(
       purchaseRows: snapshotResult.data.purchaseRows,
       expenseRows: snapshotResult.data.expenseRows,
       reserveMoves,
+      shortageSalaryRows,
     };
   }
 
@@ -151,5 +157,6 @@ export async function fetchBarMoneyDetailLedgers(
     })),
     expenseRows: expenseRes.data ?? [],
     reserveMoves,
+    shortageSalaryRows,
   };
 }

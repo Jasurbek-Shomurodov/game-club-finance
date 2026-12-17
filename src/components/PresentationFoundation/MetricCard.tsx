@@ -72,6 +72,11 @@ export interface MetricCardProps extends TappableCardProps {
   trend?: 'up' | 'down' | 'neutral';
   trendLabel?: ReactNode;
   helper?: ReactNode;
+  /**
+   * `StatTileRow` lines under the figure that each open something of their own (what makes up
+   * the figure); the card's own `href`/`onClick` then moves to its head, so no link holds another.
+   */
+  rows?: ReactNode;
   loading?: boolean;
   className?: string;
 }
@@ -87,6 +92,7 @@ export function MetricCard({
   trend,
   trendLabel,
   helper,
+  rows,
   loading = false,
   className,
   href,
@@ -94,12 +100,19 @@ export function MetricCard({
   selected,
 }: MetricCardProps) {
   const tc = useTranslations('common');
-  return (
+  const tappable = Boolean(href || onClick);
+  const withRows = Boolean(rows) && !loading;
+  const card = (
     <CardShell
       href={href}
       onClick={onClick}
       selected={selected}
-      className={cn('min-w-0 rounded-2xl border border-gray-200 bg-surface px-3.5 py-3.5 shadow-card sm:px-5 sm:py-4', (href || onClick) && 'pr-8', className)}
+      className={cn(
+        'min-w-0 rounded-2xl',
+        withRows ? 'px-3.5 pb-2 pt-3.5 sm:px-5 sm:pt-4' : 'border border-gray-200 bg-surface px-3.5 py-3.5 shadow-card sm:px-5 sm:py-4',
+        tappable && 'pr-8',
+        !withRows && className,
+      )}
     >
       <div className="flex items-center gap-2">
         {Icon && <IconChip icon={Icon} size="sm" tone={chipTone(tone, accent)} className={iconClassName} />}
@@ -130,6 +143,14 @@ export function MetricCard({
       )}
       {!loading && helper && <p className="mt-1.5 text-xs leading-5 text-gray-500">{helper}</p>}
     </CardShell>
+  );
+  if (!withRows) return card;
+  // The box carries the look; the head is the card's own target and each row its own.
+  return (
+    <div className={cn('min-w-0 rounded-2xl border border-gray-200 bg-surface shadow-card', className)}>
+      {card}
+      <div className="space-y-0.5 px-1.5 pb-2 sm:px-3">{rows}</div>
+    </div>
   );
 }
 

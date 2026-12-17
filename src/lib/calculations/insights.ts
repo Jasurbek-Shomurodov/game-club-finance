@@ -225,7 +225,7 @@ export function barSpendingByCategory(
   expenses: Parameters<typeof expenseTotalsByCategory>[0],
   stockPurchases: StockPurchaseCostRow[],
 ): Array<{ category: string; value: number }> {
-  const stock = buildBarSummary({ purchaseRows: stockPurchases }).purchases;
+  const stock = buildBarSummary({ purchaseRows: stockPurchases, shortageSalaryRows: [] }).purchases;
   return [
     ...(stock > 0 ? [{ category: BAR_STOCK_PURCHASES_KEY, value: stock }] : []),
     ...expenseTotalsByCategory(expenses, 'bar', { includeReservePaid: true }),

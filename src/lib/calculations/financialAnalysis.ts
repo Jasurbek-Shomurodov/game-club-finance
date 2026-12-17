@@ -18,6 +18,7 @@ import {
 } from './dashboardMetrics';
 import { exchangeFlowByMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
+import type { ShortageSalaryRow } from './shortageCharges';
 
 /**
  * Financial analysis: where the selected period's money came from and where it
@@ -26,7 +27,9 @@ import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserve
  * calculateDashboardTotals:
  *
  *   game club: in = computers + PlayStation + new debts, spent = expenses paid from game club money
- *   bar:       in = bar sales, spent = bar cost of goods sold + expenses paid from bar money
+ *              + shortages repaid from its salaries (no cash)
+ *   bar:       in = bar sales, spent = bar cost of goods sold (net of what charges to staff
+ *              brought back) + expenses paid from bar money + shortages repaid from its salaries
  *   left      = in - spent, per side
  */
 
@@ -40,6 +43,11 @@ export interface AnalysisLedgers {
   debtPaymentRows: DebtPaymentValueRow[];
   /** Money moved into or out of the owner reserve in the period (156); kept out of money left. */
   reserveMoves?: ReserveMove[];
+  /**
+   * Shortages repaid from salary in the period (`fetchShortageSalaryRows`):
+   * each side's profit, never its money (shortage-charge-bar-cost-credit.md).
+   */
+  shortageSalaryRows?: ShortageSalaryRow[];
 }
 
 export type IncomeSourceKey = 'computers' | 'playstation' | 'bar' | 'debts' | 'shortfall';
@@ -52,6 +60,12 @@ export const TOP_CATEGORY_COUNT = 7;
 export const OTHER_CATEGORY = 'other';
 /** Sankey target that is not an expense category. */
 export const BAR_COST_TARGET = '__bar_cost';
+/**
+ * Shortages staff repaid from salary (228): a side's salary cost with no cash, drawn as its own
+ * category beside the expense ones and never folded into cash `salary`. An expense category
+ * name (`expenses.categories.salaryRepaidShortages`), but no expense row carries it.
+ */
+export const SALARY_REPAID_SHORTAGES_KEY = 'salaryRepaidShortages';
 
 export interface SankeyNode {
   key: string;
@@ -80,8 +94,10 @@ export interface DailyAnalysisRow {
   barSales: number;
   barCost: number;
   gameClubExpenses: number;
+  /** Shortages repaid from salaries the Game Club pays that day: lower its profit, no cash. */
+  gameClubSalaryRepaidShortages: number;
   barExpenses: number;
-  /** The day's bar profit (`buildBarSummary` over the day's rows): sales - cost of goods - bar expenses. */
+  /** The day's bar profit (`buildBarSummary` over the day's rows): sales - cost of goods - bar expenses - shortages repaid from bar salaries. */
   barProfit: number;
 }
 
@@ -171,6 +187,7 @@ export function analysisTotals(ledgers: AnalysisLedgers): DashboardTotals {
     ledgers.debtPaymentRows,
     [],
     ledgers.reserveMoves ?? [],
+    ledgers.shortageSalaryRows ?? [],
   );
 }
 
@@ -265,11 +282,12 @@ export function incomeSources(totals: DashboardTotals): FinancialAnalysis['sourc
  */
 export function barSummariesBy(
   range: { from: string; to: string },
-  ledgers: Pick<AnalysisLedgers, 'stockRows' | 'expenseRows'>,
+  ledgers: Pick<AnalysisLedgers, 'stockRows' | 'expenseRows' | 'shortageSalaryRows'>,
   keyOf: (date: string) => string,
 ): Map<string, BarSummary> {
   const stock = new Map<string, AnalysisLedgers['stockRows']>();
   const expenses = new Map<string, AnalysisLedgers['expenseRows']>();
+  const repaid = new Map<string, ShortageSalaryRow[]>();
   const add = <T,>(groups: Map<string, T[]>, date: string, row: T) => {
     if (date < range.from || date > range.to) return;
     const key = keyOf(date);
@@ -279,8 +297,11 @@ export function barSummariesBy(
   };
   for (const row of ledgers.stockRows) add(stock, row.date, row);
   for (const row of ledgers.expenseRows) if (isBarPaidExpense(row)) add(expenses, row.date, row);
-  const keys = new Set([...stock.keys(), ...expenses.keys()]);
-  return new Map([...keys].map((key) => [key, buildBarSummary({ stockRows: stock.get(key), expenseRows: expenses.get(key) })]));
+  for (const row of ledgers.shortageSalaryRows ?? []) if (row.payment_source === 'bar') add(repaid, row.date, row);
+  const keys = new Set([...stock.keys(), ...expenses.keys(), ...repaid.keys()]);
+  return new Map([...keys].map((key) => [key, buildBarSummary({
+    stockRows: stock.get(key), expenseRows: expenses.get(key), shortageSalaryRows: repaid.get(key) ?? [],
+  })]));
 }
 
 export function buildDailyAnalysis(range: { from: string; to: string }, ledgers: AnalysisLedgers): DailyAnalysisRow[] {
@@ -290,6 +311,7 @@ export function buildDailyAnalysis(range: { from: string; to: string }, ledgers:
     barSales: 0,
     barCost: 0,
     gameClubExpenses: 0,
+    gameClubSalaryRepaidShortages: 0,
     barExpenses: 0,
     barProfit: 0,
   } satisfies DailyAnalysisRow]));
@@ -306,6 +328,10 @@ export function buildDailyAnalysis(range: { from: string; to: string }, ledgers:
   for (const row of ledgers.expenseRows) {
     const day = at(row.date);
     if (day && !isBarPaidExpense(row)) day.gameClubExpenses += amountOf(row);
+  }
+  for (const row of ledgers.shortageSalaryRows ?? []) {
+    const day = at(row.date);
+    if (day && row.payment_source === 'game_club') day.gameClubSalaryRepaidShortages += row.amount;
   }
   // Each day's bar figures from the one bar function, over that day's counts and bar expenses.
   for (const [date, bar] of barSummariesBy(range, ledgers, (day) => day)) {
@@ -356,16 +382,23 @@ export function buildPaymentMethodFlow(ledgers: AnalysisLedgers, exchangeRows: M
   });
 }
 
-/** Game club money: collections and new debts in, expenses paid from game club money out. */
+/**
+ * Game club money: collections and new debts in, expenses paid from game club
+ * money and shortages repaid from its salaries (no cash) out; left is its profit.
+ */
 export function gameClubFlow(totals: DashboardTotals): { income: number; spent: number; left: number } {
   const income = totals.gameClubIncome;
-  const spent = totals.gameClubExpenses;
+  const spent = totals.gameClubExpenses + totals.gameClubSalaryRepaidShortages;
   return { income, spent, left: income - spent };
 }
 
-/** Bar money: sales in, cost of goods sold and expenses paid from bar money out; left is bar profit (`buildBarSummary`). */
+/**
+ * Bar money: sales in; cost of goods sold (net of what charges to staff
+ * brought back), expenses paid from bar money and shortages repaid from its
+ * salaries out; left is bar profit (`buildBarSummary`).
+ */
 export function barFlow(totals: DashboardTotals): { income: number; spent: number; left: number } {
-  return { income: totals.barSales, spent: totals.barCost + totals.barExpenses, left: totals.barProfit };
+  return { income: totals.barSales, spent: totals.barCost + totals.barExpenses + totals.barSalaryRepaidShortages, left: totals.barProfit };
 }
 
 function sourceIndicators(flow: { income: number; spent: number; left: number }, days: number): SourceIndicators {
@@ -424,6 +457,7 @@ export function ledgersInRange(ledgers: AnalysisLedgers, range: { from: string; 
     debtRows: inRange(ledgers.debtRows),
     debtPaymentRows: inRange(ledgers.debtPaymentRows),
     reserveMoves: inRange(ledgers.reserveMoves ?? []),
+    shortageSalaryRows: inRange(ledgers.shortageSalaryRows ?? []),
   };
 }
 
@@ -526,6 +560,7 @@ export function buildMonthlyAnalysis(
       expenseRows: inMonth(ledgers.expenseRows),
       debtRows: inMonth(ledgers.debtRows),
       debtPaymentRows: [],
+      shortageSalaryRows: inMonth(ledgers.shortageSalaryRows ?? []),
     });
     const gameClub = gameClubFlow(totals);
     const bar = barFlow(totals);

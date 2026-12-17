@@ -182,13 +182,15 @@ export default async function TestChecklistPage() {
   // Accounting net profit from today's table rows must equal the figure the
   // daily report computes from its own snapshot rows (`loadDailyReport`, the
   // page's own use case). Profit does not read the reserve moves the report
-  // also loads, so the direct side needs none.
+  // also loads, so the direct side needs none; the shortages repaid from
+  // salary are the report's own (no table to check them against here).
   const directTotals = calculateFinancialReportTotals({
     manualIncome: cashEntry ? calculateManualIncome(cashEntry) : 0,
     debtIncome: sumAmounts(todayDebtRes.data ?? []),
     stockRows,
     purchaseRows,
     expenseRows,
+    shortageSalaryRows: (reportRes.dailyReport ?? EMPTY_DAILY_REPORT).shortageSalaryRows,
   });
   const reportTotals = (reportRes.dailyReport ?? EMPTY_DAILY_REPORT).totals;
   checks.push({

@@ -65,6 +65,10 @@ function oldCalculateFinancialReportTotals({
     barGrossProfit: stockRows.reduce((sum, row) => sum + Number(row.bar_profit ?? 0), 0),
     barSales,
     barCost,
+    // Shortage charges (228) came after this code: none in these months.
+    barChargedToStaff: 0,
+    barSalaryRepaidShortages: 0,
+    gameClubSalaryRepaidShortages: 0,
     stockPurchaseCost,
     barExpenses,
     gameClubExpenses,
@@ -164,6 +168,10 @@ function oldCalculateDashboardTotals(
     debtPaymentsCollected,
     barSales: barMoney.barSales,
     barCost,
+    // Shortage charges (228) came after this code: none in these months.
+    barChargedToStaff: 0,
+    barSalaryRepaidShortages: 0,
+    gameClubSalaryRepaidShortages: 0,
     stockPurchaseCost: barMoney.stockPurchaseCost,
     barProfit,
     barIncome,
@@ -434,6 +442,7 @@ const reportInput = (month: Month): FinancialReportInput => ({
   purchaseRows: month.purchaseRows,
   expenseRows: month.expenseRows,
   reserveMoves: month.reserveMoves,
+  shortageSalaryRows: [],
 });
 
 /** The oracle's figures as D6 rounds them: every number to the tiyin (counts are whole, so they stay). */
@@ -490,7 +499,7 @@ describe('golden: the totals formulas return what they returned before buildClub
       expectGolden(calculateFinancialReportTotals(day), oldCalculateFinancialReportTotals(day));
     }
     const { manualIncome, stockRows, purchaseRows, expenseRows } = reportInput(month);
-    const withoutDefaults = { manualIncome, stockRows, purchaseRows, expenseRows };
+    const withoutDefaults = { manualIncome, stockRows, purchaseRows, expenseRows, shortageSalaryRows: [] };
     expectGolden(calculateFinancialReportTotals(withoutDefaults), oldCalculateFinancialReportTotals(withoutDefaults));
   });
 
@@ -533,6 +542,7 @@ describe('buildClubMoney', () => {
     purchaseRows: HAND_MONTH.purchaseRows,
     expenseRows: HAND_MONTH.expenseRows,
     reserveMoves: HAND_MONTH.reserveMoves,
+    shortageSalaryRows: [],
   });
 
   it('keeps each side apart, and the reserve out of money left but in expenses and profit', () => {
@@ -584,7 +594,7 @@ describe('buildClubMoney', () => {
   });
 
   it('reads optional inputs as none', () => {
-    const bare = buildClubMoney({ collected: 100, stockRows: [], purchaseRows: [], expenseRows: [{ amount: 30 }] });
+    const bare = buildClubMoney({ collected: 100, stockRows: [], purchaseRows: [], expenseRows: [{ amount: 30 }], shortageSalaryRows: [] });
     expect(bare).toMatchObject({ gameClubIncome: 100, gameClubExpenses: 30, gameClubProfit: 70, gameClubMoneyLeft: 70, barMoneyLeft: 0 });
   });
 

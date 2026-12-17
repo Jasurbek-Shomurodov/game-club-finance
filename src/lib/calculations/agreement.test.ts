@@ -28,6 +28,7 @@ import { salaryCashOutForMonth, type SalaryEmployee, type SalaryEntry, type Sala
 import { buildSalaryOverview, EMPTY_SALARY_LEDGER } from './salaryOverview';
 import { calculateOutstandingDebtsAsOf } from './debtsView';
 import { inventoryValueOn } from './inventoryView';
+import type { ShortageSalaryRow } from './shortageCharges';
 import { summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
 
 /**
@@ -55,8 +56,18 @@ const cashRows: DailyCashRow[] = [
 
 const stockRows: StockCountRow[] = [
   { date: '2026-07-01', bar_income: 957_000, bar_cost: 520_000, bar_profit: 437_000, sold_quantity: 120 },
-  { date: '2026-07-02', bar_income: 410_000, bar_cost: 230_000, bar_profit: 180_000, sold_quantity: 55 },
+  // A 30 000 shortage charged to staff: its row's cost is already net of it (228).
+  { date: '2026-07-02', bar_income: 410_000, bar_cost: 230_000, bar_profit: 180_000, sold_quantity: 55, charge_credit: 30_000 },
   { date: '2026-07-20', bar_income: 380_000, bar_cost: 200_000, bar_profit: 180_000, sold_quantity: 50 },
+];
+
+/**
+ * Shortages repaid from salary (shortage-charge-bar-cost-credit.md): each lowers its
+ * side's profit on its day and never moves money, so no money-left figure may change.
+ */
+const shortageSalaryRows: ShortageSalaryRow[] = [
+  { date: '2026-07-02', amount: 18_000, payment_source: 'bar' },
+  { date: '2026-07-20', amount: 12_000, payment_source: 'game_club' },
 ];
 
 /** The 1 July purchase is before the deduction start and takes nothing from bar money. */
@@ -152,8 +163,8 @@ const collectedMoves: CollectedMoneyMove[] = [
 // --- Each surface's figures, computed the way that surface computes them today. ---
 
 /** Dashboard, Telegram's month totals and Financial Analysis. */
-const dashboard = calculateDashboardTotals(cashRows, stockRows, purchaseRows, expenseRows, [], monthDebts, debtPayments, debts, reserveMoves);
-const analysis = analysisTotals({ cashRows, stockRows, purchaseRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments, reserveMoves });
+const dashboard = calculateDashboardTotals(cashRows, stockRows, purchaseRows, expenseRows, [], monthDebts, debtPayments, debts, reserveMoves, shortageSalaryRows);
+const analysis = analysisTotals({ cashRows, stockRows, purchaseRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments, reserveMoves, shortageSalaryRows });
 /** Daily and Monthly Report, Daily Cash. */
 const report = calculateFinancialReportTotals({
   manualIncome: cashRows.reduce((sum, row) => sum + calculateManualIncome(row), 0),
@@ -162,6 +173,7 @@ const report = calculateFinancialReportTotals({
   purchaseRows,
   expenseRows,
   reserveMoves,
+  shortageSalaryRows,
 });
 /** Reports, the assistant and the money-details pages. */
 const moneyReport = buildMoneyReport(
@@ -200,7 +212,7 @@ const collectedPage = buildCollectedView(collectedMoves, { range: MONTH, busines
 const sumOf = (values: object) => (Object.values(values) as number[]).reduce((sum, value) => sum + value, 0);
 const sumDebts = (rows: readonly { remaining_amount: number }[]) => rows.reduce((sum, row) => sum + row.remaining_amount, 0);
 const daySummaries = [...new Set([...cashRows, ...stockRows, ...expenseRows, ...monthDebts, ...debtPayments].map((row) => row.date))]
-  .map((date) => buildDashboardDaySummary({ cashRows, stockRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments }, date));
+  .map((date) => buildDashboardDaySummary({ cashRows, stockRows, expenseRows, debtRows: monthDebts, debtPaymentRows: debtPayments, shortageSalaryRows }, date));
 
 const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
   {
@@ -251,6 +263,18 @@ const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
   {
     figure: 'Bar expenses',
     values: { dashboard: dashboard.barExpenses, reports: report.barExpenses, moneyReport: moneyReport.barExpenses, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.expenses, 0) },
+  },
+  {
+    figure: 'Bar cost charged to staff (shortages)',
+    values: { dashboard: dashboard.barChargedToStaff, analysis: analysis.barChargedToStaff, reports: report.barChargedToStaff, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.chargedToStaff, 0) },
+  },
+  {
+    figure: 'Shortages repaid from bar salaries',
+    values: { dashboard: dashboard.barSalaryRepaidShortages, analysis: analysis.barSalaryRepaidShortages, reports: report.barSalaryRepaidShortages, dashboardDays: daySummaries.reduce((sum, day) => sum + day.bar.salaryRepaidShortages, 0) },
+  },
+  {
+    figure: 'Shortages repaid from Game Club salaries',
+    values: { dashboard: dashboard.gameClubSalaryRepaidShortages, analysis: analysis.gameClubSalaryRepaidShortages, reports: report.gameClubSalaryRepaidShortages, dashboardDays: daySummaries.reduce((sum, day) => sum + day.gameClub.salaryRepaidShortages, 0) },
   },
   {
     figure: 'Bar profit',
@@ -327,6 +351,12 @@ describe('cross-surface agreement, level 1 (July 2026)', () => {
     expect(moneyReport.gameClubLeft).toBe(1_765_000);
     expect(reserveToday).toEqual({ sums: 660_000, usd: 130 });
     expect(reportsCollectedNow).toMatchObject({ total: 680_000, bar: 160_000 });
+    // The charge credit is shown, not taken again (the row's cost is net); the repaid shortages lower
+    // profit only: 437 000 + 180 000 + 180 000 - 200 000 bar expenses (reserve's 90 000 included) - 18 000.
+    expect(report.barChargedToStaff).toBe(30_000);
+    expect(report.barCost).toBe(950_000);
+    expect(report.barProfit).toBe(1_747_000 - 950_000 - report.barExpenses - 18_000);
+    expect(report.gameClubProfit).toBe(5_450_000 - 3_185_000 - 12_000);
   });
 
   it.each(AGREEMENTS)('$figure', ({ values }) => {
@@ -347,7 +377,7 @@ describe('D6: the month is rounded once on every surface, with sub-tiyin bar cos
   const fractionPurchases: StockPurchaseCostRow[] = days.map((date) => ({ date, quantity: 3, cost_price: 333.3349 }));
   const fractionExpenses: ExpenseRow[] = [expense('fb1', '2026-07-03', 1_000.2474, { payment_source: 'bar' }), expense('fb2', '2026-07-04', 1_000.2474, { payment_source: 'bar' })];
   const noRows = { cashRows: [], debtRows: [] };
-  const monthlyReport = buildMonthlyReport({ ...noRows, stockTotalRows: fractionStock, purchaseRows: fractionPurchases, expenseRows: fractionExpenses }, []);
+  const monthlyReport = buildMonthlyReport({ ...noRows, stockTotalRows: fractionStock, purchaseRows: fractionPurchases, expenseRows: fractionExpenses }, [], []);
   const monthly = monthlyReport.totals;
   const dashboardMonth = calculateDashboardTotals([], fractionStock, fractionPurchases, fractionExpenses, [], []);
   const reportsMonth = buildMoneyReport([], fractionExpenses, [], fractionStock, fractionPurchases);

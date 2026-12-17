@@ -70,14 +70,26 @@ export function DashboardDayDetails({ summary, paymentMethods, links }: {
   summary: DashboardDaySummary;
   /** The club's enabled payment methods; a disabled one still shows when it holds money that day. */
   paymentMethods: readonly EntryPaymentMethod[];
-  /** Where the money received and the debts paid back open (the day in Reports), for a member who may open it. */
-  links?: { received?: string; debtsPaidBack?: string };
+  /**
+   * Where the money received and the debts paid back open (the day in Reports), and the shortage
+   * lines (write-offs, salary history), for a member who may open them.
+   */
+  links?: { received?: string; debtsPaidBack?: string; chargedToStaff?: string; salaryRepaidShortages?: string };
 }) {
   const t = useTranslations('dashboard');
+  const ts = useTranslations('bar.shortages');
   const tf = useTranslations('financialAnalysis');
   const tr = useTranslations('dailyReport');
   const { gameClub, bar } = summary;
   const expensesRow = (amount: number): DayRow => ({ key: 'expenses', label: t('expenses'), value: amount });
+  // Why profit is not income - cost - expenses (DASH-R53): shortages repaid from salary are salary
+  // with no cash, and the bar's goods cost is already net of what shortages charged to staff took.
+  const repaidRows = (amount: number): DayRow[] => (amount > 0
+    ? [{ key: 'salaryRepaidShortages', label: ts('salaryRepaid'), value: amount, href: links?.salaryRepaidShortages }]
+    : []);
+  const chargedRows: DayRow[] = bar.chargedToStaff > 0
+    ? [{ key: 'chargedToStaff', label: ts('chargedToStaff'), value: -bar.chargedToStaff, part: true, href: links?.chargedToStaff }]
+    : [];
   // Money in that day (takings and debts paid back), not income: a debt written is income with no money in (D8).
   const receivedRows: DayRow[] = [
     // Nothing received (a recorded day of debts only) has nothing behind it: the row stays plain.
@@ -96,12 +108,14 @@ export function DashboardDayDetails({ summary, paymentMethods, links }: {
       ...(gameClub.debtIncome !== 0 ? [{ key: 'newDebts', label: tf('sources.debts'), value: gameClub.debtIncome }] : []),
       { key: 'income', label: t('income'), value: gameClub.income, strong: true },
       expensesRow(gameClub.expenses),
+      ...repaidRows(gameClub.salaryRepaidShortages),
       { key: 'profit', label: t('glanceProfit'), value: gameClub.profit, strong: true, result: true },
       ...receivedRows,
     ]
     : [
       { key: 'income', label: t('income'), value: null },
       ...(gameClub.expenses !== 0 ? [expensesRow(gameClub.expenses)] : []),
+      ...repaidRows(gameClub.salaryRepaidShortages),
       // A debt paid back on a day with no entry of its own is still money in.
       ...(gameClub.received !== 0 ? receivedRows : []),
     ];
@@ -110,12 +124,15 @@ export function DashboardDayDetails({ summary, paymentMethods, links }: {
     ? [
       { key: 'sales', label: t('dayDetails.sales'), value: bar.sales, strong: true },
       { key: 'costOfGoods', label: tr('costOfGoodsSold'), value: bar.cost },
+      ...chargedRows,
       expensesRow(bar.expenses),
+      ...repaidRows(bar.salaryRepaidShortages),
       { key: 'profit', label: t('glanceProfit'), value: bar.profit, strong: true, result: true },
     ]
     : [
       { key: 'sales', label: t('dayDetails.sales'), value: null },
       ...(bar.expenses !== 0 ? [expensesRow(bar.expenses)] : []),
+      ...repaidRows(bar.salaryRepaidShortages),
     ];
 
   return (

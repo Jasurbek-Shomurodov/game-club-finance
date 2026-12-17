@@ -117,7 +117,7 @@ function BarTillBreakdownDialog({ clubId, today, till, range, periodLabel, perio
         periodHref={periodHref}
         bridge={bridges.error ? null : bridges.data?.bridge ?? null}
         bridgeLoading={bridges.loading}
-        bridgeLinks={barBridgeLinks(range, canOpen)}
+        bridgeLinks={barBridgeLinks(range, canOpen, { currentMonth: today.slice(0, 7), owner: role === 'owner' })}
         tillBridge={tillBridge}
         tillBridgeLinks={tillBridge ? barTillBridgeLinks(range, { canOpen }) : {}}
         ownerWithdrawals={canOpen(ownerProfitHref())}

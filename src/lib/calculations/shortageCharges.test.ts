@@ -330,4 +330,26 @@ describe('shortages repaid from salary', () => {
     expect(shortageSalaryRows(entries, '2026-12-11', '2026-12-31')).toEqual([]);
     expect(shortageSalaryRows([], '2026-12-01', '2026-12-31')).toEqual([]);
   });
+
+  it('dates a repayment made before the charge it pays on the charge, split over the months it covers', () => {
+    // The database caps only what is owed in total, so 300 000 repaid on 31 Dec may pay a charge dated 3 Jan.
+    const early = [
+      entry('loan', 'payment', 100_000, '2026-12-01', { is_loan: true, payment_method: 'cash', payment_source: 'game_club' }),
+      entry('pay', 'payment', 50_000, '2026-12-10', { payment_method: 'cash', payment_source: 'bar' }),
+      salaryRepayment('repay', 300_000, '2026-12-31'),
+      entry('charge-jan', 'shortage_charge', 150_000, '2027-01-03'),
+      entry('charge-feb', 'shortage_charge', 50_000, '2027-02-02'),
+    ];
+    // December: only the loan exists yet, so nothing of the repayment is a shortage there.
+    expect(shortageSalaryRows(early, '2026-12-01', '2026-12-31')).toEqual([]);
+    expect(shortageRepaidByRepayment(early, '2026-12-31')).toEqual({ repay: 0 });
+    // January and February each get the piece of their own charge, on the charge's day, as their bar cost gets its credit.
+    expect(shortageSalaryRows(early, '2027-01-01', '2027-01-31')).toEqual([{ date: '2027-01-03', amount: 150_000, payment_source: 'bar' }]);
+    expect(shortageSalaryRows(early, '2027-02-01', '2027-02-28')).toEqual([{ date: '2027-02-02', amount: 50_000, payment_source: 'bar' }]);
+    expect(shortageRepaidByRepayment(early, '2027-01-31')).toEqual({ repay: 150_000 });
+    expect(shortageRepaidByRepayment(early, '2027-02-28')).toEqual({ repay: 200_000 });
+    // Read over the whole span the pieces add up to what the charges recovered.
+    expect(shortageSalaryRows(early, '2026-12-01', '2027-02-28').reduce((sum, row) => sum + row.amount, 0))
+      .toBe(Object.values(recoveredByCharge(early, '2027-02-28')).reduce((sum, amount) => sum + amount, 0));
+  });
 });

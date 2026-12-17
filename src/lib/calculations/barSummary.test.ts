@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { calculateBarMoney, calculateBarMoneyLeft, sumBarSales, sumStockPurchaseCost } from './barMoney';
 import {
-  buildBarSummary,
+  buildBarSummary as buildBarSummaryOf,
   stockPurchaseCostOf,
   STOCK_PURCHASE_DEDUCTION_START_DATE,
   type BarSummary,
+  type BarSummaryInput,
+  type BarSummaryOptions,
   type BarSummaryCollectedPurchase,
   type BarSummaryExpenseRow,
   type BarSummaryStockRow,
@@ -12,6 +14,11 @@ import {
 } from './barSummary';
 import type { ReserveMove } from './reserveMoves';
 import { roundMoney } from './roundMoney';
+
+/** These cases have no shortage repaid from salary unless they say so. */
+const buildBarSummary = (input: Partial<BarSummaryInput>, options?: BarSummaryOptions) => (
+  buildBarSummaryOf({ shortageSalaryRows: [], ...input }, options)
+);
 
 /**
  * The one bar function (docs/plans/one-bar-use-case.md). It must give what

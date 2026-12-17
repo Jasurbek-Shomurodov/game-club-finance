@@ -11,10 +11,12 @@ import type {
   DashboardStockPurchaseRow,
 } from '@/lib/calculations/dashboardSnapshot';
 import type { InventoryCatalogRow } from '@/lib/calculations/inventoryView';
+import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 import { fetchExpenseLedgerRows } from './analysisLedgers';
-import { isMissingDatabaseFunction } from './errors';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction } from './errors';
 import { fetchAllRows } from './pagination';
 import { fetchReserveMoves } from './reserveMoves';
+import { fetchShortageSalaryRows } from './shortageCharges';
 import { fetchDebtBalanceRows, fetchDebtPaymentsAfter, fetchPaidDebtsByIds } from '@/lib/repositories/debts';
 import {
   fetchActiveCatalogProducts,
@@ -128,6 +130,12 @@ async function fetchSnapshotExtras(
   }
 }
 
+/** Shortages repaid from salary over the snapshot's finance window, as a result rather than a rejection. */
+function readShortageSalaryRows(supabase: SupabaseClient, clubId: string, from: string, to: string) {
+  return fetchShortageSalaryRows(supabase, clubId, from, to)
+    .then((rows) => ({ rows, error: null }), (error: Error) => ({ rows: [] as ShortageSalaryRow[], error: { message: error.message } }));
+}
+
 /** Loads every dashboard ledger for one club in a single RPC (migration 030/035). */
 export async function fetchDashboardSnapshot(
   supabase: SupabaseClient,
@@ -138,7 +146,7 @@ export async function fetchDashboardSnapshot(
   const movesFrom = range.from < previousRange.from ? range.from : previousRange.from;
   const movesTo = range.to > previousRange.to ? range.to : previousRange.to;
   const catalog = startInventoryCatalog(supabase, clubId);
-  const [result, moves, extras] = await Promise.all([
+  const [result, moves, repaid, extras] = await Promise.all([
     supabase.rpc('get_dashboard_snapshot', {
       p_club_id: clubId,
       p_range_from: range.from,
@@ -151,17 +159,20 @@ export async function fetchDashboardSnapshot(
     // The reserve stays out of money left (156); read beside the snapshot, which predates it.
     fetchReserveMoves(supabase, clubId, movesFrom, movesTo)
       .then((rows) => ({ rows, error: null }), (error: Error) => ({ rows: [], error: { message: error.message } })),
+    // Shortages repaid from salary: each side's profit (shortage-charge-bar-cost-credit.md).
+    readShortageSalaryRows(supabase, clubId, movesFrom, movesTo),
     fetchSnapshotExtras(supabase, clubId, ranges),
   ]);
 
   if (!result.error) {
     if (moves.error) return { data: null, error: moves.error, fallbackRequired: false };
+    if (repaid.error) return { data: null, error: repaid.error, fallbackRequired: false };
     if (extras.error) return { data: null, error: extras.error, fallbackRequired: false };
     const payload = normalizeDashboardSnapshotPayload(result.data);
     const earlier = await fetchEarlierInventoryRows(supabase, clubId, catalog, payload.inventoryRows, inventoryComparisonRange);
     if (earlier.error) return { data: null, error: earlier.error, fallbackRequired: false };
     return {
-      data: { ...payload, reserveMoves: moves.rows, ...extras.data, earlierInventoryRows: earlier.rows },
+      data: { ...payload, reserveMoves: moves.rows, shortageSalaryRows: repaid.rows, ...extras.data, earlierInventoryRows: earlier.rows },
       error: null,
       fallbackRequired: false,
     };
@@ -178,6 +189,8 @@ export async function fetchDashboardSnapshot(
  * buildDashboardDataFromSnapshot path. Each table is read once for the union
  * of the current and comparison periods.
  */
+const STOCK_FALLBACK_COLUMNS = 'date,bar_income,bar_profit,bar_cost,sold_quantity,updated_at';
+
 export async function fetchDashboardSnapshotFromTables(
   supabase: SupabaseClient,
   clubId: string,
@@ -189,6 +202,16 @@ export async function fetchDashboardSnapshotFromTables(
   const financeFrom = range.from < previousRange.from ? range.from : previousRange.from;
   const financeTo = range.to > previousRange.to ? range.to : previousRange.to;
   const catalog = startInventoryCatalog(supabase, clubId);
+  const readStock = (columns: string) => fetchAllRows<StockCountRow>(() =>
+    supabase
+      .from('daily_stock_counts')
+      .select(columns)
+      .eq('club_id', clubId)
+      .gte('date', financeFrom)
+      .lte('date', financeTo)
+      .order('date', { ascending: true })
+      .order('product_id', { ascending: true }) as never,
+  );
 
   const [
     cashRes,
@@ -200,6 +223,7 @@ export async function fetchDashboardSnapshotFromTables(
     purchaseRes,
     inventoryRes,
     movesRes,
+    repaidRes,
     extras,
   ] = await Promise.all([
     fetchAllRows<DailyCashRow>(() =>
@@ -213,16 +237,10 @@ export async function fetchDashboardSnapshotFromTables(
         .order('created_at', { ascending: true })
         .order('id', { ascending: true }),
     ),
-    fetchAllRows<StockCountRow>(() =>
-      supabase
-        .from('daily_stock_counts')
-        .select('date,bar_income,bar_profit,bar_cost,sold_quantity,updated_at')
-        .eq('club_id', clubId)
-        .gte('date', financeFrom)
-        .lte('date', financeTo)
-        .order('date', { ascending: true })
-        .order('product_id', { ascending: true }),
-    ),
+    // With each row's charge credit (228), read again without it on a database before that.
+    readStock(`${STOCK_FALLBACK_COLUMNS},charge_credit`).then((result) => (
+      result.error && isMissingDatabaseColumn(result.error, 'charge_credit') ? readStock(STOCK_FALLBACK_COLUMNS) : result
+    )),
     // With the reserve flag, as the RPC: reserve purchases stay out of money left (156).
     fetchExpenseLedgerRows(supabase, clubId, { from: financeFrom, to: financeTo }),
     fetchActiveCatalogProducts(supabase, clubId),
@@ -252,6 +270,7 @@ export async function fetchDashboardSnapshotFromTables(
     // Money moved into or out of the reserve stays out of money left (156), as on the RPC path.
     fetchReserveMoves(supabase, clubId, financeFrom, financeTo)
       .then((rows) => ({ rows, error: null }), (error: Error) => ({ rows: [], error: { message: error.message } })),
+    readShortageSalaryRows(supabase, clubId, financeFrom, financeTo),
     fetchSnapshotExtras(supabase, clubId, ranges),
   ]);
 
@@ -265,6 +284,7 @@ export async function fetchDashboardSnapshotFromTables(
     purchaseRes.error,
     inventoryRes.error,
     movesRes.error,
+    repaidRes.error,
     extras.error,
   ].find(Boolean);
   if (error) return { data: null, error };
@@ -283,6 +303,7 @@ export async function fetchDashboardSnapshotFromTables(
       debtPaymentRows: debtPaymentRes.data ?? [],
       products: productRes.data ?? [],
       reserveMoves: movesRes.rows,
+      shortageSalaryRows: repaidRes.rows,
       ...extras.data,
       earlierInventoryRows: earlier.rows,
     },

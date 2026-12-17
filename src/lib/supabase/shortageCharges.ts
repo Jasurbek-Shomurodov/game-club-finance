@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from './pagination';
-import { isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
 import { rateInForce, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
-import { recoveredByCharge, shortageChargesOfDay, type ShortageChargeBasis } from '@/lib/calculations/shortageCharges';
+import { recoveredByCharge, shortageChargesOfDay, shortageSalaryRows, type ShortageChargeBasis, type ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 
 /**
  * Bar shortages charged to employees (migration 215,
@@ -117,6 +117,47 @@ export async function fetchShortageChargeLedger(
     .order('id'));
   if (debts.error) throw debts.error;
   return { supported: true, rows, recovered: recoveredByCharge(debts.data ?? [], today) };
+}
+
+/** A salary entry as `shortageSalaryRows` reads it: debts, repayments and the salary payments that name the side. */
+const SHORTAGE_SALARY_COLUMNS = 'id,employee_id,date,kind,amount,comment,payment_method,payment_source,created_at,deleted_at,is_loan,loan_repaid_from';
+
+/**
+ * The shortages repaid from salary in `from`..`to` (`shortageSalaryRows`,
+ * docs/plans/shortage-charge-bar-cost-credit.md): a salary expense of
+ * accounting profit with no cash moving, on the side that pays the employee.
+ * Reads the live debts, repayments and salary payments through `to` of the
+ * employees who repaid from salary through `to` (a repayment made before the
+ * period may pay a charge inside it). Club-scoped; every member who reads
+ * salaries may read it, and the cron's service client too. `[]` on a database
+ * before 209/215 (no repayments or charges to read).
+ */
+export async function fetchShortageSalaryRows(db: SupabaseClient, clubId: string, from: string, to: string): Promise<ShortageSalaryRow[]> {
+  if (from > to) return [];
+  const repayments = await fetchAllRows<{ employee_id: string }>(() => db.from('salary_entries')
+    .select('employee_id')
+    .eq('club_id', clubId)
+    .eq('kind', 'loan_repayment')
+    .eq('loan_repaid_from', 'salary')
+    .is('deleted_at', null)
+    .lte('date', to)
+    .order('id'));
+  if (repayments.error) {
+    if (isMissingDatabaseColumn(repayments.error, 'loan_repaid_from')) return [];
+    throw repayments.error;
+  }
+  const employeeIds = [...new Set((repayments.data ?? []).map((row) => row.employee_id).filter(Boolean))];
+  if (employeeIds.length === 0) return [];
+  const entries = await fetchAllRows<SalaryEntry>(() => db.from('salary_entries')
+    .select(SHORTAGE_SALARY_COLUMNS)
+    .eq('club_id', clubId)
+    .in('employee_id', employeeIds)
+    .is('deleted_at', null)
+    .lte('date', to)
+    .or(`${DEBT_ENTRY_FILTER},kind.eq.payment`)
+    .order('id'));
+  if (entries.error) throw entries.error;
+  return shortageSalaryRows(entries.data ?? [], from, to);
 }
 
 /**

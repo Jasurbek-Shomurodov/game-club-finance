@@ -1419,7 +1419,8 @@
       "supplies": "Расходные материалы и хозтовары",
       "investments": "Инвестиции",
       "other": "Другое",
-      "shortage": "Недостача"
+      "shortage": "Недостача",
+      "salaryRepaidShortages": "Удержано из зарплаты за недостачи · без наличных"
     },
     "errors": {
       "unauthorized": "Сессия истекла. Войдите снова и повторите попытку.",
@@ -2001,9 +2002,10 @@
     "writeOffsEmpty": "В этом месяце списаний бара нет",
     "writeOffsLoss": "Убыток по себестоимости",
     "writeOffsChargedTitle": "Недостачи на сотрудников",
-    "writeOffsCharged": "Начислено",
-    "writeOffsRecovered": "Возвращено",
-    "writeOffsStillLost": "Ещё потеряно",
+    "writeOffsCharged": "Возмещено сотрудниками",
+    "writeOffsLeftInBarCost": "Осталось в себестоимости бара",
+    "writeOffsRecovered": "Возвращено пока",
+    "writeOffsRecoveredOf": "из {amount} начисленных",
     "heroWriteOffs": "Списания бара",
     "historyFilter": "Показать снятия из",
     "historyEntries": "{count, plural, one {# запись} few {# записи} many {# записей} other {# записи}}",
@@ -2247,6 +2249,7 @@
     "loanOutstanding": "Должен",
     "loanGivenTotal": "Выдано всего: {amount}",
     "loanRepaidHow": "Как возвращается",
+    "repaidShortagesPart": "Из них недостачи бара: {amount} · считается зарплатой, без наличных",
     "loanRepaidFrom": {
       "salary": "Удержано из зарплаты",
       "owner": "Передано владельцу"
@@ -3778,6 +3781,7 @@
       "chartDescription": "Все сотрудники вместе, последние {count} мес.",
       "earnedThisMonth": "Начислено за {month}",
       "paidThisMonth": "Выплачено в этом месяце",
+      "paidRepaidShortages": "Из них удержано из зарплаты за недостачи: {amount} · без наличных",
       "kpiShare": "Доля KPI",
       "kpiShareHint": "От начисленного в этом месяце",
       "composition": "Начисления этого месяца",
@@ -3870,13 +3874,21 @@
     "tillHint": "Всё с 1 июля 2026, а не только за этот период",
     "tillForDay": "В кассу бара за день",
     "tillForDayHint": "Продажи минус то, что оплачено из кассы бара за день; траты из собранных денег не вычитаются",
+    "shortages": {
+      "chargedToStaff": "Возмещено сотрудниками (недостачи)",
+      "chargedToStaffHint": "Недостачи бара на сотрудников: вычтены из себестоимости по закупочной цене, наличных не поступало",
+      "salaryRepaid": "Удержано из зарплаты за недостачи · без наличных",
+      "salaryRepaidHint": "Сколько сотрудники вернули за недостачи из зарплаты: считается зарплатой, наличные не двигались"
+    },
     "bridge": {
       "title": "От прибыли к остатку",
       "stockNotSold": "Куплено, но ещё не продано",
       "soldFromEarlierStock": "Продано из прежних запасов",
       "reservePaidExpenses": "Расходы бара, оплаченные из резерва",
       "collectedPaid": "Оплачено из собранных денег бара",
-      "reserveNet": "Отложено в резерв"
+      "reserveNet": "Отложено в резерв",
+      "chargedToStaff": "Недостачи на сотрудников, без наличных",
+      "salaryRepaidShortages": "Недостачи, удержанные из зарплаты, без наличных"
     },
     "tillBridge": {
       "title": "От остатка за {period} к кассе сейчас",

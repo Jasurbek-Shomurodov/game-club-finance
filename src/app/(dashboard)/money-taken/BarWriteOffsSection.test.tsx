@@ -12,23 +12,25 @@ const rows: StockWriteOffCountRow[] = [
   { date: '2026-12-09', product_id: 'milk', adjustment_quantity: -2, adjustment_reason: 'expired', cost_price: 4_000, products: { name: 'Milk' } },
 ];
 
-function render(charges: ShortageChargeTotals | null, writeOffs: StockWriteOffCountRow[] = rows, month = '2026-12') {
+function render(charges: ShortageChargeTotals | null, writeOffs: StockWriteOffCountRow[] = rows, month = '2026-12', chargeCredit = 0) {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent">
-        <BarWriteOffsSection month={month} currentMonth="2026-12" summary={summarizeStockWriteOffs(writeOffs)} charges={charges} />
+        <BarWriteOffsSection month={month} currentMonth="2026-12" summary={summarizeStockWriteOffs(writeOffs)} charges={charges} chargeCredit={chargeCredit} />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   );
 }
 
 describe('BarWriteOffsSection', () => {
-  it('shows the owner what was charged to staff, what came back and what is still lost, each opening Write-offs this month', () => {
-    // 60 000 of shortages at cost; 90 000 charged at sale price, 25 000 of it repaid.
+  it('shows the owner what the charges took off bar cost, what is left in it and what staff repaid so far, each opening Write-offs this month', () => {
+    // 60 000 of shortages at cost; 90 000 charged at sale price (credit capped at the cost), 25 000 of it repaid.
     const charges = monthShortageChargeTotals(60_000, [{ salaryEntryId: 'e1', amount: 90_000, chargeAmount: 90_000 }], { e1: 25_000 });
-    const html = render(charges);
+    const html = render(charges, rows, '2026-12', 60_000);
     expect(html).toContain('Shortages charged to staff');
-    for (const text of ['Charged', '90 000', 'Recovered', '25 000', 'Still lost', '35 000']) expect(html).toContain(text);
+    // Loss at cost 68 000 · Charged to staff −60 000 · Left in bar cost 8 000 · Repaid so far 25 000 of 90 000.
+    for (const text of ['Charged to staff', '−60 000', 'Left in bar cost', '8 000', 'Repaid so far', '25 000', 'of 90 000 UZS charged']) expect(html).toContain(text);
+    expect(html).not.toContain('Still lost');
     expect(html.match(/href="\/write-offs"/g)).toHaveLength(3);
     // The month's loss stays the write-off cost, never lowered by what was charged (OWN-R17).
     expect(html).toContain('Loss at cost');

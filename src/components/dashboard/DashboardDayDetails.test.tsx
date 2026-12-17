@@ -24,9 +24,10 @@ const day: DashboardDaySummary = {
     received: 1_140_000,
     debtsPaidBack: 40_000,
     expenses: 150_000,
+    salaryRepaidShortages: 0,
     profit: 1_030_000,
   },
-  bar: { recorded: true, sales: 520_000, cost: 310_000, expenses: 40_000, profit: 170_000 },
+  bar: { recorded: true, sales: 520_000, cost: 310_000, chargedToStaff: 0, expenses: 40_000, salaryRepaidShortages: 0, profit: 170_000 },
 };
 
 const ALL = ['cash', 'terminal', 'card'] as const;
@@ -53,6 +54,23 @@ describe('DashboardDayDetails', () => {
     }
     expect(html).toContain('UZS');
     expect(html).not.toContain('No entry');
+  });
+
+  it('names shortages charged to staff and repaid from salary, each opening its records (DASH-R53)', () => {
+    const charged: DashboardDaySummary = {
+      ...day,
+      gameClub: { ...day.gameClub, salaryRepaidShortages: 12_000, profit: 1_018_000 },
+      bar: { ...day.bar, cost: 280_000, chargedToStaff: 30_000, salaryRepaidShortages: 18_000, profit: 182_000 },
+    };
+    const html = render(<DashboardDayDetails summary={charged} paymentMethods={ALL} links={{ chargedToStaff: '/write-offs', salaryRepaidShortages: '/salaries/history' }} />);
+    const [gameClub, bar] = blocks(html);
+    expect(labels(gameClub)).toEqual(['Cash', 'Terminal', 'Card', 'PlayStation', 'New debts', 'Income', 'Expenses', 'Repaid from salary (shortages) · no cash', 'Profit', 'Received', 'Debts paid back']);
+    expect(labels(bar)).toEqual(['Sales', 'Cost of Goods Sold', 'Charged to staff (shortages)', 'Expenses', 'Repaid from salary (shortages) · no cash', 'Profit']);
+    expect(bar).toContain('−30 000');
+    expect(bar).toContain('href="/write-offs"');
+    expect(bar).toContain('href="/salaries/history"');
+    // Without links the lines stay plain.
+    expect(render(<DashboardDayDetails summary={charged} paymentMethods={ALL} />)).not.toContain('href=');
   });
 
   it('never adds the game club and the bar together', () => {
@@ -85,7 +103,7 @@ describe('DashboardDayDetails', () => {
   });
 
   it('says "No entry" for a side that recorded nothing, instead of zeros', () => {
-    const noBar = { ...day, bar: { recorded: false, sales: 0, cost: 0, expenses: 0, profit: 0 } };
+    const noBar = { ...day, bar: { recorded: false, sales: 0, cost: 0, chargedToStaff: 0, expenses: 0, salaryRepaidShortages: 0, profit: 0 } };
     const [gameClub, bar] = blocks(render(<DashboardDayDetails summary={noBar} paymentMethods={ALL} />));
     expect(labels(bar)).toEqual(['Sales']);
     expect(bar).toContain('No entry');
@@ -94,7 +112,7 @@ describe('DashboardDayDetails', () => {
 
     const noGameClub = {
       ...day,
-      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 0, debtsPaidBack: 0, expenses: 0, profit: 0 },
+      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 0, debtsPaidBack: 0, expenses: 0, salaryRepaidShortages: 0, profit: 0 },
     };
     const [emptyGameClub, fullBar] = blocks(render(<DashboardDayDetails summary={noGameClub} paymentMethods={ALL} />));
     expect(labels(emptyGameClub)).toEqual(['Income']);
@@ -105,8 +123,8 @@ describe('DashboardDayDetails', () => {
   it('still shows the expenses dated on a day a side has no entry', () => {
     const summary: DashboardDaySummary = {
       date: '2026-11-04',
-      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 0, debtsPaidBack: 0, expenses: 75_000, profit: -75_000 },
-      bar: { recorded: false, sales: 0, cost: 0, expenses: 25_000, profit: -25_000 },
+      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 0, debtsPaidBack: 0, expenses: 75_000, salaryRepaidShortages: 0, profit: -75_000 },
+      bar: { recorded: false, sales: 0, cost: 0, chargedToStaff: 0, expenses: 25_000, salaryRepaidShortages: 0, profit: -25_000 },
     };
     const [gameClub, bar] = blocks(render(<DashboardDayDetails summary={summary} paymentMethods={ALL} />));
     expect(labels(gameClub)).toEqual(['Income', 'Expenses']);
@@ -155,8 +173,8 @@ describe('DashboardDayDetails', () => {
   it('shows a debt paid back on a day with no entry as money received, its income still "No entry"', () => {
     const summary: DashboardDaySummary = {
       date: '2026-11-14',
-      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 100_000, debtsPaidBack: 100_000, expenses: 0, profit: 0 },
-      bar: { recorded: false, sales: 0, cost: 0, expenses: 0, profit: 0 },
+      gameClub: { recorded: false, cash: 0, terminal: 0, card: 0, playstation: 0, debtIncome: 0, income: 0, received: 100_000, debtsPaidBack: 100_000, expenses: 0, salaryRepaidShortages: 0, profit: 0 },
+      bar: { recorded: false, sales: 0, cost: 0, chargedToStaff: 0, expenses: 0, salaryRepaidShortages: 0, profit: 0 },
     };
     const [gameClub] = blocks(render(<DashboardDayDetails summary={summary} paymentMethods={ALL} />));
     expect(labels(gameClub)).toEqual(['Income', 'Received', 'Debts paid back']);

@@ -73,7 +73,16 @@ export function PayrollGlance({ overview }: {
             value={formatCurrency(current?.earned ?? 0)}
             unit={currency}
           />
-          <GlanceStat label={t('paidThisMonth')} value={formatCurrency(current?.paid ?? 0)} unit={currency} tone="success" />
+          {/* Shortages repaid from salary are paid with no cash: named so paid is not read as cash out (SAL-R83). */}
+          <GlanceStat
+            label={t('paidThisMonth')}
+            value={formatCurrency(current?.paid ?? 0)}
+            unit={currency}
+            tone="success"
+            hint={club.monthSalary.repaidFromSalaryShortages > 0
+              ? t('paidRepaidShortages', { amount: `${formatCurrency(club.monthSalary.repaidFromSalaryShortages)} ${currency}` })
+              : undefined}
+          />
           <GlanceStat
             className="col-span-2 sm:col-span-1"
             label={t('kpiShare')}

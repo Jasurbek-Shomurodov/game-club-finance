@@ -19,7 +19,8 @@ import { fetchDailyCashEntry } from '@/lib/repositories/dailyCash';
 import { createClient } from '@/lib/supabase/client';
 import { calculateFinancialReportTotals, calculateManualIncome } from '@/lib/calculations/dailyReport';
 import { canAccessFeature, canAccessPath, canReadFinanceReportSnapshot, canReadFinancialTotals, canReadStockCounts } from '@/lib/permissions';
-import { closingStockHref, dayRange, financialAnalysisHref, rangeThrough, reportsHref } from '@/lib/detailLinks';
+import { closingStockHref, dayRange, financialAnalysisHref, rangeThrough, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
+import { ChargedToStaffRow, SalaryRepaidShortagesRow } from '@/components/bar/ShortageChargeRows';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
 import { fetchCashShortages, type ShortageEmployee } from '@/lib/supabase/cashShortages';
@@ -545,6 +546,20 @@ export default function DailyCashPage() {
     { key: 'playstation_income', label: t('playstation'), icon: PAYMENT_METHOD_ICONS.playstation, visible: true },
   ];
   const visiblePaymentCards = paymentCards.filter((card) => card.visible);
+  // Why each profit is not sales - cost - expenses (CASH-R53): shortages charged to staff, and
+  // what staff repaid of them from salary (salary, no cash). Amounts only, no names.
+  const salaryHref = linkIfAllowed(salaryHistoryHref());
+  // Write-offs in the running month, that day's write-offs on Reports (owner) for an earlier one.
+  const chargedHref = chargedToStaffHref(dayRange(form.date), businessToday.slice(0, 7), isOwner);
+  const barProfitRows = totals.barChargedToStaff > 0 || totals.barSalaryRepaidShortages > 0 ? (
+    <>
+      <ChargedToStaffRow amount={totals.barChargedToStaff} href={chargedHref ? linkIfAllowed(chargedHref) : undefined} />
+      <SalaryRepaidShortagesRow amount={totals.barSalaryRepaidShortages} href={salaryHref} />
+    </>
+  ) : undefined;
+  const gameClubProfitRows = totals.gameClubSalaryRepaidShortages > 0
+    ? <SalaryRepaidShortagesRow amount={totals.gameClubSalaryRepaidShortages} href={salaryHref} />
+    : undefined;
   const showGameClubProfit = canSeeNetProfit && Boolean(financeSummary);
   const summaryTileCount = 1 + (canSeeNetProfit ? 1 : 0) + (showGameClubProfit ? 1 : 0);
 
@@ -677,10 +692,10 @@ export default function DailyCashPage() {
             <StatTile variant="soft" size="sm" href={linkIfAllowed(closingStockHref(form.date))} label={t('barSales')} value={formatCurrency(barSummary.sales)} unit={tc('currency')} />
             {/* Bar and game club profit need the expense and debt ledgers, read only for these members. */}
             {canSeeNetProfit && (
-              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={tb('profit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} />
+              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={tb('profit')} value={formatCurrency(barSummary.profit)} unit={tc('currency')} tone={toneForAmount(barSummary.profit)} rows={barProfitRows} />
             )}
             {showGameClubProfit && (
-              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} />
+              <StatTile variant="soft" size="sm" href={linkIfAllowed(financialAnalysisHref(form.date.slice(0, 7)))} label={t('gameClubProfit')} value={formatCurrency(gameClubProfit)} unit={tc('currency')} tone={toneForAmount(gameClubProfit)} rows={gameClubProfitRows} />
             )}
           </div>
         </Card>

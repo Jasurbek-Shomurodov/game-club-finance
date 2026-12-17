@@ -2,6 +2,7 @@ import type { ExpenseRow } from './dashboardMetrics';
 import {
   BAR_COST_TARGET,
   OTHER_CATEGORY,
+  SALARY_REPAID_SHORTAGES_KEY,
   analysisTotals,
   barFlow,
   gameClubFlow,
@@ -214,13 +215,22 @@ export function buildDrillSankey(target: DrillTarget, ledgers: AnalysisLedgers):
   switch (target.kind) {
     case 'gameClub': {
       const sources: DrillNode[] = incomeSources(totals).filter((node) => node.key !== 'bar');
-      const targets = categoryTargets(gameClubRows, 'game_club');
+      // Shortages repaid from salary are spent with no cash: their own node, no payments to open.
+      const targets: DrillNode[] = [
+        ...categoryTargets(gameClubRows, 'game_club'),
+        { key: SALARY_REPAID_SHORTAGES_KEY, amount: totals.gameClubSalaryRepaidShortages },
+      ];
       remainder(gameClubLeft, GAME_CLUB_LEFT, sources, targets);
       return drill(sources, targets);
     }
     case 'bar': {
       const sources: DrillNode[] = [{ key: 'bar', amount: totals.barSales }];
-      const targets: DrillNode[] = [{ key: BAR_COST_TARGET, amount: totals.barCost }, ...categoryTargets(barRows, 'bar')];
+      // Goods cost is already net of what shortages charged to staff took off it (228).
+      const targets: DrillNode[] = [
+        { key: BAR_COST_TARGET, amount: totals.barCost },
+        ...categoryTargets(barRows, 'bar'),
+        { key: SALARY_REPAID_SHORTAGES_KEY, amount: totals.barSalaryRepaidShortages },
+      ];
       remainder(barLeft, BAR_LEFT, sources, targets);
       return drill(sources, targets);
     }

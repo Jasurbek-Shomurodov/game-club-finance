@@ -113,6 +113,7 @@ type Dated = { date: string };
 export interface DatedBarSummaryInput extends BarSummaryInput {
   stockRows?: readonly (NonNullable<BarSummaryInput['stockRows']>[number] & Dated)[];
   expenseRows?: readonly (NonNullable<BarSummaryInput['expenseRows']>[number] & Dated)[];
+  shortageSalaryRows: readonly (BarSummaryInput['shortageSalaryRows'][number] & Dated)[];
 }
 
 /**
@@ -129,6 +130,7 @@ export function barSummaryInTill(input: DatedBarSummaryInput): BarSummary | unde
     purchaseRows: fromTillStart(input.purchaseRows),
     expenseRows: fromTillStart(input.expenseRows),
     reserveMoves: fromTillStart(input.reserveMoves),
+    shortageSalaryRows: fromTillStart(input.shortageSalaryRows),
   });
 }
 

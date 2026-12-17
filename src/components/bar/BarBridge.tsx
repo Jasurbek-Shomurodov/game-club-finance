@@ -25,7 +25,7 @@ export interface BarBridgeProps {
   className?: string;
 }
 
-const MIDDLE_KEYS = ['stockNotSold', 'soldFromEarlierStock', 'reservePaidExpenses', 'collectedPaid', 'reserveNet'] as const;
+const MIDDLE_KEYS = ['stockNotSold', 'soldFromEarlierStock', 'chargedToStaff', 'salaryRepaidShortages', 'reservePaidExpenses', 'collectedPaid', 'reserveNet'] as const;
 type MiddleKey = typeof MIDDLE_KEYS[number];
 
 const isMiddle = (key: BarBridgeKey): key is MiddleKey => (MIDDLE_KEYS as readonly string[]).includes(key);

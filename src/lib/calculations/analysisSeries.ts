@@ -157,7 +157,8 @@ export function buildPeriodSeries(
     }
     row.end = day.date;
     row.gameClubIncome += day.gameClubIncome;
-    row.gameClubSpent += day.gameClubExpenses;
+    // Shortages repaid from Game Club salaries are spent from its profit (no cash), as in `gameClubFlow`.
+    row.gameClubSpent += day.gameClubExpenses + day.gameClubSalaryRepaidShortages;
     const split = sources.get(day.date);
     if (split) {
       row.computers += split.computers;
@@ -442,7 +443,7 @@ export function buildMonthForecast(businessToday: string, ledgers: AnalysisLedge
   // Cost of goods sold follows sales; expenses are bills, paid when they fall due.
   const costOf = (side: ForecastSide, row: (typeof current)[number]) => (side === 'bar' ? row.barCost : 0);
   const expensesOf = (side: ForecastSide, row: (typeof current)[number]) => (
-    side === 'gameClub' ? row.gameClubExpenses : side === 'bar' ? row.barExpenses : 0
+    side === 'gameClub' ? row.gameClubExpenses + row.gameClubSalaryRepaidShortages : side === 'bar' ? row.barExpenses : 0
   );
   const spentOf = (side: ForecastSide, row: (typeof current)[number]) => costOf(side, row) + expensesOf(side, row);
   // The bar's month so far and last month: `buildBarSummary` once over each stretch (D6), not a sum of rounded days.
@@ -454,7 +455,8 @@ export function buildMonthForecast(businessToday: string, ledgers: AnalysisLedge
     const bar = side === 'bar';
     const incomeToDate = bar ? barNow?.sales ?? 0 : total((row) => incomeOf(side, row));
     const costToDate = bar ? barNow?.goodsCost ?? 0 : total((row) => costOf(side, row));
-    const expensesToDate = bar ? barNow?.expenses ?? 0 : total((row) => expensesOf(side, row));
+    // The bar's shortages repaid from salary are a cost of its month like its bills (228).
+    const expensesToDate = bar ? (barNow?.expenses ?? 0) + (barNow?.salaryRepaidShortages ?? 0) : total((row) => expensesOf(side, row));
     const daysCounted = incomeToDate > 0 ? dayCounts[side === 'bar' ? 'bar' : 'gameClub'] : 0;
     const projectable = daysCounted >= MIN_PROJECTION_DAYS;
     const scale = projectable ? length / daysCounted : 0;

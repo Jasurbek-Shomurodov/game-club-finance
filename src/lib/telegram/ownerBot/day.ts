@@ -40,7 +40,7 @@ export function summarizeOwnerBotDay(rows: OwnerBotDayRows): OwnerBotDay {
       calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows, rows.exchangeRows ?? []),
       rows.enabledPaymentMethods,
     ),
-    barSales: buildBarSummary({ stockRows: rows.stockRows }).sales,
+    barSales: buildBarSummary({ stockRows: rows.stockRows, shortageSalaryRows: [] }).sales,
   };
 }
 

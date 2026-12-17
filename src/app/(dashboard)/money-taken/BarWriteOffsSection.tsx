@@ -33,6 +33,11 @@ interface BarWriteOffsSectionProps {
    * `monthShortageChargeTotals`); null when none were charged or before 215.
    */
   charges?: ShortageChargeTotals | null;
+  /**
+   * What those charges took off bar cost (228): the month's saved `charge_credit`
+   * (`writeOffChargeCredit`), the charged money capped at each row's cost.
+   */
+  chargeCredit?: number;
 }
 
 /**
@@ -41,13 +46,15 @@ interface BarWriteOffsSectionProps {
  * ledger (Reports), which the link opens for this month.
  *
  * When some of the month's shortages were charged to staff, one more row says
- * how much was charged, how much came back (repayments, oldest debt first) and
- * what is still lost at cost; each opens Write-offs, where the charges are
+ * what the charges took off bar cost, what is left in bar cost (the loss at
+ * cost less that) and how much of the charged money staff repaid so far
+ * (repayments, oldest debt first); each opens Write-offs, where the charges are
  * made (a past month opens that month's write-offs on Reports, which show the
- * same charges read-only, since Write-offs opens on the current month). Nothing here is taken off owner money: the write-off cost is already
- * in bar cost, and a repayment from salary already lowers salary cash.
+ * same charges read-only, since Write-offs opens on the current month). Nothing
+ * here is taken off owner money again: bar cost already holds the write-offs
+ * less the charges (228), and a repayment from salary is salary with no cash.
  */
-export function BarWriteOffsSection({ month, currentMonth, summary, charges = null }: BarWriteOffsSectionProps) {
+export function BarWriteOffsSection({ month, currentMonth, summary, charges = null, chargeCredit = 0 }: BarWriteOffsSectionProps) {
   const t = useTranslations('moneyTaken');
   const tcs = useTranslations('closingStock');
   const tc = useTranslations('common');
@@ -106,9 +113,18 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
         <section className="border-t border-gray-100 px-4 py-4 sm:px-5" aria-label={t('writeOffsChargedTitle')}>
           <p className="micro-label">{t('writeOffsChargedTitle')}</p>
           <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2 sm:gap-3">
-            <StatTile variant="soft" size="sm" label={t('writeOffsCharged')} value={formatCurrency(charges.charged)} unit={tc('currency')} href={chargesHref} />
-            <StatTile variant="soft" size="sm" label={t('writeOffsRecovered')} value={formatCurrency(charges.recovered)} unit={tc('currency')} tone="success" href={chargesHref} />
-            <StatTile variant="soft" size="sm" label={t('writeOffsStillLost')} value={formatCurrency(charges.stillLost)} unit={tc('currency')} tone={charges.stillLost > 0 ? 'danger' : 'muted'} href={chargesHref} />
+            <StatTile variant="soft" size="sm" label={t('writeOffsCharged')} value={formatCurrency(chargeCredit > 0 ? -chargeCredit : 0)} unit={tc('currency')} href={chargesHref} />
+            <StatTile variant="soft" size="sm" label={t('writeOffsLeftInBarCost')} value={formatCurrency(Math.max(0, summary.total.cost - chargeCredit))} unit={tc('currency')} tone="danger" href={chargesHref} />
+            <StatTile
+              variant="soft"
+              size="sm"
+              label={t('writeOffsRecovered')}
+              value={formatCurrency(charges.recovered)}
+              unit={tc('currency')}
+              detail={t('writeOffsRecoveredOf', { amount: `${formatCurrency(charges.charged)} ${tc('currency')}` })}
+              tone="success"
+              href={chargesHref}
+            />
           </div>
         </section>
       )}

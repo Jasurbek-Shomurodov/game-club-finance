@@ -422,7 +422,8 @@ export function buildMoneyReport(
   const gameClubReservePaidExpenses = sumGameClubReservePaidExpenses(expenseRows);
   // The period's bar figures from the one bar function: bar purchases the reserve paid take
   // nothing from the Bar, money it put in left it (156).
-  const bar = buildBarSummary({ stockRows: barSalesRows, purchaseRows: stockPurchaseRows, expenseRows, reserveMoves });
+  // Money only: the report shows no bar profit, so shortages repaid from salary (no cash) do not enter.
+  const bar = buildBarSummary({ stockRows: barSalesRows, purchaseRows: stockPurchaseRows, expenseRows, reserveMoves, shortageSalaryRows: [] });
   const barSalesByDate = groupRowsByDate(barSalesRows);
   const barPurchasesByDate = groupRowsByDate(stockPurchaseRows);
   const collectedPaidPurchasesByDate = groupRowsByDate(collectedPaidBarPurchases);
@@ -490,6 +491,7 @@ export function buildMoneyReport(
       purchaseRows: barPurchasesByDate.get(date) ?? [],
       expenseRows: dayExpenseRows,
       collectedPaidPurchases: collectedPaidPurchasesByDate.get(date) ?? [],
+      shortageSalaryRows: [],
     }, { tillOnly: true });
     const day = {
       date,

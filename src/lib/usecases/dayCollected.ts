@@ -65,7 +65,7 @@ export function summarizeCollectedDay(rows: CollectedDayMoneyRows): CollectedDay
   return {
     methods,
     gameClubTotal: takings.gameClubIncome,
-    barSales: buildBarSummary({ stockRows: rows.stockRows }).sales,
+    barSales: buildBarSummary({ stockRows: rows.stockRows, shortageSalaryRows: [] }).sales,
     debtPaymentsTotal: debtPayments.reduce((total, line) => total + line.amount, 0),
     debtPayments,
   };

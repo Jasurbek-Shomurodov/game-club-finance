@@ -18,6 +18,7 @@ import { loadBarTillNow as reportsBarTillNow } from './moneyWhereabouts';
 const reads = vi.hoisted(() => ({ rows: vi.fn(), reserveMoves: vi.fn(), balances: vi.fn(), flows: vi.fn(), moves: vi.fn() }));
 vi.mock('@/lib/supabase/financeReportSnapshot', () => ({ loadFinanceReportRows: reads.rows }));
 vi.mock('@/lib/supabase/reserveMoves', () => ({ fetchReserveMoves: reads.reserveMoves }));
+vi.mock('@/lib/supabase/shortageCharges', () => ({ fetchShortageSalaryRows: async () => [] }));
 vi.mock('@/lib/supabase/barTillBreakdown', () => ({ fetchBarTillBreakdown: reads.flows }));
 vi.mock('@/lib/supabase/moneyCollections', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/supabase/moneyCollections')>(),
@@ -86,7 +87,7 @@ describe('loadBarSummary', () => {
     expect(reads.reserveMoves).toHaveBeenCalledWith(db, CLUB, RANGE.from, RANGE.to);
     expect(reads.balances).toHaveBeenCalledWith(db, CLUB, TODAY);
     expect(result).toMatchObject({
-      period: buildBarSummary({ stockRows: ROWS.stockTotalRows, purchaseRows: ROWS.purchaseRows, expenseRows: ROWS.expenseRows, reserveMoves: MOVES }),
+      period: buildBarSummary({ stockRows: ROWS.stockTotalRows, purchaseRows: ROWS.purchaseRows, expenseRows: ROWS.expenseRows, reserveMoves: MOVES, shortageSalaryRows: [] }),
       tillNow: 2_553_353,
     });
     expect(result.period).toMatchObject({ profit: 3_223_611, moneyLeft: 1_489_862 });
@@ -232,7 +233,7 @@ describe('loadBarSummary', () => {
 });
 
 describe('loadBarTillBridge', () => {
-  const period = buildBarSummary({ stockRows: ROWS.stockTotalRows, purchaseRows: ROWS.purchaseRows, expenseRows: ROWS.expenseRows, reserveMoves: MOVES });
+  const period = buildBarSummary({ stockRows: ROWS.stockTotalRows, purchaseRows: ROWS.purchaseRows, expenseRows: ROWS.expenseRows, reserveMoves: MOVES, shortageSalaryRows: [] });
   const bridgeOf = (tillNow = 2_553_353) => loadBarTillBridge(db, CLUB, { range: RANGE, period, tillNow }, TODAY);
 
   it('takes the period the page already has and the till, and reads only the till\'s flows and collected money', async () => {
@@ -264,7 +265,7 @@ describe('the till line on its own', () => {
     await expect(loadBarSummary(db, CLUB, RANGE, TODAY)).rejects.toThrow();
     // The Dashboard and the bar money details read the till by itself: one RPC, never the period.
     expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(2_553_353);
-    const period = buildBarSummary({ stockRows: ROWS.stockTotalRows, purchaseRows: ROWS.purchaseRows, expenseRows: ROWS.expenseRows, reserveMoves: MOVES });
+    const period = buildBarSummary({ stockRows: ROWS.stockTotalRows, purchaseRows: ROWS.purchaseRows, expenseRows: ROWS.expenseRows, reserveMoves: MOVES, shortageSalaryRows: [] });
     expect((await loadBarTillBridge(db, CLUB, { range: RANGE, period, tillNow: 2_553_353 }, TODAY))?.at(-1)).toEqual({ key: 'tillNow', amount: 2_553_353 });
   });
 

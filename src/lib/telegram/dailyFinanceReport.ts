@@ -1,4 +1,5 @@
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
+import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 import { formatCurrency, formatDateOnly, formatDateShort, formatDollars } from '../formatters';
 import { calculateGameClubMoneyLeftByPaymentMethod, sumGameClubRows } from '../calculations/dashboardMetrics';
 import type {
@@ -360,6 +361,11 @@ export interface DailyFinanceReportRows {
    * through the report date (156): kept out of money left. Absent: nothing moved.
    */
   reserveMoves?: ReserveMove[];
+  /**
+   * Shortages repaid from salary from the previous month's start through the
+   * report date: they lower each side's profit, never money. Absent: none.
+   */
+  shortageSalaryRows?: ShortageSalaryRow[];
   /** Calendar date the report is sent on; the reminder fires when the next day is the payment date. */
   sendDate?: string;
   /** Money exchanges between methods dated this month; omitted means none. */

@@ -11,6 +11,7 @@ import { isMissingDatabaseColumn } from './errors';
 import { fetchFinanceReportSnapshot, type FinanceReportSection } from './financeReportSnapshot';
 import { fetchAllRows } from './pagination';
 import { fetchReserveMoves } from './reserveMoves';
+import { fetchShortageSalaryRows } from './shortageCharges';
 
 const ANALYSIS_SECTIONS: FinanceReportSection[] = ['cash', 'stock_totals', 'expenses', 'debts', 'debt_payments'];
 
@@ -50,10 +51,12 @@ export async function fetchAnalysisLedgers(
   clubId: string,
   range: { from: string; to: string },
 ): Promise<AnalysisLedgers> {
-  const [snapshot, reserveMoves] = await Promise.all([
+  const [snapshot, reserveMoves, shortageSalaryRows] = await Promise.all([
     fetchFinanceReportSnapshot(supabase, clubId, range.from, range.to, ANALYSIS_SECTIONS),
     // The reserve stays out of money left (156); nothing moves before that migration.
     fetchReserveMoves(supabase, clubId, range.from, range.to),
+    // Shortages repaid from salary: each side's profit (shortage-charge-bar-cost-credit.md).
+    fetchShortageSalaryRows(supabase, clubId, range.from, range.to),
   ]);
   if (snapshot.error) throw snapshot.error;
   if (snapshot.data) {
@@ -64,6 +67,7 @@ export async function fetchAnalysisLedgers(
         date: row.date,
         bar_income: Number(row.bar_income ?? 0),
         bar_cost: Number(row.bar_cost ?? 0),
+        charge_credit: Number(row.charge_credit ?? 0),
         bar_profit: Number(row.bar_income ?? 0) - Number(row.bar_cost ?? 0),
         sold_quantity: 0,
       })),
@@ -73,6 +77,7 @@ export async function fetchAnalysisLedgers(
       debtRows: snapshot.data.debtRows.map((row) => ({ ...row, remaining_amount: 0, status: 'unknown' })),
       debtPaymentRows: snapshot.data.debtPaymentRows,
       reserveMoves,
+      shortageSalaryRows,
     };
   }
 
@@ -122,5 +127,6 @@ export async function fetchAnalysisLedgers(
     debtRows: (debtRes.data ?? []) as DebtValueRow[],
     debtPaymentRows: (debtPaymentRes.data ?? []) as DebtPaymentValueRow[],
     reserveMoves,
+    shortageSalaryRows,
   };
 }
