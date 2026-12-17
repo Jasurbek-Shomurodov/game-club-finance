@@ -151,7 +151,7 @@ describe('buildBarSummary: the bridge from profit to money left', () => {
     for (const seed of SEEDS) {
       const summary = buildBarSummary(generate(seed), { tillOnly: seed % 2 === 0 });
       const keys = summary.bridge.map((line) => line.key);
-      const order = ['profit', 'stockNotSold|soldFromEarlierStock', 'reservePaidExpenses', 'collectedPaid', 'reserveNet', 'moneyLeft'];
+      const order = ['profit', 'stockNotSold|soldFromEarlierStock', 'chargedToStaff', 'salaryRepaidShortages', 'reservePaidExpenses', 'collectedPaid', 'reserveNet', 'moneyLeft'];
       const positions = keys.map((key) => order.findIndex((entry) => entry.split('|').includes(key)));
       expect(positions, `seed ${seed}`).toEqual([...positions].sort((a, b) => a - b));
       expect(summary.bridge.slice(1, -1).every((line) => line.amount !== 0), `seed ${seed}`).toBe(true);
@@ -198,6 +198,66 @@ describe('buildBarSummary: the bridge from profit to money left', () => {
   });
 });
 
+describe('buildBarSummary: bar shortages charged to staff (shortage-charge-bar-cost-credit.md)', () => {
+  /** `generate`'s rows with a charge credit on some stock rows and shortages repaid from salary on both sides. */
+  function withCharges(seed: number) {
+    const rows = generate(seed);
+    const next = random(seed * 7919);
+    return {
+      ...rows,
+      stockRows: rows.stockRows.map((row) => ({
+        ...row,
+        charge_credit: next() < 0.4 ? Math.round(next() * 90_000) + 0.37 : next() < 0.5 ? null : 0,
+      })),
+      shortageSalaryRows: Array.from({ length: Math.floor(next() * 4) }, () => ({
+        amount: Math.round(next() * 200) * 1000 + (next() < 0.3 ? 0.5 : 0),
+        payment_source: next() < 0.5 ? 'bar' : 'game_club',
+      })),
+    };
+  }
+
+  it('lowers profit by the bar\'s salary shortages only, and leaves money left as it was', () => {
+    for (const seed of SEEDS) {
+      const rows = withCharges(seed);
+      const plain = buildBarSummary({ ...rows, shortageSalaryRows: [] });
+      const summary = buildBarSummary(rows);
+      const bar = rows.shortageSalaryRows.filter((row) => row.payment_source === 'bar').reduce((sum, row) => sum + row.amount, 0);
+      expect(summary.salaryRepaidShortages, `seed ${seed}`).toBe(roundMoney(bar));
+      expect(summary.profit, `seed ${seed}`).toBe(roundMoney(summary.sales - summary.goodsCost - summary.expenses - bar));
+      expect(summary.moneyLeft, `seed ${seed}`).toBe(plain.moneyLeft);
+      expect(summary.chargedToStaff, `seed ${seed}`).toBe(roundMoney(rows.stockRows.reduce((sum, row) => sum + Number(row.charge_credit ?? 0), 0)));
+    }
+  });
+
+  it('still adds up exactly on 300 generated periods and days, by both rules', () => {
+    for (const seed of SEEDS) {
+      const rows = withCharges(seed);
+      expect(bridgeMisses(buildBarSummary(rows)), `seed ${seed}`).toBe(0);
+      expect(bridgeMisses(buildBarSummary(rows, { tillOnly: true })), `seed ${seed}, till rule`).toBe(0);
+    }
+  });
+
+  it('shows the credit and the salary repayment as their own lines, and the stock line before the credit', () => {
+    // Sold 300 000 at cost and wrote off 50 000, 40 000 of it charged to staff: bar cost 310 000.
+    const summary = buildBarSummary({
+      stockRows: [{ bar_income: 500_000, bar_cost: 310_000, charge_credit: 40_000 }],
+      purchaseRows: [{ date: '2026-12-01', quantity: 10, cost_price: 35_000 }],
+      shortageSalaryRows: [
+        { amount: 25_000, payment_source: 'bar' },
+        { amount: 15_000, payment_source: 'game_club' },
+      ],
+    });
+    expect(summary).toMatchObject({ goodsCost: 310_000, chargedToStaff: 40_000, salaryRepaidShortages: 25_000, profit: 165_000, moneyLeft: 150_000 });
+    expect(summary.bridge).toEqual([
+      { key: 'profit', amount: 165_000 },
+      // 350 000 bought against 350 000 off the shelf before the credit.
+      { key: 'chargedToStaff', amount: -40_000 },
+      { key: 'salaryRepaidShortages', amount: 25_000 },
+      { key: 'moneyLeft', amount: 150_000 },
+    ]);
+  });
+});
+
 describe('buildBarSummary: the till rule for a day (REP-R89)', () => {
   it('keeps what collected bar money paid in the till, in profit and purchases all the same', () => {
     const rows = {
@@ -234,7 +294,9 @@ describe('buildBarSummary: an empty period', () => {
     expect(summary).toEqual({
       sales: 0,
       goodsCost: 0,
+      chargedToStaff: 0,
       expenses: 0,
+      salaryRepaidShortages: 0,
       profit: 0,
       purchases: 0,
       paidByBar: 0,

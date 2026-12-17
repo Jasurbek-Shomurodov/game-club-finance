@@ -13,7 +13,10 @@ import { roundMoney } from './roundMoney';
  * Every bar figure of a period, computed once (docs/plans/one-bar-use-case.md).
  * The bar has three figures, and each screen shows them under one name:
  *
- * - **Bar profit** (accounting) = sales - cost of the goods sold - bar expenses.
+ * - **Bar profit** (accounting) = sales - cost of the goods sold - bar expenses
+ *   - shortages repaid from the bar's salaries. The cost of goods sold is
+ *   already net of what bar shortages charged to staff brought back (each
+ *   stock row's `charge_credit`, docs/plans/shortage-charge-bar-cost-credit.md).
  * - **Bar left for the period** (cash) = sales - stock bought (from
  *   `STOCK_PURCHASE_DEDUCTION_START_DATE`) - the expenses the bar paid - the
  *   bar's net deposits into the owner reserve.
@@ -38,7 +41,23 @@ export type { BarSalesRow, StockPurchaseCostRow };
 
 /** A saved stock count (or a day's total of them). Rows without `bar_cost` count no cost of goods. */
 export interface BarSummaryStockRow extends BarSalesRow {
+  /** Cost of goods sold, already less `charge_credit`. */
   bar_cost?: number | null;
+  /**
+   * What bar shortages charged to staff took off the row's write-off cost
+   * (capped at it); `bar_cost` is already net of it. Absent before the
+   * database stores it: no credit.
+   */
+  charge_credit?: number | null;
+}
+
+/**
+ * A shortage repaid from salary (`shortageSalaryRows`): a salary expense with
+ * no cash moving; only the bar's (`payment_source = 'bar'`) count here.
+ */
+export interface BarSummaryShortageSalaryRow {
+  amount: number | string;
+  payment_source?: string | null;
 }
 
 /** An expense as the bar's figures read it: who paid it, and whether the reserve or collected money did. */
@@ -68,6 +87,8 @@ export interface BarSummaryInput {
   reserveMoves?: readonly ReserveMove[];
   /** The stock purchases collected bar money paid; read only with `tillOnly`. */
   collectedPaidPurchases?: readonly BarSummaryCollectedPurchase[];
+  /** Shortages repaid from salary; only the bar's count. They lower profit, never money left. */
+  shortageSalaryRows?: readonly BarSummaryShortageSalaryRow[];
 }
 
 export interface BarSummaryOptions {
@@ -84,10 +105,14 @@ export interface BarSummaryOptions {
 /** One line of the bridge from profit to money left. */
 export type BarBridgeKey =
   | 'profit'
-  /** Stock bought and not sold yet: purchases above the cost of goods sold (negative). */
+  /** Stock bought and not sold yet: purchases above the cost of goods sold before the charge credit (negative). */
   | 'stockNotSold'
-  /** More sold than bought: the cost of goods sold above purchases, stock bought earlier (positive). */
+  /** More sold than bought: the cost of goods sold before the charge credit above purchases, stock bought earlier (positive). */
   | 'soldFromEarlierStock'
+  /** Bar shortages charged to staff: they lowered bar cost, but no cash came into the bar (negative). */
+  | 'chargedToStaff'
+  /** Shortages repaid from the bar's salaries: a salary expense in profit with no cash leaving (positive). */
+  | 'salaryRepaidShortages'
   /** Bar expenses the owner reserve paid: in profit, not taken from the bar (positive). */
   | 'reservePaidExpenses'
   /** Only with the till rule: what collected bar money paid, which never left the till (positive). */
@@ -105,11 +130,15 @@ export interface BarBridgeLine {
 export interface BarSummary {
   /** Bar sales of the saved stock counts. */
   sales: number;
-  /** Cost of the goods sold and promo giveaways. */
+  /** Cost of the goods sold, promo giveaways and write-offs, less `chargedToStaff`. */
   goodsCost: number;
+  /** What bar shortages charged to staff took off `goodsCost`: the stock rows' `charge_credit`. */
+  chargedToStaff: number;
   /** Every expense paid from bar money, the reserve's and collected money's part included (profit counts them). */
   expenses: number;
-  /** Accounting profit: sales - goodsCost - expenses. */
+  /** Shortages repaid from the bar's salaries: lowers profit, not money left (no cash moved). */
+  salaryRepaidShortages: number;
+  /** Accounting profit: sales - goodsCost - expenses - salaryRepaidShortages. */
   profit: number;
   /** Stock bought, from `STOCK_PURCHASE_DEDUCTION_START_DATE` on. */
   purchases: number;
@@ -152,10 +181,19 @@ const fromTiyin = (tiyin: number) => tiyin / 100 + 0;
 function buildBridge(
   profit: number,
   moneyLeft: number,
-  middle: { stock: number; reservePaidExpenses: number; collectedPaid: number; reserveNet: number },
+  middle: {
+    stock: number;
+    chargedToStaff: number;
+    salaryRepaidShortages: number;
+    reservePaidExpenses: number;
+    collectedPaid: number;
+    reserveNet: number;
+  },
 ): BarBridgeLine[] {
   const lines: { key: BarBridgeKey; tiyin: number }[] = [
     { key: middle.stock > 0 ? 'soldFromEarlierStock' : 'stockNotSold', tiyin: toTiyin(roundMoney(middle.stock)) },
+    { key: 'chargedToStaff', tiyin: 0 - toTiyin(roundMoney(middle.chargedToStaff)) },
+    { key: 'salaryRepaidShortages', tiyin: toTiyin(roundMoney(middle.salaryRepaidShortages)) },
     { key: 'reservePaidExpenses', tiyin: toTiyin(roundMoney(middle.reservePaidExpenses)) },
     { key: 'collectedPaid', tiyin: toTiyin(roundMoney(middle.collectedPaid)) },
     { key: 'reserveNet', tiyin: 0 - toTiyin(roundMoney(middle.reserveNet)) },
@@ -186,7 +224,9 @@ export function buildBarSummary(input: BarSummaryInput, { tillOnly = false }: Ba
   const reserveMoves = input.reserveMoves ?? [];
   const bar = calculateBarMoney(stockRows, input.purchaseRows ?? []);
   const goodsCost = stockRows.reduce((sum, row) => sum + Number(row.bar_cost ?? 0), 0);
+  const chargedToStaff = stockRows.reduce((sum, row) => sum + Number(row.charge_credit ?? 0), 0);
   const expenses = sumAmounts(expenseRows, isBar);
+  const salaryRepaidShortages = sumAmounts(input.shortageSalaryRows ?? [], isBar);
   const reservePaidExpenses = sumAmounts(expenseRows, (row) => isBar(row) && isReservePaidExpense(row));
   // The till rule: collected bar money's spending never left the till (REP-R89).
   const leftOutOfTill = (row: BarSummaryExpenseRow) => tillOnly && row.paid_from_collected === true;
@@ -206,12 +246,14 @@ export function buildBarSummary(input: BarSummaryInput, { tillOnly = false }: Ba
     reserveMoves,
   );
 
-  const profit = roundMoney(bar.barSales - goodsCost - expenses);
+  const profit = roundMoney(bar.barSales - goodsCost - expenses - salaryRepaidShortages);
   const moneyLeft = roundMoney(moneyLeftRaw);
   return {
     sales: roundMoney(bar.barSales),
     goodsCost: roundMoney(goodsCost),
+    chargedToStaff: roundMoney(chargedToStaff),
     expenses: roundMoney(expenses),
+    salaryRepaidShortages: roundMoney(salaryRepaidShortages),
     profit,
     purchases: roundMoney(bar.stockPurchaseCost),
     paidByBar: roundMoney(paidByBar),
@@ -220,7 +262,10 @@ export function buildBarSummary(input: BarSummaryInput, { tillOnly = false }: Ba
     reserveNet: roundMoney(reserveNet),
     moneyLeft,
     bridge: buildBridge(profit, moneyLeft, {
-      stock: goodsCost - bar.stockPurchaseCost,
+      // Stock bought against the cost of what left the shelf, before the charge credit took some of it off.
+      stock: goodsCost + chargedToStaff - bar.stockPurchaseCost,
+      chargedToStaff,
+      salaryRepaidShortages,
       reservePaidExpenses,
       collectedPaid: collectedPaidExpenses + collectedPaidPurchases,
       reserveNet,

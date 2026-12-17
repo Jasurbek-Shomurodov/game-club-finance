@@ -472,10 +472,24 @@ describe('the month\'s salary in its three meanings (V1)', () => {
     expect(after.cashOut).toBe(club.monthSalary.cashOut + 250_000);
   });
 
+  it('names the part of paid that was bar shortages repaid from salary (shortage-charge-bar-cost-credit.md)', () => {
+    const overview = buildSalaryOverview(ledger, { throughDate: TODAY });
+    // Dilnoza's 20 000 paid back her charge; Bobur's 200 000 paid back his loan, no shortage.
+    expect(overview.club.monthSalary.repaidFromSalaryShortages).toBe(20_000);
+    expect(overview.byEmployee.dilnoza.loans.repaidFromSalaryShortages).toBe(20_000);
+    expect(overview.byEmployee.bobur.loans.repaidFromSalaryShortages).toBe(0);
+    expect(overview.byEmployee.kamola.loans.repaidFromSalaryShortages).toBe(0);
+    // October repaid nothing from salary.
+    expect(buildSalaryOverview(ledger, { throughDate: TODAY, month: '2026-10' }).club.monthSalary.repaidFromSalaryShortages).toBe(0);
+    // A repayment to the owner is no salary expense.
+    const toOwner = { ...ledger, entries: [...entries, entry('dilnoza', '2026-11-12', 'loan_repayment', 30_000, { loan_repaid_from: 'owner' })] };
+    expect(buildSalaryOverview(toOwner, { throughDate: TODAY }).club.monthSalary.repaidFromSalaryShortages).toBe(20_000);
+  });
+
   it('a payment dated after the business date is not cash out yet, and an empty ledger has none', () => {
     const later = { ...ledger, entries: [...entries, entry('aziz', '2026-11-25', 'payment', 5_000_000)] };
     expect(buildSalaryOverview(later, { throughDate: TODAY }).club.monthSalary.cashOut)
       .toBe(buildSalaryOverview(ledger, { throughDate: TODAY }).club.monthSalary.cashOut);
-    expect(buildSalaryOverview(EMPTY_SALARY_LEDGER, { throughDate: TODAY }).club.monthSalary).toEqual({ earned: 0, paid: 0, loans: 0, cashOut: 0 });
+    expect(buildSalaryOverview(EMPTY_SALARY_LEDGER, { throughDate: TODAY }).club.monthSalary).toEqual({ earned: 0, paid: 0, loans: 0, repaidFromSalaryShortages: 0, cashOut: 0 });
   });
 });

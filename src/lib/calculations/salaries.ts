@@ -472,6 +472,13 @@ export interface EmployeeLoanTotals {
   /** Live bar shortage charges (migration 215). */
   shortagesCharged: number;
   repaidFromSalary: number;
+  /**
+   * The part of `repaidFromSalary` that paid back bar shortage charges
+   * (`shortageRepaidByRepayment`, oldest debt first): a salary expense of
+   * accounting profit with no cash moving. Set by `buildSalaryOverview`;
+   * `employeeLoans` leaves it out.
+   */
+  repaidFromSalaryShortages?: number;
   repaidToOwner: number;
   /** given + shortagesCharged - both repayments; the database keeps it at zero or above. */
   outstanding: number;

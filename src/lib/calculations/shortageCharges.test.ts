@@ -14,6 +14,8 @@ import {
   shortageChargeTotals,
   shortageChargeUnitPrice,
   shortageChargesOfDay,
+  shortageRepaidByRepayment,
+  shortageSalaryRows,
   splitShares,
   stockShortageUnits,
   unassignedShortageAmount,
@@ -254,5 +256,78 @@ describe('shortageChargesOfDay', () => {
   it('counts a charge on lines worth nothing as nothing, but still names the person', () => {
     expect(shortageChargesOfDay('2026-12-08', [{ id: 'z', employeeName: ' ', amount: 5_000 }], [{ chargeId: 'z', stockDate: '2026-12-08', amount: 0 }]))
       .toEqual({ amount: 0, names: ['—'] });
+  });
+});
+
+describe('shortages repaid from salary', () => {
+  const entry = (id: string, kind: SalaryEntry['kind'], amount: number, date: string, extra: Partial<SalaryEntry> = {}): SalaryEntry => ({
+    id, employee_id: 'one', date, kind, amount, comment: '', payment_method: null, payment_source: null, created_at: `${date}T10:00:00Z`, ...extra,
+  });
+  const salaryRepayment = (id: string, amount: number, date: string, extra: Partial<SalaryEntry> = {}) =>
+    entry(id, 'loan_repayment', amount, date, { loan_repaid_from: 'salary', ...extra });
+
+  const entries = [
+    entry('loan', 'payment', 1000, '2026-12-01', { is_loan: true, payment_method: 'cash', payment_source: 'game_club' }),
+    entry('charge-a', 'shortage_charge', 2000, '2026-12-03'),
+    entry('charge-b', 'shortage_charge', 1500, '2026-12-08'),
+    entry('reversed', 'shortage_charge', 900, '2026-12-02', { deleted_at: '2026-12-04T00:00:00Z' }),
+    // 1 200: the loan's 1 000, then 200 of charge-a.
+    salaryRepayment('repay-1', 1200, '2026-12-05'),
+    // 1 000 to the owner: 1 000 of charge-a, not a salary expense.
+    entry('repay-2', 'loan_repayment', 1000, '2026-12-06', { loan_repaid_from: 'owner' }),
+    // 1 500: the last 800 of charge-a, then 700 of charge-b.
+    salaryRepayment('repay-3', 1500, '2026-12-10'),
+    salaryRepayment('deleted', 900, '2026-12-11', { deleted_at: '2026-12-12T00:00:00Z' }),
+    entry('pay-bar', 'payment', 3000, '2026-12-07', { payment_method: 'cash', payment_source: 'bar' }),
+    entry('loan-bar', 'payment', 500, '2026-12-09', { is_loan: true, payment_method: 'cash', payment_source: 'game_club' }),
+    // Employee two: paid by the bar, repays a charge from salary.
+    entry('two-pay', 'payment', 800, '2026-12-01', { employee_id: 'two', payment_method: 'cash', payment_source: 'bar' }),
+    entry('two-charge', 'shortage_charge', 400, '2026-12-02', { employee_id: 'two' }),
+    salaryRepayment('two-repay', 300, '2026-12-04', { employee_id: 'two' }),
+  ];
+
+  it('gives each repayment from salary the part that paid back shortage charges, oldest debt first', () => {
+    expect(shortageRepaidByRepayment(entries, '2026-12-31')).toEqual({ 'repay-1': 200, 'repay-3': 1500, 'two-repay': 300 });
+    // Through the 5th only the first repayment exists.
+    expect(shortageRepaidByRepayment(entries, '2026-12-05')).toEqual({ 'repay-1': 200, 'two-repay': 300 });
+  });
+
+  it('adds up, with the owner repayments\' parts, to what recoveredByCharge says came back', () => {
+    const recovered = Object.values(recoveredByCharge(entries, '2026-12-31')).reduce((sum, amount) => sum + amount, 0);
+    const fromSalary = Object.values(shortageRepaidByRepayment(entries, '2026-12-31')).reduce((sum, amount) => sum + amount, 0);
+    // The owner repayment paid back 1 000 of charge-a.
+    expect(fromSalary + 1000).toBe(recovered);
+    // Repaid only from salary, the parts are recoveredByCharge exactly.
+    const salaryOnly = entries.map((row) => (row.id === 'repay-2' ? { ...row, loan_repaid_from: 'salary' as const } : row));
+    const parts = shortageRepaidByRepayment(salaryOnly, '2026-12-31');
+    expect(parts['repay-2']).toBe(1000);
+    expect(Object.values(parts).reduce((sum, amount) => sum + amount, 0))
+      .toBe(Object.values(recoveredByCharge(salaryOnly, '2026-12-31')).reduce((sum, amount) => sum + amount, 0));
+  });
+
+  it('gives a repayment that paid only loans no part', () => {
+    const onlyLoan = [
+      entry('loan', 'payment', 1000, '2026-12-01', { is_loan: true, payment_method: 'cash', payment_source: 'bar' }),
+      entry('charge', 'shortage_charge', 500, '2026-12-02'),
+      salaryRepayment('repay', 600, '2026-12-03'),
+    ];
+    expect(shortageRepaidByRepayment(onlyLoan, '2026-12-31')).toEqual({ repay: 0 });
+    expect(shortageSalaryRows(onlyLoan, '2026-12-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('puts each part on the side of the employee\'s latest salary payment, else the Game Club', () => {
+    expect(shortageSalaryRows(entries, '2026-12-01', '2026-12-31')).toEqual([
+      { date: '2026-12-04', amount: 300, payment_source: 'bar' },
+      // No salary payment before the 5th (the loan is not one): the Game Club.
+      { date: '2026-12-05', amount: 200, payment_source: 'game_club' },
+      // The bar paid on the 7th; the loan of the 9th is not a salary payment.
+      { date: '2026-12-10', amount: 1500, payment_source: 'bar' },
+    ]);
+  });
+
+  it('keeps only the period\'s repayments, matched over every debt through its end', () => {
+    expect(shortageSalaryRows(entries, '2026-12-05', '2026-12-09')).toEqual([{ date: '2026-12-05', amount: 200, payment_source: 'game_club' }]);
+    expect(shortageSalaryRows(entries, '2026-12-11', '2026-12-31')).toEqual([]);
+    expect(shortageSalaryRows([], '2026-12-01', '2026-12-31')).toEqual([]);
   });
 });

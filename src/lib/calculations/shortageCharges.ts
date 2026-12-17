@@ -330,3 +330,96 @@ export function shortageChargesOfDay(
     .map(([name]) => name);
   return { amount: Math.round(amount), names };
 }
+
+/**
+ * A shortage charge's part of a repayment taken from salary, as accounting
+ * profit counts it (docs/plans/shortage-charge-bar-cost-credit.md): a salary
+ * expense on the repayment's date with no cash moving, on the side that pays
+ * the employee (`shortageSalaryRows`).
+ */
+export interface ShortageSalaryRow {
+  date: string;
+  amount: number;
+  payment_source: 'game_club' | 'bar';
+}
+
+/** Oldest first: date, then when it was recorded, then id, as `allocateRepaymentsFifo` orders debts. */
+const byRecorded = (a: Pick<SalaryEntry, 'date' | 'created_at' | 'id'>, b: Pick<SalaryEntry, 'date' | 'created_at' | 'id'>) =>
+  a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+
+/**
+ * Each live repayment dated through `throughDate` with the part of it that paid
+ * back shortage charges: an employee's repayments in the order they were made
+ * pay their loans and charges oldest first (`allocateRepaymentsFifo`), so a
+ * repayment's part is what the charges have recovered after it less what they
+ * had recovered before it. The parts of an employee's repayments add up to
+ * their charges' `recoveredByCharge` exactly.
+ */
+function shortageRepaymentParts(entries: readonly SalaryEntry[], throughDate: string): { entry: SalaryEntry; part: number }[] {
+  const debts = new Map<string, EmployeeDebt[]>();
+  const charges = new Set<string>();
+  const repayments = new Map<string, SalaryEntry[]>();
+  for (const entry of entries) {
+    if (entry.deleted_at || entry.date > throughDate) continue;
+    if (isEmployeeLoan(entry) || isShortageCharge(entry)) {
+      if (isShortageCharge(entry)) charges.add(entry.id);
+      debts.set(entry.employee_id, [...(debts.get(entry.employee_id) ?? []), { id: entry.id, date: entry.date, createdAt: entry.created_at, amount: Number(entry.amount) }]);
+    } else if (entry.kind === 'loan_repayment') {
+      repayments.set(entry.employee_id, [...(repayments.get(entry.employee_id) ?? []), entry]);
+    }
+  }
+  const result: { entry: SalaryEntry; part: number }[] = [];
+  for (const [employeeId, own] of repayments) {
+    const employeeDebts = debts.get(employeeId) ?? [];
+    let repaid = 0;
+    let before = 0;
+    for (const entry of [...own].sort(byRecorded)) {
+      repaid = money(repaid + Number(entry.amount));
+      const allocated = allocateRepaymentsFifo(employeeDebts, repaid);
+      const after = money(Object.entries(allocated).reduce((sum, [id, amount]) => (charges.has(id) ? sum + amount : sum), 0));
+      result.push({ entry, part: Math.max(0, money(after - before)) });
+      before = after;
+    }
+  }
+  return result;
+}
+
+/**
+ * The part of each live repayment taken from salary (`loan_repaid_from =
+ * 'salary'`) dated through `throughDate` that paid back bar shortage charges,
+ * by salary entry id (0 when it paid only loans). A repayment to the owner is
+ * left out: its money went to the owner outside the tills, and the charge
+ * credit on bar cost already counts it.
+ */
+export function shortageRepaidByRepayment(entries: readonly SalaryEntry[], throughDate: string): Record<string, number> {
+  return Object.fromEntries(shortageRepaymentParts(entries, throughDate)
+    .filter(({ entry }) => entry.loan_repaid_from === 'salary')
+    .map(({ entry, part }) => [entry.id, part]));
+}
+
+/**
+ * The shortages repaid from salary in `from`..`to`, one row per repayment with
+ * a shortage part (`shortageRepaidByRepayment` through `to`): a salary expense
+ * of accounting profit on the repayment's date with no cash moving. Its side is
+ * the side of the employee's latest live salary payment (not a loan) on or
+ * before the repayment, else the Game Club. `entries` must hold every salary
+ * entry of the employees through `to`, not only the period's, so the oldest
+ * debts are matched first. Ordered by date.
+ */
+export function shortageSalaryRows(entries: readonly SalaryEntry[], from: string, to: string): ShortageSalaryRow[] {
+  const payments = entries
+    .filter((entry) => !entry.deleted_at && entry.kind === 'payment' && !isEmployeeLoan(entry) && entry.date <= to)
+    .sort(byRecorded);
+  const sideOf = (repayment: SalaryEntry): ShortageSalaryRow['payment_source'] => {
+    let side: ShortageSalaryRow['payment_source'] = 'game_club';
+    for (const payment of payments) {
+      if (payment.date > repayment.date) break;
+      if (payment.employee_id === repayment.employee_id) side = payment.payment_source === 'bar' ? 'bar' : 'game_club';
+    }
+    return side;
+  };
+  return shortageRepaymentParts(entries, to)
+    .filter(({ entry, part }) => entry.loan_repaid_from === 'salary' && part > 0 && entry.date >= from)
+    .sort((a, b) => byRecorded(a.entry, b.entry))
+    .map(({ entry, part }) => ({ date: entry.date, amount: part, payment_source: sideOf(entry) }));
+}

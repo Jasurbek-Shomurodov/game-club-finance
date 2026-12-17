@@ -552,6 +552,37 @@ describe('buildClubMoney', () => {
     expect(money.barUnitsSold).toBe(175);
   });
 
+  it('takes shortages repaid from salary off the paying side\'s profit only, and shows the charge credit', () => {
+    const shortageSalaryRows = [
+      { date: '2026-07-02', amount: 30_000, payment_source: 'game_club' as const },
+      { date: '2026-07-03', amount: 12_500, payment_source: 'bar' as const },
+    ];
+    const stockRows = HAND_MONTH.stockRows.map((row, index) => (index === 0 ? { ...row, charge_credit: 8_000 } : row));
+    const withCharges = buildClubMoney({
+      collected: reportInput(HAND_MONTH).manualIncome,
+      debtIncome: sumDebtIncome(HAND_MONTH.debts),
+      debtPaymentsCollected: 530_000,
+      stockRows,
+      purchaseRows: HAND_MONTH.purchaseRows,
+      expenseRows: HAND_MONTH.expenseRows,
+      reserveMoves: HAND_MONTH.reserveMoves,
+      shortageSalaryRows,
+    });
+    expect(withCharges).toMatchObject({
+      barChargedToStaff: 8_000,
+      gameClubSalaryRepaidShortages: 30_000,
+      barSalaryRepaidShortages: 12_500,
+      gameClubProfit: money.gameClubProfit - 30_000,
+      gameClubMoneyLeft: money.gameClubMoneyLeft,
+      gameClubExpenses: money.gameClubExpenses,
+      barProfit: money.barProfit - 12_500,
+      barMoneyLeft: money.barMoneyLeft,
+      barExpenses: money.barExpenses,
+      totalExpenses: money.totalExpenses,
+    });
+    expect(money).toMatchObject({ barChargedToStaff: 0, gameClubSalaryRepaidShortages: 0, barSalaryRepaidShortages: 0 });
+  });
+
   it('reads optional inputs as none', () => {
     const bare = buildClubMoney({ collected: 100, stockRows: [], purchaseRows: [], expenseRows: [{ amount: 30 }] });
     expect(bare).toMatchObject({ gameClubIncome: 100, gameClubExpenses: 30, gameClubProfit: 70, gameClubMoneyLeft: 70, barMoneyLeft: 0 });

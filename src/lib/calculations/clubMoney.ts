@@ -1,4 +1,4 @@
-import { buildBarSummary, type BarSalesRow, type StockPurchaseCostRow } from './barSummary';
+import { buildBarSummary, type BarSalesRow, type BarSummaryShortageSalaryRow, type StockPurchaseCostRow } from './barSummary';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import { roundMoneyFields } from './roundMoney';
 
@@ -16,7 +16,10 @@ import { roundMoneyFields } from './roundMoney';
 
 /** A saved stock count as the period's bar figures read it. */
 export interface ClubMoneyStockRow extends BarSalesRow {
+  /** Cost of goods sold, already less `charge_credit`. */
   bar_cost: number;
+  /** What bar shortages charged to staff took off the row's write-off cost; absent: none. */
+  charge_credit?: number | null;
   /** Units sold; only the per-product rows of a day carry it. */
   sold_quantity?: number | null;
   /** Sales minus cost of the units sold; only the per-product rows of a day carry it. */
@@ -46,6 +49,12 @@ export interface ClubMoneyRows {
   expenseRows: readonly ClubMoneyExpenseRow[];
   /** Money moved into or out of the owner reserve in the period (156); only money left reads them. */
   reserveMoves?: readonly ReserveMove[];
+  /**
+   * Shortages repaid from salary in the period (`shortageSalaryRows`): a
+   * salary expense of the side that pays the employee, with no cash moving.
+   * They lower that side's profit only, never its money left.
+   */
+  shortageSalaryRows?: readonly BarSummaryShortageSalaryRow[];
 }
 
 export interface ClubMoney {
@@ -53,7 +62,9 @@ export interface ClubMoney {
   gameClubIncome: number;
   /** Every expense the Bar did not pay, whichever Game Club money (or the reserve) paid it. */
   gameClubExpenses: number;
-  /** Accounting result: income minus Game Club expenses. */
+  /** Shortages repaid from salaries the Game Club pays: in its profit, not its money left. */
+  gameClubSalaryRepaidShortages: number;
+  /** Accounting result: income minus Game Club expenses minus `gameClubSalaryRepaidShortages`. */
   gameClubProfit: number;
   /**
    * Cash left: collections plus debt payments minus Game Club expenses, minus
@@ -63,8 +74,10 @@ export interface ClubMoney {
   gameClubMoneyLeft: number;
   /** Gross bar revenue recorded by closing stock. */
   barSales: number;
-  /** Cost of the products sold (and promo giveaways) in the period. */
+  /** Cost of the products sold, promo giveaways and write-offs in the period, less `barChargedToStaff`. */
   barCost: number;
+  /** What bar shortages charged to staff took off `barCost` (the stock rows' `charge_credit`). */
+  barChargedToStaff: number;
   /** Units the bar sold, summed over the stock rows that carry a quantity. */
   barUnitsSold: number;
   /** Bar sales minus cost of goods, summed from the stock rows' own profit (before bar expenses). */
@@ -73,7 +86,9 @@ export interface ClubMoney {
   stockPurchaseCost: number;
   /** Expenses paid from bar money, the reserve's part included. */
   barExpenses: number;
-  /** Accounting result: sales minus cost of goods sold minus bar expenses. */
+  /** Shortages repaid from salaries the bar pays: in its profit, not its money left. */
+  barSalaryRepaidShortages: number;
+  /** Accounting result: sales minus cost of goods sold minus bar expenses minus `barSalaryRepaidShortages`. */
   barProfit: number;
   /**
    * Bar cash left (`buildBarSummary`'s `moneyLeft`): sales minus stock purchases,
@@ -100,8 +115,9 @@ function sumAmounts<T extends { amount?: number | string | null }>(rows: readonl
 
 /** Every money figure of `ClubMoney`: all but the units sold. */
 const CLUB_MONEY_FIELDS = [
-  'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'gameClubMoneyLeft', 'barSales', 'barCost',
-  'barGrossProfit', 'stockPurchaseCost', 'barExpenses', 'barProfit', 'barMoneyLeft', 'totalExpenses',
+  'gameClubIncome', 'gameClubExpenses', 'gameClubSalaryRepaidShortages', 'gameClubProfit', 'gameClubMoneyLeft',
+  'barSales', 'barCost', 'barChargedToStaff', 'barGrossProfit', 'stockPurchaseCost', 'barExpenses',
+  'barSalaryRepaidShortages', 'barProfit', 'barMoneyLeft', 'totalExpenses',
 ] as const satisfies readonly (keyof ClubMoney)[];
 
 /**
@@ -118,9 +134,10 @@ export function buildClubMoney({
   purchaseRows,
   expenseRows,
   reserveMoves = [],
+  shortageSalaryRows = [],
 }: ClubMoneyRows): ClubMoney {
   // Every bar figure from the one bar function (docs/plans/one-bar-use-case.md), already rounded.
-  const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves });
+  const bar = buildBarSummary({ stockRows, purchaseRows, expenseRows, reserveMoves, shortageSalaryRows });
   const totalExpenses = sumAmounts(expenseRows);
   const barExpenses = sumAmounts(expenseRows, isBarPaidExpense);
   const gameClubExpenses = totalExpenses - barExpenses;
@@ -128,19 +145,24 @@ export function buildClubMoney({
   // and profit, but take nothing from the side; money put into it leaves the side.
   const reservePaidGameClub = sumAmounts(expenseRows, (row) => isReservePaidExpense(row) && !isBarPaidExpense(row));
   const gameClubIncome = collected + debtIncome;
+  // Shortages repaid from salary: a salary expense with no cash (shortage-charge-bar-cost-credit.md); the bar's are in `bar.profit`.
+  const gameClubSalaryRepaidShortages = sumAmounts(shortageSalaryRows, (row) => !isBarPaidExpense(row));
 
   return roundMoneyFields({
     gameClubIncome,
     gameClubExpenses,
-    gameClubProfit: gameClubIncome - gameClubExpenses,
+    gameClubSalaryRepaidShortages,
+    gameClubProfit: gameClubIncome - gameClubExpenses - gameClubSalaryRepaidShortages,
     gameClubMoneyLeft: collected + debtPaymentsCollected - gameClubExpenses
       + reservePaidGameClub - reservedNetBy(reserveMoves, 'game_club'),
     barSales: bar.sales,
     barCost: bar.goodsCost,
+    barChargedToStaff: bar.chargedToStaff,
     barUnitsSold: stockRows.reduce((sum, row) => sum + Number(row.sold_quantity ?? 0), 0),
     barGrossProfit: stockRows.reduce((sum, row) => sum + Number(row.bar_profit ?? 0), 0),
     stockPurchaseCost: bar.purchases,
     barExpenses: bar.expenses,
+    barSalaryRepaidShortages: bar.salaryRepaidShortages,
     barProfit: bar.profit,
     barMoneyLeft: bar.moneyLeft,
     totalExpenses,

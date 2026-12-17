@@ -30,7 +30,7 @@ import {
   type SalaryRate,
 } from './salaries';
 import { roundMoney } from './roundMoney';
-import { outstandingDebtSplit } from './shortageCharges';
+import { outstandingDebtSplit, shortageRepaidByRepayment, shortageSalaryRows } from './shortageCharges';
 import { monthRange } from '@/lib/utils';
 
 /**
@@ -185,6 +185,12 @@ export interface SalaryMonthMoney {
   /** Lent to the shown employees in the month (live loans, 209): cash out, but not salary (D1). */
   loans: number;
   /**
+   * The part of `paid` that was bar shortages repaid from salary in the month
+   * (`shortageSalaryRows`): no cash moved, and accounting profit counts it as
+   * a salary expense (docs/plans/shortage-charge-bar-cost-credit.md).
+   */
+  repaidFromSalaryShortages: number;
+  /**
    * Cash that left as salary in the month (`salaryCashOutForMonth`): every
    * live payment's salary expense, advances and loans too, of every employee,
    * hidden ones included, since the money left either way. No surface shows
@@ -213,7 +219,7 @@ export interface SalaryOverview {
   history: SalaryHistoryFigures;
 }
 
-const NO_LOANS: EmployeeLoanTotals = { given: 0, shortagesCharged: 0, repaidFromSalary: 0, repaidToOwner: 0, outstanding: 0, since: '' };
+const NO_LOANS: EmployeeLoanTotals = { given: 0, shortagesCharged: 0, repaidFromSalary: 0, repaidFromSalaryShortages: 0, repaidToOwner: 0, outstanding: 0, since: '' };
 const NO_DEBT = { loans: 0, shortages: 0 };
 const NO_PAID_BY_SOURCE = { game_club: 0, bar: 0 };
 
@@ -296,12 +302,19 @@ export function buildSalaryOverview(ledger: SalaryLedger, params: SalaryOverview
   const advancesPaid = salaryAdvancesPaid(ledger.entries, monthStart, monthThrough);
   // Loans (209) and bar shortages charged to staff (215), through the business date.
   const loans = employeeLoans(ledger.entries, throughDate);
+  // The shortage part of each repayment from salary, through the business date.
+  const shortageRepaid: Record<string, number> = {};
+  const repaidParts = shortageRepaidByRepayment(ledger.entries, throughDate);
+  for (const entry of ledger.entries) {
+    const part = repaidParts[entry.id];
+    if (part !== undefined) shortageRepaid[entry.employee_id] = roundMoney((shortageRepaid[entry.employee_id] ?? 0) + part);
+  }
   const debtSplit = outstandingDebtSplit(ledger.entries, throughDate);
   const monthLoans = employeeLoans(monthEntries, monthThrough);
   const byEmployee: Record<string, SalaryEmployeeFigures> = Object.fromEntries(ledger.employees.map((employee) => [
     employee.id,
     employeeFigures(balances[employee.id] ?? [], month, {
-      loans: loans[employee.id] ?? NO_LOANS,
+      loans: loans[employee.id] ? { ...loans[employee.id], repaidFromSalaryShortages: shortageRepaid[employee.id] ?? 0 } : NO_LOANS,
       debt: debtSplit[employee.id] ?? NO_DEBT,
       paidBySource: paidBySource[employee.id] ?? NO_PAID_BY_SOURCE,
       advancesPaid: advancesPaid[employee.id] ?? 0,
@@ -331,6 +344,7 @@ export function buildSalaryOverview(ledger: SalaryLedger, params: SalaryOverview
       earned: clubThisMonth?.earned ?? 0,
       paid: clubThisMonth?.paid ?? 0,
       loans: roundMoney(employees.reduce((sum, employee) => sum + (monthLoans[employee.id]?.given ?? 0), 0)),
+      repaidFromSalaryShortages: roundMoney(shortageSalaryRows(entries, monthStart, monthThrough).reduce((sum, row) => sum + row.amount, 0)),
       cashOut: salaryCashOutForMonth(salaryExpensesOfEntries(ledger.entries.filter((entry) => entry.date <= monthThrough)), month),
     },
   };

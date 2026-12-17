@@ -517,7 +517,7 @@ describe('one club, every surface (level 2)', () => {
     // 319 999.90 stock (250 000 Cola, 30 Chips at 2 333.33) and 40 000 bar-paid.
     expect(s.reports).toMatchObject({ totalCollected: 3_850_000, gameClubLeft: 1_710_000, barSales: 504_000, usd: 10 });
     expect(shown(s.reports.barLeft)).toBe(144_000.1);
-    expect(s.salaryMonth).toEqual({ earned: 3_000_000, paid: 900_000, loans: 200_000, cashOut: 1_100_000 });
+    expect(s.salaryMonth).toEqual({ earned: 3_000_000, paid: 900_000, loans: 200_000, repaidFromSalaryShortages: 0, cashOut: 1_100_000 });
     // The reserve: 400 000 cash put in, the 300 000 purchase it paid; 30 dollars bought with 360 000, 20 spent.
     expect(s.dashboardReserve.supported).toBe(true);
     expect(s.dashboardReserve.monthMoves).toEqual({ in: 400_000, out: 300_000 });
