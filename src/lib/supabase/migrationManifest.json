@@ -6906,5 +6906,9 @@
   {
     "file": "226_square_duplicate_bar_purchases_7_dec.sql",
     "probes": []
+  },
+  {
+    "file": "227_square_shortage_write_offs_17_dec.sql",
+    "probes": []
   }
 ]
