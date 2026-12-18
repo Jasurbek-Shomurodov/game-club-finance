@@ -172,24 +172,25 @@ function EmployeeCard({
         {[
           [t(upcoming ? 'startsOn' : 'joined'), formatDateOnly(employee.joined_on, locale)],
           [t(rate?.salary_type ?? 'daily'), currency(Number(rate?.amount ?? 0))],
-          [t('kpi'), formatPercentShare(Number(rate?.kpi_percent ?? 0) / 100, locale, 2)],
-          [t('kpiBasis'), kpiSummary(rate)],
+          // KPI % and its basis on one line; a 0% KPI has no basis to name.
+          [t('kpi'), Number(rate?.kpi_percent ?? 0) > 0
+            ? `${formatPercentShare(Number(rate?.kpi_percent ?? 0) / 100, locale, 2)} · ${kpiSummary(rate)}`
+            : formatPercentShare(0, locale, 2)],
           ...(summary?.deactivatesOn ? [[t('deactivatesOn'), formatDateOnly(summary.deactivatesOn, locale)]] : []),
           ...(summary?.deactivatedFrom ? [[t('deactivatedFrom'), formatDateOnly(summary.deactivatedFrom, locale)]] : []),
-          [t('monthEarned', { month: monthLabel }), currency(earnings.earned)],
-          [t('monthPaid', { month: monthLabel }), currency(earnings.paid)],
+          // Earned and Paid sit on the "Paid of earned" bar below, not as rows of their own.
           // What earlier months left (owed, or a negative advance) is part of the balance below, so the
           // card's figures add up on the card (SAL-R80): the modal's row, same value and sign.
           ...(carried !== 0 ? [[t('breakdownCarried'), signed(carried)]] : []),
         ].map(([label, value]) => (
-          <div key={label} className="flex items-center justify-between gap-4 py-2">
-            <dt className="text-gray-500">{label}</dt>
+          <div key={label} className="flex items-center justify-between gap-4 py-1.5">
+            <dt className="shrink-0 text-gray-500">{label}</dt>
             <dd className="text-right font-semibold tabular-nums text-gray-900">{value}</dd>
           </div>
         ))}
         {/* What is still owed (loans and bar shortages) sits beside the salary figures, never inside the balance; it opens the employee's page, where the Owes card lists it. */}
         {loanLeft > 0 && (
-          <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 py-2">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 py-1.5">
             <dt className="text-gray-500">{t('loanOutstanding')}</dt>
             <dd className="text-right font-semibold tabular-nums">
               <Link href={employeeSalaryHref(employee.id)} className="inline-flex items-center gap-1 rounded text-warning-600 hover:underline">
@@ -206,10 +207,13 @@ function EmployeeCard({
         )}
       </dl>
       {earnings.earned > 0 && (
-        <div className="border-t border-gray-100 py-3">
+        <div className="border-t border-gray-100 py-2.5">
           <div className="flex items-baseline justify-between gap-2 text-xs">
             <span className="text-gray-500">{t('paidOfEarned')}</span>
-            <span className="font-semibold tabular-nums text-gray-700">{paidPercentText}</span>
+            <span className="text-right tabular-nums text-gray-500">
+              {formatCurrency(earnings.paid)} / {currency(earnings.earned)}
+              <span className="ml-2 font-semibold text-gray-700">{paidPercentText}</span>
+            </span>
           </div>
           <div
             role="img"
