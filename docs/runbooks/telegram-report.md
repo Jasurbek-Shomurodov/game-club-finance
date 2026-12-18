@@ -438,7 +438,10 @@ Intentional resends use `force:<uuid>`.
 The route durably marks dispatch before contacting Telegram. A timeout, network
 failure, malformed success response, or interrupted post-send finalization has
 an unknown outcome. It is quarantined as `manual_review`; automatic recovery
-must not resend it.
+must not resend it. A photo or album upload waits up to 15 seconds for
+Telegram (`TELEGRAM_UPLOAD_TIMEOUT_MS`), a text message 8: on 18 Dec 2026 both
+clubs' four-photo albums passed the old 8-second limit, both rows went to
+`manual_review` and Algoritm's group got no report until a forced resend.
 
 For `manual_review`:
 

@@ -460,6 +460,8 @@ function retryDelayMs(attempt: number, retryAfterSeconds: number | null, baseDel
   return Math.max(backoff, retryAfterSeconds === null ? 0 : retryAfterSeconds * 1_000);
 }
 
+export const TELEGRAM_UPLOAD_TIMEOUT_MS = 15_000;
+
 interface TelegramRequestOptions {
   botToken: string;
   chatId: string;
@@ -486,7 +488,12 @@ async function sendTelegramRequest({
   endpoint,
   buildRequest,
   maxAttempts = 3,
-  timeoutMs = 8_000,
+  // Uploading a report photo or album takes Telegram 4-5 s on a normal day;
+  // on 18 Dec 2026 both clubs' albums passed 8 s, the run gave up with the
+  // outcome unknown (manual_review) and Algoritm got no report. Uploads get
+  // more room; text stays quick. 15 s still fits the 20 s the route keeps
+  // before it starts a delivery (DELIVERY_START_RESERVE_MS).
+  timeoutMs = endpoint === 'sendMessage' ? 8_000 : TELEGRAM_UPLOAD_TIMEOUT_MS,
   baseDelayMs = 500,
   maxInProcessRetryDelayMs = 3_000,
   deadlineAt,

@@ -13,6 +13,7 @@ import {
   sendTelegramPhoto,
   sendTelegramPhotoAlbum,
   TELEGRAM_CAPTION_MAX_LENGTH,
+  TELEGRAM_UPLOAD_TIMEOUT_MS,
   TELEGRAM_MESSAGE_MAX_LENGTH,
   truncateTelegramText,
 } from './sendDailyFinanceReport';
@@ -825,6 +826,37 @@ describe('sendTelegramMessage', () => {
       deadlineAt: 10_000,
     })).rejects.toMatchObject({ retryable: true, attempts: [] });
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('gives photo and album uploads 15 s before giving up, and text 8 s', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, result: { message_id: 7, date: 1, chat: { id: -1002, type: 'supergroup' } } }),
+    } as Response);
+    const photos = [
+      { png: Buffer.from('a'), fileName: 'a.png' },
+      { png: Buffer.from('b'), fileName: 'b.png' },
+    ];
+
+    // 12 s left: enough for text (8 s), not for an upload (15 s).
+    await expect(sendTelegramPhotoAlbum({
+      botToken: 'test-token', chatId: '-1002', photos, caption: 'report',
+      fetchImpl: fetchMock, now: () => 0, deadlineAt: 12_000,
+    })).rejects.toMatchObject({ retryable: true, attempts: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await sendTelegramMessage({
+      botToken: 'test-token', chatId: '-1002', text: 'report',
+      fetchImpl: fetchMock, now: () => 0, deadlineAt: 12_000,
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    await sendTelegramPhotoAlbum({
+      botToken: 'test-token', chatId: '-1002', photos, caption: 'report',
+      fetchImpl: fetchMock, now: () => 0, deadlineAt: TELEGRAM_UPLOAD_TIMEOUT_MS,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('truncates text beyond Telegram\'s message limit', async () => {
