@@ -926,9 +926,9 @@ test('SAL-008 deactivating an employee asks for the date', async ({ page, contex
   await page.reload();
 
   const card = page.locator('article', { hasText: 'E2E Sardor' });
-  // The card shows the current month's money.
-  await expect(card.getByText(/^Earned · /).first()).toBeVisible();
-  await expect(card.getByText(/^Paid · /).first()).toBeVisible();
+  // The card shows the current month's money: paid / earned on the Paid of earned bar, then the month's balance.
+  await expect(card.getByText('Paid of earned').first()).toBeVisible();
+  await expect(card.getByText(/^(Balance|Advance) · /).first()).toBeVisible();
   await card.getByRole('button', { name: 'Deactivate' }).click();
   const dialog = page.getByRole('dialog', { name: 'Deactivate · E2E Sardor' });
   await expect(dialog.getByRole('button', { name: 'Deactivate from' })).toBeVisible();
