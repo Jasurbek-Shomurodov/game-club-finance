@@ -488,12 +488,7 @@ async function sendTelegramRequest({
   endpoint,
   buildRequest,
   maxAttempts = 3,
-  // Uploading a report photo or album takes Telegram 4-5 s on a normal day;
-  // on 18 Dec 2026 both clubs' albums passed 8 s, the run gave up with the
-  // outcome unknown (manual_review) and Algoritm got no report. Uploads get
-  // more room; text stays quick. 15 s still fits the 20 s the route keeps
-  // before it starts a delivery (DELIVERY_START_RESERVE_MS).
-  timeoutMs = endpoint === 'sendMessage' ? 8_000 : TELEGRAM_UPLOAD_TIMEOUT_MS,
+  timeoutMs: requestedTimeoutMs,
   baseDelayMs = 500,
   maxInProcessRetryDelayMs = 3_000,
   deadlineAt,
@@ -501,6 +496,18 @@ async function sendTelegramRequest({
   fetchImpl = fetch,
   sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
 }: TelegramRequestOptions): Promise<TelegramSendResult> {
+  // Uploading a report photo or album takes Telegram 4-5 s on a normal day,
+  // but at 08:00 on 18 and 19 Dec 2026 both clubs' albums ran past 8 s and
+  // then 15 s. Giving up leaves the outcome unknown (manual_review, never
+  // resent): Square's album still arrived, Algoritm's did not. So an upload
+  // starts with at least 15 s and, when the run has a deadline, keeps waiting
+  // until that deadline instead of cutting its own request off. Text stays
+  // quick at 8 s. An explicit timeoutMs is used as given.
+  const timeoutMs = requestedTimeoutMs
+    ?? (endpoint === 'sendMessage' ? 8_000 : TELEGRAM_UPLOAD_TIMEOUT_MS);
+  const waitsUntilDeadline = requestedTimeoutMs === undefined
+    && endpoint !== 'sendMessage'
+    && deadlineAt !== undefined;
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 5) {
     throw new Error('Telegram maxAttempts must be between 1 and 5');
   }
@@ -531,7 +538,10 @@ async function sendTelegramRequest({
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const startedAt = new Date().toISOString();
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const attemptTimeoutMs = waitsUntilDeadline && deadlineAt !== undefined
+      ? Math.max(timeoutMs, deadlineAt - now())
+      : timeoutMs;
+    const timeout = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
       const request = buildRequest(destinationChatId);
@@ -669,7 +679,7 @@ async function sendTelegramRequest({
       const finishedAt = new Date().toISOString();
       const timedOut = controller.signal.aborted;
       const description = timedOut
-        ? `Telegram request timed out after ${timeoutMs}ms`
+        ? `Telegram request timed out after ${attemptTimeoutMs}ms`
         : boundedDescription(error, botToken);
 
       attempts.push({

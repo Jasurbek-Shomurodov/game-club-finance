@@ -859,6 +859,37 @@ describe('sendTelegramMessage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps an album upload open until the run deadline rather than its own 15 s', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      }));
+      const sending = sendTelegramPhotoAlbum({
+        botToken: 'test-token',
+        chatId: '-1002',
+        photos: [
+          { png: Buffer.from('a'), fileName: 'a.png' },
+          { png: Buffer.from('b'), fileName: 'b.png' },
+        ],
+        caption: 'report',
+        fetchImpl: fetchMock,
+        now: () => 0,
+        deadlineAt: 34_000,
+      });
+      const outcome = expect(sending).rejects.toMatchObject({
+        requiresManualReview: true,
+        attempts: [expect.objectContaining({ outcome: 'timeout', description: 'Telegram request timed out after 34000ms' })],
+      });
+      await vi.advanceTimersByTimeAsync(TELEGRAM_UPLOAD_TIMEOUT_MS + 1);
+      expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(34_000);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('truncates text beyond Telegram\'s message limit', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue({
       ok: true,
