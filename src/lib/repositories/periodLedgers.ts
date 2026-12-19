@@ -49,6 +49,11 @@ export interface MoneyReportReadOptions {
    * default. False answers null there instead, reading nothing more.
    */
   tablesFallback?: boolean;
+  /**
+   * False reads the tables without asking for the snapshot: the service role
+   * (the day-closed notice) cannot use it, since it needs `auth.uid()` (156).
+   */
+  snapshot?: boolean;
 }
 
 export interface MoneyReportRows extends MoneyReportLedgers {
@@ -156,17 +161,19 @@ export async function fetchMoneyReportRows(
   options: MoneyReportReadOptions,
 ): Promise<MoneyReportRows | null> {
   const [snapshot, exchanges, reserveMoves, dollarExpenses, collectedMoves, debts] = await Promise.all([
-    db.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: range.from, p_range_to: range.to }),
+    options.snapshot === false
+      ? Promise.resolve(null)
+      : db.rpc('get_money_report_snapshot', { p_club_id: clubId, p_range_from: range.from, p_range_to: range.to }),
     fetchMoneyExchanges(db, clubId, range.from, range.to),
     fetchReserveMoves(db, clubId, range.from, range.to),
     options.dollarAmounts ? fetchDollarExpenses(db, clubId, range.from, range.to) : Promise.resolve([]),
     options.collectedPaid ? fetchCollectedMoneyMoves(db, clubId, `${range.from.slice(0, 7)}-01`, range.to) : Promise.resolve([]),
     options.debtsWritten ? fetchDebtsWritten(db, clubId, range) : Promise.resolve([]),
   ]);
-  if (snapshot.error && !isMissingDatabaseFunction(snapshot.error, 'get_money_report_snapshot')) throw snapshot.error;
-  if (snapshot.error && options.tablesFallback === false) return null;
-  const source = snapshot.error ? 'tables' : 'snapshot';
-  const rows = snapshot.error ? await tableRows(db, clubId, range) : snapshotRows(snapshot.data);
+  if (snapshot?.error && !isMissingDatabaseFunction(snapshot.error, 'get_money_report_snapshot')) throw snapshot.error;
+  if (snapshot?.error && options.tablesFallback === false) return null;
+  const source = snapshot && !snapshot.error ? 'snapshot' : 'tables';
+  const rows = snapshot && !snapshot.error ? snapshotRows(snapshot.data) : await tableRows(db, clubId, range);
   const expenses = withDollarAmounts(rows.expenses, dollarExpenses);
   return {
     ...rows,

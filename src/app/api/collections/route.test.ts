@@ -97,9 +97,15 @@ describe('/api/collections', () => {
   it('lists the day\'s money by method, the bar and the debts paid in the day-closed notice', async () => {
     mockSupabase();
     mocks.loadCollectedDayMoney.mockResolvedValue({
+      received: 2_150_000,
+      gameClubExpenses: 0,
+      debtsWritten: 0,
+      total: 2_150_000,
       methods: [{ method: 'cash', amount: 1_200_000 }, { method: 'terminal', amount: 800_000 }, { method: 'card', amount: 0 }],
-      gameClubTotal: 2_000_000,
       barSales: 450_000,
+      barPurchases: 0,
+      barExpenses: 0,
+      barLeft: 450_000,
       debtPaymentsTotal: 150_000,
       debtPayments: [{ method: 'cash', amount: 150_000 }],
     });
@@ -107,9 +113,9 @@ describe('/api/collections', () => {
     expect(mocks.loadCollectedDayMoney).toHaveBeenCalledWith({ service: true }, CLUB, DATE);
     const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
     expect(text.split('\n')[0]).toBe('✅ День собран: 12 октября · Izzatilla');
-    expect(text).toMatch(/🎮 Клуб: 2.000.000 UZS/);
+    expect(text).toMatch(/📥 Поступило: 2.150.000 UZS/);
     expect(text).toMatch(/💵 Наличные: 1.200.000 UZS/);
-    expect(text).toMatch(/🍺 Бар: 450.000 UZS/);
+    expect(text).toMatch(/🍺 Продажи бара: 450.000 UZS/);
     expect(text).toMatch(/🤝 Погашено долгов: 150.000 UZS/);
   });
 

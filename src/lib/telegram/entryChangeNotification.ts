@@ -152,13 +152,16 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
 
 /**
  * A business date was ticked as collected in Reports, which closes the day.
- * With the day's money (`loadCollectedDayMoney`) it lists the club total, each
- * Game Club method, the bar's sales on their own line (never added to
- * the club) and the debt payments received that day, leaving out every line
- * whose amount is 0 (owner's ask, 13 Dec 2026); without it (the read
- * failed) only the first line goes. `taken`, what closing the day collected
- * (`collectClosedDay`), ends it as a "💼 Собрано" line, so a close sends one
- * message instead of a second "💼 Деньги собраны" (owner's ask, 14 Dec 2026).
+ * With the day's money (`loadCollectedDayMoney`) it repeats Reports' header
+ * for that day (REP-R90, owner's ask, 19 Dec 2026): what came in, the Game
+ * Club expenses, debts written, the day total, the bar's sales, purchases,
+ * expenses and what went into the bar till, then each method's money left
+ * for the day, as Reports shows them, and the debt payments received that
+ * day. A line whose amount is 0 is left out (owner's ask, 13 Dec 2026), and
+ * the bar till line when it equals the bar's sales. Without the money (the
+ * read failed) only the first line goes. `taken`, what closing the day
+ * collected (`collectClosedDay`), ends it as a "💼 Собрано" line, so a close
+ * sends one message (owner's ask, 14 Dec 2026).
  */
 export function buildDayCollectedNotice(
   isoDate: string,
@@ -169,11 +172,18 @@ export function buildDayCollectedNotice(
   const title = `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
   const takenLines = taken ? collectedLines(taken) : [];
   if (!money) return lines(title, ...takenLines);
+  const barTillDiffers = money.barPurchases !== 0 || money.barExpenses !== 0;
   return lines(
     title,
-    money.gameClubTotal !== 0 && `🎮 Клуб: ${sum(money.gameClubTotal)}`,
+    money.received !== 0 && `📥 Поступило: ${sum(money.received)}`,
+    money.gameClubExpenses !== 0 && `📤 Расходы: ${sum(money.gameClubExpenses)}`,
+    money.debtsWritten !== 0 && `📝 В долг: ${sum(money.debtsWritten)}`,
+    money.total !== 0 && `🎮 Итог дня: ${sum(money.total)}`,
+    money.barSales !== 0 && `🍺 Продажи бара: ${sum(money.barSales)}`,
+    money.barPurchases !== 0 && `📦 Закупка бара: ${sum(money.barPurchases)}`,
+    money.barExpenses !== 0 && `🧾 Расходы бара: ${sum(money.barExpenses)}`,
+    barTillDiffers && `🍻 В кассу бара за день: ${sum(money.barLeft)}`,
     ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
-    money.barSales !== 0 && `🍺 Бар: ${sum(money.barSales)}`,
     money.debtPaymentsTotal !== 0
       && `🤝 Погашено долгов: ${sum(money.debtPaymentsTotal)} (${money.debtPayments.map((line) => `${methodLabel(line.method)} ${formatCurrency(line.amount)}`).join(' · ')})`,
     ...takenLines,
