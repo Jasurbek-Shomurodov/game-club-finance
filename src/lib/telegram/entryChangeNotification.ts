@@ -152,16 +152,13 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
 
 /**
  * A business date was ticked as collected in Reports, which closes the day.
- * With the day's money (`loadCollectedDayMoney`) it repeats Reports' header
- * for that day (REP-R90, owner's ask, 19 Dec 2026): what came in, the Game
- * Club expenses, debts written, the day total, the bar's sales, purchases,
- * expenses and what went into the bar till, then each method's money left
- * for the day, as Reports shows them, and the debt payments received that
- * day. A line whose amount is 0 is left out (owner's ask, 13 Dec 2026), and
- * the bar till line when it equals the bar's sales. Without the money (the
- * read failed) only the first line goes. `taken`, what closing the day
- * collected (`collectClosedDay`), ends it as a "💼 Собрано" line, so a close
- * sends one message (owner's ask, 14 Dec 2026).
+ * Kept short (owner's ask, 19 Dec 2026): each method's money for the day as
+ * Reports' day header shows it (what is left after the till paid the day's
+ * expenses, `loadCollectedDayMoney`), the bar's money for the day ("В кассу
+ * бара за день"), then the total collected. A line whose amount is 0 is left
+ * out. Without the day's money (the read failed) the total line names its
+ * methods. The total line is what closing the day collected (`taken`,
+ * `collectClosedDay`), so a close sends one message (owner's ask, 14 Dec 2026).
  */
 export function buildDayCollectedNotice(
   isoDate: string,
@@ -170,22 +167,12 @@ export function buildDayCollectedNotice(
   taken?: Partial<Record<string, number>> | null,
 ): string {
   const title = `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
-  const takenLines = taken ? collectedLines(taken) : [];
-  if (!money) return lines(title, ...takenLines);
-  const barTillDiffers = money.barPurchases !== 0 || money.barExpenses !== 0;
+  if (!money) return lines(title, ...(taken ? collectedLines(taken, true) : []));
+  const takenLines = taken ? collectedLines(taken, false) : [];
   return lines(
     title,
-    money.received !== 0 && `📥 Поступило: ${sum(money.received)}`,
-    money.gameClubExpenses !== 0 && `📤 Расходы: ${sum(money.gameClubExpenses)}`,
-    money.debtsWritten !== 0 && `📝 В долг: ${sum(money.debtsWritten)}`,
-    money.total !== 0 && `🎮 Итог дня: ${sum(money.total)}`,
-    money.barSales !== 0 && `🍺 Продажи бара: ${sum(money.barSales)}`,
-    money.barPurchases !== 0 && `📦 Закупка бара: ${sum(money.barPurchases)}`,
-    money.barExpenses !== 0 && `🧾 Расходы бара: ${sum(money.barExpenses)}`,
-    barTillDiffers && `🍻 В кассу бара за день: ${sum(money.barLeft)}`,
     ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
-    money.debtPaymentsTotal !== 0
-      && `🤝 Погашено долгов: ${sum(money.debtPaymentsTotal)} (${money.debtPayments.map((line) => `${methodLabel(line.method)} ${formatCurrency(line.amount)}`).join(' · ')})`,
+    money.barLeft !== 0 && `🍺 Бар: ${sum(money.barLeft)}`,
     ...takenLines,
   );
 }
@@ -201,11 +188,11 @@ function collectedParts(amounts: Partial<Record<string, number>>) {
   };
 }
 
-/** The collect folded into the day-closed notice (owner's ask, 14 Dec 2026): one message per close, not two. */
-function collectedLines(amounts: Partial<Record<string, number>>): string[] {
+/** The collect folded into the day-closed notice (owner's ask, 14 Dec 2026): one message per close, not two; its total only, the methods are listed above it (19 Dec 2026). */
+function collectedLines(amounts: Partial<Record<string, number>>, withMethods: boolean): string[] {
   const { parts, total, bar, methods } = collectedParts(amounts);
   return [
-    parts.length > 0 ? `💼 Собрано: ${sum(total)} (${methods.join(' · ')})` : '',
+    parts.length > 0 ? `💼 Собрано: ${sum(total)}${withMethods ? ` (${methods.join(' · ')})` : ''}` : '',
     bar > 0 ? `💼 Собрано из бара: ${sum(bar)}` : '',
   ].filter(Boolean);
 }

@@ -122,7 +122,7 @@ describe('entry change notices', () => {
       barSales: 0, barPurchases: 0, barExpenses: 0, barLeft: 0, debtPaymentsTotal: 0, debtPayments: [],
     };
     expect(buildDayCollectedNotice('2026-11-14', 'Owner')).toBe('✅ День собран: 14 ноября · Owner');
-    // Reports' day header, line for line: the methods are what is left after the till paid the day's expenses (REP-R90).
+    // Short: each method as Reports shows it (left after the till paid expenses), the bar's money, then the total collected (REP-R90).
     expect(buildDayCollectedNotice('2026-12-18', 'Owner', {
       ...empty,
       received: 4_331_000,
@@ -137,36 +137,21 @@ describe('entry change notices', () => {
       debtPayments: [{ method: 'cash', amount: 50_000 }, { method: 'terminal', amount: 20_000 }],
     }, { cash: 1_234_000, terminal: 2_867_000, playstation: 80_000 }).replace(/\s/g, ' ')).toBe([
       '✅ День собран: 18 декабря · Owner',
-      '📥 Поступило: 4 331 000 UZS',
-      '📤 Расходы: 80 000 UZS',
-      '📝 В долг: 40 000 UZS',
-      '🎮 Итог дня: 4 251 000 UZS',
-      '🍺 Продажи бара: 525 000 UZS',
-      '📦 Закупка бара: 100 000 UZS',
-      '🍻 В кассу бара за день: 425 000 UZS',
       '💵 Наличные: 1 234 000 UZS',
       '🏧 Терминал: 2 867 000 UZS',
       '🕹 PlayStation: 80 000 UZS',
-      '🤝 Погашено долгов: 70 000 UZS (Наличные 50 000 · Терминал 20 000)',
-      '💼 Собрано: 4 181 000 UZS (Наличные 1 234 000 · Терминал 2 867 000 · PlayStation 80 000)',
+      '🍺 Бар: 425 000 UZS',
+      '💼 Собрано: 4 181 000 UZS',
     ].join(' '));
     expect(buildDayCollectedNotice('2026-11-14', 'Owner', null, { cash: 10_000 }).replace(/\s/g, ' '))
       .toBe('✅ День собран: 14 ноября · Owner 💼 Собрано: 10 000 UZS (Наличные 10 000)');
-    // A 0 line never goes, and the bar till only when it differs from the bar's sales.
+    // A 0 line never goes: no bar, card 0.
     expect(buildDayCollectedNotice('2026-11-14', 'Owner', {
       ...empty,
       received: 1_000_000,
       total: 1_000_000,
-      methods: [{ method: 'cash', amount: 1_000_000 }],
-      barSales: 300_000,
-      barLeft: 300_000,
-    }).replace(/\s/g, ' ')).toBe([
-      '✅ День собран: 14 ноября · Owner',
-      '📥 Поступило: 1 000 000 UZS',
-      '🎮 Итог дня: 1 000 000 UZS',
-      '🍺 Продажи бара: 300 000 UZS',
-      '💵 Наличные: 1 000 000 UZS',
-    ].join(' '));
+      methods: [{ method: 'cash', amount: 1_000_000 }, { method: 'card', amount: 0 }],
+    }).replace(/\s/g, ' ')).toBe(['✅ День собран: 14 ноября · Owner', '💵 Наличные: 1 000 000 UZS'].join(' '));
     expect(buildDayUncollectedNotice('2026-11-14', 'Owner')).toBe('↩️ День снова открыт: 14 ноября · Owner');
   });
 });

@@ -113,10 +113,8 @@ describe('/api/collections', () => {
     expect(mocks.loadCollectedDayMoney).toHaveBeenCalledWith({ service: true }, CLUB, DATE);
     const text = mocks.sendTelegramMessage.mock.calls[0][0].text as string;
     expect(text.split('\n')[0]).toBe('✅ День собран: 12 октября · Izzatilla');
-    expect(text).toMatch(/📥 Поступило: 2.150.000 UZS/);
     expect(text).toMatch(/💵 Наличные: 1.200.000 UZS/);
-    expect(text).toMatch(/🍺 Продажи бара: 450.000 UZS/);
-    expect(text).toMatch(/🤝 Погашено долгов: 150.000 UZS/);
+    expect(text).toMatch(/🍺 Бар: 450.000 UZS/);
   });
 
   it('still sends the day-closed line when the day\'s money cannot be read', async () => {
