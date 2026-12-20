@@ -1,15 +1,15 @@
 /** Categories a person can choose when registering an expense by hand. */
 export const MANUAL_EXPENSE_CATEGORIES = [
   'rent', 'electricity', 'internet', 'repair', 'cleaning',
-  'food_drinks', 'marketing', 'equipment', 'tax',
+  'food_drinks', 'hotdog', 'marketing', 'equipment', 'tax',
   'correction', 'discount', 'supplies', 'investments',
 ] as const;
 
 /**
  * Every category an expense row may have. `salary` is written only by the
  * payroll flow (record_salary_entry) and `shortage` only with a cash shortage
- * (record_cash_shortage), never chosen by hand. Migrations 068, 069, 088 and
- * 135 enforce this list in the database.
+ * (record_cash_shortage), never chosen by hand. Migrations 068, 069, 088,
+ * 135 and 229 enforce this list in the database.
  */
 export const EXPENSE_CATEGORIES = [
   'salary', ...MANUAL_EXPENSE_CATEGORIES, 'shortage',
@@ -26,10 +26,11 @@ export function isManualExpenseCategory(category: string): boolean {
 }
 
 /**
- * Bar money pays only for cleaning and food/drinks (bar consumables such as
- * water or bread); stock for sale is recorded as a bar purchase instead.
+ * Bar money pays only for cleaning, food/drinks (bar consumables such as
+ * water or bread) and hot dog ingredients; stock for sale is recorded as a bar
+ * purchase instead.
  */
-const BAR_EXPENSE_CATEGORIES: readonly string[] = ['cleaning', 'food_drinks'];
+const BAR_EXPENSE_CATEGORIES: readonly string[] = ['cleaning', 'food_drinks', 'hotdog'];
 
 /** Whether a manual expense of this category may be paid from this source. */
 export function isExpenseCategoryAllowedForSource(

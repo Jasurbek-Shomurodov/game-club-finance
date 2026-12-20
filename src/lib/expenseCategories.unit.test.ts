@@ -25,8 +25,8 @@ describe('investments', () => {
 });
 
 describe('categories by money source', () => {
-  it('offers Bar money only cleaning and food and drinks', () => {
-    expect(manualExpenseCategoriesFor('bar')).toEqual(['cleaning', 'food_drinks']);
+  it('offers Bar money only cleaning, food and drinks, and hot dogs', () => {
+    expect(manualExpenseCategoriesFor('bar')).toEqual(['cleaning', 'food_drinks', 'hotdog']);
     expect(isExpenseCategoryAllowedForSource('rent', 'bar')).toBe(false);
   });
   it('offers food and drinks from every source', () => {

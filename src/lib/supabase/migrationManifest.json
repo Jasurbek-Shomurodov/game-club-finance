@@ -2938,11 +2938,6 @@
       {
         "kind": "constraint",
         "table": "public.expense_presets",
-        "name": "expense_presets_category_manual"
-      },
-      {
-        "kind": "constraint",
-        "table": "public.expense_presets",
         "name": "expense_presets_payment_source_valid"
       },
       {
@@ -4377,11 +4372,6 @@
       {
         "kind": "relation",
         "name": "public.salary_entries_cash_shortage"
-      },
-      {
-        "kind": "constraint",
-        "table": "public.expenses",
-        "name": "expenses_category_with_shortage"
       },
       {
         "kind": "trigger",
@@ -6949,6 +6939,21 @@
       {
         "kind": "function",
         "signature": "public.sync_charge_credit_from_deleted_entry()"
+      }
+    ]
+  },
+  {
+    "file": "229_hotdog_expense_category.sql",
+    "probes": [
+      {
+        "kind": "constraint",
+        "table": "public.expenses",
+        "name": "expenses_category_with_hotdog"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.expense_presets",
+        "name": "expense_presets_category_with_hotdog"
       }
     ]
   }

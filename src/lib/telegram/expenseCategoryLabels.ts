@@ -7,6 +7,7 @@ export const RUSSIAN_EXPENSE_CATEGORY_LABELS: Readonly<Record<string, string>> =
   repair: 'Ремонт',
   cleaning: 'Уборка',
   food_drinks: 'Еда / Напитки',
+  hotdog: 'Хот-доги',
   marketing: 'Маркетинг',
   equipment: 'Оборудование',
   tax: 'Налог',

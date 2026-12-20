@@ -158,8 +158,8 @@ describe('expense category checks match the application lists', () => {
     return [...rows[0].def.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]).sort();
   };
 
-  it('expenses allow every category and planned expenses every manual one (091, 093)', async () => {
-    expect(await allowed('expenses', 'expenses_category_with_shortage')).toEqual([...EXPENSE_CATEGORIES].sort());
-    expect(await allowed('expense_presets', 'expense_presets_category_manual')).toEqual([...MANUAL_EXPENSE_CATEGORIES].sort());
+  it('expenses allow every category and planned expenses every manual one (091, 093, 229)', async () => {
+    expect(await allowed('expenses', 'expenses_category_with_hotdog')).toEqual([...EXPENSE_CATEGORIES].sort());
+    expect(await allowed('expense_presets', 'expense_presets_category_with_hotdog')).toEqual([...MANUAL_EXPENSE_CATEGORIES].sort());
   });
 });
