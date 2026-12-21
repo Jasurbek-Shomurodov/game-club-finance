@@ -1,15 +1,9 @@
 import { replyToReview, listReviews } from '@/lib/googleBusiness/api';
 import { createReviewReplyWriter } from '@/lib/googleBusiness/replyWriter';
-import { reviewDigestFromOutcome, sendReviewDigest, type ReviewDigestDeps, type ReviewDigestStatus } from '@/lib/googleBusiness/reviewDigest';
-import { renderReviewDigestPng } from '@/lib/googleBusiness/reviewDigestImage';
-import { completeReviewDigest, fetchPreviousReviewDigest } from '@/lib/googleBusiness/reviewDigestRows';
 import { replyToAllReviews, type ReviewReplyClub } from '@/lib/googleBusiness/reviewReplies';
 import { connectedAccessToken, googleConfig, locationPath, type GoogleConnectionRow } from '@/lib/googleBusiness/server';
 import { cronAuthorizationStatus } from '@/lib/cronAuth';
 import { createServiceClient } from '@/lib/supabase/service';
-import { targetChatId } from '@/lib/telegram/clubChat';
-import { getClubBusinessDayStartHour, nextDailyReportBusinessDateIso, sendTelegramPhoto } from '@/lib/telegram/sendDailyFinanceReport';
-import { serverTodayIso } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -17,8 +11,7 @@ export const fetchCache = 'force-no-store';
 export const runtime = 'nodejs';
 export const maxDuration = 180;
 
-// Stop starting new replies once less than this much of maxDuration remains:
-// enough to render and send each club's Telegram image afterwards.
+// Stop starting new replies once less than this much of maxDuration remains.
 const RESERVE_MS = 20_000;
 
 function log(event: string, fields: Record<string, unknown>) {
@@ -28,9 +21,9 @@ function log(event: string, fields: Record<string, unknown>) {
 /**
  * Daily at 07:50 Tashkent (Supabase Cron, migrations 152 and 173): replies to
  * new Google Maps reviews of every connected listing whose owner left auto
- * replies on, then gets each club's Telegram group the day's "AI bot" image
- * (migration 160): inside the 08:00 daily report album when that report is
- * still to go out, otherwise on its own.
+ * replies on. It sends nothing to Telegram: since 21 Dec 2026 the day's
+ * "AI bot" image is no longer sent to the club group or the report album,
+ * because the owner shares the review results in the Pixel Gaming group.
  */
 export async function GET(request: Request) {
   const startedAt = Date.now();
@@ -90,69 +83,11 @@ export async function GET(request: Request) {
     log,
   });
 
-  const digestDate = serverTodayIso(new Date(), 0);
-  const digestDeps = telegramDigestDeps(supabase);
-  const summaries = [];
-  for (const outcome of outcomes) {
-    const row = connections.get(outcome.clubId)!;
-    const club = { clubId: outcome.clubId, clubName: row.clubs?.name ?? 'Pixel Gaming', address: row.clubs?.address?.trim() || null };
-    const digest: ReviewDigestStatus = digestDeps
-      ? await sendReviewDigest(club, reviewDigestFromOutcome(club, outcome, digestDate), digestDeps)
-      : 'skipped';
-    summaries.push({
-      clubId: outcome.clubId, replied: outcome.replied, remaining: outcome.remaining, failed: outcome.failed,
-      ...(outcome.error ? { error: outcome.error } : {}), digest,
-    });
-  }
+  const summaries = outcomes.map((outcome) => ({
+    clubId: outcome.clubId, replied: outcome.replied, remaining: outcome.remaining, failed: outcome.failed,
+    ...(outcome.error ? { error: outcome.error } : {}),
+  }));
 
   log('finished', { outcomes: summaries });
   return Response.json({ ok: outcomes.every((outcome) => !outcome.error), outcomes: summaries }, { headers: { 'cache-control': 'no-store' } });
-}
-
-/** Telegram delivery of the daily image; null when no bot token is configured. */
-function telegramDigestDeps(supabase: ReturnType<typeof createServiceClient>): ReviewDigestDeps | null {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  if (!botToken) return null;
-  return {
-    chatId: (clubId) => targetChatId(clubId)?.trim() || null,
-    async reportPending(clubId) {
-      // Wait for the report that goes out next, judged at its run time.
-      const startHour = await getClubBusinessDayStartHour(supabase, clubId);
-      const { data, error } = await supabase
-        .from('telegram_report_deliveries')
-        .select('id')
-        .eq('club_id', clubId)
-        .eq('business_date', nextDailyReportBusinessDateIso(new Date(), startHour))
-        .eq('delivery_key', 'scheduled')
-        .in('status', ['sent', 'dispatching', 'manual_review'])
-        .limit(1);
-      if (error) throw error;
-      return (data ?? []).length === 0;
-    },
-    async claim(clubId, digest, chatId, awaitingReport) {
-      const { data, error } = await supabase.from('google_review_digests').upsert({
-        club_id: clubId,
-        digest_date: digest.digestDate,
-        average_rating: digest.averageRating,
-        total_review_count: digest.totalReviewCount,
-        replied: digest.replied,
-        failed: digest.failed,
-        remaining: digest.remaining,
-        error: digest.error,
-        results: digest.results,
-        telegram_chat_id: chatId,
-        awaiting_report: awaitingReport,
-      }, { onConflict: 'club_id,digest_date', ignoreDuplicates: true }).select('club_id');
-      if (error) throw error;
-      return (data ?? []).length > 0;
-    },
-    previous: (clubId, date) => fetchPreviousReviewDigest(supabase, clubId, date),
-    render: renderReviewDigestPng,
-    async send(chatId, png, caption, fileName) {
-      const result = await sendTelegramPhoto({ botToken, chatId, imagePng: png, imageFileName: fileName, caption, maxAttempts: 3, timeoutMs: 6_000 });
-      return result.result.message_id ?? null;
-    },
-    complete: (clubId, date, result) => completeReviewDigest(supabase, clubId, date, result),
-    log,
-  };
 }

@@ -54,11 +54,14 @@ cron -> /api/cron/google-review-replies (CRON_SECRET)
   -> v4 reviews.list (up to 3 pages of 50) -> reviews with no reply
   -> AI writes a reply in the review's language (src/lib/googleBusiness/reviews.ts prompt)
   -> v4 reviews.updateReply -> google_review_replies (one row per review)
-  -> per club with a Telegram group: google_review_digests row (claims the day)
-  -> report still to come: row saved with awaiting_report = true; the 08:00
-     daily report renders the "AI bot" image and sends it in its album
-  -> report already sent: "AI bot" image (src/lib/googleBusiness/reviewDigestImage.ts) -> sendPhoto
 ```
+
+- Since 21 Dec 2026 the run sends nothing to Telegram and writes no
+  `google_review_digests` row: the owner asked to stop the daily "AI bot"
+  image in the club group and the 08:00 report album, because the review
+  results already go to the shared Pixel Gaming group. The notes below on the
+  digest describe how it worked before; the report's album code still takes a
+  waiting digest, but none is written any more.
 
 - After replying, each club whose `TELEGRAM_*_CLUB_ID` maps to a
   `TELEGRAM_*_CHAT_ID` group gets one Russian image a day: rating and review
