@@ -155,9 +155,9 @@ function nextMonth(month: string): string {
  * take from Collected: money collected after an older month closed belongs to a
  * later month, and money an older month's share already counts is not counted
  * again (qa 2026-12-12). Months missing from `takeableByMonth` take nothing.
- * Example: October 2 000 000, November 1 000 000 and December 3 000 000 left,
- * 3 000 000 collected on 10 December (takeable 0, 0, 3 000 000): shares 0, 0
- * and 3 000 000.
+ * Example: December 2 000 000, January 1 000 000 and February 3 000 000 left,
+ * 3 000 000 collected on 10 February (takeable 0, 0, 3 000 000): shares 0, 0
+ * and 3 000 000. A month before `BAR_COLLECTED_START` has none.
  */
 export function barCollectedShareForMonth(input: {
   /** Each month's bar left (`available`), keyed YYYY-MM. */

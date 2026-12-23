@@ -1,10 +1,19 @@
 /**
- * Closing a day collects that day's Game Club money (`POST /api/collections`)
- * and reopening it gives that day's collections back to the till
- * (`DELETE /api/collections`). One collection is one request id, which can
- * hold several methods (the Collect money form) and is given back or kept as
- * a whole by `delete_money_collection`.
+ * Closing a day collects that day's Game Club money and the bar's cash, each
+ * as a collection of its own (`POST /api/collections`), and reopening it gives
+ * that day's collections back to their tills (`DELETE /api/collections`). One
+ * collection is one request id, which can hold several methods and the bar
+ * (the Collect money form) and is given back or kept as a whole by
+ * `delete_money_collection`.
  */
+
+import {
+  BAR_COLLECTED_START,
+  BAR_LINE,
+  COLLECTED_METHODS,
+  barCollectable,
+  type CollectionBalances,
+} from './collectedMoney';
 
 /** Whole sums by method (or `bar`, 201); only methods above zero. */
 export type MethodSums = Record<string, number>;
@@ -16,24 +25,17 @@ export interface DayCollectionRow {
 }
 
 /**
- * The Game Club methods a reopened day gives back. The bar's cash (`bar`,
- * 201) has its own till and stays collected when a day reopens.
- */
-export const DAY_REOPEN_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
-const isReopenMethod = (method: string) => (DAY_REOPEN_METHODS as readonly string[]).includes(method);
-
-/**
- * What closing a day collects: what the till can still give from that day on
- * (`get_collection_balances`), whole sums of the Game Club methods only. The
- * bar's cash (201) has its own till and is never collected by a close. Null
- * balances (before migration 169) collect nothing.
+ * The Game Club money closing a day collects: what the till can still give
+ * from that day on (`get_collection_balances`), whole sums of the Game Club
+ * methods only. The bar's cash is a collection of its own
+ * (`dayCloseBarAmounts`). Null balances (before migration 169) collect nothing.
  */
 export function dayCloseCollectAmounts(
   balances: Partial<Record<string, { till: number } | undefined>> | null | undefined,
 ): MethodSums {
   if (!balances) return {};
   const amounts: MethodSums = {};
-  for (const method of DAY_REOPEN_METHODS) {
+  for (const method of COLLECTED_METHODS) {
     const till = Math.floor(Number(balances[method]?.till));
     if (Number.isFinite(till) && till > 0) amounts[method] = till;
   }
@@ -41,29 +43,55 @@ export function dayCloseCollectAmounts(
 }
 
 /**
+ * The bar's cash closing a day collects, as the `bar` line: everything still
+ * in the bar till from that day on, earlier days included, in whole sums. It
+ * is the lower of the two bar tills: `till` (the collect cap, 205) adds back
+ * stock bought after the last counted day, whose cash has already left the
+ * till, while `shownTill` (225) takes it off. Nothing when the reply has no
+ * shown till (before 225), before bar money can be collected
+ * (`BAR_COLLECTED_START`), or when the till holds nothing.
+ */
+export function dayCloseBarAmounts(
+  balances: { bar?: { till: number; shownTill?: number; shownTillMissing?: boolean } } | null | undefined,
+  date: string,
+): MethodSums {
+  const bar = balances?.bar;
+  if (!bar || bar.shownTillMissing || date < BAR_COLLECTED_START) return {};
+  const amount = Math.floor(Math.min(Number(bar.till), Number(bar.shownTill)));
+  return Number.isFinite(amount) && amount > 0 ? { [BAR_LINE]: amount } : {};
+}
+
+/**
+ * What the close dialog names before a day is closed, by the rules the close
+ * itself uses: the Game Club total and, apart from it, the bar's cash. `bar`
+ * is null where the Collect form has no Bar row either: before bar money can
+ * be collected, or for a club whose bar holds and sold nothing.
+ */
+export function dayClosePreview(balances: CollectionBalances | null, date: string): { gameClub: number; bar: number | null } {
+  return {
+    gameClub: Object.values(dayCloseCollectAmounts(balances)).reduce((sum, amount) => sum + amount, 0),
+    bar: date >= BAR_COLLECTED_START && barCollectable(balances) ? dayCloseBarAmounts(balances, date)[BAR_LINE] ?? 0 : null,
+  };
+}
+
+/**
  * The day's collections, one entry per request id in first-seen order, with
- * their Game Club sums by method. `withOther` marks a request that also holds
- * another line (the bar's cash): `delete_money_collection` undoes a request
- * as a whole, so giving it back would take the bar's money with it. A request
- * with no Game Club money is left out.
+ * their sums by method, the bar's cash (`bar`) included: undoing a request
+ * gives all of it back. A request with no money is left out.
  */
 export function groupCollectionsByRequest(
   rows: readonly DayCollectionRow[],
-): Array<{ requestId: string; amounts: MethodSums; withOther: boolean }> {
-  const byRequest = new Map<string, { amounts: MethodSums; withOther: boolean }>();
+): Array<{ requestId: string; amounts: MethodSums }> {
+  const byRequest = new Map<string, MethodSums>();
   for (const row of rows) {
     const amount = Math.round(Number(row.amount));
     if (!row.request_id || !row.payment_method || !Number.isFinite(amount)) continue;
-    const request = byRequest.get(row.request_id) ?? { amounts: {}, withOther: false };
-    if (isReopenMethod(row.payment_method)) {
-      request.amounts[row.payment_method] = (request.amounts[row.payment_method] ?? 0) + amount;
-    } else if (amount > 0) {
-      request.withOther = true;
-    }
-    byRequest.set(row.request_id, request);
+    const amounts = byRequest.get(row.request_id) ?? {};
+    amounts[row.payment_method] = (amounts[row.payment_method] ?? 0) + amount;
+    byRequest.set(row.request_id, amounts);
   }
   return [...byRequest]
-    .map(([requestId, request]) => ({ requestId, amounts: nonZero(request.amounts), withOther: request.withOther }))
+    .map(([requestId, amounts]) => ({ requestId, amounts: nonZero(amounts) }))
     .filter((request) => hasMethodSums(request.amounts));
 }
 

@@ -8,7 +8,7 @@ import type { ClubBarSummary } from '@/lib/usecases/bar';
 import { CollectedBarCard } from './CollectedBarCard';
 
 const DECEMBER = { from: '2026-12-01', to: '2026-12-31' };
-const NOTE = 'Closing a day does not take bar cash.';
+const NOTE = 'Closing a day collects the bar’s cash.';
 
 /** The owner's December (docs/plans/bar-period-on-collected.md), 50 000 of its expenses paid by the reserve. */
 const december: ClubBarSummary = {
@@ -64,7 +64,7 @@ describe('CollectedBarCard', () => {
     expect(html).not.toContain(NOTE);
   });
 
-  it('says why nothing was taken while the till holds money, and leaves the zero plain', () => {
+  it('says closing a day takes the cash while nothing was taken and the till holds money, and leaves the zero plain', () => {
     const html = render();
     expect(html).toContain(NOTE);
     expect(html).not.toContain('<button');

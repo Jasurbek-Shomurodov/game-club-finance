@@ -9,6 +9,7 @@ import {
   toneClasses,
 } from '@/components/PresentationFoundation';
 import { foldOwnerWithdrawals, type BarTillBridgeKey, type BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
+import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
 import { capitalizeFirst, formatCurrency, formatDateOnly } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { BarBridgeSkeleton } from './BarBridge';
@@ -73,7 +74,7 @@ export function BarTillBridge({ lines: given, period, links = {}, ownerWithdrawa
         size="label"
         title={title}
         className="mb-1 flex-row items-center justify-between sm:items-center"
-        action={help ? <HelpButton title={title} body={`${t('tillBridge.hint')}\n\n${t('tillNow')}: ${t('tillHint')}.`} /> : undefined}
+        action={help ? <HelpButton title={title} body={`${t('tillBridge.hint')}\n\n${t('tillNow')}: ${t('tillHint', { date: formatDateOnly(BAR_BALANCE_START, locale) })}.`} /> : undefined}
       />
       <ul className="space-y-0.5">
         {lines.map((line, index) => {

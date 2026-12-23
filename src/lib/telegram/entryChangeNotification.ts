@@ -157,8 +157,10 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
  * expenses, `loadCollectedDayMoney`), the bar's money for the day ("В кассу
  * бара за день"), then the total collected. A line whose amount is 0 is left
  * out. Without the day's money (the read failed) the total line names its
- * methods. The total line is what closing the day collected (`taken`,
- * `collectClosedDay`), so a close sends one message (owner's ask, 14 Dec 2026).
+ * methods. The total line is the Game Club money closing the day collected
+ * (`taken`, `collectClosedDay`), and "Собрано из бара" the bar cash it
+ * collected, earlier days' included, never added in; "Бар" above is only what
+ * the bar took in that day. So a close sends one message (owner's ask, 14 Dec 2026).
  */
 export function buildDayCollectedNotice(
   isoDate: string,

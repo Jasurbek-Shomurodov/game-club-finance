@@ -20,6 +20,7 @@ function mockSupabase({
   closed = [] as string[],
   closedError = null as DbError | null,
   tills = {} as Record<string, Record<string, number>>,
+  bar = null as { till: number; shown_till: number } | null,
   balancesError = null as DbError | null,
   collectError = null as DbError | null,
   // Days reopened after the list of closed days was read.
@@ -55,7 +56,7 @@ function mockSupabase({
     if (name === 'get_collection_balances') {
       if (balancesError) return Promise.resolve({ data: null, error: balancesError });
       const till = tills[String(args.p_date)] ?? {};
-      return Promise.resolve({ data: Object.fromEntries(Object.entries(till).map(([method, amount]) => [method, { till: amount, collected: 0 }])), error: null });
+      return Promise.resolve({ data: { ...Object.fromEntries(Object.entries(till).map(([method, amount]) => [method, { till: amount, collected: 0 }])), ...(bar ? { bar } : {}) }, error: null });
     }
     if (name === 'collect_money') return Promise.resolve({ data: collectError ? null : true, error: collectError });
     return Promise.resolve({ data: null, error: null });
@@ -94,6 +95,14 @@ describe('recollectClosedDays', () => {
       expect.objectContaining({ p_club_id: CLUB, p_date: '2026-12-01', p_amounts: { cash: 40000 }, p_comment: null }),
       expect.objectContaining({ p_club_id: CLUB, p_date: '2026-12-02', p_amounts: { cash: 330000 }, p_comment: null }),
     ]);
+  });
+
+  it('never takes the bar\'s cash: only closing a day does', async () => {
+    const { supabase, rpc } = mockSupabase({
+      closed: ['2026-12-01', '2026-12-02'], tills: { '2026-12-02': { cash: 100 } }, bar: { till: 300_000, shown_till: 300_000 },
+    });
+    expect(await recollectClosedDays(supabase, CLUB, ['2026-12-03'])).toEqual([{ date: '2026-12-02', taken: { cash: 100 } }]);
+    expect(collects(rpc).map((args) => args.p_amounts)).toEqual([{ cash: 100 }]);
   });
 
   it('skips a day reopened in between, and a day whose re-check fails', async () => {

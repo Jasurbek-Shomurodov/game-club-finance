@@ -20,14 +20,13 @@ const barSummaryInTill = (input: Partial<DatedBarSummaryInput>) => barSummaryInT
  * From the period's bar left to the till now (docs/plans/one-bar-use-case.md,
  * slice 3). The generated test builds one club's ledgers, reads them the way
  * each side does (the period rule through `buildBarSummary` over the rows the
- * report snapshot gives, the till through a model of migrations 204, 217, 219
- * and 225), and holds the bridge to the till to the tiyin.
+ * report snapshot gives, the till through a model of migrations 204, 217, 219,
+ * 225 and 230), and holds the bridge to the till to the tiyin.
  */
 
 // ---- A model of the two reads -----------------------------------------------------------------
 
-const TILL_START = '2026-07-01';
-const PURCHASES_FROM = '2026-07-02';
+const TILL_START = '2026-12-01';
 const WITHDRAWALS_BEFORE = '2026-12-04';
 
 interface Ledgers {
@@ -64,11 +63,11 @@ function periodSummary(ledgers: Ledgers, from: string, to: string, onOrAfter = '
   });
 }
 
-/** The till's flow rows, each on its day (method_daily_balances' bar till, 219). */
+/** The till's flow rows, each on its day (method_daily_balances' bar till, 230). */
 function tillRows(ledgers: Ledgers): { date: string; amount: number }[] {
   return [
     ...ledgers.counts.filter((row) => row.date >= TILL_START).map((row) => ({ date: row.date, amount: row.bar_income })),
-    ...ledgers.purchases.filter((row) => row.date >= PURCHASES_FROM && !row.fromCollected).map((row) => ({ date: row.date, amount: -cost(row) })),
+    ...ledgers.purchases.filter((row) => row.date >= TILL_START && !row.fromCollected).map((row) => ({ date: row.date, amount: -cost(row) })),
     ...ledgers.expenses
       .filter((row) => row.date >= TILL_START && row.payment_source === 'bar' && !row.paid_from_reserve && row.payment_method !== 'usd' && !row.fromCollected)
       .map((row) => ({ date: row.date, amount: -row.amount })),
@@ -82,7 +81,7 @@ function tillRows(ledgers: Ledgers): { date: string; amount: number }[] {
 
 /** get_bar_till_breakdown(club, through) (217, 219), as the app reads it (225). */
 function flowsThrough(ledgers: Ledgers, through: string): BarTillFlows {
-  const tillPurchases = ledgers.purchases.filter((row) => row.date >= PURCHASES_FROM && row.date <= through && !row.fromCollected);
+  const tillPurchases = ledgers.purchases.filter((row) => row.date >= TILL_START && row.date <= through && !row.fromCollected);
   return {
     sales: sum(ledgers.counts.filter((row) => row.date >= TILL_START && row.date <= through), (row) => row.bar_income),
     purchases: sum(tillPurchases, cost),
@@ -153,17 +152,19 @@ function random(seed: number) {
   };
 }
 
-const DAYS = ['2026-06-29', '2026-07-01', '2026-07-02', '2026-10-15', '2026-11-30', '2026-12-01', '2026-12-03', '2026-12-04', '2026-12-10', '2026-12-14', '2026-12-20'];
-const TODAY = '2026-12-14';
+const DAYS = ['2026-11-29', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-20', '2026-12-31', '2027-01-01', '2027-01-10', '2027-01-14', '2027-01-20'];
+const TODAY = '2027-01-14';
 const PERIODS = [
+  ['2027-01-01', '2027-01-31'],
+  ['2027-01-01', '2027-01-14'],
   ['2026-12-01', '2026-12-31'],
-  ['2026-12-01', '2026-12-14'],
+  ['2026-12-20', '2027-01-05'],
+  ['2026-12-01', '2027-01-14'],
+  // Across the till's first day, and a month wholly before it.
+  ['2026-11-01', '2026-12-31'],
   ['2026-11-01', '2026-11-30'],
-  ['2026-11-20', '2026-12-05'],
-  ['2026-07-01', '2026-12-14'],
-  ['2026-06-01', '2026-07-31'],
-  ['2026-06-01', '2026-06-30'],
-  ['2026-12-14', '2026-12-14'],
+  ['2026-11-15', '2027-01-31'],
+  ['2027-01-14', '2027-01-14'],
 ] as const;
 
 function generate(seed: number): Ledgers {
@@ -172,7 +173,7 @@ function generate(seed: number): Ledgers {
   const many = <T,>(make: () => T, most = 6) => Array.from({ length: Math.floor(next() * (most + 1)) }, make);
   const whole = () => Math.round(next() * 800) * 1000;
   const price = () => pick([2_333.33, 1_666.6667, 5_000, 12_500.5, 2_444.4433]);
-  const collectedFrom = (date: string) => date >= PURCHASES_FROM;
+  const collectedFrom = (date: string) => date >= TILL_START;
   return {
     counts: many(() => ({ date: pick(DAYS), bar_income: pick([whole(), whole(), 0]), bar_cost: Math.round(next() * 30) * price() }), 8),
     purchases: many(() => {
@@ -292,59 +293,59 @@ describe('buildBarTillBridge: the lines', () => {
     sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, ...overrides,
   });
 
-  it("explains the owner's December: what was in the till before it, December's bar left and what was collected", () => {
+  it("explains the owner's January: what was in the till before it, January's bar left and what was collected", () => {
     // Sales 8 196 500, stock 6 606 638 bought from bar cash (1 000 000 of it today, after the last
-    // counted day), nothing else: December's bar left 1 589 862. The till takes today's stock off too (225).
+    // counted day), nothing else: January's bar left 1 589 862. The till takes today's stock off too (225).
     const period = buildBarSummary({
       stockRows: [{ bar_income: 8_196_500, bar_cost: 4_922_889 }],
-      purchaseRows: [{ date: '2026-12-03', quantity: 1, cost_price: 5_606_638 }, { date: '2026-12-14', quantity: 1, cost_price: 1_000_000 }],
+      purchaseRows: [{ date: '2027-01-03', quantity: 1, cost_price: 5_606_638 }, { date: '2027-01-14', quantity: 1, cost_price: 1_000_000 }],
     });
     const before = flows({ sales: 30_000_000, purchases: 24_000_000, collected: 3_436_509 });
     const now = flows({ sales: 38_196_500, purchases: 30_606_638, collected: 4_936_509 });
     const lines = buildBarTillBridge({
-      from: '2026-12-01', to: '2026-12-31', today: '2026-12-14',
-      period, before, end: now, now, collectedMoves: [{ kind: 'collect', method: 'bar', date: '2026-12-05', amount: 1_500_000 }],
+      from: '2027-01-01', to: '2027-01-31', today: '2027-01-14',
+      period, before, end: now, now, collectedMoves: [{ kind: 'collect', method: 'bar', date: '2027-01-05', amount: 1_500_000 }],
       tillNow: 2_653_353,
     });
     expect(lines).toEqual([
-      { key: 'carriedIn', amount: 2_563_491, date: '2026-12-01' },
+      { key: 'carriedIn', amount: 2_563_491, date: '2027-01-01' },
       { key: 'periodLeft', amount: 1_589_862 },
       { key: 'collected', amount: -1_500_000 },
       { key: 'tillNow', amount: 2_653_353 },
     ]);
   });
 
-  // November: 1 000 000 sales, 300 000 stock of which 100 000 collected money paid, a 50 000 bar expense
+  // December: 1 000 000 sales, 300 000 stock of which 100 000 collected money paid, a 50 000 bar expense
   // collected money paid, 200 000 put into the reserve from the till and 70 000 from collected money,
-  // both on their entry day; in December 300 000 collected.
-  const november = buildBarSummary({
+  // both on their entry day; in January 300 000 collected.
+  const december = buildBarSummary({
     stockRows: [{ bar_income: 1_000_000, bar_cost: 0 }],
-    purchaseRows: [{ date: '2026-11-10', quantity: 1, cost_price: 200_000 }, { date: '2026-11-11', quantity: 1, cost_price: 100_000 }],
+    purchaseRows: [{ date: '2026-12-10', quantity: 1, cost_price: 200_000 }, { date: '2026-12-11', quantity: 1, cost_price: 100_000 }],
     expenseRows: [{ amount: 50_000, payment_source: 'bar', payment_method: 'cash' }],
     reserveMoves: [
-      { date: '2026-11-20', source: 'bar', method: null, amount: 200_000 },
-      { date: '2026-11-21', source: 'bar', method: null, amount: 70_000 },
+      { date: '2026-12-20', source: 'bar', method: null, amount: 200_000 },
+      { date: '2026-12-21', source: 'bar', method: null, amount: 70_000 },
     ],
   });
-  const novemberMoves = [
-    { kind: 'expense', method: 'bar', date: '2026-11-11', amount: -100_000 },
-    { kind: 'expense', method: 'bar', date: '2026-11-12', amount: -50_000 },
-    { kind: 'reserve', method: 'bar', date: '2026-11-21', amount: -70_000 },
-    { kind: 'expense', method: 'cash', date: '2026-11-12', amount: -999 },
+  const decemberMoves = [
+    { kind: 'expense', method: 'bar', date: '2026-12-11', amount: -100_000 },
+    { kind: 'expense', method: 'bar', date: '2026-12-12', amount: -50_000 },
+    { kind: 'reserve', method: 'bar', date: '2026-12-21', amount: -70_000 },
+    { kind: 'expense', method: 'cash', date: '2026-12-12', amount: -999 },
   ] as const;
 
   it('adds back what collected money paid, reserve deposits included, and what moved after the period', () => {
-    expect(november.moneyLeft).toBe(380_000);
+    expect(december.moneyLeft).toBe(380_000);
     const end = flows({ sales: 1_000_000, purchases: 200_000, reserve: 200_000 });
     const now = flows({ sales: 1_000_000, purchases: 200_000, reserve: 200_000, collected: 300_000 });
     const lines = buildBarTillBridge({
-      from: '2026-11-01', to: '2026-11-30', today: '2026-12-14',
-      period: november, before: flows(), end, now, collectedMoves: [...novemberMoves], tillNow: 300_000,
+      from: '2026-12-01', to: '2026-12-31', today: '2027-01-14',
+      period: december, before: flows(), end, now, collectedMoves: [...decemberMoves], tillNow: 300_000,
     });
     expect(lines).toEqual([
       { key: 'periodLeft', amount: 380_000 },
       { key: 'collectedPaid', amount: 220_000 },
-      { key: 'afterPeriod', amount: -300_000, date: '2026-11-30' },
+      { key: 'afterPeriod', amount: -300_000, date: '2026-12-31' },
       { key: 'tillNow', amount: 300_000 },
     ]);
   });
@@ -353,46 +354,46 @@ describe('buildBarTillBridge: the lines', () => {
     // Both reads date a reserve move by its entry day (162, 204): a move only one of them saw is a disagreement, not a line.
     const end = flows({ sales: 1_000_000, purchases: 200_000, reserve: 150_000 });
     expect(buildBarTillBridge({
-      from: '2026-11-01', to: '2026-11-30', today: '2026-12-14',
-      period: november, before: flows(), end, now: end, collectedMoves: [...novemberMoves], tillNow: 350_000,
+      from: '2026-12-01', to: '2026-12-31', today: '2027-01-14',
+      period: december, before: flows(), end, now: end, collectedMoves: [...decemberMoves], tillNow: 350_000,
     })).toBeNull();
   });
 
   it('takes out entries dated after today in a period that runs past it, and the period before the till began', () => {
-    // June and July: 100 000 of June sales the till never held; July sold 400 000, and a 50 000 purchase
-    // is dated 20 July, after today (15 July).
-    const rows = { stockRows: [{ bar_income: 100_000, bar_cost: 0 }, { bar_income: 400_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-07-20', quantity: 1, cost_price: 50_000 }] };
+    // November and December: 100 000 of November sales the till never held; December sold 400 000, and a 50 000 purchase
+    // is dated 20 December, after today (15 December).
+    const rows = { stockRows: [{ bar_income: 100_000, bar_cost: 0 }, { bar_income: 400_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-12-20', quantity: 1, cost_price: 50_000 }] };
     const period = buildBarSummary(rows);
     const inTill = buildBarSummary({ stockRows: [rows.stockRows[1]], purchaseRows: rows.purchaseRows });
     const now = flows({ sales: 400_000 });
     const end = flows({ sales: 400_000, purchases: 50_000 });
     const lines = buildBarTillBridge({
-      from: '2026-06-01', to: '2026-07-31', today: '2026-07-15',
+      from: '2026-11-01', to: '2026-12-31', today: '2026-12-15',
       period, inTill, before: null, end, now, collectedMoves: [], tillNow: 400_000,
     });
     expect(lines).toEqual([
       { key: 'periodLeft', amount: 450_000 },
-      { key: 'beforeTillStart', amount: -100_000, date: '2026-07-01' },
+      { key: 'beforeTillStart', amount: -100_000, date: '2026-12-01' },
       { key: 'datedAfterToday', amount: 50_000 },
       { key: 'tillNow', amount: 400_000 },
     ]);
   });
 
   describe('the till in whole sums', () => {
-    // November's bar left 434 000.10 (30 x 2 333.33 of stock), 100 000 collected: the till keeps whole sums.
-    const period = buildBarSummary({ stockRows: [{ bar_income: 504_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-11-03', quantity: 30, cost_price: 2_333.33 }] });
-    const november = {
-      from: '2026-11-01', to: '2026-11-30', period,
-      collectedMoves: [{ kind: 'collect' as const, method: 'bar' as const, date: '2026-11-20', amount: 100_000 }],
+    // December's bar left 434 000.10 (30 x 2 333.33 of stock), 100 000 collected: the till keeps whole sums.
+    const period = buildBarSummary({ stockRows: [{ bar_income: 504_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-12-03', quantity: 30, cost_price: 2_333.33 }] });
+    const december = {
+      from: '2026-12-01', to: '2026-12-31', period,
+      collectedMoves: [{ kind: 'collect' as const, method: 'bar' as const, date: '2026-12-20', amount: 100_000 }],
     };
 
     it('keeps the ledger lines exact and puts what is under one sum on what was in the till before', () => {
       expect(period.moneyLeft).toBe(434_000.1);
       const before = flows({ sales: 200_000 });
       const now = flows({ sales: 704_000, purchases: 69_999.9, collected: 100_000 });
-      const lines = buildBarTillBridge({ ...november, today: '2026-11-30', before, end: now, now, tillNow: 534_000 });
+      const lines = buildBarTillBridge({ ...december, today: '2026-12-31', before, end: now, now, tillNow: 534_000 });
       expect(lines).toEqual([
-        { key: 'carriedIn', amount: 199_999.9, date: '2026-11-01' },
+        { key: 'carriedIn', amount: 199_999.9, date: '2026-12-01' },
         { key: 'periodLeft', amount: 434_000.1 },
         { key: 'collected', amount: -100_000 },
         { key: 'tillNow', amount: 534_000 },
@@ -402,18 +403,18 @@ describe('buildBarTillBridge: the lines', () => {
     it('puts it on what moved after the period when nothing was in the till before', () => {
       const end = flows({ sales: 504_000, purchases: 69_999.9, collected: 100_000 });
       const now = flows({ sales: 604_000, purchases: 69_999.9, collected: 100_000 });
-      const lines = buildBarTillBridge({ ...november, today: '2026-12-14', before: flows(), end, now, tillNow: 434_000 });
+      const lines = buildBarTillBridge({ ...december, today: '2027-01-14', before: flows(), end, now, tillNow: 434_000 });
       expect(lines).toEqual([
         { key: 'periodLeft', amount: 434_000.1 },
         { key: 'collected', amount: -100_000 },
-        { key: 'afterPeriod', amount: 99_999.9, date: '2026-11-30' },
+        { key: 'afterPeriod', amount: 99_999.9, date: '2026-12-31' },
         { key: 'tillNow', amount: 434_000 },
       ]);
     });
 
     it('leaves it unshown with neither, never "other", collected exactly what was collected', () => {
       const now = flows({ sales: 504_000, purchases: 69_999.9, collected: 100_000 });
-      const lines = buildBarTillBridge({ ...november, today: '2026-11-30', before: flows(), end: now, now, tillNow: 334_000 });
+      const lines = buildBarTillBridge({ ...december, today: '2026-12-31', before: flows(), end: now, now, tillNow: 334_000 });
       expect(lines).toEqual([
         { key: 'periodLeft', amount: 434_000.1 },
         { key: 'collected', amount: -100_000 },
@@ -421,12 +422,12 @@ describe('buildBarTillBridge: the lines', () => {
       ]);
     });
 
-    it('1 July 2026 to today, bar left 1 000.40, till 1 000: no "other" line', () => {
+    it('1 December 2026 to today, bar left 1 000.40, till 1 000: no "other" line', () => {
       const small = buildBarSummary({ stockRows: [{ bar_income: 1_000.4, bar_cost: 0 }] });
       expect(small.moneyLeft).toBe(1_000.4);
       const now = flows({ sales: 1_000.4 });
       expect(buildBarTillBridge({
-        from: '2026-07-01', to: '2026-12-14', today: '2026-12-14', period: small, before: null, end: now, now, collectedMoves: [], tillNow: 1_000,
+        from: '2026-12-01', to: '2027-01-14', today: '2027-01-14', period: small, before: null, end: now, now, collectedMoves: [], tillNow: 1_000,
       })).toEqual([
         { key: 'periodLeft', amount: 1_000.4 },
         { key: 'tillNow', amount: 1_000 },
@@ -436,15 +437,15 @@ describe('buildBarTillBridge: the lines', () => {
     it('sets what was in the till before so the lines as shown add up to the till as shown', () => {
       // 5 000.50 left (shown 5 001) with 20 000 before: exactly 25 000.50, which the till keeps as
       // 25 000, but 25 001 as shown, so the line before reads 19 999.
-      const half = buildBarSummary({ stockRows: [{ bar_income: 10_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-12-14', quantity: 3, cost_price: 1_666.5 }] });
+      const half = buildBarSummary({ stockRows: [{ bar_income: 10_000, bar_cost: 0 }], purchaseRows: [{ date: '2027-01-14', quantity: 3, cost_price: 1_666.5 }] });
       expect(half.moneyLeft).toBe(5_000.5);
       const before = flows({ sales: 20_000 });
       const now = flows({ sales: 30_000, purchases: 4_999.5 });
       const lines = buildBarTillBridge({
-        from: '2026-12-01', to: '2026-12-31', today: '2026-12-14', period: half, before, end: now, now, collectedMoves: [], tillNow: 25_000,
+        from: '2027-01-01', to: '2027-01-31', today: '2027-01-14', period: half, before, end: now, now, collectedMoves: [], tillNow: 25_000,
       })!;
       expect(lines).toEqual([
-        { key: 'carriedIn', amount: 19_999, date: '2026-12-01' },
+        { key: 'carriedIn', amount: 19_999, date: '2027-01-01' },
         { key: 'periodLeft', amount: 5_000.5 },
         { key: 'tillNow', amount: 25_000 },
       ]);
@@ -452,10 +453,10 @@ describe('buildBarTillBridge: the lines', () => {
     });
 
     it('shows "other" from one sum on: the till never below zero', () => {
-      const short = buildBarSummary({ purchaseRows: [{ date: '2026-11-03', quantity: 1, cost_price: 100_000 }] });
+      const short = buildBarSummary({ purchaseRows: [{ date: '2026-12-03', quantity: 1, cost_price: 100_000 }] });
       const now = flows({ purchases: 100_000 });
       expect(buildBarTillBridge({
-        from: '2026-11-01', to: '2026-11-30', today: '2026-11-30', period: short, before: flows(), end: now, now, collectedMoves: [], tillNow: 0,
+        from: '2026-12-01', to: '2026-12-31', today: '2026-12-31', period: short, before: flows(), end: now, now, collectedMoves: [], tillNow: 0,
       })).toEqual([
         { key: 'periodLeft', amount: -100_000 },
         { key: 'other', amount: 100_000 },
@@ -466,7 +467,7 @@ describe('buildBarTillBridge: the lines', () => {
 
   it('is not shown when the two reads disagree on what both count, or the period starts after today', () => {
     const period = buildBarSummary({ stockRows: [{ bar_income: 100_000, bar_cost: 0 }] });
-    const base = { from: '2026-12-01', to: '2026-12-31', today: '2026-12-14', period, before: flows(), collectedMoves: [], tillNow: 100_000 };
+    const base = { from: '2027-01-01', to: '2027-01-31', today: '2027-01-14', period, before: flows(), collectedMoves: [], tillNow: 100_000 };
     // A sale the member's rows do not have.
     expect(buildBarTillBridge({ ...base, end: flows({ sales: 150_000 }), now: flows({ sales: 150_000 }) })).toBeNull();
     // Stock the till took that neither the period nor collected money's moves have.
@@ -477,9 +478,9 @@ describe('buildBarTillBridge: the lines', () => {
     expect(buildBarTillBridge({ ...base, end: flows({ sales: 100_000, collected: 10_000 }), now: flows({ sales: 100_000, collected: 10_000 }) })).toBeNull();
     expect(buildBarTillBridge({
       ...base, end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }),
-      collectedMoves: [{ kind: 'collect', method: 'bar', date: '2026-12-05', amount: 10_000 }],
+      collectedMoves: [{ kind: 'collect', method: 'bar', date: '2027-01-05', amount: 10_000 }],
     })).toBeNull();
-    expect(buildBarTillBridge({ ...base, from: '2026-12-15', end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }) })).toBeNull();
+    expect(buildBarTillBridge({ ...base, from: '2027-01-15', end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }) })).toBeNull();
     expect(buildBarTillBridge({ ...base, end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }) })).toEqual([
       { key: 'periodLeft', amount: 100_000 },
       { key: 'tillNow', amount: 100_000 },
@@ -488,10 +489,10 @@ describe('buildBarTillBridge: the lines', () => {
 });
 
 describe('barSummaryInTill', () => {
-  it("is the period's rows from 1 July 2026, and nothing when none is earlier", () => {
+  it("is the period's rows from 1 December 2026, and nothing when none is earlier", () => {
     const rows = {
-      stockRows: [{ date: '2026-06-30', bar_income: 100_000, bar_cost: 0 }, { date: '2026-07-05', bar_income: 400_000, bar_cost: 0 }],
-      reserveMoves: [{ date: '2026-06-20', source: 'bar' as const, method: null, amount: 30_000 }],
+      stockRows: [{ date: '2026-11-30', bar_income: 100_000, bar_cost: 0 }, { date: '2026-12-05', bar_income: 400_000, bar_cost: 0 }],
+      reserveMoves: [{ date: '2026-11-20', source: 'bar' as const, method: null, amount: 30_000 }],
     };
     expect(barSummaryInTill(rows)).toEqual(buildBarSummary({ stockRows: [rows.stockRows[1]] }));
     expect(barSummaryInTill({ stockRows: [rows.stockRows[1]] })).toBeUndefined();

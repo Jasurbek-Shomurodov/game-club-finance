@@ -162,7 +162,7 @@ The bar has three figures, each with one definition and one home
 bar profit           = sales - cost of goods sold - bar expenses (every one paid from bar money)
 bar left for period  = sales - stock bought (from 2026-07-02) - expenses the bar paid
                        - the bar's net deposits into the reserve
-in the bar till now  = get_collection_balances(club, today).bar.shown_till   -- since 2026-07-01, not the period
+in the bar till now  = get_collection_balances(club, today).bar.shown_till   -- since 2026-12-01, not the period
 ```
 
 "Expenses the bar paid" leave out the ones the owner reserve paid (sums or
@@ -198,8 +198,8 @@ page already has (the Dashboard's `data.bar`, the bar money details'
 which returns it as `tillBridge`) and "In the bar till now" as `loadBarTillNow`
 read it. The till line stays its own read (one RPC, never throws, independent
 of the period), so a failed period or bridge read never hides it. The bridge
-reads the till rule (204, 217, 219, 225: a running sum from 2026-07-01 of
-sales, minus stock bought from 2026-07-02 not paid from collected money, each
+reads the till rule (204, 217, 225, 230: a running sum from 2026-12-01 of
+sales, minus stock bought not paid from collected money, each
 purchase on its own day, counted or not, minus bar expenses not paid by the
 reserve, dollars or collected money, minus bar reserve moves not from
 collected money by entry date, minus owner bar withdrawals before 2026-12-04,
@@ -211,7 +211,7 @@ period, the period's end (when before today) and today, and
 ```text
 in the till before the period            carriedIn (the running sum, before floor and cap)
 + bar left for the period                periodLeft
-+ the period's part before 2026-07-01    beforeTillStart (the till never counted it)
++ the period's part before 2026-12-01    beforeTillStart (the till never counted it)
 + what collected money paid              collectedPaid (expenses, stock, reserve deposits)
 - taken by the owner from the till       withdrawals ("other money taken" for a member who cannot open /money-taken)
 - collected from the bar till            collected
@@ -238,7 +238,7 @@ only skips the bridge's reads.
 Rounding: the ledger lines (periodLeft, collectedPaid, withdrawals,
 collected) always equal their ledger. What is left under one sum
 (the till keeps whole sums) goes onto carriedIn, else onto afterPeriod, else
-is not shown, so the lines then miss the till by under one sum (1 July 2026 to
+is not shown, so the lines then miss the till by under one sum (1 December 2026 to
 today, bar left 1 000.40, till 1 000: 1 000 over 1 000, no "other"). The line
 that took it (else `other`) is set so the lines as shown in whole sums add up
 to the till as shown.
@@ -291,7 +291,7 @@ Migration 218 lets the owner say where a withdrawal physically comes from
 - **Month profit**: everything above, unchanged.
 - **Collected money** (`withdraw_owner_money_from_collected`,
   `paid_from_collected`, `taken_on`): an ordinary withdrawal of that month
-  (Game Club by method, or the bar from 2 July 2026) in every month figure, that
+  (Game Club by method, or the bar from 1 December 2026) in every month figure, that
   also lowers collected money on `taken_on` (see Collected money). Its limit is
   `min(collected held for the line on the day and later, the month's
   withdrawable for that method or the bar)`, whole sums: exactly what the
@@ -313,7 +313,7 @@ offers more than that. Game Club collected money starts each month at zero and
 is read on the month's withdrawal day; the bar's is one running balance, so it
 is counted out oldest month first (`collectedHeldForMonth`,
 `barCollectedShareForMonth`), and no month counts as collected more than it
-could ever take from Collected. Walking the months from July 2026 (the first
+could ever take from Collected. Walking the months from December 2026 (the first
 month bar money can be collected in) up to the selected one,
 `share(M) = max(0, min(max(0, M's bar left), unassigned, takeable(M) - earlier
 shares))`, where `takeable(M)` is the collected bar money held from M's
@@ -592,38 +592,44 @@ calculations are in `collectedMoney.ts`.
 
 The 096 day tick itself only closes the day (097) and is labelled "Close the
 day", but closing a day through `POST /api/collections` also collects it right
-away (REP-R77, COL-R57): what the till can still give from that day on
-(`get_collection_balances`), cash, terminal, card and PlayStation floored to
-whole sums, never the bar's cash, in one `collect_money` call dated that day
-with a fresh request id. A balance refusal reads the till again and retries
-once; a failed collect leaves the day closed and the page says so. Money that
-later comes back to the till (a deleted or corrected Game Club till expense,
+away (REP-R77, COL-R57): what the tills can still give from that day on
+(`get_collection_balances`), in whole sums, as two `collect_money` calls dated
+that day, each with its own request id: cash, terminal, card and PlayStation,
+then the bar's cash (since 23 Dec 2026), the lower of its collect cap and its
+shown till (below), because the cap adds back stock whose cash has already left
+the till. For the same reason the cap cannot refuse a second collect of the same
+bar cash, so the bar's id is derived from the state read (`closeBarRequestId`)
+and two closes at the same moment store it once. A balance refusal reads the till again and retries that side once; a
+failed side leaves the day closed, never undoes the other, and the page says
+which. Money that later comes back to the till (a deleted or corrected Game Club till expense,
 salary payment, exchange or till reserve deposit, or income raised or moved on
 an open day) is collected the same way into every closed day on or before its
 date in that month, earliest first, each capped by its own running balance and
-re-checked as still closed (COL-R61, `src/lib/closedDayCollect.ts`). Reopening
-the day gives those collections back (REP-R76, COL-R46). Migration 169 recorded, for every month with
+re-checked as still closed (COL-R61, `src/lib/closedDayCollect.ts`); the bar's
+cash is left for the next close. Reopening the day gives all its collections
+back, the bar's included (REP-R76, COL-R46). Migration 169 recorded, for every month with
 ticked days, the till's balance at the end of the last ticked day as collected.
 
 The bar's cash (migration 201) is a collected line of its own, `bar`, beside
 the four Game Club methods, with the same till/collected split. Unlike Game
 Club money, the bar till and bar collected never start again on the 1st
-(migration 204): each is one running balance from 2026-07-01, the bar's
-first day (`BAR_BALANCE_START` in `collectedMoney.ts`; migration 219 moved it
-from 2026-07-02, which had left out that day's sales). Stock purchases count
-only from 2026-07-02 (`STOCK_PURCHASE_DEDUCTION_START_DATE`: opening stock was
-not bought from the till), exactly as owner profit's bar money counts them, so
-with everything carried and nothing collected the bar till equals owner
-profit's bar money left (the month buckets less withdrawals):
+(migration 204): each is one running balance from 2026-12-01
+(`BAR_BALANCE_START` in `collectedMoney.ts`; migration 230, the owner's
+decision of 23 Dec 2026, "from the december 1 let's do the calculation for all
+bar money"; 219 had started it on 2026-07-01). What the bar took in or paid
+before that day is in neither balance, for every club. A month's own figures
+(bar left, bar profit, owner profit) still count every month, with stock
+purchases from 2026-07-02 (`STOCK_PURCHASE_DEDUCTION_START_DATE`), so the bar
+till does not equal owner profit's bar money left:
 
 ```text
-bar till(day)      = sum from 2026-07-01 through day of
-                       bar sales - stock bought from 2026-07-02 (not paid from collected)
+bar till(day)      = sum from 2026-12-01 through day of
+                       bar sales - stock bought (not paid from collected)
                        - bar expenses (not from the reserve, not from collected)
                        - bar reserve deposits + returns (not from collected, by entry_date)
                        - owner bar withdrawals dated before 2026-12-04 (by the club business date of created_at)
                        - bar collections
-bar collected(day) = sum from 2026-07-01 through day of
+bar collected(day) = sum from 2026-12-01 through day of
                        bar collections - bar expenses paid from collected (cash)
                        - stock purchases paid from collected (cash, 203) - bar deposits from collected
 ```
@@ -639,8 +645,10 @@ counting the withdrawal too would take it out twice.
 Carryovers move no cash and are ignored. The till is therefore no longer one
 month's bar money left: bar money left (Reports, monthly), owner profit, KPI
 and withdrawal limits are unchanged and read none of this. Collected bar money
-is never dated before 2026-07-02 (check constraints, 204 and 218), so its
-balance holds nothing on 1 July. On the client,
+is never dated before 2026-12-01 (check constraints, 230, beside the
+2026-07-02 ones of 203, 204 and 218), so none of it sits outside its balance.
+Migration 231 then gave each December day already closed the bar collection its
+close would have made (COL-R57). On the client,
 `collectedMovesHeldOn` and `buildCollectedLedger` count the bar's moves from
 `BAR_BALANCE_START` and Game Club's from the 1st, and the Collected page
 fetches moves from `collectedMovesFetchStart` (one request).
@@ -653,7 +661,7 @@ collected below zero. Ordinary bar expenses and stock purchases may still take
 the bar till below zero; only a
 bar collection is refused while any later day reads below zero (204: not only
 the days of its month), except that stock purchases dated after the last
-counted day are left out of that cap (205: `bar_till_cap_balances`; the last
+counted day are left out of that cap (205, 230: `bar_till_cap_balances`; the last
 counted day, `bar_counted_through`, is the latest stock count that sold
 something, so a write-off does not count). Every other flow of an open day
 stays in, so cash collected on it cannot be collected again earlier.
@@ -676,11 +684,13 @@ Collect form's "The admin holds now", the salary form's Bar money). Only
 collecting reads the cap: the Collect form's Bar row offer, its "Can be
 collected" and "Take all", `collect_money` (`assert_method_never_negative`
 through `method_daily_lowest_balance`) and the till's part of
-`deposit_bar_profit_to_reserve`. While a day's count is open the cap is higher
+`deposit_bar_profit_to_reserve`. Closing a day reads both and collects the
+lower one (`dayCloseBarAmounts`). While a day's count is open the cap is higher
 by that day's purchases (Square, 14 Dec 2026: 3 653 353 could be collected
 while 2 063 490 of that day's cash purchases had already left the till); once
 the day is counted they agree. Before 225 the
-reply has no `shown_till` and the app shows the cap, as it did.
+reply has no `shown_till` and the app shows the cap, as it did (a close then
+takes no bar cash).
 The Collect form prefills the Bar row with the picked day's bar money not yet
 collected that day (`barDayMoney`, `barDayOffer` in
 `src/lib/calculations/barDayMoney.ts`, flows from `get_bar_day_money`, 205),

@@ -17,7 +17,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cn, yearMonthParam } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
-import { capitalizeFirst, formatDateShort, formatDollars, formatPeriodName, formatYearMonth } from '@/lib/formatters';
+import { capitalizeFirst, formatDateOnly, formatDateShort, formatDollars, formatPeriodName, formatYearMonth } from '@/lib/formatters';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
   AmountCard,
@@ -67,6 +67,7 @@ import { barBridgeLinks, barTillBridgeLinks, closingStockHref, dailyReportHref, 
 import { BarBridge } from '@/components/bar/BarBridge';
 import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
+import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
 import { loadBarTillBridge, loadBarTillNow } from '@/lib/usecases/bar';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { expenseTotalsByCategory, periodProgress, valuesByDate } from '@/lib/calculations/insights';
@@ -732,7 +733,7 @@ export default function DashboardPage({
                         {
                           href: barDetailsHref,
                           label: capitalizeFirst(tb('leftForPeriod', { period: barPeriod }), locale),
-                          helper: barTillNowRow ? `${tb('leftHint')}.\n\n${tb('tillNow')}: ${tb('tillHint')}.` : `${tb('leftHint')}.`,
+                          helper: barTillNowRow ? `${tb('leftHint')}.\n\n${tb('tillNow')}: ${tb('tillHint', { date: formatDateOnly(BAR_BALANCE_START, locale) })}.` : `${tb('leftHint')}.`,
                           amount: totals.barIncome,
                           currency,
                           tone: toneForAmount(totals.barIncome),

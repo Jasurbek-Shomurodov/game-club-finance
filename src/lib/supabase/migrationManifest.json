@@ -6292,10 +6292,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.bar_till_cap_balances(uuid,date)"
-      },
-      {
-        "kind": "function",
         "signature": "public.get_bar_day_money(uuid,date)"
       }
     ]
@@ -6716,18 +6712,7 @@
   },
   {
     "file": "219_bar_till_from_first_day.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "126d0f3199f405ddfa38f8840f70b73b"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_bar_till_breakdown(uuid,date)",
-        "md5": "eb8f253855fadd4522a40264d9bdbe8d"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "220_stock_purchase_feature_check.sql",
@@ -6956,5 +6941,29 @@
         "name": "expense_presets_category_with_hotdog"
       }
     ]
+  },
+  {
+    "file": "230_bar_money_from_december.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "d5631f37e11eb1a44f8c684f2531a227"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.bar_till_cap_balances(uuid,date)",
+        "md5": "7167e05c2901e75bc6f029bfe8c030b6"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_bar_till_breakdown(uuid,date)",
+        "md5": "0f86ad6aba5b376c44689abf4ae3e572"
+      }
+    ]
+  },
+  {
+    "file": "231_collect_december_bar_money_on_closed_days.sql",
+    "probes": []
   }
 ]

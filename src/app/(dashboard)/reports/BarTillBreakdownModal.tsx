@@ -45,7 +45,7 @@ type Bridges = { bridge: BarBridgeLine[]; tillBridge: BarTillBridgeLine[] | null
 export interface BarTillBreakdownModalProps {
   open: boolean;
   clubId: string | null;
-  /** The club's business today: the breakdown runs from 1 July 2026 through it. */
+  /** The club's business today: the breakdown runs from `BAR_BALANCE_START` through it. */
   today: string;
   /** The card's figure, the bar till now (get_collection_balances). */
   till: number;
@@ -63,7 +63,7 @@ export interface BarTillBreakdownModalProps {
 /**
  * Reports' "In the bar till now" tapped (REP-R88): first the picked period's
  * "From bar left for {period} to the till now" (REP-R95), then how the bar till
- * is made, from 1 July 2026 through today, line by line, both ending in the
+ * is made, from `BAR_BALANCE_START` through today, line by line, both ending in the
  * card's figure; then the picked period's "From profit to money left"
  * (REP-R94), ending in its bar money left, which opens its bar money details.
  * Both bridges come from one `loadBarSummary` read when the dialog opens.

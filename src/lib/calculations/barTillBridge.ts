@@ -13,8 +13,8 @@ import { BAR_BALANCE_START, barMoneyTaken, type CollectedMoneyMove } from './col
  *     = sales - stock bought (from 2 July 2026) - the bar expenses bar money
  *       paid (collected bar money's included) - the bar's net reserve moves
  *       on their entry date (get_reserve_moves, 162)
- *   bar till on a day (204, 219, 225; flows from get_bar_till_breakdown)
- *     = the running sum from 1 July 2026 of sales - stock bought not paid from
+ *   bar till on a day (204, 225, 230; flows from get_bar_till_breakdown)
+ *     = the running sum from 1 December 2026 of sales - stock bought not paid from
  *       collected, on its own day - bar expenses not paid from the reserve or
  *       collected - bar reserve moves not from collected, on their entry date
  *       - owner bar withdrawals before 4 December 2026 - bar collections,
@@ -31,7 +31,7 @@ import { BAR_BALANCE_START, barMoneyTaken, type CollectedMoneyMove } from './col
  *
  *   carriedIn            the till's running sum through the day before the period
  *   + periodLeft         the period's bar left, the figure shown beside the till
- *   + beforeTillStart    minus the period's part before 1 July 2026 (the till has none)
+ *   + beforeTillStart    minus the period's part before 1 December 2026 (the till has none)
  *   + collectedPaid      what collected bar money paid in the period (stock, bar
  *                        expenses, reserve deposits): the period takes it off, the till never held it
  *   + withdrawals        owner bar withdrawals from before 4 December 2026 in the period (negative)
@@ -74,7 +74,7 @@ export interface BarTillBridgeLine {
   amount: number;
   /**
    * The day a label names: `carriedIn` the period's first day (in the till
-   * before it), `beforeTillStart` 1 July 2026, `afterPeriod` the period's last
+   * before it), `beforeTillStart` the till's first day (`BAR_BALANCE_START`), `afterPeriod` the period's last
    * day.
    */
   date?: string;

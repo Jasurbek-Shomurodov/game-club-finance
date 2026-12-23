@@ -676,13 +676,19 @@
       "toCollect": "Olinadigan: {amount}"
     },
     "collectionMark": "Kunni yopish",
-    "collectionMarkConfirm": "{date} yopilsinmi? Admin qo‘lidagi shu kunning puli «Yig‘ilgan pul»ga yig‘iladi. Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi.",
+    "collectionMarkConfirm": "{date} yopilsinmi? Admin qo‘lida qolgan pul «Yig‘ilgan pul»ga yig‘iladi, bar naqd puli ham. Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi.",
+    "collectionMarkAmounts": "Yig‘iladi",
+    "collectionMarkIncludesEarlier": "Oldingi kunlardan qolgan pul ham kiradi.",
+    "collectionMarkUnknown": "Qancha yig‘ilishini tekshirib bo‘lmadi. Kunni baribir yopish mumkin: admin qo‘lidagi pul yig‘iladi.",
+    "collectionMarkBarNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi bu summaga kirmaydi.",
     "collectionUndo": "Kunni qayta ochish",
-    "collectionUndoConfirm": "{date} o‘zgartirish uchun qayta ochilsinmi? O‘sha kuni yig‘ilgan klub puli admin kassasiga qaytadi, allaqachon sarflangan yoki jamg‘armaga o‘tkazilgan puldan tashqari.",
+    "collectionUndoConfirm": "{date} o‘zgartirish uchun qayta ochilsinmi? O‘sha kuni yig‘ilgan klub va bar puli admin kassasiga qaytadi, allaqachon sarflangan yoki jamg‘armaga o‘tkazilgan puldan tashqari.",
     "collectedBy": "Yopdi: {name}",
     "collectionSaved": "Kun yopildi",
     "collectionClosedCollectedToast": "Kun yopildi. Yig‘ildi: {parts}",
-    "collectionCloseCollectFailed": "{date} yopildi, lekin uning pulini yig‘ib bo‘lmadi. «Pulni olish» tugmasidan foydalaning.",
+    "collectionCloseCollectFailed": "{date} yopildi, lekin klub pulini yig‘ib bo‘lmadi. «Pulni olish» tugmasidan foydalaning.",
+    "collectionCloseBarCollectFailed": "{date} yopildi, lekin barning naqd pulini yig‘ib bo‘lmadi. «Pulni olish» tugmasidan foydalaning.",
+    "collectionCloseBothCollectFailed": "{date} yopildi, lekin klub pulini ham, barning naqd pulini ham yig‘ib bo‘lmadi. «Pulni olish» tugmasidan foydalaning.",
     "collectionUndone": "Kun qayta ochildi",
     "collectionReturnedToast": "Kun qayta ochildi. Kassaga qaytdi: {parts}",
     "collectionKept": "Yig‘ilganligicha qoldi: {parts}. Bu pul allaqachon sarflangan yoki jamg‘armaga o‘tkazilgan, shuning uchun kassaga qaytmadi. Avval uni bekor qiling, so‘ng «Yig‘ilgan pul» sahifasida yig‘ishni bekor qiling.",
@@ -709,7 +715,7 @@
       "barPeriod": {
         "title": "{period} uchun bar",
         "taken": "Yig‘uvchi olgan",
-        "takenNote": "Kunni yopish bar pulini olmaydi. Uni «Pulni olish» orqali yozing."
+        "takenNote": "Kunni yopish barning naqd pulini yig‘adi. Uni «Pulni olish» orqali ham olish mumkin."
       }
     },
     "collectedDescription": "Admindan har safar pul olinganda: kim, qachon va har bir to‘lov usulidan qancha.",
@@ -3884,7 +3890,7 @@
     "leftForPeriod": "{period} uchun bar qoldig‘i",
     "leftHint": "Savdo minus tovar xaridi va bar pulidan to‘lovlar",
     "tillNow": "Hozir bar kassasida",
-    "tillHint": "Faqat shu davr emas, 2026-yil 1-iyuldan beri hammasi",
+    "tillHint": "Faqat shu davr emas, {date} sanasidan beri hammasi",
     "tillForDay": "Kun davomida bar kassasiga",
     "tillForDayHint": "Savdo minus shu kuni bar kassasidan to‘langanlar; yig‘ilgan puldan xarajatlar ayirilmaydi",
     "shortages": {

@@ -81,7 +81,7 @@ export interface MoneyDetails {
   bridge?: BarBridgeLine[];
   /**
    * The bar's figures of the range (`buildBarSummary`, the same call as
-   * `totals`) and its part from 1 July 2026 (`barSummaryInTill`): what the
+   * `totals`) and its part from 1 December 2026 (`barSummaryInTill`): what the
    * bridge to the till now starts from (`loadBarTillBridge`, MD-R25). Absent
    * for the game club.
    */

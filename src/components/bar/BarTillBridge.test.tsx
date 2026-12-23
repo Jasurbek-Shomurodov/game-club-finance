@@ -70,7 +70,7 @@ describe('BarTillBridge', () => {
     const every: BarTillBridgeLine[] = [
       { key: 'carriedIn', amount: 1, date: '2026-12-01' },
       { key: 'periodLeft', amount: 2 },
-      { key: 'beforeTillStart', amount: -3, date: '2026-07-01' },
+      { key: 'beforeTillStart', amount: -3, date: '2026-12-01' },
       { key: 'collectedPaid', amount: 4 },
       { key: 'withdrawals', amount: -7 },
       { key: 'collected', amount: -8 },
@@ -91,6 +91,10 @@ describe('BarTillBridge', () => {
       expect(owners).toContain(messages.bar.tillBridge.withdrawals);
       expect(owners).not.toContain(messages.bar.tillBridge.otherTaken);
       expect(shown).toContain(messages.bar.tillNow);
+      // The help names the till's first day in the language's own words (230), never a date written into the copy.
+      const help = render(<BarTillBridge lines={every} period="X" />, messages as typeof en, locale);
+      expect(messages.bar.tillHint).toContain('{date}');
+      expect(help).not.toContain('{date}');
       // Every line has its name, none falls back to its key.
       for (const line of every) expect(shown, `${locale} ${line.key}`).not.toContain(`bar.tillBridge.${line.key}`);
     }

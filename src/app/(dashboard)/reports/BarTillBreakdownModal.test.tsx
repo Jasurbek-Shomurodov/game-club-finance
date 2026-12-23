@@ -87,7 +87,7 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain(`Bar left for December 2026: ${formatCurrency(1_589_862)}`);
   });
 
-  it('starts with the period from its bar left to the card\'s till, above the since-July list', () => {
+  it('starts with the period from its bar left to the card\'s till, above the since-December list', () => {
     const html = render({
       periodLeft: 1_589_862,
       tillBridge: [
@@ -104,7 +104,7 @@ describe('BarTillBreakdownView', () => {
       'In the till before 1 December 2026',
       'Bar left for December 2026',
       'Collected from the bar till',
-      'Since 1 July 2026',
+      'Since 1 December 2026',
       'Bar sales',
     ].map((label) => shown.indexOf(label));
     expect(order.every((index) => index >= 0), shown).toBe(true);
@@ -120,7 +120,7 @@ describe('BarTillBreakdownView', () => {
       { key: 'withdrawals' as const, amount: -200_000 },
       { key: 'tillNow' as const, amount: 1_389_862 },
     ];
-    const bridgeText = (html: string) => text(html).split('Since 1 July 2026')[0];
+    const bridgeText = (html: string) => text(html).split('Since 1 December 2026')[0];
     const member = bridgeText(render({ periodLeft: 1_589_862, till: 1_389_862, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' } }));
     expect(member).toContain('Other money taken from the till');
     expect(member).not.toContain('Taken by the owner from the till');
@@ -134,7 +134,7 @@ describe('BarTillBreakdownView', () => {
       tillBridge: [{ key: 'periodLeft', amount: 1_589_862 }, { key: 'tillNow', amount: 6_000_000 }],
     }));
     expect(shown).not.toContain('to the till now');
-    expect(shown).not.toContain('Since 1 July 2026');
+    expect(shown).not.toContain('Since 1 December 2026');
   });
 
   it('holds the bridge\'s place while it loads', () => {
@@ -148,7 +148,7 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain('after the last stock count');
     expect(shown).not.toContain('Adjustment');
     expect(shown).toContain('Collected from the bar');
-    expect(html).toContain('href="/collected?from=2026-07-01&amp;to=2026-12-12"');
+    expect(html).toContain('href="/collected?from=2026-12-01&amp;to=2026-12-12"');
   });
 
   it('shows the difference the flows do not explain', () => {

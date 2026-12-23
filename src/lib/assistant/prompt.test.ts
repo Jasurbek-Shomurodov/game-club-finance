@@ -27,6 +27,10 @@ describe('ASSISTANT_SYSTEM_PROMPT', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('Neither is cash');
   });
 
+  it('names the day the bar till counts from (230)', () => {
+    expect(ASSISTANT_SYSTEM_PROMPT).toContain('everything since 1 December 2026');
+  });
+
   it('says the money dataset counts only expenses that left the till', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain("The money dataset's expenses are only what left the till");
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('owner reserve or in dollars');

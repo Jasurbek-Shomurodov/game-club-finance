@@ -11,22 +11,22 @@ import {
 const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({
   kind: 'collect',
   id: 'r1',
-  date: '2026-11-03',
+  date: '2026-12-03',
   method: 'cash',
   amount: 0,
   comment: null,
   createdBy: 'u1',
-  createdAt: '2026-11-03T10:00:00Z',
+  createdAt: '2026-12-03T10:00:00Z',
   ...values,
 });
 
 const moves = [
-  move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 2_000_000, createdAt: '2026-11-02T10:00:00Z' }),
-  move({ id: 'r1', date: '2026-11-02', method: 'card', amount: 500_000, createdAt: '2026-11-02T10:00:00Z' }),
-  move({ kind: 'expense', id: 'e1', date: '2026-11-03', method: 'cash', amount: -1_500_000, createdBy: 'u3' }),
-  move({ id: 'r2', date: '2026-11-04', method: 'terminal', amount: 1_000_000, createdBy: 'u2', createdAt: '2026-11-04T09:00:00Z' }),
-  move({ kind: 'reserve', id: 'v1', date: '2026-11-05', method: 'card', amount: -200_000, createdAt: '2026-11-05T09:00:00Z' }),
-  move({ id: 'r3', date: '2026-11-06', method: 'cash', amount: 300_000, createdAt: '2026-11-06T09:00:00Z' }),
+  move({ id: 'r1', date: '2026-12-02', method: 'cash', amount: 2_000_000, createdAt: '2026-12-02T10:00:00Z' }),
+  move({ id: 'r1', date: '2026-12-02', method: 'card', amount: 500_000, createdAt: '2026-12-02T10:00:00Z' }),
+  move({ kind: 'expense', id: 'e1', date: '2026-12-03', method: 'cash', amount: -1_500_000, createdBy: 'u3' }),
+  move({ id: 'r2', date: '2026-12-04', method: 'terminal', amount: 1_000_000, createdBy: 'u2', createdAt: '2026-12-04T09:00:00Z' }),
+  move({ kind: 'reserve', id: 'v1', date: '2026-12-05', method: 'card', amount: -200_000, createdAt: '2026-12-05T09:00:00Z' }),
+  move({ id: 'r3', date: '2026-12-06', method: 'cash', amount: 300_000, createdAt: '2026-12-06T09:00:00Z' }),
 ];
 
 describe('buildCollectedLedger', () => {
@@ -57,8 +57,8 @@ describe('summarizeByCollector', () => {
   it('sums each collector, the largest first, with a count and the last date', () => {
     const totals = summarizeByCollector(summarizeCollectedMoney(moves).collections);
     expect(totals.map((row) => [row.collectorId, row.total, row.count, row.lastDate])).toEqual([
-      ['u1', 2_800_000, 2, '2026-11-06'],
-      ['u2', 1_000_000, 1, '2026-11-04'],
+      ['u1', 2_800_000, 2, '2026-12-06'],
+      ['u2', 1_000_000, 1, '2026-12-04'],
     ]);
     expect(totals[0]).toMatchObject({ cash: 2_300_000, card: 500_000 });
   });
@@ -84,9 +84,9 @@ describe('sumCollectedRows', () => {
 describe('collected ledger across months', () => {
   it('starts the running balance again on the 1st', () => {
     const ledger = buildCollectedLedger([
-      move({ id: 'r1', date: '2026-10-20', method: 'cash', amount: 1_000_000, createdAt: '2026-10-20T10:00:00Z' }),
-      move({ kind: 'expense', id: 'e1', date: '2026-10-25', method: 'cash', amount: -300_000, createdAt: '2026-10-25T10:00:00Z' }),
-      move({ id: 'r2', date: '2026-11-02', method: 'cash', amount: 400_000, createdAt: '2026-11-02T10:00:00Z' }),
+      move({ id: 'r1', date: '2026-11-20', method: 'cash', amount: 1_000_000, createdAt: '2026-11-20T10:00:00Z' }),
+      move({ kind: 'expense', id: 'e1', date: '2026-11-25', method: 'cash', amount: -300_000, createdAt: '2026-11-25T10:00:00Z' }),
+      move({ id: 'r2', date: '2026-12-02', method: 'cash', amount: 400_000, createdAt: '2026-12-02T10:00:00Z' }),
     ]);
     expect(ledger.map((line) => [line.id, line.heldAfter])).toEqual([['r2', 400_000], ['e1', 700_000], ['r1', 1_000_000]]);
   });
@@ -95,22 +95,22 @@ describe('collected ledger across months', () => {
 describe('collected ledger within a period', () => {
   it('shows only the period\'s lines with the running balance of every move', () => {
     const ledger = buildCollectedLedgerWithin([
-      move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 1_000_000, createdAt: '2026-11-02T10:00:00Z' }),
-      move({ kind: 'expense', id: 'e1', date: '2026-11-12', method: 'cash', amount: -300_000, createdAt: '2026-11-12T10:00:00Z' }),
-      move({ id: 'r2', date: '2026-11-15', method: 'cash', amount: 400_000, createdAt: '2026-11-15T10:00:00Z' }),
-      move({ id: 'r3', date: '2026-11-25', method: 'cash', amount: 50_000, createdAt: '2026-11-25T10:00:00Z' }),
-    ], { from: '2026-11-12', to: '2026-11-20' });
-    // 2 Nov's collect is before the period: not listed, but still in the balance.
+      move({ id: 'r1', date: '2026-12-02', method: 'cash', amount: 1_000_000, createdAt: '2026-12-02T10:00:00Z' }),
+      move({ kind: 'expense', id: 'e1', date: '2026-12-12', method: 'cash', amount: -300_000, createdAt: '2026-12-12T10:00:00Z' }),
+      move({ id: 'r2', date: '2026-12-15', method: 'cash', amount: 400_000, createdAt: '2026-12-15T10:00:00Z' }),
+      move({ id: 'r3', date: '2026-12-25', method: 'cash', amount: 50_000, createdAt: '2026-12-25T10:00:00Z' }),
+    ], { from: '2026-12-12', to: '2026-12-20' });
+    // 2 Dec's collect is before the period: not listed, but still in the balance.
     expect(ledger.map((line) => [line.id, line.heldAfter])).toEqual([['r2', 1_100_000], ['e1', 700_000]]);
   });
 });
 
 describe('the bar\'s line in the ledger (201)', () => {
   const withBar = [
-    move({ id: 'r1', date: '2026-11-02', method: 'cash', amount: 1_000_000, createdAt: '2026-11-02T10:00:00Z' }),
-    move({ id: 'r1', date: '2026-11-02', method: 'bar', amount: 600_000, createdAt: '2026-11-02T10:00:00Z' }),
-    move({ kind: 'expense', id: 'e1', date: '2026-11-03', method: 'bar', amount: -200_000, createdAt: '2026-11-03T10:00:00Z' }),
-    move({ id: 'r2', date: '2026-11-04', method: 'bar', amount: 50_000, createdBy: 'u2', createdAt: '2026-11-04T10:00:00Z' }),
+    move({ id: 'r1', date: '2026-12-02', method: 'cash', amount: 1_000_000, createdAt: '2026-12-02T10:00:00Z' }),
+    move({ id: 'r1', date: '2026-12-02', method: 'bar', amount: 600_000, createdAt: '2026-12-02T10:00:00Z' }),
+    move({ kind: 'expense', id: 'e1', date: '2026-12-03', method: 'bar', amount: -200_000, createdAt: '2026-12-03T10:00:00Z' }),
+    move({ id: 'r2', date: '2026-12-04', method: 'bar', amount: 50_000, createdBy: 'u2', createdAt: '2026-12-04T10:00:00Z' }),
   ];
 
   it('keeps its own running balance, never inside the Game Club one', () => {
@@ -137,11 +137,11 @@ describe('the bar\'s line in the ledger (201)', () => {
 
 describe('the bar\'s running balance across months (204)', () => {
   const moves = [
-    move({ id: 'r1', date: '2026-11-20', method: 'cash', amount: 1_000_000, createdAt: '2026-11-20T10:00:00Z' }),
-    move({ id: 'r1', date: '2026-11-20', method: 'bar', amount: 700_000, createdAt: '2026-11-20T10:00:00Z' }),
-    move({ id: 'r2', date: '2026-12-02', method: 'cash', amount: 300_000, createdAt: '2026-12-02T10:00:00Z' }),
-    move({ id: 'r2', date: '2026-12-02', method: 'bar', amount: 50_000, createdAt: '2026-12-02T10:00:00Z' }),
-    move({ kind: 'expense', id: 'e1', date: '2026-12-03', method: 'bar', amount: -100_000, createdAt: '2026-12-03T10:00:00Z' }),
+    move({ id: 'r1', date: '2026-12-20', method: 'cash', amount: 1_000_000, createdAt: '2026-12-20T10:00:00Z' }),
+    move({ id: 'r1', date: '2026-12-20', method: 'bar', amount: 700_000, createdAt: '2026-12-20T10:00:00Z' }),
+    move({ id: 'r2', date: '2027-01-02', method: 'cash', amount: 300_000, createdAt: '2027-01-02T10:00:00Z' }),
+    move({ id: 'r2', date: '2027-01-02', method: 'bar', amount: 50_000, createdAt: '2027-01-02T10:00:00Z' }),
+    move({ kind: 'expense', id: 'e1', date: '2027-01-03', method: 'bar', amount: -100_000, createdAt: '2027-01-03T10:00:00Z' }),
   ];
 
   it('never starts the bar again on the 1st, while Game Club does', () => {
@@ -153,7 +153,7 @@ describe('the bar\'s running balance across months (204)', () => {
   });
 
   it('carries the bar\'s balance into a period that starts in a later month', () => {
-    expect(buildCollectedLedgerWithin(moves, { from: '2026-12-01', to: '2026-12-31' })
+    expect(buildCollectedLedgerWithin(moves, { from: '2027-01-01', to: '2027-01-31' })
       .map((line) => [line.id, line.heldAfter, line.barHeldAfter])).toEqual([
       ['e1', 300_000, 650_000],
       ['r2', 300_000, 750_000],

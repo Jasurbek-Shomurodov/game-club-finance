@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BAR_COLLECTED_START,
   adminHolds,
   collectedHeldNow,
   collectedMoneyHeld,
@@ -115,21 +116,21 @@ function generator(seed: number) {
   return { next, int, pick };
 }
 
-/** Days from June to December 2026: before and after the bar's start, the 1st and last day of months among them. */
+/** Days from June to December 2026: before and after the bar's start (1 December), the 1st and last day of months among them. */
 const DAYS = [
   '2026-06-15', '2026-06-30', '2026-07-01', '2026-07-02', '2026-07-20', '2026-08-31', '2026-09-01', '2026-09-14',
-  '2026-10-01', '2026-10-02', '2026-10-17', '2026-10-31', '2026-11-01', '2026-11-12', '2026-11-30', '2026-12-01', '2026-12-13',
+  '2026-10-01', '2026-10-02', '2026-10-17', '2026-10-31', '2026-11-01', '2026-11-12', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-07', '2026-12-13',
 ];
 const METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
 
-/** Moves as the repository returns them: every kind on every line, the bar's from 2 July, some at fractional amounts. */
+/** Moves as the repository returns them: every kind on every line, the bar's from its first collected day (1 December, 230), some at fractional amounts. */
 function generatedMoves(seed: number): CollectedMoneyMove[] {
   const g = generator(seed);
   const amount = () => (g.int(4) === 0 ? g.int(900_000) + 0.5 : g.int(900) * 1_000);
   return Array.from({ length: g.int(24) }, (_, i) => {
     const kind = g.pick(['collect', 'collect', 'expense', 'reserve', 'withdrawal'] as const);
     const bar = g.int(4) === 0;
-    const date = bar ? g.pick(DAYS.filter((day) => day >= '2026-07-02')) : g.pick(DAYS);
+    const date = bar ? g.pick(DAYS.filter((day) => day >= BAR_COLLECTED_START)) : g.pick(DAYS);
     return {
       kind,
       // One save collects several methods under one request id.

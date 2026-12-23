@@ -9,12 +9,12 @@ import { CollectedSkeleton } from './CollectedSkeleton';
 const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({
   kind: 'collect',
   id: 'r1',
-  date: '2026-11-03',
+  date: '2026-12-03',
   method: 'cash',
   amount: 0,
   comment: null,
   createdBy: 'u1',
-  createdAt: '2026-11-03T10:00:00Z',
+  createdAt: '2026-12-03T10:00:00Z',
   ...values,
 });
 
@@ -22,8 +22,8 @@ const held = collectedHeldNow([
   move({ id: 'r1', method: 'cash', amount: 2_000_000 }),
   move({ id: 'r1', method: 'terminal', amount: 800_000 }),
   move({ id: 'r1', method: 'bar', amount: 650_000 }),
-  move({ kind: 'expense', id: 'e1', date: '2026-11-04', method: 'cash', amount: -500_000 }),
-], '2026-11-28');
+  move({ kind: 'expense', id: 'e1', date: '2026-12-04', method: 'cash', amount: -500_000 }),
+], '2026-12-28');
 
 function render(loading = false) {
   return renderToStaticMarkup(

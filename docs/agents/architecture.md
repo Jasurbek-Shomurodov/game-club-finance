@@ -302,7 +302,9 @@ nothing, and `autoMoneySourceMove` when a form may move there on its own
 (SAL-R79, REP-R91).
 
 **Agreement test.** `src/lib/calculations/agreement.test.ts` feeds one
-in-memory month (July 2026, so the 1 and 2 July boundary days are in it) to
+in-memory month (July 2026, so the 1 and 2 July boundary days of the period
+rule are in it; its bar collected moves are in December, where the bar's
+balances start) to
 every formula that claims the same figure and asserts they return the same
 number. The owner's decisions D1 to D9 (14 Dec 2026) are all closed and
 asserted as agreements under "closed decisions"; a new real disagreement gets

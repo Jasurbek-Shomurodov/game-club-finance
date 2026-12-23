@@ -62,11 +62,13 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
  * Closes a business date and tells the club group. The RPC runs as the
  * signed-in user and decides access (the `collection` feature, migration 148;
  * closing a day never touches the reserve); a date that was already ticked
- * succeeds without a second "day closed" notice. Either way the day's
- * Game Club money still in the till is then collected (`collectClosedDay`),
- * with its own "money collected" notice when anything was taken. The reply
- * names what was collected (`taken`) and whether the collect failed
- * (`collectFailed`, the day stays closed).
+ * succeeds without a second "day closed" notice. Either way the Game Club
+ * money and the bar's cash still in their tills are then collected, each as
+ * its own collection (`collectClosedDay`), with a "money collected" notice on
+ * a day that was already closed when anything was taken. The reply names what
+ * was collected (`taken`, the bar's cash as `bar`) and which side's collect
+ * failed (`collectFailed` Game Club, `barCollectFailed` the bar; the day stays
+ * closed).
  */
 export async function POST(request: Request) {
   const parsed = await readRequest(request);
@@ -76,7 +78,7 @@ export async function POST(request: Request) {
   const { data: ticked, error } = await supabase.rpc('mark_daily_cash_collected', { p_club_id: clubId, p_date: date });
   if (error) return rpcFailure(error, { clubId, date, action: 'mark' });
 
-  const { taken, collectFailed } = await collectClosedDay(supabase, clubId, date);
+  const { taken, collectFailed, barCollectFailed } = await collectClosedDay(supabase, clubId, date);
 
   if (ticked || hasMethodSums(taken)) {
     after(async () => {
@@ -96,7 +98,7 @@ export async function POST(request: Request) {
       }
     });
   }
-  return Response.json({ collected: true, taken, collectFailed });
+  return Response.json({ collected: true, taken, collectFailed, barCollectFailed });
 }
 
 /** What reopening a day did with its collections, whole sums by method. */
@@ -105,22 +107,20 @@ interface DayCollectionsResult {
   returned: MethodSums;
   /** Refused by the never-negative check: that money already paid an expense or went into the reserve. */
   kept: MethodSums;
-  /** Still collected for another reason: the undo failed, or the collection also holds the bar's cash. */
+  /** Still collected for another reason: the undo failed. */
   failed: MethodSums;
   /** The day's collections could not be read; nothing was given back. */
   lookupFailed: boolean;
 }
 
 /**
- * Gives a reopened day's Game Club collections (169) back to the till: each
- * request id dated that day goes through the owner-only
- * `delete_money_collection`, and only one it reports as removed counts as
- * returned. One the database refuses because its money already paid an
- * expense or went into the reserve stays collected (`kept`); any other error
- * is `failed`, and the rest still go back. The bar's cash (201) stays
- * collected, and so does a collection that also holds it, since undoing it
- * would take the bar's money too (`failed`). Reads and deletes are scoped to
- * the club and the day.
+ * Gives a reopened day's collections back to their tills, the Game Club
+ * methods (169) and the bar's cash (201): each request id dated that day goes
+ * through the owner-only `delete_money_collection`, which undoes it whole,
+ * and only one it reports as removed counts as returned. One the database
+ * refuses because its money already paid for something or went into the
+ * reserve stays collected (`kept`); any other error is `failed`, and the rest
+ * still go back. Reads and deletes are scoped to the club and the day.
  */
 async function returnDayCollections(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -138,11 +138,7 @@ async function returnDayCollections(
   const returned: MethodSums[] = [];
   const kept: MethodSums[] = [];
   const failed: MethodSums[] = [];
-  for (const { requestId, amounts, withOther } of groupCollectionsByRequest((data ?? []) as DayCollectionRow[])) {
-    if (withOther) {
-      failed.push(amounts);
-      continue;
-    }
+  for (const { requestId, amounts } of groupCollectionsByRequest((data ?? []) as DayCollectionRow[])) {
     const { data: removed, error: deleteError } = await deleteMoneyCollection(supabase, clubId, requestId);
     if (!deleteError) {
       // False: someone else already undid it; nothing went back now.

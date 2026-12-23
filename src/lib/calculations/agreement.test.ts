@@ -39,9 +39,10 @@ import { summarizeMonthMoney } from '@/lib/telegram/dailyFinanceReport';
  * agreements under "closed decisions"; a new disagreement gets its own
  * decision id before it is pinned here.
  *
- * The month is July 2026 so both boundary days are in it: 2026-07-01, the bar
- * till's first day (219), and 2026-07-02, the first day stock purchases come
- * off bar money (STOCK_PURCHASE_DEDUCTION_START_DATE).
+ * The month is July 2026 so the day stock purchases start coming off bar money
+ * (2026-07-02, STOCK_PURCHASE_DEDUCTION_START_DATE) and the day before it are
+ * in it. Collected bar money starts later, on 2026-12-01 (BAR_BALANCE_START,
+ * 230), so its moves are December's.
  */
 const MONTH = { from: '2026-07-01', to: '2026-07-31' };
 const TODAY = '2026-07-31';
@@ -152,12 +153,18 @@ const collectedMoves: CollectedMoneyMove[] = [
   // June's Game Club money holds nothing in July (it starts each month at zero).
   collectedMove('c0', 'collect', '2026-06-20', 'cash', 999_000),
   collectedMove('c1', 'collect', '2026-07-01', 'cash', 300_000),
-  collectedMove('c2', 'collect', '2026-07-02', 'bar', 200_000),
   collectedMove('c3', 'collect', '2026-07-10', 'cash', 400_000),
   collectedMove('c3', 'collect', '2026-07-10', 'terminal', 100_000),
   collectedMove('e6', 'expense', '2026-07-18', 'cash', -70_000),
-  collectedMove('e9', 'expense', '2026-07-22', 'bar', -40_000),
   collectedMove('w-collected', 'withdrawal', '2026-07-29', 'cash', -50_000),
+];
+
+/** December's bar moves, with the bar's first day (230) and a collection the day before it, which no balance holds. */
+const DECEMBER = { from: '2026-12-01', to: '2026-12-31' };
+const barCollectedMoves: CollectedMoneyMove[] = [
+  collectedMove('b0', 'collect', '2026-11-30', 'bar', 777_000),
+  collectedMove('b1', 'collect', '2026-12-01', 'bar', 200_000),
+  collectedMove('b2', 'expense', '2026-12-22', 'bar', -40_000),
 ];
 
 // --- Each surface's figures, computed the way that surface computes them today. ---
@@ -209,6 +216,8 @@ const reportsWhereabouts = buildMoneyWhereabouts({ day: TODAY, left: moneyLeftBy
 const reportsCollectedNow = reportsWhereabouts.collectedByMethod;
 const reportsKassa = reportsWhereabouts.tillByMethod;
 const collectedPage = buildCollectedView(collectedMoves, { range: MONTH, businessToday: TODAY }).summary;
+const reportsBarCollected = buildMoneyWhereabouts({ day: DECEMBER.to, left: moneyLeftByMethod(moneyReport.paymentMethods), collectedMoves: barCollectedMoves }).collectedByMethod.bar;
+const collectedPageBar = buildCollectedView(barCollectedMoves, { range: DECEMBER, businessToday: DECEMBER.to }).summary.held.bar;
 const sumOf = (values: object) => (Object.values(values) as number[]).reduce((sum, value) => sum + value, 0);
 const sumDebts = (rows: readonly { remaining_amount: number }[]) => rows.reduce((sum, row) => sum + row.remaining_amount, 0);
 const daySummaries = [...new Set([...cashRows, ...stockRows, ...expenseRows, ...monthDebts, ...debtPayments].map((row) => row.date))]
@@ -328,8 +337,8 @@ const AGREEMENTS: { figure: string; values: Record<string, number> }[] = [
     values: { reports: reportsCollectedNow.total, collectedPage: collectedPage.held.total, telegram: telegramWhereabouts.collected },
   },
   {
-    figure: 'Bar collected money held today',
-    values: { reports: reportsCollectedNow.bar, collectedPage: collectedPage.held.bar },
+    figure: 'Bar collected money held at the end of December',
+    values: { reports: reportsBarCollected, collectedPage: collectedPageBar },
   },
   {
     figure: 'Game Club till (with the admin) today',
@@ -350,7 +359,9 @@ describe('cross-surface agreement, level 1 (July 2026)', () => {
     // 5 000 000 + 500 000 debt payments - 2 135 000 till-and-collected expenses - 1 600 000 into the reserve.
     expect(moneyReport.gameClubLeft).toBe(1_765_000);
     expect(reserveToday).toEqual({ sums: 660_000, usd: 130 });
-    expect(reportsCollectedNow).toMatchObject({ total: 680_000, bar: 160_000 });
+    expect(reportsCollectedNow).toMatchObject({ total: 680_000, bar: 0 });
+    // 200 000 collected on the bar's first day less the 40 000 it paid; 30 November's is in no balance.
+    expect(reportsBarCollected).toBe(160_000);
     // The charge credit is shown, not taken again (the row's cost is net); the repaid shortages lower
     // profit only: 437 000 + 180 000 + 180 000 - 200 000 bar expenses (reserve's 90 000 included) - 18 000.
     expect(report.barChargedToStaff).toBe(30_000);

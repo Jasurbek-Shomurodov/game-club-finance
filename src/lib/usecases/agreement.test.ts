@@ -82,14 +82,14 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * `moneySourceHeld`), Owner Profit's collected lines (`collectedHeldForMonth`
  * with `loadBarShareReads`), the bar till breakdown and the owner money bot's
  * /today. Debts still owed: the Dashboard (its total, its debtors list, and
- * November seen from December through `debtsOpenAsOf`), the Debts page
+ * December seen from January through `debtsOpenAsOf`), the Debts page
  * (`loadDebts`, `buildDebtsView`, its dated card over `loadDebtPaymentsAfter`),
  * the command palette (`fetchCommandSearchData`), the assistant's debts table
  * and Telegram (`loadDebtsAsOf` with the service client), a debt counted once
  * however often it is read (D7). A day's income and money received: the
  * Dashboard's day sheet and Reports' day, on the day a debt was written and the
- * day part of it was paid back (D8: one day function, `dayIncomeAndReceived`). The bar stock: the stock value at November's end on the Dashboard
- * (November seen from December, and December's "last month" comparison) and
+ * day part of it was paid back (D8: one day function, `dayIncomeAndReceived`). The bar stock: the stock value at December's end on the Dashboard
+ * (December seen from January, and January's "last month" comparison) and
  * in Telegram, and the running month's live value on the Dashboard and in
  * Telegram (D3: one basis rule, `inventoryValueOn`); units sold,
  * sales and cost of goods per product as Products and Stock Purchase read them
@@ -113,7 +113,7 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * the Collected page's bar card and in its own summary.
  * A page's own rendering is not run.
  *
- * The club and its November are in __tests__/agreementClub.ts; one of its
+ * The club and its December are in __tests__/agreementClub.ts; one of its
  * products costs a fraction of a sum, so figures are compared to the tiyin
  * (`shown`); the money figures that add the month in one pass are rounded to
  * it themselves (D6). The owner's decisions D1 to D9 (section 5 of the plan,
@@ -135,16 +135,16 @@ vi.mock('@/lib/telegram/dailyFinanceReportImage', () => ({
 }));
 
 /** The day 360 000 cash went into dollars (D2: every day line counts it, as Reports does) and the collect day. */
-const EXCHANGE_DAY = '2026-11-10';
+const EXCHANGE_DAY = '2026-12-10';
 /** The day 70 000 of collected money paid a cleaning bill (D4: the assistant's day reads it as Reports' does). */
-const COLLECTED_SPEND_DAY = '2026-11-21';
-/** A day before the cleaning bill, the salary (25 November) and the loan (26 November): B1. */
-const EARLIER_DAY = '2026-11-20';
+const COLLECTED_SPEND_DAY = '2026-12-21';
+/** A day before the cleaning bill, the salary (25 December) and the loan (26 December): B1. */
+const EARLIER_DAY = '2026-12-20';
 /** The day 30 Chips were bought at 2 333.33 (69 999.90): a day's stock purchases. */
-const PURCHASE_DAY = '2026-11-04';
+const PURCHASE_DAY = '2026-12-04';
 /** The day the 300 000 debt was written (no other record that day), and the day 100 000 of it was paid back (nothing else either) (D8). */
-const DEBT_DAY = '2026-11-08';
-const DEBT_PAYMENT_DAY = '2026-11-14';
+const DEBT_DAY = '2026-12-08';
+const DEBT_PAYMENT_DAY = '2026-12-14';
 
 interface Surfaces {
   reports: MoneyReport;
@@ -155,11 +155,11 @@ interface Surfaces {
   salaryMonth: Awaited<ReturnType<typeof loadSalaryOverview>>['club']['monthSalary'];
   kpiBase: Awaited<ReturnType<typeof fetchSalaryLedger>>['monthlyProfit'][number];
   ownerMonth: Awaited<ReturnType<typeof loadOwnerProfit>>['balancesByMonth'][string];
-  /** Owner Profit's November as the page shows it (`buildOwnerProfitMonth` with its collected money). */
+  /** Owner Profit's December as the page shows it (`buildOwnerProfitMonth` with its collected money). */
   ownerProfit: OwnerProfitMonth;
-  /** Owner Profit's History tab: November's month-profit withdrawals per side. */
+  /** Owner Profit's History tab: December's month-profit withdrawals per side. */
   ownerHistoryTab: Record<'game_club' | 'bar', number>;
-  /** Financial Analysis' owner money through November (`buildOwnerProfitHistory`). */
+  /** Financial Analysis' owner money through December (`buildOwnerProfitHistory`). */
   analysisOwner: OwnerProfitHistory;
   telegram: DailyFinanceReportInput;
   telegramExchangeDay: DailyFinanceReportInput;
@@ -184,25 +184,25 @@ interface Surfaces {
   dashboardOnFailedRead: unknown;
   /** Reports' "Where the money is" for the month (it reaches today: the period's own cards and moves). */
   reportsWhereabouts: MoneyWhereaboutsView;
-  /** The same for 15-30 November: the till's balance is read from the 1st of the month. */
+  /** The same for 15-31 December: the till's balance is read from the 1st of the month. */
   reportsWhereaboutsMidMonth: MoneyWhereaboutsView;
   /** Reports' "In the bar till now" (the bar till today). */
   reportsBarTill: number | null;
   /** The bar money details page's "In the bar till now" line (`loadBarTillNow`). */
   barMoneyDetailsTillNow: number | null;
-  /** The Collected page's held card for November. */
+  /** The Collected page's held card for December. */
   collectedPage: ReturnType<typeof buildCollectedView>;
   /** get_collection_balances on the business today: the Collect form, the forms' "Paid from" limits, Owner Profit. */
   balances: CollectionBalances;
   /** The expense form's holdings (useMoneySourceHoldings' three reads). */
   expenseForm: MoneySourceHoldings;
-  /** Owner Profit's collected money of November's lines (`collectedHeldForMonth`). */
+  /** Owner Profit's collected money of December's lines (`collectedHeldForMonth`). */
   ownerProfitCollected: CollectedHeldByLine;
   /** Reports' bar till breakdown sheet (get_bar_till_breakdown). */
   barTillLines: ReturnType<typeof barTillBreakdown>;
   /** The owner money bot's /today (owner_bot_today). */
   ownerBot: OwnerBotDayState;
-  /** An earlier day (B1): Reports for 1-20 November, the balances RPC and the owner bot on 20 November. */
+  /** An earlier day (B1): Reports for 1-20 December, the balances RPC and the owner bot on 20 December. */
   reportsWhereaboutsEarlierDay: MoneyWhereaboutsView;
   balancesEarlierDay: CollectionBalances;
   ownerBotEarlierDay: OwnerBotDayState;
@@ -211,11 +211,11 @@ interface Surfaces {
   ownerBotMessageExchangeDay: OwnerBotDay;
   /** The Dashboard's whole read of the month (its debtors list and day sheets, D8). */
   dashboardData: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>;
-  /** The Dashboard on November seen from December (a past month: debts open at its end, from the debts repository). */
+  /** The Dashboard on December seen from January (a past month: debts open at its end, from the debts repository). */
   dashboardLastMonth: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>['totals'];
   /** The Debts page: its cards over the whole ledger (`loadDebts`, `buildDebtsView`). */
   debtsPage: ReturnType<typeof buildDebtsView>;
-  /** The Debts page's dated card: `?asOf` the business today and 10 November, `?from&to` the month and the debt's day. */
+  /** The Debts page's dated card: `?asOf` the business today and 10 December, `?from&to` the month and the debt's day. */
   debtsOpenOnToday: number;
   debtsOpenOnExchangeDay: number;
   debtsAddedInMonth: number;
@@ -226,33 +226,33 @@ interface Surfaces {
   assistantDebts: Record<string, unknown>[];
   /** What the Telegram report read its debts from (`loadDebtsAsOf` with the service client), for D7. */
   telegramDebtRows: DebtsAsOfRows;
-  /** The Dashboard of December (the running month on 13 December): its "last month" stock value is November's. */
-  dashboardDecember: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>;
-  /** Sales per product in November as Products and Stock Purchase read them (`loadProductSales`). */
+  /** The Dashboard of January (the running month on 13 January): its "last month" stock value is December's. */
+  dashboardJanuary: NonNullable<ReturnType<typeof buildDashboardDataFromSnapshot>>;
+  /** Sales per product in December as Products and Stock Purchase read them (`loadProductSales`). */
   productSales: ProductSalesRow[];
-  /** The assistant's product_sales table for November. */
+  /** The assistant's product_sales table for December. */
   assistantProductSales: Record<string, unknown>[];
   /** The assistant's stock table. */
   assistantStock: Record<string, unknown>[];
-  /** Stock Purchase's spending card for November and for the purchase day (`loadPurchaseSpendingRows`). */
+  /** Stock Purchase's spending card for December and for the purchase day (`loadPurchaseSpendingRows`). */
   purchaseSpendingMonth: PurchaseSpendingSummary;
   purchaseSpendingDay: PurchaseSpendingSummary;
   /** The Telegram report of the purchase day. */
   telegramPurchaseDay: DailyFinanceReportInput;
   /** The employee's figures as the Salaries page computes them (card, record form) and as /api/salaries reads them for its guard. */
   salaryEmployee: { page: SalaryEmployeeFigures; route: SalaryEmployeeFigures | null };
-  /** The one bar use case for November and the bar till today (`loadBarSummary`). */
+  /** The one bar use case for December and the bar till today (`loadBarSummary`). */
   bar: ClubBarSummary;
-  /** The Collected page's bar card for November (`loadBarSummary` without the bridge). */
+  /** The Collected page's bar card for December (`loadBarSummary` without the bridge). */
   collectedBar: ClubBarSummary;
-  /** The bar money details page's rows and range totals for November (`loadBarMoneyDetails`). */
+  /** The bar money details page's rows and range totals for December (`loadBarMoneyDetails`). */
   barMoneyDetails: Required<MoneyDetails>;
   /**
    * The bridge to the till as the Dashboard (over its month's `data.bar`) and the bar money details page
    * (over `loadBarMoneyDetails`' `bar`) read it: `loadBarTillBridge` with the till line's figure.
    */
   pageTillBridges: { dashboard: BarTillBridgeLine[] | null; barMoneyDetails: BarTillBridgeLine[] | null };
-  /** Financial Analysis of November as its page builds it (`fetchAnalysisLedgers`, `ledgersInRange`, `buildFinancialAnalysis`). */
+  /** Financial Analysis of December as its page builds it (`fetchAnalysisLedgers`, `ledgersInRange`, `buildFinancialAnalysis`). */
   analysis: FinancialAnalysis;
 }
 
@@ -279,11 +279,14 @@ async function readTelegram(businessDate: string, now: string) {
 }
 
 beforeAll(async () => {
+  // The club's month is December 2026, the first the bar till counts (230). The clock is set after it, for the
+  // app and for PGlite's now() alike, so the database takes the month's dates whatever the real day is.
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2027-01-13T07:00:00Z') });
   club = await startAgreementClub();
   const { member, clubId } = club;
   const ranges = getDashboardSnapshotRanges(BUSINESS_DATE);
-  const midMonth = { from: '2026-11-15', to: BUSINESS_DATE };
-  const earlierDay = { from: '2026-11-01', to: EARLIER_DAY };
+  const midMonth = { from: '2026-12-15', to: BUSINESS_DATE };
+  const earlierDay = { from: '2026-12-01', to: EARLIER_DAY };
   const [reports, assistantReport, snapshot, overview, ledger, owner] = await Promise.all([
     // What the Reports page reads and builds (ReportsPage `loadReport`).
     loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: true })
@@ -307,13 +310,13 @@ beforeAll(async () => {
     loadReserve(member, clubId, { throughDate: BUSINESS_DATE, asOf: BUSINESS_DATE }),
     loadReserve(member, clubId, { throughDate: BUSINESS_DATE }),
     loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: BUSINESS_DATE }),
-    loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: '2026-12-13' }),
+    loadReserveSumsOn(member, clubId, { day: BUSINESS_DATE, businessToday: '2027-01-13' }),
   ]);
   const failing = await club.signInOwner(failingReservePurchases);
   const settle = (read: Promise<unknown>) => read.then(() => 'read', (error: unknown) => error);
   const [reservePageOnFailedRead, dashboardOnFailedRead] = await Promise.all([
     settle(loadReserve(failing, clubId, { throughDate: BUSINESS_DATE })),
-    settle(loadReserve(failing, clubId, { throughDate: BUSINESS_DATE, asOf: '2026-11-15' })),
+    settle(loadReserve(failing, clubId, { throughDate: BUSINESS_DATE, asOf: '2026-12-15' })),
   ]);
   // Collected money and the till, as each surface reads them.
   const [midMonthReport, whereaboutsReads, midMonthReads, collectedRows, balances, formSources, barShareReads, barFlows, ownerBot, barMoneyDetailsTillNow] = await Promise.all([
@@ -338,7 +341,7 @@ beforeAll(async () => {
   ]);
   if (!balances || !balancesEarlierDay || !barFlows || whereaboutsReads.barTill.now === null) throw new Error('collected money could not be read');
   // Debts, as each surface reads them.
-  const lastMonthRanges = getDashboardSnapshotRanges('2026-12-13', MONTH);
+  const lastMonthRanges = getDashboardSnapshotRanges('2027-01-13', MONTH);
   const [debtLedger, laterThanToday, laterThanExchangeDay, commandSearch, assistantDebts, lastMonthSnapshot, telegramDebts] = await Promise.all([
     loadDebts(member, clubId),
     loadDebtPaymentsAfter(member, clubId, BUSINESS_DATE),
@@ -346,25 +349,25 @@ beforeAll(async () => {
     fetchCommandSearchData(member, clubId, { products: false, debts: true }),
     loader.load({ dataset: 'debts' }),
     fetchDashboardSnapshot(member, clubId, lastMonthRanges),
-    loadDebtsAsOf(club.service, clubId, { asOf: BUSINESS_DATE, addedFrom: '2026-10-01' }),
+    loadDebtsAsOf(club.service, clubId, { asOf: BUSINESS_DATE, addedFrom: '2026-11-01' }),
   ]);
   if (lastMonthSnapshot.error || !lastMonthSnapshot.data || !telegramDebts.data) throw new Error('debts could not be read');
-  const dashboardLastMonth = buildDashboardDataFromSnapshot({ ...lastMonthRanges, payload: lastMonthSnapshot.data, businessToday: '2026-12-13' });
+  const dashboardLastMonth = buildDashboardDataFromSnapshot({ ...lastMonthRanges, payload: lastMonthSnapshot.data, businessToday: '2027-01-13' });
   if (!dashboardLastMonth) throw new Error('no dashboard for the past month');
   // The bar stock, as each surface reads it.
-  const decemberRanges = getDashboardSnapshotRanges('2026-12-13');
+  const januaryRanges = getDashboardSnapshotRanges('2027-01-13');
   const purchaseScope = (bounds: { from: string; to: string }) => ({ bounds, productIds: null, paymentMethods: null, search: null });
-  const [decemberSnapshot, productSales, assistantProductSales, assistantStock, purchasesMonth, purchasesDay] = await Promise.all([
-    fetchDashboardSnapshot(member, clubId, decemberRanges),
+  const [januarySnapshot, productSales, assistantProductSales, assistantStock, purchasesMonth, purchasesDay] = await Promise.all([
+    fetchDashboardSnapshot(member, clubId, januaryRanges),
     loadProductSales(member, clubId, RANGE),
     loader.load({ dataset: 'product_sales', ...RANGE }),
     loader.load({ dataset: 'stock' }),
     loadPurchaseSpendingRows(member, clubId, purchaseScope(RANGE)),
     loadPurchaseSpendingRows(member, clubId, purchaseScope({ from: PURCHASE_DAY, to: PURCHASE_DAY })),
   ]);
-  if (decemberSnapshot.error || !decemberSnapshot.data || purchasesMonth.error || purchasesDay.error) throw new Error('the bar stock could not be read');
-  const dashboardDecember = buildDashboardDataFromSnapshot({ ...decemberRanges, payload: decemberSnapshot.data, businessToday: '2026-12-13' });
-  if (!dashboardDecember) throw new Error('no dashboard for December');
+  if (januarySnapshot.error || !januarySnapshot.data || purchasesMonth.error || purchasesDay.error) throw new Error('the bar stock could not be read');
+  const dashboardJanuary = buildDashboardDataFromSnapshot({ ...januaryRanges, payload: januarySnapshot.data, businessToday: '2027-01-13' });
+  if (!dashboardJanuary) throw new Error('no dashboard for January');
   const periodTotal = (...args: Parameters<typeof buildDebtsPeriodView>) => buildDebtsPeriodView(...args)!.total;
   const ownerProfitCollected = collectedHeldForMonth({
     onDay: collectedHeldByLine(balances),
@@ -402,8 +405,8 @@ beforeAll(async () => {
     ownerProfit: buildOwnerProfitMonth(owner, { month: MONTH, collected: ownerProfitCollected }),
     ownerHistoryTab: withdrawnBySourceForMonth(owner.withdrawals, MONTH),
     analysisOwner: buildOwnerProfitHistory(owner, MONTH),
-    telegram: await readTelegram(BUSINESS_DATE, '2026-12-01T03:00:00Z'),
-    telegramExchangeDay: await readTelegram(EXCHANGE_DAY, '2026-11-11T03:00:00Z'),
+    telegram: await readTelegram(BUSINESS_DATE, '2027-01-01T03:00:00Z'),
+    telegramExchangeDay: await readTelegram(EXCHANGE_DAY, '2026-12-11T03:00:00Z'),
     monthlyReport: monthly.totals,
     monthlyDays: monthly.days,
     dailyReports,
@@ -461,16 +464,16 @@ beforeAll(async () => {
     commandPaletteDebtors: commandSearch.debtors,
     assistantDebts: assistantDebts.table.rows,
     telegramDebtRows: telegramDebts.data,
-    dashboardDecember,
+    dashboardJanuary,
     productSales,
     assistantProductSales: assistantProductSales.table.rows,
     assistantStock: assistantStock.table.rows,
     purchaseSpendingMonth: summarizePurchaseSpending(purchasesMonth.data ?? []),
     purchaseSpendingDay: summarizePurchaseSpending(purchasesDay.data ?? []),
-    telegramPurchaseDay: await readTelegram(PURCHASE_DAY, '2026-11-05T03:00:00Z'),
+    telegramPurchaseDay: await readTelegram(PURCHASE_DAY, '2026-12-05T03:00:00Z'),
     salaryEmployee: {
       page: overview.byEmployee[overview.employees[0].id],
-      // The route's payment guard (SAL-R39) on the business date: 17:00 in Tashkent on 30 November.
+      // The route's payment guard (SAL-R39) on the business date: 17:00 in Tashkent on 31 December.
       route: await loadSalaryEmployeeFiguresToday(member, clubId, overview.employees[0].id, { now: new Date(`${BUSINESS_DATE}T12:00:00Z`) }),
     },
     bar,
@@ -487,6 +490,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  vi.useRealTimers();
   await club?.close();
 });
 
@@ -688,11 +692,11 @@ describe('one club, every surface (level 2)', () => {
       },
     },
     {
-      figure: 'Stock value at the end of November (each product\'s last closing count)',
+      figure: 'Stock value at the end of December (each product\'s last closing count)',
       values: {
-        // November seen from December, and December's "last month" comparison.
+        // December seen from January, and January's "last month" comparison.
         dashboardLastMonth: s.dashboardLastMonth.inventoryValue,
-        dashboardDecemberComparison: s.dashboardDecember.inventoryComparisonValue,
+        dashboardJanuaryComparison: s.dashboardJanuary.inventoryComparisonValue,
         telegram: s.telegram.inventoryValue,
       },
     },
@@ -814,7 +818,7 @@ describe('one club, every surface (level 2)', () => {
         // The page's own summary (its "Collected" card and collections list) over the moves it reads.
         collectedPageSummary: s.collectedPage.summary.collected.bar,
         tillBridge: -s.bar.tillBridge!.find((line) => line.key === 'collected')!.amount,
-        // Every bar collection of this club is in November.
+        // Every bar collection of this club is in December.
         barTillBreakdown: -s.barTillLines.find((line) => line.key === 'collected')!.amount,
       },
     },
@@ -823,7 +827,7 @@ describe('one club, every surface (level 2)', () => {
       values: {
         dashboard: s.dashboard.activeDebts,
         dashboardDebtors: sumOf(s.dashboardData.debtors),
-        // November seen from December: the debts open at its end (debtsOpenAsOf over the later payments).
+        // December seen from January: the debts open at its end (debtsOpenAsOf over the later payments).
         dashboardLastMonth: s.dashboardLastMonth.activeDebts,
         telegram: s.telegram.activeDebts,
         debtsPage: s.debtsPage.summary.outstandingTotal,
@@ -900,7 +904,7 @@ describe('one club, every surface (level 2)', () => {
             ownerProfitBalance: s.ownerMonth[side].earned,
             ownerProfitCard: card.earned,
             ownerProfitBreakdown: line.earned!,
-            // The club has no month before November, so the all-time total is November's.
+            // The club has no month before December, so the all-time total is December's.
             financialAnalysisAllTime: s.analysisOwner.totals[side].earned,
           },
         },
@@ -961,7 +965,7 @@ describe('one club, every surface (level 2)', () => {
     const paymentCap = (figures: SalaryEmployeeFigures, sourceHeld: number | null) => salaryPaymentCap({
       kind: 'payment', maxPayment: figures.maxPayment, loansOutstanding: figures.loans.outstanding, sourceHeld,
     });
-    // 3 000 000 earned in November, 900 000 paid; the 200 000 loan is not salary.
+    // 3 000 000 earned in December, 900 000 paid; the 200 000 loan is not salary.
     expect({
       card: page.balance,
       recordFormTile: page.balance,
@@ -984,7 +988,7 @@ describe('one club, every surface (level 2)', () => {
   });
 
   it("every Monthly Report row is that day's Daily Report (MR-R05)", () => {
-    expect(s.monthlyDays.map((day) => day.date)).toEqual(['2026-11-26', '2026-11-25', '2026-11-21', '2026-11-20', '2026-11-18', '2026-11-16', '2026-11-15', '2026-11-12', '2026-11-10', '2026-11-08', '2026-11-04', '2026-11-03', '2026-11-02']);
+    expect(s.monthlyDays.map((day) => day.date)).toEqual(['2026-12-26', '2026-12-25', '2026-12-21', '2026-12-20', '2026-12-18', '2026-12-16', '2026-12-15', '2026-12-12', '2026-12-10', '2026-12-08', '2026-12-04', '2026-12-03', '2026-12-02']);
     const keys = ['manualIncome', 'barSales', 'debtIncome', 'gameClubIncome', 'gameClubExpenses', 'gameClubProfit', 'barCost', 'stockPurchaseCost', 'barExpenses', 'barCashLeft', 'barProfit'] as const;
     const asDay = (report: ClubDailyReport) => Object.fromEntries(keys.map((key) => [key, report.totals[key]]));
     // The page shows the cards' manual and debt income from the report itself; the totals carry the same two.
@@ -1014,7 +1018,7 @@ describe('one club, every surface (level 2)', () => {
       // Only the 70 000 cleaning bill that day, paid from collected money: nothing left the till (D4).
       [`A day's cash left on ${COLLECTED_SPEND_DAY}`]: 0,
       'Bar cost of goods sold in the month': 246_999.99,
-      // The owner bot's day message and Telegram's day lines. 4 November: no daily cash, the 120 000
+      // The owner bot's day message and Telegram's day lines. 4 December: no daily cash, the 120 000
       // cleaning bill paid in cash, no bar sales.
       [`Bar sales on ${PURCHASE_DAY}`]: 0,
       [`The day's payment methods on ${PURCHASE_DAY}`]: 3,
@@ -1022,7 +1026,7 @@ describe('one club, every surface (level 2)', () => {
       [`The day's terminal net on ${PURCHASE_DAY}`]: 0,
       [`The day's card net on ${PURCHASE_DAY}`]: 0,
       [`The day's playstation net on ${PURCHASE_DAY}`]: 0,
-      // 10 November: 800 000 cash, 300 000 terminal and 50 000 PlayStation taken in, no expense off
+      // 10 December: 800 000 cash, 300 000 terminal and 50 000 PlayStation taken in, no expense off
       // the till, 360 000 of the cash went into dollars (D2): 440 000 left; 15 Cola at 10 000 and 9 Chips at 6 000.
       [`Bar sales on ${EXCHANGE_DAY}`]: 204_000,
       [`The day's payment methods on ${EXCHANGE_DAY}`]: 4,
@@ -1034,34 +1038,34 @@ describe('one club, every surface (level 2)', () => {
       [`Bar cost of goods sold on ${EXCHANGE_DAY}`]: 96_999.99,
       'Stock purchases taken off bar money in the month': 319_999.9,
       [`Stock purchases on ${PURCHASE_DAY}`]: 69_999.9,
-      // Cola 95 at 5 000 (20 November), Chips 81 at 2 444.4433... (10 November).
-      'Stock value at the end of November (each product\'s last closing count)': 672_999.91,
-      // The same counts with the 50 000 Cola restock of 25 November on top: the catalog today (D3).
+      // Cola 95 at 5 000 (20 December), Chips 81 at 2 444.4433... (10 December).
+      'Stock value at the end of December (each product\'s last closing count)': 672_999.91,
+      // The same counts with the 50 000 Cola restock of 25 December on top: the catalog today (D3).
       'Stock value in the running month (live stock at its current cost)': 722_999.91,
       // Cola holds 100 and Chips 60, both over their threshold of 5.
       'Products low on stock': 0,
       'Dollars held at the month end': 10,
       // 400 000 cash put in - the 300 000 purchase it paid; the 360 000 that bought dollars is the USD account's.
       "The reserve's sums at the month end (its UZS account, without the dollars)": 100_000,
-      // 300 000 written on 8 November, 100 000 paid back on 14 November.
+      // 300 000 written on 8 December, 100 000 paid back on 14 December.
       'Debts still owed': 200_000,
       // D7: the same 200 000, read once or twice.
       "Debts still owed when the Telegram report's own rows are read twice": 200_000,
       [`Debts still owed at the end of ${EXCHANGE_DAY} (before the 100 000 payment)`]: 300_000,
       'New debts in the month (the Monthly Report and the Debts page it links to)': 300_000,
       [`New debts on ${DEBT_DAY} (the Daily Report and the Debts page it links to)`]: 300_000,
-      // 8 November: the 300 000 debt is income, no money came in; 14 November: the 100 000 paid back is money in, not income.
+      // 8 December: the 300 000 debt is income, no money came in; 14 December: the 100 000 paid back is money in, not income.
       [`A day's Game Club income on ${DEBT_DAY}`]: 300_000,
       [`A day's Game Club money received on ${DEBT_DAY}`]: 0,
       [`A day's Game Club income on ${DEBT_PAYMENT_DAY}`]: 0,
       [`A day's Game Club money received on ${DEBT_PAYMENT_DAY}`]: 100_000,
-      // 500 000 cash collected on 10 November - the 70 000 cleaning bill it paid.
+      // 500 000 cash collected on 10 December - the 70 000 cleaning bill it paid.
       'Game Club collected money held today': 430_000,
       'Collected money held in cash today': 430_000,
       'Collected money held in terminal today': 0,
       'Collected money held in card today': 0,
       'Collected money held in playstation today': 0,
-      // 100 000 of bar cash collected on 20 November, nothing spent from it.
+      // 100 000 of bar cash collected on 20 December, nothing spent from it.
       'Bar collected money held today': 100_000,
       // Money left per method less what collections took out of it: cash 450 000 - 430 000 held.
       'Game Club till (with the admin) today': 1_280_000,
@@ -1072,9 +1076,9 @@ describe('one club, every surface (level 2)', () => {
       // 504 000 sales - 319 999.90 stock (the 50 000 restock off on its own day, 225)
       // - 40 000 bar-paid - 100 000 collected = 44 000.10, in whole sums.
       'The bar till today': 44_000,
-      // The 100 000 collected from the bar till on 20 November.
+      // The 100 000 collected from the bar till on 20 December.
       'Bar money taken in the month': 100_000,
-      // The 900 000 salary payment of 25 November; the 200 000 loan of 26 November on its own line (D1).
+      // The 900 000 salary payment of 25 December; the 200 000 loan of 26 December on its own line (D1).
       "The month's salaries (paid as salary, no loans)": 900_000,
       "The month's loans to employees": 200_000,
       // 2 470 000 earned (the KPI rows below), 200 000 taken in terminal, the 400 000 reserve deposit, the 360 000 dollars.
@@ -1156,9 +1160,9 @@ describe('closed decisions on the same club (docs/plans/close-known-differences.
   });
 
   it('D3: the stock value is live in the running month and counted once the month is past, by one rule on the Dashboard and in Telegram', () => {
-    // The report on November's last day, sent on 1 December: a past month, on the counts.
+    // The report on December's last day, sent on 1 January: a past month, on the counts.
     expect(s.telegram.inventoryValue).toBe(s.dashboardLastMonth.inventoryValue);
-    // The report on 10 November, sent on 11 November: the running month, on the catalog's stock.
+    // The report on 10 December, sent on 11 December: the running month, on the catalog's stock.
     expect(s.telegramExchangeDay.inventoryValue).toBe(s.dashboard.inventoryValue);
     expect(s.dashboard.inventoryValue - s.telegram.inventoryValue).toBe(50_000);
   });
@@ -1180,10 +1184,10 @@ describe('closed decisions on the same club (docs/plans/close-known-differences.
   });
 
   it("D8: income and money received are one figure each on the Dashboard's day sheet and Reports' day, the debt day listed in Reports with no entry", () => {
-    // 8 November: only the 300 000 debt. Reports lists the day (no entry under it) for its "On debt".
+    // 8 December: only the 300 000 debt. Reports lists the day (no entry under it) for its "On debt".
     expect(reportsDay(s.reports, DEBT_DAY)).toMatchObject({ received: 0, income: 300_000, debtsWritten: 300_000, total: 0, activities: [] });
     expect(dashboardDay(DEBT_DAY).gameClub).toMatchObject({ recorded: true, income: 300_000, received: 0, debtsPaidBack: 0, debtIncome: 300_000 });
-    // 14 November: only the 100 000 paid back in cash. Money in on both, income on neither.
+    // 14 December: only the 100 000 paid back in cash. Money in on both, income on neither.
     expect(reportsDay(s.reports, DEBT_PAYMENT_DAY)).toMatchObject({ received: 100_000, income: 0, debtsWritten: 0, cash: 100_000 });
     expect(dashboardDay(DEBT_PAYMENT_DAY).gameClub).toMatchObject({ recorded: false, income: 0, received: 100_000, debtsPaidBack: 100_000 });
     // No period figure moved: the month's money in is still every day's money received.
@@ -1234,8 +1238,8 @@ describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)'
   it('the bar money details headline is the range in one pass, not the sum of the rounded days (MD-R08)', () => {
     // Two days of 2 000 bar sales and one unit bought at 1 000.7549: each day 999.25 left, the range 1 998.49.
     const twoDays = {
-      stockRows: [{ date: '2026-11-01', bar_income: 2_000, bar_cost: 0 }, { date: '2026-11-02', bar_income: 2_000, bar_cost: 0 }],
-      purchaseRows: ['2026-11-01', '2026-11-02'].map((date) => ({ date, quantity: 1, cost_price: 1_000.7549, comment: null })),
+      stockRows: [{ date: '2026-12-01', bar_income: 2_000, bar_cost: 0 }, { date: '2026-12-02', bar_income: 2_000, bar_cost: 0 }],
+      purchaseRows: ['2026-12-01', '2026-12-02'].map((date) => ({ date, quantity: 1, cost_price: 1_000.7549, comment: null })),
       expenseRows: [],
     };
     const details = buildBarMoneyDetails(twoDays.stockRows, twoDays.purchaseRows, twoDays.expenseRows, [], []);
@@ -1262,9 +1266,9 @@ describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)'
     expect(lines.at(-1)).toEqual({ key: 'tillNow', amount: s.reportsBarTill });
     // The Dashboard and the bar money details read it over the figures they already have: the same lines.
     expect(s.pageTillBridges).toEqual({ dashboard: lines, barMoneyDetails: lines });
-    // Nothing in the till before November; 144 000.10 left for November, exactly the 100 000 collected on
-    // 20 November. The 50 000 Cola restock bought after the last count (20 November) is off the till on its
-    // own day (225), as it is off November's bar left: no line adds it back. The till keeps whole sums: the
+    // Nothing in the till before December; 144 000.10 left for December, exactly the 100 000 collected on
+    // 20 December. The 50 000 Cola restock bought after the last count (20 December) is off the till on its
+    // own day (225), as it is off December's bar left: no line adds it back. The till keeps whole sums: the
     // 0.10 has no line before or after the period to take it, so it is not shown, and the lines as shown
     // (144 000 - 100 000) are the till's 44 000.
     expect(lines).toEqual([

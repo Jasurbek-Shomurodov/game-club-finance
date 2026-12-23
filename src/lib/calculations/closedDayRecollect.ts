@@ -1,8 +1,8 @@
-import { DAY_REOPEN_METHODS } from './dayReopen';
+import { isCollectedMethod } from './collectedMoney';
 
 /** A method whose money sits in the admin's Game Club till (169): never the bar's cash or dollars. */
 export function isGameClubTillMethod(method: unknown): boolean {
-  return typeof method === 'string' && (DAY_REOPEN_METHODS as readonly string[]).includes(method);
+  return isCollectedMethod(method);
 }
 
 /** The columns of an expense that say where its money came from. */

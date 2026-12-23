@@ -676,13 +676,19 @@
       "toCollect": "To collect: {amount}"
     },
     "collectionMark": "Close the day",
-    "collectionMarkConfirm": "Close {date}? The money the admin holds for this day is collected to Collected money. No income or expense can be added, changed or deleted on it. Only an owner can reopen it.",
+    "collectionMarkConfirm": "Close {date}? The money still with the admin is collected to Collected money, the bar’s cash too. No income or expense can be added, changed or deleted on this day. Only an owner can reopen it.",
+    "collectionMarkAmounts": "Will be collected",
+    "collectionMarkIncludesEarlier": "Money left from earlier days is included.",
+    "collectionMarkUnknown": "Could not check how much will be collected. You can still close the day: what the admin holds is collected.",
+    "collectionMarkBarNotCounted": "Closing stock for {date} isn’t saved, so that day’s bar sales are not in this sum.",
     "collectionUndo": "Reopen the day",
-    "collectionUndoConfirm": "Reopen {date} for changes? Game Club money collected on that day goes back to the admin’s kassa, except money that already paid for something or went into the reserve.",
+    "collectionUndoConfirm": "Reopen {date} for changes? Money collected on that day, Game Club’s and the bar’s, goes back to the admin’s kassa, except money that already paid for something or went into the reserve.",
     "collectedBy": "Closed by {name}",
     "collectionSaved": "Day closed",
     "collectionClosedCollectedToast": "Day closed. Collected: {parts}",
-    "collectionCloseCollectFailed": "{date} is closed, but its money could not be collected. Use Collect money.",
+    "collectionCloseCollectFailed": "{date} is closed, but the Game Club money could not be collected. Use Collect money.",
+    "collectionCloseBarCollectFailed": "{date} is closed, but the bar’s cash could not be collected. Use Collect money.",
+    "collectionCloseBothCollectFailed": "{date} is closed, but neither the Game Club money nor the bar’s cash could be collected. Use Collect money.",
     "collectionUndone": "Day reopened",
     "collectionReturnedToast": "Day reopened. Back in the kassa: {parts}",
     "collectionKept": "Still collected: {parts}. That money already paid for something or went into the reserve, so it cannot go back to the kassa. Undo that first, then undo the collection on the Collected page.",
@@ -709,7 +715,7 @@
       "barPeriod": {
         "title": "Bar for {period}",
         "taken": "Taken by the collector",
-        "takenNote": "Closing a day does not take bar cash. Record it with Collect money."
+        "takenNote": "Closing a day collects the bar’s cash. You can also take it with Collect money."
       }
     },
     "collectedDescription": "Every time money was taken from the admin: who took it, when, and how much from each payment method.",
@@ -3884,7 +3890,7 @@
     "leftForPeriod": "Bar left for {period}",
     "leftHint": "Sales minus stock bought and what the bar paid",
     "tillNow": "In the bar till now",
-    "tillHint": "Everything since 1 July 2026, not only this period",
+    "tillHint": "Everything since {date}, not only this period",
     "tillForDay": "Bar till for the day",
     "tillForDayHint": "Sales minus what bar cash paid that day; spending from collected money is left out",
     "shortages": {

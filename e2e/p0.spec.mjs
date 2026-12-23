@@ -1652,7 +1652,7 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   const barCard = page.locator('section').filter({ hasText: 'Taken by the collector' }).first();
   await expect(barCard).toContainText(uzs(expected.barSales));
   await expect(barCard).toContainText(uzs(expected.stockPurchaseCost));
-  await expect(barCard).toContainText('Closing a day does not take bar cash.');
+  await expect(barCard).toContainText('Closing a day collects the bar’s cash.');
   // The card first, then the split bar's legend naming the same share.
   await expect(page.getByText('Paid from collected').first()).toBeVisible();
 
@@ -1674,7 +1674,7 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(withCollector).not.toContainText(uzs(1_470_000 + barTill));
   // The bar card follows the collection: the till's cash is taken, so its note goes.
   await expect(barCard.getByRole('button').filter({ hasText: 'Taken by the collector' })).toContainText(uzs(barTill));
-  await expect(barCard).not.toContainText('Closing a day does not take bar cash.');
+  await expect(barCard).not.toContainText('Closing a day collects the bar’s cash.');
   const barRows = await (await restAs(accounts.owner, 'GET', `money_collections?select=amount&club_id=eq.${clubs.arcade.id}&payment_method=eq.bar`)).json();
   expect(barRows).toEqual([{ amount: barTill }]);
 
@@ -1689,6 +1689,46 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await page.goto('/reports?view=collected');
   await expect(page).toHaveURL(/\/collected$/);
   await expect(page.getByRole('heading', { name: 'Collected money', level: 1 })).toBeVisible();
+});
+
+test('REP-019 closing a day names and collects the Game Club money and the bar\'s cash, and reopening gives both back', async ({ page }) => {
+  const barTill = expected.barSales - expected.stockPurchaseCost; // 48 000
+  const collections = async () => (await (await restAs(accounts.owner, 'GET', `money_collections?select=request_id,payment_method,amount,date&club_id=eq.${clubs.arcade.id}&order=payment_method.asc`)).json());
+  await page.goto('/reports');
+  const whereabouts = page.locator('section').filter({ hasText: 'Money still in the club’s kassa' }).first();
+  await expect(whereabouts).toContainText(uzs(expected.gameClubMoneyLeft));
+
+  // The dialog names both sums before anything is collected, each on its own line, never added together.
+  await page.getByRole('button', { name: /^Close the day: / }).click();
+  const closing = page.getByRole('dialog', { name: 'Close the day' });
+  await expect(closing).toContainText(`Game Club${uzs(expected.gameClubMoneyLeft)} UZS`);
+  await expect(closing).toContainText(`Bar (cash)${uzs(barTill)} UZS`);
+  await expect(closing).not.toContainText(uzs(expected.gameClubMoneyLeft + barTill));
+  // The fixture's stock is counted today, so nothing is said to be missing from the sum.
+  await expect(closing).not.toContainText('isn’t saved');
+  expect(await collections()).toEqual([]);
+  await closing.getByRole('button', { name: 'Close the day' }).click();
+  await expect(page.getByText(/^Day closed\. Collected: /)).toContainText(`Bar ${uzs(barTill)} UZS`);
+
+  const rows = await collections();
+  expect(rows.map(({ payment_method, amount, date }) => ({ payment_method, amount, date }))).toEqual([
+    { payment_method: 'bar', amount: barTill, date: today },
+    { payment_method: 'card', amount: 270_000, date: today },
+    { payment_method: 'cash', amount: 1_280_000, date: today },
+    { payment_method: 'playstation', amount: 250_000, date: today },
+    { payment_method: 'terminal', amount: 850_000, date: today },
+  ]);
+  // Two collections: the bar's is its own.
+  expect(new Set(rows.map(row => row.request_id)).size).toBe(2);
+  expect(rows.filter(row => row.request_id === rows[0].request_id)).toHaveLength(1);
+
+  await page.getByRole('button', { name: /Reopen the day: / }).click();
+  const reopening = page.getByRole('dialog', { name: 'Reopen the day' });
+  await expect(reopening).toContainText('Game Club’s and the bar’s');
+  await reopening.getByRole('button', { name: 'Reopen the day' }).click();
+  await expect(page.getByText(/^Day reopened\. Back in the kassa: /)).toContainText(`Bar ${uzs(barTill)} UZS`);
+  expect(await collections()).toEqual([]);
+  await expect(whereabouts).toContainText(uzs(expected.gameClubMoneyLeft));
 });
 
 // The reserve (/reserve) is the home of everything done with reserve money: paying from it and returning it to profit.

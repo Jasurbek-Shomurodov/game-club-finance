@@ -21,28 +21,28 @@ describe('parseBarDayFlows', () => {
 
 describe('barDayMoney', () => {
   it('is the day\'s sales less what stock, bar expenses, the reserve and withdrawals took', () => {
-    expect(barDayMoney(flows({ sales: 1_000_000, purchases: 300_000, expenses: 50_000, reserve: 100_000, withdrawals: 20_000 }), '2026-11-10'))
+    expect(barDayMoney(flows({ sales: 1_000_000, purchases: 300_000, expenses: 50_000, reserve: 100_000, withdrawals: 20_000 }), '2026-12-10'))
       .toBe(530_000);
   });
 
   it('adds a reserve return back (a negative reserve flow)', () => {
-    expect(barDayMoney(flows({ sales: 100_000, reserve: -40_000 }), '2026-11-10')).toBe(140_000);
+    expect(barDayMoney(flows({ sales: 100_000, reserve: -40_000 }), '2026-12-10')).toBe(140_000);
   });
 
   it('is whole sums and never below zero', () => {
-    expect(barDayMoney(flows({ sales: 100_000, purchases: 2_500.75 }), '2026-11-10')).toBe(97_499);
+    expect(barDayMoney(flows({ sales: 100_000, purchases: 2_500.75 }), '2026-12-10')).toBe(97_499);
     // An open day: purchases recorded, no sales yet.
     expect(barDayMoney(flows({ purchases: 8_498, counted: false }), '2026-12-03')).toBe(0);
   });
 
-  it('is nothing before the bar till starts (2026-07-01, the bar\'s first day; 219)', () => {
-    expect(barDayMoney(flows({ sales: 500_000 }), '2026-06-30')).toBe(0);
-    expect(barDayMoney(flows({ sales: 500_000 }), '2026-07-01')).toBe(500_000);
-    expect(barDayMoney(flows({ sales: 500_000 }), '2026-07-02')).toBe(500_000);
+  it('is nothing before the bar till starts (2026-12-01; 230)', () => {
+    expect(barDayMoney(flows({ sales: 500_000 }), '2026-11-30')).toBe(0);
+    expect(barDayMoney(flows({ sales: 500_000 }), '2026-12-01')).toBe(500_000);
+    expect(barDayMoney(flows({ sales: 500_000 }), '2026-12-02')).toBe(500_000);
   });
 
   it('never counts collections: collecting moves cash, it does not change the day\'s money', () => {
-    expect(barDayMoney(flows({ sales: 200_000, collected: 150_000 }), '2026-11-10')).toBe(200_000);
+    expect(barDayMoney(flows({ sales: 200_000, collected: 150_000 }), '2026-12-10')).toBe(200_000);
   });
 });
 
@@ -63,11 +63,11 @@ describe('barDayResult and barDayShortfall', () => {
   });
 
   it('is whole sums either way and nothing before the bar till starts', () => {
-    expect(barDayResult(flows({ sales: 100_000, purchases: 2_500.75 }), '2026-11-10')).toBe(97_499);
-    expect(barDayResult(flows({ purchases: 2_500.75 }), '2026-11-10')).toBe(-2_501);
-    expect(barDayShortfall(flows({ purchases: 2_500.75 }), '2026-11-10')).toBe(2_501);
-    expect(barDayResult(shortDay, '2026-06-30')).toBe(0);
-    expect(barDayShortfall(shortDay, '2026-06-30')).toBe(0);
+    expect(barDayResult(flows({ sales: 100_000, purchases: 2_500.75 }), '2026-12-10')).toBe(97_499);
+    expect(barDayResult(flows({ purchases: 2_500.75 }), '2026-12-10')).toBe(-2_501);
+    expect(barDayShortfall(flows({ purchases: 2_500.75 }), '2026-12-10')).toBe(2_501);
+    expect(barDayResult(shortDay, '2026-11-30')).toBe(0);
+    expect(barDayShortfall(shortDay, '2026-11-30')).toBe(0);
   });
 });
 

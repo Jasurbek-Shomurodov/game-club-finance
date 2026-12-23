@@ -5,7 +5,7 @@ import type { ExpenseRow, StockCountRow } from '@/lib/calculations/dashboardMetr
 import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
 
 /**
- * Migration 219 on the full replayed schema: the bar till starts on the bar's
+ * Migration 219 on the schema replayed through 229 (230 moved the start to 2026-12-01): the bar till starts on the bar's
  * first day, 2026-07-01 (204 started it on 2 July and missed that day's sales),
  * while stock purchases still count from 2026-07-02, as owner profit counts
  * them. With everything carried and nothing collected, the till equals owner
@@ -38,7 +38,8 @@ const expenses: Array<[string, number]> = [['2026-07-01', 7_000], ['2026-10-20',
 const withdrawal = { periodMonth: '2026-07-01', amount: 300_000, createdAt: '2026-08-10 12:00:00+05' };
 
 beforeAll(async () => {
-  db = await fullSchemaDatabase();
+  // Before 230, which starts the till on 2026-12-01 (barMoneyFromDecemberMigration.test.ts): what 219 did.
+  db = await fullSchemaDatabase((name) => name < '230');
   const ids = expenses.map(() => newId());
   await db.exec(`
     insert into auth.users values ('${owner}','o@x.test');

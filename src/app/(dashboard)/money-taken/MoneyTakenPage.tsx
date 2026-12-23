@@ -284,7 +284,7 @@ export default function MoneyTakenPage() {
   // each earlier month could take from Collected (its own withdrawal day's read) and, for a past
   // month, today's balance: read together, in parallel (qa 2026-12-12). Only Month profit's figures
   // wait for these; the Collected card and the collected lines need the month's own read alone.
-  // One read per month since July 2026: a candidate for one RPC later.
+  // One read per month since December 2026 (`BAR_COLLECTED_START`): a candidate for one RPC later.
   const barShareDates = useMemo(() => barShareReadDates(form.month, businessToday), [businessToday, form.month]);
   const loadBarShare = useMemo(() => {
     if (!selectedClubId || (barShareDates.months.length === 0 && !barShareDates.today)) return null;

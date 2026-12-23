@@ -161,7 +161,7 @@ export async function loadBarSummary(
     shortageSalaryRows,
   } satisfies BarSummaryInput;
   const period = buildBarSummary(input);
-  // The till starts on 1 July 2026: a period that starts earlier is read against it from that day.
+  // The till starts on 1 December 2026 (`BAR_BALANCE_START`): a period that starts earlier is read against it from that day.
   const inTill = barSummaryInTill(input);
   const tillBridge = !withTillBridge || tillNow === null || collectedMoves === null
     ? null

@@ -33,23 +33,22 @@ export const BAR_LINE = 'bar' as const;
 export type CollectedLine = CollectedMethod | typeof BAR_LINE;
 
 /**
- * The day the bar till and collected bar money start counting: the bar's
- * first day (219; 204 started them on 2 July). From it they are one running
- * balance, never reset on the 1st; Game Club money still starts each month at
- * zero. Stock purchases count only from `STOCK_PURCHASE_DEDUCTION_START_DATE`
- * (2 July: earlier stock was not bought from the till), as owner profit counts
- * them, so with everything carried and nothing collected the bar till equals
- * owner profit's bar money. Collected bar money is never dated before 2 July
- * (the 204 and 218 check constraints).
+ * The day the bar till and collected bar money start counting (230): the
+ * owner's decision of 23 Dec 2026, "from the december 1 let's do the
+ * calculation for all bar money" (219 started them on 1 July). From it they
+ * are one running balance, never reset on the 1st; Game Club money still
+ * starts each month at zero. What the bar took in and paid before it is in no
+ * till, while every period's own bar figures (sales, stock bought, bar profit,
+ * bar left) count it as before.
  */
-export const BAR_BALANCE_START = '2026-07-01';
+export const BAR_BALANCE_START = '2026-12-01';
 
 /**
  * The first day bar money can be collected: a bar collection, and anything
- * paid from collected bar money, is never dated earlier (the 204 and 218
- * check constraints). The Collect form offers no Bar row before it.
+ * paid from collected bar money, is never dated earlier (the 230 check
+ * constraints). The Collect form offers no Bar row before it.
  */
-export const BAR_COLLECTED_START = '2026-07-02';
+export const BAR_COLLECTED_START = '2026-12-01';
 
 export function isCollectedMethod(value: unknown): value is CollectedMethod {
   return typeof value === 'string' && (COLLECTED_METHODS as readonly string[]).includes(value);
@@ -330,10 +329,11 @@ export type CollectionBalances = Record<CollectedMethod, { till: number; collect
    * from the day on (205: stock bought after the last counted day is added
    * back, so earlier counted days can be collected while a count is open);
    * `shownTill` what the bar till holds, every stock purchase taken off on
-   * its own day ("In the bar till now", 225; `till` before 225); collected bar
-   * money; and the month's bar sales through the day.
+   * its own day ("In the bar till now", 225; `till` before 225, marked by
+   * `shownTillMissing`); collected bar money; and the month's bar sales
+   * through the day.
    */
-  bar: { till: number; shownTill: number; collected: number; monthSales: number };
+  bar: { till: number; shownTill: number; shownTillMissing?: true; collected: number; monthSales: number };
 };
 
 export function parseCollectionBalances(value: unknown): CollectionBalances | null {
@@ -346,13 +346,13 @@ export function parseCollectionBalances(value: unknown): CollectionBalances | nu
   // The bar in whole sums: its till can hold a fraction (a fractional stock cost) and a collection is whole.
   const bar = read(row.bar);
   // Before migration 225 the reply has no shown till: the till then shows what a collection may take, as it did.
-  const shownTill = row.bar?.shown_till === undefined || row.bar?.shown_till === null
-    ? bar.till
-    : Math.max(0, Number(row.bar.shown_till) || 0);
+  const shownTillMissing = row.bar?.shown_till === undefined || row.bar?.shown_till === null;
+  const shownTill = shownTillMissing ? bar.till : Math.max(0, Number(row.bar?.shown_till) || 0);
   const result = {
     bar: {
       till: wholeSumLimit(bar.till),
       shownTill: wholeSumLimit(shownTill),
+      ...(row.bar && shownTillMissing ? { shownTillMissing: true as const } : {}),
       collected: wholeSumLimit(bar.collected),
       monthSales: Math.max(0, Number(row.bar?.month_sales) || 0),
     },

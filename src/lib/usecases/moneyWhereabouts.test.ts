@@ -118,18 +118,18 @@ describe('loadBarTillNow (Reports\' card and the bar money details line)', () =>
 
 describe('loadCollectedMoney (the Collected page)', () => {
   const moves = [
-    move({ id: 'c0', date: '2026-07-05', method: 'bar', createdBy: 'u3' }),
-    move({ kind: 'expense', id: 'e-before', date: '2026-11-30', amount: -10 }),
-    move({ kind: 'expense', id: 'e1', date: '2026-12-03', amount: -10, createdBy: null }),
-    move({ kind: 'expense', id: 'e-bar', date: '2026-12-03', method: 'bar', amount: -10 }),
+    move({ id: 'c0', date: '2026-12-05', method: 'bar', createdBy: 'u3' }),
+    move({ kind: 'expense', id: 'e-before', date: '2026-12-31', amount: -10 }),
+    move({ kind: 'expense', id: 'e1', date: '2027-01-03', amount: -10, createdBy: null }),
+    move({ kind: 'expense', id: 'e-bar', date: '2027-01-03', method: 'bar', amount: -10 }),
   ];
 
   it('reads the moves from the earlier of the month\'s 1st and the bar\'s start, then the names and the period\'s Game Club expense categories', async () => {
     reads.moves.mockResolvedValue(moves);
     reads.names.mockResolvedValue(new Map([['u1', 'Ali']]));
     reads.categories.mockResolvedValue(new Map([['e1', 'rent']]));
-    const rows = await loadCollectedMoney(db, CLUB, { from: '2026-12-01', to: TODAY });
-    expect(reads.moves).toHaveBeenCalledWith(db, CLUB, '2026-07-01', TODAY);
+    const rows = await loadCollectedMoney(db, CLUB, { from: '2027-01-01', to: '2027-01-13' });
+    expect(reads.moves).toHaveBeenCalledWith(db, CLUB, '2026-12-01', '2027-01-13');
     expect(reads.names).toHaveBeenCalledWith(db, ['u3', 'u1', 'u1']);
     expect(reads.categories).toHaveBeenCalledWith(db, CLUB, ['e1']);
     expect(rows).toEqual({ moves, names: new Map([['u1', 'Ali']]), categories: new Map([['e1', 'rent']]) });
@@ -137,7 +137,7 @@ describe('loadCollectedMoney (the Collected page)', () => {
 
   it('a superseded load stops after the moves', async () => {
     reads.moves.mockResolvedValue(moves);
-    expect(await loadCollectedMoney(db, CLUB, { from: '2026-12-01', to: TODAY }, { isCurrent: () => false })).toBe(EMPTY_COLLECTED_MONEY);
+    expect(await loadCollectedMoney(db, CLUB, { from: '2027-01-01', to: '2027-01-13' }, { isCurrent: () => false })).toBe(EMPTY_COLLECTED_MONEY);
     expect(reads.names).not.toHaveBeenCalled();
     expect(reads.categories).not.toHaveBeenCalled();
   });
@@ -154,10 +154,10 @@ describe('loadBarShareReads (Owner Profit)', () => {
     return { heldToday, takeableByMonth: Object.fromEntries(barShareDates.months.map(({ month }, index) => [month, takeable[index]])) };
   }
 
-  it.each(['2026-07', '2026-09', '2026-11', '2026-12'])('reads one balance per date and gives what the page computed, for %s', async (month) => {
+  it.each(['2026-12', '2027-01', '2027-03', '2027-04'])('reads one balance per date and gives what the page computed, for %s', async (month) => {
     const byDate = (date: string) => (date.endsWith('-31') ? null : balances(0, Number(date.slice(5, 7)) * 1_000 + Number(date.slice(8))));
     reads.balances.mockImplementation(async (_db: unknown, _club: string, date: string) => byDate(date));
-    const dates = barShareReadDates(month, TODAY);
+    const dates = barShareReadDates(month, '2027-04-13');
     const result = await loadBarShareReads(db, CLUB, dates);
     const calls = reads.balances.mock.calls.length;
     expect(calls).toBe(dates.months.length + (dates.today ? 1 : 0));
@@ -166,6 +166,6 @@ describe('loadBarShareReads (Owner Profit)', () => {
 
   it('rejects a failed read', async () => {
     reads.balances.mockRejectedValue(new Error('down'));
-    await expect(loadBarShareReads(db, CLUB, barShareReadDates('2026-11', TODAY))).rejects.toThrow('down');
+    await expect(loadBarShareReads(db, CLUB, barShareReadDates('2027-01', '2027-04-13'))).rejects.toThrow('down');
   });
 });

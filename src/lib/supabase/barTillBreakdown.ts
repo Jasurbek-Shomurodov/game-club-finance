@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { parseBarTillFlows, type BarTillFlows } from '@/lib/calculations/barTillBreakdown';
 import { isMissingDatabaseFunction } from './errors';
 
-/** The bar till's flows from 2 July 2026 through `date` (217), for Reports' "In the bar till now"; null before migration 217. */
+/** The bar till's flows from 1 December 2026 (230) through `date` (217), for Reports' "In the bar till now"; null before migration 217. */
 export async function fetchBarTillBreakdown(
   supabase: SupabaseClient,
   clubId: string,

@@ -30,7 +30,7 @@ export type CollectedPool =
   | {
     status: 'ready';
     held: Record<OwnerWithdrawalSource, number>;
-    /** The bar holds collected money from 2 July 2026 (201); before that day it has no tile. */
+    /** The bar holds collected money from `BAR_BALANCE_START` (1 December 2026, 230); before that day it has no tile. */
     showBar: boolean;
     taken: Record<OwnerWithdrawalSource, number> | null;
     /**

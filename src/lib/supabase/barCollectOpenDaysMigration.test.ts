@@ -51,17 +51,17 @@ beforeAll(async () => {
       values ('${newId()}','${club}','2026-12-03',60000,'cleaning','cash','${note}','${owner}');
 
     -- One day of every bar flow (20 Nov) and an uncounted later day (5 Dec).
-    ${count(flowsClub, chips, '2026-11-20', 500_000)}
+    ${count(flowsClub, chips, '2026-12-01', 500_000)}
     insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values
-      ('${flowsClub}','2026-11-20','${chips}',2,50000), ('${flowsClub}','2026-12-05','${chips}',1,7000);
+      ('${flowsClub}','2026-12-01','${chips}',2,50000), ('${flowsClub}','2026-12-05','${chips}',1,7000);
     insert into public.expenses (id, club_id, date, amount, category, payment_method, payment_source, comment, created_by) values
-      ('${newId()}','${flowsClub}','2026-11-20',30000,'cleaning','cash','bar','${note}','${owner}');
+      ('${newId()}','${flowsClub}','2026-12-01',30000,'cleaning','cash','bar','${note}','${owner}');
     insert into public.owner_reserve_entries (id, club_id, kind, period_month, source, payment_method, amount, comment, entry_date, created_by) values
-      ('${newId()}','${flowsClub}','deposit','2026-11-01','bar',null,40000,'${note}','2026-11-20','${owner}'),
-      ('${newId()}','${flowsClub}','return','2026-11-01','bar',null,10000,'${note}','2026-11-20','${owner}');
+      ('${newId()}','${flowsClub}','deposit','2026-12-01','bar',null,40000,'${note}','2026-12-01','${owner}'),
+      ('${newId()}','${flowsClub}','return','2026-12-01','bar',null,10000,'${note}','2026-12-01','${owner}');
     insert into public.owner_withdrawals (club_id, period_month, source, payment_method, amount, comment, created_by, created_at) values
-      ('${flowsClub}','2026-11-01','bar',null,20000,'${note}','${owner}','2026-11-20 12:00:00+05'),
-      ('${flowsClub}','2026-11-01','bar',null,9000,'${note}','${owner}','2026-12-05 12:00:00+05');
+      ('${flowsClub}','2026-12-01','bar',null,20000,'${note}','${owner}','2026-12-01 12:00:00+05'),
+      ('${flowsClub}','2026-12-01','bar',null,9000,'${note}','${owner}','2026-12-05 12:00:00+05');
   `);
 }, 120_000);
 
@@ -161,16 +161,16 @@ describe('a bar collection with an open day that also spent bar cash (205)', () 
 
 describe('get_bar_day_money (205)', () => {
   it('reads one day\'s bar flows, the same as the bar till', async () => {
-    expect(await dayMoney('2026-11-20')).toEqual({
+    expect(await dayMoney('2026-12-01')).toEqual({
       sales: 500_000, counted: true, purchases: 100_000, expenses: 30_000, reserve: 30_000, withdrawals: 20_000, collected: 0,
     });
   });
 
   it('counts bar collections dated that day', async () => {
     // Till on 20 Nov: 500 000 - 100 000 - 30 000 - 30 000 - 20 000 = 320 000.
-    expect((await balances('2026-11-20', flowsClub)).bar).toMatchObject({ till: 320_000 });
-    await collect('2026-11-20', { bar: 100_000 }, flowsClub);
-    expect(await dayMoney('2026-11-20')).toMatchObject({ collected: 100_000 });
+    expect((await balances('2026-12-01', flowsClub)).bar).toMatchObject({ till: 320_000 });
+    await collect('2026-12-01', { bar: 100_000 }, flowsClub);
+    expect(await dayMoney('2026-12-01')).toMatchObject({ collected: 100_000 });
   });
 
   it('ignores bar withdrawals from 2026-12-04 on and reads an open day as not counted', async () => {
@@ -180,7 +180,7 @@ describe('get_bar_day_money (205)', () => {
   });
 
   it('refuses anyone outside the club', async () => {
-    await expect(dayMoney('2026-11-20', flowsClub, stranger)).rejects.toMatchObject({ code: '42501' });
-    await expect(db.query('select get_bar_day_money($1, $2)', [flowsClub, '2026-11-20'])).rejects.toMatchObject({ code: '42501' });
+    await expect(dayMoney('2026-12-01', flowsClub, stranger)).rejects.toMatchObject({ code: '42501' });
+    await expect(db.query('select get_bar_day_money($1, $2)', [flowsClub, '2026-12-01'])).rejects.toMatchObject({ code: '42501' });
   });
 });

@@ -169,13 +169,13 @@ describe('owner withdrawals from collected money or the reserve (218)', () => {
     await db.exec(`
       insert into public.products (id, club_id, name, sale_price, cost_price, current_stock) values ('${cola}','${club}','Cola',1000,500,5);
       insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
-        values ('${club}','2026-07-10','${cola}',10,0,5,5,1000,500,5000,2500,2500);
+        values ('${club}','2026-12-10','${cola}',10,0,5,5,1000,500,5000,2500,2500);
       insert into public.money_collections (club_id, request_id, date, payment_method, amount, collected_by)
-        values ('${club}','${id(902)}','2026-07-10','bar',400,'${owner}');
+        values ('${club}','${id(902)}','2026-12-10','bar',400,'${owner}');
     `);
-    await expect(fromCollected('bar', 500, { date: '2026-07-11', period: '2026-07-01' })).rejects.toMatchObject({ hint: 'COLLECTED_INSUFFICIENT' });
-    await fromCollected('bar', 300, { date: '2026-07-11', period: '2026-07-01' });
-    expect(await collectedOn('bar', '2026-07-11')).toBe(100);
+    await expect(fromCollected('bar', 500, { date: '2026-12-11', period: '2026-12-01' })).rejects.toMatchObject({ hint: 'COLLECTED_INSUFFICIENT' });
+    await fromCollected('bar', 300, { date: '2026-12-11', period: '2026-12-01' });
+    expect(await collectedOn('bar', '2026-12-11')).toBe(100);
     const row = (await db.query<{ source: string; payment_method: string | null }>(
       `select source, payment_method from public.owner_withdrawals where club_id = $1 and paid_from_collected`, [club],
     )).rows;

@@ -145,6 +145,15 @@ describe('entry change notices', () => {
     ].join(' '));
     expect(buildDayCollectedNotice('2026-11-14', 'Owner', null, { cash: 10_000 }).replace(/\s/g, ' '))
       .toBe('✅ День собран: 14 ноября · Owner 💼 Собрано: 10 000 UZS (Наличные 10 000)');
+    // The bar cash the close collected (earlier days' too) is a line of its own, not the day's "Бар" and not in the total.
+    const withBar = (bar: number) => buildDayCollectedNotice('2026-12-18', 'Owner', {
+      ...empty, methods: [{ method: 'cash', amount: 1_234_000 }], barLeft: 425_000,
+    }, { cash: 1_234_000, bar }).replace(/\s/g, ' ');
+    expect(withBar(12_600_000)).toBe([
+      '✅ День собран: 18 декабря · Owner', '💵 Наличные: 1 234 000 UZS', '🍺 Бар: 425 000 UZS',
+      '💼 Собрано: 1 234 000 UZS', '💼 Собрано из бара: 12 600 000 UZS',
+    ].join(' '));
+    expect(withBar(0)).not.toContain('Собрано из бара');
     // A 0 line never goes: no bar, card 0.
     expect(buildDayCollectedNotice('2026-11-14', 'Owner', {
       ...empty,

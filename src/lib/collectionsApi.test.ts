@@ -43,11 +43,11 @@ describe('requestCollectionChange', () => {
 describe('requestDayClose', () => {
   it('posts the club and date and reads what was collected', async () => {
     mutateFinanceRequest.mockResolvedValue(new Response(JSON.stringify({
-      collected: true, taken: { cash: 1_128_000, playstation: 45_000 }, collectFailed: false,
+      collected: true, taken: { cash: 1_128_000, playstation: 45_000, bar: 300_000 }, collectFailed: false, barCollectFailed: false,
     }), { status: 200 }));
 
     await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({
-      status: 200, taken: { cash: 1_128_000, playstation: 45_000 }, collectFailed: false,
+      status: 200, taken: { cash: 1_128_000, playstation: 45_000, bar: 300_000 }, collectFailed: false, barCollectFailed: false,
     });
     const [url, init] = mutateFinanceRequest.mock.calls[0];
     expect(url).toBe('/api/collections');
@@ -56,12 +56,14 @@ describe('requestDayClose', () => {
   });
 
   it('reads a failed collect, a refusal or an older reply', async () => {
+    mutateFinanceRequest.mockResolvedValueOnce(new Response('{"collected":true,"taken":{"cash":5},"collectFailed":false,"barCollectFailed":true}', { status: 200 }));
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: { cash: 5 }, collectFailed: false, barCollectFailed: true });
     mutateFinanceRequest.mockResolvedValueOnce(new Response('{"collected":true,"taken":{},"collectFailed":true}', { status: 200 }));
-    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: true });
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: true, barCollectFailed: false });
     mutateFinanceRequest.mockResolvedValueOnce(new Response('{"code":"FORBIDDEN"}', { status: 403 }));
-    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 403, taken: {}, collectFailed: false });
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 403, taken: {}, collectFailed: false, barCollectFailed: false });
     mutateFinanceRequest.mockResolvedValueOnce(new Response('{"collected":true}', { status: 200 }));
-    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: false });
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: false, barCollectFailed: false });
   });
 });
 

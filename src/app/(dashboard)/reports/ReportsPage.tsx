@@ -113,6 +113,7 @@ import {
 } from '@/lib/calculations/collectedMoney';
 import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { CloseDayDialog } from './CloseDayDialog';
 import { CollectMoneyModal } from './CollectMoneyForm';
 import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositModal';
 import { reserveDepositParts, type ReserveDepositAmounts } from '@/lib/calculations/ownerReserve';
@@ -175,6 +176,13 @@ const DailyInOutChart = dynamic(
   () => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart),
   { ssr: false, loading: () => <InOutChartSkeleton /> },
 );
+
+/** What the failed-close alert says, by the side that could not be collected. */
+const CLOSE_COLLECT_FAILED_COPY = {
+  gameClub: 'collectionCloseCollectFailed',
+  bar: 'collectionCloseBarCollectFailed',
+  both: 'collectionCloseBothCollectFailed',
+} as const;
 
 /** No method moved yet: one shared empty list, so the sheet's props stay stable. */
 const NO_METHODS: readonly OwnerWithdrawalPaymentMethod[] = [];
@@ -448,8 +456,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const [collectingDate, setCollectingDate] = useState<string | null>(null);
   /** A reopened day whose collected money could not all be given back (an undo failed, or the list could not be read). */
   const [reopenFailure, setReopenFailure] = useState<{ date: string; parts: string | null } | null>(null);
-  /** A day that closed but whose money could not be collected (REP-R77). */
-  const [closeCollectFailedDate, setCloseCollectFailedDate] = useState<string | null>(null);
+  /** The open day whose close is being confirmed (REP-R46). */
+  const [closeDialogDate, setCloseDialogDate] = useState<string | null>(null);
+  /** A day that closed but whose Game Club money, bar cash or both could not be collected (REP-R77). */
+  const [closeCollectFailure, setCloseCollectFailure] = useState<{ date: string; side: 'gameClub' | 'bar' | 'both' } | null>(null);
   /** The day the Collect money form opens on when the failed-close alert opens it; the business today otherwise. */
   const [collectDialogDate, setCollectDialogDate] = useState<string | null>(null);
   /** The entry sheet's collect in flight; the ref guards a double tap before the state lands. */
@@ -760,7 +770,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     setEntryCollected({});
     setActionError('');
     setReopenFailure(null);
-    setCloseCollectFailedDate(null);
+    setCloseDialogDate(null);
+    setCloseCollectFailure(null);
     setCollectDialogDate(null);
   }, [selectedClubId]);
 
@@ -1047,31 +1058,35 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }
 
   /**
-   * A collector closes a date, which also collects the day's Game Club money
-   * still in the till (REP-R77); an owner can also reopen it, which gives the
-   * day's collections back to the till except money already spent or moved
-   * into the reserve (named in an alert).
+   * A collector closes a date, which also collects the Game Club money and
+   * the bar's cash still in their tills (REP-R77), named in the dialog first
+   * (`CloseDayDialog`); an owner can also reopen it, which gives the day's
+   * collections back except money already spent or moved into the reserve
+   * (named in an alert).
    */
   async function handleToggleCollected(date: string) {
     if (!selectedClubId || collectingDate) return;
-    const collected = collectionsByDate.has(date);
-    if (collected ? !isOwner : !canCollect) return;
+    if (!collectionsByDate.has(date)) {
+      if (canCollect) setCloseDialogDate(date);
+      return;
+    }
+    if (!isOwner) return;
     const clubId = selectedClubId;
-    const confirmed = await confirm(collected ? {
+    const confirmed = await confirm({
       title: t('collectionUndo'),
       description: t('collectionUndoConfirm', { date: formatDateOnly(date, locale) }),
       confirmLabel: t('collectionUndo'),
-    } : {
-      title: t('collectionMark'),
-      description: t('collectionMarkConfirm', { date: formatDateOnly(date, locale) }),
-      confirmLabel: t('collectionMark'),
-      tone: 'primary',
     });
     if (!confirmed || currentClubId.current !== clubId) return;
+    await changeCollected(clubId, date, true);
+  }
+
+  /** Reopens a closed (`collected`) day or closes an open one, once confirmed. */
+  async function changeCollected(clubId: string, date: string, collected: boolean) {
     setCollectingDate(date);
     setActionError('');
     setReopenFailure(null);
-    setCloseCollectFailedDate(null);
+    setCloseCollectFailure(null);
     try {
       if (collected) {
         const { status, returned, kept, failed, lookupFailed } = await requestDayReopen(clubId, date);
@@ -1097,7 +1112,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         }
         return;
       }
-      const { status, taken, collectFailed } = await requestDayClose(clubId, date);
+      const { status, taken, collectFailed, barCollectFailed } = await requestDayClose(clubId, date);
       if (currentClubId.current !== clubId) return;
       if (status !== 200) {
         setActionError(status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
@@ -1106,7 +1121,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       showToast(hasMethodSums(taken)
         ? t('collectionClosedCollectedToast', { parts: methodSumsLabel(taken) })
         : t('collectionSaved'));
-      if (collectFailed) setCloseCollectFailedDate(date);
+      if (collectFailed || barCollectFailed) {
+        setCloseCollectFailure({ date, side: !barCollectFailed ? 'gameClub' : collectFailed ? 'both' : 'bar' });
+      }
       await reloadReport({ silent: true });
       if (hasMethodSums(taken) && currentClubId.current === clubId) {
         // The day's money left the till: drop this visit's one-tap marks (the reload holds what is stored) and read the till again.
@@ -1833,7 +1850,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             : t('collectionReopenUnchecked', { date: formatDateOnly(reopenFailure.date, locale) })}
         </InlineAlert>
       )}
-      {closeCollectFailedDate && !selectedEntry && (
+      {closeCollectFailure && !selectedEntry && (
         <InlineAlert
           variant="danger"
           action={hasReportsAccess && (canCollect || isOwner) ? (
@@ -1841,7 +1858,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               variant="outline"
               size="sm"
               onClick={() => {
-                setCollectDialogDate(closeCollectFailedDate);
+                setCollectDialogDate(closeCollectFailure.date);
                 setCollectDialogOpen(true);
               }}
             >
@@ -1849,7 +1866,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             </Button>
           ) : undefined}
         >
-          {t('collectionCloseCollectFailed', { date: formatDateOnly(closeCollectFailedDate, locale) })}
+          {t(CLOSE_COLLECT_FAILED_COPY[closeCollectFailure.side], { date: formatDateOnly(closeCollectFailure.date, locale) })}
         </InlineAlert>
       )}
       {hasReportsAccess && view === 'closeout' && sourceFilter && (
@@ -2141,7 +2158,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           onSaved={async () => {
             setCollectDialogOpen(false);
             setCollectDialogDate(null);
-            setCloseCollectFailedDate(null);
+            setCloseCollectFailure(null);
             showToast(t('collectMoney.saved'));
             await reloadReport({ silent: true });
           }}
@@ -2258,6 +2275,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
       {toastElement}
       {confirmDialog}
+      <CloseDayDialog
+        clubId={selectedClubId}
+        date={closeDialogDate}
+        onCancel={() => setCloseDialogDate(null)}
+        onConfirm={(date) => {
+          setCloseDialogDate(null);
+          if (selectedClubId && !collectingDate) void changeCollected(selectedClubId, date, false);
+        }}
+      />
     </div>
   );
 }

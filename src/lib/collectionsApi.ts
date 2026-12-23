@@ -16,30 +16,36 @@ export async function requestCollectionChange(clubId: string, date: string, coll
 }
 
 /**
- * Closes a day through `POST /api/collections`, which also collects the
- * day's Game Club money still in the till. Resolves to the HTTP status and,
- * on success, what was collected (`taken`, whole sums by method) and whether
- * the collect failed (`collectFailed`: the day is closed but its money is
- * not collected).
+ * Closes a day through `POST /api/collections`, which also collects the Game
+ * Club money and the bar's cash still in their tills. Resolves to the HTTP
+ * status and, on success, what was collected (`taken`, whole sums by method,
+ * the bar's cash as `bar`) and which side could not be: `collectFailed` the
+ * Game Club money, `barCollectFailed` the bar's cash (the day is closed all
+ * the same).
  */
 export async function requestDayClose(
   clubId: string,
   date: string,
-): Promise<{ status: number; taken: MethodSums; collectFailed: boolean }> {
+): Promise<{ status: number; taken: MethodSums; collectFailed: boolean; barCollectFailed: boolean }> {
   const response = await mutateFinanceRequest('/api/collections', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ clubId, date }),
   });
   const body = response.ok
-    ? await response.json().catch(() => null) as { taken?: unknown; collectFailed?: unknown } | null
+    ? await response.json().catch(() => null) as { taken?: unknown; collectFailed?: unknown; barCollectFailed?: unknown } | null
     : null;
-  return { status: response.status, taken: parseMethodSums(body?.taken), collectFailed: body?.collectFailed === true };
+  return {
+    status: response.status,
+    taken: parseMethodSums(body?.taken),
+    collectFailed: body?.collectFailed === true,
+    barCollectFailed: body?.barCollectFailed === true,
+  };
 }
 
 /**
  * Owner: reopens a day through `DELETE /api/collections`, which also gives
- * the day's Game Club collections back to the till. Resolves to the HTTP
+ * the day's collections, the bar's included, back to their tills. Resolves to the HTTP
  * status and, on success, whole sums by method: what went back (`returned`),
  * what stayed collected because that money was already spent (`kept`), what
  * stayed for another reason (`failed`), and whether the day's collections

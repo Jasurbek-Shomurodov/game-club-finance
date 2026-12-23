@@ -52,7 +52,9 @@ describe('collectedWithdrawalDate', () => {
 describe('collectedWithdrawalLines', () => {
   it('offers the bar only from the day its collected money starts', () => {
     expect(collectedWithdrawalLines(['cash', 'card'], '2026-12-12')).toEqual(['cash', 'card', 'bar']);
-    expect(collectedWithdrawalLines(['cash'], '2026-06-30')).toEqual(['cash']);
+    // 1 December 2026 (230): a month before it takes the bar's money from month profit only.
+    expect(collectedWithdrawalLines(['cash'], '2026-12-01')).toEqual(['cash', 'bar']);
+    expect(collectedWithdrawalLines(['cash'], '2026-11-30')).toEqual(['cash']);
     expect(collectedWithdrawalLines(['cash'], null)).toEqual(['cash']);
   });
 });
@@ -216,41 +218,41 @@ describe('monthProfitOutsideCollected', () => {
 });
 
 describe('barCollectedShareForMonth', () => {
-  const left = { '2026-10': 5_000_000, '2026-11': 3_000_000, '2026-12': 2_000_000 };
+  const left = { '2026-12': 5_000_000, '2027-01': 3_000_000, '2027-02': 2_000_000 };
   const share = (month: string, heldToday: number, takeableByMonth: Record<string, number>, barLeftByMonth: Record<string, number> = left) => (
     barCollectedShareForMonth({ barLeftByMonth, takeableByMonth, heldToday, month })
   );
 
   it('counts the running collected bar money once, oldest month first', () => {
-    // 5 000 000 collected in October and still held: October holds it all; November and December keep their bar profit.
-    const takeable = { '2026-10': 5_000_000, '2026-11': 5_000_000, '2026-12': 5_000_000 };
-    expect(share('2026-10', 5_000_000, takeable)).toBe(5_000_000);
-    expect(share('2026-11', 5_000_000, takeable)).toBe(0);
-    expect(share('2026-12', 5_000_000, takeable)).toBe(0);
+    // 5 000 000 collected in December and still held: December holds it all; January and February keep their bar profit.
+    const takeable = { '2026-12': 5_000_000, '2027-01': 5_000_000, '2027-02': 5_000_000 };
+    expect(share('2026-12', 5_000_000, takeable)).toBe(5_000_000);
+    expect(share('2027-01', 5_000_000, takeable)).toBe(0);
+    expect(share('2027-02', 5_000_000, takeable)).toBe(0);
   });
 
   it('spills what an older month cannot hold into the next, never past what is left', () => {
-    const takeable = { '2026-10': 6_500_000, '2026-11': 6_500_000, '2026-12': 20_000_000 };
-    expect(share('2026-11', 6_500_000, takeable)).toBe(1_500_000);
-    expect(share('2026-12', 20_000_000, takeable)).toBe(2_000_000);
+    const takeable = { '2026-12': 6_500_000, '2027-01': 6_500_000, '2027-02': 20_000_000 };
+    expect(share('2027-01', 6_500_000, takeable)).toBe(1_500_000);
+    expect(share('2027-02', 20_000_000, takeable)).toBe(2_000_000);
   });
 
   it('never gives a month more than it could take from Collected (held from its own day on)', () => {
-    // [qa 2026-12-12] October 2 000 000, November 1 000 000, December 3 000 000 left; 3 000 000 collected on 10 December.
-    const qaLeft = { '2026-10': 2_000_000, '2026-11': 1_000_000, '2026-12': 3_000_000 };
-    const takeable = { '2026-10': 0, '2026-11': 0, '2026-12': 3_000_000 };
-    expect(share('2026-10', 3_000_000, takeable, qaLeft)).toBe(0);
-    expect(share('2026-11', 3_000_000, takeable, qaLeft)).toBe(0);
-    expect(share('2026-12', 3_000_000, takeable, qaLeft)).toBe(3_000_000);
+    // [qa 2026-12-12] December 2 000 000, January 1 000 000, February 3 000 000 left; 3 000 000 collected on 10 February.
+    const qaLeft = { '2026-12': 2_000_000, '2027-01': 1_000_000, '2027-02': 3_000_000 };
+    const takeable = { '2026-12': 0, '2027-01': 0, '2027-02': 3_000_000 };
+    expect(share('2026-12', 3_000_000, takeable, qaLeft)).toBe(0);
+    expect(share('2027-01', 3_000_000, takeable, qaLeft)).toBe(0);
+    expect(share('2027-02', 3_000_000, takeable, qaLeft)).toBe(3_000_000);
     // A month missing from the takeable reads takes nothing.
-    expect(share('2026-10', 3_000_000, {}, qaLeft)).toBe(0);
+    expect(share('2026-12', 3_000_000, {}, qaLeft)).toBe(0);
   });
 
   it('skips negative months and months before bar money can be collected', () => {
-    const takeable = { '2026-06': 9_000_000, '2026-10': 1_000_000, '2026-11': 1_000_000 };
-    expect(share('2026-11', 1_000_000, takeable, { '2026-06': 9_000_000, '2026-10': -400_000, '2026-11': 3_000_000 })).toBe(1_000_000);
-    expect(share('2026-06', 9_000_000, takeable, { '2026-06': 9_000_000 })).toBe(0);
-    expect(share('2026-12', 1_000_000, {}, {})).toBe(0);
+    const takeable = { '2026-11': 9_000_000, '2026-12': 1_000_000, '2027-01': 1_000_000 };
+    expect(share('2027-01', 1_000_000, takeable, { '2026-11': 9_000_000, '2026-12': -400_000, '2027-01': 3_000_000 })).toBe(1_000_000);
+    expect(share('2026-11', 9_000_000, takeable, { '2026-11': 9_000_000 })).toBe(0);
+    expect(share('2027-02', 1_000_000, {}, {})).toBe(0);
   });
 });
 
@@ -330,35 +332,39 @@ describe('[qa 2026-12-12] Month profit, the Game Club card and the breakdown say
 // [qa 2026-12-12] The bar's running collected balance is shared oldest month first, each month
 // never counting more than it could take from Collected.
 describe('barShareReadDates', () => {
-  it('reads every earlier month\'s withdrawal day from July 2026, and today for a past month', () => {
-    expect(barShareReadDates('2026-10', '2026-12-13')).toEqual({
-      months: [{ month: '2026-07', date: '2026-07-31' }, { month: '2026-08', date: '2026-08-31' }, { month: '2026-09', date: '2026-09-30' }],
-      today: '2026-12-13',
+  it('reads every earlier month\'s withdrawal day from December 2026, and today for a past month', () => {
+    expect(barShareReadDates('2027-03', '2027-05-13')).toEqual({
+      months: [{ month: '2026-12', date: '2026-12-31' }, { month: '2027-01', date: '2027-01-31' }, { month: '2027-02', date: '2027-02-28' }],
+      today: '2027-05-13',
     });
-    expect(barShareReadDates('2026-12', '2026-12-13').months.map(({ month }) => month)).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
-    expect(barShareReadDates('2026-12', '2026-12-13').today).toBeNull();
-    expect(barShareReadDates('2027-02', '2027-02-01').months.slice(-2)).toEqual([{ month: '2026-12', date: '2026-12-31' }, { month: '2027-01', date: '2027-01-31' }]);
+    expect(barShareReadDates('2027-05', '2027-05-13').months.map(({ month }) => month)).toEqual(['2026-12', '2027-01', '2027-02', '2027-03', '2027-04']);
+    expect(barShareReadDates('2027-05', '2027-05-13').today).toBeNull();
+    expect(barShareReadDates('2028-02', '2028-02-01').months.slice(-2)).toEqual([{ month: '2027-12', date: '2027-12-31' }, { month: '2028-01', date: '2028-01-31' }]);
+  });
+
+  it('asks nothing for the months before December 2026, which could never hold collected bar money (230)', () => {
+    for (const month of ['2026-07', '2026-10', '2026-11']) expect(barShareReadDates(month, '2026-12-23')).toEqual({ months: [], today: null });
   });
 
   it('reads nothing for the first month on its own day, a month before bar money can be collected, or a later month', () => {
-    expect(barShareReadDates('2026-07', '2026-07-20')).toEqual({ months: [], today: null });
-    expect(barShareReadDates('2026-06', '2026-12-13')).toEqual({ months: [], today: null });
-    expect(barShareReadDates('2027-01', '2026-12-13')).toEqual({ months: [], today: null });
+    expect(barShareReadDates('2026-12', '2026-12-20')).toEqual({ months: [], today: null });
+    expect(barShareReadDates('2026-11', '2027-02-13')).toEqual({ months: [], today: null });
+    expect(barShareReadDates('2027-03', '2027-02-13')).toEqual({ months: [], today: null });
   });
 });
 
 describe('collectedHeldForMonth', () => {
-  type Month = '2026-10' | '2026-11' | '2026-12';
-  const MONTHS: readonly Month[] = ['2026-10', '2026-11', '2026-12'];
+  type Month = '2026-12' | '2027-01' | '2027-02';
+  const MONTHS: readonly Month[] = ['2026-12', '2027-01', '2027-02'];
   /**
    * The page's figures for one month: `held[M]` is the collected bar money held from M's own
-   * withdrawal day on (its own read; today's for December), `heldToday` today's balance.
+   * withdrawal day on (its own read; today's for February), `heldToday` today's balance.
    */
   const pageFor = (state: { barLeft: Record<Month, number>; held: Record<Month, number>; heldToday: number }, month: Month) => {
     const earlier = MONTHS.filter((key) => key < month);
     const barReads = {
       takeableByMonth: Object.fromEntries(earlier.map((key) => [key, state.held[key]])),
-      heldToday: month === '2026-12' ? null : state.heldToday,
+      heldToday: month === '2027-02' ? null : state.heldToday,
     };
     const held = collectedHeldForMonth({ onDay: { ...NOTHING_COLLECTED, bar: state.held[month] }, barReads, barLeftByMonth: state.barLeft, month });
     const outside = monthProfitOutsideCollected({ gameClub: 0, bar: state.barLeft[month], methods: null, held });
@@ -374,79 +380,85 @@ describe('collectedHeldForMonth', () => {
     expect(outsideTotal + sharesTotal).toBe(leftTotal);
   };
 
-  // October 2 000 000, November 1 000 000 and December 3 000 000 of bar profit left; 3 000 000 collected on 10 December.
-  const qa = { barLeft: { '2026-10': 2_000_000, '2026-11': 1_000_000, '2026-12': 3_000_000 }, held: { '2026-10': 0, '2026-11': 0, '2026-12': 3_000_000 }, heldToday: 3_000_000 };
+  // December 2 000 000, January 1 000 000 and February 3 000 000 of bar profit left; 3 000 000 collected on 10 February.
+  const qa = { barLeft: { '2026-12': 2_000_000, '2027-01': 1_000_000, '2027-02': 3_000_000 }, held: { '2026-12': 0, '2027-01': 0, '2027-02': 3_000_000 }, heldToday: 3_000_000 };
 
-  it('[qa 2026-12-12] money collected in December belongs to December: October and November keep their month profit', () => {
-    expect(pageFor(qa, '2026-10')).toEqual({ share: 0, fromProfit: 2_000_000, fromCollected: 0 });
-    expect(pageFor(qa, '2026-11')).toEqual({ share: 0, fromProfit: 1_000_000, fromCollected: 0 });
-    // December: 0 from month profit, the 3 000 000 in Collected (the database's own limit).
-    expect(pageFor(qa, '2026-12')).toEqual({ share: 3_000_000, fromProfit: 0, fromCollected: 3_000_000 });
+  it('[qa 2026-12-12] money collected in February belongs to February: December and January keep their month profit', () => {
+    expect(pageFor(qa, '2026-12')).toEqual({ share: 0, fromProfit: 2_000_000, fromCollected: 0 });
+    expect(pageFor(qa, '2027-01')).toEqual({ share: 0, fromProfit: 1_000_000, fromCollected: 0 });
+    // February: 0 from month profit, the 3 000 000 in Collected (the database's own limit).
+    expect(pageFor(qa, '2027-02')).toEqual({ share: 3_000_000, fromProfit: 0, fromCollected: 3_000_000 });
     expectConserved(qa);
   });
 
-  it('[qa 2026-12-12] after December takes the 3 000 000 from Collected every month shows what is left', () => {
-    const after = { barLeft: { ...qa.barLeft, '2026-12': 0 }, held: { '2026-10': 0, '2026-11': 0, '2026-12': 0 }, heldToday: 0 };
-    expect(pageFor(after, '2026-10')).toEqual({ share: 0, fromProfit: 2_000_000, fromCollected: 0 });
-    expect(pageFor(after, '2026-11')).toEqual({ share: 0, fromProfit: 1_000_000, fromCollected: 0 });
-    expect(pageFor(after, '2026-12')).toEqual({ share: 0, fromProfit: 0, fromCollected: 0 });
+  it('[qa 2026-12-12] after February takes the 3 000 000 from Collected every month shows what is left', () => {
+    const after = { barLeft: { ...qa.barLeft, '2027-02': 0 }, held: { '2026-12': 0, '2027-01': 0, '2027-02': 0 }, heldToday: 0 };
+    expect(pageFor(after, '2026-12')).toEqual({ share: 0, fromProfit: 2_000_000, fromCollected: 0 });
+    expect(pageFor(after, '2027-01')).toEqual({ share: 0, fromProfit: 1_000_000, fromCollected: 0 });
+    expect(pageFor(after, '2027-02')).toEqual({ share: 0, fromProfit: 0, fromCollected: 0 });
     expectConserved(after);
   });
 
-  it('money collected in October and still held is October\'s; later months do not count it again', () => {
-    const state = { barLeft: qa.barLeft, held: { '2026-10': 2_000_000, '2026-11': 2_000_000, '2026-12': 2_000_000 }, heldToday: 2_000_000 };
-    expect(pageFor(state, '2026-10')).toMatchObject({ share: 2_000_000, fromProfit: 0, fromCollected: 2_000_000 });
-    expect(pageFor(state, '2026-11')).toMatchObject({ share: 0, fromProfit: 1_000_000 });
-    expect(pageFor(state, '2026-12')).toMatchObject({ share: 0, fromProfit: 3_000_000 });
+  it('money collected in December and still held is December\'s; later months do not count it again', () => {
+    const state = { barLeft: qa.barLeft, held: { '2026-12': 2_000_000, '2027-01': 2_000_000, '2027-02': 2_000_000 }, heldToday: 2_000_000 };
+    expect(pageFor(state, '2026-12')).toMatchObject({ share: 2_000_000, fromProfit: 0, fromCollected: 2_000_000 });
+    expect(pageFor(state, '2027-01')).toMatchObject({ share: 0, fromProfit: 1_000_000 });
+    expect(pageFor(state, '2027-02')).toMatchObject({ share: 0, fromProfit: 3_000_000 });
     expectConserved(state);
   });
 
-  it('money collected in October and more in December: each month counts its own', () => {
-    // 2 000 000 collected in October, 1 500 000 more on 10 December.
-    const state = { barLeft: qa.barLeft, held: { '2026-10': 2_000_000, '2026-11': 2_000_000, '2026-12': 3_500_000 }, heldToday: 3_500_000 };
-    expect(pageFor(state, '2026-10').share).toBe(2_000_000);
-    expect(pageFor(state, '2026-11').share).toBe(0);
-    expect(pageFor(state, '2026-12').share).toBe(1_500_000);
+  it('money collected in December and more in February: each month counts its own', () => {
+    // 2 000 000 collected in December, 1 500 000 more on 10 February.
+    const state = { barLeft: qa.barLeft, held: { '2026-12': 2_000_000, '2027-01': 2_000_000, '2027-02': 3_500_000 }, heldToday: 3_500_000 };
+    expect(pageFor(state, '2026-12').share).toBe(2_000_000);
+    expect(pageFor(state, '2027-01').share).toBe(0);
+    expect(pageFor(state, '2027-02').share).toBe(1_500_000);
     expectConserved(state);
   });
 
-  it('part of it taken: December took 1 000 000 of October\'s collected money from Collected', () => {
-    // Held from every day on is now 1 000 000; December has 2 000 000 left.
-    const state = { barLeft: { ...qa.barLeft, '2026-12': 2_000_000 }, held: { '2026-10': 1_000_000, '2026-11': 1_000_000, '2026-12': 1_000_000 }, heldToday: 1_000_000 };
-    expect(pageFor(state, '2026-10')).toMatchObject({ share: 1_000_000, fromProfit: 1_000_000 });
-    expect(pageFor(state, '2026-11')).toMatchObject({ share: 0, fromProfit: 1_000_000 });
-    expect(pageFor(state, '2026-12')).toMatchObject({ share: 0, fromProfit: 2_000_000 });
+  it('part of it taken: February took 1 000 000 of December\'s collected money from Collected', () => {
+    // Held from every day on is now 1 000 000; February has 2 000 000 left.
+    const state = { barLeft: { ...qa.barLeft, '2027-02': 2_000_000 }, held: { '2026-12': 1_000_000, '2027-01': 1_000_000, '2027-02': 1_000_000 }, heldToday: 1_000_000 };
+    expect(pageFor(state, '2026-12')).toMatchObject({ share: 1_000_000, fromProfit: 1_000_000 });
+    expect(pageFor(state, '2027-01')).toMatchObject({ share: 0, fromProfit: 1_000_000 });
+    expect(pageFor(state, '2027-02')).toMatchObject({ share: 0, fromProfit: 2_000_000 });
     expectConserved(state);
   });
 
   it('a month whose bar left is smaller than its takeable passes the rest to the next month', () => {
-    const state = { barLeft: { '2026-10': 500_000, '2026-11': 1_000_000, '2026-12': 3_000_000 }, held: { '2026-10': 2_000_000, '2026-11': 2_000_000, '2026-12': 2_000_000 }, heldToday: 2_000_000 };
-    expect(pageFor(state, '2026-10').share).toBe(500_000);
-    expect(pageFor(state, '2026-11').share).toBe(1_000_000);
+    const state = { barLeft: { '2026-12': 500_000, '2027-01': 1_000_000, '2027-02': 3_000_000 }, held: { '2026-12': 2_000_000, '2027-01': 2_000_000, '2027-02': 2_000_000 }, heldToday: 2_000_000 };
     expect(pageFor(state, '2026-12').share).toBe(500_000);
+    expect(pageFor(state, '2027-01').share).toBe(1_000_000);
+    expect(pageFor(state, '2027-02').share).toBe(500_000);
     expectConserved(state);
   });
 
   it('a month with a negative bar left takes nothing and passes it all on', () => {
-    const state = { barLeft: { '2026-10': -400_000, '2026-11': 3_000_000, '2026-12': 0 }, held: { '2026-10': 1_000_000, '2026-11': 1_000_000, '2026-12': 1_000_000 }, heldToday: 1_000_000 };
-    expect(pageFor(state, '2026-10')).toMatchObject({ share: 0, fromProfit: 0 });
-    expect(pageFor(state, '2026-11')).toMatchObject({ share: 1_000_000, fromProfit: 2_000_000 });
-    expect(pageFor(state, '2026-12').share).toBe(0);
+    const state = { barLeft: { '2026-12': -400_000, '2027-01': 3_000_000, '2027-02': 0 }, held: { '2026-12': 1_000_000, '2027-01': 1_000_000, '2027-02': 1_000_000 }, heldToday: 1_000_000 };
+    expect(pageFor(state, '2026-12')).toMatchObject({ share: 0, fromProfit: 0 });
+    expect(pageFor(state, '2027-01')).toMatchObject({ share: 1_000_000, fromProfit: 2_000_000 });
+    expect(pageFor(state, '2027-02').share).toBe(0);
     expectConserved(state);
   });
 
   it('a month before bar money can be collected has no share', () => {
-    expect(collectedHeldForMonth({ onDay: { ...NOTHING_COLLECTED, bar: 0 }, barReads: { takeableByMonth: {}, heldToday: 4_000_000 }, barLeftByMonth: { '2026-06': 9_000_000 }, month: '2026-06' })?.bar).toBe(0);
+    expect(collectedHeldForMonth({ onDay: { ...NOTHING_COLLECTED, bar: 0 }, barReads: { takeableByMonth: {}, heldToday: 4_000_000 }, barLeftByMonth: { '2026-11': 9_000_000 }, month: '2026-11' })?.bar).toBe(0);
+  });
+
+  it('offers a month before December 2026 its whole bar left from month profit and nothing from collected (230)', () => {
+    const held = collectedHeldForMonth({ onDay: NOTHING_COLLECTED, barReads: { takeableByMonth: {}, heldToday: 3_117_348 }, barLeftByMonth: { '2026-11': 9_000_000 }, month: '2026-11' });
+    expect(monthProfitOutsideCollected({ gameClub: 0, bar: 9_000_000, methods: null, held })?.bar).toBe(9_000_000);
+    expect(collectedWithdrawalLines(['cash'], collectedWithdrawalDate('2026-11', '2026-12-23'))).toEqual(['cash']);
   });
 
   it('keeps each Game Club method as read on the month\'s own day', () => {
-    expect(collectedHeldForMonth({ onDay: { ...NOTHING_COLLECTED, cash: 50_000 }, barReads: { takeableByMonth: {}, heldToday: 3_000_000 }, barLeftByMonth: qa.barLeft, month: '2026-10' }))
+    expect(collectedHeldForMonth({ onDay: { ...NOTHING_COLLECTED, cash: 50_000 }, barReads: { takeableByMonth: {}, heldToday: 3_000_000 }, barLeftByMonth: qa.barLeft, month: '2026-12' }))
       .toEqual({ ...NOTHING_COLLECTED, cash: 50_000, bar: 0 });
   });
 
   it('is unknown while the month\'s own read or the bar share\'s reads are unknown', () => {
-    expect(collectedHeldForMonth({ onDay: null, barReads: { takeableByMonth: {}, heldToday: null }, barLeftByMonth: qa.barLeft, month: '2026-10' })).toBeNull();
-    expect(collectedHeldForMonth({ onDay: NOTHING_COLLECTED, barReads: null, barLeftByMonth: qa.barLeft, month: '2026-10' })).toBeNull();
+    expect(collectedHeldForMonth({ onDay: null, barReads: { takeableByMonth: {}, heldToday: null }, barLeftByMonth: qa.barLeft, month: '2026-12' })).toBeNull();
+    expect(collectedHeldForMonth({ onDay: NOTHING_COLLECTED, barReads: null, barLeftByMonth: qa.barLeft, month: '2026-12' })).toBeNull();
   });
 });
 
