@@ -178,10 +178,8 @@ function EmployeeCard({
             : formatPercentShare(0, locale, 2)],
           ...(summary?.deactivatesOn ? [[t('deactivatesOn'), formatDateOnly(summary.deactivatesOn, locale)]] : []),
           ...(summary?.deactivatedFrom ? [[t('deactivatedFrom'), formatDateOnly(summary.deactivatedFrom, locale)]] : []),
-          // Earned and Paid sit on the "Paid of earned" bar below, not as rows of their own.
-          // What earlier months left (owed, or a negative advance) is part of the balance below, so the
-          // card's figures add up on the card (SAL-R80): the modal's row, same value and sign.
-          ...(carried !== 0 ? [[t('breakdownCarried'), signed(carried)]] : []),
+          // Earned and Paid sit on the "Paid of earned" bar below, and what earlier months carried in
+          // is in the balance popup (SAL-R80), not rows of their own.
         ].map(([label, value]) => (
           <div key={label} className="flex items-center justify-between gap-4 py-1.5">
             <dt className="shrink-0 text-gray-500">{label}</dt>

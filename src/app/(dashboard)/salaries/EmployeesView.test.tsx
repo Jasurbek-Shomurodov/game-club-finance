@@ -53,24 +53,19 @@ function cardRows(html: string): Map<string, string> {
   return new Map([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([^<]*)<\/dd>/g)].map(([, label, value]) => [label, value]));
 }
 
-describe('the employee card shows what earlier months carried in (SAL-R80)', () => {
-  it('lists the carried amount, with earned and paid on the bar, so earned − paid + carried is the balance shown', () => {
+describe('the employee card leaves what earlier months carried in to the balance modal (SAL-R80)', () => {
+  it('shows paid / earned on the bar and the balance that includes the carried amount, with no carried row', () => {
     const html = render(1_610_458);
     const rows = cardRows(html);
     expect(rows.has('Earned · December 2026')).toBe(false);
     expect(rows.has('Paid · December 2026')).toBe(false);
+    expect(html).not.toContain(messages.salaries.breakdownCarried);
     expect(html).toContain(`${formatCurrency(1_100_000)} / ${uzs(1_923_193)}`);
-    expect(rows.get(messages.salaries.breakdownCarried)).toBe(uzs(1_610_458));
     expect(1_923_193 - 1_100_000 + 1_610_458).toBe(2_433_651);
     expect(html).toContain(formatCurrency(2_433_651));
   });
 
-  it('shows a carried advance with a minus, as the balance modal does', () => {
-    const rows = cardRows(render(-300_000));
-    expect(rows.get(messages.salaries.breakdownCarried)).toBe(`−${uzs(300_000)}`);
-  });
-
-  it('leaves the row out when nothing was carried', () => {
-    expect(render(0)).not.toContain(messages.salaries.breakdownCarried);
+  it('has no carried row for a carried advance either', () => {
+    expect(render(-300_000)).not.toContain(messages.salaries.breakdownCarried);
   });
 });
