@@ -171,7 +171,11 @@ skips that club for the rest of the business date unless `--resend` is given.
    `"posted": true` on that entry in `replies-<orgId>.json`. Only posted
    replies count as sent in the report; a reply left unposted shows as
    "Ошибка ответа".
-9. **`npm run yandex:sync -- report --dry-run`**, look at the PNGs, then
+9. **Not sent for the Pixel clubs since 23 Dec 2026**: the owner stopped the
+   Yandex "AI bot" image in the club groups, because review results go to the
+   shared Pixel Gaming group (the daily battle image). Do not run
+   `report --confirm-send` for them; `report --dry-run` still draws the PNGs.
+   How it worked: **`npm run yandex:sync -- report --dry-run`**, look at the PNGs, then
    **`report --confirm-send`**. Each club with a Telegram group
    (`targetChatId`) gets one image: the Google "AI bot" layout titled
    "Яндекс Карты", with the card's rating, review count, replies sent and
