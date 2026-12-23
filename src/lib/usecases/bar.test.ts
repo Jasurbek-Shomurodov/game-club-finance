@@ -106,6 +106,38 @@ describe('loadBarSummary', () => {
     ]);
   });
 
+  it('gives the bar money taken: only bar collections dated in the period, its first and last day included', async () => {
+    reads.moves.mockResolvedValue([
+      move({ kind: 'collect', date: '2026-11-30', amount: 1 }),
+      move({ kind: 'collect', date: '2026-12-01', amount: 200_000 }),
+      move({ kind: 'collect', date: '2026-12-31', amount: 300_000 }),
+      move({ kind: 'collect', date: '2027-01-01', amount: 2 }),
+      move({ kind: 'collect', date: '2026-12-05', method: 'cash', amount: 900_000 }),
+      move({ kind: 'expense', date: '2026-12-06', amount: -40_000 }),
+      move({ kind: 'reserve', date: '2026-12-07', amount: -50_000 }),
+      move({ kind: 'withdrawal', date: '2026-12-08', amount: -60_000 }),
+    ]);
+    expect((await loadBarSummary(db, CLUB, RANGE, TODAY)).taken).toBe(500_000);
+    // One read of the moves serves both what was taken and the bridge.
+    expect(reads.moves).toHaveBeenCalledTimes(1);
+    reads.moves.mockResolvedValue([]);
+    expect((await loadBarSummary(db, CLUB, RANGE, TODAY)).taken).toBe(0);
+  });
+
+  it('gives what was taken as unknown, never 0, when collected money cannot be read, and still the period and the till', async () => {
+    reads.moves.mockRejectedValue(new Error('moves failed'));
+    expect(await loadBarSummary(db, CLUB, RANGE, TODAY)).toMatchObject({ taken: null, tillNow: 2_553_353, period: { moneyLeft: 1_489_862 } });
+  });
+
+  it("skips the bridge's reads when the page does not show it, every other figure the same", async () => {
+    const withBridge = await loadBarSummary(db, CLUB, RANGE, TODAY);
+    reads.flows.mockClear();
+    const without = await loadBarSummary(db, CLUB, RANGE, TODAY, { tillBridge: false });
+    expect(reads.flows).not.toHaveBeenCalled();
+    expect(without).toEqual({ ...withBridge, tillBridge: null });
+    expect(without.taken).toBe(1_500_000);
+  });
+
   it('explains a month with collected money paying stock and a deposit, an owner withdrawal and an expense dated after today', async () => {
     // December: 1 000 000 of the stock and a 40 000 deposit paid from collected bar money, 100 000 put into the
     // reserve from the till, 200 000 taken by the owner on 2 December, a 25 000 bar expense dated 20 December.

@@ -224,8 +224,16 @@ Both rules date a reserve move by its entry date (get_reserve_moves since
 162, the till since 204), so the reserve has no line: the till's reserve
 moves plus what collected money deposited must equal the period's, as its
 sales and its spending (less what collected money paid) must match the
-period's own rows; when they do not (a write between reads, rows the member
-cannot see) the bridge is null rather than a guess.
+period's own rows, and its collections the period's bar collections in
+collected money's moves; when they do not (a write between reads, rows the
+member cannot see) the bridge is null rather than a guess.
+
+Bar money taken in a period is `barMoneyTaken` (`collectedMoney.ts`): the bar
+collections dated in it, not what they paid for since. It is `loadBarSummary`'s
+`taken` (null when collected money cannot be read, never 0), the bridge's
+`collected` line and the Collected page's own bar figure. Collected's "Bar for
+{period}" card (COL-R69) calls `loadBarSummary` with `tillBridge: false`, which
+only skips the bridge's reads.
 
 Rounding: the ledger lines (periodLeft, collectedPaid, withdrawals,
 collected) always equal their ledger. What is left under one sum

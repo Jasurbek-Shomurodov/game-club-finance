@@ -1648,6 +1648,11 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(withCollector.getByRole('button', { name: 'Pay an expense' })).toBeEnabled();
   await expect(withCollector.getByRole('button', { name: 'Move to reserve' })).toBeEnabled();
   await expect(page.getByRole('table').filter({ hasText: 'Collected by' })).toContainText(uzs(2_370_000));
+  // The bar's own card for the month: what it sold and the stock bought, as Reports shows them.
+  const barCard = page.locator('section').filter({ hasText: 'Taken by the collector' }).first();
+  await expect(barCard).toContainText(uzs(expected.barSales));
+  await expect(barCard).toContainText(uzs(expected.stockPurchaseCost));
+  await expect(barCard).toContainText('Closing a day does not take bar cash.');
   // The card first, then the split bar's legend naming the same share.
   await expect(page.getByText('Paid from collected').first()).toBeVisible();
 
@@ -1667,6 +1672,9 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(withCollector).toContainText(uzs(barTill));
   await expect(withCollector).toContainText(uzs(1_470_000));
   await expect(withCollector).not.toContainText(uzs(1_470_000 + barTill));
+  // The bar card follows the collection: the till's cash is taken, so its note goes.
+  await expect(barCard.getByRole('button').filter({ hasText: 'Taken by the collector' })).toContainText(uzs(barTill));
+  await expect(barCard).not.toContainText('Closing a day does not take bar cash.');
   const barRows = await (await restAs(accounts.owner, 'GET', `money_collections?select=amount&club_id=eq.${clubs.arcade.id}&payment_method=eq.bar`)).json();
   expect(barRows).toEqual([{ amount: barTill }]);
 

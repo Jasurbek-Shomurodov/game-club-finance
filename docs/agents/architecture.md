@@ -283,7 +283,7 @@ left and the bridge from profit to money left (`docs/agents/domain-finance.md`,
 days), the bar money details' days, Financial Analysis' days and flows, the
 Telegram figures, the owner bot, the assistant and the owner profit fallback
 take their bar figures from it. `src/lib/usecases/bar.ts` (`loadBarSummary`,
-`loadBarTillNow`) loads a period's summary and "In the bar till now"
+`loadBarTillNow`) loads a period's summary, the bar money taken in it and "In the bar till now"
 (re-exported from `moneyWhereabouts.ts` for Reports' reads).
 
 **Money details.** `src/lib/repositories/moneyDetails.ts` reads the rows

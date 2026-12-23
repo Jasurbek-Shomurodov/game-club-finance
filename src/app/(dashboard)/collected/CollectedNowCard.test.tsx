@@ -76,11 +76,11 @@ describe('CollectedNowCard', () => {
 });
 
 describe('CollectedSkeleton', () => {
-  it('draws the held-now card above the period', () => {
+  it("draws the held-now card, then the bar's, above the period", () => {
     const html = renderToStaticMarkup(
       <NextIntlClientProvider locale="en" messages={messages}><CollectedSkeleton /></NextIntlClientProvider>,
     );
-    // Five held-now tiles (the total, three methods and the bar), then the period's four totals.
-    expect(html.match(/\bh-16\b/g)?.length).toBe(5);
+    // Five held-now tiles (the total, three methods and the bar) and the bar's five for the period, then the period's four totals.
+    expect(html.match(/\bh-16\b/g)?.length).toBe(10);
   });
 });

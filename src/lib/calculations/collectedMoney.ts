@@ -196,6 +196,23 @@ export function collectedMovesWithin(
 }
 
 /**
+ * Bar money taken in a period: the bar collections dated in it, first and last
+ * day included. Not what they paid for since, what went into the reserve or
+ * what the owner took home. The one formula behind `loadBarSummary`'s `taken`
+ * and the till bridge's `collected` line; the Collected page's own summary
+ * (`summarizeCollectedMoneyThrough(...).collected.bar`) gives the same number.
+ */
+export function barMoneyTaken(
+  moves: readonly Pick<CollectedMoneyMove, 'kind' | 'method' | 'date' | 'amount'>[],
+  range: { from: string; to: string },
+): number {
+  return moves.reduce(
+    (sum, move) => (move.kind === 'collect' && isBarMove(move) && move.date >= range.from && move.date <= range.to ? sum + move.amount : sum),
+    0,
+  );
+}
+
+/**
  * A period's collected money, as Reports shows it: what was collected, spent
  * and moved to the reserve, and the collections, count only moves dated
  * within the period, but `held` is what is left on its last day

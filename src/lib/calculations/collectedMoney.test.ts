@@ -4,6 +4,7 @@ import {
   BAR_COLLECTED_START,
   adminHolds,
   barCollectable,
+  barMoneyTaken,
   buildCollectedLedger,
   collectBarTill,
   COLLECTED_TAKEN_KEY,
@@ -45,6 +46,31 @@ const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({
   createdBy: 'u1',
   createdAt: '2026-11-03T10:00:00Z',
   ...values,
+});
+
+describe('barMoneyTaken', () => {
+  const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
+  const moves = [
+    move({ id: 'b0', date: '2026-10-31', method: 'bar', amount: 1 }),
+    move({ id: 'b1', date: '2026-11-01', method: 'bar', amount: 300_000 }),
+    // One save that took Game Club cash and the bar's: only the bar's part counts.
+    move({ id: 'b2', date: '2026-11-30', method: 'bar', amount: 200_000 }),
+    move({ id: 'b2', date: '2026-11-30', method: 'cash', amount: 900_000 }),
+    move({ id: 'b3', date: '2026-12-01', method: 'bar', amount: 2 }),
+    move({ kind: 'expense', id: 'e1', date: '2026-11-10', method: 'bar', amount: -40_000 }),
+    move({ kind: 'reserve', id: 'v1', date: '2026-11-11', method: 'bar', amount: -50_000 }),
+    move({ kind: 'withdrawal', id: 'w1', date: '2026-11-12', method: 'bar', amount: -60_000 }),
+  ];
+
+  it('counts only bar collections, the first and last day included, not what was paid, reserved or taken home from them', () => {
+    expect(barMoneyTaken(moves, NOVEMBER)).toBe(500_000);
+    expect(barMoneyTaken([], NOVEMBER)).toBe(0);
+  });
+
+  it("is the Collected page's own collected bar figure", () => {
+    expect(barMoneyTaken(moves, NOVEMBER)).toBe(summarizeCollectedMoneyThrough(moves, NOVEMBER).collected.bar);
+    expect(barMoneyTaken(moves, NOVEMBER)).toBe(summarizeCollectedMoney(collectedMovesWithin(moves, NOVEMBER)).collected.bar);
+  });
 });
 
 describe('summarizeCollectedMoney', () => {

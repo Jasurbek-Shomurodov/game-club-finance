@@ -1,6 +1,6 @@
 import { buildBarSummary, type BarSummary, type BarSummaryInput } from './barSummary';
 import type { BarTillFlows } from './barTillBreakdown';
-import { BAR_BALANCE_START, type CollectedMoneyMove } from './collectedMoney';
+import { BAR_BALANCE_START, barMoneyTaken, type CollectedMoneyMove } from './collectedMoney';
 
 /**
  * From a period's "Bar left for {period}" to "In the bar till now"
@@ -24,7 +24,8 @@ import { BAR_BALANCE_START, type CollectedMoneyMove } from './collectedMoney';
  *
  * Both rules date a reserve move by its entry date, so the reserve differs
  * only by what collected money deposited; the bridge checks that, as it
- * checks sales and spending, and is not shown when the reads disagree.
+ * checks sales, spending and what was collected (`barMoneyTaken`), and is not
+ * shown when the reads disagree.
  *
  * Read against each other, the till now is:
  *
@@ -101,7 +102,7 @@ export interface BarTillBridgeInput extends BarTillBridgePeriod {
   end: BarTillFlows;
   /** The till's flows through today. */
   now: BarTillFlows;
-  /** Collected money's moves of the period (get_collected_money_moves); only the bar's expense and reserve moves count. */
+  /** Collected money's moves of the period (get_collected_money_moves); only the bar's collections, expenses and reserve moves count. */
   collectedMoves: readonly BarTillBridgeMove[];
   /** "In the bar till now" (`loadBarTillNow`). */
   tillNow: number;
@@ -152,7 +153,7 @@ const shownSums = (tiyin: number) => {
 
 /**
  * The two rules share sales, stock bought, the bar expenses bar money paid and
- * the reserve moves; the ledgers behind the two reads must agree on them (to
+ * the reserve moves, and the till and collected money the bar collections; the ledgers behind the two reads must agree on them (to
  * within the rounding of the period's figures, two tiyin). They differ when
  * one read saw a row the other did not (a row the member cannot read, a write
  * between the reads); the bridge is then not shown rather than explained wrongly.
@@ -184,13 +185,15 @@ export function buildBarTillBridge(input: BarTillBridgeInput): BarTillBridgeLine
   const expenses = end.expenses - before.expenses;
   const reserve = end.reserve - before.reserve;
   const withdrawals = end.withdrawals - before.withdrawals;
-  const collected = end.collected - before.collected;
+  const collected = barMoneyTaken(input.collectedMoves, { from: tillFrom, to });
 
-  // Both rules count the same sales, stock, expenses and reserve moves, less what collected money paid.
+  // Both rules count the same sales, stock, expenses and reserve moves, less what collected money paid,
+  // and what the till gave is what was collected.
   const misses = [
     inTill.sales - sales,
     inTill.purchases + inTill.paidByBar - purchases - expenses - collectedSpent,
     inTill.reserveNet - reserve - collectedReserve,
+    end.collected - before.collected - collected,
   ];
   if (misses.some((miss) => Math.abs(miss) > SHARED_TOLERANCE)) return null;
 

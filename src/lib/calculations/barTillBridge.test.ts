@@ -381,7 +381,10 @@ describe('buildBarTillBridge: the lines', () => {
   describe('the till in whole sums', () => {
     // November's bar left 434 000.10 (30 x 2 333.33 of stock), 100 000 collected: the till keeps whole sums.
     const period = buildBarSummary({ stockRows: [{ bar_income: 504_000, bar_cost: 0 }], purchaseRows: [{ date: '2026-11-03', quantity: 30, cost_price: 2_333.33 }] });
-    const november = { from: '2026-11-01', to: '2026-11-30', period, collectedMoves: [] };
+    const november = {
+      from: '2026-11-01', to: '2026-11-30', period,
+      collectedMoves: [{ kind: 'collect' as const, method: 'bar' as const, date: '2026-11-20', amount: 100_000 }],
+    };
 
     it('keeps the ledger lines exact and puts what is under one sum on what was in the till before', () => {
       expect(period.moneyLeft).toBe(434_000.1);
@@ -470,6 +473,12 @@ describe('buildBarTillBridge: the lines', () => {
     expect(buildBarTillBridge({ ...base, end: flows({ sales: 100_000, purchases: 10_000 }), now: flows({ sales: 100_000, purchases: 10_000 }) })).toBeNull();
     // A reserve deposit the period does not have.
     expect(buildBarTillBridge({ ...base, end: flows({ sales: 100_000, reserve: 10_000 }), now: flows({ sales: 100_000, reserve: 10_000 }) })).toBeNull();
+    // Bar cash the till gave that collected money's moves do not have, and the other way round.
+    expect(buildBarTillBridge({ ...base, end: flows({ sales: 100_000, collected: 10_000 }), now: flows({ sales: 100_000, collected: 10_000 }) })).toBeNull();
+    expect(buildBarTillBridge({
+      ...base, end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }),
+      collectedMoves: [{ kind: 'collect', method: 'bar', date: '2026-12-05', amount: 10_000 }],
+    })).toBeNull();
     expect(buildBarTillBridge({ ...base, from: '2026-12-15', end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }) })).toBeNull();
     expect(buildBarTillBridge({ ...base, end: flows({ sales: 100_000 }), now: flows({ sales: 100_000 }) })).toEqual([
       { key: 'periodLeft', amount: 100_000 },

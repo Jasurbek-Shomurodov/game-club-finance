@@ -8,7 +8,7 @@ import {
   type BarTillBridgePeriod,
 } from '@/lib/calculations/barTillBridge';
 import type { BarTillFlows } from '@/lib/calculations/barTillBreakdown';
-import { BAR_BALANCE_START, barCollectable } from '@/lib/calculations/collectedMoney';
+import { BAR_BALANCE_START, barCollectable, barMoneyTaken } from '@/lib/calculations/collectedMoney';
 import { addIsoDays } from '@/lib/calculations/reserveExplorer';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
@@ -18,8 +18,8 @@ import { fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
 
 /**
  * The bar's figures (docs/plans/one-bar-use-case.md): the one use case for
- * bar profit, bar left for the period and "In the bar till now", and the two
- * bridges between them. The period's rows come through the report rows reader
+ * bar profit, bar left for the period, bar money taken in it and "In the bar
+ * till now", and the two bridges between them. The period's rows come through the report rows reader
  * the Monthly Report reads (`loadFinanceReportRows`, its stock totals,
  * purchases and expenses) and the owner reserve's moves (`fetchReserveMoves`);
  * the figures through `buildBarSummary`. "In the bar till now" is its own
@@ -28,7 +28,8 @@ import { fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
  * page already has and the till, and reads only the till's flows on the days
  * around the period (`fetchBarTillBreakdown`, get_bar_till_breakdown) and what
  * collected money paid in it (`fetchCollectedMoneyMoves`); its lines through
- * `buildBarTillBridge`. The client is an argument, so the browser, the server,
+ * `buildBarTillBridge`. What was taken (`barMoneyTaken`) comes from the same
+ * collected money moves. The client is an argument, so the browser, the server,
  * the cron and the assistant call it the same way.
  */
 export type BarDb = SupabaseClient;
@@ -39,9 +40,15 @@ export interface ClubBarSummary {
   /** "In the bar till now" (`loadBarTillNow`); null when it cannot be read or the club has no bar activity. */
   tillNow: number | null;
   /**
+   * Bar money taken in the period: the bar collections dated in it
+   * (`barMoneyTaken`); null when they cannot be read, never a false 0.
+   */
+  taken: number | null;
+  /**
    * From the period's bar left to the till now (`buildBarTillBridge`), ending
    * in `tillNow`; null when the till is unknown, the period starts after
-   * today, the breakdown is missing (before migration 217) or a read fails.
+   * today, the breakdown is missing (before migration 217), a read fails or
+   * the caller did not ask for it (`tillBridge: false`).
    */
   tillBridge: BarTillBridgeLine[] | null;
 }
@@ -65,22 +72,29 @@ interface TillReads {
   before: BarTillFlows | null;
   end: BarTillFlows;
   now: BarTillFlows;
-  collectedMoves: BarTillBridgeMove[];
+  collectedMoves: readonly BarTillBridgeMove[];
 }
 
 /**
  * The till's flows through the day before the period, its last day and today,
  * and collected money's moves in the period. Null for a period starting after
- * today or before migration 217; rejects when a read fails.
+ * today or before migration 217; rejects when a read fails. `moves` are the
+ * period's moves when the caller already has them.
  */
-async function readTill(db: BarDb, clubId: string, { from, to }: { from: string; to: string }, today: string): Promise<TillReads | null> {
+async function readTill(
+  db: BarDb,
+  clubId: string,
+  { from, to }: { from: string; to: string },
+  today: string,
+  moves?: readonly BarTillBridgeMove[],
+): Promise<TillReads | null> {
   if (from > today) return null;
   const dayBefore = addIsoDays(from, -1);
   const [before, end, now, collectedMoves] = await Promise.all([
     dayBefore >= BAR_BALANCE_START ? fetchBarTillBreakdown(db, clubId, dayBefore) : Promise.resolve(null),
     to === today ? Promise.resolve(null) : fetchBarTillBreakdown(db, clubId, to),
     fetchBarTillBreakdown(db, clubId, today),
-    fetchCollectedMoneyMoves(db, clubId, from, to),
+    moves ?? fetchCollectedMoneyMoves(db, clubId, from, to),
   ]);
   if (!now || (to !== today && !end) || (dayBefore >= BAR_BALANCE_START && !before)) return null;
   return { before, end: end ?? now, now, collectedMoves };
@@ -91,40 +105,52 @@ async function readTill(db: BarDb, clubId: string, { from, to }: { from: string;
  * period's figures as the page already has them (the Dashboard's month, the
  * bar money details' range, `loadBarSummary`'s period) and "In the bar till
  * now" as `loadBarTillNow` read it. Reads only the till's flows around the
- * period and collected money's moves in it, never the period again. Null for
+ * period and collected money's moves in it (unless the caller has them,
+ * `collectedMoves`), never the period again. Null for
  * a period starting after today or before migration 217; rejects when a read
  * fails, so a failed read hides only the bridge.
  */
 export async function loadBarTillBridge(
   db: BarDb,
   clubId: string,
-  { range, period, inTill, tillNow }: BarTillBridgePeriod & { range: { from: string; to: string }; tillNow: number },
+  { range, period, inTill, tillNow, collectedMoves }: BarTillBridgePeriod & {
+    range: { from: string; to: string };
+    tillNow: number;
+    /** Collected money's moves of `range`, when already read. */
+    collectedMoves?: readonly BarTillBridgeMove[];
+  },
   businessToday: string,
 ): Promise<BarTillBridgeLine[] | null> {
-  const till = await readTill(db, clubId, range, businessToday);
+  const till = await readTill(db, clubId, range, businessToday, collectedMoves);
   if (!till) return null;
   return buildBarTillBridge({ from: range.from, to: range.to, today: businessToday, period, inTill, ...till, tillNow });
 }
 
 /**
- * The bar's figures for `{ from, to }`, the till today and the bridge between
- * them. A failed period read rejects; a failed till read gives `tillNow: null`
- * and a failed bridge read `tillBridge: null`, still with the period. The
- * bridge is `loadBarTillBridge` over the period read here.
+ * The bar's figures for `{ from, to }`, the bar money taken in it, the till
+ * today and the bridge between them. A failed period read rejects; a failed
+ * till read gives `tillNow: null`, a failed read of collected money's moves
+ * `taken: null` (and no bridge) and a failed bridge read `tillBridge: null`,
+ * still with the period. The bridge is `loadBarTillBridge` over the period
+ * read here; a page that does not show it passes `tillBridge: false`, which
+ * skips its reads and changes no other figure.
  */
 export async function loadBarSummary(
   db: BarDb,
   clubId: string,
   range: { from: string; to: string },
   businessToday: string,
+  { tillBridge: withTillBridge = true }: { tillBridge?: boolean } = {},
 ): Promise<ClubBarSummary> {
   const { from, to } = range;
-  const [rows, reserveMoves, shortageSalaryRows, tillNow] = await Promise.all([
+  const [rows, reserveMoves, shortageSalaryRows, tillNow, collectedMoves] = await Promise.all([
     loadFinanceReportRows(db, clubId, from, to, 'range'),
     fetchReserveMoves(db, clubId, from, to),
     // Shortages repaid from salary: in bar profit, never money left (shortage-charge-bar-cost-credit.md).
     fetchShortageSalaryRows(db, clubId, from, to),
     loadBarTillNow(db, clubId, businessToday),
+    // Unknown (null) when it fails: what was taken and the bridge are then left out, the period stays.
+    fetchCollectedMoneyMoves(db, clubId, from, to).catch(() => null),
   ]);
   if (!rows.data) throw new Error(rows.error?.message);
   const input = {
@@ -137,8 +163,8 @@ export async function loadBarSummary(
   const period = buildBarSummary(input);
   // The till starts on 1 July 2026: a period that starts earlier is read against it from that day.
   const inTill = barSummaryInTill(input);
-  const tillBridge = tillNow === null
+  const tillBridge = !withTillBridge || tillNow === null || collectedMoves === null
     ? null
-    : await loadBarTillBridge(db, clubId, { range, period, inTill, tillNow }, businessToday).catch(() => null);
-  return { period, tillNow, tillBridge };
+    : await loadBarTillBridge(db, clubId, { range, period, inTill, tillNow, collectedMoves }, businessToday).catch(() => null);
+  return { period, tillNow, taken: collectedMoves && barMoneyTaken(collectedMoves, range), tillBridge };
 }

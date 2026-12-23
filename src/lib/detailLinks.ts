@@ -192,6 +192,29 @@ export function barTillBridgeLinks(
   ) as Partial<Record<BarTillBridgeKey, string>>;
 }
 
+/** The tiles of the Collected page's bar card that open another page. */
+export type BarPeriodLinkKey = 'sales' | 'purchases' | 'expenses' | 'tillNow';
+
+/**
+ * What the figures of the Collected page's "Bar for {period}" card open: the
+ * bar's sales and stock bought its money details for the period, its expenses
+ * Reports narrowed to them, the till now Reports, where its breakdown lives.
+ * What the collector took stays on the page (its own ledger). A figure whose
+ * page the member may not open (`canOpen(path)`) stays plain.
+ */
+export function barPeriodLinks(range: DateRange, canOpen: (path: string) => boolean): Partial<Record<BarPeriodLinkKey, string>> {
+  const details = moneyDetailsHref('bar', range);
+  const candidates: Record<BarPeriodLinkKey, string> = {
+    sales: details,
+    purchases: details,
+    expenses: reportsHref(range, { category: 'expense', source: 'bar' }),
+    tillNow: reportsHref(range),
+  };
+  return Object.fromEntries(
+    Object.entries(candidates).filter(([, href]) => canOpen(href.split('?')[0])),
+  ) as Partial<Record<BarPeriodLinkKey, string>>;
+}
+
 /** Financial Analysis for a month (`YYYY-MM`). */
 export function financialAnalysisHref(month: string): string {
   return `/financial-analysis?${new URLSearchParams({ month }).toString()}`;

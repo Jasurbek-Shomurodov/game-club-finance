@@ -25,8 +25,9 @@ import {
   type CollectionGroup,
 } from '@/lib/calculations/collectedMoney';
 import { buildCollectedView } from '@/lib/calculations/moneyWhereaboutsView';
-import { formatCurrency, formatDateOnly } from '@/lib/formatters';
-import { canAccessFeature } from '@/lib/permissions';
+import { barPeriodLinks } from '@/lib/detailLinks';
+import { capitalizeFirst, formatCurrency, formatDateOnly, formatPeriodName } from '@/lib/formatters';
+import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { createClient } from '@/lib/supabase/client';
 import {
   deleteMoneyCollection,
@@ -37,10 +38,12 @@ import {
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
+import { loadBarSummary, type ClubBarSummary } from '@/lib/usecases/bar';
 import { EMPTY_COLLECTED_MONEY, loadCollectedMoney, type CollectedMoneyRows } from '@/lib/usecases/moneyWhereabouts';
 import { ReportsTabs } from '../reports/ReportsTabs';
 import { ReportsActions, ReportsHeader, reportsPeriodClassName } from '../reports/ReportsHeader';
 import CollectedTab, { MoveToReserveModal } from './CollectedTab';
+import { CollectedBarCard } from './CollectedBarCard';
 import { CollectedNowCard } from './CollectedNowCard';
 
 type Range = { from: string; to: string };
@@ -60,8 +63,8 @@ function sameRange(a: Range, b: Range): boolean {
 /**
  * Collected money (169): what the collector holds at the end of the picked
  * period (now, when it reaches today) and how to move it on (pay an expense,
- * move it to the reserve; only for today's money), above the period's
- * collections and the running ledger. One home for collected money: Reports' "Collected"
+ * move it to the reserve; only for today's money), then the bar's own figures
+ * for the period, above the period's collections and the running ledger. One home for collected money: Reports' "Collected"
  * card links here, as does the Reports section tab.
  */
 export default function CollectedPage({ requestedFrom, requestedTo }: { requestedFrom?: string; requestedTo?: string } = {}) {
@@ -100,6 +103,25 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   }, [hasReportsAccess, range.from, range.to, selectedClubId]);
   const query = useClubQuery<CollectedMoneyRows>(load, EMPTY_COLLECTED_MONEY);
   const { loading, reload } = query;
+
+  // The bar's figures for the period, by the one bar use case (Reports, the Dashboard and the bar money
+  // details show the same). A read of its own: its failure never hides the rest of the page.
+  const loadBar = useCallback(
+    async (): Promise<ClubBarSummary | null> => loadBarSummary(
+      createClient(),
+      selectedClubId,
+      { from: range.from, to: range.to },
+      businessToday,
+      { tillBridge: false },
+    ),
+    [businessToday, range.from, range.to, selectedClubId],
+  );
+  const barQuery = useClubQuery<ClubBarSummary | null>(selectedClubId && hasReportsAccess ? loadBar : null, null);
+  const { reload: reloadBar } = barQuery;
+  /** After a save: both reads again, the screen kept as it is. */
+  const refresh = useCallback(async () => {
+    await Promise.all([reload({ silent: true }), reloadBar({ silent: true })]);
+  }, [reload, reloadBar]);
   const loadFailed = query.error;
   // A failed load shows no figures, even after a silent reload.
   const rows = loadFailed ? EMPTY_COLLECTED_MONEY : query.data;
@@ -164,7 +186,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
       return;
     }
     showToast(tm('undone'));
-    void reload({ silent: true });
+    void refresh();
   }
 
   /**
@@ -176,7 +198,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     const clubId = selectedClubId;
     // Not a sure refusal: the retry keeps the id, and holdings reload so a move that did land shows.
     const unsure = () => {
-      if (currentClubId.current === clubId) void reload({ silent: true });
+      if (currentClubId.current === clubId) void refresh();
       return { message: tm('error'), refused: false };
     };
     let error: Awaited<ReturnType<typeof moveCollectedToReserve>>['error'];
@@ -194,7 +216,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     }
     if (error) {
       if (isCollectedInsufficientError(error)) {
-        void reload({ silent: true });
+        void refresh();
         return { message: tm('toReserveTooMuch', { amount: `${formatCurrency(heldNow[input.method])} ${tc('currency')}` }), refused: true };
       }
       if ((error as { hint?: string }).hint === 'reserve_exceeds_available') return { message: tm('toReserveNoProfit'), refused: true };
@@ -205,7 +227,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
         if (currentClubId.current !== clubId) return null;
         setMoveOpen(false);
         showToast(tm('toReserveAlreadySaved'));
-        void reload({ silent: true });
+        void refresh();
         return null;
       }
       // Anything else may be an answer lost on the way.
@@ -215,7 +237,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     if (currentClubId.current !== clubId) return null;
     setMoveOpen(false);
     showToast(tm('movedToReserveToast'));
-    void reload({ silent: true });
+    void refresh();
     return null;
   }
 
@@ -245,7 +267,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
           <ReportsActions
             onSaved={async (message) => {
               showToast(message);
-              await reload({ silent: true });
+              await refresh();
             }}
           />
         )}
@@ -284,6 +306,15 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
             actions={nowActions}
             onOpenLedger={openLedger}
           />
+          <CollectedBarCard
+            loading={barQuery.loading}
+            failed={barQuery.error}
+            onRetry={() => void reloadBar()}
+            summary={barQuery.data}
+            title={capitalizeFirst(tp('barPeriod.title', { period: formatPeriodName(range.from, range.to, locale) }), locale)}
+            links={barPeriodLinks(range, (path) => canAccessPath(role, featureAccess, path))}
+            onOpenLedger={openLedger}
+          />
           <CollectedTab
             summary={summary}
             moves={rows.moves}
@@ -312,7 +343,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
           onSaved={async () => {
             setExpenseOpen(false);
             showToast(t('expenseRegistered'));
-            await reload({ silent: true });
+            await refresh();
           }}
         />
       )}

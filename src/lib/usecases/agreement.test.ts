@@ -109,7 +109,8 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * (`loadBarMoneyDetails`, its headline as the page shows it) and Financial
  * Analysis (`fetchAnalysisLedgers`, `buildFinancialAnalysis`) among them, its
  * bridge from profit to money left, and its bridge from the month's bar left to
- * the till now, ending in Reports' card.
+ * the till now, ending in Reports' card; and bar money taken in the month, on
+ * the Collected page's bar card and in its own summary.
  * A page's own rendering is not run.
  *
  * The club and its November are in __tests__/agreementClub.ts; one of its
@@ -242,6 +243,8 @@ interface Surfaces {
   salaryEmployee: { page: SalaryEmployeeFigures; route: SalaryEmployeeFigures | null };
   /** The one bar use case for November and the bar till today (`loadBarSummary`). */
   bar: ClubBarSummary;
+  /** The Collected page's bar card for November (`loadBarSummary` without the bridge). */
+  collectedBar: ClubBarSummary;
   /** The bar money details page's rows and range totals for November (`loadBarMoneyDetails`). */
   barMoneyDetails: Required<MoneyDetails>;
   /**
@@ -373,8 +376,9 @@ beforeAll(async () => {
   const kpiBase = ledger.monthlyProfit.find((row) => row.period_month.startsWith(MONTH));
   if (!dashboard || !kpiBase) throw new Error('a surface returned nothing for the seeded month');
   // The bar: its one use case, the bar money details page and Financial Analysis.
-  const [bar, barMoneyDetails, analysisLedgers] = await Promise.all([
+  const [bar, collectedBar, barMoneyDetails, analysisLedgers] = await Promise.all([
     loadBarSummary(member, clubId, RANGE, BUSINESS_DATE),
+    loadBarSummary(member, clubId, RANGE, BUSINESS_DATE, { tillBridge: false }),
     loadBarMoneyDetails(member, clubId, RANGE.from, RANGE.to),
     fetchAnalysisLedgers(member, clubId, RANGE),
   ]);
@@ -470,6 +474,7 @@ beforeAll(async () => {
       route: await loadSalaryEmployeeFiguresToday(member, clubId, overview.employees[0].id, { now: new Date(`${BUSINESS_DATE}T12:00:00Z`) }),
     },
     bar,
+    collectedBar,
     barMoneyDetails,
     pageTillBridges: {
       dashboard: barMoneyDetailsTillNow === null ? null
@@ -563,6 +568,7 @@ describe('one club, every surface (level 2)', () => {
         productSales: salesSum('bar_income'),
         assistantProductSales: columnSum(s.assistantProductSales, 'barSales'),
         barSummary: s.bar.period.sales,
+        collectedPage: s.collectedBar.period.sales,
         barMoneyDetails: barMoneyDetailsHeadline().collected,
         financialAnalysis: s.analysis.totals.barSales,
       },
@@ -613,7 +619,7 @@ describe('one club, every surface (level 2)', () => {
     },
     {
       figure: 'Bar expenses in the month',
-      values: { reports: s.reports.barExpenses, dashboard: s.dashboard.barExpenses, monthlyReport: s.monthlyReport.barExpenses, barSummary: s.bar.period.expenses },
+      values: { reports: s.reports.barExpenses, dashboard: s.dashboard.barExpenses, monthlyReport: s.monthlyReport.barExpenses, barSummary: s.bar.period.expenses, collectedPage: s.collectedBar.period.expenses },
     },
     {
       figure: 'Bar cost of goods sold in the month',
@@ -668,6 +674,7 @@ describe('one club, every surface (level 2)', () => {
         stockPurchase: s.purchaseSpendingMonth.total,
         stockPurchaseByMonth: s.purchaseSpendingMonth.byMonth.find((group) => group.key === MONTH)?.total ?? 0,
         barSummary: s.bar.period.purchases,
+        collectedPage: s.collectedBar.period.purchases,
         barMoneyDetails: barMoneyDetailsHeadline().deductionsByKind.purchase,
       },
     },
@@ -796,6 +803,19 @@ describe('one club, every surface (level 2)', () => {
         collectFormHolds: s.balances.bar.shownTill,
         salaryForm: moneySourceHeld('bar', 'cash', s.expenseForm, { barTill: true })!,
         barSummary: s.bar.tillNow!,
+        collectedPage: s.collectedBar.tillNow!,
+      },
+    },
+    {
+      figure: 'Bar money taken in the month',
+      values: {
+        barSummary: s.bar.taken!,
+        collectedPageCard: s.collectedBar.taken!,
+        // The page's own summary (its "Collected" card and collections list) over the moves it reads.
+        collectedPageSummary: s.collectedPage.summary.collected.bar,
+        tillBridge: -s.bar.tillBridge!.find((line) => line.key === 'collected')!.amount,
+        // Every bar collection of this club is in November.
+        barTillBreakdown: -s.barTillLines.find((line) => line.key === 'collected')!.amount,
       },
     },
     {
@@ -1052,6 +1072,8 @@ describe('one club, every surface (level 2)', () => {
       // 504 000 sales - 319 999.90 stock (the 50 000 restock off on its own day, 225)
       // - 40 000 bar-paid - 100 000 collected = 44 000.10, in whole sums.
       'The bar till today': 44_000,
+      // The 100 000 collected from the bar till on 20 November.
+      'Bar money taken in the month': 100_000,
       // The 900 000 salary payment of 25 November; the 200 000 loan of 26 November on its own line (D1).
       "The month's salaries (paid as salary, no loans)": 900_000,
       "The month's loans to employees": 200_000,

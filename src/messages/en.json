@@ -705,7 +705,12 @@
       "total": "In total",
       "payExpense": "Pay an expense",
       "payExpenseTitle": "Pay an expense from collected money",
-      "bar": "Bar"
+      "bar": "Bar",
+      "barPeriod": {
+        "title": "Bar for {period}",
+        "taken": "Taken by the collector",
+        "takenNote": "Closing a day does not take bar cash. Record it with Collect money."
+      }
     },
     "collectedDescription": "Every time money was taken from the admin: who took it, when, and how much from each payment method.",
     "collectedByColumn": "Collected by",

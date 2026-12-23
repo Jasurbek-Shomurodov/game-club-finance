@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MoneyCheck } from './calculations/moneyChecks';
 import {
   barBridgeLinks,
+  barPeriodLinks,
   barTillBridgeLinks,
   cashShortagesHref,
   closingStockHref,
@@ -172,6 +173,19 @@ describe('the bar bridge lines', () => {
     const admin = barBridgeLinks(november, (path) => path !== '/write-offs' && !path.startsWith('/salaries'), { currentMonth: '2026-11' });
     expect(admin.chargedToStaff).toBeUndefined();
     expect(admin.salaryRepaidShortages).toBeUndefined();
+  });
+});
+
+describe('barPeriodLinks', () => {
+  it("opens the bar money details, Reports' bar expenses and Reports for the period, only what the member may open", () => {
+    expect(barPeriodLinks(november, () => true)).toEqual({
+      sales: '/bar-money-details?from=2026-11-01&to=2026-11-30',
+      purchases: '/bar-money-details?from=2026-11-01&to=2026-11-30',
+      expenses: '/reports?from=2026-11-01&to=2026-11-30&category=expense&source=bar',
+      tillNow: '/reports?from=2026-11-01&to=2026-11-30',
+    });
+    // Collected needs the reports feature, the bar money details the dashboard's.
+    expect(Object.keys(barPeriodLinks(november, (path) => path !== '/bar-money-details'))).toEqual(['expenses', 'tillNow']);
   });
 });
 

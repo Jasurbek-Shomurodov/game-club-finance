@@ -705,7 +705,12 @@
       "total": "Jami",
       "payExpense": "Xarajat to‘lash",
       "payExpenseTitle": "Yig‘ilgan puldan xarajat to‘lash",
-      "bar": "Bar"
+      "bar": "Bar",
+      "barPeriod": {
+        "title": "{period} uchun bar",
+        "taken": "Yig‘uvchi olgan",
+        "takenNote": "Kunni yopish bar pulini olmaydi. Uni «Pulni olish» orqali yozing."
+      }
     },
     "collectedDescription": "Admindan har safar pul olinganda: kim, qachon va har bir to‘lov usulidan qancha.",
     "collectedByColumn": "Kim olgan",
