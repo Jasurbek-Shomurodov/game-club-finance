@@ -186,6 +186,9 @@ interface Surfaces {
   reportsWhereabouts: MoneyWhereaboutsView;
   /** The same for 15-31 December: the till's balance is read from the 1st of the month. */
   reportsWhereaboutsMidMonth: MoneyWhereaboutsView;
+  /** Reports and the Collected page in January, with December's collected bar money carried over (13 January). */
+  reportsWhereaboutsJanuary: MoneyWhereaboutsView;
+  collectedPageJanuary: ReturnType<typeof buildCollectedView>;
   /** Reports' "In the bar till now" (the bar till today). */
   reportsBarTill: number | null;
   /** The bar money details page's "In the bar till now" line (`loadBarTillNow`). */
@@ -278,6 +281,10 @@ async function readTelegram(businessDate: string, now: string) {
   return telegramInputs[telegramInputs.length - 1];
 }
 
+/** The month after the club's, seen from its 13th (the clock's day): nothing is recorded in it. */
+const JANUARY = { from: '2027-01-01', to: '2027-01-31' };
+const JANUARY_TODAY = '2027-01-13';
+
 beforeAll(async () => {
   // The club's month is December 2026, the first the bar till counts (230). The clock is set after it, for the
   // app and for PGlite's now() alike, so the database takes the month's dates whatever the real day is.
@@ -340,6 +347,11 @@ beforeAll(async () => {
     openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: EARLIER_DAY }),
   ]);
   if (!balances || !balancesEarlierDay || !barFlows || whereaboutsReads.barTill.now === null) throw new Error('collected money could not be read');
+  const [januaryReport, januaryReads, januaryRows] = await Promise.all([
+    loadMoneyReport(member, clubId, JANUARY, { dollarAmounts: true, collectedPaid: true, debtsWritten: true }),
+    readMoneyWhereabouts(member, clubId, { period: JANUARY, businessToday: JANUARY_TODAY, reserve: false }),
+    loadCollectedMoney(member, clubId, JANUARY),
+  ]);
   // Debts, as each surface reads them.
   const lastMonthRanges = getDashboardSnapshotRanges('2027-01-13', MONTH);
   const [debtLedger, laterThanToday, laterThanExchangeDay, commandSearch, assistantDebts, lastMonthSnapshot, telegramDebts] = await Promise.all([
@@ -425,6 +437,7 @@ beforeAll(async () => {
       periodCollectedMoves: reports.ledgers.collectedMoves,
       tillBalance: whereaboutsReads.tillBalance,
       barTillOnDay: whereaboutsReads.barTill.onBalanceDay,
+      barCollectedOnDay: whereaboutsReads.barCollectedOnBalanceDay,
     }),
     reportsWhereaboutsMidMonth: buildPeriodMoneyWhereabouts({
       period: midMonth,
@@ -433,7 +446,18 @@ beforeAll(async () => {
       periodCollectedMoves: midMonthReport.ledgers.collectedMoves,
       tillBalance: midMonthReads.tillBalance,
       barTillOnDay: midMonthReads.barTill.onBalanceDay,
+      barCollectedOnDay: midMonthReads.barCollectedOnBalanceDay,
     }),
+    reportsWhereaboutsJanuary: buildPeriodMoneyWhereabouts({
+      period: JANUARY,
+      businessToday: JANUARY_TODAY,
+      periodMethods: januaryReport.report.paymentMethods,
+      periodCollectedMoves: januaryReport.ledgers.collectedMoves,
+      tillBalance: januaryReads.tillBalance,
+      barTillOnDay: januaryReads.barTill.onBalanceDay,
+      barCollectedOnDay: januaryReads.barCollectedOnBalanceDay,
+    }),
+    collectedPageJanuary: buildCollectedView(januaryRows.moves, { range: JANUARY, businessToday: JANUARY_TODAY }),
     reportsBarTill: whereaboutsReads.barTill.now,
     barMoneyDetailsTillNow,
     collectedPage: buildCollectedView(collectedRows.moves, { range: RANGE, businessToday: BUSINESS_DATE }),
@@ -449,6 +473,7 @@ beforeAll(async () => {
       periodCollectedMoves: earlierDayReport.ledgers.collectedMoves,
       tillBalance: earlierDayReads.tillBalance,
       barTillOnDay: earlierDayReads.barTill.onBalanceDay,
+      barCollectedOnDay: earlierDayReads.barCollectedOnBalanceDay,
     }),
     balancesEarlierDay,
     ownerBotEarlierDay,
@@ -768,7 +793,9 @@ describe('one club, every surface (level 2)', () => {
     {
       figure: 'Bar collected money held today',
       values: {
-        // Reports is not listed: it reads the moves from the 1st of the month and does not show the bar line.
+        // Reports reads the balance, not its moves: those start on the 1st of the month.
+        reports: s.reportsWhereabouts.barCollected!,
+        reportsMidMonth: s.reportsWhereaboutsMidMonth.barCollected!,
         collectedPage: s.collectedPage.heldNow.bar,
         balances: s.balances.bar.collected,
         expenseForm: moneySourceHeld('collected_bar', 'cash', s.expenseForm)!,
@@ -980,6 +1007,21 @@ describe('one club, every surface (level 2)', () => {
   it('every surface shows one number for each figure', () => {
     const disagreements = agreements().filter(({ values }) => new Set(Object.values(values).map(shown)).size > 1);
     expect(disagreements).toEqual([]);
+  });
+
+  it('shows the bar money collected in December on Reports in January, as the Collected page does, outside the total (REP-R81, COL-R48)', () => {
+    const { reportsWhereaboutsJanuary: reports, collectedPageJanuary: page } = s;
+    expect(reports.barCollected).toBeGreaterThan(0);
+    expect(reports.barCollected).toBe(page.heldNow.bar);
+    expect(reports.barCollected).toBe(s.reportsWhereabouts.barCollected);
+    // The moves Reports reads start on 1 January, so they do not hold it.
+    expect(reports.collectedByMethod.bar).toBe(0);
+    // "Collected" stays Game Club alone, in both months.
+    expect(reports.collected).toBe(page.heldNow.total);
+    expect(reports.collected).toBe(0);
+    expect(s.reportsWhereabouts.collected).toBe(COLLECTED_METHODS.reduce((sum, method) => sum + s.reportsWhereabouts.collectedByMethod[method], 0));
+    // A period that ends before today has no bar line.
+    expect(s.reportsWhereaboutsEarlierDay.barCollected).toBeNull();
   });
 
   it("explains the bar till Reports shows with the breakdown sheet's flows, to under a sum (no unexplained line)", () => {

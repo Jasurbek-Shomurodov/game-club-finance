@@ -184,12 +184,15 @@ describe('golden: the money whereabouts view returns what each surface computed'
         periodCollectedMoves: moves,
         tillBalance,
         barTillOnDay: barTill.onBalanceDay,
+        barCollectedOnDay: barTill.onBalanceDay === null ? null : 777_000,
       });
       const context = `seed ${seed}`;
       expect(view.till, context).toStrictEqual(old.kassa);
       expect(view.tillByMethod, context).toStrictEqual(old.kassaByMethod);
       expect(Object.is(view.collected, old.collected), context).toBe(true);
       expect(view.collectedByMethod, context).toStrictEqual(old.collectedByMethod);
+      // Collected bar money stands beside the total and moves no other figure.
+      expect(view.barCollected, context).toBe(barTill.onBalanceDay === null ? null : 777_000);
       expect(view.day, context).toBe(whereaboutsDay(range, TODAY));
       expect(view.summary, context).toBeNull();
 
@@ -271,7 +274,8 @@ describe('one figure, whatever window the moves were read with', () => {
       periodCollectedMoves: [{ kind: 'collect', id: 'c', date: '2026-11-16', method: 'cash', amount: 50_000, comment: null, createdBy: null, createdAt: '' }],
       tillBalance,
       barTillOnDay: null,
+      barCollectedOnDay: null,
     });
-    expect(view).toMatchObject({ day: '2026-11-20', collected: 0, till: { gameClub: 900_000, bar: null, total: 900_000 } });
+    expect(view).toMatchObject({ barCollected: null, day: '2026-11-20', collected: 0, till: { gameClub: 900_000, bar: null, total: 900_000 } });
   });
 });

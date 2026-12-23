@@ -21,7 +21,9 @@ import { MoneyTilesSkeleton, moneyTilesGridClassName, whereaboutsStackClassName 
  * "With the admin" and "Collected" also list each shown payment method's
  * part of their Game Club figure under it (REP-R81); each method line opens
  * that method's breakdown (`MethodDaysModal`), while the tile's head keeps the
- * tile's own tap. The reserve is one pot. Dollars held, when the club has any,
+ * tile's own tap. On today "Collected" ends with the bar money the collector
+ * holds, set off from the methods and named as outside the figure, which stays
+ * Game Club alone (COL-R48). The reserve is one pot. Dollars held, when the club has any,
  * are a fourth tile (REP-R17). An owner can put money into the reserve from
  * here; the form is the reserve's own.
  *
@@ -30,7 +32,7 @@ import { MoneyTilesSkeleton, moneyTilesGridClassName, whereaboutsStackClassName 
  * (`reserve`); inside "With the admin" the Game Club and bar lines carry their
  * business (`club`, `bar`). The figures stay ink, red only below zero.
  */
-export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, reserveExpected = false, methods, kassaByMethod, collectedByMethod, kassaLabel, kassaHelper, gameClubLabel, barLabel, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
+export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, reserveExpected = false, methods, kassaByMethod, collectedByMethod, barCollected, kassaLabel, kassaHelper, gameClubLabel, barLabel, collectedLabel, collectedHelper, barCollectedLabel, barCollectedNote, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
   loading: boolean;
   title: string;
   /** Names the period, and the day the reserve's balance is on. */
@@ -48,6 +50,8 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
   kassaByMethod: Readonly<Record<CollectedMethod, number>>;
   /** Each method's part of "Collected" (`collectedHeldNow`). */
   collectedByMethod: Readonly<Record<CollectedMethod, number>>;
+  /** Collected bar money held today, apart from `collected`; null (no line) for an earlier day or when it is unknown. */
+  barCollected: number | null;
   kassaLabel: string;
   kassaHelper: string;
   /** Names the Game Club and bar lines under "With the admin". */
@@ -55,6 +59,9 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
   barLabel: string;
   collectedLabel: string;
   collectedHelper: string;
+  /** Names the bar line under "Collected", and says over it that the tile's figure leaves it out. */
+  barCollectedLabel: string;
+  barCollectedNote: string;
   reserveLabel: string;
   reserveHelper: string;
   /** Narrows the closeout to the days whose money is still with the admin; a second tap clears it. */
@@ -137,7 +144,24 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
               accent="success"
               label={place(collectedLabel, collectedHelper)}
               value={<Money amount={collected} currencyClassName="text-xs tracking-normal text-gray-500" />}
-              rows={methodLines(collectedByMethod, collectedLabel)}
+              rows={(
+                <>
+                  {methodLines(collectedByMethod, collectedLabel)}
+                  {barCollected !== null && (
+                    <div className="border-t border-gray-200 pt-1.5">
+                      <p className="px-2 text-xs text-gray-500">{barCollectedNote}</p>
+                      <StatTileRow
+                        icon={SIDE_ICONS.bar}
+                        accent="bar"
+                        label={barCollectedLabel}
+                        value={amountOf(barCollected)}
+                        href={collectedHref}
+                        ariaLabel={`${barCollectedLabel} · ${collectedLabel}: ${formatCurrency(barCollected)} ${tc('currency')}. ${barCollectedNote}`}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
               tone={toneForAmount(collected, 'primary')}
               href={collectedHref}
             />

@@ -210,7 +210,7 @@ const emptyReportRows = {
   /**
    * "Where the money is" and "In the bar till now"'s reads (`readMoneyWhereabouts`):
    * the reserve's sums on the whereabouts day (owners), the till's balance when
-   * the period is not that span, and the bar till today.
+   * the period is not that span, and the bar's till and collected money today.
    */
   ...NO_MONEY_WHEREABOUTS_READS,
   /**
@@ -742,7 +742,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     periodCollectedMoves: reportRows.collectedMoves,
     tillBalance: reportRows.tillBalance,
     barTillOnDay: reportRows.barTill.onBalanceDay,
-  }), [businessToday, paymentCardData, range, reportRows.barTill.onBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
+    barCollectedOnDay: reportRows.barCollectedOnBalanceDay,
+  }), [businessToday, paymentCardData, range, reportRows.barCollectedOnBalanceDay, reportRows.barTill.onBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
   /** The period as "Bar left for {period}" names it on every screen: the month when it is one whole month ("December 2026"), else its days. */
   const barPeriodLabel = formatPeriodName(range.from, range.to, locale);
   /** The bar till today, as the Collect form shows it; null when it could not be read. */
@@ -1769,6 +1770,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       methods={whereaboutsMethods}
       kassaByMethod={moneyWhereabouts.tillByMethod}
       collectedByMethod={moneyWhereabouts.collectedByMethod}
+      barCollected={moneyWhereabouts.barCollected}
       reserve={reportRows.reserveSums}
       reserveExpected={isOwner}
       kassaLabel={t('collectMoney.inKassaCard')}
@@ -1777,6 +1779,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       barLabel={t('collectMoney.inKassaBar')}
       collectedLabel={t('collectMoney.collectedCard')}
       collectedHelper={t('collectMoney.collectedCardHelper')}
+      barCollectedLabel={t('collectMoney.collectedBar')}
+      barCollectedNote={t('collectMoney.collectedBarNote')}
       reserveLabel={t('collectMoney.reserveCard')}
       reserveHelper={t('collectMoney.reserveCardHelper')}
       // Collected money has its own page, opened on the same period.

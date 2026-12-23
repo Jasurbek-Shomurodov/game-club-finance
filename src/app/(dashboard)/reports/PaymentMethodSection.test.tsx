@@ -50,9 +50,10 @@ interface Options {
   onSelectUsd?: () => void;
   loading?: boolean;
   reserveExpected?: boolean;
+  barCollected?: number | null;
 }
 
-function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {}, loading = false, reserveExpected = false }: Options = {}): string {
+function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {}, loading = false, reserveExpected = false, barCollected = null }: Options = {}): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={messages}>
       <MoneyWhereabouts
@@ -65,12 +66,15 @@ function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, on
         methods={shown}
         kassaByMethod={kassaByMethod}
         collectedByMethod={collectedByMethod}
+        barCollected={barCollected}
         kassaLabel="With the admin"
         kassaHelper="Money still in the club’s kassa"
         gameClubLabel="Game Club"
         barLabel="Bar till"
         collectedLabel="Collected"
         collectedHelper="With the collector"
+        barCollectedLabel={messages.reports.collectMoney.collectedBar}
+        barCollectedNote={messages.reports.collectMoney.collectedBarNote}
         reserveLabel="In the reserve"
         reserveHelper="Owner reserve"
         onKassaClick={onKassaClick}
@@ -151,6 +155,25 @@ describe('MoneyWhereabouts', () => {
     expect(admin).not.toContain('>Game Club<');
     expect(admin).not.toContain('>Bar till<');
     expect(admin).not.toMatch(/\bpl-3\b/);
+  });
+
+  it('ends "Collected" with the bar money held, named as outside the figure, and opens the Collected page from it (REP-R81, COL-R48)', () => {
+    const html = render(adminHolds(gameClub, 842_001), { barCollected: 3_117_348 });
+    const { collected: tile } = tiles(html);
+    const order = ['>PlayStation<', 'Bar money, not in the total above', '>Bar<', drawn(3_117_348)].map((part) => tile.indexOf(part));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The tile's figure stays Game Club alone.
+    expect(tile).toContain(drawn(collected));
+    expect(html).not.toContain(formatCurrency(collected + 3_117_348));
+    const line = row(`Bar · Collected: ${formatCurrency(3_117_348)} UZS. Bar money, not in the total above`);
+    expect(line).toMatchObject({ href: '/collected', accent: 'bar' });
+    expect(deepestTarget(html)).toBe(1);
+  });
+
+  it('shows the bar line at zero, and none when the bar money held is not known', () => {
+    expect(render(adminHolds(gameClub, 0), { barCollected: 0 })).toContain('Bar money, not in the total above');
+    expect(render(adminHolds(gameClub, 842_001))).not.toContain('Bar money, not in the total above');
   });
 
   it('lists only the methods it is given, a zero one included', () => {

@@ -797,6 +797,8 @@
       "inKassaCardHelper": "Деньги, которые ещё в кассе клуба",
       "collectedCard": "Собрано",
       "collectedCardHelper": "Забрал инкассатор, ещё не в резерве",
+      "collectedBar": "Бар",
+      "collectedBarNote": "Деньги бара, не входят в сумму выше",
       "reserveCard": "В резерве",
       "reserveCardHelper": "Отложено владельцем",
       "barLine": "Бар (наличные)",

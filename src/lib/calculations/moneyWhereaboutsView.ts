@@ -43,6 +43,8 @@ export interface MoneyWhereaboutsInput {
   collectedMoves: readonly CollectedMoneyMove[];
   /** The bar till on `day`, only where it is known (today): "With the admin" then adds it as a line of its own. */
   barTill?: number | null;
+  /** Collected bar money held on `day`, only where it is known (today); shown beside the collected total, never in it (COL-R48). */
+  barCollected?: number | null;
   /** What the reserve holds at the end of `day`; without it there is no `summary`. */
   reserve?: { sums: number; usd: number } | null;
 }
@@ -56,17 +58,19 @@ export interface MoneyWhereaboutsView {
   /**
    * What the collector holds per line (`collectedHeldNow`); `total` is Game Club alone. The `bar` line is right only
    * when the moves reach back to `BAR_BALANCE_START`: Reports and Telegram read from the 1st of the month and do
-   * not show it.
+   * not show it (Reports shows `barCollected`).
    */
   collectedByMethod: ByCollectedMethod;
   /** Game Club collected money held: `collectedByMethod.total`. */
   collected: number;
+  /** Collected bar money held, a figure apart that no total here counts; null when it is not known for `day`. */
+  barCollected: number | null;
   /** The till, collected money and the reserve, and their total in sums (Telegram); null without the reserve. */
   summary: MoneyWhereabouts | null;
 }
 
 /** Where a club's money is at the end of `day`. */
-export function buildMoneyWhereabouts({ day, left, collectedMoves, barTill = null, reserve = null }: MoneyWhereaboutsInput): MoneyWhereaboutsView {
+export function buildMoneyWhereabouts({ day, left, collectedMoves, barTill = null, barCollected = null, reserve = null }: MoneyWhereaboutsInput): MoneyWhereaboutsView {
   const collectedByMethod = collectedHeldNow(collectedMoves, day);
   // Money left is before owner withdrawals: what the owner took from collected money (218) is in it, not in the till.
   const tillByMethod = moneyStillHeldByMethod(left, collectedOutOfTillOn(collectedMoves, day));
@@ -77,6 +81,7 @@ export function buildMoneyWhereabouts({ day, left, collectedMoves, barTill = nul
     till: adminHolds(tillByMethod.total, barTill),
     collectedByMethod,
     collected: collectedByMethod.total,
+    barCollected,
     summary: reserve ? {
       kassa: tillByMethod.total,
       collected: collectedByMethod.total,
@@ -98,7 +103,8 @@ export interface TillBalanceRows {
  * day (`whereaboutsDay`), from the till's own balance when the period is not
  * that span (`tillBalance`, read by `readMoneyWhereabouts`), else from the
  * period's own method cards and moves. The bar till joins "With the admin"
- * only when that day is today (`barTillOnDay`).
+ * and collected bar money stands beside "Collected" only when that day is
+ * today (`barTillOnDay`, `barCollectedOnDay`).
  */
 export function buildPeriodMoneyWhereabouts(input: {
   period: { from: string; to: string };
@@ -108,12 +114,14 @@ export function buildPeriodMoneyWhereabouts(input: {
   periodCollectedMoves: readonly CollectedMoneyMove[];
   tillBalance: TillBalanceRows | null;
   barTillOnDay: number | null;
+  barCollectedOnDay: number | null;
 }): MoneyWhereaboutsView {
   return buildMoneyWhereabouts({
     day: whereaboutsDay(input.period, input.businessToday),
     left: moneyLeftByMethod(input.tillBalance?.methods ?? input.periodMethods),
     collectedMoves: input.tillBalance?.collectedMoves ?? input.periodCollectedMoves,
     barTill: input.barTillOnDay,
+    barCollected: input.barCollectedOnDay,
   });
 }
 

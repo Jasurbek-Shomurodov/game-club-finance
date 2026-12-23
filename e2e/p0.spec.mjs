@@ -1678,6 +1678,13 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   const barRows = await (await restAs(accounts.owner, 'GET', `money_collections?select=amount&club_id=eq.${clubs.arcade.id}&payment_method=eq.bar`)).json();
   expect(barRows).toEqual([{ amount: barTill }]);
 
+  // Reports' "Collected" names the bar money the collector holds under the methods, outside its figure.
+  await page.goto('/reports');
+  const barLine = whereabouts.getByRole('link', { name: `Bar · Collected: ${uzs(barTill)} UZS. Bar money, not in the total above` });
+  await expect(barLine).toHaveAttribute('href', new RegExp(`^/collected\\?from=${today.slice(0, 7)}-01`));
+  await expect(whereabouts).toContainText(uzs(1_470_000));
+  await expect(whereabouts).not.toContainText(uzs(1_470_000 + barTill));
+
   // Last month's period shows what the collector held on its last day (nothing), and today's money
   // cannot be moved from there.
   await page.goto(`/collected?from=${lastMonthEnd.slice(0, 8)}01&to=${lastMonthEnd}`);

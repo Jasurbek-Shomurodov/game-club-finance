@@ -797,6 +797,8 @@
       "inKassaCardHelper": "Money still in the club’s kassa",
       "collectedCard": "Collected",
       "collectedCardHelper": "Taken by the collector, not yet in the reserve",
+      "collectedBar": "Bar",
+      "collectedBarNote": "Bar money, not in the total above",
       "reserveCard": "In the reserve",
       "reserveCardHelper": "Set aside by the owner",
       "barLine": "Bar (cash)",

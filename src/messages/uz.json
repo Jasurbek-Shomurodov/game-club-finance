@@ -797,6 +797,8 @@
       "inKassaCardHelper": "Hali klub kassasidagi pul",
       "collectedCard": "Yig‘ilgan",
       "collectedCardHelper": "Yig‘uvchi olgan, hali jamg‘armada emas",
+      "collectedBar": "Bar",
+      "collectedBarNote": "Bar puli, yuqoridagi summaga kirmaydi",
       "reserveCard": "Jamg‘armada",
       "reserveCardHelper": "Egasi ajratib qo‘ygan",
       "barLine": "Bar (naqd)",

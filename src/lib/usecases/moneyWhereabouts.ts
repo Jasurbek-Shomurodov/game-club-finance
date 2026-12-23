@@ -10,7 +10,7 @@ import {
 import { collectedHeldByLine, type BarShareReads } from '@/lib/calculations/ownerWithdrawalPools';
 import { fetchCollectedMoneyMoves, fetchCollectionBalances, fetchExpenseCategories } from '@/lib/supabase/moneyCollections';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
-import { loadBarTillNow } from './bar';
+import { loadBarMoneyNow, loadBarTillNow } from './bar';
 import { loadTillBalance, type TillBalance } from './moneyReport';
 import { loadReserveSumsOn } from './reserve';
 
@@ -51,32 +51,49 @@ export interface MoneyWhereaboutsReads {
    * Collect form shows its Bar row).
    */
   barTill: { now: number | null; onBalanceDay: number | null };
+  /**
+   * Collected bar money held (`get_collection_balances(...).bar.collected`, from the
+   * same read as `barTill`), for "Collected"'s Bar line: known on the same terms as
+   * `barTill.onBalanceDay`. The moves read here start on the 1st of the month, so
+   * they cannot give it: the bar's balance carries across months (204).
+   */
+  barCollectedOnBalanceDay: number | null;
 }
 
 export const NO_MONEY_WHEREABOUTS_READS: MoneyWhereaboutsReads = {
   tillBalance: null,
   reserveSums: null,
   barTill: { now: null, onBalanceDay: null },
+  barCollectedOnBalanceDay: null,
 };
 
 /** "In the bar till now" lives with the bar's other figures (`usecases/bar.ts`); re-exported for Reports' reads. */
 export { loadBarTillNow };
 
 /**
- * The bar till today. Unknown (null) when the read fails or the club has no
- * bar activity: the cards then fall back to the period's figures and "With
- * the admin" to Game Club alone, as it does for an earlier day.
+ * The bar's cash today, in its till and collected, from one read. Unknown
+ * (null) when the read fails or the club has no bar activity: the cards then
+ * fall back to the period's figures and "With the admin" and "Collected" to
+ * Game Club alone, as they do for an earlier day.
  */
-async function loadBarTill(db: MoneyWhereaboutsDb, clubId: string, { day, businessToday }: { day: string; businessToday: string }): Promise<MoneyWhereaboutsReads['barTill']> {
-  const now = await loadBarTillNow(db, clubId, businessToday);
-  return { now, onBalanceDay: day === businessToday ? now : null };
+async function loadBarNow(
+  db: MoneyWhereaboutsDb,
+  clubId: string,
+  { day, businessToday }: { day: string; businessToday: string },
+): Promise<Pick<MoneyWhereaboutsReads, 'barTill' | 'barCollectedOnBalanceDay'>> {
+  const bar = await loadBarMoneyNow(db, clubId, businessToday);
+  const onBalanceDay = day === businessToday ? bar : null;
+  return {
+    barTill: { now: bar?.till ?? null, onBalanceDay: onBalanceDay?.till ?? null },
+    barCollectedOnBalanceDay: onBalanceDay?.collected ?? null,
+  };
 }
 
 /**
  * Reports' reads for "Where the money is" and "In the bar till now", started
  * together: the reserve's sums (owners), the till's balance (only when the
- * period is not already that span, so no snapshot is read twice) and the bar
- * till. A failed till-balance read rejects; the other two read as unknown.
+ * period is not already that span, so no snapshot is read twice) and the bar's
+ * till and collected money (one read). A failed till-balance read rejects; the other two read as unknown.
  * `buildPeriodMoneyWhereabouts` turns them, with the period's own report, into the figures.
  */
 export async function readMoneyWhereabouts(
@@ -85,12 +102,12 @@ export async function readMoneyWhereabouts(
   { period, businessToday, reserve }: { period: Range; businessToday: string; reserve: boolean },
 ): Promise<MoneyWhereaboutsReads> {
   const day = whereaboutsDay(period, businessToday);
-  const [reserveSums, tillBalance, barTill] = await Promise.all([
+  const [reserveSums, tillBalance, bar] = await Promise.all([
     reserve ? loadReserveSumsOn(db, clubId, { day, businessToday }) : Promise.resolve(null),
     periodIsTillBalance(period, businessToday) ? Promise.resolve(null) : loadTillBalance(db, clubId, tillBalanceSpan(day)),
-    loadBarTill(db, clubId, { day, businessToday }),
+    loadBarNow(db, clubId, { day, businessToday }),
   ]);
-  return { tillBalance, reserveSums, barTill };
+  return { tillBalance, reserveSums, ...bar };
 }
 
 /** The Collected page's rows for a period. */

@@ -53,6 +53,25 @@ export interface ClubBarSummary {
   tillBridge: BarTillBridgeLine[] | null;
 }
 
+/** The bar's cash today, still in its till and already with the collector. */
+export interface BarMoneyNow {
+  /** "In the bar till now" (`bar.shown_till`). */
+  till: number;
+  /** Collected bar money held (`bar.collected`), the balance since `BAR_BALANCE_START`: the Collected page's Bar tile. */
+  collected: number;
+}
+
+/**
+ * Both figures from the one balance read (`get_collection_balances(club,
+ * businessToday)`). Unknown (null) when the read fails, the RPC is missing or
+ * the club has no bar activity (`barCollectable`).
+ */
+export async function loadBarMoneyNow(db: BarDb, clubId: string, businessToday: string): Promise<BarMoneyNow | null> {
+  return fetchCollectionBalances(db, clubId, businessToday)
+    .then((balances) => (barCollectable(balances) && balances ? { till: balances.bar.shownTill, collected: balances.bar.collected } : null))
+    .catch(() => null);
+}
+
 /**
  * "In the bar till now": `get_collection_balances(club, businessToday).bar.shown_till`
  * (225: every stock purchase taken off on its own day, not only once its day
@@ -63,9 +82,7 @@ export interface ClubBarSummary {
  * or the club has no bar activity (`barCollectable`).
  */
 export async function loadBarTillNow(db: BarDb, clubId: string, businessToday: string): Promise<number | null> {
-  return fetchCollectionBalances(db, clubId, businessToday)
-    .then((balances) => (barCollectable(balances) && balances ? balances.bar.shownTill : null))
-    .catch(() => null);
+  return (await loadBarMoneyNow(db, clubId, businessToday))?.till ?? null;
 }
 
 interface TillReads {

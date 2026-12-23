@@ -460,8 +460,9 @@ that span), `periodCollectedMoney` (Reports' method breakdown) and
 only moves through its day (`collectedMovesHeldOn`), so a Game Club figure does
 not depend on how far back a surface read the moves; the bar held line is right
 only when the moves reach back to `BAR_BALANCE_START` (the Collected page, not
-Reports or Telegram, which do not show it). `src/lib/usecases/moneyWhereabouts.ts`:
-`readMoneyWhereabouts` (Reports' reserve sums, till balance and bar till, in
+Reports or Telegram: Telegram does not show it, and Reports takes `barCollected`
+from the balance read instead). `src/lib/usecases/moneyWhereabouts.ts`:
+`readMoneyWhereabouts` (Reports' reserve sums, till balance and the bar's till and collected money, in
 parallel), `loadCollectedMoney` (the Collected page: moves, then names and
 categories) and `loadBarShareReads` (Owner Profit's bar share: one balance per
 earlier month's withdrawal day and today). The expense, salary, purchase and
