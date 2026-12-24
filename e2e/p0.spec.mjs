@@ -1573,6 +1573,8 @@ test.describe('on a phone', () => {
     for (const [path, heading] of [['/products', 'Products'], ['/closing-stock', 'Closing Stock'], ['/stock-purchase', 'Stock Purchase'], ['/reports', 'Reports']]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+      // Closing Stock opens as picture cards (CLS-R58); its table is the other view.
+      if (path === '/closing-stock') await page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Table', exact: true }).click();
       await expect(page.locator('#main-content table td:visible').first()).toBeVisible();
       // Every cell that is shown ends inside the screen, so nothing is reached by scrolling a table sideways.
       const offScreen = await page.locator('#main-content table td').evaluateAll(cells => cells
@@ -1581,11 +1583,21 @@ test.describe('on a phone', () => {
         .map(cell => cell.textContent.trim().slice(0, 40)));
       expect(offScreen, `${path} has cells off screen`).toEqual([]);
     }
-    // The count a bartender types is on screen with the product it belongs to.
+    // The count a bartender types is on screen with the product it belongs to: in the table, which the
+    // browser remembers as the chosen view...
     await page.goto('/closing-stock');
+    const view = page.getByRole('radiogroup', { name: 'View' });
+    await expect(view.getByRole('radio', { name: 'Table', exact: true })).toBeChecked();
     const count = page.getByRole('textbox', { name: `Closing Stock · ${products.cola.name}` });
     await count.scrollIntoViewIfNeeded();
     await expect(count).toBeInViewport({ ratio: 1 });
+    // ...and, switched back, on the product's picture card, with nothing off to the side.
+    await view.getByRole('radio', { name: 'Cards', exact: true }).click();
+    await expect(page.locator('#main-content table')).toHaveCount(0);
+    await expect(count).toHaveCount(1);
+    await count.scrollIntoViewIfNeeded();
+    await expect(count).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { message: 'the cards overflow' }).toBe(0);
   });
 });
 
@@ -2390,10 +2402,23 @@ test('STOCK-011 leaving Closing Stock inside the app with unsaved counts asks fi
   await count.fill('40');
   await expect(page.getByText('Unsaved changes').first()).toBeVisible();
   const dashboardLink = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true });
+  const ask = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+
+  // A card's picture and name open the product over the sheet, with the count as typed (CLS-R62).
+  await page.getByRole('button', { name: `Open ${products.cola.name}`, exact: true }).click();
+  const product = page.getByRole('dialog', { name: products.cola.name, exact: true });
+  await expect(product).toContainText('40 pcs');
+  // Its link to Products leaves the page, so it asks as well; Cancel stays with the product.
+  await product.getByRole('link', { name: 'Open in Products' }).click();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  await product.getByRole('button', { name: 'Close' }).click();
+  await expect(product).toHaveCount(0);
+  await expect(count).toHaveValue('40');
+  await expect(page.getByText('Unsaved changes').first()).toBeVisible();
 
   // An in-app link asks; Cancel stays on the page with the count as typed.
   await dashboardLink.click();
-  const ask = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(ask).toHaveCount(0);
   await expect(page).toHaveURL(/\/closing-stock$/);

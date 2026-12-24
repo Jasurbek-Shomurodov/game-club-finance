@@ -1,14 +1,14 @@
 import { cn } from '@/lib/utils';
 
 export interface AvatarProps {
-  /** Person or product name; the first letters of up to two words are shown. */
+  /** The name; the first letters of up to two words are shown. */
   name: string;
   size?: 'sm' | 'md' | 'lg';
-  /** `primary` for people, `neutral` for products and other objects. Ignored when `tint` is set. */
+  /** `primary` for people, `neutral` for an object that has no picture of its own. Ignored when `tint` is set. */
   tone?: 'primary' | 'neutral';
   /**
    * People only: a soft colour picked from the name (`avatarTintOf`), so the same
-   * person has the same colour in every list. Products and objects leave it off.
+   * person has the same colour in every list. Objects leave it off.
    */
   tint?: boolean;
   className?: string;
@@ -63,7 +63,10 @@ export function avatarTintOf(name: string): AvatarTint {
   return AVATAR_TINTS[hash % AVATAR_TINTS.length];
 }
 
-/** Initials badge for people and products. Decorative: the name is always shown next to it. */
+/**
+ * Initials badge for people. Decorative: the name is always shown next to it.
+ * A bar product is shown by its picture: use `ProductImage`.
+ */
 export function Avatar({ name, size = 'md', tone = 'primary', tint = false, className }: AvatarProps) {
   return (
     <span

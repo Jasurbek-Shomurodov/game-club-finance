@@ -5,6 +5,7 @@ import {
   STOCK_COUNT_READ_FEATURES,
   canAccessPath,
   canAccessFeature,
+  canAddProduct,
   TEAM_FEATURES,
   FEATURE_DEFINITIONS,
   canReadFinancialTotals,
@@ -146,5 +147,18 @@ describe('canReadStockCounts', () => {
     }
     expect(canReadStockCounts('owner', null)).toBe(true);
     expect(canReadStockCounts('admin', null)).toBe(true);
+  });
+});
+
+describe('canAddProduct', () => {
+  it('lets the owner add a bar product, and nobody else', () => {
+    expect(canAddProduct('owner')).toBe(true);
+    expect(canAddProduct('admin')).toBe(false);
+    expect(canAddProduct('viewer')).toBe(false);
+  });
+
+  it('refuses while the role is not known yet', () => {
+    expect(canAddProduct(null)).toBe(false);
+    expect(canAddProduct(undefined)).toBe(false);
   });
 });

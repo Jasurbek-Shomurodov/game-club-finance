@@ -22,6 +22,7 @@ The owner's bonus rules for the bar ("N free units of a product for a bill of at
 | PROMO-R02 | List card with a title and description, and a table: Name, Rule, Period (from `md`), Status badge, Edit icon (owner). Phone rows are cards. | `PromotionsPage.tsx` | gap |
 | PROMO-R03 | Rule text: "<qty> × <product> (sale <price>, cost <cost> UZS) free for a bill of <min spend> UZS or more"; a product not in the active catalog reads "Unknown product" with zero prices. | `PromotionsPage.tsx`, `ruleSummary` message | gap |
 | PROMO-R04 | Period reads "<start> – <end>" or "From <start>" when open-ended. | `PromotionsPage.tsx` | gap |
+| PROMO-R19 | A promotion's product is shown by its picture (`ProductImage`): beside the rule in the list (32px; on phones the rule takes the card's full width) and beside the product select in the Add / Edit modal once a product is chosen (40px). It is the photo an owner uploaded for its name (PROD-R37), else its photo from the picture library (`src/lib/productImages.ts`, looked up by name), or a drawn neutral tile of the product's kind; a product not in the active catalog shows the plain tile. Added 24 Dec 2026. | `PromotionsPage.tsx`, `src/components/PresentationFoundation/ProductImage.tsx` | `src/app/(dashboard)/promotions/PromotionsPage.test.tsx` (list); modal gap |
 
 ### Figures and formulas
 

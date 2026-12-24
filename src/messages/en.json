@@ -1007,6 +1007,8 @@
     "howItWorks": "How it works",
     "formulas": "Formulas",
     "viewProducts": "View Products",
+    "openProduct": "Open {name}",
+    "openInProducts": "Open in Products",
     "giveaway": "Free (promo)",
     "giveawayHint": "Units given away free under a promotion. They leave stock but are not sold, so bar income excludes them and their cost is charged to bar profit.",
     "promotion": "Promotion",
@@ -1048,7 +1050,19 @@
     "writeOffOwnerOnlyChange": "A write-off of {quantity} pcs is already recorded for this product. You can only add to it with the same reason; ask the owner to reduce or remove it.",
     "writeOffSaved": "Write-off saved",
     "writeOffRemoved": "Write-off removed",
-    "writeOffCost": "Write-offs"
+    "writeOffCost": "Write-offs",
+    "view": {
+      "label": "View",
+      "cards": "Cards",
+      "table": "Table"
+    },
+    "unitsLeft": "Left",
+    "facts": {
+      "opening": "Opening",
+      "added": "Added",
+      "closing": "Closing",
+      "sold": "Sold"
+    }
   },
   "writeOffs": {
     "title": "Write-offs",
@@ -1323,6 +1337,7 @@
     "stockUnits": "{count} units",
     "deleted": "Product deleted",
     "ownerOnlyStock": "Only owners can edit the stock count.",
+    "ownerOnlyAdd": "Only the owner can add a product. Ask the owner to add it.",
     "catalog": "Product catalog",
     "salesTitle": "Bar sales, last {days} days",
     "salesDaysCounted": "Based on {count} days with a saved closing count.",
@@ -1339,7 +1354,19 @@
     "sortRunsOut": "Runs out first",
     "marginPerUnit": "Margin per unit",
     "runsOut": "Runs out",
-    "buyThisProduct": "Buy this product"
+    "buyThisProduct": "Buy this product",
+    "picture": {
+      "add": "Add picture",
+      "change": "Change picture",
+      "uploading": "Uploading…",
+      "hint": "Saved at once. Every club shows it for a product with this name.",
+      "notConfigured": "Picture uploads are not set up yet.",
+      "saveNameFirst": "Save the new name first.",
+      "saved": "Picture saved",
+      "unreadable": "This file could not be read as a picture. Choose another photo.",
+      "tooLarge": "The picture is too large. Choose another photo.",
+      "failed": "The picture was not saved. Please try again."
+    }
   },
   "promotions": {
     "title": "Promotions",

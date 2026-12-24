@@ -2,7 +2,7 @@
 
 import { ArrowRight, UserRoundPlus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Badge, Button, ButtonLink, DetailHero, DetailList, InlineAlert, Modal, Money, TextLink, type BadgeVariant } from '@/components/PresentationFoundation';
+import { Badge, Button, ButtonLink, DetailHero, DetailList, InlineAlert, Modal, Money, ProductImage, TextLink, type BadgeVariant } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
 import { closingStockHref, employeeSalaryHref } from '@/lib/detailLinks';
@@ -62,24 +62,28 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
         // `min-w-0` and wrapping labels keep every line inside the sheet: a
         // nowrap button row wider than the sheet scrolled the body sideways.
         <div className="min-w-0 space-y-5">
-          <DetailHero
-            badge={(
-              <>
-                <Badge variant={writeOffKindVariant(added ? 'correction' : entry.kind)}>{tcs(`writeOffKinds.${added ? 'correction' : entry.kind}`)}</Badge>
-                {charges?.status && (
-                  <Badge variant={STATUS_BADGE[charges.status]} aria-label={`${tw('statusLabel')}: ${tw(`status.${charges.status}`)}`}>
-                    {tw(`status.${charges.status}`)}
-                  </Badge>
-                )}
-              </>
-            )}
-            title={entry.productName || tcs('unknownProduct')}
-            subtitle={formatDateOnly(entry.date, locale)}
-            tone={added ? 'success' : 'danger'}
-            amount={showCost
-              ? <Money amount={entry.cost} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />
-              : quantityText}
-          />
+          <div className="flex items-start gap-3">
+            <ProductImage name={entry.productName} category={entry.productCategory} size="lg" />
+            <DetailHero
+              className="flex-1"
+              badge={(
+                <>
+                  <Badge variant={writeOffKindVariant(added ? 'correction' : entry.kind)}>{tcs(`writeOffKinds.${added ? 'correction' : entry.kind}`)}</Badge>
+                  {charges?.status && (
+                    <Badge variant={STATUS_BADGE[charges.status]} aria-label={`${tw('statusLabel')}: ${tw(`status.${charges.status}`)}`}>
+                      {tw(`status.${charges.status}`)}
+                    </Badge>
+                  )}
+                </>
+              )}
+              title={entry.productName || tcs('unknownProduct')}
+              subtitle={formatDateOnly(entry.date, locale)}
+              tone={added ? 'success' : 'danger'}
+              amount={showCost
+                ? <Money amount={entry.cost} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />
+                : quantityText}
+            />
+          </div>
           <DetailList
             stack
             items={[

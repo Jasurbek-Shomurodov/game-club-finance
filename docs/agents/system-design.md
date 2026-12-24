@@ -127,7 +127,8 @@ README for the component table). The rules that make pages look like one app:
   (`MetricCard accent="club"`, `"playstation"`, `"bar"`).
 - **Icons say what a thing is.** A metric card, a section and a ledger row
   start with an icon on a tinted tile: `IconChip` for concepts, `CategoryIcon`
-  for expense categories, `Avatar` for people and products.
+  for expense categories, `Avatar` for people, `ProductImage` for bar products
+  (the photo, or a drawn tile of the product's kind).
 - **Motion has three jobs** (globals.css, "Motion system"), all on one set of
   tokens: `--motion-fast` 150ms (presses, colour), `--motion-base` 250ms
   (arrivals, sliding markers, lifts), `--motion-slow` 400ms (growing lines),

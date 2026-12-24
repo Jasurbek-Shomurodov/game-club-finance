@@ -24,6 +24,7 @@ import {
   TappableSurface,
 } from '@/components/PresentationFoundation';
 import { ReportTotals } from '@/components/reports/ReportTotals';
+import { ProductNameCell } from '@/components/bar/ProductNameCell';
 import { ChargedToStaffRow, SalaryRepaidShortagesRow } from '@/components/bar/ShortageChargeRows';
 import { DailyReportSkeleton } from './DailyReportSkeleton';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -171,7 +172,7 @@ export default function DailyReportPage() {
                 onRowClick={stockHref ? () => router.push(stockHref) : undefined}
                 data={stockCounts}
                 columns={[
-                  { key: 'product', header: t('product'), sticky: true, render: (row) => <span className="font-medium text-gray-900">{row.product_name ?? row.product_id}</span> },
+                  { key: 'product', header: t('product'), sticky: true, render: (row) => <ProductNameCell name={row.product_name ?? ''} fallback={row.product_id} nameClassName="font-medium" /> },
                   { key: 'sold', header: t('sold'), align: 'right', render: (row) => formatNumber(row.sold_quantity) },
                   { key: 'income', header: t('barSales'), align: 'right', render: (row) => <span className="text-success-600">{formatCurrency(row.bar_income)}</span> },
                   { key: 'cost', header: t('costOfGoodsSold'), align: 'right', render: (row) => <span className="text-danger-600">{formatCurrency(row.bar_cost)}</span> },

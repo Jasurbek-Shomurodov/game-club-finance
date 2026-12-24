@@ -6965,5 +6965,9 @@
   {
     "file": "231_collect_december_bar_money_on_closed_days.sql",
     "probes": []
+  },
+  {
+    "file": "232_owner_only_product_insert.sql",
+    "probes": []
   }
 ]

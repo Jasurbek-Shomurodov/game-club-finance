@@ -9,7 +9,6 @@ import { announceActivity } from '@/lib/activityNotices';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
-  Avatar,
   Badge,
   Button,
   Card,
@@ -28,6 +27,7 @@ import {
   MetricMoney,
   Modal,
   PageHeader,
+  ProductImage,
   ButtonLink,
   SearchInput,
   SectionHeading,
@@ -53,8 +53,9 @@ import {
 } from '@/lib/productWrites';
 import { LOW_STOCK_DEFAULT, resolveLowStockThreshold, stockLevel } from '@/lib/calculations/stock';
 import { moneyDetailsHref, stockPurchaseHref } from '@/lib/detailLinks';
-import { canAccessPath } from '@/lib/permissions';
+import { canAccessPath, canAddProduct } from '@/lib/permissions';
 import { groupByCategory } from '@/lib/productSections';
+import { matchesProductSearch } from '@/lib/productSearch';
 import { buildProductSalesSummary, salesPeriodStart, type ProductSalesRow } from '@/lib/calculations/productSales';
 import { loadProductSales } from '@/lib/usecases/inventory';
 import { useBusinessToday } from '@/lib/useBusinessToday';
@@ -62,6 +63,7 @@ import { cn } from '@/lib/utils';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { ArrowDown, ArrowUp, Banknote, Check, ChevronRight, ListOrdered, Lock, Package, Pencil, Plus, ShoppingCart, Trash2, TrendingUp, Trophy } from 'lucide-react';
 import { usePageSearch } from '@/lib/quickActions';
+import { ProductPictureField } from '@/components/bar/ProductPictureField';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -110,6 +112,7 @@ export default function ProductsPage() {
   const [loadedSalePrice, setLoadedSalePrice] = useState<PrefilledAmount | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [pictureUploading, setPictureUploading] = useState(false);
   const [formError, setFormError] = useState('');
   const [salePriceError, setSalePriceError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -127,6 +130,9 @@ export default function ProductsPage() {
     ? moneyDetailsHref('bar', { from: salesPeriodStart(businessToday, SALES_PERIOD_DAYS), to: businessToday })
     : undefined;
   const canManageInventory = currentRole === 'owner' || currentRole === 'admin';
+  const canAdd = canAddProduct(currentRole);
+  /** Admins edit the catalog but do not add to it: they are told whom to ask. */
+  const mustAskOwnerToAdd = canManageInventory && !canAdd;
 
   const fetchProducts = useCallback(async (): Promise<Product[]> => {
     if (!selectedClubId) return NO_PRODUCTS;
@@ -171,10 +177,9 @@ export default function ProductsPage() {
 
   const filteredProducts = useMemo(() => {
     if (reordering) return products;
-    const query = search.trim().toLocaleLowerCase();
     const matching = products.filter((product) => {
       if (selectedCategory && productCategory(product.category) !== selectedCategory) return false;
-      if (query && !`${product.name} ${product.category ?? ''}`.toLocaleLowerCase().includes(query)) return false;
+      if (!matchesProductSearch(search, product.name, product.category)) return false;
       if (stockFilter === 'inactive') return !product.is_active;
       if (stockFilter === 'all') return true;
       if (!product.is_active || product.tracks_inventory === false) return false;
@@ -242,7 +247,7 @@ export default function ProductsPage() {
   }, [products, selectedCategory]);
 
   function openAdd() {
-    if (!canManageInventory) return;
+    if (!canAdd) return;
     setEditingId(null);
     setForm(emptyForm());
     setLoadedCostPrice(null);
@@ -282,6 +287,10 @@ export default function ProductsPage() {
   async function handleSave(event?: React.FormEvent) {
     event?.preventDefault();
     if (!canManageInventory) return;
+    if (!editingId && !canAdd) {
+      setFormError(t('ownerOnlyAdd'));
+      return;
+    }
     const existingProduct = editingId ? products.find((product) => product.id === editingId) : null;
     // Only archived (deleted) products are read-only in the database; an
     // inactive product can be edited and reactivated.
@@ -448,10 +457,13 @@ export default function ProductsPage() {
       <PageHeader
         title={t('title')}
         tabs={sectionTabs}
-        action={canManageInventory ? (
+        action={canAdd ? (
           <Button variant={catalogEmpty ? 'outline' : 'primary'} onClick={openAdd} icon={<Plus size={16} aria-hidden="true" />}>{t('addProduct')}</Button>
         ) : undefined}
       />
+
+      {/* An empty catalog says it in its empty state instead. */}
+      {mustAskOwnerToAdd && !catalogEmpty && <InlineAlert size="sm">{t('ownerOnlyAdd')}</InlineAlert>}
 
       {loading ? (
         <SkeletonStatus><ProductsSkeleton columns={canManageInventory ? 7 : 5} /></SkeletonStatus>
@@ -464,8 +476,8 @@ export default function ProductsPage() {
           <EmptyState
             icon={Package}
             title={t('emptyTitle')}
-            description={canManageInventory ? t('emptyBody') : undefined}
-            action={canManageInventory ? (
+            description={canAdd ? t('emptyBody') : mustAskOwnerToAdd ? t('ownerOnlyAdd') : undefined}
+            action={canAdd ? (
               <Button onClick={openAdd} icon={<Plus size={16} aria-hidden="true" />}>{t('addProduct')}</Button>
             ) : undefined}
           />
@@ -594,7 +606,7 @@ export default function ProductsPage() {
                   className: 'min-w-[200px]',
                   render: (r) => (
                     <span className="flex items-center gap-3">
-                      <Avatar name={r.name} size="sm" tone="neutral" />
+                      <ProductImage name={r.name} category={r.category} size="sm" />
                       <span className={cn('min-w-0 break-words font-medium', r.is_active ? 'text-gray-900' : 'text-gray-500')}>{r.name}</span>
                     </span>
                   ),
@@ -725,24 +737,35 @@ export default function ProductsPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingId ? t('editProduct') : t('addProduct')}
-        locked={saving || deleting}
+        locked={saving || deleting || pictureUploading}
         footer={(
           <>
             {editingId && isOwner && (
-              <Button variant="dangerOutline" onClick={handleDelete} loading={deleting} loadingLabel={tc('loading')} disabled={saving} className="sm:mr-auto" icon={<Trash2 size={16} aria-hidden="true" />}>
+              <Button variant="dangerOutline" onClick={handleDelete} loading={deleting} loadingLabel={tc('loading')} disabled={saving || pictureUploading} className="sm:mr-auto" icon={<Trash2 size={16} aria-hidden="true" />}>
                 {t('deleteProduct')}
               </Button>
             )}
-            <Button variant="outline" onClick={() => setModalOpen(false)} disabled={saving || deleting}>{tc('cancel')}</Button>
-            <Button type="submit" form="product-form" loading={saving} loadingLabel={tc('saving')} disabled={deleting || editingArchived}>{tc('save')}</Button>
+            <Button variant="outline" onClick={() => setModalOpen(false)} disabled={saving || deleting || pictureUploading}>{tc('cancel')}</Button>
+            <Button type="submit" form="product-form" loading={saving} loadingLabel={tc('saving')} disabled={deleting || pictureUploading || editingArchived}>{tc('save')}</Button>
           </>
         )}
       >
         <form id="product-form" onSubmit={handleSave} className="space-y-4">
           {editingArchived && <InlineAlert variant="warning">{t('inactiveEditBlocked')}</InlineAlert>}
           {editingInactive && <InlineAlert variant="info">{t('inactiveEditHint')}</InlineAlert>}
+          {isOwner && editingProduct && !editingArchived && (
+            <ProductPictureField
+              name={editingProduct.name}
+              typedName={form.name}
+              category={editingProduct.category}
+              disabled={saving || deleting}
+              onUploadingChange={setPictureUploading}
+              onResult={(result) => showToast(t(`picture.${result}`), result === 'saved' ? undefined : 'error')}
+            />
+          )}
           <Field label={t('name')} htmlFor="product-name" required>
-            <Input id="product-name" type="text" required maxLength={120} value={form.name} onChange={(e) => set('name', e.target.value)} />
+            {/* The form still starts at the name, not at the picture button above it. */}
+            <Input id="product-name" type="text" autoFocus required maxLength={120} value={form.name} onChange={(e) => set('name', e.target.value)} />
           </Field>
           <Field label={t('category')} htmlFor="product-category">
             <Input id="product-category" type="text" maxLength={80} list="product-category-options" value={form.category} onChange={(e) => set('category', e.target.value)} />

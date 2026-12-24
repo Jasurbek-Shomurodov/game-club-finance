@@ -8,6 +8,8 @@ import { StockAdjustmentsLedger } from './StockAdjustmentsLedger';
 
 const query = vi.hoisted(() => ({ data: [] as unknown[], loading: false, error: false }));
 const charges = vi.hoisted(() => ({ data: { supported: false, rows: [] as unknown[], recovered: {} as Record<string, number> }, loading: false, error: false }));
+const uploads = vi.hoisted(() => ({ items: {} as Record<string, string> }));
+vi.mock('@/lib/productImageOverrides', () => ({ useProductImageOverrides: () => ({ items: uploads.items, canUpload: false }) }));
 // The ledger's data comes from two club queries: the counts (an array) and, for the
 // owner on Write-offs, the shortage charges (215); a static render reads them from here.
 vi.mock('@/lib/useClubQuery', () => ({
@@ -51,6 +53,27 @@ describe('StockAdjustmentsLedger', () => {
     for (const text of ['Coke', 'Milk', 'Tea', 'Shortage', 'Expired', 'Correction', 'sour', 'recount']) expect(html).toContain(text);
     // Every figure is a filter and every product a shortcut.
     expect(html.match(/<button/g)?.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('shows each product by its picture in the table and in the products adjusted most (WO-R42)', () => {
+    uploads.items = { coke: 'c-coke.webp' };
+    try {
+      query.data = [
+        { ...rows[0] },
+        { ...rows[1], products: { name: 'Xyz', category: 'Шоколад и батончики' } },
+        // A product that no longer has a name keeps the plain tile.
+        { ...rows[2], products: null },
+      ];
+      const html = render(true);
+      const kinds = [...html.matchAll(/data-product-image="([^"]+)"/g)].map((match) => match[1]);
+      // Three products in the list, then their three rows.
+      expect(kinds.slice(0, 3).sort()).toEqual(['chocolate', 'other', 'picture']);
+      expect(kinds.slice(3).sort()).toEqual(['chocolate', 'other', 'picture']);
+      expect(html.match(/c-coke\.webp/g)).toHaveLength(2);
+      expect(html).toContain('Unknown product');
+    } finally {
+      uploads.items = {};
+    }
   });
 
   it('shows everyone else units only', () => {

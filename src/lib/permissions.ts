@@ -125,6 +125,14 @@ export function defaultPathForAccess(role: UserRole, explicitAccess: unknown): s
   return '/salaries';
 }
 
+/**
+ * Who may add a product to the bar catalog: the owner only. Admins edit,
+ * reorder and deactivate products, and ask the owner to add a new one.
+ */
+export function canAddProduct(role: UserRole | null | undefined): boolean {
+  return role === 'owner';
+}
+
 /** Mirrors the `club_read_stock_counts` read policy (migration 054); keep the two in step. */
 export const STOCK_COUNT_READ_FEATURES = ['dashboard', 'closing_stock', 'reports', 'owner_profit'] as const satisfies readonly FeatureKey[];
 

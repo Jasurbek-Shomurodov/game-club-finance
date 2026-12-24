@@ -109,6 +109,12 @@ describe('StockGlance', () => {
     expect(html).toContain('2 left');
     expect(html).toContain('Best sellers today');
   });
+  it('shows each best seller by its picture', () => {
+    const sold = { ...row('c', 4), category: 'Шоколад и батончики' };
+    const html = render(<StockGlance rows={[{ ...sold, input: { ...sold.input, soldQuantity: 6 } }]} stockValue={16} onFindProduct={() => undefined} onSelectCategory={() => undefined} />);
+    expect(html).toContain('data-product-image="chocolate"');
+    expect(html).toContain('6 sold');
+  });
   it('says so when everything is in stock and nothing sold', () => {
     const html = render(<StockGlance rows={[row('c', 10)]} stockValue={40} onFindProduct={() => undefined} onSelectCategory={() => undefined} />);
     expect(html).toContain('Everything is in stock.');

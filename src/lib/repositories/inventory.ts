@@ -244,7 +244,8 @@ export function fetchAdjustmentRowsOn(db: InventoryDb, clubId: string, date: str
  * The counts of `from` through `to` with any adjustment, newest day first:
  * the write-off ledger (Write-offs, Reports' Write-offs tab). `withSalePrice`
  * adds each count's saved sale price, which charging a shortage to staff
- * needs (215). Throws on a failed read.
+ * needs (215). The product's category picks its drawn tile (WO-R42). Throws on
+ * a failed read.
  */
 export async function fetchStockAdjustmentRows(
   db: InventoryDb,
@@ -253,7 +254,7 @@ export async function fetchStockAdjustmentRows(
 ): Promise<StockWriteOffCountRow[]> {
   const { data, error } = await fetchAllRows<StockWriteOffCountRow>(() => db
     .from('daily_stock_counts')
-    .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name)`)
+    .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name,category)`)
     .eq('club_id', clubId)
     .gte('date', from)
     .lte('date', to)

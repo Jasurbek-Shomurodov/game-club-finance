@@ -189,8 +189,9 @@ Rules:
 - People: an `Avatar` for a person takes `tint`, a soft colour picked from
   the name by a stable hash (one of accent, info, pink, purple, orange: the
   50 fill, 700 text, 100 ring), so the same person has the same colour in
-  debts, salaries, team, settings and the sidebar. Products and other objects
-  stay neutral grey.
+  debts, salaries, team, settings and the sidebar. Products are shown by
+  `ProductImage`: their photo, or a drawn tile that stays neutral grey (a
+  product kind is not a meaning, so it takes no hue).
 - A control a page draws itself takes its focus ring from the foundation
   (`focusRingClassName`, `focusRingInsetClassName`, `highlightRingClassName`
   for a day a link points at), never a ring of its own.
@@ -249,6 +250,7 @@ code.
 | Nothing to show | `EmptyState` with the next step |
 | Loading | a page-shaped `<Page>Skeleton`, never the generic one |
 | Concept icon | `IconChip` (tone), `CategoryIcon`, `Avatar` |
+| Product picture | `ProductImage`; `Avatar` is for people |
 
 Rules:
 

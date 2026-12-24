@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Product } from '@/types';
+import { matchesProductSearch } from '@/lib/productSearch';
+import { fetchAllRows } from './pagination';
 
 type ErrorLike = { message?: string } | null | undefined;
 
@@ -81,18 +83,14 @@ export async function updateProductSortOrders(
   return { error: failed ? (failed.error ?? { message: 'no rows updated' }) : null };
 }
 
-/** Escapes LIKE wildcards so a typed "%" or "_" matches literally. */
-/** Escapes LIKE wildcards so a search term matches literally. */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
-}
-
 /** Upper bound on ids passed on to a follow-up `in (...)` filter. */
 const PRODUCT_NAME_MATCH_LIMIT = 100;
 
 /**
- * Ids of every club product whose name contains `needle`, including inactive
- * and archived products, so history searches still find their rows.
+ * Ids of every club product whose name answers `needle` in any language
+ * (`matchesProductSearch`, the rule of every bar search), including inactive
+ * and archived products, so history searches still find their rows. The club's
+ * names are read once and matched here: the database cannot fold spellings.
  */
 export async function fetchProductIdsByName(
   supabase: SupabaseClient,
@@ -100,14 +98,13 @@ export async function fetchProductIdsByName(
   needle: string,
   limit = PRODUCT_NAME_MATCH_LIMIT,
 ): Promise<{ data: string[]; error: { message?: string } | null }> {
-  const trimmed = needle.trim();
-  if (!trimmed) return { data: [], error: null };
-  const result = await supabase
+  if (!needle.trim()) return { data: [], error: null };
+  const result = await fetchAllRows<{ id: string; name: string }>(() => supabase
     .from('products')
-    .select('id')
+    .select('id,name')
     .eq('club_id', clubId)
-    .ilike('name', `%${escapeLikePattern(trimmed)}%`)
-    .limit(limit);
+    .order('id'));
   if (result.error) return { data: [], error: result.error };
-  return { data: (result.data ?? []).map((row: { id: string }) => row.id), error: null };
+  const matching = (result.data ?? []).filter((row) => matchesProductSearch(needle, row.name));
+  return { data: matching.slice(0, limit).map((row) => row.id), error: null };
 }

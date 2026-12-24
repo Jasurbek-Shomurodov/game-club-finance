@@ -2,7 +2,7 @@
 
 // Route: /closing-stock
 
-import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { createClient, invalidateReadCache } from '@/lib/supabase/client';
@@ -17,7 +17,6 @@ import { useClub } from '@/components/layout/DashboardShell';
 import { useTypingInField } from '@/components/layout/BottomNav';
 import {
   ActionMenu,
-  Avatar,
   Badge,
   Button,
   ButtonLink,
@@ -32,10 +31,12 @@ import {
   MetricGridSkeleton,
   MetricMoney,
   PageHeader,
+  ProductImage,
   SearchInput,
   SectionHeading,
   SegmentedControl,
   Select,
+  SkeletonStatus,
   Stepper,
   TableSkeleton,
   TappableSurface,
@@ -51,14 +52,19 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { BulkStockUpdateModal } from './BulkStockUpdateModal';
+import { ClosingStockGallery, ClosingStockGallerySkeleton, preventNonSignedIntegerNumberInput, type ClosingStockGallerySection } from './ClosingStockGallery';
+import { ProductDetailsModal } from './ProductDetailsModal';
 import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
 import { groupByCategory } from '@/lib/productSections';
+import { matchesProductSearch } from '@/lib/productSearch';
 import { calendarTodayIso, cn, isoDateParam, todayIso } from '@/lib/utils';
-import { dayRange, financialAnalysisHref, moneyDetailsHref, purchaseHistoryHref, reportsHref } from '@/lib/detailLinks';
+import { dayRange, financialAnalysisHref, moneyDetailsHref, productsHref, purchaseHistoryHref, reportsHref } from '@/lib/detailLinks';
+import { canAccessPath } from '@/lib/permissions';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
-import { summarizeStockRow, summarizeStockRows } from '@/lib/calculations/stock';
+import { summarizeStockRow, summarizeStockRows, sumStockUnitsLeft } from '@/lib/calculations/stock';
+import { DEFAULT_CLOSING_STOCK_VIEW, readClosingStockView, saveClosingStockView, type ClosingStockView } from '@/lib/closingStockView';
 import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import {
   applyBulkStockOrder,
@@ -99,12 +105,14 @@ import {
   CalendarX,
   Gift,
   Info,
+  LayoutGrid,
   Package,
   PackageMinus,
   PackagePlus,
   Save,
   Search,
   ShoppingCart,
+  Table2,
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react';
@@ -118,14 +126,17 @@ function parseNum(value: string | undefined): number {
   return normalizeStockCount(value);
 }
 
-function preventNonSignedIntegerNumberInput(event: KeyboardEvent<HTMLInputElement>) {
-  if (['.', ',', 'e', 'E', '+'].includes(event.key)) {
-    event.preventDefault();
-  }
-}
-
 function getBrowserStorage(): StorageLike | null {
   return typeof window === 'undefined' ? null : window.localStorage;
+}
+
+/** Storage for the view choice: a browser that refuses access simply keeps the default view. */
+function getViewStorage(): StorageLike | null {
+  try {
+    return getBrowserStorage();
+  } catch {
+    return null;
+  }
 }
 
 function applyBrowserDraft(
@@ -183,6 +194,11 @@ function rowSummary(row: RowData) {
   return summarizeStockRow(closingStockRowTotalsInput(row));
 }
 
+/** A row's closing stock at cost, shown under its cost in the table and on its card. */
+function rowStockValue(row: RowData): number {
+  return parseNum(row.closingStock) * row.product.cost_price;
+}
+
 /** One loaded day: the editable rows plus what the page shows around them. */
 interface ClosingStockDayData {
   rows: RowData[];
@@ -212,8 +228,9 @@ export default function ClosingStockPage() {
   const t = useTranslations('closingStock');
   const tRef = useLatestRef(t);
   const tc = useTranslations('common');
+  const tPicture = useTranslations('products.picture');
   const { locale } = useAppLocale();
-  const { selectedClubId, selectedClub, role: currentRole, businessDayStartHour } = useClub();
+  const { selectedClubId, selectedClub, role: currentRole, featureAccess, businessDayStartHour } = useClub();
   const [dirty, setDirty] = useState(false);
   // Unsaved edits are never discarded by a day rollover; the clock catches up
   // once they are saved or discarded.
@@ -232,10 +249,22 @@ export default function ClosingStockPage() {
   const [rows, setRows] = useState<RowData[]>([]);
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
+  // Picture cards or the count table (CLS-R58). The saved choice is read after
+  // mount, so the server's markup and the first client render agree.
+  const [view, setView] = useState<ClosingStockView>(DEFAULT_CLOSING_STOCK_VIEW);
+  useEffect(() => {
+    setView(readClosingStockView(getViewStorage()));
+  }, []);
+  const changeView = useCallback((next: ClosingStockView) => {
+    setView(next);
+    saveClosingStockView(getViewStorage(), next);
+  }, []);
   const [saving, setSaving] = useState(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
   const [writeOffOpen, setWriteOffOpen] = useState(false);
   const [viewedWriteOff, setViewedWriteOff] = useState<StockWriteOffEntry | null>(null);
+  // The product opened from its card, by id: the modal shows its row as it stands on the sheet (CLS-R62).
+  const [openedProductId, setOpenedProductId] = useState<string | null>(null);
   const [error, setError] = useState('');
   // Products whose saved counts changed since the sheet loaded; the save was refused.
   const [staleProductIds, setStaleProductIds] = useState<string[]>([]);
@@ -374,6 +403,7 @@ export default function ClosingStockPage() {
   useEffect(() => {
     setBulkUpdateOpen(false);
     setWriteOffOpen(false);
+    setOpenedProductId(null);
   }, [date, selectedClubId]);
 
   useEffect(() => {
@@ -448,14 +478,10 @@ export default function ClosingStockPage() {
       .sort((a, b) => a.localeCompare(b));
   }, [rows]);
 
-  const filteredRows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return rows.filter((row) => {
-      const matchesCategory = !selectedCategory || productCategory(row.product.category) === selectedCategory;
-      const matchesQuery = !needle || row.product.name.toLowerCase().includes(needle);
-      return matchesCategory && matchesQuery;
-    });
-  }, [query, rows, selectedCategory]);
+  const filteredRows = useMemo(() => rows.filter((row) => (
+    (!selectedCategory || productCategory(row.product.category) === selectedCategory)
+    && matchesProductSearch(query, row.product.name)
+  )), [query, rows, selectedCategory]);
 
   const hasCategories = categoryOptions.length > 0;
   const [tableHeadRef, tableHeadHeight] = useElementHeight<HTMLTableSectionElement>();
@@ -490,6 +516,16 @@ export default function ClosingStockPage() {
       : [{ category: '', items: filteredRows }]),
     [showSections, filteredRows],
   );
+
+  // The cards keep a block per category even with one category picked: its header carries the figures (CLS-R59).
+  const gallerySections = useMemo<ClosingStockGallerySection[]>(() => (
+    hasCategories
+      ? groupByCategory(filteredRows, (row) => row.product.category)
+      : [{ category: '', items: filteredRows }]
+  ).map((section) => {
+    const inputs = section.items.map((row) => closingStockRowTotalsInput(row, purchaseCostsByProduct[row.product.id] ?? 0));
+    return { ...section, totals: summarizeStockRows(inputs), unitsLeft: sumStockUnitsLeft(inputs) };
+  }), [filteredRows, hasCategories, purchaseCostsByProduct]);
 
   const bulkRows = useMemo(() => rows.filter((row) => !isReadOnlyClosingStockProduct(row.product)), [rows]);
   // Write-offs remove tracked stock. Anyone who saves the day's counts records
@@ -812,6 +848,22 @@ export default function ClosingStockPage() {
     }
   }
 
+  /** Opens the details of the write-off a row carries (owners, CLS-R45). */
+  function viewWriteOff(row: RowData) {
+    const writeOff = rowStockAdjustment(row);
+    if (!writeOff || writeOff.sign !== -1) return;
+    setViewedWriteOff({
+      date,
+      productId: row.product.id,
+      productName: row.product.name,
+      productCategory: row.product.category,
+      kind: writeOff.kind === 'correction' ? 'other' : writeOff.kind,
+      note: writeOff.note,
+      quantity: writeOff.quantity,
+      cost: writeOff.quantity * Number(row.product.cost_price),
+    });
+  }
+
   const day = dayRange(date);
   const dayMoneyHref = moneyDetailsHref('bar', day);
   // Five headline figures; the rest of the day's figures sit in the glance below.
@@ -837,6 +889,10 @@ export default function ClosingStockPage() {
     ...(isOwner ? [{ href: reportsHref(day, { view: 'writeOffs' }), label: t('writeOffCost'), value: formatCurrency(totals.writeOffCost), unit: tc('currency'), tone: totals.writeOffCost > 0 ? 'danger' as const : 'default' as const }] : []),
   ];
   const categoryChipOptions = [{ value: '', label: tc('all') }, ...categoryOptions.map((category) => ({ value: category, label: category }))];
+  const viewOptions: Array<{ value: ClosingStockView; label: string; icon: ReactNode }> = [
+    { value: 'cards', label: t('view.cards'), icon: <LayoutGrid size={15} aria-hidden="true" /> },
+    { value: 'table', label: t('view.table'), icon: <Table2 size={15} aria-hidden="true" /> },
+  ];
   const hasFilters = Boolean(query.trim() || selectedCategory);
   // The phone Save bar steps aside while a count is being typed: with the
   // keyboard up, iOS floats it mid-screen over the fields being edited.
@@ -870,6 +926,13 @@ export default function ClosingStockPage() {
         saving={saving}
         onClose={() => setBulkUpdateOpen(false)}
         onSave={handleBulkStockSave}
+      />
+      <ProductDetailsModal
+        row={rows.find((row) => row.product.id === openedProductId) ?? null}
+        onClose={() => setOpenedProductId(null)}
+        isOwner={isOwner}
+        canOpenProducts={currentRole !== null && canAccessPath(currentRole, featureAccess, productsHref())}
+        onPictureResult={(result) => showToast(tPicture(result), result === 'saved' ? undefined : 'error')}
       />
       <WriteOffDetailsModal entry={viewedWriteOff} onClose={() => setViewedWriteOff(null)} />
       {canWriteOff && (
@@ -1028,19 +1091,31 @@ export default function ClosingStockPage() {
             />
           )}
 
-          <Card as="section" padding="none" className="overflow-hidden">
+          {/* The cards scroll with the page so their category headers can stick under the top bar; only the table is clipped to the card. */}
+          <Card as="section" padding="none" className={view === 'table' ? 'overflow-hidden' : undefined}>
             <CardHeader>
               <SectionHeading
                 size="lg"
                 title={t('products')}
                 action={(
-                  <SearchInput
-                    className="w-full md:w-72"
-                    controlSize="sm"
-                    value={query}
-                    onChange={setQuery}
-                    placeholder={t('searchPlaceholder')}
-                  />
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+                    <SegmentedControl
+                      variant="soft"
+                      size="sm"
+                      label={t('view.label')}
+                      className="max-sm:w-full"
+                      options={viewOptions}
+                      value={view}
+                      onChange={changeView}
+                    />
+                    <SearchInput
+                      className="w-full md:w-72"
+                      controlSize="sm"
+                      value={query}
+                      onChange={setQuery}
+                      placeholder={t('searchPlaceholder')}
+                    />
+                  </div>
                 )}
               />
             </CardHeader>
@@ -1059,7 +1134,9 @@ export default function ClosingStockPage() {
             )}
 
             {loading ? (
-              <TableSkeleton bare rows={8} columns={10} />
+              view === 'table'
+                ? <TableSkeleton bare rows={8} columns={10} />
+                : <SkeletonStatus><ClosingStockGallerySkeleton /></SkeletonStatus>
             ) : rows.length === 0 ? (
               showsSavedSnapshotOnly ? (
                 <EmptyState
@@ -1088,6 +1165,33 @@ export default function ClosingStockPage() {
                 action={hasFilters ? (
                   <Button variant="outline" size="sm" onClick={() => { setQuery(''); setSelectedCategory(''); }}>{t('clearFilters')}</Button>
                 ) : undefined}
+              />
+            ) : view === 'cards' ? (
+              <ClosingStockGallery
+                sections={gallerySections}
+                showSectionHeaders={hasCategories}
+                rowNumberById={rowNumberById}
+                totals={filteredTotals}
+                totalCount={filteredRows.length}
+                rowSummary={rowSummary}
+                rowStockValue={rowStockValue}
+                promotions={promotions}
+                promotionsFailed={promotionsFailed}
+                date={date}
+                canSave={canSave}
+                usesSoldEntry={usesSoldEntry}
+                isOwner={isOwner}
+                busy={refreshing}
+                inputsDisabled={saving || refreshing}
+                invalidProductId={invalidProductId}
+                onClosingStockChange={updateClosingStock}
+                onClosingStockStep={stepClosingStock}
+                onSoldQuantityChange={updateSoldQuantity}
+                onSoldQuantityStep={stepSoldQuantity}
+                onGiveawayChange={updateGiveaway}
+                onPromotionChange={updatePromotion}
+                onOpenProduct={setOpenedProductId}
+                onViewWriteOff={viewWriteOff}
               />
             ) : (
               <div className="relative isolate">
@@ -1169,7 +1273,7 @@ export default function ClosingStockPage() {
                           <td data-stack="hidden" className={`${stickyIndexCellClass} text-gray-500 tabular-nums`}>{rowNumberById.get(productId)}</td>
                           <td data-stack="title" className={stickyProductCellClass}>
                             <div className="flex items-center gap-3 sm:gap-4">
-                              <Avatar name={row.product.name} tone="neutral" className="hidden sm:inline-flex" />
+                              <ProductImage name={row.product.name} category={row.product.category} className="max-sm:hidden" />
                               <div className="min-w-0">
                                 <p className="font-semibold text-gray-900">{row.product.name}</p>
                                 {!tracksInventory && (
@@ -1196,15 +1300,7 @@ export default function ClosingStockPage() {
                                     chevron={false}
                                     fit
                                     className="mt-1 rounded-full max-sm:py-2"
-                                    onClick={() => setViewedWriteOff({
-                                      date,
-                                      productId: row.product.id,
-                                      productName: row.product.name,
-                                      kind: writeOff.kind === 'correction' ? 'other' : writeOff.kind,
-                                      note: writeOff.note,
-                                      quantity: writeOff.quantity,
-                                      cost: writeOff.quantity * Number(row.product.cost_price),
-                                    })}
+                                    onClick={() => viewWriteOff(row)}
                                   >
                                     <Badge
                                       variant={writeOffKindVariant(writeOff.kind)}
@@ -1226,7 +1322,7 @@ export default function ClosingStockPage() {
                             <p className="mt-1 text-xs text-gray-500 max-sm:whitespace-nowrap">
                               {!tracksInventory
                                 ? t('notIncludedInStockValue')
-                                : `${t('valueLabel')} ${formatCurrency(parseNum(row.closingStock) * row.product.cost_price)}`}
+                                : `${t('valueLabel')} ${formatCurrency(rowStockValue(row))}`}
                             </p>
                           </td>
                           <td data-label={labels.previousStock} className="px-4 py-4 text-center font-medium tabular-nums text-gray-900">

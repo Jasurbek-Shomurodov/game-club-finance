@@ -211,7 +211,7 @@ describe('a day\'s giveaways and adjustments, the write-off ledger', () => {
       const { db, reads } = fakeDb();
       await expect(fetchStockAdjustmentRows(db, 'club-1', { from: '2026-11-01', to: '2026-11-30', withSalePrice })).resolves.toEqual([]);
       expect(reads).toEqual([{ table: 'daily_stock_counts', calls: [
-        ['select', [`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name)`]],
+        ['select', [`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name,category)`]],
         ['eq', ['club_id', 'club-1']],
         ['gte', ['date', '2026-11-01']],
         ['lte', ['date', '2026-11-30']],

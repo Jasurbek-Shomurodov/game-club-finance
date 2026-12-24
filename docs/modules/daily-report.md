@@ -25,6 +25,7 @@ Note: `docs/plans/daily-report-payment-methods.md` is about the Telegram daily r
 | DR-R03 | Cash entry card (only when the day has an entry): one tile per method with money above zero (cash, terminal, card, PlayStation) and the entry's comment under them. | `DailyReportPage.tsx` | gap |
 | DR-R04 | Stock summary table (only when the day has stock counts): product (sticky), sold, bar sales, cost of goods sold, gross profit; a totals footer; cards on phones. Cost of goods sold is each row's saved `bar_cost`, which since migration 228 is net of what shortages charged to staff took off it (`charge_credit`, DR-R33). | `DailyReportPage.tsx` | gap |
 | DR-R05 | Expenses list (only when the day has expenses): category icon (bar or expense tone), category label and comment, amount; then two total lines, Game Club expenses and Bar expenses, never one combined total. | `DailyReportPage.tsx` | gap |
+| DR-R35 | Each row of the stock summary table (DR-R04) starts with the product's picture (`ProductImage`, 32px): the photo an owner uploaded for its name (PROD-R37), else its photo from the picture library (`src/lib/productImages.ts`, looked up by name), or a drawn neutral tile of the product's kind, picked from its name alone (the day's snapshot carries no category). Added 24 Dec 2026. | `DailyReportPage.tsx`, `src/components/bar/ProductNameCell.tsx` | `src/components/bar/ProductNameCell.test.tsx` (the cell); page gap |
 
 ### Figures and formulas
 

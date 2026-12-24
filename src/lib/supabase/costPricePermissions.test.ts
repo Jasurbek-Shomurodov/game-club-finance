@@ -71,7 +71,10 @@ beforeAll(async () => {
     grant execute on function delete_stock_purchase(uuid,uuid) to authenticated;
     alter table products enable row level security;
     alter table stock_purchases enable row level security;
-    create policy product_access on products to authenticated using (current_user_club_role(club_id) in ('admin','owner')) with check (current_user_club_role(club_id) in ('admin','owner'));
+    create policy product_read on products for select to authenticated using (current_user_club_role(club_id) in ('admin','owner'));
+    create policy product_update on products for update to authenticated using (current_user_club_role(club_id) in ('admin','owner')) with check (current_user_club_role(club_id) in ('admin','owner'));
+    -- Only the owner adds a product (232).
+    create policy product_insert on products for insert to authenticated with check (current_user_club_role(club_id) = 'owner');
     create policy purchase_read on stock_purchases for select to authenticated using (current_user_club_role(club_id) in ('admin','owner'));
     -- These test-only wrappers prove a cost-only privileged write is still
     -- blocked; the exception requires an authorized stock movement.
@@ -116,18 +119,19 @@ describe('catalog cost protection and admin purchase costs', () => {
     expect(await balance()).toEqual({ current_stock: 24, cost_price: 6.25 });
   });
 
-  it('keeps direct admin inventory cost edits and nonzero-cost product creation blocked', async () => {
+  it('keeps direct admin inventory cost edits and product creation blocked', async () => {
     await expect(db.query('update products set cost_price=12 where id=$1', [product])).rejects.toThrow('Only a club owner');
     await expect(db.query("insert into products(club_id,name,cost_price) values($1,'New',12)", [club])).rejects.toThrow('Only a club owner');
     await expect(db.query('update products set current_stock=20,cost_price=12 where id=$1', [product])).rejects.toThrow('permission denied');
     await expect(db.exec('select repair_cost(12)')).rejects.toThrow('Only a club owner');
     expect(await balance()).toEqual({ current_stock: 10, cost_price: 8 });
     await db.query('update products set name=$1 where id=$2', ['Renamed', product]);
-    await db.query("insert into products(club_id,name) values($1,'New without cost')", [club]);
+    await expect(db.query("insert into products(club_id,name) values($1,'New without cost')", [club])).rejects.toThrow('row-level security');
   });
 
-  it('allows owners to change catalog cost and enter receipt costs', async () => {
+  it('allows owners to create a product with a cost, change catalog cost and enter receipt costs', async () => {
     await asRole('owner');
+    await db.query("insert into products(club_id,name,cost_price) values($1,'New',12)", [club]);
     await db.query('update products set cost_price=12 where id=$1', [product]);
     await buy(10, 16);
     expect(await balance()).toEqual({ current_stock: 20, cost_price: 14 });

@@ -4,7 +4,6 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { CalendarX, HandCoins, PackageMinus, PackagePlus, PackageX, UserRoundPlus, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
-  Avatar,
   Badge,
   Button,
   Card,
@@ -16,9 +15,9 @@ import {
   LoadErrorAlert,
   MetricCard,
   Money,
+  ProductImage,
   SectionHeading,
   SegmentedControl,
-  Skeleton,
   TableSkeleton,
   metricGridClassName,
   type DataTableColumn,
@@ -27,7 +26,9 @@ import {
   type BadgeVariant,
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
+import { ProductNameCell } from '@/components/bar/ProductNameCell';
 import { DailyInOutChart } from '@/components/charts/DailyInOutChart';
+import { TopProductsSkeleton } from '@/components/stock-adjustments/TopProductsSkeleton';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import { ShortageChargeSheet, type ShortageChargeLine } from '@/components/stock-adjustments/ShortageChargeSheet';
 import { announceActivity } from '@/lib/activityNotices';
@@ -184,7 +185,8 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     .map((entry) => ({
       date: entry.date,
       productId: entry.productId,
-      productName: productName(entry.productName),
+      productName: entry.productName,
+      productCategory: entry.productCategory,
       units: unitsLeft(entry),
       salePrice: entry.unitSalePrice,
       costPrice: entry.unitCost,
@@ -230,10 +232,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       header: t('product'),
       className: 'min-w-[180px]',
       render: (row) => (
-        <span className="flex items-center gap-2.5">
-          <Avatar name={productName(row.productName)} size="sm" tone="neutral" />
-          <span className="font-semibold text-gray-900">{productName(row.productName)}</span>
-        </span>
+        <ProductNameCell name={row.productName} category={row.productCategory} fallback={productName('')} />
       ),
     },
     {
@@ -385,9 +384,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
 
         <ChartCard title={t('topProductsTitle')} description={t('topProductsDescription')}>
           {query.loading ? (
-            <div className="mt-3 space-y-3" aria-hidden="true">
-              {Array.from({ length: 5 }).map((_, index) => <Skeleton key={index} className="h-10 w-full rounded-lg bg-gray-100" />)}
-            </div>
+            <TopProductsSkeleton />
           ) : topProducts.length === 0 ? (
             <ChartEmpty title={t('ledgerEmpty')} className="mt-3" />
           ) : (
@@ -403,28 +400,31 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                       onClick={() => setProductId(active ? null : product.productId)}
                       aria-pressed={active}
                       className={cn(
-                        'tappable w-full rounded-xl border px-2.5 py-2 text-left',
+                        'tappable flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left',
                         focusRingClassName,
                         active ? 'border-primary-300 bg-primary-50/60' : 'border-transparent hover:bg-gray-50',
                       )}
                     >
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="min-w-0 truncate text-sm font-semibold text-gray-900">{productName(product.productName)}</span>
-                        <span className="shrink-0 text-xs tabular-nums">
-                          {product.lossQuantity > 0 && (
-                            <span className="font-semibold text-danger-600">−{showCost ? formatCurrency(product.lossCost) : units(product.lossQuantity)}</span>
-                          )}
-                          {product.lossQuantity > 0 && product.addedQuantity > 0 && <span className="text-gray-300"> · </span>}
-                          {product.addedQuantity > 0 && (
-                            <span className="font-semibold text-success-600">+{showCost ? formatCurrency(product.addedCost) : units(product.addedQuantity)}</span>
-                          )}
+                      <ProductImage name={product.productName} category={product.productCategory} size="sm" />
+                      <span className="block min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 truncate text-sm font-semibold text-gray-900">{productName(product.productName)}</span>
+                          <span className="shrink-0 text-xs tabular-nums">
+                            {product.lossQuantity > 0 && (
+                              <span className="font-semibold text-danger-600">−{showCost ? formatCurrency(product.lossCost) : units(product.lossQuantity)}</span>
+                            )}
+                            {product.lossQuantity > 0 && product.addedQuantity > 0 && <span className="text-gray-300"> · </span>}
+                            {product.addedQuantity > 0 && (
+                              <span className="font-semibold text-success-600">+{showCost ? formatCurrency(product.addedCost) : units(product.addedQuantity)}</span>
+                            )}
+                          </span>
                         </span>
+                        <span className="mt-1.5 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+                          {lost > 0 && <span className="grow-x h-full rounded-full bg-danger-500" style={{ width: `${(lost / topScale) * 100}%` }} />}
+                          {added > 0 && <span className="grow-x h-full rounded-full bg-success-500" style={{ width: `${(added / topScale) * 100}%` }} />}
+                        </span>
+                        <span className="mt-1 block text-xs text-gray-500">{t('productDays', { count: product.days })}</span>
                       </span>
-                      <span className="mt-1.5 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                        {lost > 0 && <span className="grow-x h-full rounded-full bg-danger-500" style={{ width: `${(lost / topScale) * 100}%` }} />}
-                        {added > 0 && <span className="grow-x h-full rounded-full bg-success-500" style={{ width: `${(added / topScale) * 100}%` }} />}
-                      </span>
-                      <span className="mt-1 block text-xs text-gray-500">{t('productDays', { count: product.days })}</span>
                     </button>
                   </li>
                 );

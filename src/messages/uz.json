@@ -1007,6 +1007,8 @@
     "howItWorks": "Bu qanday ishlaydi",
     "formulas": "Formulalar",
     "viewProducts": "Mahsulotlarni korish",
+    "openProduct": "Ochish: {name}",
+    "openInProducts": "Mahsulotlarda ochish",
     "giveaway": "Bepul (aksiya)",
     "giveawayHint": "Aksiya bo‘yicha bepul berilgan donalar. Ular ombordan chiqadi, lekin sotilmaydi: bar daromadiga kirmaydi, tannarxi esa bar foydasini kamaytiradi.",
     "promotion": "Aksiya",
@@ -1048,7 +1050,19 @@
     "writeOffOwnerOnlyChange": "Bu mahsulot uchun {quantity} dona hisobdan chiqarish allaqachon yozilgan. Unga faqat shu sabab bilan qoʻshish mumkin; kamaytirish yoki oʻchirishni egasidan soʻrang.",
     "writeOffSaved": "Hisobdan chiqarish saqlandi",
     "writeOffRemoved": "Hisobdan chiqarish o'chirildi",
-    "writeOffCost": "Hisobdan chiqarilgan"
+    "writeOffCost": "Hisobdan chiqarilgan",
+    "view": {
+      "label": "Ko'rinish",
+      "cards": "Kartochkalar",
+      "table": "Jadval"
+    },
+    "unitsLeft": "Qoldiq",
+    "facts": {
+      "opening": "Bor edi",
+      "added": "Qo'shildi",
+      "closing": "Qoldi",
+      "sold": "Sotildi"
+    }
   },
   "writeOffs": {
     "title": "Hisobdan chiqarish",
@@ -1323,6 +1337,7 @@
     "stockUnits": "{count} dona",
     "deleted": "Mahsulot oʻchirildi",
     "ownerOnlyStock": "Qoldiqni faqat egasi oʻzgartira oladi.",
+    "ownerOnlyAdd": "Mahsulotni faqat klub egasi qoʻsha oladi. Qoʻshishni klub egasidan soʻrang.",
     "catalog": "Mahsulotlar katalogi",
     "salesTitle": "Bar savdosi, oxirgi {days} kun",
     "salesDaysCounted": "Ombor yopilishi saqlangan {count} kun asosida.",
@@ -1339,7 +1354,19 @@
     "sortRunsOut": "Tez tugaydiganlar",
     "marginPerUnit": "Bir donadan ustama",
     "runsOut": "Tugaydi",
-    "buyThisProduct": "Shu mahsulotni xarid qilish"
+    "buyThisProduct": "Shu mahsulotni xarid qilish",
+    "picture": {
+      "add": "Rasm qo'shish",
+      "change": "Rasmni o'zgartirish",
+      "uploading": "Yuklanmoqda…",
+      "hint": "Darhol saqlanadi. Shu nomdagi mahsulotda barcha klublarda ko'rinadi.",
+      "notConfigured": "Rasm yuklash hali sozlanmagan.",
+      "saveNameFirst": "Avval yangi nomni saqlang.",
+      "saved": "Rasm saqlandi",
+      "unreadable": "Faylni rasm sifatida ochib bo'lmadi. Boshqa rasm tanlang.",
+      "tooLarge": "Rasm juda katta. Boshqasini tanlang.",
+      "failed": "Rasm saqlanmadi. Qayta urinib ko'ring."
+    }
   },
   "promotions": {
     "title": "Aksiyalar",

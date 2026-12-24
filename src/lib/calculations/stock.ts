@@ -411,3 +411,12 @@ export function summarizeStockRows(rows: StockTotalsRowInput[]): StockTotals {
     { sold: 0, giveaways: 0, giveawayCost: 0, writeOffCost: 0, chargeCredit: 0, income: 0, profit: 0, stockValue: 0, previous: 0, added: 0, purchaseCost: 0 },
   );
 }
+
+/**
+ * Units left across the rows: the closing counts of tracked products. A
+ * made-to-order product holds no stock, so it adds nothing (as in
+ * `summarizeStockRows`, whose stock value counts the same rows).
+ */
+export function sumStockUnitsLeft(rows: ReadonlyArray<Pick<StockTotalsRowInput, 'tracksInventory' | 'closingStock'>>): number {
+  return rows.reduce((sum, row) => (row.tracksInventory ? sum + row.closingStock : sum), 0);
+}

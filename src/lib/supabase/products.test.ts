@@ -1,7 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  escapeLikePattern,
   fetchActiveProductsOrdered,
   fetchProductIdsByName,
   fetchProductsOrdered,
@@ -25,7 +24,7 @@ function fakeClient(respond: (query: RecordedQuery, index: number) => QueryResul
     const query: RecordedQuery = { table, calls: [] };
     const index = queries.push(query) - 1;
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'update', 'eq', 'ilike', 'order', 'limit', 'returns']) {
+    for (const method of ['select', 'update', 'eq', 'order', 'range', 'returns']) {
       chain[method] = (...args: unknown[]) => { query.calls.push([method, args]); return chain; };
     }
     chain.then = (resolve: (value: QueryResult) => unknown, reject: (reason: unknown) => unknown) =>
@@ -241,63 +240,67 @@ describe('updateProductSortOrders', () => {
   });
 });
 
-describe('escapeLikePattern', () => {
-  it('escapes LIKE wildcards and the escape character itself', () => {
-    expect(escapeLikePattern('50%')).toBe('50\\%');
-    expect(escapeLikePattern('red_bull')).toBe('red\\_bull');
-    expect(escapeLikePattern('a\\b')).toBe('a\\\\b');
-    expect(escapeLikePattern('100%_\\')).toBe('100\\%\\_\\\\');
-  });
-
-  it('leaves ordinary text unchanged', () => {
-    expect(escapeLikePattern('Coca-Cola 0.5')).toBe('Coca-Cola 0.5');
-    expect(escapeLikePattern('')).toBe('');
-  });
-});
-
 describe('fetchProductIdsByName', () => {
+  const catalog = [
+    { id: 'cola', name: 'Coca cola 0,5' },
+    { id: 'cola-ru', name: 'Кока кола 0.5' },
+    { id: 'water', name: 'Газированный 0.5' },
+    { id: 'sale', name: 'Combo 50%_off' },
+  ];
+
   it('makes no query for a blank search', async () => {
-    const { supabase, from } = fakeClient(() => ({ data: [{ id: 'cola' }], error: null }));
+    const { supabase, from } = fakeClient(() => ({ data: catalog, error: null }));
 
     await expect(fetchProductIdsByName(supabase, 'club-1', '')).resolves.toEqual({ data: [], error: null });
     await expect(fetchProductIdsByName(supabase, 'club-1', '   ')).resolves.toEqual({ data: [], error: null });
     expect(from).not.toHaveBeenCalled();
   });
 
-  it('searches every product of the club by a trimmed, case-insensitive name fragment', async () => {
-    const { supabase, queries } = fakeClient(() => ({ data: [{ id: 'cola' }, { id: 'cola-zero' }], error: null }));
+  it('matches every product name of the club, in any language, with one read', async () => {
+    const { supabase, queries } = fakeClient(() => ({ data: catalog, error: null }));
 
-    await expect(fetchProductIdsByName(supabase, 'club-1', '  cola ')).resolves.toEqual({ data: ['cola', 'cola-zero'], error: null });
+    await expect(fetchProductIdsByName(supabase, 'club-1', '  KOLA ')).resolves.toEqual({ data: ['cola', 'cola-ru'], error: null });
 
     // No is_active / is_deleted filter: history searches must find archived products.
-    expect(queries[0]).toEqual({
+    expect(queries).toEqual([{
       table: 'products',
       calls: [
-        ['select', ['id']],
+        ['select', ['id,name']],
         ['eq', ['club_id', 'club-1']],
-        ['ilike', ['name', '%cola%']],
-        ['limit', [100]],
+        ['order', ['id']],
+        ['range', [0, 999]],
       ],
-    });
+    }]);
+    await expect(fetchProductIdsByName(supabase, 'club-1', 'suv')).resolves.toEqual({ data: ['water'], error: null });
   });
 
   it('matches typed wildcards literally', async () => {
-    const { supabase, queries } = fakeClient(() => ({ data: [], error: null }));
+    const { supabase } = fakeClient(() => ({ data: catalog, error: null }));
 
-    await fetchProductIdsByName(supabase, 'club-1', '50%_off');
-    expect(queries[0].calls).toContainEqual(['ilike', ['name', '%50\\%\\_off%']]);
+    await expect(fetchProductIdsByName(supabase, 'club-1', '50%_off')).resolves.toEqual({ data: ['sale'], error: null });
+    await expect(fetchProductIdsByName(supabase, 'club-1', '%')).resolves.toEqual({ data: ['sale'], error: null });
+    await expect(fetchProductIdsByName(supabase, 'club-1', 'c%a')).resolves.toEqual({ data: [], error: null });
   });
 
-  it('honours a custom limit', async () => {
-    const { supabase, queries } = fakeClient(() => ({ data: [], error: null }));
+  it('looks past the first 1,000 products', async () => {
+    const page = Array.from({ length: 1_000 }, (_, index) => ({ id: `p${index}`, name: `Product ${index}` }));
+    const { supabase, queries } = fakeClient((_, index) => ({ data: index === 0 ? page : catalog, error: null }));
 
-    await fetchProductIdsByName(supabase, 'club-1', 'cola', 5);
-    expect(queries[0].calls).toContainEqual(['limit', [5]]);
+    await expect(fetchProductIdsByName(supabase, 'club-1', 'cola')).resolves.toEqual({ data: ['cola', 'cola-ru'], error: null });
+    expect(queries.every((query) => JSON.stringify(filtersOf(query)) === '[["club_id","club-1"]]')).toBe(true);
+  });
+
+  it('returns at most 100 ids, or a custom limit', async () => {
+    const many = Array.from({ length: 150 }, (_, index) => ({ id: `cola-${index}`, name: `Cola ${index}` }));
+    const { supabase } = fakeClient(() => ({ data: many, error: null }));
+
+    expect((await fetchProductIdsByName(supabase, 'club-1', 'cola')).data).toHaveLength(100);
+    expect((await fetchProductIdsByName(supabase, 'club-1', 'cola', 5)).data).toEqual(['cola-0', 'cola-1', 'cola-2', 'cola-3', 'cola-4']);
   });
 
   it('returns the error with no ids', async () => {
     const denied = { code: '42501', message: 'permission denied' };
-    const { supabase } = fakeClient(() => ({ data: [{ id: 'leaked' }], error: denied }));
+    const { supabase } = fakeClient(() => ({ data: catalog, error: denied }));
 
     await expect(fetchProductIdsByName(supabase, 'club-1', 'cola')).resolves.toEqual({ data: [], error: denied });
   });

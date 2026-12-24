@@ -11,6 +11,7 @@ import {
   InlineAlert,
   Modal,
   Money,
+  ProductImage,
   SegmentedControl,
   Select,
   Stepper,
@@ -179,24 +180,29 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
     >
       <form id="stock-write-off-form" onSubmit={handleSubmit} className="space-y-4">
         <Field label={t('product')} htmlFor="write-off-product" required>
-          <Select
-            id="write-off-product"
-            value={productId}
-            disabled={saving}
-            onChange={(event) => selectProduct(event.target.value)}
-          >
-            <option value="">{t('writeOffChooseProduct')}</option>
-            {sortedRows.map((row) => (
-              <option
-                key={row.product.id}
-                value={row.product.id}
-                // An older free-text correction can only be changed by the owner.
-                disabled={!canChangeRecorded && rowStockAdjustment(row)?.kind === 'other'}
+          <div className="flex items-center gap-3">
+            {selectedRow && <ProductImage name={selectedRow.product.name} category={selectedRow.product.category} />}
+            <div className="min-w-0 flex-1">
+              <Select
+                id="write-off-product"
+                value={productId}
+                disabled={saving}
+                onChange={(event) => selectProduct(event.target.value)}
               >
-                {row.product.name} · {t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)) })}
-              </option>
-            ))}
-          </Select>
+                <option value="">{t('writeOffChooseProduct')}</option>
+                {sortedRows.map((row) => (
+                  <option
+                    key={row.product.id}
+                    value={row.product.id}
+                    // An older free-text correction can only be changed by the owner.
+                    disabled={!canChangeRecorded && rowStockAdjustment(row)?.kind === 'other'}
+                  >
+                    {row.product.name} · {t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)) })}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
         </Field>
 
         <Field label={t('writeOffKind')}>
@@ -261,7 +267,8 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
             <ul className="space-y-2">
               {recorded.map(({ row, writeOff }) => (
                 <li key={row.product.id} className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 p-3">
-                  <div className="min-w-0">
+                  <ProductImage name={row.product.name} category={row.product.category} size="sm" />
+                  <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-gray-900">{row.product.name}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                       <Badge variant={writeOffKindVariant(writeOff.kind)} size="sm">{kindLabel(writeOff.kind)}</Badge>

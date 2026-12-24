@@ -485,10 +485,10 @@ describe("the ledgers' reads: the old chains against the repository", () => {
       const oldLog: string[] = [];
       const newLog: string[] = [];
       const rows = [{ date: '2026-11-20', product_id: 'cola', adjustment_quantity: -2 }];
-      // StockAdjustmentsLedger.tsx: the load.
+      // StockAdjustmentsLedger.tsx: the load, and since 24 Dec 2026 the product's category for its drawn tile (WO-R42).
       const old = await fetchAllRows(() => logging(oldLog, rows)
         .from('daily_stock_counts')
-        .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${canCharge ? 'sale_price,' : ''}products(name)`)
+        .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${canCharge ? 'sale_price,' : ''}products(name,category)`)
         .eq('club_id', 'club')
         .gte('date', '2026-11-01')
         .lte('date', '2026-11-30')

@@ -25,6 +25,7 @@ import {
   LoadErrorAlert,
   Modal,
   PageHeader,
+  ProductImage,
   SectionHeading,
   Select,
   SkeletonStatus,
@@ -111,6 +112,7 @@ export default function PromotionsPage() {
   }, [selectedClubId]);
 
   const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
+  const chosenProduct = productById.get(form.product_id);
 
   function openAdd() {
     if (!isOwner) return;
@@ -253,9 +255,11 @@ export default function PromotionsPage() {
               {
                 key: 'rule',
                 header: t('rule'),
+                // The sentence with the picture beside it needs the whole width of a phone card.
+                mobile: 'full',
                 render: (row) => {
                   const product = productById.get(row.product_id);
-                  return t('ruleSummary', {
+                  const rule = t('ruleSummary', {
                     quantity: formatNumber(row.free_quantity),
                     product: product?.name ?? t('unknownProduct'),
                     price: formatCurrency(product?.sale_price ?? 0),
@@ -263,6 +267,12 @@ export default function PromotionsPage() {
                     spend: formatCurrency(row.min_spend),
                     currency: tc('currency'),
                   });
+                  return (
+                    <span className="flex items-center gap-2.5">
+                      <ProductImage name={product?.name ?? ''} category={product?.category} size="sm" />
+                      <span className="min-w-0">{rule}</span>
+                    </span>
+                  );
                 },
               },
               {
@@ -324,23 +334,28 @@ export default function PromotionsPage() {
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('product')} htmlFor="promotion-product" required>
-              <Select id="promotion-product" value={form.product_id} onChange={(e) => set('product_id', e.target.value)}>
-                <option value="">{t('selectProduct')}</option>
-                {/* A promotion may point at a product that was deactivated since. */}
-                {form.product_id && !productById.has(form.product_id) ? (
-                  <option value={form.product_id}>{t('unknownProduct')}</option>
-                ) : null}
-                {products.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {t('productOption', {
-                      name: product.name,
-                      price: formatCurrency(product.sale_price),
-                      cost: formatUnitCurrency(product.cost_price),
-                      currency: tc('currency'),
-                    })}
-                  </option>
-                ))}
-              </Select>
+              <div className="flex items-center gap-3">
+                {form.product_id && <ProductImage name={chosenProduct?.name ?? ''} category={chosenProduct?.category} />}
+                <div className="min-w-0 flex-1">
+                  <Select id="promotion-product" value={form.product_id} onChange={(e) => set('product_id', e.target.value)}>
+                    <option value="">{t('selectProduct')}</option>
+                    {/* A promotion may point at a product that was deactivated since. */}
+                    {form.product_id && !productById.has(form.product_id) ? (
+                      <option value={form.product_id}>{t('unknownProduct')}</option>
+                    ) : null}
+                    {products.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {t('productOption', {
+                          name: product.name,
+                          price: formatCurrency(product.sale_price),
+                          cost: formatUnitCurrency(product.cost_price),
+                          currency: tc('currency'),
+                        })}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </div>
             </Field>
             <Field label={t('freeQuantity')} htmlFor="promotion-free-quantity" required>
               <Input

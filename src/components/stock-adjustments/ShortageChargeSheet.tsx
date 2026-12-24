@@ -18,6 +18,7 @@ import {
   StatTile,
   Textarea,
 } from '@/components/PresentationFoundation';
+import { ProductNameCell } from '@/components/bar/ProductNameCell';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   SHORTAGE_CHARGE_MAX_COMMENT as MAX_COMMENT,
@@ -36,7 +37,9 @@ import { useClubQuery } from '@/lib/useClubQuery';
 export interface ShortageChargeLine {
   date: string;
   productId: string;
+  /** Empty for a product that no longer has a name. */
   productName: string;
+  productCategory?: string | null;
   units: number;
   /** The saved count's prices per unit (what `charge_stock_shortage` prices at). */
   salePrice: number;
@@ -76,6 +79,7 @@ function SheetBody({ clubId, today, lines, onClose, onCharged }: {
   onCharged: (people: number) => void;
 }) {
   const t = useTranslations('writeOffs.charge');
+  const tcs = useTranslations('closingStock');
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const [basis, setBasis] = useState<ShortageChargeBasis>('sale');
@@ -203,7 +207,7 @@ function SheetBody({ clubId, today, lines, onClose, onCharged }: {
           items={[
             ...largest.map((line) => ({
               key: `${line.date}:${line.productId}`,
-              label: line.productName || '—',
+              label: <ProductNameCell name={line.productName} category={line.productCategory} fallback={tcs('unknownProduct')} nameClassName="font-normal text-gray-500" />,
               value: unitsText(line.units),
             })),
             more > 0 ? { key: 'more', label: t('moreLines', { count: more }), value: '' } : null,

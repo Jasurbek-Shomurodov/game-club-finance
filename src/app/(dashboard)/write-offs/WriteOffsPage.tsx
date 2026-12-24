@@ -8,6 +8,7 @@ import { PackageMinus } from 'lucide-react';
 import { useClub } from '@/components/layout/DashboardShell';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
+import { ProductNameCell } from '@/components/bar/ProductNameCell';
 import {
   Badge,
   Button,
@@ -182,7 +183,7 @@ export default function WriteOffsPage() {
       key: 'product',
       header: t('product'),
       className: 'min-w-[160px]',
-      render: ({ row }) => <span className="font-semibold text-gray-900">{row.product.name}</span>,
+      render: ({ row }) => <ProductNameCell name={row.product.name} category={row.product.category} />,
     },
     {
       key: 'kind',
@@ -289,6 +290,7 @@ export default function WriteOffsPage() {
           date: today,
           productId: viewed.row.product.id,
           productName: viewed.row.product.name,
+          productCategory: viewed.row.product.category,
           kind: viewed.writeOff.kind,
           sign: viewed.writeOff.sign,
           note: viewed.writeOff.note,

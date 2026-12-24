@@ -10,11 +10,13 @@ import {
   InlineAlert,
   Modal,
   Money,
+  ProductImage,
   SearchInput,
   StatTile,
   Stepper,
 } from '@/components/PresentationFoundation';
 import { formatCurrency, formatNumber } from '@/lib/formatters';
+import { matchesProductSearch } from '@/lib/productSearch';
 import {
   calculateBulkStockOrderSummary,
   getBulkStockAvailableQuantity,
@@ -76,14 +78,9 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
   }), [items, rowsById]);
 
   const visibleRows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     const position = new Map(frozenOrder.map((id, index) => [id, index]));
     return rows
-      .filter((row) => {
-        if (!needle) return true;
-        return row.product.name.toLowerCase().includes(needle)
-          || String(row.product.category ?? '').toLowerCase().includes(needle);
-      })
+      .filter((row) => matchesProductSearch(query, row.product.name, row.product.category))
       .sort((a, b) => (position.get(a.product.id) ?? Number.MAX_SAFE_INTEGER)
         - (position.get(b.product.id) ?? Number.MAX_SAFE_INTEGER)
         || a.product.name.localeCompare(b.product.name));
@@ -200,6 +197,7 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
                 className={`rounded-xl border p-3 transition motion-reduce:transition-none ${quantity > 0 ? 'border-primary-200 bg-primary-50/30' : 'border-gray-100 bg-surface'}`}
               >
                 <div className="flex items-start justify-between gap-3">
+                  <ProductImage name={row.product.name} category={row.product.category} size="sm" className="mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-gray-900">{row.product.name}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">

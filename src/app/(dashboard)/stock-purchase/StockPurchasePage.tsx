@@ -11,7 +11,6 @@ import { runWithJwtTimingRetry } from '@/lib/supabase/authRetry';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
-  Avatar,
   Badge,
   Button,
   ButtonLink,
@@ -33,6 +32,7 @@ import {
   Modal,
   Money,
   PageHeader,
+  ProductImage,
   SearchInput,
   SectionHeading,
   SegmentedControl,
@@ -437,6 +437,8 @@ export default function StockPurchasePage() {
   const collectedLoading = collectedQuery.loading;
 
   const selectedProduct = products.find((product) => product.id === form.product_id) ?? null;
+  // A history row carries its product's name only; the catalogue names the category its picture is drawn from.
+  const categoryByProductId = useMemo(() => new Map(products.map((product) => [product.id, product.category])), [products]);
   const selectedInsight = selectedProduct ? salesSummary?.byProduct.get(selectedProduct.id) : undefined;
   const quantity = parseQuantity(form.quantity);
   const costPrice = resolvePrefilledAmount(form.cost_price, form.cost_prefill);
@@ -874,7 +876,7 @@ export default function StockPurchasePage() {
             />
 
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <Avatar name={selectedProduct.name} size="lg" tone="neutral" />
+              <ProductImage name={selectedProduct.name} category={selectedProduct.category} size="lg" />
               <div className="min-w-0">
                 <p className="break-words text-xl font-bold tracking-tight text-gray-950">{selectedProduct.name}</p>
                 <p className="mt-2 text-sm text-gray-600">
@@ -923,13 +925,16 @@ export default function StockPurchasePage() {
           <ul className="divide-y divide-gray-100">
             {suggestions.items.map((item) => (
               <li key={item.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
-                <div className="min-w-0 flex-1">
-                  <p className="break-words font-semibold text-gray-900">{item.name}</p>
-                  <p className="mt-0.5 text-xs text-gray-500">
-                    {item.currentStock > 0 ? t('suggestLeft', { count: formatNumber(item.currentStock) }) : t('outOfStock')}
-                    {' · '}
-                    {t('suggestSold', { count: formatNumber(item.sold ?? 0), days: SUGGESTION_SALES_DAYS })}
-                  </p>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <ProductImage name={item.name} category={categoryByProductId.get(item.id)} size="sm" />
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold text-gray-900">{item.name}</p>
+                    <p className="mt-0.5 text-xs text-gray-500">
+                      {item.currentStock > 0 ? t('suggestLeft', { count: formatNumber(item.currentStock) }) : t('outOfStock')}
+                      {' · '}
+                      {t('suggestSold', { count: formatNumber(item.sold ?? 0), days: SUGGESTION_SALES_DAYS })}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between gap-3 sm:justify-end">
                   <p className="text-sm tabular-nums text-gray-600">≈ {formatCurrency(item.cost)} {currency}</p>
@@ -1009,7 +1014,7 @@ export default function StockPurchasePage() {
                 header: t('product'),
                 render: (row) => (
                   <div className="flex items-center gap-3">
-                    <Avatar name={row.products?.name ?? '-'} size="sm" tone="neutral" />
+                    <ProductImage name={row.products?.name ?? ''} category={categoryByProductId.get(row.product_id)} size="sm" />
                     <span className="font-semibold text-gray-900">{row.products?.name ?? '—'}</span>
                   </div>
                 ),
@@ -1129,11 +1134,15 @@ export default function StockPurchasePage() {
           ];
           return (
             <div className="space-y-5">
-              <DetailHero
-                title={selectedPurchase.products?.name ?? '—'}
-                amount={<Money amount={total} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />}
-                amountLabel={t('totalCostHeader')}
-              />
+              <div className="flex items-start gap-3">
+                <ProductImage name={selectedPurchase.products?.name ?? ''} category={categoryByProductId.get(selectedPurchase.product_id)} size="lg" />
+                <DetailHero
+                  className="flex-1"
+                  title={selectedPurchase.products?.name ?? '—'}
+                  amount={<Money amount={total} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />}
+                  amountLabel={t('totalCostHeader')}
+                />
+              </div>
               <DetailList items={facts} />
               <ButtonLink href={closingStockHref(selectedPurchase.date)} variant="secondary" className="w-full" iconRight={<ChevronRight size={15} aria-hidden="true" />}>
                 {t('purchaseOpenDay')}

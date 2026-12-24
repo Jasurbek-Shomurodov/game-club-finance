@@ -20,6 +20,7 @@ import {
   stockLevel,
   summarizeStockRow,
   summarizeStockRows,
+  sumStockUnitsLeft,
 } from './stock';
 
 describe('calculateSoldQuantity', () => {
@@ -453,5 +454,20 @@ describe('stock helpers with missing values', () => {
       { name: 'Broken', currentStock: 0, threshold: 3, level: 'out' },
       { name: 'New', currentStock: 0, threshold: 5, level: 'out' },
     ]);
+  });
+});
+
+describe('sumStockUnitsLeft', () => {
+  it('adds the closing counts of tracked rows and leaves made-to-order rows out', () => {
+    expect(sumStockUnitsLeft([
+      { tracksInventory: true, closingStock: 4 },
+      { tracksInventory: true, closingStock: 0 },
+      { tracksInventory: false, closingStock: 7 },
+      { tracksInventory: true, closingStock: 62 },
+    ])).toBe(66);
+  });
+
+  it('is 0 for no rows', () => {
+    expect(sumStockUnitsLeft([])).toBe(0);
   });
 });

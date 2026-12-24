@@ -21,6 +21,8 @@ export interface StepperProps {
   disabled?: boolean;
   invalid?: boolean;
   size?: 'sm' | 'md';
+  /** Takes the width of its parent: the buttons keep their size and the field between them grows or narrows (a product card). */
+  fullWidth?: boolean;
   className?: string;
 }
 
@@ -42,12 +44,13 @@ export function Stepper({
   disabled = false,
   invalid = false,
   size = 'md',
+  fullWidth = false,
   className,
 }: StepperProps) {
   const max = maxProp === null ? MAX_QUANTITY : Math.min(maxProp, MAX_QUANTITY);
   const numeric = Number(value || 0) || 0;
   return (
-    <div className={cn('inline-flex items-center gap-1.5', className)}>
+    <div className={cn('items-center gap-1.5', fullWidth ? 'flex w-full' : 'inline-flex', className)}>
       <IconButton
         size={size}
         label={decreaseLabel}
@@ -70,7 +73,8 @@ export function Stepper({
         onChange={(event) => onChange(cleanQuantityInput(event.target.value))}
         className={cn(
           'rounded-xl border bg-surface text-center font-bold tabular-nums text-gray-900 outline-none transition focus:ring-2 disabled:bg-gray-50 disabled:text-gray-400',
-          size === 'sm' ? 'h-8 w-14 text-base sm:text-sm' : 'h-10 w-20 text-base sm:text-sm',
+          size === 'sm' ? 'h-8 text-base sm:text-sm' : 'h-10 text-base sm:text-sm',
+          fullWidth ? 'min-w-0 flex-1' : size === 'sm' ? 'w-14' : 'w-20',
           invalid
             ? 'border-danger-400 text-danger-600 focus:ring-danger-500/15'
             : 'border-gray-300 focus:border-accent-500 focus:ring-accent-500/15',

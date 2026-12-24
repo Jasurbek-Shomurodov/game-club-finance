@@ -1,4 +1,5 @@
 import { DonutCardSkeleton, HeadingSkeleton, InOutChartCardSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
+import { TopProductsSkeleton } from '@/components/stock-adjustments/TopProductsSkeleton';
 import { cn } from '@/lib/utils';
 import type { ReportsView } from './ReportsTabs';
 
@@ -105,9 +106,7 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
           <InOutChartCardSkeleton />
           <SkeletonCard>
             <HeadingSkeleton />
-            <div className="mt-3 space-y-3">
-              {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-10 w-full rounded-lg bg-gray-100" />)}
-            </div>
+            <TopProductsSkeleton />
           </SkeletonCard>
         </div>
         <TableSkeleton rows={8} columns={6} />

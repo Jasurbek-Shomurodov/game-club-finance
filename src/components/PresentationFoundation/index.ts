@@ -11,7 +11,8 @@
  * Progress:          NumberedSteps
  * Feedback:          InlineAlert, LoadErrorAlert, Toast/useToast, Modal, Drawer, ConfirmDialog/useConfirm, EmptyState, Disclosure, HelpButton,
  *                    Badge, Spinner, skeletons (page, table and chart shapes)
- * Data display:      MetricCard, AmountCard, StatTile (+ StatTileRow), DataTable, DetailList, DetailHero, Sparkline
+ * Data display:      MetricCard, AmountCard, StatTile (+ StatTileRow), DataTable, DetailList, DetailHero, Sparkline,
+ *                    ProductImage (a bar product's picture; Avatar is for people)
  * Misc:              LanguageSwitcher, ThemeToggle
  */
 export { ActionMenu, type ActionMenuItem, type ActionMenuProps } from './ActionMenu';
@@ -60,6 +61,7 @@ export { NavTab, type NavTabProps } from './NavTab';
 export { NoteField, useEntryNoteGuard, type EntryNoteGuard, type NoteFieldProps } from './NoteField';
 export { textEntryProps } from './textEntry';
 export { PageHeader } from './PageHeader';
+export { ProductImage, ProductImageSkeleton, type ProductImageProps, type ProductImageSize } from './ProductImage';
 export { TopBarSlotProvider, useTopBarSlot } from './TopBarSlot';
 export { SearchInput } from './SearchInput';
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl';

@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { PackageX } from 'lucide-react';
-import { Disclosure, DonutSkeleton, Skeleton, SkeletonCard, StatTile, focusRingClassName, type MetricTone } from '@/components/PresentationFoundation';
+import { Disclosure, DonutSkeleton, ProductImage, ProductImageSkeleton, Skeleton, SkeletonCard, StatTile, focusRingClassName, type MetricTone } from '@/components/PresentationFoundation';
 import { ChartCard, colorWithAlpha, chartColors } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -56,6 +56,8 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
     { key: '__other', label: tg('other') },
     onSelectCategory,
   ), [glance.valueByCategory, onSelectCategory, tc, tg]);
+  // The best sellers' pictures: the category picks the drawn tile of a product without one.
+  const categoryById = useMemo(() => new Map(rows.map((row) => [row.id, row.category])), [rows]);
   const bestIncome = glance.topSellers[0]?.income ?? 0;
   const attention = [...glance.outOfStock.map((product) => ({ ...product, out: true })), ...glance.lowStock.map((product) => ({ ...product, out: false }))];
 
@@ -96,26 +98,28 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                   <button
                     type="button"
                     onClick={() => onFindProduct(product.name)}
-                    className={cn('tappable w-full rounded-lg px-2 py-1.5 text-left hover:bg-gray-50', focusRingClassName)}
+                    className={cn('tappable flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50', focusRingClassName)}
                   >
-                    <span className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="flex min-w-0 items-baseline gap-2">
-                        <span className="w-4 shrink-0 tabular-nums text-gray-500">{index + 1}</span>
-                        <span className="truncate font-medium text-gray-800">{product.name}</span>
+                    <span className="w-4 shrink-0 text-xs tabular-nums text-gray-500">{index + 1}</span>
+                    <ProductImage name={product.name} category={categoryById.get(product.id)} size="sm" />
+                    <span className="block min-w-0 flex-1">
+                      {/* In a narrow card the amount goes under the name instead of squeezing it out. */}
+                      <span className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+                        <span className="min-w-[5rem] flex-1 truncate font-medium text-gray-800">{product.name}</span>
+                        <span className="shrink-0 font-semibold tabular-nums text-gray-950">
+                          {formatCurrency(product.income)}
+                          <span className="ml-1 font-normal text-gray-500">· {t('sold', { count: formatNumber(product.quantity) })}</span>
+                        </span>
                       </span>
-                      <span className="shrink-0 font-semibold tabular-nums text-gray-950">
-                        {formatCurrency(product.income)}
-                        <span className="ml-1 font-normal text-gray-500">· {t('sold', { count: formatNumber(product.quantity) })}</span>
+                      <span className="mt-1 block h-1 overflow-hidden rounded-full bg-gray-100">
+                        <span
+                          className="grow-x block h-full rounded-full"
+                          style={{
+                            width: `${bestIncome > 0 ? Math.max(4, (product.income / bestIncome) * 100) : 4}%`,
+                            backgroundColor: index === 0 ? chartColors.orange : colorWithAlpha(chartColors.orange, 0.45),
+                          }}
+                        />
                       </span>
-                    </span>
-                    <span className="ml-6 mt-1 block h-1 overflow-hidden rounded-full bg-gray-100">
-                      <span
-                        className="grow-x block h-full rounded-full"
-                        style={{
-                          width: `${bestIncome > 0 ? Math.max(4, (product.income / bestIncome) * 100) : 4}%`,
-                          backgroundColor: index === 0 ? chartColors.orange : colorWithAlpha(chartColors.orange, 0.45),
-                        }}
-                      />
                     </span>
                   </button>
                 </li>
@@ -176,12 +180,16 @@ export function StockGlanceSkeleton({ figures = 3 }: { figures?: number }) {
           <Skeleton className="h-4 w-28" />
           <div className="mt-3 space-y-2">
             {Array.from({ length: 5 }, (_, index) => (
-              <div key={index} className="space-y-1.5 px-2 py-1.5">
-                <div className="flex justify-between gap-2">
-                  <Skeleton className="h-3 w-28" />
-                  <Skeleton className="h-3 w-24" />
+              <div key={index} className="flex items-center gap-2 px-2 py-1.5">
+                <Skeleton className="h-3 w-4 shrink-0 bg-gray-100" />
+                <ProductImageSkeleton size="sm" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex justify-between gap-2">
+                    <Skeleton className="h-3 w-20" />
+                    <Skeleton className="h-3 w-20" />
+                  </div>
+                  <Skeleton className="h-1 rounded-full bg-gray-100" />
                 </div>
-                <Skeleton className="ml-6 h-1 rounded-full bg-gray-100" />
               </div>
             ))}
           </div>

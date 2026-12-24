@@ -17,7 +17,7 @@ The main session runs **Fable 5.2 (medium effort)** and acts as the **orchestrat
 Decide the size of the request before doing anything:
 
 - **Question / explanation / read-only** → answer directly. No subagents.
-- **Trivial change** (copy fix, one-line bug, config tweak, ≤ ~20 lines in 1–2 files, no schema change) → make it yourself, then hand to `shipper` (no reviewer); the orchestrator watches CI in the background instead of the shipper waiting.
+- **Trivial change** (copy fix, one-line bug, config tweak, ≤ ~20 lines in 1–2 files, no schema change) → make it yourself, run the push review (section 2a), then hand to `shipper`; the orchestrator watches CI in the background instead of the shipper waiting.
 - **Feature or multi-file change** → full pipeline below.
 - **Club data change** (prices, offers, zones) → a migration written by `builder`, shipped by `shipper`. Never by clicking through the admin UI.
 - **Setup or a check outside the repo** (Vercel, Supabase dashboard, DNS, Telegram, Google, "is production up?") → `operator`. A single lookup you can do in one or two tool calls, do yourself.
@@ -42,13 +42,24 @@ Don't run the full pipeline for something a few tool calls settle.
    - Risks and open questions (ask the user about anything that changes the design before building)
 5. **Per slice:**
    1. `builder` — prompt it with the plan path and the slice number. Don't retype the plan.
-   2. `reviewer` — always for slices touching financial formulas, club scoping/RLS, migrations, auth, owner money, salaries, debts or the Telegram report. Skip it for UI-only, copy or docs slices under ~150 changed lines; otherwise use judgment. Give it the slice description only, not your reasoning.
+   2. `reviewer` — for every slice that changes code (the push review, section 2a). Give it the slice description only, not your reasoning.
    3. If the reviewer finds real issues → back to `builder` with the findings.
    4. `shipper` — tell it which slice, whether there is a migration, and the commit message summary.
    5. `operator` — only when the slice needs something outside the repo (an environment variable, a cron, a dashboard setting) or a check of production after the push.
 6. **Report** to the user: what shipped (commits), what migrations ran, the CI result, what's left.
 
 One writer at a time: never run two `builder`s on overlapping files, and never start a `builder` while a `shipper` is committing.
+
+## 2a. Push review (the user's rule, 24 December 2026)
+
+Nothing that changes code is pushed until an agent that did not write it has reviewed it.
+
+1. Before every push, `reviewer` reads the full diff being pushed, cold: every commit and uncommitted change that will go out, not only the last slice.
+2. Important findings (wrong figures, club scoping or RLS gaps, auth, data loss, a broken flow, a secret exposed, a migration that can fail or destroy) are fixed by `builder`, or by the orchestrator when the fix is trivial.
+3. The fixes are reviewed again by `reviewer`. Repeat until a review returns no important finding. Minor findings are listed in the report and may ship.
+4. Only then `shipper` commits and pushes. The final report says what the review found and what was fixed.
+
+A push that changes only docs or `docs/plans/` needs no review. The review is of the diff, so it adds a few minutes, not a full local test run: the speed rule's local checks stay as they are.
 
 ## 3. Hard rules (all agents)
 
