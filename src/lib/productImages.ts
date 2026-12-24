@@ -43,6 +43,7 @@ export const PRODUCT_IMAGE_FILES: Record<string, string> = {
   'bez gaz 0.5': 'water-still.jpg',
   'без газ 0.5': 'water-still.jpg',
   'без газ 1л': 'water-still.jpg',
+  'bez gaz 1.5l bon aqua': 'water-still.jpg',
   'gazli suv 0.5': 'water-sparkling.jpg',
   'газированный 0.5': 'water-sparkling.jpg',
   'газированный 1л': 'water-sparkling.jpg',
