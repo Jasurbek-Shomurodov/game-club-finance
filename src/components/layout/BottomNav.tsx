@@ -95,7 +95,7 @@ export function BottomNav({ role, featureAccess, activePathname, menuOpen, onOpe
           <NavTab
             key={item.key}
             href={item.href}
-            // The dashboard embeds live totals in its server response; the sidebar prefetches the rest in full.
+            // The dashboard embeds live totals in its server response, so it is never prefetched; other tabs keep Link's default prefetch.
             prefetch={item.href === DASHBOARD_PATH ? false : undefined}
             onClick={(event) => handleClick(event, item.href)}
             active={isPrimaryNavItemActive(item, activePathname)}

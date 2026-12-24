@@ -139,15 +139,14 @@ tab href may carry a query) and switch in place through `SectionTabs`'
 `reports/ReportsTabs.tsx` and `showcase/ShowcaseTabs.tsx` only translate a
 page's own view name into the tab href.
 
-The sidebar fully prefetches every route the member can open, but only after
-the window's load event, a short settle delay and an idle moment, a few routes
-at a time (`src/components/layout/idlePrefetch.ts`); until then a link
-prefetches on hover, focus or touch. Never prefetch every dynamic route on
-mount: about thirty server renders at once slowed each page's own Supabase
-requests (already a round trip to Sydney) on every load. During an uncached navigation the current page remains
+A sidebar link prefetches its route in full only on hover, focus or touch.
+Never prefetch routes in bulk, not even when idle: each prefetch is a server
+render billed as Vercel Active CPU, and the Hobby plan pauses
+the site when its monthly allowance runs out. During an uncached navigation the current page remains
 visible with a slim progress indicator instead of a full-page loading skeleton.
-The dashboard (`/dashboard`) does not prefetch because its server response embeds live
-financial totals that can change while the user edits another screen.
+The bottom bar never prefetches the dashboard (`/dashboard`), and the sidebar does so only on
+intent, because its server response embeds live financial totals that can change while the user
+edits another screen.
 The month picker in the dashboard header loads an earlier month
 (`getDashboardSnapshotRanges(businessToday, month)`): the whole month compared
 with the whole month before it, its inventory valued at the month's last

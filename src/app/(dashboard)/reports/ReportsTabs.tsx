@@ -26,8 +26,8 @@ export function reportsViewHref(view: ReportsView): string {
  * The `reports` section tabs (`SECTION_TABS` in `src/lib/navigation.ts`), named
  * by view: the money closeout and write-offs of the Reports page, collected
  * money, and the day and month profit reports. The Reports page switches its
- * own views in place (`onSelectView`); everything else is a navigation to a
- * prefetched route. Given the page's `range`, every other tab opens on that
+ * own views in place (`onSelectView`); everything else is a navigation to
+ * its own route. Given the page's `range`, every other tab opens on that
  * period (`reportsTabHref`).
  */
 export function ReportsTabs({ value, range, onSelectView }: {

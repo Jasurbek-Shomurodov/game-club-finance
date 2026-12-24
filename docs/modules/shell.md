@@ -139,10 +139,11 @@ an owner ticks it on Team.
 | SHELL-R55 | Route error boundary keeps the shell: a card with "Retry" (`reset`) and "Back to dashboard" | `(dashboard)/error.tsx` | gap |
 | SHELL-R56 | When the browser goes offline a warning alert (`nav.offlineTitle`/`offlineBody`) shows above the page and leaves when the connection returns | `DashboardShell.tsx` (`useOnline`) | `e2e: NET-001` |
 | SHELL-R57 | A client-side membership load failure shows a danger alert with a Retry button that reloads the page | `DashboardShell.tsx` | gap |
-| SHELL-R58 | Sidebar prefetches every allowed route and tab in full once the page has loaded and gone idle, a few at a time (`idlePrefetch.ts`; before that a hover, focus or touch prefetches the link); `/dashboard` (live totals) is only prefetched on intent or when the drawer opens, and never by the bottom bar | `Sidebar.tsx`, `idlePrefetch.ts`, `BottomNav.tsx` | partial: `idlePrefetch.test.ts` |
+| SHELL-R58 | Removed (2026-12-24, the bulk prefetch cost about thirty server renders on every app open, billed against the Vercel Hobby Active CPU allowance; replaced by SHELL-R62) | | |
 | SHELL-R59 | Every core page fits 375 px with no horizontal scroll | shell + pages | `e2e: UI-001` |
 | SHELL-R60 | Every date and month picker takes "today" from the club's business date (`PickerTodayProvider` in the shell, fed by `useBusinessToday(businessDayStartHour)`; a picker's own `today` prop wins; outside the shell the device's date): the ring on today's cell, the Today / This week / This month presets (never past `max`), and the month or year an empty picker opens on (qa 2026-12-12) | `DashboardShell.tsx`, `PresentationFoundation/CalendarPicker.tsx` | gap |
 | SHELL-R61 | A page holding unsaved work can ask before it is left inside the app (`LeaveGuardProvider` in the shell, `useLeaveGuard` on the page): the club switcher, section tabs and the command palette await it, and a click on any in-app link is held until the page answers; declining keeps the page and the club. Only one page guards at a time; with none, nothing is asked (qa 2026-12-12). | `LeaveGuard.tsx`, `DashboardShell.tsx`, `SectionTabs.tsx`, `CommandPalette.tsx` | `e2e: STOCK-011` |
+| SHELL-R62 | The sidebar never prefetches routes in bulk: a link is prefetched in full only on intent (hover, focus or touch), because each prefetch is a server render billed as Active CPU; `/dashboard` is never prefetched by the bottom bar | `Sidebar.tsx`, `BottomNav.tsx` | `src/components/layout/sidebarPrefetch.test.ts` |
 
 ## Entry points
 
@@ -162,5 +163,5 @@ an owner ticks it on Team.
 6. SHELL-R57, SHELL-R55 error states: component tests for the membership-load alert and the route error boundary.
 7. SHELL-R03, SHELL-R05 sidebar collapse and top-bar crowding: an e2e at 1280 px pressing Ctrl+B.
 8. SHELL-R11, SHELL-R17, SHELL-R18 profile link, skip link and drawer closing on navigation: extend `e2e: NAV-002`.
-9. SHELL-R58 prefetch policy: a network check that `/dashboard` is not prefetched by the bottom bar.
+9. SHELL-R62 prefetch policy: a network check that opening the app fully prefetches none of the sidebar's nav links until one is hovered, focused or touched.
 10. SHELL-R52, SHELL-R53 skeleton and sign-in layout: snapshot tests.

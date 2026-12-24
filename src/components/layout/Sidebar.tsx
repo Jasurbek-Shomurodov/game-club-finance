@@ -1,11 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { PrefetchKind } from 'next/dist/client/components/router-reducer/router-reducer-types';
+import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { prefetchWhenIdle } from './idlePrefetch';
+import { useState, type MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { useSignOut } from './useSignOut';
 import {
@@ -32,7 +30,6 @@ import { Avatar, ClubLogo, Drawer, IconButton, LanguageSwitcher, NativeSelectOve
 import { DASHBOARD_PATH } from '@/lib/routes';
 import {
   RESERVE_PATH,
-  accessibleSectionPaths,
   isSidebarItemActive,
   sectionHome,
   type NavSection,
@@ -104,10 +101,8 @@ function NavLink({
   return (
     <Link
       href={href}
-      // Every route is fully prefetched by the Sidebar effect below once the
-      // page has loaded and gone idle; until then a hover, focus or touch
-      // prefetches it. The dashboard embeds live totals in its server
-      // response, so it is only ever prefetched on intent.
+      // A hover, focus or touch prefetches this one route in full; nothing is
+      // prefetched in bulk (each prefetch is a server render billed as Active CPU).
       prefetch={prefetchOnIntent}
       onClick={handleClick}
       onMouseEnter={() => setPrefetchOnIntent(true)}
@@ -213,37 +208,10 @@ export function Sidebar({
     .map((group) => ({ ...group, items: group.items.filter((item) => Boolean(item.section) || allowed(item.feature)) }))
     .filter((group) => group.items.length > 0);
 
-  // The phone drawer is unmounted while closed, so Link's viewport prefetch
-  // never runs for it, and a default prefetch only covers the loading skeleton:
-  // every tap still waited on a round trip to the Sydney functions before the
-  // page switched and its data could start loading. These pages are client
-  // components that load their own data, so their full server response holds
-  // nothing stale; prefetch it ahead and a tap swaps pages with no request.
-  // They wait until the page has loaded and gone idle, a few at a time: fired
-  // all at once on mount (about thirty server renders) they slowed the page's
-  // own data requests on every load. The dashboard embeds live totals, so it
-  // keeps the skeleton-only prefetch, and only once the drawer opens.
-  const router = useRouter();
-  // Every tab of a section too (the bar, the reports, salaries, the public page…), so switching tabs is as instant as the sidebar.
-  const navHrefs = Array.from(new Set([
-    ...groups.flatMap((group) => group.items.map((item) => item.href)),
-    ...accessibleSectionPaths(role, featureAccess),
-  ]));
-  if (allowed('settings')) navHrefs.push('/settings');
-  const navHrefKey = navHrefs.join('|');
-  const prefetchedHrefs = useRef(new Set<string>());
-  useEffect(() => {
-    const pending = navHrefKey
-      .split('|')
-      .filter((href) => href && href !== DASHBOARD_PATH && !prefetchedHrefs.current.has(href));
-    return prefetchWhenIdle(pending, (href) => {
-      prefetchedHrefs.current.add(href);
-      router.prefetch(href, { kind: PrefetchKind.FULL });
-    });
-  }, [navHrefKey, router]);
-  useEffect(() => {
-    if (mobileOpen && navHrefKey.split('|').includes(DASHBOARD_PATH)) router.prefetch(DASHBOARD_PATH);
-  }, [mobileOpen, navHrefKey, router]);
+  // Routes are prefetched only on intent (a hover, focus or touch on the
+  // link, see NavLink), never in bulk: each prefetch is a server render
+  // billed as Vercel Active CPU, and warming every route cost about thirty of
+  // them on every app open.
 
   // Highlight the section, not just the exact path: /salaries/employees/…,
   // /daily-report and the money-details pages all belong to a nav item.

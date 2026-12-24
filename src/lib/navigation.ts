@@ -120,13 +120,6 @@ export function activeSectionTab(tabs: readonly SectionTab[], pathname: string):
   return best?.href ?? null;
 }
 
-/** Every tab route of every section this member can open, for the sidebar's up-front prefetch. */
-export function accessibleSectionPaths(role: UserRole, explicitAccess: unknown): string[] {
-  const paths = (Object.keys(SECTION_TABS) as TabSection[])
-    .flatMap((section) => sectionTabs(section, role, explicitAccess).map((tab) => tabPath(tab.href)));
-  return Array.from(new Set(paths));
-}
-
 /** The owner reserve: an owner-only screen with a sidebar item of its own, outside any section. */
 export const RESERVE_PATH = '/reserve';
 

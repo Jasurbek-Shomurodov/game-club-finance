@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   RESERVE_PATH,
-  accessibleSectionPaths,
   activeSectionTab,
   isPrimaryNavItemActive,
   isSidebarItemActive,
@@ -104,22 +103,6 @@ describe('activeSectionTab', () => {
     expect(activeSectionTab(tabs, '/stock-purchase')).toBe('/stock-purchase');
     expect(activeSectionTab(tabs, '/products/')).toBe('/products');
     expect(activeSectionTab(tabs, '/reports')).toBeNull();
-  });
-});
-
-describe('accessibleSectionPaths', () => {
-  it('lists every tab route the member can open', () => {
-    expect(accessibleSectionPaths('owner', null)).toEqual([
-      '/closing-stock', '/write-offs', '/stock-purchase', '/products', '/promotions', '/money-taken', '/money-taken/history', '/team', '/history',
-      // The views of /reports share one route, listed once.
-      '/reports', '/collected', '/daily-report', '/monthly-report',
-      '/salaries/employees', '/salaries/operations', '/salaries/history',
-      '/showcase', '/showcase/games', '/showcase/google', '/showcase/brand',
-    ]);
-    expect(accessibleSectionPaths('viewer', null)).toEqual([
-      '/products', '/money-taken', '/money-taken/history', '/reports', '/collected', '/daily-report', '/monthly-report',
-      '/salaries/employees', '/salaries/operations', '/salaries/history',
-    ]);
   });
 });
 
