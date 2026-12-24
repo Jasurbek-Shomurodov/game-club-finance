@@ -12,6 +12,8 @@ import {
   sendTelegramMessage,
   sendTelegramPhoto,
   sendTelegramPhotoAlbum,
+  shouldRetryUnansweredUpload,
+  TelegramSendError,
   TELEGRAM_CAPTION_MAX_LENGTH,
   TELEGRAM_UPLOAD_TIMEOUT_MS,
   TELEGRAM_MESSAGE_MAX_LENGTH,
@@ -888,6 +890,30 @@ describe('sendTelegramMessage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('retries an unanswered scheduled upload once, and nothing else of unknown outcome', () => {
+    const attempt = (outcome: 'timeout' | 'network_error' | 'invalid_success') => ({
+      attempt: 1, startedAt: 'a', finishedAt: 'b', outcome, httpStatus: null, telegramErrorCode: null,
+      description: null, retryAfterSeconds: null, retryDelayMs: null,
+    }) as never;
+    const unanswered = new TelegramSendError('unknown', [attempt('timeout')], false, true);
+    const scheduled = { deliveryKey: 'scheduled', claimCount: 1 };
+
+    expect(shouldRetryUnansweredUpload(unanswered, scheduled)).toBe(true);
+    expect(shouldRetryUnansweredUpload(
+      new TelegramSendError('unknown', [attempt('network_error')], false, true), scheduled,
+    )).toBe(true);
+    // The one retry is used, a forced resend, a garbled success reply, a definite failure.
+    expect(shouldRetryUnansweredUpload(unanswered, { deliveryKey: 'scheduled', claimCount: 2 })).toBe(false);
+    expect(shouldRetryUnansweredUpload(unanswered, {
+      deliveryKey: 'force:40c05af5-5a59-45ae-a891-19a18228a721', claimCount: 1,
+    })).toBe(false);
+    expect(shouldRetryUnansweredUpload(
+      new TelegramSendError('ambiguous', [attempt('invalid_success')], false, true), scheduled,
+    )).toBe(false);
+    expect(shouldRetryUnansweredUpload(new TelegramSendError('failed', [attempt('timeout')], true), scheduled)).toBe(false);
+    expect(shouldRetryUnansweredUpload(new Error('boom'), scheduled)).toBe(false);
   });
 
   it('truncates text beyond Telegram\'s message limit', async () => {

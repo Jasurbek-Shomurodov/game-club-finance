@@ -12,6 +12,7 @@ import {
   getClubBusinessDayStartHour,
   isIsoDate,
   isTelegramImageRejection,
+  shouldRetryUnansweredUpload,
   previousClubBusinessDateIso,
   sendTelegramMessage,
   sendTelegramPhoto,
@@ -867,8 +868,15 @@ export async function GET(request: NextRequest) {
         };
       } catch (error) {
         const telegramAttempts = error instanceof TelegramSendError ? error.attempts : [];
-        const requiresManualReview = !(error instanceof TelegramSendError)
-          || error.requiresManualReview;
+        // An upload Telegram never answered on a scheduled report's first
+        // claim is left for the next hourly run (a rare duplicate over a
+        // missing report); every other unknown outcome waits for a person.
+        const retryUnanswered = shouldRetryUnansweredUpload(error, {
+          deliveryKey,
+          claimCount: claim.claimCount,
+        });
+        const requiresManualReview = !retryUnanswered
+          && (!(error instanceof TelegramSendError) || error.requiresManualReview);
         const retryNotBefore = !requiresManualReview
           && error instanceof TelegramSendError
           && error.retryAfterSeconds !== null
@@ -876,7 +884,7 @@ export async function GET(request: NextRequest) {
           : null;
         const failure = {
           ...failurePayload('telegram', error),
-          retryable: error instanceof TelegramSendError ? error.retryable : true,
+          retryable: retryUnanswered || (error instanceof TelegramSendError ? error.retryable : true),
           requiresManualReview,
         };
         let ledgerFinalized = true;

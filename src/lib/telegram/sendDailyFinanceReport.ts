@@ -450,6 +450,30 @@ export function isTelegramImageRejection(error: unknown): error is TelegramSendE
     && /IMAGE_PROCESS_FAILED|PHOTO_INVALID_DIMENSIONS/i.test(last.description ?? '');
 }
 
+/**
+ * A scheduled report whose upload Telegram never answered (a timeout or a
+ * dropped connection, no response at all) is retried once by the next hourly
+ * run instead of waiting for a person (the owner's call, 24 Dec 2026: a rare
+ * duplicate beats a missing report). Telegram did not answer either club's
+ * 08:00 album on 8 mornings from 30 Nov to 23 Dec; on 19 Dec Square's arrived
+ * anyway, so a retry can post the report twice.
+ *
+ * Only the delivery's first claim earns the retry, so a day is sent at most
+ * twice this way; a second unanswered upload, a forced resend, or any other
+ * unknown outcome (a garbled success reply) still goes to manual_review.
+ * Rows already in manual_review are never claimed again, so this never
+ * reposts an older unanswered send.
+ */
+export function shouldRetryUnansweredUpload(
+  error: unknown,
+  { deliveryKey, claimCount }: { deliveryKey: string; claimCount: number },
+): boolean {
+  if (deliveryKey !== 'scheduled' || claimCount !== 1) return false;
+  if (!(error instanceof TelegramSendError) || !error.requiresManualReview) return false;
+  const last = error.attempts.at(-1);
+  return last?.outcome === 'timeout' || last?.outcome === 'network_error';
+}
+
 function boundedDescription(value: unknown, botToken: string): string {
   const raw = value instanceof Error ? value.message : String(value ?? 'Unknown Telegram error');
   return raw.replaceAll(botToken, '[REDACTED]').slice(0, 500);

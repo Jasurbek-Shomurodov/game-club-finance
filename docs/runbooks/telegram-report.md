@@ -445,6 +445,16 @@ both clubs' four-photo albums passed 8 and then 15 seconds, both rows went to
 `manual_review`, Square's album arrived anyway and Algoritm's group got no
 report until a forced resend.
 
+One exception (the owner's call, 24 Dec 2026, after Telegram did not answer
+either club's 08:00 album on 8 mornings from 30 Nov to 23 Dec, once for 37
+seconds): when Telegram never answers a scheduled report's upload (a timeout
+or a dropped connection) on the delivery's first claim, the row is recorded
+as a retryable `failed` instead, and the next hourly run sends it again
+(`shouldRetryUnansweredUpload`). A rare duplicate is accepted over a missing
+report: on 19 Dec Square's unanswered album did arrive. A second unanswered
+upload, a forced resend and a garbled success reply still go to
+`manual_review`, and rows already in `manual_review` are never retried.
+
 For `manual_review`:
 
 1. Inspect the delivery row and structured error.

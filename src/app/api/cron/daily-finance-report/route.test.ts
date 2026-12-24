@@ -891,17 +891,44 @@ describe('daily finance report cron route', () => {
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
-  it('persists an ambiguous Telegram outcome for manual review without retrying', async () => {
-    const attempts = [{
-      ...sentAttempt(),
-      outcome: 'network_error' as const,
-      httpStatus: null,
-      telegramErrorCode: null,
-      description: 'socket reset',
-    }];
-    mocks.sendTelegramPhoto.mockRejectedValue(
-      new TelegramSendError('Telegram outcome is unknown', attempts, false, true),
+  const unansweredUpload = () => new TelegramSendError('Telegram outcome is unknown', [{
+    ...sentAttempt(),
+    outcome: 'network_error' as const,
+    httpStatus: null,
+    telegramErrorCode: null,
+    description: 'socket reset',
+  }], false, true);
+
+  it('leaves a scheduled upload Telegram never answered on its first claim for the next hourly run', async () => {
+    mocks.sendTelegramPhoto.mockRejectedValue(unansweredUpload());
+
+    const response = await GET(cronRequest('?date=2026-08-26&target=pixel'));
+    const payload = await response.json();
+
+    expect(response.status).toBe(500);
+    expect(payload.sent[0]).toMatchObject({
+      ok: false,
+      status: 'failed',
+      requiresManualReview: false,
+      retryable: true,
+      attempts: 1,
+    });
+    expect(mocks.completeDelivery).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ outcome: 'failed', telegramAttemptCount: 1, retryNotBefore: null }),
     );
+  });
+
+  it('persists an unanswered upload for manual review once its one automatic retry is used', async () => {
+    mocks.claimDelivery.mockResolvedValue({
+      outcome: 'claimed',
+      deliveryId: '40c05af5-5a59-45ae-a891-19a18228a721',
+      status: 'claimed',
+      claimToken: '11111111-1111-4111-8111-111111111111',
+      claimCount: 2,
+      claimExpiresAt: '2026-08-27T06:05:00.000Z',
+    });
+    mocks.sendTelegramPhoto.mockRejectedValue(unansweredUpload());
 
     const response = await GET(cronRequest('?date=2026-08-26&target=pixel'));
     const payload = await response.json();
