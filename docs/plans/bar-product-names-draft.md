@@ -1,6 +1,6 @@
-# Bar product names in three languages (draft for approval)
+# Bar product names in three languages
 
-Draft of 25 December 2026. Nothing here is in the database yet. The name each club uses today stays as the main name; these three are the names shown when the app is in Uzbek, Russian or English. Only active products are listed.
+Approved by the owner on 25 December 2026 and filled by migration 237. The name each club uses today stays as the main name; these three are the names shown when the app is in Uzbek, Russian or English. Only active products are listed.
 
 Please check especially: Saber, Panki, Barbican, Kovis, Chonki, Giza, Garliki (brands I am not sure about), and products with no size written.
 

@@ -7008,5 +7008,9 @@
         "signature": "public.enforce_product_language_names_owner()"
       }
     ]
+  },
+  {
+    "file": "237_fill_product_language_names.sql",
+    "probes": []
   }
 ]
