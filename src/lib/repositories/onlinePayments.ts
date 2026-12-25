@@ -1,0 +1,119 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { InstantRange, MonitoredPaymentRow, PaymentFlagRow } from '@/lib/calculations/onlinePayments';
+import type { FirstSave, PaymentDayCloses, SavedPaymentCount } from '@/lib/calculations/paymentDays';
+import type { RecordedCount } from '@/lib/onlinePaymentsCount';
+import { fetchAllRows, type PagedQuery } from '@/lib/supabase/pagination';
+
+/**
+ * The payments bot's tables (migration 238): the groups linked to a club, the
+ * payments that count for it, the held ones and the messages a person has to
+ * look at. The caller passes the client (the service role in the owner bot and
+ * the report). Nothing here writes: the webhook saves and links through 238's
+ * functions (`telegram/paymentsBot`). Every read throws when it fails, a
+ * database before 238 included.
+ */
+export type OnlinePaymentsDb = Pick<SupabaseClient, 'from' | 'rpc'>;
+
+/** A service's payments that do not count yet (`get_held_online_payments`). */
+export interface HeldPaymentsRow {
+  service_id: number;
+  /** The bot's own name. */
+  name: string;
+  payment_count: number;
+  total: number | string;
+}
+
+async function allRows<T>(createQuery: () => PagedQuery<T>): Promise<T[]> {
+  const { data, error } = await fetchAllRows(createQuery);
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** The sources of the club's linked groups whose bot is known, in the order they were linked. */
+export async function fetchPaymentSources(db: OnlinePaymentsDb, clubId: string): Promise<string[]> {
+  const groups = await allRows<{ source: string; service_id: number | null }>(() => db.from('payment_groups')
+    .select('source,service_id')
+    .eq('club_id', clubId)
+    .order('linked_at')
+    .order('telegram_chat_id'));
+  return groups.filter((group) => group.service_id !== null).map(({ source }) => source);
+}
+
+/** The payments made in the range that count for the club. */
+export async function fetchMonitoredPayments(db: OnlinePaymentsDb, clubId: string, range: InstantRange): Promise<MonitoredPaymentRow[]> {
+  return allRows<MonitoredPaymentRow>(() => db.from('monitored_payments')
+    .select('source,amount,paid_at,telegram_chat_id,service_number')
+    .eq('club_id', clubId)
+    .gte('paid_at', range.start.toISOString())
+    .lt('paid_at', range.end.toISOString())
+    .order('paid_at')
+    .order('id'));
+}
+
+/**
+ * What decides where the club's days `from` to `to` end (239): their saved
+ * counts, at most one per day, and when each day's cash entry was first saved.
+ * Counts nobody saved end no day.
+ */
+export async function fetchPaymentDayCloses(db: OnlinePaymentsDb, clubId: string, from: string, to: string): Promise<PaymentDayCloses> {
+  const [counts, saves] = await Promise.all([
+    allRows<SavedPaymentCount>(() => db.from('payment_day_counts')
+      .select('date,counted_from,counted_until')
+      .eq('club_id', clubId)
+      .not('saved_at', 'is', null)
+      .gte('date', from)
+      .lte('date', to)
+      .order('date')),
+    allRows<FirstSave>(() => db.from('daily_cash_entries')
+      .select('date,created_at')
+      .eq('club_id', clubId)
+      .gte('date', from)
+      .lte('date', to)
+      .order('date')),
+  ]);
+  return { counts, saves };
+}
+
+/** Every count of the club's date, saved with an entry or not. */
+export async function fetchRecordedPaymentCounts(db: OnlinePaymentsDb, clubId: string, date: string): Promise<RecordedCount[]> {
+  const rows = await allRows<{ id: string; total: number | string; counted_at: string; saved_at: string | null }>(() => db.from('payment_day_counts')
+    .select('id,total,counted_at,saved_at')
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .order('id'));
+  return rows.map((row) => ({ id: row.id, total: Number(row.total), countedAt: row.counted_at, saved: row.saved_at !== null }));
+}
+
+/** When the first payment ever counted for the club under this label was made, or null. */
+export async function fetchFirstPaymentAt(db: OnlinePaymentsDb, clubId: string, source: string): Promise<string | null> {
+  const { data, error } = await db.from('monitored_payments')
+    .select('paid_at')
+    .eq('club_id', clubId)
+    .eq('source', source)
+    .order('paid_at')
+    .range(0, 0);
+  if (error) throw error;
+  return (data as Array<{ paid_at: string }> | null)?.[0]?.paid_at ?? null;
+}
+
+/** The range's held payments of the groups linked to the club, or, with `clubId` null, of groups linked to none. */
+export async function fetchHeldPayments(db: OnlinePaymentsDb, clubId: string | null, range: InstantRange): Promise<HeldPaymentsRow[]> {
+  const { data, error } = await db.rpc('get_held_online_payments', {
+    p_club_id: clubId, p_from: range.start.toISOString(), p_to: range.end.toISOString(),
+  });
+  if (error) throw error;
+  return (data ?? []) as HeldPaymentsRow[];
+}
+
+/** The flagged messages of the club's groups (of groups without a club when `clubId` is null) in the range: by the message's own time, or by its arrival when it had none. */
+export async function fetchPaymentFlags(db: OnlinePaymentsDb, clubId: string | null, range: InstantRange): Promise<PaymentFlagRow[]> {
+  const flags = (column: 'paid_at' | 'received_at') => allRows<PaymentFlagRow>(() => {
+    const query = db.from('payment_message_flags').select('paid_at,received_at');
+    const ranged = (clubId === null ? query.is('club_id', null) : query.eq('club_id', clubId))
+      .gte(column, range.start.toISOString())
+      .lt(column, range.end.toISOString());
+    return (column === 'paid_at' ? ranged : ranged.is('paid_at', null)).order(column).order('id');
+  });
+  const [timed, untimed] = await Promise.all([flags('paid_at'), flags('received_at')]);
+  return [...timed, ...untimed];
+}

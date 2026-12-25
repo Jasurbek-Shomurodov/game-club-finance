@@ -1,0 +1,182 @@
+import { addPaymentTotals, type InstantRange, type PaymentTotals } from '../calculations/onlinePayments';
+import type { PaymentDayMessageRow, ServiceTotals } from '../repositories/paymentDays';
+import { lines, noticeDate, sum } from './messageParts';
+import { allServicesLine, momentText, paymentsCount, serviceTotalLine } from './onlinePaymentsLines';
+
+/**
+ * What the club's group is told about a day's online payments, and when
+ * nothing is (docs/plans/click-payments-bot.md, slice 3). Pure: the rows of
+ * one day in, one message or none out. Neutral words only: a difference
+ * between Terminal and the online payments may be the bank card machine's.
+ */
+
+/** A day's totals and the time they cover. */
+export interface DayTotals {
+  services: ServiceTotals[];
+  range: InstantRange;
+  /** For a late update: what the time the group was last told about has now (`toldTotals`). */
+  toldNow?: ServiceTotals[] | null;
+}
+
+export interface PaymentDayDecision {
+  /** Null when there is nothing new to tell. */
+  text: string | null;
+  services: ServiceTotals[];
+  /** Whether `services` is what the group knows from now on. */
+  baseline: boolean;
+  /** What `services` cover; null when they are the ones the group had before. */
+  range: InstantRange | null;
+}
+
+const MARK = '🔄 Обновление';
+
+/** The services in whole UZS, as the Terminal field takes them. */
+export const wholeTotal = (services: readonly ServiceTotals[]) => Math.round(addPaymentTotals(services).total);
+
+const totalsByName = (services: readonly ServiceTotals[]) => new Map(services.map(({ name, count, total }) => [name, { count, total }]));
+const NONE: PaymentTotals = { count: 0, total: 0 };
+
+/** What each service has now that it did not have before; nothing for one that has the same or less. */
+export function addedPayments(before: readonly ServiceTotals[], after: readonly ServiceTotals[]): ServiceTotals[] {
+  const had = totalsByName(before);
+  return after.flatMap(({ name, count, total }) => {
+    const { count: oldCount, total: oldTotal } = had.get(name) ?? NONE;
+    const added = { name, count: count - oldCount, total: addPaymentTotals([{ count: 0, total }, { count: 0, total: -oldTotal }]).total };
+    return added.count > 0 && added.total > 0 ? [added] : [];
+  });
+}
+
+/** Whether both have the same payments; a service without any is the same as one that is not there. */
+export function sameTotals(one: readonly ServiceTotals[], other: readonly ServiceTotals[]): boolean {
+  const [a, b] = [totalsByName(one), totalsByName(other)];
+  return [...new Set([...a.keys(), ...b.keys()])].every((name) => {
+    const [left, right] = [a.get(name) ?? NONE, b.get(name) ?? NONE];
+    return left.count === right.count && left.total === right.total;
+  });
+}
+
+function fullText(date: string, { services, range }: DayTotals, updated: boolean, ...more: Array<string | null>): string {
+  return lines(
+    updated && MARK,
+    `💳 Онлайн-оплаты за ${noticeDate(date)}`,
+    ...services.map(({ name, ...totals }, place) => serviceTotalLine(name, totals, place)),
+    allServicesLine(addPaymentTotals(services)),
+    `🕓 С ${momentText(range.start, date)} до ${momentText(range.end, date)}`,
+    ...more,
+  );
+}
+
+function terminalLines(terminal: number, online: number): string[] {
+  const difference = terminal - online;
+  const sign = difference > 0 ? '+' : difference < 0 ? '−' : '';
+  return [`🏧 Терминал в кассе: ${sum(terminal)}`, `⚖️ Терминал − онлайн: ${sign}${sum(Math.abs(difference))}`];
+}
+
+const shortText = (date: string, terminal: number, online: number, updated: boolean) => (
+  lines(updated && MARK, `📅 ${noticeDate(date)}`, ...terminalLines(terminal, online))
+);
+
+/** What the group already knows of the day, from its settled rows, oldest first. */
+interface Known {
+  /** Something about the day was posted, or perhaps posted. */
+  told: boolean;
+  /** The totals it was last given; null when it was given none. */
+  services: ServiceTotals[] | null;
+  /** The last saved Terminal amount it knows, with the online total it was compared with. */
+  terminal: { amount: number; online: number } | null;
+}
+
+function knownFrom(history: readonly PaymentDayMessageRow[]): Known {
+  const known: Known = { told: false, services: null, terminal: null };
+  for (const row of history) {
+    if (row.outcome === null || row.outcome === 'expired') continue;
+    if (row.outcome === 'sent' || (row.outcome === 'failed' && row.baseline)) known.told = true;
+    if (row.baseline && row.services) known.services = row.services;
+    // A silent save is known too: its Terminal amount is the total the group has.
+    if (row.terminal !== null && row.outcome !== 'failed') {
+      known.terminal = { amount: Number(row.terminal), online: wholeTotal(row.services ?? known.services ?? []) };
+    }
+  }
+  return known;
+}
+
+/** The time covered by the totals of a settled or counted row; null for one that never had any. */
+const rowRange = (row: PaymentDayMessageRow): InstantRange | null => (
+  row.services && row.counted_from && row.counted_until ? { start: new Date(row.counted_from), end: new Date(row.counted_until) } : null
+);
+
+/** The totals the group was last given, with the time they cover. */
+export function toldTotals(history: readonly PaymentDayMessageRow[]): { services: ServiceTotals[]; range: InstantRange } | null {
+  const last = history.findLast((row) => row.settled_at !== null && row.baseline && row.services !== null);
+  const range = last ? rowRange(last) : null;
+  return last?.services && range ? { services: last.services, range } : null;
+}
+
+/** The same of a row Telegram refused for good. */
+export function refusedTotals(row: PaymentDayMessageRow): { services: ServiceTotals[]; range: InstantRange } | null {
+  const range = row.outcome === 'failed' && !row.baseline ? rowRange(row) : null;
+  return row.services && range ? { services: row.services, range } : null;
+}
+
+/**
+ * What to say about this row. `history` is the day's settled rows before it,
+ * oldest first; `live` the day's totals for a row that carries none of its
+ * own (null when the day has not started).
+ */
+export function decidePaymentDayMessage(row: PaymentDayMessageRow, history: readonly PaymentDayMessageRow[], live: DayTotals | null): PaymentDayDecision {
+  const known = knownFrom(history);
+  const own = rowRange(row);
+  const at = new Date(row.created_at);
+  const totals: DayTotals = row.services && own ? { services: row.services, range: own } : live ?? { services: [], range: { start: at, end: at } };
+  const { services, range } = totals;
+  const nothing = (baseline: boolean): PaymentDayDecision => ({ text: null, services, baseline, range });
+
+  if (row.kind === 'count') {
+    // The same totals, but over a longer time: from now on that is what the group knows.
+    if (known.services && sameTotals(known.services, services)) return nothing(true);
+    return { text: fullText(row.date, totals, known.told), services, baseline: true, range };
+  }
+
+  if (row.kind === 'late') {
+    // What arrived since, not what a moved close brought along.
+    const added = addedPayments(known.services ?? [], live?.toldNow ?? services);
+    if (added.length === 0) return nothing(true);
+    return {
+      text: fullText(row.date, totals, true, ...added.map(({ name, count, total }) => `➕ ${name}: ${sum(total)} (${paymentsCount(count)})`)),
+      services,
+      baseline: true,
+      range,
+    };
+  }
+
+  const terminal = Number(row.terminal ?? 0);
+  const compared = (online: number) => known.terminal?.amount === terminal && known.terminal.online === online;
+
+  // Saved with a count. The group has it, unless its message never went out.
+  if (row.services) {
+    const online = wholeTotal(services);
+    const updated = row.kind === 'edit' || known.terminal !== null;
+    if (!known.services || !sameTotals(known.services, services)) {
+      return { text: fullText(row.date, totals, known.told, ...terminalLines(terminal, online)), services, baseline: true, range };
+    }
+    // Equal needs no words, unless the group was last given a Terminal amount that was not.
+    const equalSoFar = known.terminal === null || known.terminal.amount === known.terminal.online;
+    if (compared(online) || (terminal === online && equalSoFar)) return nothing(false);
+    return { text: shortText(row.date, terminal, online, updated), services, baseline: false, range };
+  }
+
+  if (row.kind === 'save') {
+    const online = wholeTotal(services);
+    if (addPaymentTotals(services).count === 0) return nothing(true);
+    if (known.services && sameTotals(known.services, services) && compared(online)) return nothing(true);
+    return { text: fullText(row.date, totals, known.told, ...terminalLines(terminal, online)), services, baseline: true, range };
+  }
+
+  // An edit: against what the group was told, or, when it was told nothing, the day's payments as they are.
+  const base = known.services ?? services;
+  const online = wholeTotal(base);
+  const baseline = known.services === null;
+  const covered = baseline ? range : null;
+  if (addPaymentTotals(base).count === 0 || compared(online)) return { text: null, services: base, baseline, range: covered };
+  return { text: shortText(row.date, terminal, online, true), services: base, baseline, range: covered };
+}

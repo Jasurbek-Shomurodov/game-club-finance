@@ -14,6 +14,11 @@ export function isTelegramReportTargetKey(value: string): value is TelegramRepor
   return TELEGRAM_REPORT_TARGET_ENV.some((target) => target.key === value);
 }
 
+/** Whether the club is one of the configured report targets. */
+export function isTelegramReportClub(clubId: string): boolean {
+  return TELEGRAM_REPORT_TARGET_ENV.some(({ clubEnvName }) => process.env[clubEnvName] === clubId);
+}
+
 /**
  * Owners-only Telegram group per target, for messages admins must not see
  * (cash shortages). Optional: without one, such messages are not sent at all.

@@ -4,10 +4,12 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   sendTelegramMessage: vi.fn(),
   recollect: vi.fn(async () => []),
+  paymentDays: vi.fn(async () => undefined),
   afterTasks: [] as Promise<unknown>[],
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
 vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
+vi.mock('@/lib/telegram/paymentDayDelivery', () => ({ sendWaitingPaymentDayMessages: mocks.paymentDays }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 vi.mock('@/lib/telegram/sendDailyFinanceReport', async (importOriginal) => ({ ...await importOriginal<object>(), sendTelegramMessage: mocks.sendTelegramMessage }));
@@ -172,6 +174,38 @@ describe('PATCH /api/daily-cash', () => {
     }));
     // A comment of exactly 300 characters still saves.
     expect((await patch({ ...edit, comment: 'x'.repeat(300) })).status).toBe(200);
+  });
+
+  describe('the count of the online payments the Terminal amount came from (239)', () => {
+    const COUNT = '5b1f0f2e-0c4e-4b57-9a53-7f2f3c9a1b10';
+
+    it('is written only when the form names one, so other saves work without the column', async () => {
+      const { updateSpy } = mockUpdate();
+      expect((await patch({ ...edit, paymentCountId: COUNT })).status).toBe(200);
+      expect(updateSpy).toHaveBeenLastCalledWith(expect.objectContaining({ payment_count_id: COUNT }));
+      expect((await patch(edit)).status).toBe(200);
+      expect(updateSpy.mock.lastCall?.[0]).not.toHaveProperty('payment_count_id');
+      expect((await patch({ ...edit, paymentCountId: 'x' })).status).toBe(400);
+      expect((await patch({ ...edit, paymentCountId: null })).status).toBe(400);
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('has its own error when the database refuses it', async () => {
+      mockUpdate({ updateError: { message: 'This count cannot be used.', code: '22023', hint: 'payment_count_invalid' } });
+      const response = await patch({ ...edit, paymentCountId: COUNT });
+      expect([response.status, await response.json()]).toEqual([409, { code: 'PAYMENT_COUNT_INVALID' }]);
+      expect(mocks.paymentDays).not.toHaveBeenCalled();
+    });
+
+    it('asks for the group\'s message only when Terminal, the date or the count is new', async () => {
+      mockUpdate();
+      await patch(edit);
+      expect(mocks.paymentDays).not.toHaveBeenCalled();
+      await patch({ ...edit, terminalIncome: 5 });
+      await patch({ ...edit, date: '2026-10-20' });
+      await patch({ ...edit, paymentCountId: COUNT });
+      expect(mocks.paymentDays.mock.calls).toEqual(Array(3).fill([CLUB, expect.any(Number)]));
+    });
   });
 
   describe('money freed for an earlier closed day', () => {

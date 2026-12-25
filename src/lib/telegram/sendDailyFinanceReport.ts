@@ -10,7 +10,9 @@ import {
   formatRussianStockAdjustmentsCaption,
   monthStartIso,
   previousComparableMonthRangeIso,
+  type DailyFinanceReportInput,
 } from './dailyFinanceReport';
+import { TELEGRAM_CAPTION_MAX_LENGTH } from './messageParts';
 import { renderDailyFinanceReportPng, renderForecastReportPng, renderMonthlyFinanceReportPng, renderStockAdjustmentsReportPng } from './dailyFinanceReportImage';
 import type {
   DailyCashRow,
@@ -23,8 +25,6 @@ import { buildMoneyChecks, LOW_INCOME_WEEKS, type MoneyCheck } from '../calculat
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
 /** Telegram rejects sendMessage text longer than 4096 characters. */
 export const TELEGRAM_MESSAGE_MAX_LENGTH = 4_096;
-/** Telegram rejects photo captions longer than 1024 characters. */
-export const TELEGRAM_CAPTION_MAX_LENGTH = 1_024;
 
 export interface DailyFinanceReportBuildResult {
   clubId: string;
@@ -32,6 +32,8 @@ export interface DailyFinanceReportBuildResult {
   businessDate: string;
   message: string;
   caption: string;
+  /** The caption with one more line at its end (the review digest's), which the online payments make room for. */
+  captionWith: (line: string) => string;
   imagePng: Buffer | null;
   imageFileName: string;
   /**
@@ -243,7 +245,7 @@ export async function buildDailyFinanceTelegramReport(
 
   // Unreadable: midnight, as before the start hour existed.
   const businessDayStartHour = reads.businessDayStartHour ?? 0;
-  const input = buildDailyFinanceReportInput({
+  const input: DailyFinanceReportInput = buildDailyFinanceReportInput({
     clubName: reads.clubName,
     businessDate,
     businessDateLabel: formatDateOnly(businessDate, 'ru'),
@@ -297,6 +299,8 @@ export async function buildDailyFinanceTelegramReport(
     currentBusinessDate: reads.currentBusinessDate,
     liveStockProducts: reads.liveStockProducts,
   });
+  // Shown beside the figures, never part of them.
+  if (reads.onlinePayments) input.onlinePayments = reads.onlinePayments;
   let imagePng: Buffer | null = null;
   try {
     imagePng = await renderDailyFinanceReportPng(input);
@@ -328,6 +332,7 @@ export async function buildDailyFinanceTelegramReport(
     businessDate,
     message: formatRussianDailyFinanceReport(input),
     caption: formatRussianDailyFinanceReportCaption(input),
+    captionWith: (line) => formatRussianDailyFinanceReportCaption(input, [line]),
     imagePng,
     imageFileName: `daily-finance-${clubId}-${businessDate}.png`,
     monthImage: monthPng

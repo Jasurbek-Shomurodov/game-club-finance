@@ -192,6 +192,14 @@ export function formatTime(value: string | Date | null | undefined, locale?: str
 }
 
 /**
+ * The clubs' own clock, "23:40", whatever time zone the server runs in.
+ * Use for: moments in Telegram messages, which are written on the server.
+ */
+export function formatClubTime(value: Date): string {
+  return dateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(value);
+}
+
+/**
  * Format a date-only value (no time).
  * Output: "3 June 2026"
  * Use for: date columns in tables, date labels on cards, report rows.

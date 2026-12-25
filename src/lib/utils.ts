@@ -64,6 +64,29 @@ export function serverTodayIso(
   return todayIso(wallClock, businessDayStartHour);
 }
 
+/** Tashkent's offset from UTC all year round: Uzbekistan has no daylight saving time. */
+const APP_TIME_ZONE_OFFSET = '+05:00';
+
+/** The instant a Tashkent wall clock shows this ISO date and time. */
+export function tashkentInstant(date: string, hour = 0, minute = 0, second = 0): Date {
+  const time = [hour, minute, second].map((part) => String(part).padStart(2, '0')).join(':');
+  return new Date(`${date}T${time}${APP_TIME_ZONE_OFFSET}`);
+}
+
+/**
+ * The instants the business dates `from` to `to` cover: from the club's start
+ * hour on `from` up to, not including, that hour on the day after `to`. The
+ * inverse of `serverTodayIso`, for rows saved with a time instead of a date.
+ */
+export function businessRangeInstants(
+  { from, to }: { from: string; to: string },
+  businessDayStartHour: number,
+): { start: Date; end: Date } {
+  const startHour = normalizeBusinessDayStartHour(businessDayStartHour);
+  const end = tashkentInstant(to, startHour);
+  return { start: tashkentInstant(from, startHour), end: new Date(end.getTime() + 24 * 60 * 60 * 1_000) };
+}
+
 export function calendarTodayIso(date = new Date()): string {
   return isoDate(date);
 }

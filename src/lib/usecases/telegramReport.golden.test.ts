@@ -98,6 +98,17 @@ vi.mock('@/lib/supabase/shortageCharges', async (importOriginal) => ({
   fetchShortageSalaryRows: async () => [],
 }));
 
+// The day's online payments came after the oracle too: none here (their own tests: usecases/onlinePayments.test.ts,
+// telegram/onlinePaymentsLines.test.ts).
+vi.mock('@/lib/repositories/onlinePayments', () => ({
+  fetchFirstPaymentAt: async () => null,
+  fetchHeldPayments: async () => [],
+  fetchMonitoredPayments: async () => [],
+  fetchPaymentDayCloses: async () => ({ counts: [], saves: [] }),
+  fetchPaymentFlags: async () => [],
+  fetchPaymentSources: async () => [],
+}));
+
 // ---- Oracle: telegram/sendDailyFinanceReport.ts at HEAD af742e9c, verbatim ----------------------
 
 interface ClubRow {

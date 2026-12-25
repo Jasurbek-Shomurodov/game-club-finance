@@ -7,6 +7,7 @@ import {
   exceedsCurrencyInputLimit,
   exceedsDecimalInputLimit,
   extractCurrencyDigits,
+  formatClubTime,
   formatCurrency,
   formatDollars,
   formatPhone,
@@ -386,3 +387,9 @@ describe('formatDollars', () => {
   });
 });
 
+describe('formatClubTime', () => {
+  it('is the Tashkent clock, whatever the server\'s time zone', () => {
+    expect(formatClubTime(new Date('2026-12-25T18:40:59Z'))).toBe('23:40');
+    expect(formatClubTime(new Date('2026-12-25T19:05:00Z'))).toBe('00:05');
+  });
+});

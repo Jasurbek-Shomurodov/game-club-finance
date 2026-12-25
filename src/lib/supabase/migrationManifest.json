@@ -7012,5 +7012,697 @@
   {
     "file": "237_fill_product_language_names.sql",
     "probes": []
+  },
+  {
+    "file": "238_payments_monitor.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.payment_services"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "service_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "name"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "search_name"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "first_seen_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "approved_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "approved_by"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_services",
+        "column": "notice_due"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_services",
+        "name": "payment_services_id"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_services",
+        "name": "payment_services_name"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_services_approved_by"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_services_notice_due"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_groups"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "telegram_chat_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "source"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "service_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "awaited_word"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "notice_due"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "linked_by"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "linked_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_groups",
+        "column": "updated_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_groups",
+        "name": "payment_groups_is_group"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_groups",
+        "name": "payment_groups_source"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_groups",
+        "name": "payment_groups_service_or_word"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_groups_club"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_groups_service"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_groups_linked_by"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_groups_notice_due"
+      },
+      {
+        "kind": "relation",
+        "name": "public.monitored_payments"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "service_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "payment_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "amount"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "paid_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "service_number"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "source"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "telegram_chat_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "telegram_message_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "received_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.monitored_payments",
+        "name": "monitored_payments_payment_id"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.monitored_payments",
+        "name": "monitored_payments_amount"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.monitored_payments",
+        "name": "monitored_payments_club_and_source"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.monitored_payments",
+        "name": "monitored_payments_once"
+      },
+      {
+        "kind": "relation",
+        "name": "public.monitored_payments_club_time"
+      },
+      {
+        "kind": "relation",
+        "name": "public.monitored_payments_chat"
+      },
+      {
+        "kind": "relation",
+        "name": "public.monitored_payments_held"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_message_flags"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "service_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "reason"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "payment_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "amount"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "paid_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "service_number"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "shape"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "telegram_chat_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "telegram_message_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "telegram_edit_date"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_message_flags",
+        "column": "received_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_message_flags",
+        "name": "payment_message_flags_reason"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_message_flags",
+        "name": "payment_message_flags_payment_id"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_message_flags",
+        "name": "payment_message_flags_shape"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_message_flags",
+        "name": "payment_message_flags_once"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_message_flags_club_time"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_message_flags_service"
+      },
+      {
+        "kind": "policy",
+        "table": "public.payment_groups",
+        "name": "payment_groups_owner_read"
+      },
+      {
+        "kind": "policy",
+        "table": "public.monitored_payments",
+        "name": "monitored_payments_owner_read"
+      },
+      {
+        "kind": "policy",
+        "table": "public.payment_message_flags",
+        "name": "payment_message_flags_owner_read"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.monitored_payments",
+        "name": "keep_monitored_row"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.payment_message_flags",
+        "name": "keep_monitored_row"
+      },
+      {
+        "kind": "function",
+        "signature": "public.keep_monitored_row()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_lock_group(bigint)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_count_held(bigint,bigint,uuid,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_save(bigint,text,text,bigint,bigint,bigint,text,text,numeric,timestamp with time zone,integer,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_link_group(bigint,bigint,uuid,text,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_migrate_group(bigint,bigint)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_claim_service_notices()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_release_service_notice(bigint,bigint)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_held_online_payments(uuid,timestamp with time zone,timestamp with time zone)"
+      }
+    ]
+  },
+  {
+    "file": "239_payment_day_counts.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.payment_day_counts"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "date"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "counted_from"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "counted_until"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "services"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "total"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "counted_by"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "counted_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_counts",
+        "column": "saved_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_day_counts",
+        "name": "payment_day_counts_services"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_day_counts",
+        "name": "payment_day_counts_total"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_day_counts",
+        "name": "payment_day_counts_range"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_day_counts_saved"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_day_counts_club_date"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_day_counts_counted_by"
+      },
+      {
+        "kind": "policy",
+        "table": "public.payment_day_counts",
+        "name": "payment_day_counts_owner_read"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "payment_count_id"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "forget_payment_count"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "use_payment_day_count_insert"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "use_payment_day_count_update"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "use_payment_day_count_delete"
+      },
+      {
+        "kind": "function",
+        "signature": "public.lock_payment_day_counts(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_start(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_reaches(uuid,date,timestamp with time zone)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_limit(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_counted_end(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_first_save(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_end(uuid,date,boolean)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payment_day_count_fits(uuid,date,timestamp with time zone,timestamp with time zone)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_payment_day_count(uuid,date,timestamp with time zone,timestamp with time zone,jsonb,numeric,uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.use_payment_day_count()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.forget_payment_count()"
+      }
+    ]
+  },
+  {
+    "file": "240_payment_day_messages.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.payment_day_messages"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "date"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "kind"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "services"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "counted_from"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "counted_until"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "terminal"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "created_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "claimed_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "settled_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "outcome"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "baseline"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_day_messages",
+        "name": "payment_day_messages_kind"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_day_messages",
+        "name": "payment_day_messages_outcome"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payment_day_messages",
+        "name": "payment_day_messages_settled"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_day_messages_club_date"
+      },
+      {
+        "kind": "relation",
+        "name": "public.payment_day_messages_open"
+      },
+      {
+        "kind": "policy",
+        "table": "public.payment_day_messages",
+        "name": "payment_day_messages_service_read"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.payment_day_counts",
+        "name": "queue_payment_day_message"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "queue_payment_day_message_insert"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "queue_payment_day_message_update"
+      },
+      {
+        "kind": "function",
+        "signature": "public.queue_payment_day_message()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.claim_payment_day_message(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.settle_payment_day_message(bigint,text,jsonb,boolean,timestamp with time zone,timestamp with time zone)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.release_payment_day_message(bigint)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.queue_late_payment_day(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.expire_payment_day_messages()"
+      }
+    ]
   }
 ]

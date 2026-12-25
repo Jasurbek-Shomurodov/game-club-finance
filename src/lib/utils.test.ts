@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   businessDayDate,
+  businessRangeInstants,
   calendarTodayIso,
   isoDateParam,
   yearMonthParam,
@@ -12,6 +13,7 @@ import {
   previousYearMonth,
   normalizeBusinessDayStartHour,
   serverTodayIso,
+  tashkentInstant,
   todayIso,
 } from './utils';
 
@@ -100,5 +102,27 @@ describe('isoDateParam', () => {
     expect(isoDateParam('2026-11')).toBeNull();
     expect(isoDateParam('2026-02-30')).toBeNull();
     expect(isoDateParam('5 November')).toBeNull();
+  });
+});
+
+describe('business dates as instants', () => {
+  it('reads a Tashkent wall clock', () => {
+    expect(tashkentInstant('2026-12-25', 21, 15, 35).toISOString()).toBe('2026-12-25T16:15:35.000Z');
+    expect(tashkentInstant('2026-01-01').toISOString()).toBe('2025-12-31T19:00:00.000Z');
+  });
+
+  it('covers the dates from the start hour to the same hour after the last one', () => {
+    const { start, end } = businessRangeInstants({ from: '2026-12-01', to: '2026-12-31' }, 6);
+    expect([start.toISOString(), end.toISOString()]).toEqual(['2026-12-01T01:00:00.000Z', '2027-01-01T01:00:00.000Z']);
+  });
+
+  it('is the inverse of serverTodayIso', () => {
+    for (const startHour of [0, 6]) {
+      const { start, end } = businessRangeInstants({ from: '2026-12-25', to: '2026-12-25' }, startHour);
+      expect(serverTodayIso(new Date(start.getTime() - 1), startHour)).toBe('2026-12-24');
+      expect(serverTodayIso(start, startHour)).toBe('2026-12-25');
+      expect(serverTodayIso(new Date(end.getTime() - 1), startHour)).toBe('2026-12-25');
+      expect(serverTodayIso(end, startHour)).toBe('2026-12-26');
+    }
   });
 });

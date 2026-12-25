@@ -7,6 +7,7 @@ import { parseOwnerBotCommand } from './commands';
 import { fetchOwnerBotDay } from './day';
 import { buildOwnerBotDayView } from './dayView';
 import { dayKeyboard, type OwnerBotKeyboard } from './keyboard';
+import { ownerBotPaymentsReplies } from './payments';
 import {
   amountPromptExpiredText,
   amountPromptText,
@@ -94,6 +95,12 @@ async function answerOwnerBotMessage(supabase: SupabaseClient, message: OwnerBot
           return plain(dayUnavailableText(club.name));
         }
       }));
+    }
+    case 'payments': {
+      if (!await isOwnerBotTelegramLinked(supabase, message.telegramUserId)) return [notLinkedText()];
+      const clubs = await fetchOwnerBotClubs(supabase, message.telegramUserId);
+      if (clubs.length === 0) return [noClubsText()];
+      return ownerBotPaymentsReplies(supabase, clubs, command.club, now);
     }
     case 'help':
     case 'unknown':

@@ -5,7 +5,7 @@ import { handleOwnerBotMessage, type OwnerBotReply } from '@/lib/telegram/ownerB
 import { deliverOwnerBotReply, sendOwnerBotPrompt } from '@/lib/telegram/ownerBot/outgoing';
 import { answerOwnerBotCallback, editOwnerBotMessage } from '@/lib/telegram/ownerBot/telegramApi';
 import { errorText, pressFailedText } from '@/lib/telegram/ownerBot/texts';
-import { parseOwnerBotCallbackQuery, parseOwnerBotMessage, type OwnerBotCallbackQuery } from '@/lib/telegram/ownerBot/update';
+import { parseOwnerBotCallbackQuery, parseOwnerBotMessage, type OwnerBotCallbackQuery, type OwnerBotMessage } from '@/lib/telegram/ownerBot/update';
 import { ownerBotWebhookAuthStatus } from '@/lib/telegram/ownerBot/webhookAuth';
 
 /**
@@ -63,12 +63,20 @@ export async function POST(request: Request) {
     return handled();
   }
   const deadlineAt = startedAt + REPLY_DEADLINE_MS;
-  const press = parseOwnerBotCallbackQuery(update);
+  let press: OwnerBotCallbackQuery | null;
+  let message: OwnerBotMessage | null;
+  try {
+    press = parseOwnerBotCallbackQuery(update);
+    message = parseOwnerBotMessage(update);
+  } catch (error) {
+    // Its name only: the message could quote the update.
+    console.error('[telegram/owner-bot] update not read:', error instanceof Error ? error.name : 'unknown');
+    return handled();
+  }
   if (press) {
     await answerPress(supabase, botToken, press, deadlineAt);
     return handled();
   }
-  const message = parseOwnerBotMessage(update);
   if (!message) return handled();
 
   let replies: OwnerBotReply[];

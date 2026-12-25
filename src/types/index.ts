@@ -99,6 +99,8 @@ export interface DailyCashEntry {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** The count of the day's online payments its last save named (239); not among the columns the app reads. */
+  payment_count_id?: string | null;
 }
 
 export interface StockPurchase {

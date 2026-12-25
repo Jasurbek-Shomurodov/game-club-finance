@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { EntryAuditLog } from '@/types';
-import { AUDIT_CREATION_TABLES, AUDITED_TABLES, auditReferencedIds } from '@/lib/entryHistory';
+import { AUDIT_CREATION_TABLES, AUDITED_TABLES, auditReferencedIds, isPaymentCountOnlyEdit } from '@/lib/entryHistory';
 import { isMissingDatabaseTable } from './errors';
 import { fetchAllRows } from './pagination';
 import { fetchProfileNames } from './profileNames';
@@ -23,7 +23,8 @@ const named = (rows: NamedRow[] | null) => new Map((rows ?? []).map((row) => [ro
 /**
  * One club's history for business dates `from`..`to`, newest first, with the
  * names it mentions: every edit and delete of the record types /history
- * labels, and the creations it shows (AUDIT_CREATION_TABLES). Owner-only
+ * labels, and the creations it shows (AUDIT_CREATION_TABLES), without the
+ * edits that changed nothing a person sees (`isPaymentCountOnlyEdit`). Owner-only
  * through RLS; every query is club-scoped anyway.
  */
 export async function fetchEntryHistory(
@@ -48,7 +49,7 @@ export async function fetchEntryHistory(
     }
     throw new Error(result.error.message);
   }
-  const logs = result.data ?? [];
+  const logs = (result.data ?? []).filter((log) => !isPaymentCountOnlyEdit(log));
   const ids = auditReferencedIds(logs);
 
   const [profiles, products, employees] = await Promise.all([

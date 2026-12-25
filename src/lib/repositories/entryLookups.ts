@@ -35,6 +35,16 @@ export function lookupDailyCashEntryWithComment(supabase: SupabaseClient, clubId
     .maybeSingle();
 }
 
+/** A date's daily income entry: its Terminal amount, when it was made and last saved, and the count of the online payments it names (`/api/daily-cash/online-payments`). */
+export function lookupDailyCashEntryCount(supabase: SupabaseClient, clubId: string, date: string) {
+  return supabase
+    .from('daily_cash_entries')
+    .select('terminal_income, created_at, updated_at, payment_count_id')
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .maybeSingle();
+}
+
 /** One expense by id, every column (`/api/expenses`: a retried save, a deletion, a correction). */
 export function lookupExpense(supabase: SupabaseClient, clubId: string, expenseId: string) {
   return supabase

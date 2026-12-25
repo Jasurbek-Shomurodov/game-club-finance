@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import type { PaymentDayMessageRow, ServiceTotals } from '../repositories/paymentDays';
+import { addedPayments, decidePaymentDayMessage, sameTotals, type DayTotals } from './paymentDayMessage';
+
+const DAY = '2026-12-25';
+const FROM = '2026-12-25T01:00:00.000Z';
+const UNTIL = '2026-12-25T18:40:00.000Z';
+const totals = (click: number, clickCount = 3): ServiceTotals[] => [
+  { name: 'Click', count: clickCount, total: click }, { name: 'Payme', count: 4, total: 146_000 }, { name: 'Beepul', count: 0, total: 0 },
+];
+const FIRST = totals(470_000);
+const MORE = totals(500_000, 4);
+const NOTHING = [{ name: 'Click', count: 0, total: 0 }];
+const live = (services: ServiceTotals[], until = UNTIL): DayTotals => ({ services, range: { start: new Date(FROM), end: new Date(until) } });
+type Event = Partial<PaymentDayMessageRow> & Pick<PaymentDayMessageRow, 'kind'> & { live?: DayTotals; result?: 'sent' | 'failed'; };
+
+const count = (services = FIRST): Event => ({ kind: 'count', services, counted_from: FROM, counted_until: UNTIL });
+const save = (terminal: number, services: ServiceTotals[] | null = null, now = live(FIRST)): Event => (
+  { kind: 'save', terminal, services, counted_from: services && FROM, counted_until: services && UNTIL, live: now }
+);
+const edit = (terminal: number, over: Partial<Event> = {}): Event => ({ kind: 'edit', terminal, live: live(FIRST), ...over });
+const late = (services: ServiceTotals[], until = '2026-12-26T01:00:00.000Z'): Event => ({ kind: 'late', live: live(services, until) });
+
+/** What the group gets for each thing that happens to one day, in order; null for silence. */
+function told(...events: Event[]): Array<string | null> {
+  const history: PaymentDayMessageRow[] = [];
+  return events.map(({ live: now, result = 'sent', ...event }, index) => {
+    const row: PaymentDayMessageRow = {
+      id: index, club_id: 'club', date: DAY, services: null, counted_from: null, counted_until: null, terminal: null, created_at: UNTIL, settled_at: null, outcome: null, baseline: false, ...event,
+    };
+    const { text, services, baseline } = decidePaymentDayMessage(row, history, row.services ? null : now ?? null);
+    history.push({ ...row, services, baseline: baseline && result === 'sent', settled_at: UNTIL, outcome: text === null ? 'silent' : result });
+    return text;
+  });
+}
+
+const FULL = [
+  '💳 Онлайн-оплаты за 25 декабря',
+  '🔵 Click: 470 000 UZS (3 платежа)',
+  '🟢 Payme: 146 000 UZS (4 платежа)',
+  '🟣 Beepul: нет данных',
+  '💰 Всего: 616 000 UZS (7 платежей)',
+  '🕓 С 06:00 до 23:40',
+].join('\n');
+const FULL_MORE = FULL.replace('470 000 UZS (3 платежа)', '500 000 UZS (4 платежа)').replace('616 000 UZS (7 платежей)', '646 000 UZS (8 платежей)');
+const TERMINAL = '🏧 Терминал в кассе: 650 000 UZS\n⚖️ Терминал − онлайн: +34 000 UZS';
+const MARK = '🔄 Обновление\n';
+const DATE = '📅 25 декабря\n';
+
+describe('what the group is told about a day\'s online payments', () => {
+  it('a first count: the full message; again with the same totals: nothing; with others: marked', () => {
+    expect(told(count(), count(), count(MORE), count(MORE))).toEqual([FULL, null, MARK + FULL_MORE, null]);
+    // A source linked meanwhile, without payments, is nothing new.
+    expect(told(count(), count([...FIRST, { name: 'Uzum', count: 0, total: 0 }]))[1]).toBeNull();
+  });
+
+  it('a save with the count: nothing when Terminal is the total, else the difference', () => {
+    expect(told(count(), save(616_000, FIRST))).toEqual([FULL, null]);
+    expect(told(count(), save(650_000, FIRST))).toEqual([FULL, DATE + TERMINAL]);
+    expect(told(count(), save(600_000, FIRST))[1]).toBe(`${DATE}🏧 Терминал в кассе: 600 000 UZS\n⚖️ Терминал − онлайн: −16 000 UZS`);
+    // The field takes whole UZS.
+    const fraction = [{ name: 'Click', count: 1, total: 1000.4 }];
+    expect(told(count(fraction), save(1000, fraction))[1]).toBeNull();
+  });
+
+  it('a save without a count: the full message with Terminal and the difference, or nothing without payments', () => {
+    expect(told(save(650_000))).toEqual([`${FULL}\n${TERMINAL}`]);
+    expect(told(save(616_000))).toEqual([`${FULL}\n🏧 Терминал в кассе: 616 000 UZS\n⚖️ Терминал − онлайн: 0 UZS`]);
+    expect(told(save(650_000, null, live(NOTHING)))).toEqual([null]);
+    // After an abandoned tap the day was told before.
+    expect(told(count(), save(650_000, null, live(MORE)))[1]).toBe(`${MARK}${FULL_MORE}\n${TERMINAL.replace('+34', '+4')}`);
+  });
+
+  it('a later edit: the short message, marked, against what the group was told', () => {
+    // Payments that came since are the late update's, not the edit's.
+    expect(told(count(), save(616_000, FIRST), edit(650_000, { live: live(MORE) }))).toEqual([FULL, null, MARK + DATE + TERMINAL]);
+    expect(told(save(650_000), edit(616_000), edit(616_000), edit(650_000))).toEqual([
+      `${FULL}\n${TERMINAL}`, `${MARK}${DATE}🏧 Терминал в кассе: 616 000 UZS\n⚖️ Терминал − онлайн: 0 UZS`, null, MARK + DATE + TERMINAL,
+    ]);
+    // The entry was moved to a day the group knows nothing of, or one without payments.
+    expect(told(edit(650_000))).toEqual([MARK + DATE + TERMINAL]);
+    expect(told(edit(650_000, { live: live(NOTHING) }))).toEqual([null]);
+  });
+
+  it('an edit with a new count: the count tells the totals, the edit only another Terminal', () => {
+    const recount = (terminal: number) => [count(MORE), edit(terminal, { services: MORE, counted_from: FROM, counted_until: UNTIL })];
+    expect(told(count(), save(616_000, FIRST), ...recount(646_000))).toEqual([FULL, null, MARK + FULL_MORE, null]);
+    // The group had a difference: now there is none.
+    expect(told(count(), save(650_000, FIRST), ...recount(646_000))[3]).toBe(`${MARK}${DATE}🏧 Терминал в кассе: 646 000 UZS\n⚖️ Терминал − онлайн: 0 UZS`);
+    expect(told(count(), save(616_000, FIRST), ...recount(650_000))[3]).toBe(`${MARK}${DATE}${TERMINAL.replace('+34', '+4')}`);
+  });
+
+  it('payments that came later: one marked message with what was added; fewer: nothing, and compared with from then on', () => {
+    const [, , update, same] = told(count(), save(616_000, FIRST), late(MORE), late(MORE));
+    expect(update).toBe(`${MARK}${FULL_MORE.replace('до 23:40', 'до 06:00, 26 декабря')}\n➕ Click: 30 000 UZS (1 платёж)`);
+    expect(same).toBeNull();
+    expect(told(save(650_000, null, live(MORE)), late(FIRST), late(MORE))[1]).toBeNull();
+    expect(told(save(650_000, null, live(MORE)), late(FIRST), late(MORE))[2]).toContain('➕ Click: 30 000 UZS (1 платёж)');
+    // A day saved before it had any.
+    expect(told(save(0, null, live(NOTHING)), late(FIRST))[1]).toContain('➕ Click: 470 000 UZS (3 платежа)\n➕ Payme: 146 000 UZS (4 платежа)');
+  });
+
+  it('payments that only moved to or from the day with a close: nothing, whatever the day has now', () => {
+    const moved = (toldNow: ServiceTotals[]): Event => ({ kind: 'late', live: { ...live(MORE), toldNow } });
+    expect(told(count(), save(616_000, FIRST), moved(FIRST))[2]).toBeNull();
+    // One arrived too: it alone is what was added.
+    expect(told(count(), save(616_000, FIRST), moved(totals(471_000, 4)))[2]).toContain('💰 Всего: 646 000 UZS (8 платежей)\n🕓 С 06:00 до 23:40\n➕ Click: 1 000 UZS (1 платёж)');
+  });
+
+  it('gives the whole again when the count\'s message was refused', () => {
+    expect(told({ ...count(), result: 'failed' }, save(650_000, FIRST))[1]).toBe(`${FULL}\n${TERMINAL}`);
+    expect(told({ ...count(), result: 'failed' }, count())[1]).toBe(FULL);
+  });
+
+  it('every line starts with an emoji', () => {
+    const texts = told(save(650_000), edit(1), late(MORE)).join('\n').split('\n');
+    for (const line of texts) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
+  });
+});
+
+it('compares and subtracts totals per service, to the tiyin', () => {
+  const [before, after] = [[{ name: 'Click', count: 1, total: 0.1 }], [{ name: 'Click', count: 2, total: 0.3 }, { name: 'Payme', count: 0, total: 0 }]];
+  expect(addedPayments(before, after)).toEqual([{ name: 'Click', count: 1, total: 0.2 }]);
+  expect([sameTotals(before, after), sameTotals([], [after[1]]), sameTotals(before, [{ name: 'Payme', count: 1, total: 0.1 }])]).toEqual([false, true, false]);
+});

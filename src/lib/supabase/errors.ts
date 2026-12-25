@@ -53,3 +53,8 @@ export function isInsufficientBalanceError(
   if (!error) return false;
   return error.hint === 'INSUFFICIENT_BALANCE' || /insufficient payment method balance/i.test(error.message ?? '');
 }
+
+/** The save named a count of the online payments that is not this entry's to use (migration 239). */
+export function isPaymentCountInvalidError(error: { hint?: string | null } | null | undefined): boolean {
+  return error?.hint === 'payment_count_invalid';
+}

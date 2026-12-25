@@ -57,6 +57,15 @@ describe('fetchEntryHistory', () => {
     expect(calls.profiles).toContainEqual(['in', 'id', ['user-1', 'user-2']]);
   });
 
+  it('leaves out an edit that only named another count of the online payments', async () => {
+    const edit = { ...log, table_name: 'daily_cash_entries', action: 'update', old_row: { terminal_income: 5, payment_count_id: null }, new_row: { terminal_income: 5, payment_count_id: 'c' } };
+    const { client } = fakeClient({
+      entry_audit_logs: { data: [edit, { ...edit, id: 2, new_row: { terminal_income: 6, payment_count_id: 'c' } }], error: null },
+      profiles: { data: [], error: null },
+    });
+    expect((await fetchEntryHistory(client, 'club-1', '2026-10-01', '2026-10-31')).logs.map(({ id }) => id)).toEqual([2]);
+  });
+
   it('resolves the product of a stock count, a team member and a salary employee', async () => {
     const logs = [
       { ...log, id: 2, table_name: 'daily_stock_counts', row_id: 'c1', action: 'update', old_row: { product_id: 'prod-1', closing_stock: 5 }, new_row: { product_id: 'prod-1', closing_stock: 4 } },

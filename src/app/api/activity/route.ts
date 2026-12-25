@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { deliverActivityNotices } from '@/lib/telegram/activityDelivery';
+import { deliverPaymentDayMessages } from '@/lib/telegram/paymentDayDelivery';
 
 export const maxDuration = 60;
 
@@ -13,9 +14,10 @@ const ACTIVITY_NOTICE_BATCH = 10;
 const DELIVERY_BUDGET_MS = 45_000;
 
 /**
- * Asks for a club's pending activity notices (migration 183) to be sent,
- * after a page saved something investors should hear about. The page says
- * nothing about the change: the notices report what the database captured.
+ * Asks for a club's pending activity notices (migration 183) and its messages
+ * about a day's online payments (240) to be sent, after a page saved something
+ * the groups should hear about. The page says nothing about the change: the
+ * messages report what the database captured.
  * Any member may ask; the sending runs after the response and never fails
  * or delays the save.
  */
@@ -45,11 +47,13 @@ export async function POST(request: Request) {
   const deadlineAt = Date.now() + DELIVERY_BUDGET_MS;
   after(async () => {
     try {
-      await deliverActivityNotices(createServiceClient(), clubId, {
+      const service = createServiceClient();
+      await deliverActivityNotices(service, clubId, {
         batchSize: ACTIVITY_NOTICE_BATCH,
         maxBatches: 1,
         deadlineAt,
       });
+      await deliverPaymentDayMessages(service, clubId, { deadlineAt });
     } catch (deliveryError) {
       console.error('[activity] delivery failed', {
         clubId, error: deliveryError instanceof Error ? deliveryError.message : String(deliveryError),

@@ -3,7 +3,7 @@ import { DailyCashMonthGlanceSkeleton } from './DailyCashMonthGlance';
 
 /**
  * Daily cash while the day loads, in one column like the page: the entry form
- * (date line, a row of amount fields, a one-line comment, the total beside
+ * (date line, a row of amount fields with Terminal's button under it, a one-line comment, the total beside
  * the buttons), the day's summary tiles in a row, then the month at a glance.
  * Keep it in step with DailyCashPage.
  */
@@ -20,6 +20,8 @@ export function DailyCashSkeleton({ showSummary = true, showMonth = true }: { sh
             <div key={index} className="space-y-2">
               <Skeleton className="h-3 w-24 bg-gray-100" />
               <Skeleton className="h-11 w-full rounded-xl" />
+              {/* Terminal's button that counts the online payments. */}
+              {index === 1 && <Skeleton className="h-9 w-28 rounded-xl bg-gray-100" />}
             </div>
           ))}
         </div>

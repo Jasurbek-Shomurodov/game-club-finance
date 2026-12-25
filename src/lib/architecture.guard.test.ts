@@ -180,6 +180,17 @@ const R1_WRITES: Record<string, string[]> = {
   'lib/telegram/ownerBot/actions.ts': ['rpc name', 'rpc owner_bot_prompt_sent'],
   // The morning message's claim, finish and release through rpcOrThrow (TG-R39); the owners are read through repositories/ownerBot.ts.
   'lib/telegram/ownerBot/morning.ts': ['rpc name'],
+  // The outbox of the club group's messages about a day's online payments (240, TG-R69 to TG-R72); its rows are read through
+  // repositories/paymentDays.ts and the totals through usecases/onlinePayments.ts.
+  'lib/telegram/paymentDayDelivery.ts': [
+    'rpc settle_payment_day_message', 'rpc release_payment_day_message', 'rpc claim_payment_day_message',
+    'rpc queue_late_payment_day', 'rpc expire_payment_day_messages',
+  ],
+  // Linking a payments group to a club, telling the admin about a new payment service, and saving the bots' messages
+  // (238, TG-R64 to TG-R66); the totals are read through usecases/onlinePayments.ts.
+  'lib/telegram/paymentsBot/link.ts': ['rpc payments_bot_link_group'],
+  'lib/telegram/paymentsBot/notices.ts': ['rpc payments_bot_claim_service_notices', 'rpc payments_bot_release_service_notice'],
+  'lib/telegram/paymentsBot/save.ts': ['rpc payments_bot_save', 'rpc payments_bot_migrate_group'],
   // The delivery ledger (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.
   'lib/telegram/reportDelivery.ts': ['rpc begin_telegram_report_dispatch', 'rpc claim_telegram_report_delivery', 'rpc complete_telegram_report_delivery'],
 };

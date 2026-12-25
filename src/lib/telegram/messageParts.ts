@@ -7,6 +7,9 @@ import { formatCurrency, formatDateShort, formatUnitCurrency } from '../formatte
  * entry's comment like a chat line.
  */
 
+/** Telegram rejects photo captions longer than 1024 characters. */
+export const TELEGRAM_CAPTION_MAX_LENGTH = 1_024;
+
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cash: 'Наличные',
   terminal: 'Терминал',

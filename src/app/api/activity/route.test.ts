@@ -4,11 +4,13 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   createServiceClient: vi.fn(),
   deliverActivityNotices: vi.fn(),
+  deliverPaymentDayMessages: vi.fn(),
   afterTasks: [] as Promise<unknown>[],
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: mocks.createServiceClient }));
 vi.mock('@/lib/telegram/activityDelivery', () => ({ deliverActivityNotices: mocks.deliverActivityNotices }));
+vi.mock('@/lib/telegram/paymentDayDelivery', () => ({ deliverPaymentDayMessages: mocks.deliverPaymentDayMessages }));
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 
 import { maxDuration, POST } from './route';
@@ -83,6 +85,8 @@ describe('/api/activity', () => {
     expect(mocks.deliverActivityNotices).toHaveBeenCalledWith(SERVICE, CLUB, expect.objectContaining({
       batchSize: 10, maxBatches: 1, deadlineAt: expect.any(Number),
     }));
+    // A new day's entry was saved in the browser: its message about the online payments goes out here.
+    expect(mocks.deliverPaymentDayMessages).toHaveBeenCalledWith(SERVICE, CLUB, { deadlineAt: expect.any(Number) });
     // Every send ends well inside the function's 60 s.
     const { deadlineAt } = mocks.deliverActivityNotices.mock.calls[0][2] as { deadlineAt: number };
     expect(deadlineAt - Date.now()).toBeGreaterThan(40_000);

@@ -27,6 +27,7 @@ import {
   type ReviewDigestPhoto,
 } from '@/lib/googleBusiness/reviewDigestPhoto';
 import { deliverActivityNotices, expireActivityNotices } from '@/lib/telegram/activityDelivery';
+import { deliverPaymentDayMessages, expirePaymentDayMessages, queueLatePaymentDays } from '@/lib/telegram/paymentDayDelivery';
 import { sendOwnerBotMorningMessages } from '@/lib/telegram/ownerBot/morning';
 import {
   closedBusinessDates,
@@ -661,8 +662,7 @@ export async function GET(request: NextRequest) {
             ]
           : [];
         const wantsAlbum = albumPhotos.length >= 2;
-        // The caption can be empty (nothing to flag and no money figures); no blank first line then.
-        const albumCaption = [report.caption, reviewDigest?.reportLine].filter(Boolean).join('\n');
+        const albumCaption = reviewDigest ? report.captionWith(reviewDigest.reportLine) : report.caption;
         const sendImages = () => wantsAlbum
           ? sendTelegramPhotoAlbum({
               botToken,
@@ -1046,6 +1046,13 @@ export async function GET(request: NextRequest) {
       maxBatches: 1,
       deadlineAt,
     })));
+    // The same net for the messages about a day's online payments (240), and
+    // the only place that asks whether payments reached a saved day later.
+    await expirePaymentDayMessages(supabase);
+    await Promise.all(targets.map(async (target) => {
+      await queueLatePaymentDays(supabase, target.clubId, now);
+      await deliverPaymentDayMessages(supabase, target.clubId, { deadlineAt });
+    }));
 
     const hasFailure = results.some((result) => !result.ok);
     // Catch-up deliveries can give one target several results; the top-level

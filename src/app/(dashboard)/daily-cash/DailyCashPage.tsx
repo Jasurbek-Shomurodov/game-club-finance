@@ -2,7 +2,7 @@
 
 // Route: /daily-cash
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ElementType, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ElementType, type FormEvent, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   Banknote,
@@ -25,8 +25,9 @@ import { ExpenseModal } from '@/components/expenses/ExpenseModal';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
 import { fetchCashShortages, type ShortageEmployee } from '@/lib/supabase/cashShortages';
 import { loadDailyCashSummary, emptyDailyCashSummary, type DailyCashSummary } from '@/lib/supabase/dailyCashSummary';
+import { announceActivity } from '@/lib/activityNotices';
 import { requestDailyCashDeletion, requestDailyCashUpdate } from '@/lib/dailyCashApi';
-import { isInsufficientBalanceError } from '@/lib/supabase/errors';
+import { isInsufficientBalanceError, isPaymentCountInvalidError } from '@/lib/supabase/errors';
 import { calculateGameClubIncome } from '@/lib/calculations/dailyCash';
 import { canEditEntryForRole, getEditDeadline } from '@/lib/time/editWindow';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -62,6 +63,8 @@ import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDateTime, pa
 import type { DailyCashEntry } from '@/types';
 import { DailyCashMonthGlance } from './DailyCashMonthGlance';
 import { DailyCashSkeleton } from './DailyCashSkeleton';
+import { OnlinePaymentsCount, OnlinePaymentsQuestion } from './OnlinePaymentsCount';
+import { useOnlinePaymentsCount } from './useOnlinePaymentsCount';
 import { scrollBehavior } from '@/lib/scroll';
 
 const isOwnerRole = (role: string | null | undefined) => role === 'owner';
@@ -151,9 +154,11 @@ interface PaymentFieldProps {
   currency: string;
   disabled: boolean;
   onChange: (value: string) => void;
+  /** Below the input. */
+  children?: ReactNode;
 }
 
-function PaymentField({ id, label, value, icon: Icon, currency, disabled, onChange }: PaymentFieldProps) {
+function PaymentField({ id, label, value, icon: Icon, currency, disabled, onChange, children }: PaymentFieldProps) {
   return (
     <Field
       htmlFor={id}
@@ -165,6 +170,7 @@ function PaymentField({ id, label, value, icon: Icon, currency, disabled, onChan
       )}
     >
       <CurrencyInput id={id} className="font-semibold" value={value} disabled={disabled} onValueChange={onChange} trailingAddon={currency} />
+      {children}
     </Field>
   );
 }
@@ -208,6 +214,9 @@ export default function DailyCashPage() {
   // an in-flight save notice that the user switched clubs meanwhile.
   const mutationPending = useRef(false);
   const currentClubId = useRef(selectedClubId);
+  /** The date the form shows, for a save that waited: the day can roll over under an open dialog. */
+  const currentDate = useRef(form.date);
+  useEffect(() => { currentDate.current = form.date; }, [form.date]);
 
   useEffect(() => {
     if (currentClubId.current === selectedClubId) return;
@@ -217,6 +226,14 @@ export default function DailyCashPage() {
   }, [businessToday, selectedClubId]);
 
   const date = form.date;
+  // Terminal filled from the day's online payments (CASH-R54); the save names the count while it is in use.
+  const onlinePayments = useOnlinePaymentsCount({
+    clubId: selectedClubId,
+    date,
+    terminal: parseAmount(form.terminal_income),
+    fill: (amount) => setField('terminal_income', amountToInput(amount)),
+  });
+  const { reset: resetCount } = onlinePayments;
   const loadDay = useCallback(async (isCurrent: () => boolean): Promise<DailyCashData> => {
     summarySequence.current++;
     if (!selectedClubId) {
@@ -244,8 +261,11 @@ export default function DailyCashPage() {
         ? fetchProfileNames(supabase, [cashEntry.created_by]).then((names) => names.get(cashEntry.created_by!) ?? '', () => '')
         : '',
     ]);
-    // The loaded entry replaces the form; a superseded load leaves it alone.
-    if (isCurrent()) setForm(cashEntry ? entryToForm(cashEntry) : emptyForm(date));
+    // The loaded entry replaces the form, and the count that filled it; a superseded load leaves it alone.
+    if (isCurrent()) {
+      setForm(cashEntry ? entryToForm(cashEntry) : emptyForm(date));
+      resetCount();
+    }
     return {
       entry: cashEntry,
       // The creator name is informational; an unreadable profile shows none.
@@ -253,7 +273,7 @@ export default function DailyCashPage() {
       financeSummary: summaryResult.summary,
       summaryFailed: summaryResult.failed,
     };
-  }, [canSeeNetProfit, date, selectedClubId, summaryFromSnapshot]);
+  }, [canSeeNetProfit, date, resetCount, selectedClubId, summaryFromSnapshot]);
   const day = useClubQuery<DailyCashData>(loadDay, EMPTY_DAY);
   const { loading, error: loadFailed, reload, setData: setDay } = day;
   // A failed load shows no saved entry or summary, even after a silent reload.
@@ -322,7 +342,7 @@ export default function DailyCashPage() {
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
-    if (mutationPending.current || saving || loadFailed) return;
+    if (mutationPending.current || saving || loadFailed || onlinePayments.counting) return;
 
     if (locked) {
       setError(t('entryLocked'));
@@ -345,6 +365,41 @@ export default function DailyCashPage() {
     setError('');
 
     try {
+      let { terminalIncome } = values;
+      const counted = await onlinePayments.check();
+      if (currentClubId.current !== clubId || !counted) return;
+      if (counted.kind === 'failed') {
+        setError(counted.reason === 'failed'
+          ? t('onlinePayments.recountFailed', { time: formatDateTime(counted.count.countedUntil, locale) })
+          : t(`onlinePayments.${counted.reason === 'locked' ? 'locked' : 'signedOut'}`));
+        return;
+      }
+      if (counted.kind === 'refused') {
+        setError(t('onlinePayments.invalid'));
+        return;
+      }
+      if (counted.kind === 'changed') {
+        const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
+        const accepted = await confirm({
+          title: t('onlinePayments.changedTitle'),
+          description: t('onlinePayments.changedDescription', {
+            before: money(onlinePayments.current?.total ?? 0), after: money(counted.count.total), amount: money(counted.amount),
+          }),
+          confirmLabel: t('saveEntry'),
+          tone: 'primary',
+        });
+        // Declined: nothing is saved and the form stays as it was.
+        if (!accepted || currentClubId.current !== clubId) return;
+        // The amount is the asked day's; the form shows another one now.
+        if (currentDate.current !== date) {
+          setError(t('onlinePayments.dayChanged'));
+          return;
+        }
+        onlinePayments.accept(counted.count, counted.amount);
+        terminalIncome = counted.amount;
+      }
+      const paymentCountId = (counted.kind === 'ready' || counted.kind === 'changed') && terminalIncome > 0 ? counted.count.id : undefined;
+
       const supabase = createClient();
       const {
         data: { session },
@@ -354,7 +409,7 @@ export default function DailyCashPage() {
         date,
         club_id: clubId,
         cash_income: values.cashIncome,
-        terminal_income: values.terminalIncome,
+        terminal_income: terminalIncome,
         card_income: values.cardIncome,
         playstation_income: values.playstationIncome,
         comment: form.comment.trim() ? form.comment.trim() : null,
@@ -366,10 +421,11 @@ export default function DailyCashPage() {
         const { status, code } = await requestDailyCashUpdate(clubId, entry.id, {
           date,
           cashIncome: values.cashIncome,
-          terminalIncome: values.terminalIncome,
+          terminalIncome,
           cardIncome: values.cardIncome,
           playstationIncome: values.playstationIncome,
           comment: payload.comment,
+          paymentCountId,
         });
         if (currentClubId.current !== clubId) return;
         if (status === 404) {
@@ -380,7 +436,9 @@ export default function DailyCashPage() {
           return;
         }
         if (status !== 200) {
-          setError(code === 'DUPLICATE_DATE' ? t('duplicateEntryError')
+          if (code === 'PAYMENT_COUNT_INVALID') onlinePayments.refuse();
+          setError(code === 'PAYMENT_COUNT_INVALID' ? t('onlinePayments.invalid')
+            : code === 'DUPLICATE_DATE' ? t('duplicateEntryError')
             : code === 'DAY_COLLECTED' ? tc('dayClosed')
             : code === 'INSUFFICIENT_BALANCE' ? tc('incomeAlreadySpent')
             : status === 401 || status === 403 ? tc('accessDeniedDescription') : t('saveError'));
@@ -390,6 +448,8 @@ export default function DailyCashPage() {
         const result = await supabase.from('daily_cash_entries').insert({
           ...payload,
           created_by: session?.user?.id ?? null,
+          // Named only while a count is in use, so any other save works without the column (239).
+          ...(paymentCountId ? { payment_count_id: paymentCountId } : {}),
         });
 
         // The user switched clubs while saving: the write went to the club it was
@@ -397,14 +457,18 @@ export default function DailyCashPage() {
         if (currentClubId.current !== clubId) return;
 
         if (result.error) {
-          setError(result.error.code === '23505' ? t('duplicateEntryError')
+          if (isPaymentCountInvalidError(result.error)) onlinePayments.refuse();
+          setError(isPaymentCountInvalidError(result.error) ? t('onlinePayments.invalid')
+            : result.error.code === '23505' ? t('duplicateEntryError')
             : isDayCollectedError(result.error) ? tc('dayClosed')
             : isInsufficientBalanceError(result.error) ? tc('incomeAlreadySpent') : t('saveError'));
           return;
         }
+        // The group's message about the day's online payments; a correction's is sent by its route.
+        announceActivity(clubId);
       }
 
-      showToast(entry ? t('entryUpdated') : t('entrySaved'));
+      showToast(counted.kind === 'typed_over' ? t('onlinePayments.savedWithoutCount') : entry ? t('entryUpdated') : t('entrySaved'));
       setMonthVersion((version) => version + 1);
       await reload({ silent: true });
     } catch {
@@ -450,6 +514,7 @@ export default function DailyCashPage() {
       setMonthVersion((version) => version + 1);
       setDay((current) => ({ ...current, entry: null }));
       setForm(emptyForm(target.date));
+      resetCount();
       await reload({ silent: true });
     } catch {
       if (currentClubId.current === clubId) setError(t('deleteError'));
@@ -497,6 +562,7 @@ export default function DailyCashPage() {
   function handleReset() {
     setError('');
     setForm(entry ? entryToForm(entry) : emptyForm(form.date));
+    resetCount();
   }
 
   const header = (
@@ -634,10 +700,15 @@ export default function DailyCashPage() {
               label={card.label}
               value={form[card.key]}
               disabled={disabled}
-              onChange={(value) => setField(card.key, value)}
+              onChange={(value) => {
+                if (card.key === 'terminal_income') onlinePayments.typed(parseAmount(value));
+                setField(card.key, value);
+              }}
               icon={card.icon}
               currency={tc('currency')}
-            />
+            >
+              {card.key === 'terminal_income' && <OnlinePaymentsCount payments={onlinePayments} disabled={disabled} />}
+            </PaymentField>
           ))}
         </div>
 
@@ -669,10 +740,10 @@ export default function DailyCashPage() {
           )}
           {/* Phones: Save first and full width; wider: Reset, then Save at the end. */}
           <div className="flex flex-col-reverse gap-3 sm:ml-auto sm:flex-row sm:items-center">
-            <Button type="button" variant="ghost" disabled={saving || loadFailed || !isDirty} onClick={handleReset}>
+            <Button type="button" variant="ghost" disabled={saving || loadFailed || (!isDirty && !onlinePayments.current)} onClick={handleReset}>
               {t('reset')}
             </Button>
-            <Button type="submit" size="lg" arrow className="w-full sm:w-auto" disabled={disabled} loading={saving} loadingLabel={tc('saving')}>
+            <Button type="submit" size="lg" arrow className="w-full sm:w-auto" disabled={disabled || onlinePayments.counting} loading={saving} loadingLabel={tc('saving')}>
               {t('saveEntry')}
             </Button>
           </div>
@@ -746,6 +817,7 @@ export default function DailyCashPage() {
       ) : null}
 
       {toastElement}
+      <OnlinePaymentsQuestion payments={onlinePayments} terminal={values.terminalIncome} />
       {confirmDialog}
     </div>
   );

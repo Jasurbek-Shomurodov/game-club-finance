@@ -1,3 +1,5 @@
+import { commandWords, plainCommand } from '../commandWords';
+
 /**
  * Owner bot commands. `/start <code>` is the deep link t.me/<bot>?start=<code>
  * and redeems the code like `/link <code>`. A command may carry the bot's
@@ -8,22 +10,24 @@ export type OwnerBotCommand =
   | { kind: 'link'; code: string | null }
   | { kind: 'clubs' }
   | { kind: 'today' }
+  /** `/payments [club]`: the online payments of every owned club, or of the named one. `club` is whatever was written after the command. */
+  | { kind: 'payments'; club: string | null }
   | { kind: 'help' }
   | { kind: 'unknown' };
 
 /** Longest code argument kept; real codes are 8 characters (190), the database normalises spaces and dashes. */
 const MAX_CODE_LENGTH = 32;
 
-const COMMAND = /^\/([A-Za-z_]+)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/;
+const COMMAND = /^\/([A-Za-z_]+)(?:@[A-Za-z0-9_]+)?(?: (.*))?$/;
 
 function codeArgument(rest: string | undefined): string | null {
   const code = (rest ?? '').trim();
   if (!code) return null;
-  return code.slice(0, MAX_CODE_LENGTH);
+  return Array.from(code).slice(0, MAX_CODE_LENGTH).join('');
 }
 
 export function parseOwnerBotCommand(text: string): OwnerBotCommand {
-  const match = COMMAND.exec(text.trim());
+  const match = COMMAND.exec(plainCommand(text));
   if (!match) return { kind: 'unknown' };
   const [, name, rest] = match;
   switch (name.toLowerCase()) {
@@ -35,6 +39,8 @@ export function parseOwnerBotCommand(text: string): OwnerBotCommand {
       return { kind: 'clubs' };
     case 'today':
       return { kind: 'today' };
+    case 'payments':
+      return { kind: 'payments', club: commandWords(rest) || null };
     case 'help':
       return { kind: 'help' };
     default:

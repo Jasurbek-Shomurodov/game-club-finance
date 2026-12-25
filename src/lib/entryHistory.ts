@@ -71,6 +71,8 @@ const HIDDEN_FIELDS = new Set([
   'paired_exchange_id',
   'current_stock',
   'sort_order',
+  // Names the count of the day's online payments behind the Terminal amount (239).
+  'payment_count_id',
   // A purchase's snapshot of the product before it (224), internal to its delete.
   'cost_before',
   'stock_before',
@@ -258,6 +260,17 @@ export function auditFieldChanges(
       }
       return [{ field, before: before[field] ?? null, after: after[field] ?? null }];
     });
+}
+
+/**
+ * An edit that only named another count of the day's online payments (239): the
+ * same Terminal amount saved again. Nothing a person entered changed, so the
+ * history leaves it out.
+ */
+export function isPaymentCountOnlyEdit(log: Pick<EntryAuditLog, 'table_name' | 'action' | 'old_row' | 'new_row'>): boolean {
+  return log.action === 'update' && log.table_name === 'daily_cash_entries'
+    && !sameValue(log.old_row?.payment_count_id ?? null, log.new_row?.payment_count_id ?? null)
+    && auditFieldChanges(log).length === 0;
 }
 
 /** The row an entry is about as it is now: after the change, or as it was when deleted. */

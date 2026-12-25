@@ -11,6 +11,7 @@ import {
   auditTableGroup,
   auditTablesOfGroup,
   filterAuditLogs,
+  isPaymentCountOnlyEdit,
 } from './entryHistory';
 
 describe('auditFieldChanges', () => {
@@ -50,6 +51,28 @@ describe('auditFieldChanges', () => {
       { field: 'quantity', before: 10, after: undefined },
       { field: 'cost_price', before: 2000, after: undefined },
     ]);
+  });
+
+  it('leaves out which count of the online payments (239) an entry names', () => {
+    expect(auditFieldChanges({
+      action: 'update',
+      old_row: { terminal_income: 5, payment_count_id: null },
+      new_row: { terminal_income: 6, payment_count_id: 'c' },
+    })).toEqual([{ field: 'terminal_income', before: 5, after: 6 }]);
+  });
+});
+
+describe('isPaymentCountOnlyEdit', () => {
+  const log = (before: object, after: object, over = {}) => ({
+    table_name: 'daily_cash_entries', action: 'update', old_row: { terminal_income: 5, updated_at: '1', ...before }, new_row: { terminal_income: 5, updated_at: '2', ...after }, ...over,
+  }) as Parameters<typeof isPaymentCountOnlyEdit>[0];
+  it('is an edit that changed nothing but the count of the online payments', () => {
+    expect(isPaymentCountOnlyEdit(log({ payment_count_id: null }, { payment_count_id: 'c' }))).toBe(true);
+    expect(isPaymentCountOnlyEdit(log({}, { payment_count_id: 'c' }))).toBe(true);
+    expect(isPaymentCountOnlyEdit(log({ payment_count_id: 'b' }, { payment_count_id: 'c', terminal_income: 6 }))).toBe(false);
+    // Any other edit that shows nothing stays as it was.
+    expect(isPaymentCountOnlyEdit(log({ payment_count_id: 'c' }, { payment_count_id: 'c' }))).toBe(false);
+    expect(isPaymentCountOnlyEdit(log({}, { payment_count_id: 'c' }, { action: 'insert', old_row: null }))).toBe(false);
   });
 });
 

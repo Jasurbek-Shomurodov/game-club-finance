@@ -36,14 +36,13 @@ export default defineConfig({
       env: { E2E_SUPABASE_PORT: new URL(supabaseUrl).port },
     },
     {
-      // `--` stops newer npx (npm 11.17) reading next's -p as its own --package and exiting.
       // The public pages' cache is on disk and keyed by the database address, which is the same in every run:
       // a brand published by an earlier run would answer / here (AUTH-001), so each run starts without it.
-      command: `rm -rf .next/cache/fetch-cache && npx --no -- next start -p ${new URL(appUrl).port} -H ${new URL(appUrl).hostname}`,
+      command: `rm -rf .next/cache/fetch-cache && node node_modules/next/dist/bin/next start -p ${new URL(appUrl).port} -H ${new URL(appUrl).hostname}`,
       url: appUrl + '/login',
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { ...blankedEnv(), NEXT_PUBLIC_SUPABASE_URL: supabaseUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME: ownerBotUsername, SUPABASE_SERVICE_ROLE_KEY: serviceKey },
+      env: { ...blankedEnv(), NEXT_PUBLIC_SUPABASE_URL: supabaseUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anonKey, NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME: ownerBotUsername, SUPABASE_SERVICE_ROLE_KEY: serviceKey, NODE_OPTIONS: '--import=./e2e/no-network.mjs' },
     },
   ],
 });

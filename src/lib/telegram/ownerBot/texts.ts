@@ -19,6 +19,9 @@ const COMMANDS = [
   '🏢 /clubs — ваши клубы',
 ];
 
+/** Listed in the help only, so the other texts stay as they are. */
+const PAYMENTS_COMMAND = '📲 /payments — онлайн-оплаты, для сверки';
+
 export function startText(linked: boolean): string {
   return linked
     ? lines('👋 Здравствуйте! Telegram подключён к приложению.', ...COMMANDS)
@@ -26,7 +29,7 @@ export function startText(linked: boolean): string {
 }
 
 export function helpText(linked: boolean): string {
-  return linked ? lines('ℹ️ Команды:', ...COMMANDS) : notLinkedText();
+  return linked ? lines('ℹ️ Команды:', ...COMMANDS, PAYMENTS_COMMAND) : notLinkedText();
 }
 
 export function notLinkedText(): string {

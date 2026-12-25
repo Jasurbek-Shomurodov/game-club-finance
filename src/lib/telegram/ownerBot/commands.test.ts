@@ -27,6 +27,11 @@ describe('parseOwnerBotCommand', () => {
     expect(parseOwnerBotCommand('/help')).toEqual({ kind: 'help' });
   });
 
+  it('reads /payments with an optional club', () => {
+    expect(parseOwnerBotCommand('/payments')).toEqual({ kind: 'payments', club: null });
+    expect(parseOwnerBotCommand('/payments@pixel_owner_bot  алгоритм ')).toEqual({ kind: 'payments', club: 'алгоритм' });
+  });
+
   it('treats anything else as unknown', () => {
     for (const text of ['hello', '/withdraw 100', 'link ABCD2345', '/', '/to-day', '']) {
       expect(parseOwnerBotCommand(text)).toEqual({ kind: 'unknown' });

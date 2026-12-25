@@ -1,3 +1,4 @@
+import type { CountAnswer, CountRefused } from '@/lib/onlinePaymentsCount';
 import { mutateFinanceRequest } from '@/lib/supabase/client';
 
 export interface DailyCashDeletionResult {
@@ -29,6 +30,27 @@ export interface DailyCashUpdate {
   cardIncome: number;
   playstationIncome: number;
   comment: string | null;
+  /** The count of the online payments Terminal was filled from; left out when there is none. */
+  paymentCountId?: string;
+}
+
+/** Long enough for the slowest answer; Save waits for a count that is being taken. */
+const COUNT_TIMEOUT_MS = 30_000;
+
+/** Counts the day's online payments up to now (/api/daily-cash/online-payments), or why they could not be counted. */
+export async function requestOnlinePaymentsCount(clubId: string, date: string): Promise<CountAnswer | CountRefused> {
+  try {
+    const response = await fetch('/api/daily-cash/online-payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clubId, date }),
+      signal: AbortSignal.timeout(COUNT_TIMEOUT_MS),
+    });
+    if (response.ok) return await response.json() as CountAnswer;
+    return { status: response.status === 401 ? 'signed_out' : response.status === 409 ? 'locked' : 'failed' };
+  } catch {
+    return { status: 'failed' };
+  }
 }
 
 /**

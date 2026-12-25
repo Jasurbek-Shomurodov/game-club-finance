@@ -36,6 +36,22 @@ export const debts = [
   { id: id(32), person_name: 'E2E Sardor', amount: 300_000, payment: null },
 ];
 
+/** The day before today: it has online payments and no daily cash entry. */
+export const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+/** E2E Arcade's Telegram group of payments, linked to one service. Each payment is made in the day's first second, so it
+ * is in the day at whatever time the tests run. */
+export const paymentsGroup = { chat: -1001, service: 700001, name: 'E2E Click', source: 'Click' };
+export const onlinePayments = [
+  { id: 'e2epay0001', date: today, amount: 400_000 },
+  { id: 'e2epay0002', date: today, amount: 216_000 },
+  { id: 'e2epay0003', date: yesterday, amount: 300_000 },
+];
+/** A payment as the payments bot's webhook saves it (`payments_bot_save`, 238). */
+export const paymentArguments = ({ id: paymentId, date, amount }, message) => ({
+  p_service_id: paymentsGroup.service, p_service_name: paymentsGroup.name, p_service_search: paymentsGroup.name.toLowerCase(), p_chat_id: paymentsGroup.chat,
+  p_message_id: message, p_edit_date: 0, p_reason: null, p_payment_id: paymentId, p_amount: amount, p_paid_at: `${date}T00:00:00+05:00`, p_service_number: null, p_shape: null,
+});
+
 /** What the fixture adds up to for club E2E Arcade's current business month, per src/lib/calculations/dashboardMetrics.ts. */
 const arcadeCash = dailyCash.arcade;
 const debtIncome = debts.reduce((sum, debt) => sum + debt.amount, 0); // 800 000
@@ -95,6 +111,12 @@ export async function seed(fake) {
     // The payment's trigger updates the parent debt: the ledger is append-only.
     if (debt.payment) await q(`insert into public.debt_payments (id, club_id, debt_id, amount, payment_method, date, comment) values ($1, $2, $3, $4, $5, $6, 'E2E fixture payment made in cash')`,
       [debt.payment.id, clubs.arcade.id, debt.id, debt.payment.amount, debt.payment.payment_method, today]);
+  }
+  // The group waits for its service; the first payment is what makes the bot its source.
+  await q(`insert into public.payment_groups (telegram_chat_id, club_id, source, awaited_word) values ($1, $2, $3, 'click')`, [paymentsGroup.chat, clubs.arcade.id, paymentsGroup.source]);
+  for (const [index, payment] of onlinePayments.entries()) {
+    const args = paymentArguments(payment, index + 1);
+    await q(`select public.payments_bot_save(${Object.keys(args).map((name, position) => `${name} => $${position + 1}`).join(', ')})`, Object.values(args));
   }
   // Through the atomic RPCs as the owner, exactly as the Stock Purchase and Closing Stock pages save.
   await fake.asUser(owner, async tx => {

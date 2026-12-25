@@ -110,3 +110,10 @@ export async function fetchClubBranchNamesLenient(
     name: (club as { name?: unknown } | null)?.name,
   };
 }
+
+/** The names a club has on its public page: the translations and the address. Lenient like the read above. */
+export async function fetchClubPageNamesLenient(db: ClubsDb, clubId: string): Promise<{ translations: unknown; slug: unknown }> {
+  const { data } = await db.from('club_showcases').select('translations,slug').eq('club_id', clubId).maybeSingle();
+  const page = data as { translations?: unknown; slug?: unknown } | null;
+  return { translations: page?.translations, slug: page?.slug };
+}

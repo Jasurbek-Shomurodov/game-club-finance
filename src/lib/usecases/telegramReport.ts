@@ -34,6 +34,7 @@ import { serverTodayIso } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
 import { loadDebtsAsOf } from './debts';
 import { loadEarlierInventoryCounts, loadLiveStockValueProducts } from './inventory';
+import { hasOnlinePayments, loadOnlinePayments, loadUnlinkedOnlinePayments, type OnlinePayments } from './onlinePayments';
 import { loadReserve } from './reserve';
 import { loadSalaryMonthPayments } from './salaries';
 
@@ -308,6 +309,33 @@ async function getInventoryProductRows(supabase: SupabaseClient, clubId: string)
   }
 }
 
+/**
+ * The report date's online payments (migration 238), of the club and of the
+ * groups no club is linked to; undefined when there are none. For checking
+ * only: no figure uses them. A failure, a database before 238 included,
+ * leaves the lines out; it never fails or holds the report.
+ */
+export async function getOnlinePaymentsOfDay(
+  supabase: SupabaseClient,
+  clubId: string,
+  businessDate: string,
+  startHour: Promise<number | null>,
+): Promise<{ club: OnlinePayments; unlinked: OnlinePayments | null } | undefined> {
+  try {
+    const hour = await startHour;
+    if (hour === null) return undefined;
+    const options = { ranges: [{ from: businessDate, to: businessDate }], startHour: hour };
+    const [club, unlinked] = await Promise.all([
+      loadOnlinePayments(supabase, clubId, options),
+      loadUnlinkedOnlinePayments(supabase, [clubId], options),
+    ]);
+    return hasOnlinePayments(club) || hasOnlinePayments(unlinked) ? { club, unlinked } : undefined;
+  } catch (error) {
+    console.error('[telegram/daily-finance] online payments unavailable; omitting the lines:', error);
+    return undefined;
+  }
+}
+
 /** One stock-count row carrying both the sales and the inventory columns. */
 export type ReportStockWindowRow = StockCountRow & InventorySnapshotRow;
 
@@ -360,6 +388,8 @@ export interface DailyFinanceReportReads {
   salaryMonth: { paid: number; loans: number } | undefined;
   /** The catalog's stock at its current cost (D3); undefined when unreadable. */
   liveStockProducts: ProductValueRow[] | undefined;
+  /** The day's online payments, for checking only; undefined when there are none or they could not be read. */
+  onlinePayments: { club: OnlinePayments; unlinked: OnlinePayments | null } | undefined;
 }
 
 /**
@@ -380,7 +410,7 @@ export async function loadDailyFinanceReportReads(
   const inventoryProductsPromise = getInventoryProductRows(supabase, clubId);
   // The money checks' current day and the warehouse value's deletion days both use it.
   const businessDayStartHourPromise = getClubBusinessDayStartHourOrNull(supabase, clubId);
-  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, shortageSalaryRows, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
+  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, shortageSalaryRows, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts, onlinePayments] = await Promise.all([
     fetchClubName(supabase, clubId),
     fetchReportWindowLedgers(supabase, clubId, { from: windowFrom, incomeFrom, to: businessDate }),
     // Debts that can affect the report: those recorded in the comparison window
@@ -403,6 +433,7 @@ export async function loadDailyFinanceReportReads(
     getCollectedDayDates(supabase, clubId, monthStart, businessDate),
     getSalaryMonthPayments(supabase, clubId, businessDate),
     getLiveStockValueProducts(supabase, clubId),
+    getOnlinePaymentsOfDay(supabase, clubId, businessDate, businessDayStartHourPromise),
   ]);
 
   const firstError = [
@@ -455,5 +486,6 @@ export async function loadDailyFinanceReportReads(
     collectedDayDates,
     salaryMonth,
     liveStockProducts,
+    onlinePayments,
   };
 }

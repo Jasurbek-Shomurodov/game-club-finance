@@ -3,12 +3,17 @@ import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { createClient } from '@/lib/supabase/server';
 import { deleteDailyCashEntry } from '@/lib/supabase/dailyCashEntries';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
-import { isInsufficientBalanceError } from '@/lib/supabase/errors';
+import { isInsufficientBalanceError, isPaymentCountInvalidError } from '@/lib/supabase/errors';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildIncomeChangedNotice, buildIncomeDeletedNotice, sendClubNotice, type IncomeNoticeRow } from '@/lib/telegram/entryChangeNotification';
+import { sendWaitingPaymentDayMessages } from '@/lib/telegram/paymentDayDelivery';
 import { isIsoDate } from '@/lib/telegram/sendDailyFinanceReport';
 import { serverTodayIso } from '@/lib/utils';
 import { lookupDailyCashEntryIncomes, lookupDailyCashEntryWithComment } from '@/lib/repositories/entryLookups';
+
+export const maxDuration = 60;
+/** Every send ends well before the function may be stopped. */
+const DELIVERY_BUDGET_MS = 45_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
@@ -20,6 +25,7 @@ const ERRORS = {
   DUPLICATE_DATE: 409,
   DAY_COLLECTED: 409,
   INSUFFICIENT_BALANCE: 409,
+  PAYMENT_COUNT_INVALID: 409,
   SERVER_ERROR: 500,
 } as const;
 
@@ -82,7 +88,9 @@ type IncomeEntry = IncomeNoticeRow & { comment: string | null };
  * (owners always, admins within their edit window); a refused or missing row
  * is a 404 and sends nothing, like a deletion. An entry whose four incomes
  * are all zero is saved: it is how a day with no Game Club income is closed
- * (TG-R56).
+ * (TG-R56). `paymentCountId` is the count of the day's online payments the
+ * Terminal amount was filled from (239); without one the column is not named,
+ * so the update works on a database that does not have it.
  */
 export async function PATCH(request: Request) {
   const supabase = await createClient();
@@ -96,6 +104,7 @@ export async function PATCH(request: Request) {
     || !INCOME_FIELDS.every((field) => isAmount(body[field]))
     || (body.comment !== null && typeof body.comment !== 'string')
     || (typeof body.comment === 'string' && body.comment.trim().length > COMMENT_MAX_LENGTH)
+    || (body.paymentCountId !== undefined && !isId(body.paymentCountId))
   ) return errorResponse('INVALID_REQUEST');
   const clubId = body.clubId;
   const entryId = body.entryId;
@@ -123,7 +132,11 @@ export async function PATCH(request: Request) {
   };
   const { data: updated, error } = await supabase
     .from('daily_cash_entries')
-    .update({ ...changes, updated_at: new Date().toISOString() })
+    .update({
+      ...changes,
+      updated_at: new Date().toISOString(),
+      ...(body.paymentCountId === undefined ? {} : { payment_count_id: body.paymentCountId }),
+    })
     .eq('club_id', clubId)
     .eq('id', entryId)
     .select('id');
@@ -131,11 +144,17 @@ export async function PATCH(request: Request) {
     if (error.code === '23505') return errorResponse('DUPLICATE_DATE');
     if (isDayCollectedError(error)) return errorResponse('DAY_COLLECTED');
     if (isInsufficientBalanceError(error)) return errorResponse('INSUFFICIENT_BALANCE');
+    if (isPaymentCountInvalidError(error)) return errorResponse('PAYMENT_COUNT_INVALID');
     console.error('[daily-cash] update failed', { ...context, code: error.code, error: error.message });
     return errorResponse('SERVER_ERROR');
   }
   // RLS filtered the update out: the edit window closed or no permission.
   if ((updated ?? []).length === 0) return errorResponse('NOT_FOUND');
+
+  // The Terminal amount against the online payments (240), when there is something new to say.
+  if (body.paymentCountId !== undefined || Number(before.terminal_income ?? 0) !== changes.terminal_income || before.date !== changes.date) {
+    after(() => sendWaitingPaymentDayMessages(clubId, Date.now() + DELIVERY_BUDGET_MS));
+  }
 
   const previous = before as IncomeEntry;
   const unchanged = previous.date === changes.date

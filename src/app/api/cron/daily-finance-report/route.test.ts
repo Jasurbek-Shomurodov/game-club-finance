@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   releaseOlderDigests: vi.fn(),
   deliverActivity: vi.fn(),
   expireActivity: vi.fn(),
+  deliverPaymentDays: vi.fn(),
+  expirePaymentDays: vi.fn(),
+  queueLatePaymentDays: vi.fn(),
   ownerMorning: vi.fn(),
   closedDates: vi.fn(),
   settledDates: vi.fn(),
@@ -43,6 +46,12 @@ vi.mock('@/lib/telegram/ownerBot/morning', () => ({
 vi.mock('@/lib/telegram/activityDelivery', () => ({
   deliverActivityNotices: mocks.deliverActivity,
   expireActivityNotices: mocks.expireActivity,
+}));
+
+vi.mock('@/lib/telegram/paymentDayDelivery', () => ({
+  deliverPaymentDayMessages: mocks.deliverPaymentDays,
+  expirePaymentDayMessages: mocks.expirePaymentDays,
+  queueLatePaymentDays: mocks.queueLatePaymentDays,
 }));
 
 vi.mock('@/lib/googleBusiness/reviewDigestPhoto', () => ({
@@ -157,7 +166,7 @@ describe('daily finance report cron route', () => {
       chatId: '-1001',
       businessDate: '2026-08-26',
       message: 'report',
-      caption: 'caption',
+      caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
       imagePng: Buffer.from('png'),
       imageFileName: 'report.png',
     });
@@ -483,10 +492,22 @@ describe('daily finance report cron route', () => {
     expect(await response.json()).toMatchObject({ status: 'sent' });
   });
 
+  it('sends what waits about the days\' online payments after the report, late payments included', async () => {
+    const response = await GET(cronRequest('?date=2026-08-26&target=pixel'));
+    expect(response.status).toBe(200);
+    expect(mocks.queueLatePaymentDays.mock.calls).toEqual([[expect.anything(), CLUB_ID, expect.any(Date)]]);
+    expect(mocks.deliverPaymentDays.mock.calls).toEqual([[expect.anything(), CLUB_ID, { deadlineAt: expect.any(Number) }]]);
+    const order = [mocks.sendTelegramPhoto, mocks.expirePaymentDays, mocks.queueLatePaymentDays, mocks.deliverPaymentDays]
+      .map(({ mock }) => mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
   it('sends no activity notice from a dry run', async () => {
     await GET(cronRequest('?date=2026-08-26&target=pixel&dryRun=1'));
     expect(mocks.deliverActivity).not.toHaveBeenCalled();
     expect(mocks.expireActivity).not.toHaveBeenCalled();
+    expect(mocks.queueLatePaymentDays).not.toHaveBeenCalled();
+    expect(mocks.deliverPaymentDays).not.toHaveBeenCalled();
   });
 
   it('sends the report and the day\'s write-offs together as one album', async () => {
@@ -495,7 +516,7 @@ describe('daily finance report cron route', () => {
       chatId: '-1001',
       businessDate: '2026-08-26',
       message: 'report',
-      caption: 'caption',
+      caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
       imagePng: Buffer.from('png'),
       imageFileName: 'report.png',
       adjustmentsImage: { png: Buffer.from('write-offs'), fileName: 'write-offs.png', caption: 'write-offs caption' },
@@ -535,7 +556,7 @@ describe('daily finance report cron route', () => {
       chatId: '-1001',
       businessDate: '2026-08-26',
       message: 'report',
-      caption: 'caption',
+      caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
       imagePng: Buffer.from('png'),
       imageFileName: 'report.png',
       adjustmentsImage: { png: Buffer.from('write-offs'), fileName: 'write-offs.png', caption: 'write-offs caption' },
@@ -586,7 +607,7 @@ describe('daily finance report cron route', () => {
       digestDate: '2026-08-27', png: Buffer.from('reviews'), fileName: 'reviews.png', caption: 'reviews caption', reportLine: 'line',
     });
     mocks.buildReport.mockResolvedValue({
-      clubId: CLUB_ID, chatId: '-1001', businessDate: '2026-08-26', message: 'text report', caption: 'caption',
+      clubId: CLUB_ID, chatId: '-1001', businessDate: '2026-08-26', message: 'text report', caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
       imagePng: null, imageFileName: 'report.png',
     });
     const payload = await (await GET(cronRequest('?date=2026-08-26&target=pixel'))).json();
@@ -667,7 +688,7 @@ describe('daily finance report cron route', () => {
     it('logs a failed separate send of a resent digest without recording over the earlier send', async () => {
       mocks.loadReviewDigestForReport.mockResolvedValue(DATED);
       mocks.buildReport.mockResolvedValue({
-        clubId: CLUB_ID, chatId: '-1001', businessDate: '2026-08-26', message: 'text report', caption: 'caption',
+        clubId: CLUB_ID, chatId: '-1001', businessDate: '2026-08-26', message: 'text report', caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
         imagePng: null, imageFileName: 'report.png',
       });
       mocks.sendTelegramPhoto.mockRejectedValueOnce(new Error('network down'));
@@ -748,7 +769,7 @@ describe('daily finance report cron route', () => {
       chatId: '-1001',
       businessDate: '2026-08-26',
       message: 'text report',
-      caption: 'caption',
+      caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
       imagePng: null,
       imageFileName: 'report.png',
       adjustmentsImage: { png: Buffer.from('write-offs'), fileName: 'write-offs.png', caption: 'write-offs caption' },
@@ -836,7 +857,7 @@ describe('daily finance report cron route', () => {
       chatId: '-1001',
       businessDate: '2026-08-26',
       message: 'text fallback report',
-      caption: 'caption',
+      caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
       imagePng: null,
       imageFileName: 'report.png',
     });
@@ -1070,7 +1091,7 @@ describe('daily finance report cron route', () => {
         chatId: input.chatId,
         businessDate: input.businessDate,
         message: 'report',
-        caption: 'caption',
+        caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
         imagePng: Buffer.from('png'),
         imageFileName: 'report.png',
       }));
@@ -1250,7 +1271,7 @@ describe('daily finance report cron route', () => {
       mocks.buildReport.mockImplementation(async (_supabase: unknown, input: { businessDate: string; chatId: string }) => {
         vi.setSystemTime(new Date(Date.now() + 26_000));
         return {
-          clubId: CLUB_ID, chatId: input.chatId, businessDate: input.businessDate, message: 'report', caption: 'caption',
+          clubId: CLUB_ID, chatId: input.chatId, businessDate: input.businessDate, message: 'report', caption: 'caption', captionWith: (line: string) => `caption\n${line}`,
           imagePng: Buffer.from('png'), imageFileName: 'report.png',
         };
       });

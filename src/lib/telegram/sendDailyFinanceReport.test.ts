@@ -14,11 +14,11 @@ import {
   sendTelegramPhotoAlbum,
   shouldRetryUnansweredUpload,
   TelegramSendError,
-  TELEGRAM_CAPTION_MAX_LENGTH,
   TELEGRAM_UPLOAD_TIMEOUT_MS,
   TELEGRAM_MESSAGE_MAX_LENGTH,
   truncateTelegramText,
 } from './sendDailyFinanceReport';
+import { TELEGRAM_CAPTION_MAX_LENGTH } from './messageParts';
 import { getEnabledPaymentMethods, getLowStockProductRows, getPromoGiveawayRows } from '@/lib/usecases/telegramReport';
 
 vi.mock('./dailyFinanceReportImage', () => ({
@@ -56,6 +56,7 @@ function recordingClient(
         neq: (column: string, value: unknown) => { recorded.filters.push(`${column}!=${value}`); return query; },
         in: (column: string, values: unknown[]) => { recorded.filters.push(`${column} in ${values.join('|')}`); return query; },
         or: (filter: string) => { recorded.filters.push(`or(${filter})`); return query; },
+        not: (column: string, operator: string, value: unknown) => { recorded.filters.push(`${column} not ${operator} ${value}`); return query; },
         is: (column: string, value: unknown) => { recorded.filters.push(`${column} is ${value}`); return query; },
         order: () => query,
         range: async () => {
@@ -165,6 +166,8 @@ describe('buildDailyFinanceTelegramReport', () => {
       // The reserve's own reads (all its history) are not ledger reads either.
       const ledgerReads = queries.filter((query) => query.table === table
         && !query.select?.includes('giveaway_quantity') && !query.select?.includes('adjustment_reason')
+        // Nor is when the days were closed, for the online payments.
+        && query.select !== 'date,created_at'
         && !query.filters.includes('payment_method=usd') && !query.filters.some((filter) => filter.startsWith('or(')));
       expect(ledgerReads, table).toHaveLength(1);
     }
@@ -178,6 +181,46 @@ describe('buildDailyFinanceTelegramReport', () => {
     expect(queries).toContainEqual({ table: 'clubs', select: 'enabled_payment_methods', filters: ['id=club'] });
     expect(queries.every((query) => query.filters.includes('club_id=club') || query.filters.includes('id=club')))
       .toBe(true);
+  });
+});
+
+describe('buildDailyFinanceTelegramReport online payments', () => {
+  const payments = {
+    monitored_payments: ({ filters }: RecordedQuery) => (filters.includes('club_id=club')
+      ? [{ source: 'Click', amount: 470_000, paid_at: '2026-09-03T10:00:00Z', telegram_chat_id: -5, service_number: null }]
+      : []),
+    // Only the read of when the day was closed has it: the report's own figures stay as without it.
+    daily_cash_entries: ({ select }: RecordedQuery) => (select === 'date,created_at' ? [{ date: '2026-09-03', created_at: '2026-09-03T18:00:00Z' }] : []),
+  };
+  const LINE = '📲 Онлайн-оплаты за день: 470 000 UZS (Click 470 000)';
+  const build = (client: SupabaseClient) => buildDailyFinanceTelegramReport(client, { businessDate: '2026-09-03', chatId: '-1001', clubId: 'club' });
+  const without = async () => build(recordingClient({ id: 'club', name: 'Pixel' }).client);
+
+  it('adds one line to the caption and the text, and changes nothing else', async () => {
+    const { client, queries } = recordingClient({ id: 'club', name: 'Pixel' }, null, payments);
+    const [report, plain] = [await build(client), await without()];
+    for (const part of ['caption', 'message'] as const) {
+      expect(report[part].split('\n').filter((line) => line !== LINE)).toEqual(plain[part].split('\n'));
+      expect(report[part].split('\n').filter((line) => line === LINE)).toHaveLength(1);
+    }
+    expect(plain.message).not.toContain('Онлайн-оплаты');
+    expect(queries.find(({ table }) => table === 'monitored_payments')?.filters).toContain('club_id=club');
+  });
+
+  it('says so when the day is not closed yet', async () => {
+    const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, { monitored_payments: payments.monitored_payments });
+    expect((await build(client)).caption).toContain('📲 Онлайн-оплаты по 00:00, день не закрыт: 470 000 UZS (Click 470 000)');
+  });
+
+  it('sends the report without the line when a read fails or the database is older', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const missing = { code: '42P01', message: 'relation "public.monitored_payments" does not exist' };
+    const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, payments, {}, ({ table }) => (table === 'monitored_payments' ? missing : null));
+    const [report, plain] = [await build(client), await without()];
+    expect(report.caption).toBe(plain.caption);
+    expect(report.message).toBe(plain.message);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('online payments unavailable'), missing);
+    errorSpy.mockRestore();
   });
 });
 

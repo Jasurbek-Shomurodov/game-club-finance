@@ -23,6 +23,8 @@ import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calcul
 import type { CollectedMoneyMove, MoneyWhereabouts } from '../calculations/collectedMoney';
 import type { UncollectedDay } from '../calculations/uncollectedDays';
 import { roundMoney, roundMoneyFields } from '../calculations/roundMoney';
+import { TELEGRAM_CAPTION_MAX_LENGTH } from './messageParts';
+import { captionWithOnlinePayments, onlinePaymentsLines, type ReportOnlinePayments } from './onlinePaymentsLines';
 
 export interface DailyFinanceReportInput {
   clubName: string;
@@ -144,6 +146,8 @@ export interface DailyFinanceReportInput {
    * be read; the report then says nothing about them.
    */
   uncollectedDays?: UncollectedDay[];
+  /** The day's online payments, for checking only (onlinePaymentsLines.ts). Absent when they could not be read. */
+  onlinePayments?: ReportOnlinePayments;
 }
 
 /** The month's collected money in three totals (`summarizeCollectedMoney`'s Game Club totals). */
@@ -931,6 +935,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     `🍫 Прибыль бара: ${money(input.barProfit)}`,
     `📦 Закупки склада: ${money(input.stockPurchases)}`,
     ...dayMethodLines(input.dayByMethod),
+    ...onlinePaymentsLines(input.onlinePayments),
     '',
     `🗓 Доход клуба с начала месяца: ${money(input.monthToDateRevenue)}`,
     ...(input.monthGameClubProfit === undefined
@@ -1008,11 +1013,11 @@ function moneyWhereaboutsLines(value: MoneyWhereabouts | undefined): string[] {
 /**
  * Caption under the report album. The images carry the title, the date and the
  * low-stock list, so the caption says where the money is, what was invested
- * this month, and flags the rest.
+ * this month, and flags the rest. `last` are lines the sender puts below it, so
+ * the online payments leave room for them too.
  */
-export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReportInput): string {
-  return [
-    ...moneyWhereaboutsLines(input.moneyWhereabouts),
+export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReportInput, last: string[] = []): string {
+  return captionWithOnlinePayments(moneyWhereaboutsLines(input.moneyWhereabouts), [
     ...uncollectedDayLines(input.uncollectedDays),
     ...(input.monthMoney
       ? [`📈 Инвестировано за месяц: ${money(input.monthMoney.invested.gameClub + input.monthMoney.invested.bar)}`]
@@ -1030,7 +1035,7 @@ export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReport
     ...(input.moneyChecks?.length
       ? [`🔎 Стоит проверить: ${input.moneyChecks.length}`]
       : []),
-  ].join('\n');
+  ], input.onlinePayments, TELEGRAM_CAPTION_MAX_LENGTH, last);
 }
 
 /** Caption of the write-offs image: the loss, what of it was charged to employees, and the units corrected. */

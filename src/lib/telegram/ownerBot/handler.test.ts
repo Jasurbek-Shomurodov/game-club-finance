@@ -194,3 +194,27 @@ describe('handleOwnerBotMessage', () => {
     expect(refusing.rpcCalls).toEqual([]);
   });
 });
+
+describe('/payments', () => {
+  it('answers a linked owner for their own clubs, and nobody else', async () => {
+    const setups = { club: setup(), stranger: setup({ linked: false }), clubless: setup({ clubs: [] }) };
+    expect(await handleOwnerBotMessage(setups.stranger.supabase, message('/payments'))).toEqual([plain(notLinkedText())]);
+    expect(await handleOwnerBotMessage(setups.clubless.supabase, message('/payments'))).toEqual([plain(noClubsText())]);
+    for (const { reads } of [setups.stranger, setups.clubless]) {
+      expect(reads.some(({ table }) => table === 'monitored_payments')).toBe(false);
+    }
+
+    const [reply] = await handleOwnerBotMessage(fakeSupabase({
+      tables: {
+        owner_telegram_links: [{ user_id: 'u1', telegram_user_id: TELEGRAM }],
+        clubs: [{ id: CLUB, business_day_start_hour: 0 }],
+      },
+      rpc: {
+        owner_bot_owner_clubs: () => ({ data: [{ id: CLUB, name: 'Square' }], error: null }),
+        get_held_online_payments: () => ({ data: [], error: null }),
+      },
+    }).supabase, message('/payments square'), { now: NOW });
+    expect(reply.keyboard).toBeNull();
+    expect(reply.text).toContain('🏢 Square · онлайн-оплаты\n\n📅 Сегодня, 28 ноября\n📭 Нет данных');
+  });
+});

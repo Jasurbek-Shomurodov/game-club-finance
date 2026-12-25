@@ -8,44 +8,19 @@
 // environment, or from .env.local when they are not set there. Neither value
 // is ever printed: Telegram's answers are shown with both blanked out.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   describeWebhookInfo,
   parseOwnerBotWebhookArgs,
   redactSecrets,
   setWebhookBody,
 } from '../src/lib/telegram/ownerBot/webhookSetup';
+import { callTelegram, loadFromEnvLocal } from './telegramWebhookScript';
 
 const NAMES = ['TELEGRAM_OWNER_BOT_TOKEN', 'TELEGRAM_OWNER_BOT_WEBHOOK_SECRET'] as const;
 
-/** Fills the two owner bot values from .env.local when the environment does not have them. */
-function loadFromEnvLocal() {
-  const path = resolve(process.cwd(), '.env.local');
-  if (!existsSync(path)) return;
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    const trimmed = line.trim();
-    const separator = trimmed.indexOf('=');
-    if (!trimmed || trimmed.startsWith('#') || separator < 1) continue;
-    const name = trimmed.slice(0, separator);
-    if ((NAMES as readonly string[]).includes(name) && !process.env[name]) {
-      process.env[name] = trimmed.slice(separator + 1).replace(/^['"]|['"]$/g, '');
-    }
-  }
-}
-
-async function callTelegram(token: string, method: string, body?: unknown): Promise<{ ok: boolean; result?: unknown; description?: string }> {
-  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  });
-  return await response.json().catch(() => ({ ok: false, description: `HTTP ${response.status}` })) as { ok: boolean; result?: unknown; description?: string };
-}
-
 async function main() {
   const args = parseOwnerBotWebhookArgs(process.argv.slice(2));
-  loadFromEnvLocal();
+  loadFromEnvLocal(NAMES);
   const token = process.env.TELEGRAM_OWNER_BOT_TOKEN;
   const secret = process.env.TELEGRAM_OWNER_BOT_WEBHOOK_SECRET;
   if (!token) throw new Error('TELEGRAM_OWNER_BOT_TOKEN is not set.');

@@ -1,0 +1,164 @@
+# Payments bot runbook
+
+Read this before changing or operating the payments bot
+(`docs/plans/click-payments-bot.md`): `@hoggish_hisobchi_bot`, a separate
+Telegram bot that reads the groups where payment services' own bots (Click,
+Payme, Beepul and others) announce payments, so the owner can compare a day's
+online payments with what the club recorded. The totals are for checking only:
+they are never income, profit or a till.
+
+The bot never sends anything. What its admin is told goes to their private chat
+with the owner money bot (`docs/runbooks/owner-money-bot.md`).
+
+## Pieces
+
+| Piece | Where |
+|---|---|
+| Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
+| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (new services), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts` |
+| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsText.ts`) and the 08:00 report (`onlinePaymentsLines.ts`) |
+| The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
+| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages` |
+| Script | `scripts/payments-bot-webhook.ts` |
+
+## Configuration
+
+Set these only in Vercel (Production), never in the repository. The owner
+enters the values himself; agents never type or print them.
+
+- `TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET`: a random string of 16 to 256
+  characters from `A–Z`, `a–z`, `0–9`, `_` and `-`, not the owner bot's.
+- `TELEGRAM_PAYMENTS_ADMIN_USER_ID`: the Telegram user id of the one person who
+  may link groups. That account must be linked to an owner of the club in
+  Settings → Telegram. Unset or malformed: nobody can link, payments still save.
+
+`TELEGRAM_PAYMENTS_BOT_TOKEN` is read only by the script, on the owner's Mac;
+the app does not use it. `TELEGRAM_OWNER_BOT_TOKEN` must be set for the private
+answers. There are no chat ids, sender ids or per-service variables.
+
+## Setting up
+
+1. In BotFather turn the bot's group privacy off and Bot-to-Bot mode on, then
+   add it to the payment groups as an admin. Telegram otherwise does not show a
+   bot what other bots write.
+2. Check that messages arrive, before any webhook is set (Telegram answers
+   `peek` only then): `npm run payments-bot:webhook -- peek`. It prints ids, bot
+   usernames and masked messages, and confirms nothing, so the messages stay
+   for the webhook.
+3. In BotFather turn off **Allow Groups** (Bot Settings → Allow Groups?), after
+   the bot is in every payment group and before the webhook is set. Anybody who
+   knows the bot's name can otherwise add it to a group of their own, and what
+   bots write there would be stored. It stays in the groups it is in. Turn it on
+   for a moment to add another payment group, and off again.
+4. Ship the code with migrations 238 to 240 and the two variables, then register:
+   `npm run payments-bot:webhook -- set`, and check with `-- info`. `set`
+   refuses to replace another address without `--replace`; `--url <https url>`
+   registers another one and `--drop-pending` discards what Telegram still
+   holds. The script reads the token and secret from the shell or `.env.local`
+   and never prints them.
+5. In each group write `/start@hoggish_hisobchi_bot <club> <source>`.
+
+## Linking a group
+
+`/start square beepul`, in either order, by the admin as themselves (not as an
+anonymous admin, and not forwarded). Anyone else gets no answer.
+
+- The club is matched, among the clubs that account owns, by any word of its
+  own name (`Pixel Gaming (Square)`), the address of its public page
+  (`algoritm`) and its branch name, in any language and script. A word two
+  clubs share (`pixel`) names neither. No single match: nothing changes and the
+  answer lists the words.
+- The source is one word of 2 to 20 letters or digits. It is the label in the
+  totals, and it picks the bot whose display name or username contains it,
+  already seen in the group or posting later. From then on the bot's id counts,
+  not its name; every other bot in the group is held.
+- The admin is told privately which bot was taken, by name and username: at once
+  in the answer, or when the awaited bot's first readable payment comes. Check
+  it, since the word only has to be somewhere in the name; a wrong one is
+  replaced by linking again with a word only the right bot has.
+- Refused, with nothing changed: a word that fits several bots, and a word that
+  fits none while other bots have sent payments there. To change a group to a
+  bot that has not posted yet, wait for its first message.
+- Without a source, a linked group keeps the one it has. A new group takes the
+  name of the one bot that has sent payments there; with none or several the
+  answer asks for the source.
+- Another club or source later is for new payments only.
+- When Telegram gives the group a new id (it becomes a supergroup), the link
+  moves with it, and so do its held payments.
+
+There is no unlinking command: remove the bot from the group.
+
+## What is saved
+
+- A payment needs exactly one amount, time, id and success status, and is saved
+  once per sending bot and payment id. It counts when the group's source is the
+  bot that sent it; otherwise it is held, shown with ⚠️, and counted when that
+  bot is approved.
+- What other bots write is not stored. A payment bot is the group's source or
+  the bot it waits for, one named like the source, or one that has sent a payment
+  there. So before a group is linked, a new service whose messages cannot be read
+  leaves nothing here: `peek` shows them, and after `/start` they are flagged.
+- Everything else a payment bot writes in the group is a flag: `unparsed`,
+  `not_successful` or `payment_conflict` (the same payment id with another
+  amount or time, or in another club's group; the first one stays).
+- No customer name, phone or card is stored or logged. A flag keeps the read
+  facts and the message with every letter as `x` and every digit as `#`, except
+  currency and status words. People's messages are not stored.
+- A group without a club keeps at most 1000 messages. The next one leaves a
+  single `too_many` flag and nothing after it is stored. Linking the group
+  lifts the limit; what came in between is not recovered.
+- A payment that counts never changes. When a service edits its message into a
+  cancellation or sends a refund, the message is flagged and the payment **stays
+  in the total**: check it by hand.
+
+## Which day a payment belongs to
+
+A day runs from the close of the day before to its own close, also when that is
+after the club's start hour the next morning. The close is the first of these:
+
+1. the count the entry was saved with (`Посчитать` on Daily Cash), up to its tap;
+   once the next day is saved with a count, exactly where that one began;
+2. the moment the entry was first saved, when that can be a close: at most 12
+   hours after the day's cutoff, and an hour or more from the closes of the days
+   beside it. Edits never move it; deleting and saving again does;
+3. the cutoff, the club's start hour on the next day.
+
+`/payments` says which it was: `(по 09:00, 25 декабря)`, `(по 06:00, закрытия
+нет)` when the day has no entry, `(по 06:00, закрыто позже)` when it was entered
+afterwards or together with another day. No payment is in two days. `/payments`,
+the 08:00 report, `Посчитать` and the group's message all follow this, so after an
+early close (a draft saved at noon is one too) `/payments` shows later payments
+only once the next day has begun; counting the day again before its cutoff takes
+them back.
+
+When a club's start hour is changed, check the night around the change by hand:
+closes that no longer lie inside their day are ignored, so a saved count and the
+totals shown can differ by the payments of that night.
+
+The club's group is told by the report bot (`TG-R69` to `TG-R72` in
+`docs/modules/telegram-report.md`), and only when the club has a report target.
+
+## When something is wrong
+
+- **503**: the secret is missing or malformed, or the service-role environment
+  is missing. **401**: the secret differs from the registered one; run `set`
+  again. **500**: the database could not save a service's message or a group's new
+  id; Telegram sends the update again and holds back the ones after it.
+- **A wrong command** never stops the bot: the group sees nothing, the admin gets
+  one private answer with an example. `update not read` or `command not handled`
+  in the log names the error only; the command can be written again.
+- **No payments at all**: `-- info` shows the address and Telegram's last error.
+  Then check that the bot is an admin and Bot-to-Bot mode is on.
+- **"Сообщений на проверку"**: the log line `[telegram/payments-bot] message to
+  check` has the reason, bot id, chat id and message id. The `shape` of the flag
+  shows how the message was built. A new wording of success or a new format is a
+  change of `words.ts` or `read.ts` with a test; saved flags are not read again.
+- **"разные номера сервиса"**: one group carries two numbers of one service, so
+  one may be another club's place.
+- **The report has no line**: nothing was announced that day, or the read failed
+  (`online payments unavailable` in the log). To take the line out for good,
+  remove the two `onlinePaymentsLines` calls in `dailyFinanceReport.ts`.
+- **The group got no message about a day**: look for `[telegram/payment-day]` in
+  the log. A waiting row of `payment_day_messages` goes with the next hourly
+  run; one with `claimed_at` and no `settled_at` was perhaps sent and is left
+  alone.
