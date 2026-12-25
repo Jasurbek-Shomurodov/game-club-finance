@@ -79,7 +79,7 @@ How was this side's money left (cash left, not profit) made, day by day: what ca
 
 All use `moneyDetailsHref(side, range)` → `?from&to`:
 
-- Dashboard: Bar Sales card, both money-flow "View details" links, Total Money Left and Bar left for {period} tiles, the bar bridge's last line, glance card titles (month range).
+- Dashboard: Bar Sales card, both money-flow "View details" links, the Total Money Left tile, "Bar left for {period}" in both lists of the bar's dialog (opened from its tile, DASH-R50), glance card titles (month range).
 - Financial Analysis: bar scorecard money in; Sankey drill modal side links (`drillDetailsHref`).
 - Reports: the "Game club left" card; the bar card only while the bar till is unknown ("Bar left for {period}"), and the bar till breakdown's period part (its bridge's last line, or the period link while the bridge is unknown; picked range).
 - Daily Report (bar, that day), Monthly Report (bar, that month), Closing Stock (bar, that day), Owner Profit (each side, that month), Products (bar, the sales period).

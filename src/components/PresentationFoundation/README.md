@@ -127,7 +127,9 @@ Rules of thumb:
 - Dialogs stack: `Modal`, `Drawer`, `ConfirmDialog`, the date/month pickers and the
   mobile drawer register with one modal stack, so Escape and the Tab focus trap
   only act on the top dialog. A bespoke overlay must use `useModalLayer` +
-  `trapFocus` from `./Modal` to join it.
+  `trapFocus` from `./Modal` to join it, and `lockBodyScroll` from
+  `./bodyScrollLock` to hold the page still: overlays can close in any order, so
+  none saves and restores the body's `overflow` itself.
 - Overlays animate through `./motion`: `usePresence` keeps an overlay mounted
   while it plays its exit, and `backdropMotion`/`sheetMotion`/`slideMotion`
   give the shared fade, bottom-sheet/scale (from 0.97) and side-slide

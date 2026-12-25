@@ -34,27 +34,17 @@ describe('DashboardSkeleton', () => {
     expect(html).not.toContain('2xl:grid-cols-5');
   });
 
-  it('draws the bar flow card with its bridge from profit to money left, the game club card without', async () => {
+  it('draws both flow cards without the bar\'s lists, which open in a dialog', async () => {
     const { FlowCardSkeleton } = await import('./DashboardSkeleton');
     const rows = (html: string) => (html.match(/h-3 w-40 max-w-\[60%\] bg-gray-100/g) ?? []).length;
-    expect(rows(render(<FlowCardSkeleton bridge />))).toBe(3);
-    expect(rows(render(<FlowCardSkeleton />))).toBe(0);
-    expect(rows(render(<DashboardSkeleton />))).toBe(3 + 4);
+    expect(rows(render(<FlowCardSkeleton tillNow />))).toBe(0);
+    expect(rows(render(<DashboardSkeleton />))).toBe(0);
   });
 
-  it('draws the bar card\'s bridge to the till now under its figures in the running month', async () => {
-    const { FlowCardSkeleton } = await import('./DashboardSkeleton');
-    const rows = (html: string) => (html.match(/h-3 w-40 max-w-\[60%\] bg-gray-100/g) ?? []).length;
-    expect(rows(render(<FlowCardSkeleton bridge tillBridge />))).toBe(3 + 4);
-    const html = render(<FlowCardSkeleton bridge tillBridge />);
-    // After the four figures, as on the page.
-    expect(html.lastIndexOf('max-w-[60%]')).toBeGreaterThan(html.indexOf('data-skeleton="till-now"'));
-  });
-
-  it('gives the bar card\'s first figure one line for "In the bar till now", the game club card none', async () => {
+  it('gives the bar card\'s first figure one line for "In the bar till now", the game club card and a past month none', async () => {
     const { FlowCardSkeleton } = await import('./DashboardSkeleton');
     const tillNow = (html: string) => (html.match(/data-skeleton="till-now"/g) ?? []).length;
-    expect(tillNow(render(<FlowCardSkeleton bridge />))).toBe(1);
+    expect(tillNow(render(<FlowCardSkeleton tillNow />))).toBe(1);
     expect(tillNow(render(<FlowCardSkeleton />))).toBe(0);
     expect(tillNow(render(<DashboardSkeleton />))).toBe(1);
   });

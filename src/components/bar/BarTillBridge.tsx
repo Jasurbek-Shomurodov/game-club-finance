@@ -28,7 +28,7 @@ export interface BarTillBridgeProps {
    * taken from the till" (`foldOwnerWithdrawals`), plain, the same amount.
    */
   ownerWithdrawals?: boolean;
-  /** The "?" beside the title, with what the bridge does. Off inside a dialog. */
+  /** The "?" beside the title, with what the bridge does. Off in Reports' dialog. */
   help?: boolean;
   className?: string;
 }
@@ -45,7 +45,7 @@ const signTone = (amount: number) => (amount > 0 ? toneClasses.success.text : am
  * in the same rows as `BarBridge`, and folds the owner's withdrawals into a
  * neutral line for a member who cannot open Owner Profit. A till now below zero
  * (only Reports' dialog asks for it) reads "short by X". Shared by the Dashboard's bar
- * card, the bar money details page and Reports' bar till dialog.
+ * dialog, the bar money details page and Reports' bar till dialog.
  */
 export function BarTillBridge({ lines: given, period, links = {}, ownerWithdrawals = false, help = true, className }: BarTillBridgeProps) {
   const t = useTranslations('bar');

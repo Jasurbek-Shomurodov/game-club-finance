@@ -1377,6 +1377,51 @@ test('DASH-010 the month picker shows an earlier month', async ({ page }) => {
   await expect(page.getByRole('button', { name: label(new Date(Date.UTC(year, month - 2, 1))), exact: true })).toBeVisible();
 });
 
+test('DASH-012 the bar\'s money left and its till line each open one dialog with both lists, which the card no longer carries', async ({ page }) => {
+  const barLeft = expected.barSales - expected.stockPurchaseCost; // 48 000, all of it still in the till
+  const main = page.locator('#main-content');
+  await page.goto('/dashboard');
+  const tile = main.getByRole('button', { name: /^Bar left for / });
+  // The till is its own read in the browser: once its line is there, the page answers taps.
+  const tillLine = main.getByRole('button', { name: `In the bar till now: ${uzs(barLeft)} UZS` });
+  await expect(tillLine).toBeVisible();
+  await expect(tile).toHaveCount(1);
+  await expect(main).not.toContainText('From profit to money left');
+  await expect(main).not.toContainText('to the till now');
+
+  const dialog = page.getByRole('dialog', { name: /^Bar left for / });
+  for (const opener of [tile, tillLine]) {
+    await opener.click();
+    await expect(dialog).toContainText('From profit to money left');
+    await expect(dialog.getByTestId('bar-till-bridge')).toContainText(`In the bar till now${uzs(barLeft)} UZS`);
+    // What the tile and the line opened before is on their figures in the dialog.
+    const moneyLeft = dialog.getByRole('link', { name: /^Bar left for / });
+    await expect(moneyLeft).toHaveCount(2);
+    for (const link of await moneyLeft.all()) await expect(link).toHaveAttribute('href', new RegExp(`^/bar-money-details\\?from=${month}-01&to=`));
+    await expect(dialog.getByRole('link', { name: /^In the bar till now: / })).toHaveAttribute('href', new RegExp(`^/reports\\?from=${month}-01&to=`));
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    await expect(dialog).toHaveCount(0);
+  }
+
+  // Leaving the page with a "?" open over the dialog unmounts both at once, and the page left to still scrolls.
+  await page.goto('/debts');
+  await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();
+  await open(page, 'Dashboard');
+  await expect(tillLine).toBeVisible();
+  await page.evaluate(() => { window.sameDocument = true; });
+  await tile.click();
+  await dialog.getByRole('button', { name: 'About From profit to money left' }).click();
+  await expect(page.getByRole('dialog', { name: 'From profit to money left' })).toBeVisible();
+  const bodyOverflow = () => page.evaluate(() => document.body.style.overflow);
+  expect(await bodyOverflow()).toBe('hidden');
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(bodyOverflow).toBe('');
+  // Back was a move inside the app, not a reload, which would have cleared the style by itself.
+  expect(await page.evaluate(() => window.sameDocument)).toBe(true);
+});
+
 test('NET-001 losing the connection is said on the page, and the notice leaves when it returns', async ({ page, context }) => {
   await page.goto('/debts');
   await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();

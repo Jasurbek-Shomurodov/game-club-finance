@@ -7,8 +7,6 @@ import {
   Skeleton,
   SkeletonCard,
 } from '@/components/PresentationFoundation';
-import { BarBridgeSkeleton } from '@/components/bar/BarBridge';
-import { BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import { ChartHeadlineSkeleton } from '@/components/charts/ChartHeadline';
 import { SideGlanceCardSkeleton } from '@/components/dashboard/SideGlanceCard';
 
@@ -34,7 +32,7 @@ export function DashboardSkeleton({ withReserve = true }: { withReserve?: boolea
       <GlanceSectionSkeleton />
       <div className="grid gap-3 2xl:grid-cols-2" aria-hidden="true">
         <FlowCardSkeleton />
-        <FlowCardSkeleton bridge tillBridge />
+        <FlowCardSkeleton tillNow />
       </div>
       <div className="space-y-4" aria-hidden="true">
         <TrendChartSkeleton chart="dailySales" />
@@ -62,27 +60,23 @@ export function GlanceSectionSkeleton() {
 
 /**
  * One side's money flow card: heading with its details link, the Sankey, then four figures.
- * The bar's card (`bridge`) has its "From profit to money left" lines between the two, and
- * its first figure one line under it for "In the bar till now" (shown in the running month).
- * `tillBridge`: the bar card's "From bar left for {period} to the till now" under the figures
- * (DASH-R52, the running month only).
+ * `tillNow`: the bar card's first figure has one line under it, "In the bar till now"
+ * (DASH-R51, the running month only).
  */
-export function FlowCardSkeleton({ bridge = false, tillBridge = false }: { bridge?: boolean; tillBridge?: boolean }) {
+export function FlowCardSkeleton({ tillNow = false }: { tillNow?: boolean }) {
   return (
     <SkeletonCard>
       <HeadingSkeleton action />
       <Skeleton className="mt-4 h-64 w-full rounded-xl bg-gray-100" />
-      {bridge && <BarBridgeSkeleton className="mt-4" />}
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {[0, 1, 2, 3].map((index) => (
           <div key={index} className="space-y-2 rounded-2xl bg-gray-100 px-4 py-3">
             <Skeleton className="h-3 w-24" />
             <Skeleton className="h-5 w-32 max-w-full" />
-            {index === 0 && bridge && <Skeleton className="h-3 w-44 max-w-full" data-skeleton="till-now" />}
+            {index === 0 && tillNow && <Skeleton className="h-3 w-44 max-w-full" data-skeleton="till-now" />}
           </div>
         ))}
       </div>
-      {tillBridge && <BarTillBridgeSkeleton className="mt-4" />}
     </SkeletonCard>
   );
 }

@@ -47,6 +47,7 @@ Telegram group if one is set up.
 | DASH-008 | S2 | Loading shows skeletons | Throttle the network and reload | Content-shaped skeletons, no layout jump when data arrives |
 | DASH-009 | S1 | A money-flow payment opens its details | Open a category from a money-flow Sankey; tap a payment in Payments, then a comment's flow in the chart | Each opens that payment's details (amount, date, category, paid from, method, comment) in the dialog, with Back to the category |
 | DASH-011 | S2 | An earlier month stays in the link [qa 2026-12-12] [e2e] | Pick last month on the dashboard, then reload and press Back | URL has `?month=YYYY-MM`; the reload opens that month (server snapshot too); picking the current month removes it. Fixed 2026-12-13; guarded by `e2e: DASH-010` |
+| DASH-012 | S1 | The bar's money left opens its two lists in a dialog [e2e] | On the dashboard tap Bar left for the month, then the In the bar till now line under it; open a "?" in the dialog and press Back | Each opens one dialog with From profit to money left and, this month, From bar left to the till now, both ending in the tile's and the line's figures; the card has no lists; after Back the page scrolls |
 
 ## INC — income
 

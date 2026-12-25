@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { lockBodyScroll } from './bodyScrollLock';
 import { isTopModal, trapFocus, useFocusOrigin, useModalLayer } from './Modal';
 import { SCRIM_CLASS, backdropMotion, slideMotion, usePresence } from './motion';
 
@@ -62,8 +63,7 @@ export function Drawer({
 
   useEffect(() => {
     if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     const panel = panelRef.current;
     (panel?.querySelector<HTMLElement>('[data-autofocus], [aria-current="page"]') ?? panel)?.focus({ preventScroll: true });
 
@@ -79,7 +79,7 @@ export function Drawer({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
       focusOrigin?.focus?.({ preventScroll: true });
     };
   }, [focusOrigin, layerId, open]);

@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { lockBodyScroll } from './bodyScrollLock';
 import { SCRIM_CLASS, backdropMotion, sheetMotion, useHeldWhileClosing, usePresence } from './motion';
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -179,8 +180,7 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
 
     // A control marked `autoFocus` (e.g. the confirm button) already took focus
     // during the commit; respect it. Otherwise start at the first field or action.
@@ -193,7 +193,7 @@ export function Modal({
     }
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
       focusOrigin?.focus?.({ preventScroll: true });
     };
   }, [focusOrigin, open]);

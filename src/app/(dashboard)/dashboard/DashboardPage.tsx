@@ -64,8 +64,6 @@ import {
   shouldTryPerformanceRpc,
 } from '@/lib/supabase/performanceRpc';
 import { barBridgeLinks, barTillBridgeLinks, closingStockHref, dailyReportHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, ownerProfitHref, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
-import { BarBridge } from '@/components/bar/BarBridge';
-import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
 import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
 import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
 import { loadBarTillBridge, loadBarTillNow } from '@/lib/usecases/bar';
@@ -77,6 +75,7 @@ import { ChartDayDetails } from '@/components/charts/ChartDayDetails';
 import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
 import { SALARY_REPAID_SHORTAGES_KEY } from '@/lib/calculations/financialAnalysis';
 import { chartColors } from '@/components/dashboard/ChartCard';
+import { BarLeftModal } from './BarLeftModal';
 import { FlowCardSkeleton, HEADLINE_GRID_CLASS, HEADLINE_GRID_FOUR_CLASS, TrendChartSkeleton } from './DashboardSkeleton';
 
 // Daily sales heads with each side's total; the income trend with each side's average and how it moved.
@@ -97,10 +96,10 @@ const DailySalesLineChart = dynamic(
   { ssr: false, loading: DailySalesLoading },
 );
 
-/** A few figures for one side, under its money-flow Sankey; each opens the records behind it. */
+/** A few figures for one side, under its money-flow Sankey; each opens the records behind it, or a dialog in place. */
 function FlowFigures({ items, loading }: {
   /** `rows`: lines under a figure that open something of their own (`StatTileRow`). */
-  items: Array<{ label: string; amount: number; currency: string; tone?: MetricTone; helper?: string; href?: string; rows?: ReactNode }>;
+  items: Array<{ label: string; amount: number; currency: string; tone?: MetricTone; helper?: string; href?: string; onClick?: () => void; rows?: ReactNode }>;
   loading: boolean;
 }) {
   return (
@@ -112,6 +111,7 @@ function FlowFigures({ items, loading }: {
             variant="soft"
             size="sm"
             href={loading ? undefined : item.href}
+            onClick={loading ? undefined : item.onClick}
             label={<span className={cn(item.helper && 'pr-7')}>{item.label}</span>}
             tone={loading ? 'muted' : item.tone}
             value={loading ? '—' : <MetricMoney amount={item.amount} currency={item.currency} />}
@@ -119,7 +119,7 @@ function FlowFigures({ items, loading }: {
             className="h-full"
           />
           {item.helper && (
-            <HelpButton title={item.label} body={item.helper} className={cn('absolute top-1', item.href && !loading ? 'right-7' : 'right-1')} />
+            <HelpButton title={item.label} body={item.helper} className={cn('absolute top-1', (item.href || item.onClick) && !loading ? 'right-7' : 'right-1')} />
           )}
         </div>
       ))}
@@ -185,6 +185,10 @@ export default function DashboardPage({
   const [loading, setLoading] = useState(!initialSnapshotMatches);
   const [error, setError] = useState(false);
   const [renderCharts, setRenderCharts] = useState(false);
+  // "Bar left for {period}" (BarLeftModal): the bar's two bridges, opened from its tile and the till line under it.
+  const [barLeftOpen, setBarLeftOpen] = useState(false);
+  const openBarLeft = useCallback(() => setBarLeftOpen(true), []);
+  const closeBarLeft = useCallback(() => setBarLeftOpen(false), []);
   const requestSequence = useRef(0);
   const chartsAnchorRef = useRef<HTMLDivElement>(null);
   // Freshness only decides whether to refetch; the matching snapshot is always
@@ -207,6 +211,9 @@ export default function DashboardPage({
     const requestId = ++requestSequence.current;
     const requestKey = `${selectedClubId}:${range.from}:${range.to}`;
     const isStale = () => requestId !== requestSequence.current;
+
+    // Another club's or month's figures are on their way: the dialog must not show the old ones under a new name.
+    if (!silent) setBarLeftOpen(false);
 
     if (!selectedClubId) {
       setData(emptyDashboardData);
@@ -256,6 +263,7 @@ export default function DashboardPage({
         displayedRequestKey.current = '';
       }
       setError(true);
+      setBarLeftOpen(false);
       setLoading(false);
     }
   }, [businessDayStartHour, businessToday, range.from, range.to, selectedClubId, snapshotRanges]);
@@ -508,8 +516,8 @@ export default function DashboardPage({
     <StatTileRow
       label={tb('tillNow')}
       value={<MetricMoney amount={barTillNow} currency={currency} />}
-      // Its breakdown lives on Reports (the card's dialog), as on the bar money details page.
-      href={pathIfAllowed('/reports') && reportsHref(range)}
+      // The same dialog as the tile's: it ends in this figure, whose line there opens Reports.
+      onClick={openBarLeft}
       ariaLabel={`${tb('tillNow')}: ${formatCurrency(barTillNow)} ${currency}`}
     />
   ) : undefined;
@@ -691,7 +699,7 @@ export default function DashboardPage({
           {loading ? (
             <div className="grid gap-3 2xl:grid-cols-2" role="status" aria-label={t('loading')}>
               <FlowCardSkeleton />
-              <FlowCardSkeleton bridge tillBridge={isCurrentMonth} />
+              <FlowCardSkeleton tillNow={isCurrentMonth} />
             </div>
           ) : (
             <MoneyFlowSankeys
@@ -724,39 +732,24 @@ export default function DashboardPage({
                 description: tf('flowDesc'),
                 action: barDetailsHref ? detailsLink(barDetailsHref) : undefined,
                 footer: (
-                  <>
-                    {/* From the profit the Sankey ends in to the money left the first figure shows: the same rows, one bar function. */}
-                    <BarBridge className="mt-4" lines={data.bar.bridge} period={barPeriod} links={barBridgeLinksForMonth} />
-                    <FlowFigures
-                      loading={loading}
-                      items={[
-                        {
-                          href: barDetailsHref,
-                          label: capitalizeFirst(tb('leftForPeriod', { period: barPeriod }), locale),
-                          helper: barTillNowRow ? `${tb('leftHint')}.\n\n${tb('tillNow')}: ${tb('tillHint', { date: formatDateOnly(BAR_BALANCE_START, locale) })}.` : `${tb('leftHint')}.`,
-                          amount: totals.barIncome,
-                          currency,
-                          tone: toneForAmount(totals.barIncome),
-                          rows: barTillNowRow,
-                        },
-                        { href: isCurrentMonth ? productsHref : pathIfAllowed('/closing-stock') && closingStockHref(range.to), label: t('inventoryValue'), helper: inventoryNote, amount: totals.inventoryValue, currency },
-                        { label: t('averageDailyIncome'), helper: t('averageDailyBarIncomeDesc'), amount: averageBarIncome, currency },
-                        { label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
-                      ]}
-                    />
-                    {/* From the month's bar left (the first figure) to the till now (the line under it), DASH-R52: its own read, its own loading shape. */}
-                    {isCurrentMonth && (tillNowQuery.loading || tillBridgeQuery.loading) ? (
-                      <BarTillBridgeSkeleton className="mt-4" />
-                    ) : barTillBridge ? (
-                      <BarTillBridge
-                        className="mt-4"
-                        lines={barTillBridge}
-                        period={barPeriod}
-                        links={{ ...barTillBridgeLinks(range, { canOpen: (path) => Boolean(pathIfAllowed(path)), periodLeft: false }), periodLeft: barDetailsHref }}
-                        ownerWithdrawals={Boolean(pathIfAllowed(ownerProfitHref()))}
-                      />
-                    ) : null}
-                  </>
+                  <FlowFigures
+                    loading={loading}
+                    items={[
+                      {
+                        // From the profit the Sankey ends in to this figure, then to the till now: both lists in one dialog.
+                        onClick: openBarLeft,
+                        label: capitalizeFirst(tb('leftForPeriod', { period: barPeriod }), locale),
+                        helper: barTillNowRow ? `${tb('leftHint')}.\n\n${tb('tillNow')}: ${tb('tillHint', { date: formatDateOnly(BAR_BALANCE_START, locale) })}.` : `${tb('leftHint')}.`,
+                        amount: totals.barIncome,
+                        currency,
+                        tone: toneForAmount(totals.barIncome),
+                        rows: barTillNowRow,
+                      },
+                      { href: isCurrentMonth ? productsHref : pathIfAllowed('/closing-stock') && closingStockHref(range.to), label: t('inventoryValue'), helper: inventoryNote, amount: totals.inventoryValue, currency },
+                      { label: t('averageDailyIncome'), helper: t('averageDailyBarIncomeDesc'), amount: averageBarIncome, currency },
+                      { label: t('averageWeeklyIncome'), helper: t('averageWeeklyBarIncomeDesc'), amount: averageWeeklyBarIncome, currency },
+                    ]}
+                  />
                 ),
               }}
             />
@@ -806,6 +799,25 @@ export default function DashboardPage({
         currency={currency}
         description={glanceDay ? t(glanceDay.side === 'bar' ? 'bar' : 'gameClub') : undefined}
         onOpenDay={openDayReport}
+      />
+
+      {/* From the bar's profit to its money left (the tile), and in the running month on to the till now (DASH-R50, R52). */}
+      <BarLeftModal
+        open={barLeftOpen}
+        onClose={closeBarLeft}
+        bridge={data.bar.bridge}
+        bridgeLinks={barBridgeLinksForMonth}
+        period={barPeriod}
+        tillNow={barTillNow}
+        tillBridge={barTillBridge}
+        tillLoading={isCurrentMonth && (tillNowQuery.loading || tillBridgeQuery.loading)}
+        tillLinks={{
+          ...barTillBridgeLinks(range, { canOpen: (path) => Boolean(pathIfAllowed(path)), periodLeft: false }),
+          periodLeft: barDetailsHref,
+          // How the till is made lives on Reports, as on the bar money details page.
+          tillNow: pathIfAllowed('/reports') && reportsHref(range),
+        }}
+        ownerWithdrawals={Boolean(pathIfAllowed(ownerProfitHref()))}
       />
     </div>
   );

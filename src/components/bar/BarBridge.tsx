@@ -20,7 +20,7 @@ export interface BarBridgeProps {
   period: string;
   /** What each line opens (`barBridgeLinks`); a line without one stays plain. */
   links?: Partial<Record<BarBridgeKey, string>>;
-  /** The "?" beside the title, with what profit and money left are. Off inside a dialog. */
+  /** The "?" beside the title, with what profit and money left are. Off in Reports' dialog. */
   help?: boolean;
   className?: string;
 }
@@ -38,7 +38,7 @@ const signTone = (amount: number) => (amount > 0 ? toneClasses.success.text : am
  * profit, each amount that makes money left differ from it, and the money left
  * it ends in, exactly the figure shown beside it. The lines come as they are
  * from `buildBarSummary`; this only names and links them. Shared by the
- * Dashboard's bar card, the bar money details page and Reports' bar till dialog.
+ * Dashboard's bar dialog, the bar money details page and Reports' bar till dialog.
  */
 export function BarBridge({ lines, period, links = {}, help = true, className }: BarBridgeProps) {
   const t = useTranslations('bar');

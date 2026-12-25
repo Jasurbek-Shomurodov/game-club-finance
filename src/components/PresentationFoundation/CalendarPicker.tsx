@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatDatePickerValue, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
+import { lockBodyScroll } from './bodyScrollLock';
 import { Button } from './Button';
 import { isTopModal, trapFocus, useFocusOrigin, useModalLayer } from './Modal';
 import { SCRIM_CLASS, backdropMotion, sheetMotion, usePresence } from './motion';
@@ -36,8 +37,7 @@ function usePickerDialog(open: boolean, onClose: () => void, panelRef: RefObject
 
   useEffect(() => {
     if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     const panel = panelRef.current;
     const target =
       panel?.querySelector<HTMLElement>('[data-picker-selected="true"]:not([disabled])') ??
@@ -56,7 +56,7 @@ function usePickerDialog(open: boolean, onClose: () => void, panelRef: RefObject
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      unlockScroll();
       focusOrigin?.focus?.({ preventScroll: true });
     };
   }, [focusOrigin, layerId, open, panelRef]);
