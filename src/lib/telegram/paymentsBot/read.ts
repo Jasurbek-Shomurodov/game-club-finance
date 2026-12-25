@@ -64,11 +64,13 @@ const CURRENCY = new RegExp(`${CURRENCY_PATTERN}(?![\\p{L}\\p{N}])`, 'giu');
 function amountsOf(line: string): Array<number | null> {
   const found: Array<number | null> = [];
   for (const match of line.matchAll(CURRENCY)) {
-    const before = line.slice(0, match.index);
-    const run = /[\d .,]*$/.exec(before)![0];
+    // Back from the word, not a search from the line's start: a long line with many amounts stays fast.
+    let start = match.index;
+    while (start > 0 && /[\d .,]/.test(line[start - 1])) start -= 1;
+    const run = line.slice(start, match.index);
     if (!/\d/.test(run)) continue;
     const written = run.trim().replace(/^[.,] /, '').trim();
-    const rest = before.slice(0, before.length - run.length);
+    const rest = line.slice(0, start);
     // Glued to something ("x2", "21:30", "№5"), or signed: which part is the amount is not certain.
     const glued = run[0] !== ' ' && /[\p{L}\p{N}:/%]$/u.test(rest) && !/\p{L}:$/u.test(rest);
     const signed = /[-+−–—*•#№]$/u.test(rest.trimEnd());
