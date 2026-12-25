@@ -154,8 +154,8 @@ The owner (26 December 2026): a wrong command must not make the bot fail or cras
 - In a payment group the bot is always silent. The admin's wrong `/start` gets one
   short private answer with an example; anyone else's, an edited one, a photo, a
   sticker or a service message gets none.
-- `/payments` with words that are no club of the asker's, a date or a month too for
-  now, answers with the forms that work.
+- `/payments` with words that are no club, source or period of the asker's
+  (`docs/plans/click-payments-history.md`) answers with the forms that work.
 
 ## Totals: one use case for everything
 
@@ -201,10 +201,10 @@ script, migration text, architecture guard. `docs/modules/telegram-report.md`
 (TG-R61 on), `docs/runbooks/payments-bot.md`, `AGENTS.md` row, `.env.example`.
 `docs/agents/database.md` lists the four tables.
 
-Live test, 25 December 2026: a real Payme message (sender id 990944997,
-`PaymeBusinessNotifierBot`, `is_bot`) reached the bot as an admin with
+Live test, 25 December 2026: a real Payme message
+(`PaymeBusinessNotifierBot`, `is_bot`) reached the bot as an admin with
 Bot-to-Bot mode on and privacy off, all fields readable. A real Click
-message (sender id 118365835, `@clickuz`, successful) followed the same day at
+message (`@clickuz`, successful) followed the same day at
 22:32:50, all fields readable too. Beepul is known from its example only.
 
 Click was the condition for committing, applying and registering; it is met. The

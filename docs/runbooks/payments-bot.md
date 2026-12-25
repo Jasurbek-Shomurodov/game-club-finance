@@ -15,11 +15,11 @@ with the owner money bot (`docs/runbooks/owner-money-bot.md`).
 | Piece | Where |
 |---|---|
 | Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
-| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (new services), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts` |
-| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsText.ts`) and the 08:00 report (`onlinePaymentsLines.ts`) |
+| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (new services), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
+| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`) and the 08:00 report (`onlinePaymentsLines.ts`) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
-| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages` |
-| Script | `scripts/payments-bot-webhook.ts` |
+| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at` |
+| Scripts | `scripts/payments-bot-webhook.ts`, `scripts/payments-bot-import.ts` |
 
 ## Configuration
 
@@ -106,7 +106,7 @@ There is no unlinking command: remove the bot from the group.
   currency and status words. People's messages are not stored.
 - A group without a club keeps at most 1000 messages. The next one leaves a
   single `too_many` flag and nothing after it is stored. Linking the group
-  lifts the limit; what came in between is not recovered.
+  lifts the limit; what came in between can be imported (below).
 - A payment that counts never changes. When a service edits its message into a
   cancellation or sends a refund, the message is flagged and the payment **stays
   in the total**: check it by hand.
@@ -135,8 +135,83 @@ When a club's start hour is changed, check the night around the change by hand:
 closes that no longer lie inside their day are ignored, so a saved count and the
 totals shown can differ by the payments of that night.
 
+## Asking about a period
+
+`/payments` in the owner bot takes a period, a club and a source in any order:
+`/payments 02.12`, `/payments 1-25 декабря`, `/payments square декабрь`, `/payments click
+2 месяца`, `/payments вчера`. Russian, Uzbek and English are read. A date without a
+year is the most recent one; "2 месяца" is this month and the last one, up to now.
+The answer has the exact moments it was counted from and to. `данные с 1 декабря`
+means the source has no payment before that day here, not that there was none:
+older ones have to be imported.
+
 The club's group is told by the report bot (`TG-R69` to `TG-R72` in
 `docs/modules/telegram-report.md`), and only when the club has a report target.
+
+## Importing old payments
+
+For what was announced before the bot was in the group. It is run on the owner's
+Mac, after the deploy that contains migration 241 is live in production (the
+migration alone is not enough: the older code would announce the imported
+payments to the group) and all the groups are linked. A payment that is held in
+a group nobody linked is reported as already there but is in no total until that
+group is linked. The files have
+customers' names in them: they stay on the Mac, outside every project folder, and
+are deleted afterwards.
+
+1. In **Telegram Desktop** (not the phone) open a payment group, then ⋮ →
+   **Export chat history**. Take every tick off (no photos or files), choose the
+   format **Machine-readable JSON**, the folder `Desktop/payments-export`, and **from
+   30 November 2026** (1 December begins at the 30 November closing; from 31 October
+   to have November too) to today. Repeat for each group. Each export makes
+   its own `ChatExport_…` folder with a `result.json`.
+2. Look at them. This reads the files and nothing else, no database either:
+
+   ```bash
+   npm run payments-bot:import -- ~/Desktop/payments-export/*/result.json
+   ```
+
+   Per file: the group, the first and last message, and per sender the count and
+   total of each day. The payment service must be there under its own name. "Not
+   read as payments" shows the other messages masked (`x` for letters, `#` for
+   digits): refunds and new wordings are found there.
+3. Those are normal business days, from the start hour. To see the days as
+   `/payments` counts them, run this read-only query in the Supabase SQL editor
+   with the club's id, save its one value as `closings-<club>.json` in the same
+   folder, and add `--closings <that file>` for that club's exports:
+
+   ```sql
+   select json_build_object(
+     'startHour', clubs.business_day_start_hour,
+     'counts', (select coalesce(json_agg(json_build_object('date', date, 'counted_from', counted_from, 'counted_until', counted_until)), '[]')
+       from payment_day_counts where club_id = clubs.id and saved_at is not null),
+     'saves', (select coalesce(json_agg(json_build_object('date', date, 'created_at', created_at)), '[]')
+       from daily_cash_entries where club_id = clubs.id)
+   ) from clubs where clubs.id = '<club id>';
+   ```
+
+4. When the owner has agreed with the totals, save them:
+
+   ```bash
+   npm run payments-bot:import -- ~/Desktop/payments-export/*/result.json --apply
+   ```
+
+   It reads the address and the service key from the shell or `.env.local` and never
+   prints the key. It prints the database, the club and source of each group, the
+   days, and how many payments are new.
+5. Check with `/payments` for a day, then delete the folder.
+
+- It can be run again, and over days the bot has already saved: a payment is
+  known by the sending bot and its id, is saved once, and a saved one is never
+  changed. "With other facts or for another club" are payments whose id is there
+  with another amount, time or club; the saved one stays.
+- "Not linked to a club, or its service has not been seen yet": write `/start` in
+  the group and wait for the service's first message. Nothing was saved.
+- "Payments of other senders are left out": only the group's source is taken, by
+  the id of its bot. When that is all of them, the group is linked to another bot.
+- Nobody is told, for old days or the last seven. Refunds are not saved as
+  "Сообщений на проверку": look for them in step 2.
+- A file inside a project folder with git is refused, so it cannot be committed.
 
 ## When something is wrong
 

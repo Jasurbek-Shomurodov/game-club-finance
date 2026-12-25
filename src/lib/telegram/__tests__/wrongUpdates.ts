@@ -1,12 +1,10 @@
-/** What can follow a command and is no club, source or both. */
+/** What can follow a command and is no club, source or period. */
 export const WRONG_WORDS = {
+  'a day without its month': '25',
+  'a year': '2026',
   'a club nobody has': 'bunker',
   'too many words': 'square click payme uzum сегодня',
   'two clubs': 'square algoritm',
-  'a date': '2 декабря',
-  'a written date': '02.12.2026',
-  'a range of dates': '1-25 december',
-  'a month': 'декабрь',
   'an emoji': '🙂',
   'an emoji of several characters': '👨‍👩‍👧‍👦 🇺🇿',
   'another script': '广场 ميدان',
@@ -17,6 +15,14 @@ export const WRONG_WORDS = {
   'emoji cut at the limit': `a${'🙂'.repeat(500)}`,
   'half a character': 'x\ud83d y\udc00',
   'control characters': '\u0000\u0007\u001b[31m',
+} as const;
+
+/** A period, which only /payments takes. */
+export const PERIOD_WORDS = {
+  'a date': '2 декабря',
+  'a written date': '02.12.2026',
+  'a range of dates': '1-25 december',
+  'a month': 'декабрь',
 } as const;
 
 /** Messages a person sends that are no text: none is a command. */

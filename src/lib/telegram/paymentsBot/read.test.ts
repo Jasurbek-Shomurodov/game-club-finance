@@ -40,6 +40,26 @@ describe('readPaymentMessage', () => {
     expect(readPaymentMessage(`↩️ Возврат\n${CLICK_MESSAGE}`).problem).toBe('not_successful');
   });
 
+  it.each(['Кутилов', 'Провалов', 'Возвратов Вымышлен', 'Ошибкина Нет', 'Ни Не', 'Отменова', 'Kutilov Failov', 'Provalova Void', 'Прерванный Сбоев', 'Не Ожидаев', 'КУТИЛОВ'])(
+    'does not take the payer\'s name "%s" for a refusal', (name) => {
+      for (const line of [`👤 ${name}`, `👤\uFE0F ${name}`, `👤${name}`, `Плательщик: ${name}`, `📛 Имя: ${name}`, `Mijoz: ${name}`]) {
+        expect(readPaymentMessage(BEEPUL_MESSAGE.replace(`👤 ${CUSTOMER}`, line)), line).toMatchObject({ amount: 50_000, problem: null });
+      }
+    });
+
+  it('does not take a surname on a line of nothing but a name for a refusal either', () => {
+    for (const line of ['Кутилов Вымышлен', 'Вымышлен Возвратов', '🙂 ПРОВАЛОВА ВЫМЫШЛЕНА', 'Vymyshlen Failov', 'Ошибкин Вымышлен Возвратович']) {
+      expect(readPaymentMessage(BEEPUL_MESSAGE.replace(`👤 ${CUSTOMER}`, line)).problem, line).toBeNull();
+    }
+  });
+
+  it.each([
+    '👤 Возврат', '👤 Vymyshlen Klientov ❌ отменен', '👤 Клиент: возврат', 'Плательщик: отказано', '👤 Кутилов\nВозврат', 'Возврат Кутилову', 'Платёж Отклонён',
+    'Платеж Просрочен', 'Платёж Приостановлен', 'Платёж Возмещён', 'Payment Failed', 'Оплата Не Прошла', 'Провалов', 'возвратов: 1', "To'lov Bekor Qilindi", 'Статус: Возврат',
+  ])('still refuses with "%s"', (line) => {
+    expect(readPaymentMessage(BEEPUL_MESSAGE.replace(`👤 ${CUSTOMER}`, line)).problem).toBe('not_successful');
+  });
+
   it('flags a missing, doubled or impossible fact instead of guessing', () => {
     for (const line of CLICK_MESSAGE.split('\n').filter((item) => /🆔|сум|🕓/.test(item))) {
       expect(readPaymentMessage(CLICK_MESSAGE.replace(`${line}\n`, '')).problem).toBe('unparsed');

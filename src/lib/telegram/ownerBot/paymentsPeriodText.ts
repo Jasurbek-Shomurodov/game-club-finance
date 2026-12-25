@@ -1,0 +1,92 @@
+import { addPaymentTotals } from '../../calculations/onlinePayments';
+import { formatClubTime, formatDateOnly, formatPeriodName } from '../../formatters';
+import type { BusinessDateRange, PaymentsPeriod, PeriodDay, ServicePayments } from '../../usecases/onlinePayments';
+import { serverTodayIso } from '../../utils';
+import { lines, noticeDate, sum } from '../messageParts';
+import { allServicesLine, dayEndText, mixedNumbersLines, newServiceLines, paymentsCount, serviceTotalLine } from '../onlinePaymentsLines';
+import { russianCount } from '../russianCount';
+import { TELEGRAM_MESSAGE_MAX_LENGTH, truncateTelegramText } from '../sendDailyFinanceReport';
+import { FOR_CHECKING, NOT_ALL_CLUBS, OTHER_DAYS, paymentsUnavailableText, togetherBySource } from './paymentsText';
+
+/**
+ * The owner bot's answer to /payments with a period: one message, the total
+ * first, then each source, then each club with the moments it was counted from
+ * and to, and its days when they are few. Russian, plain text, every line
+ * starts with an emoji. What has no payments is "нет данных", never 0.
+ */
+
+/** One club's part, or `read` null when it could not be read. */
+export interface ClubPeriod {
+  club: string;
+  read: { range: BusinessDateRange; period: PaymentsPeriod } | null;
+}
+
+/** A period of at most this many days shows each of them. */
+export const MAX_LISTED_DAYS = 14;
+/** At most this many days without a close are named, more are counted. */
+const MAX_NAMED_DAYS = 5;
+
+/** "24 декабря", with the year when it is not the period's last. */
+const dayName = (date: string, { to }: BusinessDateRange) => (date.slice(0, 4) === to.slice(0, 4) ? noticeDate(date) : formatDateOnly(date, 'ru'));
+const momentName = (moment: Date, range: BusinessDateRange) => `${formatClubTime(moment)}, ${dayName(serverTodayIso(moment, 0), range)}`;
+
+/** The sources and their total; where the payments begin, when that is after the period does. */
+function totalsLines(services: readonly ServicePayments[], range: BusinessDateRange): string[] {
+  return [
+    allServicesLine(addPaymentTotals(services.map(({ totals }) => totals[0]))) ?? '📭 Нет данных',
+    ...services.map(({ name, totals: [total], firstDate }, place) => {
+      const line = serviceTotalLine(name, total, place);
+      if (firstDate === null || firstDate <= range.from) return line;
+      return `${line}, ${total.count > 0 ? 'данные' : 'они есть'} с ${dayName(firstDate, range)}`;
+    }),
+  ];
+}
+
+function dayLine({ date, close, count, total }: PeriodDay, range: BusinessDateRange, now: Date): string {
+  const end = close.at <= now && close.kind !== 'closed' ? ` (${dayEndText(close, date)})` : '';
+  return `📅 ${dayName(date, range)}: ${count > 0 ? `${sum(total)} (${paymentsCount(count)})` : 'нет данных'}${end}`;
+}
+
+/** The days that ended at the start hour because nothing tells when they were closed. */
+function unclosedLine({ unclosed, startTime }: PaymentsPeriod, range: BusinessDateRange): string | null {
+  if (unclosed.length === 0) return null;
+  const which = unclosed.length <= MAX_NAMED_DAYS ? unclosed.map((date) => dayName(date, range)).join('; ') : russianCount(unclosed.length, 'день', 'дня', 'дней');
+  return `⏱ До ${startTime}, не по закрытию: ${which}`;
+}
+
+function clubBlock({ club, read }: ClubPeriod, withDays: boolean, now: Date): string {
+  if (!read) return paymentsUnavailableText(club);
+  const { range, period } = read;
+  const { payments, start, end, days } = period;
+  const listed = withDays ? days : [];
+  return lines(
+    `🏢 ${club}`,
+    ...totalsLines(payments.services, range),
+    `🕓 С ${momentName(start, range)}, ${end > now ? 'до этой минуты' : `до ${momentName(end, range)}`}`,
+    listed.length === 0 && unclosedLine(period, range),
+    ...listed.map((day) => dayLine(day, range, now)),
+    ...newServiceLines(payments, 0),
+    ...mixedNumbersLines(payments),
+    payments.flags[0] > 0 && `⚠️ Сообщений на проверку: ${payments.flags[0]}`,
+  );
+}
+
+function togetherBlock(clubs: readonly ClubPeriod[]): string {
+  const read = clubs.flatMap((item) => (item.read ? [item.read] : []));
+  if (read.length < clubs.length) return NOT_ALL_CLUBS;
+  const [{ range }] = read;
+  if (read.some((item) => item.range.from !== range.from || item.range.to !== range.to)) return OTHER_DAYS;
+  return lines(`🧮 Все клубы (${clubs.length})`, ...totalsLines(togetherBySource(read.map(({ period }) => period.payments)), range));
+}
+
+/** `range` is the period's name when the clubs' own dates differ. */
+export function periodPaymentsText(clubs: readonly ClubPeriod[], range: BusinessDateRange, now: Date): string {
+  const build = (withDays: boolean) => [
+    `📲 Онлайн-оплаты · ${formatPeriodName(range.from, range.to, 'ru')}`,
+    clubs.length > 1 && togetherBlock(clubs),
+    ...clubs.map((club) => clubBlock(club, withDays, now)),
+    FOR_CHECKING,
+  ].filter(Boolean).join('\n\n');
+  const full = build(true);
+  return full.length <= TELEGRAM_MESSAGE_MAX_LENGTH ? full : truncateTelegramText(build(false));
+}

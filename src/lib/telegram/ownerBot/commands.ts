@@ -10,8 +10,8 @@ export type OwnerBotCommand =
   | { kind: 'link'; code: string | null }
   | { kind: 'clubs' }
   | { kind: 'today' }
-  /** `/payments [club]`: the online payments of every owned club, or of the named one. `club` is whatever was written after the command. */
-  | { kind: 'payments'; club: string | null }
+  /** `/payments [club] [source] [period]`: `words` is whatever was written after the command (`paymentsRequest.ts` reads it). */
+  | { kind: 'payments'; words: string | null }
   | { kind: 'help' }
   | { kind: 'unknown' };
 
@@ -40,7 +40,7 @@ export function parseOwnerBotCommand(text: string): OwnerBotCommand {
     case 'today':
       return { kind: 'today' };
     case 'payments':
-      return { kind: 'payments', club: commandWords(rest) || null };
+      return { kind: 'payments', words: commandWords(rest) || null };
     case 'help':
       return { kind: 'help' };
     default:

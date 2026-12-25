@@ -10,10 +10,30 @@ export interface FakeRead {
 type TableRows = Record<string, Array<Record<string, unknown>>>;
 export type RpcAnswer = (args: Record<string, unknown>) => { data: unknown; error: { message: string; code?: string; hint?: string } | null };
 
+/** `get_online_payment_totals` (241) over the payments in memory, counted as a read of their table. */
+function onlinePaymentTotals(rows: Array<Record<string, unknown>>, { p_from: from, p_to: to, p_imported_before: importedBefore }: Record<string, unknown>) {
+  const time = (value: unknown) => Date.parse(value as string);
+  return (from as string[]).flatMap((start, range) => {
+    const groups = new Map<string, Record<string, unknown> & { payment_count: number; total: number }>();
+    const before = (importedBefore as Array<string | null>)[range];
+    const inRange = rows
+      .filter((row) => time(row.paid_at) >= time(start) && time(row.paid_at) < time((to as string[])[range]))
+      .filter((row) => !row.imported_at || !before || time(row.imported_at) < time(before))
+      .sort((a, b) => time(a.paid_at) - time(b.paid_at));
+    for (const { source, telegram_chat_id, service_number, amount } of inRange) {
+      const key = JSON.stringify([source, telegram_chat_id, service_number]);
+      const group = groups.get(key) ?? { range, source, telegram_chat_id, service_number, payment_count: 0, total: 0 };
+      groups.set(key, { ...group, payment_count: group.payment_count + 1, total: group.total + Number(amount) });
+    }
+    return [...groups.values()];
+  });
+}
+
 /**
  * Just enough of supabase-js for the owner bot: from().select().eq()…order()
  * then range(), in() or maybeSingle(), filtered by the eq()/is()/not is null
- * columns and the gte()/lte()/lt() bounds, and rpc().
+ * columns and the gte()/lte()/lt() bounds, and rpc(). The payments' totals
+ * (`get_online_payment_totals`) are added up from the `monitored_payments` rows.
  */
 export function fakeSupabase({
   tables = {},
@@ -53,6 +73,14 @@ export function fakeSupabase({
       return builder;
     },
     rpc(name: string, args: Record<string, unknown>) {
+      if (name === 'get_online_payment_totals' && !rpc[name]) {
+        const table = 'monitored_payments';
+        const filters = { club_id: args.p_club_id };
+        reads.push({ table, filters, bounds: { paid_at: { gte: (args.p_from as string[]).toSorted()[0], lt: (args.p_to as string[]).toSorted().at(-1) } } });
+        return Promise.resolve(failTables.includes(table)
+          ? { data: null, error: { message: `${table} unavailable` } }
+          : { data: onlinePaymentTotals((tables[table] ?? []).filter((row) => row.club_id === args.p_club_id), args), error: null });
+      }
       rpcCalls.push({ name, args });
       const answer = rpc[name];
       return Promise.resolve(answer ? answer(args) : { data: null, error: { message: `function ${name} does not exist`, code: 'PGRST202' } });

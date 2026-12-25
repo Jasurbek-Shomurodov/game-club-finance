@@ -26,7 +26,7 @@ const message = (id: number, over: Partial<PaymentDayMessageRow> = {}): PaymentD
   id, club_id: SQUARE, date: DAY, kind: 'count', services: SERVICES, counted_from: FROM, counted_until: UNTIL, terminal: null, created_at: UNTIL,
   settled_at: null, outcome: null, baseline: false, ...over,
 });
-const payment = (amount: number, paidAt: string, clubId = SQUARE) => ({ club_id: clubId, source: 'Click', paid_at: paidAt, amount, telegram_chat_id: -1, service_number: null });
+const payment = (amount: number, paidAt: string, clubId = SQUARE): Record<string, unknown> => ({ club_id: clubId, source: 'Click', paid_at: paidAt, amount, telegram_chat_id: -1, service_number: null });
 
 /** The outbox of migration 240 in memory: one row at a time per club, in order, and settled rows are history. */
 function database(rows: PaymentDayMessageRow[], { payments = [payment(400_000, '2026-12-25T10:00:00.000Z')], entries = [DAY], closedAt = UNTIL as string | null, failTables = [] as string[] } = {}) {
@@ -197,6 +197,29 @@ describe('queueLatePaymentDays', () => {
     const { supabase, rpcCalls } = database([toldRow()], { payments: [payment(400_000, '2026-12-25T05:00:00.000Z')] });
     await queueLatePaymentDays(supabase, SQUARE, MORNING);
     expect(rpcCalls).toEqual([]);
+  });
+
+  it('says nothing of payments that were imported since, and still tells a late one', async () => {
+    const imported = { ...payment(30_000, '2026-12-25T09:00:00.000Z'), imported_at: '2026-12-26T02:30:00.000Z' };
+    const before = [payment(400_000, '2026-12-25T10:00:00.000Z'), imported];
+    expect(await queued([toldRow()], { payments: before })).toEqual([]);
+    const rows = [toldRow()];
+    expect(await queued(rows, { payments: [...before, payment(50_000, '2026-12-25T18:00:00.000Z')] })).toHaveLength(1);
+    // The late message gives the day as it is, and only the late payment as new.
+    rows.push(message(2, { kind: 'late', services: null, counted_until: null, created_at: '2026-12-26T03:00:00.000Z' }));
+    await deliverPaymentDayMessages(database(rows, { payments: [...before, payment(50_000, '2026-12-25T18:00:00.000Z')] }).supabase, SQUARE, { now: () => MORNING.getTime() });
+    const [[{ text }]] = mocks.sendTelegramMessage.mock.calls;
+    expect(text).toContain('🔵 Click: 480 000 UZS (3 платежа)');
+    expect(text).toContain('➕ Click: 50 000 UZS (1 платёж)');
+    // What was imported before the group was told is in what it knows from then on.
+    expect(await queued(rows, { payments: [...before, payment(50_000, '2026-12-25T18:00:00.000Z')] })).toEqual([]);
+    // Imported a moment before a message was made: less than told is no news either.
+    const known = [{ name: 'Click', count: 2, total: 430_000 }];
+    const race = [toldRow({ services: known, created_at: '2026-12-26T02:31:00.000Z' }), message(2, { kind: 'late', services: null, counted_until: null, created_at: '2026-12-26T03:00:00.000Z' })];
+    mocks.sendTelegramMessage.mockClear();
+    await deliverPaymentDayMessages(database(race, { payments: before }).supabase, SQUARE, { now: () => MORNING.getTime() });
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(outcomes(race)).toEqual(['sent', 'silent']);
   });
 
   it('is told once, with what was added', async () => {

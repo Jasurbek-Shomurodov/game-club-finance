@@ -7,15 +7,17 @@ import { roundMoney } from './roundMoney';
  * till or any other figure.
  */
 
-/** A saved payment as the totals read it. */
-export interface MonitoredPaymentRow {
-  /** The label it is counted under: the group's source when it was counted. */
+/** The payments of one range, label, group and service number, as the database sums them (`get_online_payment_totals`, 241). */
+export interface PaymentTotalsRow {
+  /** The place of the range among those asked for. */
+  range: number;
+  /** The label they are counted under: the group's source when they were counted. */
   source: string;
-  amount: number | string;
-  paid_at: string;
   telegram_chat_id: number;
   /** The number the service prints beside the place's name, if any. */
   service_number: number | null;
+  payment_count: number;
+  total: number | string;
 }
 
 /** A message a person has to look at; its own time when it had one, else when it arrived. */
@@ -40,10 +42,9 @@ const within = (instant: string, { start, end }: InstantRange) => {
   return time >= start.getTime() && time < end.getTime();
 };
 
-/** How many payments the range has and what they add up to, to the tiyin. */
-export function sumMonitoredPayments(rows: readonly MonitoredPaymentRow[], range: InstantRange): PaymentTotals {
-  const counted = rows.filter((row) => within(row.paid_at, range));
-  return { count: counted.length, total: roundMoney(counted.reduce((sum, row) => sum + Number(row.amount), 0)) };
+/** How many payments the range at this place has and what they add up to, to the tiyin. */
+export function totalsOfRange(rows: readonly PaymentTotalsRow[], range: number): PaymentTotals {
+  return addPaymentTotals(rows.filter((row) => row.range === range).map((row) => ({ count: row.payment_count, total: Number(row.total) })));
 }
 
 export function countPaymentFlags(rows: readonly PaymentFlagRow[], range: InstantRange): number {
@@ -63,7 +64,7 @@ export function addPaymentTotals(totals: readonly PaymentTotals[]): PaymentTotal
  * usually none. A second number in a club's group may be another club's, so
  * the total is shown with a warning.
  */
-export function mixedServiceNumbers(rows: readonly MonitoredPaymentRow[]): number[] {
+export function mixedServiceNumbers(rows: ReadonlyArray<Pick<PaymentTotalsRow, 'telegram_chat_id' | 'service_number'>>): number[] {
   const byGroup = new Map<number, Set<number>>();
   for (const { telegram_chat_id: group, service_number: number } of rows) {
     if (number !== null) byGroup.set(group, (byGroup.get(group) ?? new Set()).add(number));

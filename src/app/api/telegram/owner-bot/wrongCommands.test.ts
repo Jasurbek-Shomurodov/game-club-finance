@@ -75,11 +75,19 @@ describe('a wrong command to the owner bot', () => {
     expect(await call(update({ text: `/payments ${words}` }))).toBe(200);
     const texts = answers();
     expect(texts).toEqual([expect.stringMatching(/^❓ Не понял «[\s\S]*✏️ Можно так: \/payments square, \/payments algoritm, или \/payments для всех\./)]);
-    expect(texts[0].length).toBeLessThan(400);
+    expect(texts[0].length).toBeLessThan(600);
     expect(texts[0]).not.toMatch(/\p{Cs}/u);
     expect(fake.reads.some(({ table }) => table === 'monitored_payments')).toBe(false);
     await expectGoodCommandAnswered();
     expect(logged).toEqual([]);
+  });
+
+  it.each([['32.12', /^❓ Такой даты нет: «32\.12»\./], ['25.12.2099', /^❓ Это ещё не наступило: «25\.12\.2099»\./]])('/payments %s: why not, and the forms that work', async (words, reason) => {
+    const fake = database();
+    expect(await call(update({ text: `/payments ${words}` }))).toBe(200);
+    expect(answers()).toEqual([expect.stringMatching(new RegExp(`${reason.source}[\\s\\S]*/payments 01\\.12-25\\.12`))]);
+    expect(fake.reads.some(({ table }) => table === 'monitored_payments')).toBe(false);
+    await expectGoodCommandAnswered();
   });
 
   it('/payments with nothing but odd spaces, or a club between them, is the usual answer', async () => {

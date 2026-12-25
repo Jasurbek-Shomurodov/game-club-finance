@@ -27,9 +27,9 @@ describe('parseOwnerBotCommand', () => {
     expect(parseOwnerBotCommand('/help')).toEqual({ kind: 'help' });
   });
 
-  it('reads /payments with an optional club', () => {
-    expect(parseOwnerBotCommand('/payments')).toEqual({ kind: 'payments', club: null });
-    expect(parseOwnerBotCommand('/payments@pixel_owner_bot  алгоритм ')).toEqual({ kind: 'payments', club: 'алгоритм' });
+  it('reads /payments with whatever follows it', () => {
+    expect(parseOwnerBotCommand('/payments')).toEqual({ kind: 'payments', words: null });
+    expect(parseOwnerBotCommand('/payments@pixel_owner_bot  алгоритм ')).toEqual({ kind: 'payments', words: 'алгоритм' });
   });
 
   it('treats anything else as unknown', () => {

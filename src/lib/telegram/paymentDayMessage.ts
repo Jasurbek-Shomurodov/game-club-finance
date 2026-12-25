@@ -105,17 +105,37 @@ const rowRange = (row: PaymentDayMessageRow): InstantRange | null => (
   row.services && row.counted_from && row.counted_until ? { start: new Date(row.counted_from), end: new Date(row.counted_until) } : null
 );
 
+/** Totals of some moment, and the range to read them again over for payments that came late. */
+export interface AnnouncedTotals {
+  services: ServiceTotals[];
+  range: InstantRange & { importedBefore: Date };
+}
+
+/** The totals of a message are read a moment before its row, or later. */
+const READ_BEFORE_ROW_MS = 2 * 60_000;
+
+/**
+ * An import of old messages (241) is never late news. So what was imported
+ * after these totals were read is left out when they are compared with now. A
+ * payment imported between that moment and the reading is left out too, although
+ * the totals have it: the day then has less than was told, which is settled
+ * without a message.
+ */
+function announced(row: PaymentDayMessageRow | undefined): AnnouncedTotals | null {
+  const range = row ? rowRange(row) : null;
+  return row?.services && range
+    ? { services: row.services, range: { ...range, importedBefore: new Date(Date.parse(row.created_at) - READ_BEFORE_ROW_MS) } }
+    : null;
+}
+
 /** The totals the group was last given, with the time they cover. */
-export function toldTotals(history: readonly PaymentDayMessageRow[]): { services: ServiceTotals[]; range: InstantRange } | null {
-  const last = history.findLast((row) => row.settled_at !== null && row.baseline && row.services !== null);
-  const range = last ? rowRange(last) : null;
-  return last?.services && range ? { services: last.services, range } : null;
+export function toldTotals(history: readonly PaymentDayMessageRow[]): AnnouncedTotals | null {
+  return announced(history.findLast((row) => row.settled_at !== null && row.baseline && row.services !== null));
 }
 
 /** The same of a row Telegram refused for good. */
-export function refusedTotals(row: PaymentDayMessageRow): { services: ServiceTotals[]; range: InstantRange } | null {
-  const range = row.outcome === 'failed' && !row.baseline ? rowRange(row) : null;
-  return row.services && range ? { services: row.services, range } : null;
+export function refusedTotals(row: PaymentDayMessageRow): AnnouncedTotals | null {
+  return announced(row.outcome === 'failed' && !row.baseline ? row : undefined);
 }
 
 /**

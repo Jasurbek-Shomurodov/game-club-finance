@@ -1,32 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { businessRangeInstants } from '@/lib/utils';
 import {
   addPaymentTotals,
   countPaymentFlags,
   coveringRange,
   mixedServiceNumbers,
-  sumMonitoredPayments,
-  type MonitoredPaymentRow,
+  totalsOfRange,
+  type PaymentTotalsRow,
 } from './onlinePayments';
 
 const day = (date: string, startHour = 6) => businessRangeInstants({ from: date, to: date }, startHour);
-const row = (paidAt: string, amount: number | string, chat = -1, number: number | null = 7): MonitoredPaymentRow => (
-  { source: 'Click', paid_at: paidAt, amount, telegram_chat_id: chat, service_number: number }
+const row = (range: number, count: number, total: number | string, chat = -1, number: number | null = 7): PaymentTotalsRow => (
+  { range, source: 'Click', payment_count: count, total, telegram_chat_id: chat, service_number: number }
 );
 
-describe('sumMonitoredPayments', () => {
-  it('counts a payment at 05:59:59 in the day before and one at 06:00 in the new day', () => {
-    // Tashkent is UTC+5.
-    const rows = [row('2026-12-25T00:59:59Z', 1000), row('2026-12-25T01:00:00+00:00', '2000.50'), row('2026-12-26T00:59:59Z', 0.1)];
-    expect(sumMonitoredPayments(rows, day('2026-12-24'))).toEqual({ count: 1, total: 1000 });
-    expect(sumMonitoredPayments(rows, day('2026-12-25'))).toEqual({ count: 2, total: 2000.6 });
-    expect(sumMonitoredPayments(rows, day('2026-12-26'))).toEqual({ count: 0, total: 0 });
-  });
-
-  it('uses midnight for a club that starts its day at 0', () => {
-    const rows = [row('2026-12-24T18:59:59Z', 1), row('2026-12-24T19:00:00Z', 2)];
-    expect(sumMonitoredPayments(rows, day('2026-12-25', 0))).toEqual({ count: 1, total: 2 });
-  });
+it('totalsOfRange adds up a range\'s groups and service numbers, and no other range\'s', () => {
+  const rows = [row(0, 2, '1000.10'), row(1, 1, 5), row(0, 1, 0.2, -2), row(0, 1, 1, -1, null)];
+  expect(totalsOfRange(rows, 0)).toEqual({ count: 4, total: 1001.3 });
+  expect(totalsOfRange(rows, 1)).toEqual({ count: 1, total: 5 });
+  expect(totalsOfRange(rows, 2)).toEqual({ count: 0, total: 0 });
 });
 
 it('countPaymentFlags uses the message\'s own time, or its arrival when it had none', () => {
@@ -44,9 +36,8 @@ it('addPaymentTotals adds to the tiyin', () => {
 });
 
 it('mixedServiceNumbers names the numbers only of a group that has more than one', () => {
-  const at = '2026-12-25T10:00:00Z';
-  expect(mixedServiceNumbers([row(at, 1, -1, 7), row(at, 1, -2, 8), row(at, 1, -1, null)])).toEqual([]);
-  expect(mixedServiceNumbers([row(at, 1, -1, 9), row(at, 1, -1, 7), row(at, 1, -2, 8)])).toEqual([7, 9]);
+  expect(mixedServiceNumbers([row(0, 1, 1, -1, 7), row(0, 1, 1, -2, 8), row(0, 1, 1, -1, null)])).toEqual([]);
+  expect(mixedServiceNumbers([row(0, 1, 1, -1, 9), row(0, 1, 1, -1, 7), row(0, 1, 1, -2, 8)])).toEqual([7, 9]);
 });
 
 it('coveringRange spans every range', () => {

@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  addPaymentTotals,
   countPaymentFlags,
   coveringRange,
   mixedServiceNumbers,
-  sumMonitoredPayments,
+  totalsOfRange,
   type InstantRange,
   type PaymentTotals,
 } from '@/lib/calculations/onlinePayments';
@@ -11,10 +12,11 @@ import { CLOSE_REACH_DAYS, paymentCalendar, shiftPaymentDate, type DayClose, typ
 import {
   fetchFirstPaymentAt,
   fetchHeldPayments,
-  fetchMonitoredPayments,
+  fetchOnlinePaymentTotals,
   fetchPaymentDayCloses,
   fetchPaymentFlags,
   fetchPaymentSources,
+  type PaymentsRange,
 } from '@/lib/repositories/onlinePayments';
 import { isTelegramReportClub } from '@/lib/telegram/clubChat';
 
@@ -65,6 +67,8 @@ interface LoadOptions {
   ranges: readonly BusinessDateRange[];
   /** The club's own business-day start hour. */
   startHour: number;
+  /** Only this source; what has no source (held services, flags) is then left out. */
+  source?: string | null;
 }
 
 /** Whether there is anything to show: a payment or a flagged message in any of the ranges. */
@@ -75,9 +79,72 @@ export function hasOnlinePayments(payments: OnlinePayments | null): boolean {
 }
 
 /** The club's online payments. Never includes a group that is not linked to it. */
-export async function loadOnlinePayments(db: SupabaseClient, clubId: string, { ranges, startHour }: LoadOptions): Promise<OnlinePayments> {
+export async function loadOnlinePayments(db: SupabaseClient, clubId: string, { ranges, startHour, source = null }: LoadOptions): Promise<OnlinePayments> {
   const calendar = await loadCalendar(db, clubId, ranges, startHour);
-  return load(db, clubId, ranges.map(calendar.range), calendar, ranges.map(({ to }) => calendar.close(to)));
+  return load(db, clubId, ranges.map(calendar.range), calendar, { closes: ranges.map(({ to }) => calendar.close(to)), source });
+}
+
+/** One day of a period. */
+export interface PeriodDay extends PaymentTotals {
+  date: string;
+  close: DayClose;
+}
+
+/** Any number of days together: from the close of the day before the first to the close of the last. */
+export interface PaymentsPeriod {
+  /** One range: the whole period. */
+  payments: OnlinePayments;
+  start: Date;
+  end: Date;
+  /** Each day, when asked for; together they have exactly the period's payments. */
+  days: PeriodDay[];
+  /** The days that are over, have payment data and ended at the club's start hour, as nothing tells when they were closed. */
+  unclosed: string[];
+  /** When a day starts at this club, "06:00": where those days end. */
+  startTime: string;
+}
+
+interface PeriodOptions {
+  range: BusinessDateRange;
+  startHour: number;
+  now: Date;
+  /** Also total each day by itself. */
+  listDays: boolean;
+  source?: string | null;
+}
+
+/** The club's payments of a period, by the same days as everywhere else. */
+export async function loadOnlinePaymentsPeriod(
+  db: SupabaseClient,
+  clubId: string,
+  { range, startHour, now, listDays, source = null }: PeriodOptions,
+): Promise<PaymentsPeriod> {
+  const calendar = await loadCalendar(db, clubId, [range], startHour);
+  const dates = datesOf(range);
+  const listed = listDays ? dates : [];
+  const whole = calendar.range(range);
+  // The period and its days from one read of the payments, so the days add up to it.
+  const [services, uncounted] = await Promise.all([
+    loadCounted(db, clubId, [whole, ...listed.map((date) => calendar.range({ from: date, to: date }))], calendar, source),
+    loadUncounted(db, clubId, [whole], source),
+  ]);
+  const firstDate = services.map((service) => service.firstDate).filter((date) => date !== null).sort()[0];
+  return {
+    payments: { services: services.map((service) => ({ ...service, totals: service.totals.slice(0, 1) })), ...uncounted, closes: [calendar.close(range.to)] },
+    ...whole,
+    days: listed.map((date, index) => ({ date, close: calendar.close(date), ...addPaymentTotals(services.map(({ totals }) => totals[index + 1])) })),
+    unclosed: firstDate === undefined ? [] : dates.filter((date) => {
+      const { at, kind } = calendar.close(date);
+      return date >= firstDate && at <= now && kind !== 'closed';
+    }),
+    startTime: `${String(startHour).padStart(2, '0')}:00`,
+  };
+}
+
+function datesOf({ from, to }: BusinessDateRange): string[] {
+  const dates: string[] = [];
+  for (let date = from; date <= to; date = shiftPaymentDate(date, 1)) dates.push(date);
+  return dates;
 }
 
 /** One day's payments, one range, and the moments they were counted from and up to. */
@@ -117,10 +184,10 @@ export async function loadOnlinePaymentsUntil(db: SupabaseClient, clubId: string
 }
 
 /** What each service has in each of these moments' ranges, whatever days they are now part of. */
-export async function loadServiceTotalsBetween(db: SupabaseClient, clubId: string, ranges: readonly InstantRange[]): Promise<Array<ReturnType<typeof serviceTotals>>> {
+export async function loadServiceTotalsBetween(db: SupabaseClient, clubId: string, ranges: readonly PaymentsRange[]): Promise<Array<ReturnType<typeof serviceTotals>>> {
   if (ranges.length === 0) return [];
-  const { labels, payments } = await loadLabelled(db, clubId, coveringRange(ranges));
-  return ranges.map((range) => labels.map((name) => ({ name, ...sumMonitoredPayments(payments.filter(({ source }) => source === name), range) })));
+  const { labels, rowsOf } = await loadLabelled(db, clubId, ranges);
+  return ranges.map((_, place) => labels.map((name) => ({ name, ...totalsOfRange(rowsOf(name), place) })));
 }
 
 /**
@@ -146,21 +213,37 @@ async function loadCalendar(db: SupabaseClient, clubId: string, ranges: readonly
   return paymentCalendar(startHour, await fetchPaymentDayCloses(db, clubId, shiftPaymentDate(from, -CLOSE_REACH_DAYS), shiftPaymentDate(to, CLOSE_REACH_DAYS)));
 }
 
+interface LoadedParts {
+  closes?: DayClose[];
+  source?: string | null;
+}
+
 async function load(
   db: SupabaseClient,
   clubId: string | null,
   instants: InstantRange[],
   calendar: PaymentCalendar,
-  closes: DayClose[] = [],
+  { closes = [], source = null }: LoadedParts = {},
 ): Promise<OnlinePayments> {
-  // Read once over all the ranges, so a payment saved meanwhile cannot be in one of them only.
-  const window = coveringRange(instants);
-  const [services, held, flags] = await Promise.all([
-    clubId === null ? [] : loadCounted(db, clubId, { instants, window, dateOf: calendar.dateOf }),
-    Promise.all(instants.map((range) => fetchHeldPayments(db, clubId, range))),
-    fetchPaymentFlags(db, clubId, window),
+  const [services, uncounted] = await Promise.all([
+    clubId === null ? [] : loadCounted(db, clubId, instants, calendar, source),
+    loadUncounted(db, clubId, instants, source),
   ]);
+  return { services, ...uncounted, closes };
+}
 
+/** What is in no total: the held services' payments and the flagged messages. Neither has a source, so for one source there are none. */
+async function loadUncounted(
+  db: SupabaseClient,
+  clubId: string | null,
+  instants: InstantRange[],
+  source: string | null,
+): Promise<Pick<OnlinePayments, 'unapproved' | 'flags'>> {
+  if (source !== null) return { unapproved: [], flags: instants.map(() => 0) };
+  const [held, flags] = await Promise.all([
+    Promise.all(instants.map((range) => fetchHeldPayments(db, clubId, range))),
+    fetchPaymentFlags(db, clubId, coveringRange(instants)),
+  ]);
   const names = new Map(held.flat().map((row) => [Number(row.service_id), row.name]));
   const unapproved = [...names].map(([id, name]): HeldServicePayments => ({
     name,
@@ -169,30 +252,34 @@ async function load(
       return { count: row?.payment_count ?? 0, total: Number(row?.total ?? 0) };
     }),
   }));
-  return { services, unapproved, flags: instants.map((range) => countPaymentFlags(flags, range)), closes };
+  return { unapproved, flags: instants.map((range) => countPaymentFlags(flags, range)) };
 }
 
 async function loadCounted(
   db: SupabaseClient,
   clubId: string,
-  { instants, window, dateOf }: { instants: InstantRange[]; window: InstantRange; dateOf: (at: Date) => string },
+  instants: InstantRange[],
+  calendar: PaymentCalendar,
+  source: string | null,
 ): Promise<ServicePayments[]> {
-  const { labels, payments } = await loadLabelled(db, clubId, window);
-  return Promise.all(labels.map(async (name): Promise<ServicePayments> => {
-    const rows = payments.filter(({ source }) => source === name);
+  const { labels, rowsOf } = await loadLabelled(db, clubId, instants);
+  return Promise.all(labels.filter((name) => source === null || name.toLowerCase() === source.toLowerCase()).map(async (name): Promise<ServicePayments> => {
     const first = await fetchFirstPaymentAt(db, clubId, name);
     return {
       name,
-      totals: instants.map((range) => sumMonitoredPayments(rows, range)),
-      firstDate: first === null ? null : dateOf(new Date(first)),
-      mixedNumbers: mixedServiceNumbers(rows),
+      totals: instants.map((_, place) => totalsOfRange(rowsOf(name), place)),
+      firstDate: first === null ? null : calendar.dateOf(new Date(first)),
+      mixedNumbers: mixedServiceNumbers(rowsOf(name)),
     };
   }));
 }
 
-/** The payments of these moments, and the labels to show them under, in order. */
-async function loadLabelled(db: SupabaseClient, clubId: string, window: InstantRange) {
-  const [sources, payments] = await Promise.all([fetchPaymentSources(db, clubId), fetchMonitoredPayments(db, clubId, window)]);
-  // A label the group had before stays with the payments counted under it.
-  return { labels: [...new Set([...sources, ...payments.map(({ source }) => source)])], payments };
+/** The payments of these ranges, read once for all of them, and the labels to show them under, in order. */
+async function loadLabelled(db: SupabaseClient, clubId: string, ranges: readonly PaymentsRange[]) {
+  const [sources, rows] = await Promise.all([fetchPaymentSources(db, clubId), fetchOnlinePaymentTotals(db, clubId, ranges)]);
+  return {
+    // A label the group had before stays with the payments counted under it.
+    labels: [...new Set([...sources, ...rows.map(({ source }) => source)])],
+    rowsOf: (name: string) => rows.filter(({ source }) => source === name),
+  };
 }

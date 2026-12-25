@@ -119,6 +119,6 @@ export function readPaymentMessage(text: string): PaymentReading {
   };
   const complete = facts.paymentId !== null && facts.amount !== null && facts.paidAt !== null;
   const successes = [...folded.matchAll(SUCCESS_PHRASE)].length;
-  if (saysNotSuccessful(folded) || (complete && successes === 0)) return { ...facts, problem: 'not_successful' };
+  if (saysNotSuccessful(lines) || (complete && successes === 0)) return { ...facts, problem: 'not_successful' };
   return { ...facts, problem: complete && successes === 1 ? null : 'unparsed' };
 }

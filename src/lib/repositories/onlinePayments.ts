@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { InstantRange, MonitoredPaymentRow, PaymentFlagRow } from '@/lib/calculations/onlinePayments';
+import type { InstantRange, PaymentFlagRow, PaymentTotalsRow } from '@/lib/calculations/onlinePayments';
 import type { FirstSave, PaymentDayCloses, SavedPaymentCount } from '@/lib/calculations/paymentDays';
 import type { RecordedCount } from '@/lib/onlinePaymentsCount';
 import { fetchAllRows, type PagedQuery } from '@/lib/supabase/pagination';
 
 /**
- * The payments bot's tables (migration 238): the groups linked to a club, the
+ * The payments bot's tables (migrations 238 and 241): the groups linked to a club, the
  * payments that count for it, the held ones and the messages a person has to
  * look at. The caller passes the client (the service role in the owner bot and
  * the report). Nothing here writes: the webhook saves and links through 238's
@@ -39,15 +39,24 @@ export async function fetchPaymentSources(db: OnlinePaymentsDb, clubId: string):
   return groups.filter((group) => group.service_id !== null).map(({ source }) => source);
 }
 
-/** The payments made in the range that count for the club. */
-export async function fetchMonitoredPayments(db: OnlinePaymentsDb, clubId: string, range: InstantRange): Promise<MonitoredPaymentRow[]> {
-  return allRows<MonitoredPaymentRow>(() => db.from('monitored_payments')
-    .select('source,amount,paid_at,telegram_chat_id,service_number')
-    .eq('club_id', clubId)
-    .gte('paid_at', range.start.toISOString())
-    .lt('paid_at', range.end.toISOString())
-    .order('paid_at')
-    .order('id'));
+/** A range that leaves out the payments imported (241) from this moment on; without one nothing is left out. */
+export type PaymentsRange = InstantRange & { importedBefore?: Date };
+
+/**
+ * The payments that count for the club in each of these ranges, summed by the
+ * database in one read (`get_online_payment_totals`, 241), so a period of any
+ * length is whole and its days add up to it. In the order of their first payment.
+ */
+export async function fetchOnlinePaymentTotals(db: OnlinePaymentsDb, clubId: string, ranges: readonly PaymentsRange[]): Promise<PaymentTotalsRow[]> {
+  if (ranges.length === 0) return [];
+  const { data, error } = await db.rpc('get_online_payment_totals', {
+    p_club_id: clubId,
+    p_from: ranges.map(({ start }) => start.toISOString()),
+    p_to: ranges.map(({ end }) => end.toISOString()),
+    p_imported_before: ranges.map(({ importedBefore }) => importedBefore?.toISOString() ?? null),
+  });
+  if (error) throw error;
+  return (data ?? []) as PaymentTotalsRow[];
 }
 
 /**
@@ -82,6 +91,14 @@ export async function fetchRecordedPaymentCounts(db: OnlinePaymentsDb, clubId: s
     .eq('date', date)
     .order('id'));
   return rows.map((row) => ({ id: row.id, total: Number(row.total), countedAt: row.counted_at, saved: row.saved_at !== null }));
+}
+
+/** The group's club and the one bot whose payments count in it, or null while it has none (not linked, or waiting for its bot). */
+export async function fetchPaymentGroupSource(db: OnlinePaymentsDb, chatId: number): Promise<{ clubId: string; source: string; serviceId: number } | null> {
+  const { data, error } = await db.from('payment_groups').select('club_id,source,service_id').eq('telegram_chat_id', chatId).maybeSingle();
+  if (error) throw error;
+  const group = data as { club_id: string; source: string; service_id: number | null } | null;
+  return group?.service_id ? { clubId: group.club_id, source: group.source, serviceId: Number(group.service_id) } : null;
 }
 
 /** When the first payment ever counted for the club under this label was made, or null. */

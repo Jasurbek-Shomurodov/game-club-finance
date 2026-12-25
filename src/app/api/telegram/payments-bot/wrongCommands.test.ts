@@ -16,7 +16,7 @@ vi.mock('@/lib/telegram/paymentsBot/read', async (importOriginal) => {
   return { ...real, readPaymentMessage: mocks.read.mockImplementation(real.readPaymentMessage) };
 });
 
-import { BROKEN_BODIES, NOT_TEXT, WRONG_WORDS } from '@/lib/telegram/__tests__/wrongUpdates';
+import { BROKEN_BODIES, NOT_TEXT, PERIOD_WORDS, WRONG_WORDS } from '@/lib/telegram/__tests__/wrongUpdates';
 import { fakeSupabase, type RpcAnswer } from '@/lib/telegram/ownerBot/__tests__/fakeSupabase';
 import { CLICK_MESSAGE } from '@/lib/telegram/paymentsBot/__tests__/messages';
 import { POST } from './route';
@@ -78,7 +78,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('a wrong /start in a payment group', () => {
-  it.each([['no words', ''], ['spaces only', ' \u00a0\u3000\n\t'], ...Object.entries(WRONG_WORDS)])('%s: a short private answer with an example, and the next payment is saved', async (_name, words) => {
+  it.each([['no words', ''], ['spaces only', ' \u00a0\u3000\n\t'], ...Object.entries({ ...WRONG_WORDS, ...PERIOD_WORDS })])('%s: a short private answer with an example, and the next payment is saved', async (_name, words) => {
     const fake = database();
     expect(await call(update({ text: `/start ${words}` }))).toBe(200);
     expect(fake.links()).toBe(0);

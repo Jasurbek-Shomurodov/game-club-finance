@@ -43,5 +43,12 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 
+# Telegram Desktop exports of the payment groups: customers' names and phones. They belong outside the
+# repository, and npm run payments-bot:import refuses a file that is inside it.
+/payments-export*/
+ChatExport*/
+DataExport*/
+result*.json
+
 # Upload source of the bar picture library: brand pack shots, never in this public repository
 /assets/bar-products/

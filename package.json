@@ -29,7 +29,8 @@
     "yandex:sync": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/yandex-maps-sync.ts",
     "reviews:notify": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/review-reply-notify.ts",
     "owner-bot:webhook": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/owner-bot-webhook.ts",
-    "payments-bot:webhook": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/payments-bot-webhook.ts"
+    "payments-bot:webhook": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/payments-bot-webhook.ts",
+    "payments-bot:import": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/payments-bot-import.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.1",

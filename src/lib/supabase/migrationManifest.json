@@ -7704,5 +7704,23 @@
         "signature": "public.expire_payment_day_messages()"
       }
     ]
+  },
+  {
+    "file": "241_payments_history.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.monitored_payments",
+        "column": "imported_at"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_online_payment_totals(uuid,timestamp with time zone[],timestamp with time zone[],timestamp with time zone[])"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_import(bigint,bigint,jsonb)"
+      }
+    ]
   }
 ]

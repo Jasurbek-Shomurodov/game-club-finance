@@ -132,7 +132,8 @@ export async function sendWaitingPaymentDayMessages(clubId: string, deadlineAt: 
  * A close that only moved, the day's own or the one before it, brings nothing
  * new and is not announced. Run hourly, so never one message per payment. A day
  * the group was told nothing about is left alone, and so are totals that
- * Telegram refused for good: only other ones are tried again.
+ * Telegram refused for good: only other ones are tried again. A payment that
+ * was imported since (241) did not arrive late: it never asks for an update.
  */
 export async function queueLatePaymentDays(db: SupabaseClient, clubId: string, at: Date): Promise<void> {
   if (!targetChatId(clubId)) return;

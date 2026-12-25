@@ -190,6 +190,8 @@ const R1_WRITES: Record<string, string[]> = {
   // (238, TG-R64 to TG-R66); the totals are read through usecases/onlinePayments.ts.
   'lib/telegram/paymentsBot/link.ts': ['rpc payments_bot_link_group'],
   'lib/telegram/paymentsBot/notices.ts': ['rpc payments_bot_claim_service_notices', 'rpc payments_bot_release_service_notice'],
+  // Saving past payments from a file on the owner's Mac (241, TG-R75).
+  'lib/telegram/paymentsBot/historyImport.ts': ['rpc payments_bot_import'],
   'lib/telegram/paymentsBot/save.ts': ['rpc payments_bot_save', 'rpc payments_bot_migrate_group'],
   // The delivery ledger (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.
   'lib/telegram/reportDelivery.ts': ['rpc begin_telegram_report_dispatch', 'rpc claim_telegram_report_delivery', 'rpc complete_telegram_report_delivery'],

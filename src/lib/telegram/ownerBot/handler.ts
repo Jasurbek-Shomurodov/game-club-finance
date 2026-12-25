@@ -100,7 +100,7 @@ async function answerOwnerBotMessage(supabase: SupabaseClient, message: OwnerBot
       if (!await isOwnerBotTelegramLinked(supabase, message.telegramUserId)) return [notLinkedText()];
       const clubs = await fetchOwnerBotClubs(supabase, message.telegramUserId);
       if (clubs.length === 0) return [noClubsText()];
-      return ownerBotPaymentsReplies(supabase, clubs, command.club, now);
+      return ownerBotPaymentsReplies(supabase, clubs, command.words, now);
     }
     case 'help':
     case 'unknown':

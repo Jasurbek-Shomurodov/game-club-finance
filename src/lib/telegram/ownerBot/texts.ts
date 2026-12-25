@@ -20,7 +20,10 @@ const COMMANDS = [
 ];
 
 /** Listed in the help only, so the other texts stay as they are. */
-const PAYMENTS_COMMAND = '📲 /payments — онлайн-оплаты, для сверки';
+const PAYMENTS_COMMANDS = [
+  '📲 /payments — онлайн-оплаты, для сверки',
+  '🗓 За период: /payments вчера, /payments 02.12, /payments 01.12-25.12, /payments декабрь, /payments 2 месяца',
+];
 
 export function startText(linked: boolean): string {
   return linked
@@ -29,7 +32,7 @@ export function startText(linked: boolean): string {
 }
 
 export function helpText(linked: boolean): string {
-  return linked ? lines('ℹ️ Команды:', ...COMMANDS, PAYMENTS_COMMAND) : notLinkedText();
+  return linked ? lines('ℹ️ Команды:', ...COMMANDS, ...PAYMENTS_COMMANDS) : notLinkedText();
 }
 
 export function notLinkedText(): string {
