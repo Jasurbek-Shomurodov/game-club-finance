@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { barMoneyNowFigures, barTillBreakdown, barTillShortfall, parseBarTillFlows, type BarTillFlows, type BarTillLine } from './barTillBreakdown';
+import { barMoneyNowFigures, barTillBreakdown, barTillRunningSum, barTillShortfall, parseBarTillFlows, type BarTillFlows, type BarTillLine } from './barTillBreakdown';
 
 const flows = (overrides: Partial<BarTillFlows> = {}): BarTillFlows => ({
+  carriedIn: 0,
   sales: 0,
   purchases: 0,
   expenses: 0,
@@ -33,6 +34,11 @@ describe('parseBarTillFlows', () => {
     }));
   });
 
+  it('reads what was carried over into the first day (234), and 0 from a reply without the key', () => {
+    expect(parseBarTillFlows({ carried_in: '9186487', sales: 5 })).toEqual(flows({ carriedIn: 9_186_487, sales: 5 }));
+    expect(parseBarTillFlows({ sales: 5 })).toEqual(flows({ sales: 5 }));
+  });
+
   it('reads missing or broken values as nothing, and no reply as null', () => {
     expect(parseBarTillFlows({ sales: 'x', counted_through: 'never' })).toEqual(flows());
     expect(parseBarTillFlows(null)).toBeNull();
@@ -41,7 +47,21 @@ describe('parseBarTillFlows', () => {
   });
 });
 
+describe('barTillRunningSum', () => {
+  it('starts from what was carried over', () => {
+    expect(barTillRunningSum(flows({ carriedIn: 500_000 }))).toBe(500_000);
+    expect(barTillRunningSum(flows({ carriedIn: 500_000, sales: 300_000, purchases: 150_000, expenses: 20_000, reserve: 10_000, withdrawals: 5_000, collected: 15_000 }))).toBe(600_000);
+  });
+});
+
 describe('barTillShortfall', () => {
+  it('counts what was carried over: it covers a till that would be short', () => {
+    const short = { sales: 1_000_000, purchases: 2_079_585.79 };
+    expect(barTillShortfall(flows(short))).toBe(1_079_586);
+    expect(barTillShortfall(flows({ ...short, carriedIn: 1_000_000 }))).toBe(79_586);
+    expect(barTillShortfall(flows({ ...short, carriedIn: 9_186_487 }))).toBe(0);
+  });
+
   it("is how far the flows' sum is below zero, in whole sums", () => {
     expect(barTillShortfall(flows({ sales: 100_000, purchases: 150_000 }))).toBe(50_000);
     expect(barTillShortfall(flows({ sales: 1_000_000, purchases: 1_500_000, expenses: 79_585.79, collected: 500_000 }))).toBe(1_079_586);
@@ -96,6 +116,19 @@ describe('barTillBreakdown', () => {
     ]);
     // The till is floored to whole sums: the fraction of a sum is no difference.
     expect(Math.floor(total(lines))).toBe(6_241_114);
+  });
+
+  it('starts with what was carried over, and leaves it out when nothing was', () => {
+    // Square on 25 Dec 2026: a till short by 1 079 586 without the 9 186 487 carried over from November.
+    const square = flows({ carriedIn: 9_186_487, sales: 1_000_000, purchases: 2_079_586 });
+    const lines = barTillBreakdown(square, 8_106_901);
+    expect(lines).toEqual([
+      { key: 'carriedOver', amount: 9_186_487 },
+      { key: 'sales', amount: 1_000_000 },
+      { key: 'purchases', amount: -2_079_586 },
+    ]);
+    expect(total(lines)).toBe(8_106_901);
+    expect(barTillBreakdown({ ...square, carriedIn: 0 }, 0).map((line) => line.key)).toEqual(['sales', 'purchases', 'other']);
   });
 
   it('takes every stock purchase off on its own day, counted or not: no line adds any back (225)', () => {

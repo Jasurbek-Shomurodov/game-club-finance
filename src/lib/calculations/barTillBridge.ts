@@ -13,8 +13,9 @@ import { BAR_BALANCE_START, barMoneyTaken, type CollectedMoneyMove } from './col
  *     = sales - stock bought (from 2 July 2026) - the bar expenses bar money
  *       paid (collected bar money's included) - the bar's net reserve moves
  *       on their entry date (get_reserve_moves, 162)
- *   bar till on a day (204, 225, 230; flows from get_bar_till_breakdown)
- *     = the running sum from 1 December 2026 of sales - stock bought not paid from
+ *   bar till on a day (204, 225, 230, 234; flows from get_bar_till_breakdown)
+ *     = what the club carried over from November 2026 (234) and the running
+ *       sum from 1 December 2026 of sales - stock bought not paid from
  *       collected, on its own day - bar expenses not paid from the reserve or
  *       collected - bar reserve moves not from collected, on their entry date
  *       - owner bar withdrawals before 4 December 2026 - bar collections,
@@ -32,11 +33,14 @@ import { BAR_BALANCE_START, barMoneyTaken, type CollectedMoneyMove } from './col
  *   carriedIn            the till's running sum through the day before the period
  *   + periodLeft         the period's bar left, the figure shown beside the till
  *   + beforeTillStart    minus the period's part before 1 December 2026 (the till has none)
+ *   + carriedOver        the money carried over into the till's first day (234), for a period
+ *                        that starts on or before it (a later one has it in carriedIn)
  *   + collectedPaid      what collected bar money paid in the period (stock, bar
  *                        expenses, reserve deposits): the period takes it off, the till never held it
  *   + withdrawals        owner bar withdrawals from before 4 December 2026 in the period (negative)
  *   + collected          bar cash collected in the period (negative)
  *   + afterPeriod        the till's movement after the period, when it ended before today
+ *                        (not the money carried over, which has its own line)
  *   + datedAfterToday    entries dated after today inside a period that runs past it (negative)
  *   + other              the till's floor at zero and its cap by later days, one sum or more
  *   = tillNow
@@ -58,6 +62,8 @@ export type BarTillBridgeKey =
   | 'carriedIn'
   | 'periodLeft'
   | 'beforeTillStart'
+  /** Carried over into the till's first day; not `carriedIn`, which is all the till held before a later period. */
+  | 'carriedOver'
   | 'collectedPaid'
   | 'withdrawals'
   /** `withdrawals` as a member who cannot open Owner Profit sees it (`foldOwnerWithdrawals`). */
@@ -135,7 +141,7 @@ export function barSummaryInTill(input: DatedBarSummaryInput): BarSummary | unde
   });
 }
 
-const ZERO_FLOWS: BarTillFlows = { sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
+const ZERO_FLOWS: BarTillFlows = { carriedIn: 0, sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
 
 /** Whole tiyin, so the lines add up exactly. */
 const toTiyin = (amount: number) => Math.round(amount * 100);
@@ -183,6 +189,9 @@ export function buildBarTillBridge(input: BarTillBridgeInput): BarTillBridgeLine
   const withdrawals = end.withdrawals - before.withdrawals;
   const collected = barMoneyTaken(input.collectedMoves, { from: tillFrom, to });
 
+  // The till's first day brings the carried money in, so it is one amount in every read from that day on.
+  const carriedOver = now.carriedIn - before.carriedIn;
+
   // Both rules count the same sales, stock, expenses and reserve moves, less what collected money paid,
   // and what the till gave is what was collected.
   const misses = [
@@ -190,10 +199,12 @@ export function buildBarTillBridge(input: BarTillBridgeInput): BarTillBridgeLine
     inTill.purchases + inTill.paidByBar - purchases - expenses - collectedSpent,
     inTill.reserveNet - reserve - collectedReserve,
     end.collected - before.collected - collected,
+    to >= BAR_BALANCE_START ? now.carriedIn - end.carriedIn : 0,
+    from > BAR_BALANCE_START ? carriedOver : 0,
   ];
   if (misses.some((miss) => Math.abs(miss) > SHARED_TOLERANCE)) return null;
 
-  const after = barTillRunningSum(now) - barTillRunningSum(end);
+  const after = barTillRunningSum(now) - barTillRunningSum(end) - (now.carriedIn - end.carriedIn);
   const carriedIn: Line = { key: 'carriedIn', tiyin: toTiyin(barTillRunningSum(before)), date: from };
   const afterLine: Line = to < today
     ? { key: 'afterPeriod', tiyin: toTiyin(after), date: to }
@@ -202,6 +213,7 @@ export function buildBarTillBridge(input: BarTillBridgeInput): BarTillBridgeLine
   const middle: Line[] = [
     carriedIn,
     { key: 'beforeTillStart', tiyin: toTiyin(inTill.moneyLeft - period.moneyLeft), date: BAR_BALANCE_START },
+    { key: 'carriedOver', tiyin: toTiyin(carriedOver) },
     { key: 'collectedPaid', tiyin: toTiyin(collectedSpent + collectedReserve) },
     { key: 'withdrawals', tiyin: -toTiyin(withdrawals) },
     { key: 'collected', tiyin: -toTiyin(collected) },

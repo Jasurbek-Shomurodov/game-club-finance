@@ -15,6 +15,7 @@ import {
   Money,
   SectionHeading,
   Skeleton,
+  TextLink,
   toneClasses,
 } from '@/components/PresentationFoundation';
 import {
@@ -26,9 +27,9 @@ import {
 } from '@/lib/calculations/barTillBreakdown';
 import type { BarBridgeLine } from '@/lib/calculations/barSummary';
 import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
-import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
-import { capitalizeFirst, formatDateOnly } from '@/lib/formatters';
-import { barBridgeLinks, barTillBridgeLinks, collectedHref, ownerProfitHref, type DateRange } from '@/lib/detailLinks';
+import { BAR_BALANCE_START, BAR_CARRIED_FROM_MONTH } from '@/lib/calculations/collectedMoney';
+import { capitalizeFirst, formatDateOnly, formatYearMonth } from '@/lib/formatters';
+import { barBridgeLinks, barTillBridgeLinks, collectedHref, ownerProfitHistoryHref, ownerProfitHref, type DateRange } from '@/lib/detailLinks';
 import { canAccessPath } from '@/lib/permissions';
 import { useClub } from '@/components/layout/DashboardShell';
 import { createClient } from '@/lib/supabase/client';
@@ -66,7 +67,7 @@ export interface BarTillBreakdownModalProps {
  * Reports' "Bar money now" tapped (REP-R88): first the card's own figures
  * (collected, in the till, together), then the picked period's "From bar left
  * for {period} to the till now" (REP-R95) and how the bar till is made, from
- * `BAR_BALANCE_START` through today, line by line, both ending in the card's
+ * what was carried over into `BAR_BALANCE_START` (REP-R97) through today, line by line, both ending in the card's
  * till, below zero when it is short; then the picked period's "From profit to money left"
  * (REP-R94), ending in its bar money left, which opens its bar money details.
  * Both bridges come from one `loadBarSummary` read when the dialog opens.
@@ -128,6 +129,7 @@ function BarTillBreakdownDialog({ clubId, today, now, range, periodLabel, period
         tillBridge={tillBridge}
         tillBridgeLinks={tillBridge ? barTillBridgeLinks(range, { canOpen }) : {}}
         ownerWithdrawals={canOpen(ownerProfitHref())}
+        carriedOverHref={canOpen(ownerProfitHistoryHref()) ? ownerProfitHistoryHref() : undefined}
       />
     </Modal>
   );
@@ -159,10 +161,12 @@ export interface BarTillBreakdownViewProps {
   tillBridgeLinks?: ReturnType<typeof barTillBridgeLinks>;
   /** The member may open Owner Profit: the owner's withdrawals keep their name in the bridge to the till. */
   ownerWithdrawals?: boolean;
+  /** Owner Profit's history, where the money carried over is listed; undefined for a member who may not open it: the line is then plain. */
+  carriedOverHref?: string;
 }
 
 /** The dialog's body: the card's figures, how the till is made, then the period's own bar money with its links. */
-export function BarTillBreakdownView({ loading, failed, onRetry, flows, now, today, periodLabel, periodLeft, periodHref, bridge = null, bridgeLoading = false, bridgeLinks = {}, tillBridge = null, tillBridgeLinks = {}, ownerWithdrawals = false }: BarTillBreakdownViewProps) {
+export function BarTillBreakdownView({ loading, failed, onRetry, flows, now, today, periodLabel, periodLeft, periodHref, bridge = null, bridgeLoading = false, bridgeLinks = {}, tillBridge = null, tillBridgeLinks = {}, ownerWithdrawals = false, carriedOverHref }: BarTillBreakdownViewProps) {
   const tb = useTranslations('bar');
   const t = useTranslations('reports');
   const tc = useTranslations('common');
@@ -179,6 +183,10 @@ export function BarTillBreakdownView({ loading, failed, onRetry, flows, now, tod
 
   const label = (line: BarTillLine): ReactNode => {
     switch (line.key) {
+      case 'carriedOver': {
+        const name = capitalizeFirst(tb('carriedOver', { month: formatYearMonth(BAR_CARRIED_FROM_MONTH, locale) }), locale);
+        return carriedOverHref ? <TextLink href={carriedOverHref}>{name}</TextLink> : name;
+      }
       case 'withdrawals':
         return t('barTill.withdrawals', { date: formatDateOnly(BAR_WITHDRAWALS_FROM_TILL_BEFORE, locale) });
       case 'reserve':

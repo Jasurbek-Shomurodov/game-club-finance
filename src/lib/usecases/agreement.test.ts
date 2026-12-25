@@ -110,7 +110,8 @@ import { BUSINESS_DATE, MONTH, OWNER_TELEGRAM_ID, RANGE, startAgreementClub, typ
  * Analysis (`fetchAnalysisLedgers`, `buildFinancialAnalysis`) among them, its
  * bridge from profit to money left, and its bridge from the month's bar left to
  * the till now, ending in Reports' card; and bar money taken in the month, on
- * the Collected page's bar card and in its own summary.
+ * the Collected page's bar card and in its own summary. Last, bar profit
+ * carried over from November (234): in every bar till and in no other figure.
  * A page's own rendering is not run.
  *
  * The club and its December are in __tests__/agreementClub.ts; one of its
@@ -1344,5 +1345,70 @@ describe('the bar: one use case, three figures (docs/plans/one-bar-use-case.md)'
       { key: 'stockNotSold', amount: -72_999.91 },
       { key: 'moneyLeft', amount: 144_000.1 },
     ]);
+  });
+});
+
+// Last in the file: it writes to the club, after every surface above was read.
+describe('bar profit carried over from November is in the bar till on every surface, and in nothing else (234)', () => {
+  const CARRIED = 700_000;
+
+  it('moves every till and the lines that explain it by the carried sum', async () => {
+    const { member, service, clubId } = club;
+    const { error } = await service.from('owner_profit_carryovers').insert({
+      club_id: clubId, from_month: '2026-11-01', source: 'bar', payment_method: null, amount: CARRIED, created_by: (await member.auth.getUser()).data.user!.id,
+    });
+    expect(error).toBeNull();
+    const till = s.reportsBarTill! + CARRIED;
+    const [balances, reads, barTillNow, sources, bar, january, barFlows, money, collected, dashboard] = await Promise.all([
+      fetchCollectionBalances(member, clubId, BUSINESS_DATE),
+      readMoneyWhereabouts(member, clubId, { period: RANGE, businessToday: BUSINESS_DATE, reserve: true }),
+      loadBarTillNow(member, clubId, BUSINESS_DATE),
+      loadMoneySourceHoldings(member, clubId, BUSINESS_DATE, { isOwner: true }),
+      loadBarSummary(member, clubId, RANGE, BUSINESS_DATE),
+      loadBarSummary(member, clubId, JANUARY, JANUARY_TODAY),
+      fetchBarTillBreakdown(member, clubId, BUSINESS_DATE),
+      loadMoneyReport(member, clubId, RANGE, { dollarAmounts: true, collectedPaid: true, debtsWritten: true })
+        .then((report) => withMoneyReportAuthors(member, clubId, RANGE, report)),
+      loadCollectedMoney(member, clubId, RANGE),
+      loadBarTillBridge(member, clubId, { range: RANGE, period: s.dashboardData.bar, tillNow: till }, BUSINESS_DATE),
+    ]);
+    const whereabouts = buildPeriodMoneyWhereabouts({
+      period: RANGE, businessToday: BUSINESS_DATE, periodMethods: money.report.paymentMethods, periodCollectedMoves: money.ledgers.collectedMoves,
+      tillBalance: reads.tillBalance, barTillOnDay: reads.barTillOnBalanceDay, barCollectedOnDay: reads.barCollectedOnBalanceDay,
+    });
+    expect({
+      reportsBarMoneyNow: reads.barMoneyNow!.till,
+      reportsWithTheAdmin: whereabouts.till.bar,
+      barMoneyDetailsAndDashboard: barTillNow,
+      collectFormHolds: balances!.bar.shownTill,
+      salaryForm: moneySourceHeld('bar', 'cash', sources.holdings, { barTill: true }),
+      barSummaryAndCollectedPage: bar.tillNow,
+      januaryTill: january.tillNow,
+    }).toEqual({
+      reportsBarMoneyNow: till, reportsWithTheAdmin: till, barMoneyDetailsAndDashboard: till, collectFormHolds: till, salaryForm: till,
+      barSummaryAndCollectedPage: till, januaryTill: till,
+    });
+    // What can be collected moves by the same sum (B2 stays the only difference).
+    expect(balances!.bar.till).toBe(s.balances.bar.till + CARRIED);
+
+    expect(barTillBreakdown(barFlows!, till)).toEqual([{ key: 'carriedOver', amount: CARRIED }, ...s.barTillLines]);
+    expect(bar.tillBridge).toEqual([
+      { key: 'periodLeft', amount: 144_000.1 },
+      { key: 'carriedOver', amount: CARRIED },
+      { key: 'collected', amount: -100_000 },
+      { key: 'tillNow', amount: till },
+    ]);
+    expect(dashboard).toEqual(bar.tillBridge);
+    // January has it inside what was in the till before it.
+    expect(january.tillBridge!.map((line) => line.key)).toEqual(['carriedIn', 'periodLeft', 'tillNow']);
+
+    // Not sales, not bar left, not collected, not Game Club money.
+    expect(bar.period).toEqual(s.bar.period);
+    expect(bar.taken).toBe(s.bar.taken);
+    expect(money.report).toEqual(s.reports);
+    expect(buildCollectedView(collected.moves, { range: RANGE, businessToday: BUSINESS_DATE })).toEqual(s.collectedPage);
+    expect(reads.barMoneyNow!.collected).toBe(s.reportsBarMoney.collected);
+    expect({ ...balances, bar: null }).toEqual({ ...s.balances, bar: null });
+    expect(whereabouts.till.gameClub).toBe(s.reportsWhereabouts.till.gameClub);
   });
 });

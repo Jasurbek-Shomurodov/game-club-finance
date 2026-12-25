@@ -70,6 +70,8 @@ const till = (date: string) => balances(date).then((bar) => Number(bar.shown_til
 describe('get_bar_till_breakdown (217)', () => {
   it('sums the bar till\'s flows from 2026-12-01 through the day', async () => {
     expect(await breakdown('2026-12-12')).toEqual({
+      // Nothing carried over from November (234).
+      carried_in: 0,
       sales: 950_000,
       purchases: 257_000,
       purchases_uncounted: 7_000,

@@ -75,11 +75,24 @@ describe('BarTillBridge', () => {
     }
   });
 
+  it('names the month the money was carried over from in the language\'s own words, linked only when there is a link', () => {
+    const lines: BarTillBridgeLine[] = [{ key: 'periodLeft', amount: 5 }, { key: 'carriedOver', amount: 700_000 }, { key: 'tillNow', amount: 700_005 }];
+    for (const [messages, locale, label] of [
+      [en, 'en', 'Carried over from November 2026'], [ru, 'ru', 'Перенесённый остаток за ноябрь 2026'], [uz, 'uz', 'Noyabr 2026 dan o‘tkazilgan'],
+    ] as const) {
+      const plain = render(<BarTillBridge lines={lines} period="X" />, messages as typeof en, locale);
+      expect(text(plain)).toContain(`${label} +${formatCurrency(700_000)}`);
+      expect(plain).not.toContain('href=');
+    }
+    expect(render(<BarTillBridge lines={lines} period="X" links={{ carriedOver: '/money-taken/history' }} />)).toContain('href="/money-taken/history"');
+  });
+
   it('names every line, in every language', () => {
     const every: BarTillBridgeLine[] = [
       { key: 'carriedIn', amount: 1, date: '2026-12-01' },
       { key: 'periodLeft', amount: 2 },
       { key: 'beforeTillStart', amount: -3, date: '2026-12-01' },
+      { key: 'carriedOver', amount: 5 },
       { key: 'collectedPaid', amount: 4 },
       { key: 'withdrawals', amount: -7 },
       { key: 'collected', amount: -8 },

@@ -7,6 +7,7 @@ import { formatCurrency } from '@/lib/formatters';
 import { BarTillBreakdownView, type BarTillBreakdownViewProps } from './BarTillBreakdownModal';
 
 const square: BarTillFlows = {
+  carriedIn: 0,
   sales: 82_480_000,
   purchases: 66_527_438.79,
   expenses: 5_182_900,
@@ -188,6 +189,19 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain('Adjustment');
     expect(shown).toContain('Collected from the bar');
     expect(html).toContain('href="/collected?from=2026-12-01&amp;to=2026-12-12"');
+  });
+
+  it('starts the list with the money carried over, linked to Owner Profit\'s history for a member who may open it', () => {
+    const carried = { flows: { ...square, carriedIn: 500_000 }, now: { till: 6_741_114, collected: 0, shortfall: 0 } };
+    const plain = render(carried);
+    const list = text(plain).split('Since 1 December 2026')[1];
+    expect(list).toContain(`Carried over from November 2026 +${formatCurrency(500_000)}`);
+    expect(list.indexOf('Carried over from November 2026')).toBeLessThan(list.indexOf('Bar sales'));
+    expect(list).not.toContain('Adjustment');
+    expect(plain).not.toContain('href="/money-taken');
+    expect(render({ ...carried, carriedOverHref: '/money-taken/history' })).toContain('href="/money-taken/history"');
+    // Nothing carried, no line.
+    expect(text(render({ carriedOverHref: '/money-taken/history' }))).not.toContain('Carried over from');
   });
 
   it('shows the difference the flows do not explain', () => {

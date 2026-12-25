@@ -169,8 +169,9 @@ export function barBridgeLinks(
  * What each line of the bridge from a period's bar left to the till now opens
  * (`buildBarTillBridge`): the period's bar left its bar money details (unless
  * `periodLeft: false`, on that page itself), what collected money paid and what
- * was collected the collected money ledger of the period, and the owner's
- * withdrawals Owner Profit. What was in the till before, the till now, the
+ * was collected the collected money ledger of the period, the owner's
+ * withdrawals Owner Profit and the money carried over its history tab, where
+ * the move is listed. What was in the till before, the till now, the
  * period before the till began, what moved after the period, "other" and
  * "other money taken" stay plain; so does a line whose page the member may not
  * open (`canOpen(path)`). A member who cannot open Owner Profit sees the
@@ -186,6 +187,7 @@ export function barTillBridgeLinks(
     collectedPaid: collected,
     collected,
     withdrawals: ownerProfitHref(),
+    carriedOver: ownerProfitHistoryHref(),
   };
   return Object.fromEntries(
     Object.entries(candidates).filter(([, href]) => href && canOpen(href.split('?')[0])),

@@ -162,7 +162,7 @@ The bar has three figures, each with one definition and one home
 bar profit           = sales - cost of goods sold - bar expenses (every one paid from bar money)
 bar left for period  = sales - stock bought (from 2026-07-02) - expenses the bar paid
                        - the bar's net deposits into the reserve
-in the bar till now  = get_collection_balances(club, today).bar.shown_till   -- since 2026-12-01, not the period
+in the bar till now  = get_collection_balances(club, today).bar.shown_till   -- since 2026-12-01 and what was carried into it, not the period
 ```
 
 Reports' "Bar money now" card (REP-R96, `loadBarMoneyNow`) is not a fourth
@@ -212,7 +212,8 @@ page already has (the Dashboard's `data.bar`, the bar money details'
 which returns it as `tillBridge`) and "In the bar till now" as `loadBarTillNow`
 read it. The till line stays its own read (one RPC, never throws, independent
 of the period), so a failed period or bridge read never hides it. The bridge
-reads the till rule (204, 217, 225, 230: a running sum from 2026-12-01 of
+reads the till rule (204, 217, 225, 230, 234: what the club carried over from
+November, then a running sum from 2026-12-01 of
 sales, minus stock bought not paid from collected money, each
 purchase on its own day, counted or not, minus bar expenses not paid by the
 reserve, dollars or collected money, minus bar reserve moves not from
@@ -226,6 +227,7 @@ period, the period's end (when before today) and today, and
 in the till before the period            carriedIn (the running sum, before floor and cap)
 + bar left for the period                periodLeft
 + the period's part before 2026-12-01    beforeTillStart (the till never counted it)
++ carried over into 2026-12-01           carriedOver (234; a period that starts later has it in carriedIn)
 + what collected money paid              collectedPaid (expenses, stock, reserve deposits)
 - taken by the owner from the till       withdrawals ("other money taken" for a member who cannot open /money-taken)
 - collected from the bar till            collected
@@ -300,7 +302,9 @@ reported earnings and withdrawn totals (including salary KPI on owner
 withdrawals) are unchanged, while `available` becomes
 `earned + carried in - carried out - withdrawn`
 (`applyOwnerProfitCarryovers`). `delete_owner_profit_carryover` refuses when the
-next month has already withdrawn or moved that money.
+next month has already withdrawn or moved that money, and, for bar profit
+carried into December 2026, when the bar till already collected or spent its
+cash (234, "Collected money" below).
 
 Migration 218 lets the owner say where a withdrawal physically comes from
 (`ownerWithdrawalPools.ts`):
@@ -634,13 +638,16 @@ Club money, the bar till and bar collected never start again on the 1st
 (`BAR_BALANCE_START` in `collectedMoney.ts`; migration 230, the owner's
 decision of 23 Dec 2026, "from the december 1 let's do the calculation for all
 bar money"; 219 had started it on 2026-07-01). What the bar took in or paid
-before that day is in neither balance, for every club. A month's own figures
+before that day is in neither balance, for every club, except the bar profit an
+owner carried from November into December, which the till opens with (migration
+234, the owner, 25 Dec 2026: "yes do it for all branches not only one"). A month's own figures
 (bar left, bar profit, owner profit) still count every month, with stock
 purchases from 2026-07-02 (`STOCK_PURCHASE_DEDUCTION_START_DATE`), so the bar
 till does not equal owner profit's bar money left:
 
 ```text
-bar till(day)      = sum from 2026-12-01 through day of
+bar till(day)      = bar profit carried into 2026-12 (owner_profit_carryovers: source 'bar', to_month 2026-12-01)
+                     + sum from 2026-12-01 through day of
                        bar sales - stock bought (not paid from collected)
                        - bar expenses (not from the reserve, not from collected)
                        - bar reserve deposits + returns (not from collected, by entry_date)
@@ -659,7 +666,13 @@ owner took bar cash straight out of the bar. From 2026-12-04 a bar withdrawal
 is only an accounting record of profit, as on the Game Club side (withdrawals
 never touch a Game Club till): the cash leaves through a collection, and
 counting the withdrawal too would take it out twice.
-Carryovers move no cash and are ignored. The till is therefore no longer one
+Any other carryover (into a later month, or the Game Club's) moves no cash and
+is ignored: the running balance already holds that money. The one into December
+2026 is cash in the till, never sales, bar left, collected money or a day's own
+bar money; a collection or a day's close may take it. Undoing it
+(`delete_owner_profit_carryover`) is refused when the till without it would be
+below zero on any day (`method_daily_lowest_balance`, under the lock a
+collection takes). The till is therefore no longer one
 month's bar money left: bar money left (Reports, monthly), owner profit, KPI
 and withdrawal limits are unchanged and read none of this. Collected bar money
 is never dated before 2026-12-01 (check constraints, 230, beside the

@@ -5,7 +5,8 @@
  * till's own flows from the day it starts (`BAR_BALANCE_START`, 1 December
  * 2026) through today, ending in the till's figure:
  *
- *   bar till = bar sales
+ *   bar till = what the club carried over into that day's month (234)
+ *            + bar sales
  *            - stock purchases not paid from collected, each on its own day
  *              (counted day or not, 225; only a collection's cap adds back
  *              the ones after the last counted day, 205)
@@ -14,8 +15,8 @@
  *            - owner bar withdrawals from before collecting (204's cutoff)
  *            - bar collections
  *
- * The flows come from get_bar_till_breakdown (217, 230), which reads them as
- * the till does (204, 225, 230). The till is also floored at zero and capped by later
+ * The flows come from get_bar_till_breakdown (217, 230, 234), which reads them as
+ * the till does (204, 225, 230, 234). The till is also floored at zero and capped by later
  * days, so whatever the lines do not explain shows on an `other` line of its
  * own: the lines always add up to the till shown. When more was spent than the
  * till had, the sum below zero is the shortfall (`barTillShortfall`), and the
@@ -34,6 +35,12 @@ export const BAR_WITHDRAWALS_FROM_TILL_BEFORE = '2026-12-04';
  * every amount positive as taken.
  */
 export interface BarTillFlows {
+  /**
+   * Bar profit the owner carried over into the month the till starts in
+   * (`BAR_CARRIED_FROM_MONTH`'s, 234): cash in the till from its first day. 0
+   * when nothing was carried, on a day before the start and before migration 234.
+   */
+  carriedIn: number;
   sales: number;
   purchases: number;
   expenses: number;
@@ -44,6 +51,7 @@ export interface BarTillFlows {
 }
 
 export type BarTillLineKey =
+  | 'carriedOver'
   | 'sales'
   | 'purchases'
   | 'expenses'
@@ -72,6 +80,7 @@ export function parseBarTillFlows(value: unknown): BarTillFlows | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   return {
+    carriedIn: amount(row.carried_in),
     sales: amount(row.sales),
     purchases: amount(row.purchases),
     expenses: amount(row.expenses),
@@ -83,7 +92,7 @@ export function parseBarTillFlows(value: unknown): BarTillFlows | null {
 
 /** The till's running sum, before its floor and cap: what its flows leave in it through a day, below zero when more went out than came in. */
 export function barTillRunningSum(flows: BarTillFlows): number {
-  return flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
+  return flows.carriedIn + flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
 }
 
 /**
@@ -128,7 +137,8 @@ export function barMoneyNowFigures({ till, collected, shortfall }: {
 
 /**
  * The breakdown's lines in order, each signed, ending at `till` (below zero
- * for a till that is short, `barMoneyNowFigures().tillEnd`). Bar sales
+ * for a till that is short, `barMoneyNowFigures().tillEnd`). What was carried
+ * over comes first. Bar sales
  * always show; any other line that is zero is left out. `other` is the part
  * of `till` the flows do not explain (the floor at zero and later days' cap),
  * shown only when it is a whole sum or more: the till is floored to whole
@@ -136,6 +146,7 @@ export function barMoneyNowFigures({ till, collected, shortfall }: {
  */
 export function barTillBreakdown(flows: BarTillFlows, till: number): BarTillLine[] {
   const lines: BarTillLine[] = [
+    { key: 'carriedOver', amount: flows.carriedIn },
     { key: 'sales', amount: flows.sales },
     { key: 'purchases', amount: -flows.purchases },
     { key: 'expenses', amount: -flows.expenses },

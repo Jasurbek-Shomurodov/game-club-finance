@@ -285,7 +285,9 @@ take their bar figures from it. `src/lib/usecases/bar.ts` (`loadBarSummary`,
 `loadBarTillNow`) loads a period's summary, the bar money taken in it and "In the bar till now"
 (re-exported from `moneyWhereabouts.ts` for Reports' reads); `loadBarMoneyNow`
 gives Reports' "Bar money now" the till, collected bar money and, only when the
-till shows 0, how much it is short by.
+till shows 0, how much it is short by. The till opens with the bar profit
+carried over from November 2026 (migration 234, `BarTillFlows.carriedIn`), a
+line of its own in the breakdown and in the bridge to the till now.
 
 **Money details.** `src/lib/repositories/moneyDetails.ts` reads the rows
 behind Game Club money and Bar money details (`get_finance_report_snapshot`

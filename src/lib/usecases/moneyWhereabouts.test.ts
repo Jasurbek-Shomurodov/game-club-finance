@@ -41,7 +41,7 @@ vi.mock('./reserve', () => ({ loadReserveSumsOn: reads.reserveSums }));
 const db = {} as SupabaseClient;
 const CLUB = 'club-1';
 const TODAY = '2026-12-13';
-const NO_FLOWS = { sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
+const NO_FLOWS = { carriedIn: 0, sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
 
 const balances = (barTill: number, barCollected: number, monthSales = 0): CollectionBalances => ({
   cash: { till: 10, collected: 20 },

@@ -58,7 +58,7 @@ const ROWS = {
 const MOVES = [{ date: '2027-01-06', source: 'bar' as const, method: null, amount: 100_000 }];
 
 const flows = (overrides: Partial<BarTillFlows> = {}): BarTillFlows => ({
-  sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, ...overrides,
+  carriedIn: 0, sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, ...overrides,
 });
 /** The till's flows through 31 December and through today: January's sales, stock and deposit, 1 500 000 collected. */
 const TILL_FLOWS: Record<string, BarTillFlows> = {
@@ -308,6 +308,12 @@ describe('loadBarMoneyNow (Reports\' "Bar money now")', () => {
     reads.flows.mockResolvedValue(flows({ sales: 1_000_000, purchases: 2_079_585.79 }));
     expect(await loadBarMoneyNow(db, CLUB, TODAY)).toEqual({ till: 0, collected: 3_117_348, shortfall: 1_079_586 });
     expect(reads.flows.mock.calls).toEqual([[db, CLUB, TODAY]]);
+  });
+
+  it('is short only by what the money carried over does not cover', async () => {
+    reads.balances.mockResolvedValue(held(0, 0));
+    reads.flows.mockResolvedValue(flows({ carriedIn: 1_000_000, sales: 1_000_000, purchases: 2_079_585.79 }));
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toMatchObject({ till: 0, shortfall: 79_586 });
   });
 
   it('has no shortfall when the till is 0 only because of later-dated entries', async () => {

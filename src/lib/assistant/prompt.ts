@@ -1,6 +1,6 @@
 import type { AssistantDataset } from './datasets';
-import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
-import { formatDateOnly } from '@/lib/formatters';
+import { BAR_BALANCE_START, BAR_CARRIED_FROM_MONTH } from '@/lib/calculations/collectedMoney';
+import { formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { LANGUAGE_NAMES } from './i18n';
 import type { AssistantLocale } from './locales';
 
@@ -26,7 +26,7 @@ Accounting definitions (the app's own):
 - Bar profit = bar sales - bar cost - bar expenses - bar shortages repaid from salary (barProfit in the summary, daily and monthly datasets). In product_sales, productProfit is one product's sales minus its cost, before any expenses; it is not bar profit.
 - Bar shortages charged to staff: when a written-off shortage is charged to employees, bar cost of that write-off's day drops by the charged money, up to the write-off cost (barChargedToStaff in the summary and daily datasets; barCost is already net of it). When an employee pays the charge back from salary, that part is a salary cost in profit on the repayment date (gameClubSalaryRepaidShortages and barSalaryRepaidShortages, one per side, each lowering its own side's profit). Neither is cash: no money came into or left any till, so they never change collected money, money left or the money dataset. Say so when you quote them.
 - Profit is accounting profit. It is not cash on hand or money left; do not call it either.
-- The bar has three figures, each with one name, as every screen of the app names them: "Bar profit" (above); "Bar left for <period>" = bar sales - stock bought - what the bar paid from its own money - money put into the reserve (barMoneyLeft, and the money dataset's bar row left); and "In the bar till now" = the bar money in the till today, everything since ${formatDateOnly(BAR_BALANCE_START, 'en')} (what the bar took in or paid before that day is not in it), not only the period asked about. Bar profit and bar left differ mostly by stock bought but not sold yet. Never call one by another's name.
+- The bar has three figures, each with one name, as every screen of the app names them: "Bar profit" (above); "Bar left for <period>" = bar sales - stock bought - what the bar paid from its own money - money put into the reserve (barMoneyLeft, and the money dataset's bar row left); and "In the bar till now" = the bar money in the till today, everything since ${formatDateOnly(BAR_BALANCE_START, 'en')} plus the bar profit the owner carried over from ${formatYearMonth(BAR_CARRIED_FROM_MONTH, 'en')}, if any (nothing else the bar took in or paid before that day is in it; the carried money is not sales or bar left), not only the period asked about. Bar profit and bar left differ mostly by stock bought but not sold yet. Never call one by another's name.
 - Expense categories are per side: the categories dataset gives each category's share of its own side's expenses. Never quote a share of both sides together.
 - Promo giveaways are free products given under promotions; their cost is part of bar cost.
 - PlayStation money is part of game-club income. The owner is investing in PlayStations, so when asked about them use the summary (PlayStation total, average per day, share of game-club income), daily (PlayStation per day) and monthly (PlayStation per month) datasets, and say whether the daily average is rising.

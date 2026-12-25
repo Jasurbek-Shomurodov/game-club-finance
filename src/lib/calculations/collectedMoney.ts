@@ -21,6 +21,7 @@
  * they are one running balance from `BAR_BALANCE_START`.
  */
 
+import { previousYearMonth } from '@/lib/utils';
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 
 /** The Game Club payment methods collected money holds. */
@@ -38,10 +39,18 @@ export type CollectedLine = CollectedMethod | typeof BAR_LINE;
  * calculation for all bar money" (219 started them on 1 July). From it they
  * are one running balance, never reset on the 1st; Game Club money still
  * starts each month at zero. What the bar took in and paid before it is in no
- * till, while every period's own bar figures (sales, stock bought, bar profit,
+ * till, except what the owner carried over into that month
+ * (`BAR_CARRIED_FROM_MONTH`), which the till holds from this day on; while every period's own bar figures (sales, stock bought, bar profit,
  * bar left) count it as before.
  */
 export const BAR_BALANCE_START = '2026-12-01';
+
+/**
+ * The month whose carried-over bar profit the till opens with (234, the
+ * owner's decision of 25 Dec 2026): the one before `BAR_BALANCE_START`. A
+ * later month's carryover moves nothing, the till holds that money already.
+ */
+export const BAR_CARRIED_FROM_MONTH = previousYearMonth(BAR_BALANCE_START.slice(0, 7));
 
 /**
  * The first day bar money can be collected: a bar collection, and anything

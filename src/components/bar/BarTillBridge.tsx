@@ -9,8 +9,8 @@ import {
   toneClasses,
 } from '@/components/PresentationFoundation';
 import { foldOwnerWithdrawals, type BarTillBridgeKey, type BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
-import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
-import { capitalizeFirst, formatCurrency, formatDateOnly } from '@/lib/formatters';
+import { BAR_BALANCE_START, BAR_CARRIED_FROM_MONTH } from '@/lib/calculations/collectedMoney';
+import { capitalizeFirst, formatCurrency, formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { BarBridgeSkeleton } from './BarBridge';
 import { TillShort } from './TillShort';
@@ -64,6 +64,8 @@ export function BarTillBridge({ lines: given, period, links = {}, ownerWithdrawa
       case 'beforeTillStart':
       case 'afterPeriod':
         return t(`tillBridge.${line.key}`, { date: date(line) });
+      case 'carriedOver':
+        return capitalizeFirst(t('carriedOver', { month: formatYearMonth(BAR_CARRIED_FROM_MONTH, locale) }), locale);
       default:
         return t(`tillBridge.${line.key}`);
     }

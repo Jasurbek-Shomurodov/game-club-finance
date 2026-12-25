@@ -29,6 +29,7 @@ describe('ASSISTANT_SYSTEM_PROMPT', () => {
 
   it('names the day the bar till counts from (230)', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('everything since 1 December 2026');
+    expect(ASSISTANT_SYSTEM_PROMPT).toContain('plus the bar profit the owner carried over from November 2026');
   });
 
   it('says the money dataset counts only expenses that left the till', () => {

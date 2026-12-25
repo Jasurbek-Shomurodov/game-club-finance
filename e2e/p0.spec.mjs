@@ -1772,6 +1772,48 @@ test('REP-019 closing a day names and collects the Game Club money and the bar\'
   await expect(whereabouts).toContainText(uzs(expected.gameClubMoneyLeft));
 });
 
+test('REP-020 bar profit carried over from November is in the bar till, named on its own line, and a closed day collects it', async ({ page }) => {
+  const carried = 500_000;
+  const barLeft = expected.barSales - expected.stockPurchaseCost; // 48 000
+  const barTill = barLeft + carried; // 548 000
+  // Only the app's RPC writes this ledger, against November's profit, which the fixture's club does not have: the row itself.
+  const insert = await fetch(`${supabaseUrl}/rest/v1/owner_profit_carryovers`, {
+    method: 'POST', headers: { 'content-type': 'application/json', prefer: 'return=representation', apikey: serviceKey, authorization: `Bearer ${serviceKey}` },
+    body: JSON.stringify({ club_id: clubs.arcade.id, from_month: '2026-11-01', source: 'bar', amount: carried, created_by: accounts.owner.id }),
+  });
+  expect(insert.status).toBe(201);
+  const [{ id: carryoverId }] = await insert.json();
+
+  // From 1 December 2026, so the period has the till's first day in it whatever month the test runs in.
+  await page.goto(`/reports?from=2026-12-01&to=${today}`);
+  const barMoneyNow = page.getByRole('button', { name: /^Bar money now/ });
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: 0 UZSIn the till: ${uzs(barTill)} UZS`);
+  await barMoneyNow.click();
+  const barMoney = page.getByRole('dialog', { name: 'Bar money now' });
+  await expect(barMoney).toContainText('with any money carried over to that day');
+  // The bridge: the period's bar left without it, then the carried money, then the till. No "Other".
+  const bridge = barMoney.getByTestId('bar-till-bridge');
+  await expect(bridge).toContainText(uzs(barLeft));
+  await expect(bridge).toContainText(`Carried over from November 2026+${uzs(carried)}`);
+  await expect(bridge).toContainText(`In the bar till now${uzs(barTill)}`);
+  await expect(barMoney).not.toContainText('never below zero');
+  // The list since the first day starts with it, and it opens Owner Profit's history.
+  await expect(barMoney).toContainText(`Carried over from November 2026+${uzs(carried)}Bar sales+${uzs(expected.barSales)}`);
+  for (const link of await barMoney.getByRole('link', { name: /^Carried over from November 2026/ }).all()) await expect(link).toHaveAttribute('href', '/money-taken/history');
+  await expect(barMoney.getByRole('link', { name: /^Carried over from November 2026/ })).toHaveCount(2);
+  await barMoney.getByRole('button', { name: 'Close' }).first().click();
+
+  // Closing the day collects the whole till, the carried cash with it; the move can then no longer be undone.
+  await page.getByRole('button', { name: /^Close the day: / }).click();
+  const closing = page.getByRole('dialog', { name: 'Close the day' });
+  await expect(closing).toContainText(`Bar (cash)${uzs(barTill)} UZS`);
+  await closing.getByRole('button', { name: 'Close the day' }).click();
+  await expect(page.getByText(/^Day closed\. Collected: /)).toContainText(`Bar ${uzs(barTill)} UZS`);
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: ${uzs(barTill)} UZSIn the till: 0 UZS`);
+  const undo = await restAs(accounts.owner, 'POST', 'rpc/delete_owner_profit_carryover', { p_club_id: clubs.arcade.id, p_carryover_id: carryoverId });
+  expect((await undo.json()).code).toBe('23514');
+});
+
 // The reserve (/reserve) is the home of everything done with reserve money: paying from it and returning it to profit.
 const month = today.slice(0, 7);
 const monthLabel = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));

@@ -2443,10 +2443,6 @@
       {
         "kind": "function",
         "signature": "public.carry_owner_profit_to_next_month(uuid,date,text,text,numeric,text)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.delete_owner_profit_carryover(uuid,uuid)"
       }
     ]
   },
@@ -6947,18 +6943,8 @@
     "probes": [
       {
         "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "d5631f37e11eb1a44f8c684f2531a227"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.bar_till_cap_balances(uuid,date)",
         "md5": "7167e05c2901e75bc6f029bfe8c030b6"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_bar_till_breakdown(uuid,date)",
-        "md5": "0f86ad6aba5b376c44689abf4ae3e572"
       }
     ]
   },
@@ -6973,5 +6959,25 @@
   {
     "file": "233_bon_aqua_still_1_5l.sql",
     "probes": []
+  },
+  {
+    "file": "234_bar_till_carried_from_november.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.delete_owner_profit_carryover(uuid,uuid)",
+        "md5": "ecc368ca5d2a18756daa3002d008eaa9"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "f514cf3ec43515b1a1c4c0589830d292"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_bar_till_breakdown(uuid,date)",
+        "md5": "2ca0b723f945b8896c4afba0326bfaaa"
+      }
+    ]
   }
 ]

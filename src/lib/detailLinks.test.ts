@@ -156,11 +156,14 @@ describe('the bar bridge lines', () => {
       collectedPaid: '/collected?from=2026-11-01&to=2026-11-30',
       collected: '/collected?from=2026-11-01&to=2026-11-30',
       withdrawals: '/money-taken',
+      // The history tab lists what was carried over.
+      carriedOver: '/money-taken/history',
     });
     const plain = barTillBridgeLinks(november, { canOpen: (path) => path !== '/collected', periodLeft: false });
-    expect(plain).toEqual({ withdrawals: '/money-taken' });
+    expect(plain).toEqual({ withdrawals: '/money-taken', carriedOver: '/money-taken/history' });
     // The owner's withdrawals open Owner Profit only for a member who may open it.
     expect(barTillBridgeLinks(november, { canOpen: (path) => path !== '/money-taken' }).withdrawals).toBeUndefined();
+    expect(barTillBridgeLinks(november, { canOpen: (path) => !path.startsWith('/money-taken') }).carriedOver).toBeUndefined();
   });
 
   it('leaves plain what the member may not open, money left on its own page, and profit over two months', () => {

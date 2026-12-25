@@ -163,7 +163,7 @@ describe('bar money counts from 1 December 2026 (230)', () => {
     expect(now).toMatchObject({ sales: 700_000, purchases: 150_000, expenses: 50_000, collected: 0 });
     const lines = barTillBreakdown(now, till);
     expect(lines.some((line) => line.key === 'other')).toBe(false);
-    expect(await flows('2026-11-30')).toEqual({ sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 });
+    expect(await flows('2026-11-30')).toEqual({ carriedIn: 0, sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 });
 
     const summary = (sales: number, purchases: number, expenses: number) => buildBarSummary({
       stockRows: [{ bar_income: sales, bar_cost: 0 }],
