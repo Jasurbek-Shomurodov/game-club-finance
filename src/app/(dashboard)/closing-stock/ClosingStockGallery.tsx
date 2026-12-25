@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Gift, Info, PackageMinus, PackagePlus } from 'lucide-react';
 import {
   Badge,
@@ -18,9 +18,11 @@ import {
 import { stockLevel, type StockRowSummary, type StockTotals } from '@/lib/calculations/stock';
 import { isReadOnlyClosingStockProduct, normalizeStockCount, type ClosingStockRowData } from '@/lib/closingStock';
 import { formatCurrency, formatNumber, formatUnitCurrency } from '@/lib/formatters';
+import { productDisplayName } from '@/lib/productNames';
 import { promotionsForProduct } from '@/lib/promotions';
 import { scrollBehavior } from '@/lib/scroll';
 import { rowStockAdjustment, writeOffKindVariant } from '@/lib/stockWriteOffs';
+import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
 import { cn } from '@/lib/utils';
 import type { Promotion } from '@/types';
 
@@ -43,6 +45,8 @@ export interface ClosingStockGalleryProps {
   showSectionHeaders: boolean;
   /** The table's row numbers, stable while filtering (CLS-R09). */
   rowNumberById: ReadonlyMap<string, number>;
+  /** The page's search, for the name a card was found by when it is not the one shown. */
+  query?: string;
   /** Totals of the rows in view, the table footer's figures (CLS-R12). */
   totals: StockTotals;
   totalCount: number;
@@ -117,6 +121,7 @@ export function ClosingStockGallery({
   sections,
   showSectionHeaders,
   rowNumberById,
+  query = '',
   totals,
   totalCount,
   rowSummary,
@@ -142,6 +147,7 @@ export function ClosingStockGallery({
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
   const tg = useTranslations('glance.stock');
+  const locale = useLocale();
 
   // Cards rise in once when the gallery arrives, not again as a search adds cards back.
   const [arriving, setArriving] = useState(true);
@@ -170,7 +176,7 @@ export function ClosingStockGallery({
 
   function productCard(row: RowData) {
     const productId = row.product.id;
-    const name = row.product.name;
+    const name = productDisplayName(row.product, locale);
     const rowReadOnly = !canSave || isReadOnlyClosingStockProduct(row.product);
     const tracksInventory = row.product.tracks_inventory !== false;
     const summary = rowSummary(row);
@@ -197,7 +203,7 @@ export function ClosingStockGallery({
       >
         <TappableSurface chevron={false} className="rounded-xl" label={t('openProduct', { name })} onClick={() => onOpenProduct(productId)}>
           <span className="relative block">
-            <ProductImage name={name} category={row.product.category} size="fill" />
+            <ProductImage name={row.product.name} category={row.product.category} size="fill" />
             {level && (
               <Badge variant={levelVariant} size="sm" className="absolute right-1.5 top-1.5 tabular-nums">
                 {tg('left', { count: formatNumber(closing) })}
@@ -208,6 +214,7 @@ export function ClosingStockGallery({
             </Badge>
           </span>
           <span className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-gray-900" title={name}>{name}</span>
+          <ProductAlsoNamed product={row.product} query={query} />
         </TappableSurface>
         <p className="mt-0.5 text-sm font-bold tabular-nums text-gray-950">
           <span className="whitespace-nowrap">{formatCurrency(row.product.sale_price)}</span>{' '}

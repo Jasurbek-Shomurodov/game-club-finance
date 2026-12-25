@@ -15,6 +15,9 @@ import {
 
 const form: ProductWriteForm = {
   name: ' Cola ',
+  name_uz: '',
+  name_ru: '',
+  name_en: '',
   category: ' Drinks ',
   sale_price: '15 000',
   cost_price: '9 000',
@@ -65,6 +68,31 @@ describe('product write payloads', () => {
   });
 });
 
+
+describe('names per language (235)', () => {
+  const named = { ...form, name_uz: ' Koka-kola ', name_ru: '   ', name_en: 'Coke' };
+  const loadedNames = { name_uz: null, name_ru: 'Кола', name_en: 'Coke' };
+
+  it('sends only the ones the owner changed, trimmed, a cleared one as null', () => {
+    const payload = buildProductUpdatePayload(named, { isOwner: true, loadedNames });
+    expect(payload).toMatchObject({ name: 'Cola', name_uz: 'Koka-kola', name_ru: null });
+    expect(payload).not.toHaveProperty('name_en');
+    const added = buildProductInsertPayload(named, { isOwner: true });
+    expect(added).toMatchObject({ name_uz: 'Koka-kola', name_en: 'Coke' });
+    expect(added).not.toHaveProperty('name_ru');
+  });
+
+  it('sends none for an admin, nor when nothing changed, so an older database still saves', () => {
+    const untouched = { ...form, name_ru: 'Кола', name_en: 'Coke' };
+    for (const payload of [
+      buildProductUpdatePayload(named, { isOwner: false, loadedNames }),
+      buildProductUpdatePayload(untouched, { isOwner: true, loadedNames }),
+      buildProductUpdatePayload(form, { isOwner: true, loadedNames: {} }),
+    ]) {
+      expect(Object.keys(payload).filter((key) => key.startsWith('name_'))).toEqual([]);
+    }
+  });
+});
 
 it('omits cost price from admin catalog updates and inserts even if a changed value is submitted', () => {
   expect(buildProductUpdatePayload(form, { isOwner: false })).not.toHaveProperty('cost_price');

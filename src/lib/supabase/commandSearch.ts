@@ -1,10 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadDebtors } from '@/lib/usecases/debts';
+import type { NamedProduct } from '@/lib/productNames';
 import { fetchAllRows } from './pagination';
+import { withProductNameColumns } from './products';
+
+export interface CommandSearchProduct extends NamedProduct {
+  id: string;
+}
 
 export interface CommandSearchData {
-  /** Names of the club's products, deleted ones left out. */
-  products: string[];
+  /** The club's products with every name they are known by, deleted ones left out. */
+  products: CommandSearchProduct[];
   /** People with an open debt and what each still owes, largest first. */
   debtors: Array<{ name: string; remaining: number }>;
 }
@@ -23,14 +29,15 @@ export async function fetchCommandSearchData(
 ): Promise<CommandSearchData> {
   const [products, debts] = await Promise.all([
     include.products
-      ? fetchAllRows<{ name: string; is_deleted?: boolean | null }>(() => supabase
-        .from('products').select('name,is_deleted').eq('club_id', clubId).order('name').order('id'))
+      ? withProductNameColumns((nameColumns) => fetchAllRows<CommandSearchProduct & { is_deleted?: boolean | null }>(() => supabase
+        .from('products').select(`id, name${nameColumns}, is_deleted`).eq('club_id', clubId).order('name').order('id') as never))
       : null,
     // Who still owes, through the debts use case (`namedDebtors`, the Dashboard's debtors rule).
     include.debts ? loadDebtors(supabase, clubId) : null,
   ]);
   return {
-    products: products?.error ? [] : (products?.data ?? []).filter((row) => row.is_deleted !== true).map((row) => row.name),
+    products: products?.error ? [] : (products?.data ?? []).filter((row) => row.is_deleted !== true)
+      .map(({ id, name, name_uz, name_ru, name_en }) => ({ id, name, name_uz, name_ru, name_en })),
     debtors: debts ?? [],
   };
 }

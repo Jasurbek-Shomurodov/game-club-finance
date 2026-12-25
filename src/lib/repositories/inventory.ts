@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows, type PagedQueryResult } from '@/lib/supabase/pagination';
-import { isMissingSortOrder } from '@/lib/supabase/products';
+import type { NamedProduct } from '@/lib/productNames';
+import { isMissingSortOrder, withProductNameColumns } from '@/lib/supabase/products';
 import type { InventorySnapshotRow, ProductValueRow } from '@/lib/calculations/dashboardMetrics';
 import type { InventoryCatalogRow } from '@/lib/calculations/inventoryView';
 import type { LowStockProductInput } from '@/lib/calculations/stock';
@@ -252,15 +253,15 @@ export async function fetchStockAdjustmentRows(
   clubId: string,
   { from, to, withSalePrice }: { from: string; to: string; withSalePrice: boolean },
 ): Promise<StockWriteOffCountRow[]> {
-  const { data, error } = await fetchAllRows<StockWriteOffCountRow>(() => db
+  const { data, error } = await withProductNameColumns((nameColumns) => fetchAllRows<StockWriteOffCountRow>(() => db
     .from('daily_stock_counts')
-    .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name,category)`)
+    .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name,category${nameColumns})`)
     .eq('club_id', clubId)
     .gte('date', from)
     .lte('date', to)
     .neq('adjustment_quantity', 0)
     .order('date', { ascending: false })
-    .order('product_id', { ascending: true }) as never);
+    .order('product_id', { ascending: true }) as never));
   if (error) throw error;
   return data ?? [];
 }
@@ -333,12 +334,12 @@ function narrowPurchases(request: PurchaseRequest, scope: PurchaseScope): Purcha
  * categories. Gives `{ data, error }`.
  */
 export function fetchPurchaseFilterProducts(db: InventoryDb, clubId: string): Promise<PagedQueryResult<PurchaseFilterProduct>> {
-  return fetchAllRows<PurchaseFilterProduct>(() => db
+  return withProductNameColumns((nameColumns) => fetchAllRows<PurchaseFilterProduct>(() => db
     .from('products')
-    .select('id, name, category')
+    .select(`id, name, category${nameColumns}`)
     .eq('club_id', clubId)
     .order('name', { ascending: true })
-    .order('id', { ascending: true }));
+    .order('id', { ascending: true }) as never));
 }
 
 /**
@@ -352,9 +353,9 @@ export function fetchPurchaseSpendingRows(db: InventoryDb, clubId: string, scope
   ).order('date', { ascending: false }).order('id', { ascending: false }) as never);
 }
 
-/** A purchase as the history lists it, with its product's name and sale price. */
+/** A purchase as the history lists it, with its product's names and sale price. */
 export interface StockPurchaseWithProduct extends StockPurchase {
-  products: { name: string; sale_price?: number | null } | null;
+  products: (NamedProduct & { sale_price?: number | null }) | null;
 }
 
 /**
@@ -368,15 +369,15 @@ export async function fetchPurchasePage(
   scope: PurchaseScope,
   { from, to }: { from: number; to: number },
 ): Promise<{ data: StockPurchaseWithProduct[] | null; error: { message: string } | null; count: number | null }> {
-  const { data, error, count } = await narrowPurchases(
+  const { data, error, count } = await withProductNameColumns((nameColumns) => narrowPurchases(
     db
       .from('stock_purchases')
-      .select('*, products(name, sale_price)', { count: 'exact' })
+      .select(`*, products(name, sale_price${nameColumns})`, { count: 'exact' })
       .eq('club_id', clubId) as unknown as PurchaseRequest,
     scope,
   )
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
-    .range(from, to);
+    .range(from, to));
   return { data: data as StockPurchaseWithProduct[] | null, error, count: count ?? null };
 }

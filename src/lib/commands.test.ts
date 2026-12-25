@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandPages, filterCommands, quickActions } from './commands';
+import { commandPages, filterCommands, filterProductCommands, quickActions } from './commands';
 import { consumePageSearch, consumeQuickAction, requestPageSearch, requestQuickAction } from './quickActions';
 
 const ids = (items: { id: string }[]) => items.map((item) => item.id);
@@ -108,5 +108,26 @@ describe('page search requests', () => {
     expect(consumePageSearch('debts', 2_500)).toBe('Bek');
     requestPageSearch('debts', 'Ali', 1_000);
     expect(consumePageSearch('debts', 60_000)).toBeNull();
+  });
+});
+
+describe('filterProductCommands', () => {
+  const products = [
+    { id: 'choc', name: 'Snickers' },
+    { id: 'cola', name: 'Coca cola 0,5', name_ru: 'Кока-кола 0,5' },
+    { id: 'zero', name: 'Zero cola' },
+    { id: 'water', name: 'BEZ GAZ', name_uz: 'Gazsiz suv', name_ru: 'Вода без газа' },
+  ];
+  const found = (query: string, locale: string) => filterProductCommands(products, query, locale).map(({ product, label }) => [product.id, label]);
+
+  it('finds a product by any of its names and shows the one of the language', () => {
+    expect(found('кола', 'en')).toEqual([['cola', 'Coca cola 0,5'], ['zero', 'Zero cola']]);
+    expect(found('gazsiz', 'ru')).toEqual([['water', 'Вода без газа']]);
+    expect(found('nothing', 'en')).toEqual([]);
+  });
+
+  it('puts the product whose shown name starts with the query first', () => {
+    expect(found('zero', 'en')[0]).toEqual(['zero', 'Zero cola']);
+    expect(found('cola', 'ru').map(([id]) => id)).toEqual(['zero', 'cola']);
   });
 });

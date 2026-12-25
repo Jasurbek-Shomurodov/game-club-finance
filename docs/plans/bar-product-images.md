@@ -405,3 +405,75 @@ PresentationFoundation; no new component unless two places need the same
 "picture + name" cell, in which case add one small shared cell under
 `src/components/bar/`. Update `StockAdjustmentsLedger.test.tsx` and add tests
 for any new cell.
+
+## Slice 11: product names per language, search across all of them
+
+**Owner's ask (25 Dec 2026).** A product shows its name in the language the
+user selected. Search finds it whichever language or alphabet the query is
+typed in, even when the app is in another language. The search bar itself
+gets better.
+
+**Data model.** One additive migration (next free number at build time, plus
+`npm run migrations:manifest`): three nullable text columns on
+`public.products`: `name_uz`, `name_ru`, `name_en`. `name` stays the main
+name and is never rewritten by this slice. No backfill in this migration (a
+separate, owner-approved data migration fills them later). Existing RLS on
+`products` already covers the columns; check that the cost-price column
+grants/guards (see `costPricePermissions.test.ts`) do not need the new
+columns listed, and that only the owner may edit them if the product update
+path has column rules. Keep the migration compatibility fallback (invariant
+8): every read must still work when the columns are missing.
+
+**Pure helpers (`src/lib/productNames.ts`, tested).**
+- `productDisplayName(product, locale)`: the locale's name when it is a
+  non-blank string, otherwise `product.name`.
+- `productSearchNames(product)`: `name` plus the three language names, blanks
+  dropped, for search.
+
+**Search.** `matchesProductSearch` accepts one name or a list of names; every
+caller (Products, Closing Stock list and cards, Bulk Update, Stock Purchase
+via `fetchProductIdsByName`, which then selects the name columns too) passes
+all names. Also move the command palette (Cmd+K) product results onto
+`matchesProductSearch` if it lists products; if it does not list products,
+leave it and say so.
+
+**Display.** Every bar surface that shows a product name through
+`ProductNameCell`, the Closing Stock cards/list/product window, Products
+list, Bulk Update, Stock Purchase, Write-offs, Promotions and the Daily
+Report stock table shows `productDisplayName(product, locale)` (`useLocale`
+from next-intl). Repositories/readers that feed those surfaces select the
+three columns. Reports totals, exports, the Telegram report and the assistant
+keep `name` in this slice (list what was left in the hand-back). Pictures
+keep keying on `name`, never on the display name.
+
+**Products form (owner only).** Under the Name field, three optional fields
+"Name in Uzbek / Russian / English" with a one-line hint that an empty field
+shows the main name. Admins see them read-only or not at all, following how
+the form already treats owner-only fields. Save through the existing product
+update path.
+
+**Search bar.** On Products and Closing Stock: show the count of matches
+beside the box when there is a query ("12 of 96"), and an empty state that
+says nothing matched and offers a Clear button. When a row matched by a
+name other than the one shown, show the matched name as a small second line
+("also: Кола 0.5") so the user sees why it is listed. Use `SearchInput` and
+PresentationFoundation parts only; no new global CSS.
+
+**Copy.** en/ru/uz together. **Skeletons.** Update if the Products form or
+rows change shape. **Module files.** Add requirements to
+`docs/modules/bar-products.md` (names per language, owner-only editing,
+search across names, match count) and the matching lines in
+`bar-closing-stock.md`, `bar-stock-purchase.md`, `bar-write-offs.md`,
+`bar-promotions.md`, `daily-report.md` where the shown name changes.
+
+**Tests.** Unit tests for the helpers and the widened search; component
+tests for the form fields, match count and "also:" line; a migration test in
+the style of `ownerOnlyProductInsertMigration.test.ts`.
+
+**Not in this slice.** Filling the names for existing products, merging the
+two clubs' names, a shared catalogue table, Telegram/report names.
+
+**Shared tree.** Other work is uncommitted in this checkout (bar till,
+publicSite, proxy, assistant prompt). Do not touch, revert or format those
+files; `migrationManifest.json` already has someone else's edit, so add to
+it without dropping theirs.

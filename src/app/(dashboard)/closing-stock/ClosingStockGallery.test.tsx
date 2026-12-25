@@ -85,10 +85,10 @@ function sectionsOf(rows: ClosingStockRowData[]) {
   });
 }
 
-function render(rows: ClosingStockRowData[], overrides: Partial<ClosingStockGalleryProps> = {}) {
+function render(rows: ClosingStockRowData[], overrides: Partial<ClosingStockGalleryProps> = {}, locale = 'en') {
   const noop = () => undefined;
   return renderToStaticMarkup(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <NextIntlClientProvider locale={locale} messages={messages}>
       <ClosingStockGallery
         sections={sectionsOf(rows)}
         showSectionHeaders
@@ -336,5 +336,24 @@ describe('preventNonSignedIntegerNumberInput', () => {
     };
     for (const key of ['.', ',', 'e', 'E', '+']) expect(pressed(key), key).toBe(true);
     for (const key of ['1', '0', 'Backspace', 'Tab']) expect(pressed(key), key).toBe(false);
+  });
+});
+
+describe('a card\'s name (CLS-R63)', () => {
+  const named = row({ product: product({ name: 'bez gaz 0.5', name_ru: 'Сникерс', category: null }) });
+
+  it('is the one of the app\'s language, on its controls too, with the picture of the main name', () => {
+    const html = render([named], {}, 'ru');
+    expect(html).toContain('>Сникерс</span>');
+    expect(html).not.toContain('bez gaz 0.5</span>');
+    expect(html).toContain('data-product-image="picture"');
+    expect(drawn.steppers).toContainEqual(expect.objectContaining({ label: expect.stringContaining('Сникерс') }));
+  });
+
+  it('says which other name the search found it by', () => {
+    const rusk = row({ product: product({ name: 'Snack 5', name_ru: 'Сухарики' }) });
+    expect(render([rusk], { query: 'сухар' })).toContain('also: Сухарики');
+    expect(render([rusk], { query: 'snack' })).not.toContain('also:');
+    expect(render([rusk])).not.toContain('also:');
   });
 });

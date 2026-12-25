@@ -26,10 +26,10 @@ const rows: StockWriteOffCountRow[] = [
   { date: '2026-11-13', product_id: 'tea', adjustment_quantity: 5, adjustment_reason: 'correction: recount', cost_price: 3_000, products: { name: 'Tea' } },
 ];
 
-function render(showCost: boolean, chargeToday: string | null = null, chargeReadOnly = false) {
+function render(showCost: boolean, chargeToday: string | null = null, chargeReadOnly = false, locale: 'en' | 'ru' = 'en') {
   return renderToStaticMarkup(
-    <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent">
+    <AppLocaleContext.Provider value={{ locale, setLocale: () => undefined }}>
+      <NextIntlClientProvider locale={locale} messages={messages} timeZone="Asia/Tashkent">
         <StockAdjustmentsLedger clubId="club-1" from="2026-11-01" to="2026-11-30" showCost={showCost} chargeToday={chargeToday} chargeReadOnly={chargeReadOnly} />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
@@ -74,6 +74,15 @@ describe('StockAdjustmentsLedger', () => {
     } finally {
       uploads.items = {};
     }
+  });
+
+  it('names each product in the app\'s language, in the table and in the products adjusted most (WO-R43)', () => {
+    query.data = [{ ...rows[0], products: { name: 'Coke', name_ru: 'Кола' } }, rows[2]];
+    const ru = render(true, null, false, 'ru');
+    expect(ru.match(/>Кола</g)).toHaveLength(2);
+    expect(ru).not.toContain('>Coke<');
+    expect(ru).toContain('>Milk<');
+    expect(render(true)).toContain('>Coke<');
   });
 
   it('shows everyone else units only', () => {

@@ -1,7 +1,9 @@
 import { formatUnitCurrency, parseCurrencyInput } from './formatters';
 import { LOW_STOCK_DEFAULT } from './calculations/stock';
+import { PRODUCT_NAME_FIELDS, type ProductLanguageNames, type ProductNameField } from './productNames';
 
-export interface ProductWriteForm {
+export interface ProductWriteForm extends Record<ProductNameField, string> {
+  /** The main name; `name_uz`, `name_ru` and `name_en` may stay empty. */
   name: string;
   category: string;
   sale_price: string;
@@ -49,6 +51,20 @@ export interface ProductWriteOptions {
   loadedCostPrice?: PrefilledAmount | null;
   /** Same for the sale price: an edit of another field never rewrites it. */
   loadedSalePrice?: PrefilledAmount | null;
+  /** The language names loaded into an edit form; only the ones the owner changed are sent. */
+  loadedNames?: ProductLanguageNames | null;
+}
+
+/**
+ * The language names the owner changed, a cleared one as null. Unchanged ones
+ * are left out, so a product still saves on a database without the columns (235).
+ */
+function changedLanguageNames(form: ProductWriteForm, { isOwner, loadedNames }: ProductWriteOptions): ProductLanguageNames {
+  if (!isOwner) return {};
+  const typed = (value: string | null | undefined) => value?.trim() || null;
+  return Object.fromEntries(PRODUCT_NAME_FIELDS
+    .filter((field) => typed(form[field]) !== typed(loadedNames?.[field]))
+    .map((field) => [field, typed(form[field])]));
 }
 
 /** Blank or invalid input uses the default; an explicit 0 disables low-stock alerts. */
@@ -83,6 +99,7 @@ export function isInvalidPurchaseSalePrice(requestedSalePrice: number | null): b
 export function buildProductUpdatePayload(form: ProductWriteForm, options: ProductWriteOptions) {
   return {
     name: form.name.trim(),
+    ...changedLanguageNames(form, options),
     category: form.category.trim() || null,
     ...(isPrefilledAmountEdited(form.sale_price, options.loadedSalePrice)
       ? { sale_price: parseCurrencyInput(form.sale_price) }

@@ -3,7 +3,7 @@ import {
   NO_CATEGORY,
   defaultPurchaseFilters,
   hasActivePurchaseFilters,
-  productNamesInCategory,
+  productOptionsInCategory,
   purchaseCategories,
   purchaseDateBounds,
   purchaseFiltersFromParams,
@@ -87,9 +87,22 @@ describe('category and product filters', () => {
   });
 
   it('offers each product name of the chosen category once', () => {
-    expect(productNamesInCategory(products, 'Drinks')).toEqual(['Coca Cola 1L', 'Fuse Tea']);
-    expect(productNamesInCategory(products, NO_CATEGORY)).toEqual(['Lighter']);
-    expect(productNamesInCategory([...products, { id: 'cola-old', name: 'Coca Cola 1L ', category: 'Drinks' }], '')).toHaveLength(4);
+    const option = (value: string, label = value) => ({ value, label });
+    expect(productOptionsInCategory(products, 'Drinks', 'en')).toEqual([option('Coca Cola 1L'), option('Fuse Tea')]);
+    expect(productOptionsInCategory(products, NO_CATEGORY, 'en')).toEqual([option('Lighter')]);
+    expect(productOptionsInCategory([...products, { id: 'cola-old', name: 'Coca Cola 1L ', category: 'Drinks' }], '', 'en')).toHaveLength(4);
+  });
+
+  it('labels a product in the app\'s language and keeps its main name as the value', () => {
+    const named = products.map((product) => (product.id === 'cola' ? { ...product, name_uz: 'Koka-kola 1L' } : product));
+    // Sorted by the name shown; an archived namesake without the name does not take it away.
+    const archived = { id: 'cola-old', name: 'Coca Cola 1L', category: 'Drinks' };
+    for (const list of [[...named, archived], [archived, ...named]]) {
+      expect(productOptionsInCategory(list, 'Drinks', 'uz')).toEqual([
+        { value: 'Fuse Tea', label: 'Fuse Tea' }, { value: 'Coca Cola 1L', label: 'Koka-kola 1L' },
+      ]);
+      expect(productOptionsInCategory(list, 'Drinks', 'ru')[0]).toEqual({ value: 'Coca Cola 1L', label: 'Coca Cola 1L' });
+    }
   });
 
   it('narrows purchases to product ids', () => {

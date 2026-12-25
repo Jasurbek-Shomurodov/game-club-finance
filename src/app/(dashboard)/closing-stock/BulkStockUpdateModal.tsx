@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Search, ShoppingCart, Trash2 } from 'lucide-react';
 import {
   Badge,
@@ -16,7 +16,9 @@ import {
   Stepper,
 } from '@/components/PresentationFoundation';
 import { formatCurrency, formatNumber } from '@/lib/formatters';
+import { productDisplayName, productSearchNames } from '@/lib/productNames';
 import { matchesProductSearch } from '@/lib/productSearch';
+import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
 import {
   calculateBulkStockOrderSummary,
   getBulkStockAvailableQuantity,
@@ -38,6 +40,7 @@ interface BulkStockUpdateModalProps {
 export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: BulkStockUpdateModalProps) {
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
+  const locale = useLocale();
   const [query, setQuery] = useState('');
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -80,7 +83,7 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
   const visibleRows = useMemo(() => {
     const position = new Map(frozenOrder.map((id, index) => [id, index]));
     return rows
-      .filter((row) => matchesProductSearch(query, row.product.name, row.product.category))
+      .filter((row) => matchesProductSearch(query, productSearchNames(row.product), row.product.category))
       .sort((a, b) => (position.get(a.product.id) ?? Number.MAX_SAFE_INTEGER)
         - (position.get(b.product.id) ?? Number.MAX_SAFE_INTEGER)
         || a.product.name.localeCompare(b.product.name));
@@ -113,7 +116,7 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
       const row = rowsById.get(invalidItem.productId);
       if (row) {
         setError(t('bulkInsufficientStock', {
-          product: row.product.name,
+          product: productDisplayName(row.product, locale),
           available: formatNumber(getBulkStockAvailableQuantity(row) ?? 0),
         }));
       }
@@ -190,6 +193,7 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
             const available = getBulkStockAvailableQuantity(row);
             const hasStockError = available !== null && quantity > available;
             const isOutOfStock = available === 0;
+            const shownName = productDisplayName(row.product, locale);
 
             return (
               <div
@@ -199,7 +203,8 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
                 <div className="flex items-start justify-between gap-3">
                   <ProductImage name={row.product.name} category={row.product.category} size="sm" className="mt-0.5" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-gray-900">{row.product.name}</p>
+                    <p className="truncate font-semibold text-gray-900">{shownName}</p>
+                    <ProductAlsoNamed product={row.product} query={query} category={row.product.category} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
                       <span className="font-semibold text-gray-700"><Money amount={row.product.sale_price} /></span>
                       {available === null ? (
@@ -214,9 +219,9 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
 
                   <Stepper
                     size="sm"
-                    label={t('bulkQuantityFor', { product: row.product.name })}
-                    decreaseLabel={t('bulkDecrease', { product: row.product.name })}
-                    increaseLabel={t('bulkIncrease', { product: row.product.name })}
+                    label={t('bulkQuantityFor', { product: shownName })}
+                    decreaseLabel={t('bulkDecrease', { product: shownName })}
+                    increaseLabel={t('bulkIncrease', { product: shownName })}
                     value={quantities[row.product.id] ?? ''}
                     max={available}
                     disabled={saving || isOutOfStock}
@@ -230,7 +235,7 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
                   <div className="mt-2 flex items-center justify-between border-t border-primary-100 pt-2 text-xs">
                     <span className={hasStockError ? 'font-semibold text-danger-600' : 'text-gray-500'}>
                       {hasStockError
-                        ? t('bulkInsufficientStock', { product: row.product.name, available: formatNumber(available ?? 0) })
+                        ? t('bulkInsufficientStock', { product: shownName, available: formatNumber(available ?? 0) })
                         : t('bulkLine', { quantity: formatNumber(quantity) })}
                     </span>
                     <span className="font-bold text-primary-700"><Money amount={quantity * row.product.sale_price} /></span>

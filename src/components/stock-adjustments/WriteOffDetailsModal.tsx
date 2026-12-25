@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Badge, Button, ButtonLink, DetailHero, DetailList, InlineAlert, Modal, Money, ProductImage, TextLink, type BadgeVariant } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
+import { recordedProductName } from '@/lib/productNames';
 import { closingStockHref, employeeSalaryHref } from '@/lib/detailLinks';
 import type { ShortageChargeStatus } from '@/lib/calculations/shortageCharges';
 import type { StockShortageChargePart } from '@/lib/supabase/shortageCharges';
@@ -76,7 +77,7 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
                   )}
                 </>
               )}
-              title={entry.productName || tcs('unknownProduct')}
+              title={recordedProductName(entry, locale) || tcs('unknownProduct')}
               subtitle={formatDateOnly(entry.date, locale)}
               tone={added ? 'success' : 'danger'}
               amount={showCost

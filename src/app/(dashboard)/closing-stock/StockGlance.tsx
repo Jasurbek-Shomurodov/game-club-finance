@@ -32,13 +32,18 @@ export interface StockGlanceFigure {
 
 const FIGURE_GRID = 'grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2';
 
+export interface NamedStockGlanceRow extends StockGlanceRow {
+  /** The product's name in the app's language, when it differs from `name`; its picture goes by `name`. */
+  label?: string;
+}
+
 /**
  * The bar's stock for the selected day in three reads: where the stock value
  * sits, what sold best, and what has run out or is about to. Tapping a product
  * finds it in the table; tapping a category filters to it.
  */
 export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onSelectCategory }: {
-  rows: readonly StockGlanceRow[];
+  rows: readonly NamedStockGlanceRow[];
   stockValue: number;
   /** The day's secondary figures (product count, promotion cost, write-off cost). */
   figures?: readonly StockGlanceFigure[];
@@ -58,6 +63,8 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
   ), [glance.valueByCategory, onSelectCategory, tc, tg]);
   // The best sellers' pictures: the category picks the drawn tile of a product without one.
   const categoryById = useMemo(() => new Map(rows.map((row) => [row.id, row.category])), [rows]);
+  const labelById = useMemo(() => new Map(rows.map((row) => [row.id, row.label])), [rows]);
+  const shownName = (product: { id: string; name: string }) => labelById.get(product.id) || product.name;
   const bestIncome = glance.topSellers[0]?.income ?? 0;
   const attention = [...glance.outOfStock.map((product) => ({ ...product, out: true })), ...glance.lowStock.map((product) => ({ ...product, out: false }))];
 
@@ -97,7 +104,7 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                 <li key={product.id}>
                   <button
                     type="button"
-                    onClick={() => onFindProduct(product.name)}
+                    onClick={() => onFindProduct(shownName(product))}
                     className={cn('tappable flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50', focusRingClassName)}
                   >
                     <span className="w-4 shrink-0 text-xs tabular-nums text-gray-500">{index + 1}</span>
@@ -105,7 +112,7 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                     <span className="block min-w-0 flex-1">
                       {/* In a narrow card the amount goes under the name instead of squeezing it out. */}
                       <span className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
-                        <span className="min-w-[5rem] flex-1 truncate font-medium text-gray-800">{product.name}</span>
+                        <span className="min-w-[5rem] flex-1 truncate font-medium text-gray-800">{shownName(product)}</span>
                         <span className="shrink-0 font-semibold tabular-nums text-gray-950">
                           {formatCurrency(product.income)}
                           <span className="ml-1 font-normal text-gray-500">· {t('sold', { count: formatNumber(product.quantity) })}</span>
@@ -135,7 +142,7 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                 <li key={product.id}>
                   <button
                     type="button"
-                    onClick={() => onFindProduct(product.name)}
+                    onClick={() => onFindProduct(shownName(product))}
                     className={cn(
                       'tappable inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium max-sm:min-h-9',
                       focusRingClassName,
@@ -145,7 +152,7 @@ export function StockGlance({ rows, stockValue, figures = [], onFindProduct, onS
                     )}
                   >
                     {product.out && <PackageX size={12} aria-hidden="true" />}
-                    <span className="truncate">{product.name}</span>
+                    <span className="truncate">{shownName(product)}</span>
                     <span className="tabular-nums opacity-80">{product.out ? t('out') : t('left', { count: formatNumber(product.quantity) })}</span>
                   </button>
                 </li>

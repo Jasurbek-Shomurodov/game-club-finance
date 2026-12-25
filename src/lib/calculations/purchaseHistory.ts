@@ -1,4 +1,5 @@
 import { PAYMENT_METHODS, type EntryPaymentMethod } from '@/types';
+import { productDisplayName, type NamedProduct } from '@/lib/productNames';
 import { isoDateParam, monthRange } from '@/lib/utils';
 
 /**
@@ -130,9 +131,8 @@ export function hasActivePurchaseFilters(filters: PurchaseHistoryFilters): boole
   return filters.period !== 'all' || Boolean(filters.category || filters.product || filters.paymentMethod);
 }
 
-export interface PurchaseFilterProduct {
+export interface PurchaseFilterProduct extends NamedProduct {
   id: string;
-  name: string;
   category: string | null;
 }
 
@@ -153,12 +153,24 @@ export function purchaseCategories(products: readonly PurchaseFilterProduct[]): 
   return uncategorized ? [...sorted, NO_CATEGORY] : sorted;
 }
 
-/** Product names the product picker offers: those in the chosen category, once each, by name. */
-export function productNamesInCategory(products: readonly PurchaseFilterProduct[], category: string): string[] {
-  const names = new Set(products
-    .filter((product) => !category || categoryOf(product) === category)
-    .map((product) => product.name.trim()));
-  return [...names].sort((a, b) => a.localeCompare(b));
+export interface PurchaseProductOption {
+  /** The product's main name: what the filter and the page's address keep, in every language. */
+  value: string;
+  /** Its name in the app's language. */
+  label: string;
+}
+
+/** The products the product picker offers: those in the chosen category, once for each main name, by the name shown. */
+export function productOptionsInCategory(products: readonly PurchaseFilterProduct[], category: string, locale: string): PurchaseProductOption[] {
+  const labels = new Map<string, string>();
+  for (const product of products) {
+    if (category && categoryOf(product) !== category) continue;
+    const value = product.name.trim();
+    const label = productDisplayName(product, locale).trim();
+    // An archived namesake may have no name in this language: the one that has it names both.
+    if (!labels.has(value) || labels.get(value) === value) labels.set(value, label);
+  }
+  return Array.from(labels, ([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /**

@@ -3,10 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchActiveProductsOrdered,
   fetchProductIdsByName,
+  fetchProductLanguageNames,
   fetchProductsOrdered,
   isMissingDeletedColumn,
+  isMissingProductNames,
   isMissingSortOrder,
   updateProductSortOrders,
+  withProductNameColumns,
 } from './products';
 
 type Call = [method: string, args: unknown[]];
@@ -39,6 +42,7 @@ const ordersOf = (query: RecordedQuery) => query.calls.filter(([method]) => meth
 
 const cola = { id: 'cola', club_id: 'club-1', name: 'Cola' };
 const missingSortOrder = { code: '42703', message: 'column products.sort_order does not exist' };
+const missingNames = { code: '42703', message: 'column products_1.name_uz does not exist' };
 const missingDeleted = { code: '42703', message: 'column products.is_deleted does not exist' };
 
 describe('missing column detection', () => {
@@ -54,6 +58,42 @@ describe('missing column detection', () => {
       expect(isMissingSortOrder(error)).toBe(false);
       expect(isMissingDeletedColumn(error)).toBe(false);
     }
+  });
+});
+
+describe('product language names before migration 235', () => {
+  it('recognises a read and a write that name a missing column', () => {
+    expect(isMissingProductNames(missingNames)).toBe(true);
+    expect(isMissingProductNames({ message: "Could not find the 'name_ru' column of 'products' in the schema cache" })).toBe(true);
+    for (const error of [missingSortOrder, null, undefined, {}]) expect(isMissingProductNames(error)).toBe(false);
+  });
+
+  it('reads again without the names only when they are what is missing', async () => {
+    const asked: string[] = [];
+    const run = (error: { message?: string } | null) => async (columns: string) => {
+      asked.push(columns);
+      return { error: columns ? error : null };
+    };
+    await expect(withProductNameColumns(run(missingNames))).resolves.toEqual({ error: null });
+    expect(asked).toEqual([', name_uz, name_ru, name_en', '']);
+    const denied = { message: 'permission denied' };
+    await expect(withProductNameColumns(run(denied))).resolves.toEqual({ error: denied });
+    await withProductNameColumns(run(null));
+    expect(asked).toHaveLength(4);
+  });
+});
+
+describe('fetchProductLanguageNames', () => {
+  it('gives the club\'s names by product id, archived products included', async () => {
+    const { supabase, queries } = fakeClient(() => ({ data: [{ id: 'cola', name_uz: null, name_ru: 'Кола', name_en: null }], error: null }));
+    expect((await fetchProductLanguageNames(supabase, 'club-1')).get('cola')).toEqual({ name_uz: null, name_ru: 'Кола', name_en: null });
+    expect(filtersOf(queries[0])).toEqual([['club_id', 'club-1']]);
+  });
+
+  it('gives none when the read fails, so the main names stay', async () => {
+    const { supabase, queries } = fakeClient(() => ({ data: null, error: missingNames }));
+    expect((await fetchProductLanguageNames(supabase, 'club-1')).size).toBe(0);
+    expect(queries).toHaveLength(1);
   });
 });
 
@@ -265,13 +305,24 @@ describe('fetchProductIdsByName', () => {
     expect(queries).toEqual([{
       table: 'products',
       calls: [
-        ['select', ['id,name']],
+        ['select', ['id, name, name_uz, name_ru, name_en']],
         ['eq', ['club_id', 'club-1']],
         ['order', ['id']],
         ['range', [0, 999]],
       ],
     }]);
     await expect(fetchProductIdsByName(supabase, 'club-1', 'suv')).resolves.toEqual({ data: ['water'], error: null });
+  });
+
+  it('matches the names per language, and the main names alone on a database without them', async () => {
+    const named = [{ id: 'rusk', name: 'Snack 5', name_ru: 'Сухарики' }, { id: 'cola', name: 'Cola', name_ru: null }];
+    const current = fakeClient(() => ({ data: named, error: null }));
+    await expect(fetchProductIdsByName(current.supabase, 'club-1', 'suxarik')).resolves.toEqual({ data: ['rusk'], error: null });
+
+    const older = fakeClient((_query, index) => (index === 0 ? { data: null, error: missingNames } : { data: catalog, error: null }));
+    await expect(fetchProductIdsByName(older.supabase, 'club-1', 'kola')).resolves.toEqual({ data: ['cola', 'cola-ru'], error: null });
+    expect(older.queries.map((query) => query.calls[0])).toEqual([['select', ['id, name, name_uz, name_ru, name_en']], ['select', ['id, name']]]);
+    expect(older.queries.map(filtersOf)).toEqual([[['club_id', 'club-1']], [['club_id', 'club-1']]]);
   });
 
   it('matches typed wildcards literally', async () => {

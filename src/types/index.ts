@@ -65,7 +65,12 @@ export interface ClubMembership {
 export interface Product {
   id: string;
   club_id: string;
+  /** The main name: pictures, exports and reports use it. */
   name: string;
+  /** The owner's name for the product in each app language; absent before 235, blank means the main name. */
+  name_uz?: string | null;
+  name_ru?: string | null;
+  name_en?: string | null;
   category: string | null;
   sale_price: number;
   cost_price: number;

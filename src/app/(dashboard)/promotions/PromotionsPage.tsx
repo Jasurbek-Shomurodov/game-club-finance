@@ -35,6 +35,7 @@ import {
 import { PromotionsSkeleton } from './PromotionsSkeleton';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cleanQuantityInput, formatCurrency, formatCurrencyInput, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
+import { productDisplayName } from '@/lib/productNames';
 import { fetchActiveProductsOrdered } from '@/lib/supabase/products';
 import { fetchPromotions } from '@/lib/supabase/promotions';
 import {
@@ -261,7 +262,7 @@ export default function PromotionsPage() {
                   const product = productById.get(row.product_id);
                   const rule = t('ruleSummary', {
                     quantity: formatNumber(row.free_quantity),
-                    product: product?.name ?? t('unknownProduct'),
+                    product: product ? productDisplayName(product, locale) : t('unknownProduct'),
                     price: formatCurrency(product?.sale_price ?? 0),
                     cost: formatUnitCurrency(product?.cost_price ?? 0),
                     spend: formatCurrency(row.min_spend),
@@ -346,7 +347,7 @@ export default function PromotionsPage() {
                     {products.map((product) => (
                       <option key={product.id} value={product.id}>
                         {t('productOption', {
-                          name: product.name,
+                          name: productDisplayName(product, locale),
                           price: formatCurrency(product.sale_price),
                           cost: formatUnitCurrency(product.cost_price),
                           currency: tc('currency'),

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { PackageMinus, PackagePlus, Trash2 } from 'lucide-react';
 import {
   Badge,
@@ -18,6 +18,7 @@ import {
   Textarea,
 } from '@/components/PresentationFoundation';
 import { formatNumber } from '@/lib/formatters';
+import { productDisplayName } from '@/lib/productNames';
 import { isWholeNumberInput, type ClosingStockRowData } from '@/lib/closingStock';
 import {
   isWriteOffAddition,
@@ -61,6 +62,7 @@ interface StockWriteOffModalProps {
 export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, showCost, onClose, onSave }: StockWriteOffModalProps) {
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
+  const locale = useLocale();
   const [productId, setProductId] = useState('');
   const [kind, setKind] = useState<StockAdjustmentKind>('shortage');
   const [quantity, setQuantity] = useState('');
@@ -69,8 +71,8 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
 
   const rowsById = useMemo(() => new Map(rows.map((row) => [row.product.id, row])), [rows]);
   const sortedRows = useMemo(
-    () => [...rows].sort((a, b) => a.product.name.localeCompare(b.product.name)),
-    [rows],
+    () => [...rows].sort((a, b) => productDisplayName(a.product, locale).localeCompare(productDisplayName(b.product, locale))),
+    [locale, rows],
   );
   const recorded = useMemo(() => sortedRows.flatMap((row) => {
     const writeOff = rowStockAdjustment(row);
@@ -136,7 +138,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
       return;
     }
     if (exceeds) {
-      setError(t('writeOffExceedsStock', { product: selectedRow.product.name, available: formatNumber(available) }));
+      setError(t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), available: formatNumber(available) }));
       return;
     }
     if (ownerOnlyChange) {
@@ -197,7 +199,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
                     // An older free-text correction can only be changed by the owner.
                     disabled={!canChangeRecorded && rowStockAdjustment(row)?.kind === 'other'}
                   >
-                    {row.product.name} · {t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)) })}
+                    {productDisplayName(row.product, locale)} · {t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)) })}
                   </option>
                 ))}
               </Select>
@@ -221,7 +223,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
             ? t('correctionHint')
             : selectedRow ? t('bulkAvailable', { count: formatNumber(available) }) : undefined}
           error={exceeds && selectedRow
-            ? t('writeOffExceedsStock', { product: selectedRow.product.name, available: formatNumber(available) })
+            ? t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), available: formatNumber(available) })
             : ownerOnlyChange ? ownerOnlyMessage : undefined}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -269,7 +271,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
                 <li key={row.product.id} className="flex items-center justify-between gap-3 rounded-xl border border-gray-100 p-3">
                   <ProductImage name={row.product.name} category={row.product.category} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-gray-900">{row.product.name}</p>
+                    <p className="truncate font-semibold text-gray-900">{productDisplayName(row.product, locale)}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                       <Badge variant={writeOffKindVariant(writeOff.kind)} size="sm">{kindLabel(writeOff.kind)}</Badge>
                       <span>{writeOff.sign === 1 ? '+' : '−'}{formatNumber(writeOff.quantity)} {t('pcs')}</span>
@@ -285,7 +287,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
                   <IconButton
                     variant="danger"
                     size="sm"
-                    label={t('writeOffRemove', { product: row.product.name })}
+                    label={t('writeOffRemove', { product: productDisplayName(row.product, locale) })}
                     icon={<Trash2 size={15} aria-hidden="true" />}
                     disabled={saving}
                     onClick={() => {

@@ -17,6 +17,10 @@ const page = vi.hoisted(() => ({
   gallery: null as unknown,
   modal: null as unknown,
   search: null as unknown,
+  /** The category chips, and what the page says when no row is left. */
+  categories: null as unknown,
+  empty: null as unknown,
+  category: null as string | null,
   role: 'owner',
   featureAccess: null as string[] | null,
   loads: 0,
@@ -38,13 +42,13 @@ vi.mock('@/lib/supabase/closingStockQueries', () => ({
   fetchSavedCountValues: async () => ({ data: [], error: null }),
   loadClosingStockDay: async () => {
     page.loads += 1;
-    const product = (id: string, name: string) => ({
-      id, club_id: 'club-1', name, category: null, sale_price: 12_000, cost_price: 7_500, current_stock: 65, tracks_inventory: true,
+    const product = (id: string, name: string, name_ru: string | null = null) => ({
+      id, club_id: 'club-1', name, name_uz: null, name_ru, name_en: null, category: page.category, sale_price: 12_000, cost_price: 7_500, current_stock: 65, tracks_inventory: true,
       low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '',
     });
     return {
       data: {
-        products: [product('cola', 'Coca-Cola'), product('water', 'Water')], counts: [], purchases: [],
+        products: [product('cola', 'Coca-Cola'), product('water', 'Water', 'Бонаква')], counts: [], purchases: [],
         previousClosings: { cola: 65, water: 10 }, isCurrentDate: true, hasSavedCounts: false, draftEligible: false,
       },
       error: null,
@@ -69,7 +73,9 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     CardHeader: ({ children }: { children: ReactNode }) => children,
     SectionHeading: ({ action }: { action?: ReactNode }) => action ?? null,
     SearchInput: (props: unknown) => { page.search = props; return null; },
-    SegmentedControl: nothing, PageHeader: nothing, MetricCard: nothing, MetricGridSkeleton: nothing, Button: nothing, InlineAlert: nothing, EmptyState: nothing, SkeletonStatus: nothing,
+    SegmentedControl: (props: { label: string }) => { if (props.label === messages.closingStock.category) page.categories = props; return null; },
+    EmptyState: (props: unknown) => { page.empty = props; return null; },
+    PageHeader: nothing, MetricCard: nothing, MetricGridSkeleton: nothing, Button: nothing, InlineAlert: nothing, SkeletonStatus: nothing,
     useToast: () => ({ showToast: (...args: unknown[]) => { page.toasts.push(args); }, toastElement: null }),
     useConfirm: () => ({ confirm: async () => true, confirmDialog: null }),
   };
@@ -121,7 +127,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
     vi.stubGlobal('document', fakeDocument);
-    Object.assign(page, { gallery: null, modal: null, role: 'owner', featureAccess: null, loads: 0, toasts: [], leaveGuards: [] });
+    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, toasts: [], leaveGuards: [] });
   });
   afterEach(() => {
     unmount?.();
@@ -170,8 +176,22 @@ describe('ClosingStockPage: a product opened from its card', () => {
     }
     search('вода');
     expect(shown()).toEqual(['Water']);
+    // By its Russian name while the app is in English; the cards get the query to say so.
+    search('бонак');
+    expect(shown()).toEqual(['Water']);
+    expect(gallery().query).toBe('бонак');
     search('');
     expect(shown()).toEqual(['Coca-Cola', 'Water']);
     expect(typed('cola')).toBe('40');
+  });
+
+  it('names the search when it alone finds nothing, and not when a category is chosen too (CLS-R54)', async () => {
+    page.category = 'Drinks';
+    await open();
+    const change = (control: unknown, value: string) => act(() => (control as { onChange: (value: string) => void }).onChange(value));
+    change(page.search, 'fanta');
+    expect(page.empty).toMatchObject({ title: 'Nothing matches “fanta”', description: messages.closingStock.noMatchBody });
+    change(page.categories, 'Drinks');
+    expect(page.empty).toMatchObject({ title: messages.closingStock.noMatchTitle, description: messages.closingStock.noMatchBody });
   });
 });

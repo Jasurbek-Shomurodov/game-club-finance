@@ -15,6 +15,7 @@ import {
   NO_CATEGORY,
   hasActivePurchaseFilters,
   type PurchaseHistoryFilters,
+  type PurchaseProductOption,
   type PurchasePeriod,
 } from '@/lib/calculations/purchaseHistory';
 import type { EntryPaymentMethod } from '@/types';
@@ -24,8 +25,8 @@ interface PurchaseHistoryFiltersProps {
   onChange: (next: PurchaseHistoryFilters) => void;
   onClear: () => void;
   categories: string[];
-  /** Product names of the chosen category, for the product picker. */
-  productNames: string[];
+  /** The products of the chosen category, for the product picker. */
+  productOptions: PurchaseProductOption[];
   productsLoading: boolean;
   paymentMethods: readonly EntryPaymentMethod[];
   businessToday: string;
@@ -37,7 +38,7 @@ export function PurchaseHistoryFilterBar({
   onChange,
   onClear,
   categories,
-  productNames,
+  productOptions,
   productsLoading,
   paymentMethods,
   businessToday,
@@ -106,8 +107,8 @@ export function PurchaseHistoryFilterBar({
             onChange={(event) => set('product', event.target.value)}
           >
             <option value="">{productsLoading ? tc('loading') : t('allProducts')}</option>
-            {productNames.map((name) => (
-              <option key={name} value={name}>{name}</option>
+            {productOptions.map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
             ))}
           </Select>
         </Field>

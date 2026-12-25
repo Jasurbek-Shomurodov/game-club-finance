@@ -67,6 +67,8 @@ const selectOf = (query: RecordedQuery) => String(query.calls.find(([method]) =>
 const countColumnsOf = (query: RecordedQuery) => selectOf(query).split(',products(')[0];
 const productColumnsOf = (query: RecordedQuery) => selectOf(query).split(',products(')[1];
 
+const nameColumnsOf = (query: RecordedQuery) => productColumnsOf(query).match(/name_\w+/g) ?? [];
+
 function expectClubScoped(queries: RecordedQuery[], clubId: string) {
   expect(queries.length).toBeGreaterThan(0);
   for (const query of queries) {
@@ -314,7 +316,7 @@ describe('loadClosingStockDay: past date', () => {
     expect(result).toEqual({
       data: {
         products: [{
-          id: 'cola', club_id: 'club-1', name: 'Cola', category: 'Drinks',
+          id: 'cola', club_id: 'club-1', name: 'Cola', name_uz: null, name_ru: null, name_en: null, category: 'Drinks',
           // The count's saved prices, whatever the product costs today.
           sale_price: 12_000, cost_price: 8_000,
           current_stock: 30, tracks_inventory: true, low_stock_threshold: 5, sort_order: 3,
@@ -348,6 +350,17 @@ describe('loadClosingStockDay: past date', () => {
     expect(filtersOf(ofKind('purchases')[0])).toEqual([['club_id', 'club-1'], ['date', PAST]]);
   });
 
+  it('carries each product\'s names per language, read with the snapshot', async () => {
+    const named = { ...relation, name_uz: 'Kola', name_ru: 'Кола', name_en: null };
+    const { supabase, ofKind } = fakeClient({ counts: ok([savedCount({ products: named })]), purchases: ok([]) });
+
+    const result = await loadClosingStockDay(supabase, input({ date: PAST }));
+
+    expect(result.data?.products[0]).toMatchObject({ name: 'Cola', name_uz: 'Kola', name_ru: 'Кола', name_en: null });
+    expect(ofKind('counts')).toHaveLength(1);
+    expect(nameColumnsOf(ofKind('counts')[0])).toEqual(['name_uz', 'name_ru', 'name_en']);
+  });
+
   it('accepts the embedded product as a one-element array', async () => {
     const tea = { ...relation, id: 'tea', name: 'Tea', tracks_inventory: false, is_active: false, is_deleted: true, current_stock: 0 };
     const { supabase } = fakeClient({
@@ -358,7 +371,7 @@ describe('loadClosingStockDay: past date', () => {
     const result = await loadClosingStockDay(supabase, input({ date: PAST }));
 
     expect(result.data?.products).toEqual([{
-      id: 'tea', club_id: 'club-1', name: 'Tea', category: 'Drinks',
+      id: 'tea', club_id: 'club-1', name: 'Tea', name_uz: null, name_ru: null, name_en: null, category: 'Drinks',
       sale_price: 5_000, cost_price: 1_500.5,
       current_stock: 0, tracks_inventory: false, low_stock_threshold: 5, sort_order: 3,
       is_active: false, is_deleted: true,
@@ -379,7 +392,7 @@ describe('loadClosingStockDay: past date', () => {
     const result = await loadClosingStockDay(supabase, input({ date: PAST, unknownProductName: 'Deleted product' }));
 
     expect(result.data?.products).toEqual([{
-      id: 'gone', club_id: 'club-1', name: 'Deleted product', category: null,
+      id: 'gone', club_id: 'club-1', name: 'Deleted product', name_uz: null, name_ru: null, name_en: null, category: null,
       sale_price: 7_000, cost_price: 3_000,
       // Without the product row, the saved closing stands in for live stock.
       current_stock: 4, tracks_inventory: true, low_stock_threshold: null, sort_order: null,
@@ -410,6 +423,7 @@ describe('loadClosingStockDay: past date', () => {
 
     expect(result.data?.products).toEqual([{
       ...older,
+      name_uz: null, name_ru: null, name_en: null,
       sale_price: 12_000, cost_price: 8_000,
       // The product's own zero stock is kept; the saved closing (7) is not substituted.
       current_stock: 0,
@@ -582,6 +596,52 @@ describe('loadClosingStockDay: past date', () => {
       const last = ofKind('counts')[2];
       expect(countColumnsOf(last)).not.toContain('giveaway_quantity');
       expect(productColumnsOf(last)).not.toContain('sort_order');
+    });
+
+    describe('without the language names (before migration 235)', () => {
+      const noNames = fail('column products_1.name_uz does not exist', '42703');
+      const noCredit = fail('column daily_stock_counts.charge_credit does not exist', '42703');
+
+      it('reads the snapshot again without them and shows the main names', async () => {
+        const { supabase, ofKind } = fakeClient({ counts: [noNames, ok([savedCount()])], purchases: ok([]) });
+
+        const result = await loadClosingStockDay(supabase, input({ date: PAST }));
+
+        expect(result.error).toBeNull();
+        expect(result.data?.products[0]).toMatchObject({ name: 'Cola', name_uz: null, name_ru: null, name_en: null });
+        expect(ofKind('counts')).toHaveLength(2);
+        const second = ofKind('counts')[1];
+        expect(nameColumnsOf(second)).toEqual([]);
+        // Only the names are dropped.
+        expect(productColumnsOf(second)).toContain('sort_order');
+        expect(countColumnsOf(second)).toContain('giveaway_quantity');
+        expect(countColumnsOf(second)).toContain('charge_credit');
+        expectClubScoped(ofKind('counts'), 'club-1');
+      });
+
+      // Each list is what the database answers, in order: it names one missing column at a time.
+      it.each([
+        ['the names are reported first', [noNames, noGiveaway, noSortOrder, noGiveaway, noCredit, noGiveaway, noSortOrder, noGiveaway]],
+        ['the names are reported last', [noGiveaway, noSortOrder, noGiveaway, noCredit, noGiveaway, noSortOrder, noGiveaway, noNames,
+          noGiveaway, noSortOrder, noGiveaway, noCredit, noGiveaway, noSortOrder, noGiveaway]],
+        ['the names are reported between the others', [noSortOrder, noNames, noSortOrder, noCredit, noSortOrder, noGiveaway]],
+      ])('still drops the giveaway, sort order and charge credit columns when %s', async (_label, errors) => {
+        const { supabase, ofKind } = fakeClient({ counts: [...errors, ok([legacyCount])], purchases: ok([]) });
+
+        const result = await loadClosingStockDay(supabase, input({ date: PAST }));
+
+        expect(result.error).toBeNull();
+        expect(result.data?.counts).toEqual([legacyCount]);
+        expect(result.data?.products[0].name).toBe('Cola');
+        const reads = ofKind('counts');
+        expect(reads).toHaveLength(errors.length + 1);
+        const last = reads[reads.length - 1];
+        expect(nameColumnsOf(last)).toEqual([]);
+        expect(productColumnsOf(last)).not.toContain('sort_order');
+        expect(countColumnsOf(last)).not.toContain('giveaway_quantity');
+        expect(countColumnsOf(last)).not.toContain('charge_credit');
+        expectClubScoped(reads, 'club-1');
+      });
     });
 
     it('does not retry an unrelated error', async () => {

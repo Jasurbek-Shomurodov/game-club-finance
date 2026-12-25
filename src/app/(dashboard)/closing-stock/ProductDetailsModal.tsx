@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ProductPictureField } from '@/components/bar/ProductPictureField';
 import { Button, ButtonLink, DetailList, Modal, ProductImage } from '@/components/PresentationFoundation';
 import { normalizeStockCount, type ClosingStockRowData } from '@/lib/closingStock';
 import { productsHref } from '@/lib/detailLinks';
 import { formatCurrency, formatNumber } from '@/lib/formatters';
 import type { ProductPictureUploadResult } from '@/lib/productImageOverrides';
+import { productDisplayName } from '@/lib/productNames';
 
 export interface ProductDetailsModalProps {
   /** The product's row on the sheet, unsaved count included; null closes the modal. */
@@ -28,6 +29,7 @@ export interface ProductDetailsModalProps {
 export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, onPictureResult }: ProductDetailsModalProps) {
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
+  const locale = useLocale();
   const [uploading, setUploading] = useState(false);
   const product = row?.product;
   const link = { variant: 'secondary', fullWidth: true, iconRight: <ArrowRight size={15} aria-hidden="true" /> } as const;
@@ -40,7 +42,7 @@ export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, on
   }
 
   return (
-    <Modal open={Boolean(row)} onClose={onClose} title={product?.name} locked={uploading}>
+    <Modal open={Boolean(row)} onClose={onClose} title={product && productDisplayName(product, locale)} locked={uploading}>
       {row && product && (
         <div className="min-w-0 space-y-5">
           {/* An archived product keeps the picture it has, as on Products. */}

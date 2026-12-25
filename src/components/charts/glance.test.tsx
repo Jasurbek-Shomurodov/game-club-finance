@@ -115,6 +115,14 @@ describe('StockGlance', () => {
     expect(html).toContain('data-product-image="chocolate"');
     expect(html).toContain('6 sold');
   });
+  it('names a product in the app\'s language and keeps its picture by the main name', () => {
+    const sold = { ...row('c', 2), name: 'bez gaz 0.5', label: 'Сникерс' };
+    const html = render(<StockGlance rows={[{ ...sold, input: { ...sold.input, soldQuantity: 6 } }]} stockValue={8} onFindProduct={() => undefined} onSelectCategory={() => undefined} />);
+    // Among the best sellers and among the ones running low.
+    expect(html.match(/>Сникерс</g)).toHaveLength(2);
+    expect(html).not.toContain('>bez gaz 0.5<');
+    expect(html).toContain('data-product-image="picture"');
+  });
   it('says so when everything is in stock and nothing sold', () => {
     const html = render(<StockGlance rows={[row('c', 10)]} stockValue={40} onFindProduct={() => undefined} onSelectCategory={() => undefined} />);
     expect(html).toContain('Everything is in stock.');

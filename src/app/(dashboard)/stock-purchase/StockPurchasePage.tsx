@@ -105,9 +105,10 @@ import {
 } from 'lucide-react';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
 import { closingStockHref } from '@/lib/detailLinks';
+import { productDisplayName } from '@/lib/productNames';
 import {
   defaultPurchaseFilters,
-  productNamesInCategory,
+  productOptionsInCategory,
   purchaseCategories,
   purchaseDateBounds,
   purchaseFiltersFromParams,
@@ -280,9 +281,9 @@ export default function StockPurchasePage() {
   const filterProductsQuery = useClubQuery(fetchFilterProducts, NO_FILTER_PRODUCTS);
   const filterProducts = filterProductsQuery.loading ? NO_FILTER_PRODUCTS : filterProductsQuery.data;
   const filterCategories = useMemo(() => purchaseCategories(filterProducts), [filterProducts]);
-  const filterProductNames = useMemo(
-    () => productNamesInCategory(filterProducts, historyFilters.category),
-    [filterProducts, historyFilters.category],
+  const filterProductOptions = useMemo(
+    () => productOptionsInCategory(filterProducts, historyFilters.category, locale),
+    [filterProducts, historyFilters.category, locale],
   );
   // Category and product filters resolve to ids once the catalog is in.
   const needsFilterProducts = Boolean(historyFilters.category || historyFilters.product);
@@ -439,6 +440,9 @@ export default function StockPurchasePage() {
   const selectedProduct = products.find((product) => product.id === form.product_id) ?? null;
   // A history row carries its product's name only; the catalogue names the category its picture is drawn from.
   const categoryByProductId = useMemo(() => new Map(products.map((product) => [product.id, product.category])), [products]);
+  /** Each catalogue product's name in the app's language; its picture goes by the main one. */
+  const shownNameByProductId = useMemo(() => new Map(products.map((product) => [product.id, productDisplayName(product, locale)])), [locale, products]);
+  const purchasedProductName = (purchase: PurchaseWithProduct, missing = '—') => (purchase.products ? productDisplayName(purchase.products, locale) : missing);
   const selectedInsight = selectedProduct ? salesSummary?.byProduct.get(selectedProduct.id) : undefined;
   const quantity = parseQuantity(form.quantity);
   const costPrice = resolvePrefilledAmount(form.cost_price, form.cost_prefill);
@@ -647,7 +651,7 @@ export default function StockPurchasePage() {
     const confirmed = await confirm({
       title: tc('delete'),
       description: t('deleteConfirmDetailed', {
-        product: purchase.products?.name ?? '—',
+        product: purchasedProductName(purchase),
         quantity: formatNumber(purchase.quantity),
         date: formatDateOnly(purchase.date, locale),
       }),
@@ -734,7 +738,7 @@ export default function StockPurchasePage() {
               >
                 <option value="">{productsLoading ? tc('loading') : t('selectProduct')}</option>
                 {products.map((product) => (
-                  <option key={product.id} value={product.id}>{product.name}</option>
+                  <option key={product.id} value={product.id}>{productDisplayName(product, locale)}</option>
                 ))}
               </Select>
             </Field>
@@ -878,7 +882,7 @@ export default function StockPurchasePage() {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
               <ProductImage name={selectedProduct.name} category={selectedProduct.category} size="lg" />
               <div className="min-w-0">
-                <p className="break-words text-xl font-bold tracking-tight text-gray-950">{selectedProduct.name}</p>
+                <p className="break-words text-xl font-bold tracking-tight text-gray-950">{productDisplayName(selectedProduct, locale)}</p>
                 <p className="mt-2 text-sm text-gray-600">
                   {t('salePriceLabel')} <span className="font-semibold tabular-nums text-gray-900">{formatCurrency(salePrice)} {currency}</span>
                 </p>
@@ -928,7 +932,7 @@ export default function StockPurchasePage() {
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                   <ProductImage name={item.name} category={categoryByProductId.get(item.id)} size="sm" />
                   <div className="min-w-0">
-                    <p className="break-words font-semibold text-gray-900">{item.name}</p>
+                    <p className="break-words font-semibold text-gray-900">{shownNameByProductId.get(item.id) ?? item.name}</p>
                     <p className="mt-0.5 text-xs text-gray-500">
                       {item.currentStock > 0 ? t('suggestLeft', { count: formatNumber(item.currentStock) }) : t('outOfStock')}
                       {' · '}
@@ -973,7 +977,7 @@ export default function StockPurchasePage() {
           onChange={changeHistoryFilters}
           onClear={() => changeHistoryFilters(defaultPurchaseFilters(businessToday))}
           categories={filterCategories}
-          productNames={filterProductNames}
+          productOptions={filterProductOptions}
           productsLoading={filterProductsQuery.loading}
           paymentMethods={enabledPaymentMethods}
           businessToday={businessToday}
@@ -1015,7 +1019,7 @@ export default function StockPurchasePage() {
                 render: (row) => (
                   <div className="flex items-center gap-3">
                     <ProductImage name={row.products?.name ?? ''} category={categoryByProductId.get(row.product_id)} size="sm" />
-                    <span className="font-semibold text-gray-900">{row.products?.name ?? '—'}</span>
+                    <span className="font-semibold text-gray-900">{purchasedProductName(row)}</span>
                   </div>
                 ),
               },
@@ -1046,7 +1050,7 @@ export default function StockPurchasePage() {
                   <IconButton
                     size="sm"
                     variant="danger"
-                    label={`${tc('delete')} · ${row.products?.name ?? ''}`}
+                    label={`${tc('delete')} · ${purchasedProductName(row, '')}`}
                     icon={<Trash2 size={16} />}
                     loading={deletingId === row.id}
                     disabled={Boolean(deletingId)}
@@ -1138,7 +1142,7 @@ export default function StockPurchasePage() {
                 <ProductImage name={selectedPurchase.products?.name ?? ''} category={categoryByProductId.get(selectedPurchase.product_id)} size="lg" />
                 <DetailHero
                   className="flex-1"
-                  title={selectedPurchase.products?.name ?? '—'}
+                  title={purchasedProductName(selectedPurchase)}
                   amount={<Money amount={total} currencyClassName="text-sm font-medium tracking-normal text-gray-500" />}
                   amountLabel={t('totalCostHeader')}
                 />

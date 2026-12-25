@@ -46,6 +46,7 @@ import {
 } from '@/lib/stockWriteOffs';
 import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
+import { productDisplayName, productLanguageNames } from '@/lib/productNames';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { monthRange } from '@/lib/utils';
@@ -112,7 +113,7 @@ export default function WriteOffsPage() {
       const writeOff = rowStockAdjustment(row);
       return writeOff ? [{ row, writeOff }] : [];
     })
-    .sort((a, b) => a.row.product.name.localeCompare(b.row.product.name)), [rows]);
+    .sort((a, b) => productDisplayName(a.row.product, locale).localeCompare(productDisplayName(b.row.product, locale))), [locale, rows]);
 
   function saveErrorMessage(error: StockWriteErrorLike, productName: string) {
     switch (classifyStockWriteError(error)) {
@@ -138,15 +139,16 @@ export default function WriteOffsPage() {
   async function handleSave(input: StockWriteOffInput): Promise<string | null> {
     const row = rows.find((candidate) => candidate.product.id === input.productId);
     if (!row || !selectedClubId) return tc('error');
+    const shownName = productDisplayName(row.product, locale);
     try {
       // A first check against the loaded copy; the database checks the saved count.
       applyStockWriteOff(row, input);
     } catch (error) {
       if (error instanceof StockWriteOffError) {
         if (error.code === 'exceeds_stock') {
-          return tcs('writeOffExceedsStock', { product: error.productName, available: formatNumber(error.availableQuantity) });
+          return tcs('writeOffExceedsStock', { product: shownName, available: formatNumber(error.availableQuantity) });
         }
-        if (error.code === 'positive_adjustment') return tcs('writeOffHasAdjustment', { product: error.productName });
+        if (error.code === 'positive_adjustment') return tcs('writeOffHasAdjustment', { product: shownName });
       }
       return tcs('saveFailed');
     }
@@ -161,7 +163,7 @@ export default function WriteOffsPage() {
       if (error) {
         // A refused write-off may mean the day changed elsewhere: show the saved count.
         void query.reload({ silent: true });
-        return saveErrorMessage(error, row.product.name);
+        return saveErrorMessage(error, shownName);
       }
       // A correction of a saved count is an activity notice; a write-off has its own below.
       announceActivity(selectedClubId);
@@ -183,7 +185,7 @@ export default function WriteOffsPage() {
       key: 'product',
       header: t('product'),
       className: 'min-w-[160px]',
-      render: ({ row }) => <ProductNameCell name={row.product.name} category={row.product.category} />,
+      render: ({ row }) => <ProductNameCell name={row.product.name} names={row.product} category={row.product.category} />,
     },
     {
       key: 'kind',
@@ -291,6 +293,7 @@ export default function WriteOffsPage() {
           productId: viewed.row.product.id,
           productName: viewed.row.product.name,
           productCategory: viewed.row.product.category,
+          productNames: productLanguageNames(viewed.row.product),
           kind: viewed.writeOff.kind,
           sign: viewed.writeOff.sign,
           note: viewed.writeOff.note,

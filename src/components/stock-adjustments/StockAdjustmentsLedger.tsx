@@ -27,6 +27,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { ProductNameCell } from '@/components/bar/ProductNameCell';
+import { recordedProductName } from '@/lib/productNames';
 import { DailyInOutChart } from '@/components/charts/DailyInOutChart';
 import { TopProductsSkeleton } from '@/components/stock-adjustments/TopProductsSkeleton';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
@@ -168,7 +169,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
 
   const groupLabel = (value: StockAdjustmentGroup) => tcs(`writeOffKinds.${value}`);
   const units = (count: number) => t('units', { count: formatNumber(count) });
-  const productName = (name: string) => name || tcs('unknownProduct');
+  const productName = (product: Pick<StockAdjustmentEntry, 'productName' | 'productNames'>) => recordedProductName(product, locale) || tcs('unknownProduct');
   const filteredProduct = productId ? summary.byProduct.find((product) => product.productId === productId) ?? null : null;
   const notChargedCount = charging ? summary.entries.filter((entry) => unitsLeft(entry) > 0).length : 0;
   // "Not charged" with nothing left to charge (all charged, or before 215) falls back to everything.
@@ -187,6 +188,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       productId: entry.productId,
       productName: entry.productName,
       productCategory: entry.productCategory,
+      productNames: entry.productNames,
       units: unitsLeft(entry),
       salePrice: entry.unitSalePrice,
       costPrice: entry.unitCost,
@@ -232,7 +234,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       header: t('product'),
       className: 'min-w-[180px]',
       render: (row) => (
-        <ProductNameCell name={row.productName} category={row.productCategory} fallback={productName('')} />
+        <ProductNameCell name={row.productName} names={row.productNames} category={row.productCategory} fallback={tcs('unknownProduct')} />
       ),
     },
     {
@@ -408,7 +410,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                       <ProductImage name={product.productName} category={product.productCategory} size="sm" />
                       <span className="block min-w-0 flex-1">
                         <span className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-sm font-semibold text-gray-900">{productName(product.productName)}</span>
+                          <span className="min-w-0 truncate text-sm font-semibold text-gray-900">{productName(product)}</span>
                           <span className="shrink-0 text-xs tabular-nums">
                             {product.lossQuantity > 0 && (
                               <span className="font-semibold text-danger-600">−{showCost ? formatCurrency(product.lossCost) : units(product.lossQuantity)}</span>
@@ -464,7 +466,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
               <SegmentedControl variant="chips" size="sm" label={t('reason')} options={filterOptions} value={activeGroup} onChange={setGroup} />
               {filteredProduct && (
                 <Button variant="secondary" size="sm" onClick={() => setProductId(null)} iconRight={<X size={14} aria-hidden="true" />}>
-                  {productName(filteredProduct.productName)}
+                  {productName(filteredProduct)}
                 </Button>
               )}
             </div>

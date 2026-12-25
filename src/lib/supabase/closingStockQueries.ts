@@ -1,13 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Product } from '@/types';
 import type { ClosingStockExistingCount, ClosingStockPurchaseQuantity, ClosingStockSavedValues } from '../closingStock';
+import { productLanguageNames } from '../productNames';
 import { isMissingDatabaseColumn } from './errors';
-import { fetchActiveProductsOrdered, isMissingSortOrder } from './products';
+import { fetchActiveProductsOrdered, isMissingSortOrder, withProductNameColumns } from './products';
 import { fetchStockOpeningBalances, fetchStockPurchasesForDate } from './stockOpeningBalances';
 
 type SavedProductRelation = Pick<
   Product,
-  'id' | 'club_id' | 'name' | 'category' | 'current_stock' | 'tracks_inventory' | 'low_stock_threshold'
+  'id' | 'club_id' | 'name' | 'name_uz' | 'name_ru' | 'name_en' | 'category' | 'current_stock' | 'tracks_inventory' | 'low_stock_threshold'
   | 'sort_order' | 'is_active' | 'is_deleted' | 'created_at' | 'updated_at'
 >;
 
@@ -68,6 +69,7 @@ function productFromSavedCount(count: SavedStockCountRow, clubId: string, unknow
     id: relation?.id ?? count.product_id,
     club_id: relation?.club_id ?? clubId,
     name: relation?.name ?? unknownProductName,
+    ...productLanguageNames(relation),
     category: relation?.category ?? null,
     sale_price: Number(count.sale_price ?? 0),
     cost_price: Number(count.cost_price ?? 0),
@@ -82,9 +84,16 @@ function productFromSavedCount(count: SavedStockCountRow, clubId: string, unknow
   };
 }
 
+/**
+ * The saved counts of one date with their products. Each optional column is
+ * dropped only when the database says it is missing; when that is a language
+ * name (migration 235) the whole read, with its other fallbacks, runs again
+ * without the names.
+ */
 async function fetchSavedCountsWithProducts(supabase: SupabaseClient, clubId: string, date: string) {
-  const read = async (withCredit: boolean) => {
+  const read = async (nameColumns: string, withCredit: boolean) => {
     const credit = withCredit ? `,${CHARGE_CREDIT_COLUMN}` : '';
+    const columns = `${SAVED_PRODUCT_COLUMNS}${nameColumns}`;
     const query = (productColumns: string, countColumns = `${SAVED_COUNT_COLUMNS},${GIVEAWAY_COLUMNS}`) => supabase
       .from('daily_stock_counts')
       .select(`${countColumns}${credit},products(${productColumns})`)
@@ -93,17 +102,19 @@ async function fetchSavedCountsWithProducts(supabase: SupabaseClient, clubId: st
       .order('updated_at', { ascending: false })
       .returns<SavedStockCountRow[]>();
 
-    let result = await query(`${SAVED_PRODUCT_COLUMNS},sort_order`);
-    if (isMissingGiveawayColumns(result.error)) result = await query(`${SAVED_PRODUCT_COLUMNS},sort_order`, SAVED_COUNT_COLUMNS);
+    let result = await query(`${columns},sort_order`);
+    if (isMissingGiveawayColumns(result.error)) result = await query(`${columns},sort_order`, SAVED_COUNT_COLUMNS);
     if (isMissingSortOrder(result.error)) {
-      result = await query(SAVED_PRODUCT_COLUMNS);
-      if (isMissingGiveawayColumns(result.error)) result = await query(SAVED_PRODUCT_COLUMNS, SAVED_COUNT_COLUMNS);
+      result = await query(columns);
+      if (isMissingGiveawayColumns(result.error)) result = await query(columns, SAVED_COUNT_COLUMNS);
     }
     return result;
   };
-  // Before migration 228 there is no charge credit: read the same columns without it.
-  const result = await read(true);
-  return isMissingDatabaseColumn(result.error, CHARGE_CREDIT_COLUMN) ? read(false) : result;
+  return withProductNameColumns(async (nameColumns) => {
+    // Before migration 228 there is no charge credit: read the same columns without it.
+    const result = await read(nameColumns, true);
+    return isMissingDatabaseColumn(result.error, CHARGE_CREDIT_COLUMN) ? read(nameColumns, false) : result;
+  });
 }
 
 function isMissingGiveawayColumns(error: { message?: string } | null): boolean {

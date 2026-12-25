@@ -69,12 +69,12 @@ const NOTE = messages.products.ownerOnlyAdd;
 const saveNewProduct = () => (page.form as ReactElement<{ onSubmit: () => Promise<void> }>).props.onSubmit();
 const count = (html: string, text: string) => html.split(text).length - 1;
 
-function open(role: string, products: unknown[]) {
+function open(role: string, products: unknown[], locale: 'en' | 'ru' = 'en') {
   page.role = role;
   page.products = products;
   return renderToStaticMarkup(
-    <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
-      <NextIntlClientProvider locale="en" messages={messages}><ProductsPage /></NextIntlClientProvider>
+    <AppLocaleContext.Provider value={{ locale, setLocale: () => undefined }}>
+      <NextIntlClientProvider locale={locale} messages={messages}><ProductsPage /></NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   );
 }
@@ -153,5 +153,43 @@ describe('searching the catalog (PROD-R11)', () => {
     for (const search of ['kola', 'кола', 'coca']) expect(found(search)).toEqual(['Coca cola 0,5', 'Кола ЖБ']);
     for (const search of ['suv', 'water', 'napitki']) expect(found(search)).toEqual(['Газированный 0.5']);
     expect(found('fanta')).toEqual([]);
+  });
+});
+
+describe('names per language and the search bar (PROD-R39 to PROD-R41)', () => {
+  const catalog = [
+    { ...cola, id: 'rusk', name: 'Snack 5', name_uz: null, name_ru: 'Сухарики', name_en: null },
+    { ...cola, id: 'cola', name: 'Coca cola 0,5' },
+  ];
+  const searched = (search: string, locale: 'en' | 'ru' = 'en') => {
+    page.search = search;
+    return open('viewer', catalog, locale);
+  };
+
+  it('lists each product by its name in the app\'s language, or its main name', () => {
+    const ru = open('viewer', catalog, 'ru');
+    expect(ru).toContain('Сухарики');
+    expect(ru).not.toContain('Snack 5<');
+    expect(ru).toContain('Coca cola 0,5');
+    expect(open('viewer', catalog)).toContain('Snack 5');
+  });
+
+  it('finds a product by a name of another language and says which', () => {
+    const html = searched('сухар');
+    expect(html).toContain('Snack 5');
+    expect(html).toContain('also: Сухарики');
+    expect(html).not.toContain('Coca cola 0,5');
+    expect(searched('сухар', 'ru')).not.toContain('also:');
+  });
+
+  it('counts the matches beside the box while there is a query', () => {
+    expect(searched('сухар')).toContain('>1 of 2</span>');
+    expect(searched('')).not.toContain('of 2</span></div>');
+  });
+
+  it('names the query when nothing matches and offers to clear', () => {
+    const html = searched('fanta');
+    expect(html).toContain('Nothing matches “fanta”');
+    expect(html).toContain(messages.products.clearFilters);
   });
 });

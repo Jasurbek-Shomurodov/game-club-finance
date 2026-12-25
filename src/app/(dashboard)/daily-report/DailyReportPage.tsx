@@ -2,7 +2,7 @@
 
 // Route: /daily-report
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -30,6 +30,10 @@ import { DailyReportSkeleton } from './DailyReportSkeleton';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useDailyReport } from '@/lib/useClubMoney';
+import { useClubQuery } from '@/lib/useClubQuery';
+import type { ProductLanguageNames } from '@/lib/productNames';
+import { createClient } from '@/lib/supabase/client';
+import { fetchProductLanguageNames } from '@/lib/supabase/products';
 import { capitalizeFirst, formatCurrency, formatNumber, formatPeriodName } from '@/lib/formatters';
 import { isoDateParam } from '@/lib/utils';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -38,6 +42,8 @@ import { canAccessPath } from '@/lib/permissions';
 import { ChevronRight, FileText } from 'lucide-react';
 import type { Expense } from '@/types';
 import { closingStockHref, dayRange, debtsHref, financialAnalysisHref, moneyDetailsHref, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
+
+const NO_PRODUCT_NAMES: ReadonlyMap<string, ProductLanguageNames> = new Map();
 
 export default function DailyReportPage() {
   const t = useTranslations('dailyReport');
@@ -64,6 +70,12 @@ export default function DailyReportPage() {
 
   // The day's records and every card's figure (one calculateFinancialReportTotals over them).
   const report = useDailyReport(selectedClubId, date);
+  // The day's rows carry the products' main names; the names per language come beside them.
+  const fetchNames = useCallback(
+    async () => (selectedClubId ? fetchProductLanguageNames(createClient(), selectedClubId) : NO_PRODUCT_NAMES),
+    [selectedClubId],
+  );
+  const { data: productNames } = useClubQuery(fetchNames, NO_PRODUCT_NAMES);
   const { showToast, toastElement } = useToast();
   const { cashEntry, stockCounts, expenses, manualIncome, debtIncome, totals: reportTotals, hasData } = report.data;
   const loading = report.loading;
@@ -172,7 +184,7 @@ export default function DailyReportPage() {
                 onRowClick={stockHref ? () => router.push(stockHref) : undefined}
                 data={stockCounts}
                 columns={[
-                  { key: 'product', header: t('product'), sticky: true, render: (row) => <ProductNameCell name={row.product_name ?? ''} fallback={row.product_id} nameClassName="font-medium" /> },
+                  { key: 'product', header: t('product'), sticky: true, render: (row) => <ProductNameCell name={row.product_name ?? ''} names={productNames.get(row.product_id)} fallback={row.product_id} nameClassName="font-medium" /> },
                   { key: 'sold', header: t('sold'), align: 'right', render: (row) => formatNumber(row.sold_quantity) },
                   { key: 'income', header: t('barSales'), align: 'right', render: (row) => <span className="text-success-600">{formatCurrency(row.bar_income)}</span> },
                   { key: 'cost', header: t('costOfGoodsSold'), align: 'right', render: (row) => <span className="text-danger-600">{formatCurrency(row.bar_cost)}</span> },

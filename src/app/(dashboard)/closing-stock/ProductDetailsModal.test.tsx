@@ -32,9 +32,9 @@ function row(product: Partial<Product> = {}, overrides: Partial<ClosingStockRowD
   };
 }
 
-function render(shown: ClosingStockRowData | null, access: { isOwner?: boolean; canOpenProducts?: boolean } = {}) {
+function render(shown: ClosingStockRowData | null, access: { isOwner?: boolean; canOpenProducts?: boolean } = {}, locale = 'en') {
   return renderToStaticMarkup(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <NextIntlClientProvider locale={locale} messages={messages}>
       <ProductDetailsModal
         row={shown}
         isOwner={access.isOwner ?? true}
@@ -62,6 +62,13 @@ describe('ProductDetailsModal', () => {
     expect(text(html)).toContain('Category Прочее');
     expect(text(html)).toContain('Sale Price 12 000 UZS');
     expect(text(html)).toContain('Left 1 065 pcs');
+  });
+
+  it('is titled in the app\'s language and keeps the picture of the main name', () => {
+    uploads.items = { stakan: 'c-1.webp' };
+    const html = render(row({ name_uz: 'Stakan (uz)', name_ru: 'Стакан' }), { isOwner: false }, 'ru');
+    expect(html).toContain('<h2>Стакан</h2>');
+    expect(html).toContain('c-1.webp');
   });
 
   it('shows no number for a blank count or a made-to-order product, and names a missing category', () => {

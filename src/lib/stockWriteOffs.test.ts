@@ -198,7 +198,7 @@ describe('summarizeStockAdjustments', () => {
     ]);
     expect(summary.byProduct.map((product) => product.productId)).toEqual(['coke', 'tea', 'milk', 'chips']);
     expect(summary.byProduct[0]).toEqual({
-      productId: 'coke', productName: 'Coke', lossQuantity: 2, lossCost: 12_000, addedQuantity: 5, addedCost: 30_000, days: 2,
+      productId: 'coke', productName: 'Coke', productNames: { name_uz: null, name_ru: null, name_en: null }, lossQuantity: 2, lossCost: 12_000, addedQuantity: 5, addedCost: 30_000, days: 2,
     });
   });
 

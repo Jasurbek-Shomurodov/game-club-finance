@@ -3,7 +3,8 @@
  *
  * Each club writes a product's name once, in whatever script it likes:
  * "Coca cola 0,5" in one, "Кока кола 0.5" in the other. A search typed in Uzbek
- * Latin, Russian Cyrillic or English finds either. The name shown never changes.
+ * Latin, Russian Cyrillic or English finds either. The owner may also write a
+ * name per language (`productNames.ts`); a search reads all of them.
  *
  * Two steps: `productSearchFold` spells every text the same way, and
  * `WORD_GROUPS` joins the words no spelling rule can ("suv", "вода", "water").
@@ -174,25 +175,37 @@ const startsWord = (text: string, query: string) => ` ${text}`.includes(` ${quer
  * the category, where the page searches it), in any script or as another word of
  * its group. An empty query matches all.
  *
+ * A product with several names (one per language, `productSearchNames`) answers
+ * when any one of them does; the words are never gathered from two names.
+ *
  * In the name, a word the dictionary knows must start a word, so "cola" does not
  * find "шоколад"; any other word may sit anywhere, and whatever a plain
  * case-insensitive search finds is always found. In the category every word must
  * start a word: "кола" does not list all of "Шоколад и батончики", "шок" does.
  */
-export function matchesProductSearch(query: string, name: string | null | undefined, category?: string | null): boolean {
+export function matchesProductSearch(
+  query: string,
+  name: string | readonly string[] | null | undefined,
+  category?: string | null,
+): boolean {
   const typed = query.trim().toLowerCase();
   if (!typed) return true;
-  if ((name ?? '').toLowerCase().includes(typed)) return true;
+  const names = typeof name === 'string' ? [name] : name ?? [];
+  if (names.some((one) => one.toLowerCase().includes(typed))) return true;
   if (startsWord((category ?? '').toLowerCase(), typed)) return true;
 
   const parts = queryParts(productSearchFold(typed));
   if (!parts.length) return false;
-  const foldedName = productSearchFold(name);
   const foldedCategory = productSearchFold(category);
-  const groups = new Set([...groupsOfName(foldedName), ...groupsOfName(foldedCategory)]);
-  return parts.every((part) => (
-    part.groups.some((group) => groups.has(group))
-    || (part.exact ? startsWord(foldedName, part.text) : foldedName.includes(part.text))
-    || startsWord(foldedCategory, part.text)
-  ));
+  const categoryGroups = groupsOfName(foldedCategory);
+  // A product without a name can still answer by its category.
+  return (names.length ? names : ['']).some((one) => {
+    const foldedName = productSearchFold(one);
+    const groups = new Set([...groupsOfName(foldedName), ...categoryGroups]);
+    return parts.every((part) => (
+      part.groups.some((group) => groups.has(group))
+      || (part.exact ? startsWord(foldedName, part.text) : foldedName.includes(part.text))
+      || startsWord(foldedCategory, part.text)
+    ));
+  });
 }

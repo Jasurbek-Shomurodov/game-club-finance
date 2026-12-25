@@ -29,7 +29,6 @@ import {
   PageHeader,
   ProductImage,
   ButtonLink,
-  SearchInput,
   SectionHeading,
   SegmentedControl,
   SkeletonStatus,
@@ -41,7 +40,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { ProductSalesSkeleton, ProductsSkeleton } from './ProductsSkeleton';
 import { cleanQuantityInput, formatCurrency, formatDate, formatNumber, formatUnitCurrency } from '@/lib/formatters';
-import { fetchProductsOrdered, isMissingSortOrder, updateProductSortOrders } from '@/lib/supabase/products';
+import { fetchProductsOrdered, isMissingProductNames, isMissingSortOrder, updateProductSortOrders } from '@/lib/supabase/products';
 import {
   buildProductInsertPayload,
   buildProductUpdatePayload,
@@ -55,6 +54,7 @@ import { LOW_STOCK_DEFAULT, resolveLowStockThreshold, stockLevel } from '@/lib/c
 import { moneyDetailsHref, stockPurchaseHref } from '@/lib/detailLinks';
 import { canAccessPath, canAddProduct } from '@/lib/permissions';
 import { groupByCategory } from '@/lib/productSections';
+import { productDisplayName, productLanguageNames, productSearchNames, type ProductLanguageNames } from '@/lib/productNames';
 import { matchesProductSearch } from '@/lib/productSearch';
 import { buildProductSalesSummary, salesPeriodStart, type ProductSalesRow } from '@/lib/calculations/productSales';
 import { loadProductSales } from '@/lib/usecases/inventory';
@@ -63,7 +63,10 @@ import { cn } from '@/lib/utils';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { ArrowDown, ArrowUp, Banknote, Check, ChevronRight, ListOrdered, Lock, Package, Pencil, Plus, ShoppingCart, Trash2, TrendingUp, Trophy } from 'lucide-react';
 import { usePageSearch } from '@/lib/quickActions';
+import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
+import { ProductNameFields } from '@/components/bar/ProductNameFields';
 import { ProductPictureField } from '@/components/bar/ProductPictureField';
+import { ProductSearchBox } from '@/components/bar/ProductSearchBox';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -81,6 +84,9 @@ const NO_PRODUCTS: Product[] = [];
 
 const emptyForm = (): ProductForm => ({
   name: '',
+  name_uz: '',
+  name_ru: '',
+  name_en: '',
   category: '',
   sale_price: '',
   cost_price: '',
@@ -110,6 +116,7 @@ export default function ProductsPage() {
   const [form, setForm] = useState<ProductForm>(emptyForm());
   const [loadedCostPrice, setLoadedCostPrice] = useState<PrefilledAmount | null>(null);
   const [loadedSalePrice, setLoadedSalePrice] = useState<PrefilledAmount | null>(null);
+  const [loadedNames, setLoadedNames] = useState<ProductLanguageNames | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pictureUploading, setPictureUploading] = useState(false);
@@ -179,7 +186,7 @@ export default function ProductsPage() {
     if (reordering) return products;
     const matching = products.filter((product) => {
       if (selectedCategory && productCategory(product.category) !== selectedCategory) return false;
-      if (!matchesProductSearch(search, product.name, product.category)) return false;
+      if (!matchesProductSearch(search, productSearchNames(product), product.category)) return false;
       if (stockFilter === 'inactive') return !product.is_active;
       if (stockFilter === 'all') return true;
       if (!product.is_active || product.tracks_inventory === false) return false;
@@ -198,7 +205,7 @@ export default function ProductsPage() {
     return matching;
   }, [products, selectedCategory, search, stockFilter, reordering, sort, sales]);
   // With every category in view, the catalog reads as one section per category.
-  /** The catalog as filtered and sorted on screen, with the 30-day sales beside each product. */
+  /** The catalog as filtered and sorted on screen, by main name, with the 30-day sales beside each product. */
   function exportProducts(): ExportFile {
     const rows = filteredProducts.map((product) => {
       const insight = sales.byProduct.get(product.id);
@@ -252,6 +259,7 @@ export default function ProductsPage() {
     setForm(emptyForm());
     setLoadedCostPrice(null);
     setLoadedSalePrice(null);
+    setLoadedNames(null);
     setFormError('');
     setSalePriceError('');
     setModalOpen(true);
@@ -264,8 +272,12 @@ export default function ProductsPage() {
     setEditingId(p.id);
     setLoadedCostPrice(costPrefill);
     setLoadedSalePrice(salePrefill);
+    setLoadedNames(productLanguageNames(p));
     setForm({
       name: p.name,
+      name_uz: p.name_uz ?? '',
+      name_ru: p.name_ru ?? '',
+      name_en: p.name_en ?? '',
       category: p.category ?? '',
       sale_price: salePrefill?.input ?? '',
       cost_price: costPrefill?.input ?? '',
@@ -312,9 +324,11 @@ export default function ProductsPage() {
     setFormError('');
 
     const supabase = createClient();
+    /** Before 235 only the language names cannot be saved: say so instead of blaming the connection. */
+    const failure = (error: { message?: string }) => t(isMissingProductNames(error) ? 'languageNamesMigrationRequired' : 'saveFailed');
     let err: string | null = null;
     if (editingId) {
-      const payload = buildProductUpdatePayload(form, { isOwner, loadedCostPrice, loadedSalePrice });
+      const payload = buildProductUpdatePayload(form, { isOwner, loadedCostPrice, loadedSalePrice, loadedNames });
       const { data: updated, error: e } = await supabase
         .from('products')
         .update(payload)
@@ -322,7 +336,7 @@ export default function ProductsPage() {
         .eq('id', editingId)
         .select('id');
       // RLS silently filters rows the user may not update; zero rows is a failure.
-      err = e ? t('saveFailed') : (updated?.length ?? 0) === 0 ? t('saveNoRows') : null;
+      err = e ? failure(e) : (updated?.length ?? 0) === 0 ? t('saveNoRows') : null;
     } else {
       const payload = buildProductInsertPayload(form, { isOwner });
       const maxSortOrder = products.reduce(
@@ -336,9 +350,9 @@ export default function ProductsPage() {
       });
       if (isMissingSortOrder(insertWithOrder.error)) {
         const { error: e } = await supabase.from('products').insert({ ...payload, club_id: selectedClubId });
-        err = e ? t('saveFailed') : null;
+        err = e ? failure(e) : null;
       } else {
-        err = insertWithOrder.error ? t('saveFailed') : null;
+        err = insertWithOrder.error ? failure(insertWithOrder.error) : null;
       }
     }
 
@@ -513,7 +527,7 @@ export default function ProductsPage() {
                   icon={Trophy}
                   accent="bar"
                   label={t('salesTop')}
-                  value={bestSeller?.name ?? '—'}
+                  value={bestSeller ? productDisplayName(bestSeller, locale) : '—'}
                   onClick={bestSeller ? () => (canManageInventory ? openEdit(bestSeller) : setViewingId(bestSeller.id)) : undefined}
                 />
               </div>
@@ -547,13 +561,15 @@ export default function ProductsPage() {
               ) : (
                 <>
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-                    <SearchInput
-                      className="lg:max-w-sm lg:flex-1"
-                      controlSize="sm"
+                    {/* The heading already announces the result count (PROD-R11). */}
+                    <ProductSearchBox
+                      className="lg:max-w-md lg:flex-1"
                       value={search}
                       onChange={setSearch}
                       placeholder={t('search')}
-                      clearLabel={t('clearFilters')}
+                      count={filteredProducts.length}
+                      total={products.length}
+                      announce={false}
                     />
                     <SegmentedControl variant="chips" label={t('currentStock')} options={stockFilterOptions} value={stockFilter} onChange={setStockFilter} />
                   </div>
@@ -591,7 +607,7 @@ export default function ProductsPage() {
                 <EmptyState
                   compact
                   icon={Package}
-                  title={t('noResults')}
+                  title={search.trim() && !selectedCategory && stockFilter === 'all' ? tc('noSearchMatches', { query: search.trim() }) : t('noResults')}
                   action={(
                     <Button variant="outline" size="sm" onClick={() => { setSearch(''); setSelectedCategory(''); setStockFilter('all'); }}>
                       {t('clearFilters')}
@@ -607,7 +623,10 @@ export default function ProductsPage() {
                   render: (r) => (
                     <span className="flex items-center gap-3">
                       <ProductImage name={r.name} category={r.category} size="sm" />
-                      <span className={cn('min-w-0 break-words font-medium', r.is_active ? 'text-gray-900' : 'text-gray-500')}>{r.name}</span>
+                      <span className={cn('min-w-0 break-words font-medium', r.is_active ? 'text-gray-900' : 'text-gray-500')}>
+                        {productDisplayName(r, locale)}
+                        {!reordering && <ProductAlsoNamed product={r} query={search} category={r.category} />}
+                      </span>
                     </span>
                   ),
                 },
@@ -719,10 +738,10 @@ export default function ProductsPage() {
                     <IconButton
                       variant="ghost"
                       size="sm"
-                      label={`${tc('edit')}: ${r.name}`}
+                      label={`${tc('edit')}: ${productDisplayName(r, locale)}`}
                       icon={<Pencil size={15} aria-hidden="true" />}
                       disabled={Boolean(r.is_deleted)}
-                      title={r.is_deleted ? t('inactiveEditBlocked') : `${tc('edit')}: ${r.name}`}
+                      title={r.is_deleted ? t('inactiveEditBlocked') : `${tc('edit')}: ${productDisplayName(r, locale)}`}
                       onClick={(event) => { event.stopPropagation(); openEdit(r); }}
                     />
                   ),
@@ -767,6 +786,7 @@ export default function ProductsPage() {
             {/* The form still starts at the name, not at the picture button above it. */}
             <Input id="product-name" type="text" autoFocus required maxLength={120} value={form.name} onChange={(e) => set('name', e.target.value)} />
           </Field>
+          <ProductNameFields values={form} mainName={form.name.trim()} isOwner={isOwner} onChange={set} />
           <Field label={t('category')} htmlFor="product-category">
             <Input id="product-category" type="text" maxLength={80} list="product-category-options" value={form.category} onChange={(e) => set('category', e.target.value)} />
             <datalist id="product-category-options">
@@ -835,7 +855,7 @@ export default function ProductsPage() {
       </Modal>
 
       {toastElement}
-      <Modal open={Boolean(viewingProduct)} onClose={() => setViewingId(null)} title={viewingProduct?.name ?? ''}>
+      <Modal open={Boolean(viewingProduct)} onClose={() => setViewingId(null)} title={viewingProduct ? productDisplayName(viewingProduct, locale) : ''}>
         {viewingProduct && (() => {
           const insight = sales.byProduct.get(viewingProduct.id);
           const tracked = viewingProduct.tracks_inventory !== false;

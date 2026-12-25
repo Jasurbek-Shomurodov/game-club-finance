@@ -465,7 +465,8 @@ describe("the ledgers' reads: the old chains against the repository", () => {
       await oldNarrowPurchases(
         supabase
           .from('stock_purchases')
-          .select('*, products(name, sale_price)', { count: 'exact' })
+          // Since 25 Dec 2026 with the product's name per language (PUR-R49).
+          .select('*, products(name, sale_price, name_uz, name_ru, name_en)', { count: 'exact' })
           .eq('club_id', 'club') as unknown as OldChain,
         scope,
       )
@@ -485,10 +486,10 @@ describe("the ledgers' reads: the old chains against the repository", () => {
       const oldLog: string[] = [];
       const newLog: string[] = [];
       const rows = [{ date: '2026-11-20', product_id: 'cola', adjustment_quantity: -2 }];
-      // StockAdjustmentsLedger.tsx: the load, and since 24 Dec 2026 the product's category for its drawn tile (WO-R42).
+      // StockAdjustmentsLedger.tsx: the load, and since 24 Dec 2026 the product's category for its drawn tile (WO-R42), since 25 Dec 2026 its name per language (WO-R43).
       const old = await fetchAllRows(() => logging(oldLog, rows)
         .from('daily_stock_counts')
-        .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${canCharge ? 'sale_price,' : ''}products(name,category)`)
+        .select(`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${canCharge ? 'sale_price,' : ''}products(name,category, name_uz, name_ru, name_en)`)
         .eq('club_id', 'club')
         .gte('date', '2026-11-01')
         .lte('date', '2026-11-30')

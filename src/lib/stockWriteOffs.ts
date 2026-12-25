@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN } from './calculations/stock';
+import { productLanguageNames, type ProductLanguageNames } from './productNames';
 import { fetchSavedAdjustment } from './repositories/inventory';
 import {
   normalizeStockAdjustment,
@@ -178,8 +179,8 @@ export interface StockWriteOffCountRow {
   sale_price?: number | string | null;
   /** What shortages charged to staff took off this row's bar cost (228); absent before it. */
   charge_credit?: number | string | null;
-  /** `category` is read for the ledger only: it picks the product's drawn tile. */
-  products?: { name: string | null; category?: string | null } | null;
+  /** `category` and the language names are read for the ledger only: the drawn tile, and the name on screen. */
+  products?: ({ name: string | null; category?: string | null } & ProductLanguageNames) | null;
 }
 
 export interface StockWriteOffEntry {
@@ -188,6 +189,8 @@ export interface StockWriteOffEntry {
   productName: string;
   /** Picks the drawn tile of a product without a picture; absent where it was not read. */
   productCategory?: string | null;
+  /** The product's name per app language; `productName` stays the main one, which its picture goes by. */
+  productNames?: ProductLanguageNames;
   kind: StockWriteOffReportKind;
   note: string;
   quantity: number;
@@ -295,6 +298,7 @@ export interface StockAdjustmentProduct extends Omit<StockAdjustmentDay, 'date'>
   productId: string;
   productName: string;
   productCategory?: string | null;
+  productNames?: ProductLanguageNames;
   /** How many days the product was adjusted on. */
   days: number;
 }
@@ -342,9 +346,10 @@ export function summarizeStockAdjustments(rows: StockWriteOffCountRow[]): StockA
     const group: StockAdjustmentGroup = sign === 1 ? 'correction' : (kind as StockWriteOffReportKind);
     const productName = row.products?.name ?? '';
     const productCategory = row.products?.category;
+    const productNames = productLanguageNames(row.products);
     const unitCost = Number(row.cost_price ?? 0) || 0;
     const unitSalePrice = Number(row.sale_price ?? 0) || 0;
-    summary.entries.push({ date: row.date, productId: row.product_id, productName, productCategory, kind, note, quantity, cost, sign, group, unitCost, unitSalePrice });
+    summary.entries.push({ date: row.date, productId: row.product_id, productName, productCategory, productNames, kind, note, quantity, cost, sign, group, unitCost, unitSalePrice });
 
     for (const totals of [sign === 1 ? summary.additions : summary.losses, summary.byGroup[group]]) {
       totals.quantity += quantity;
@@ -353,7 +358,7 @@ export function summarizeStockAdjustments(rows: StockWriteOffCountRow[]): StockA
 
     const day = days.get(row.date) ?? { date: row.date, lossQuantity: 0, lossCost: 0, addedQuantity: 0, addedCost: 0 };
     const product = products.get(row.product_id)
-      ?? { productId: row.product_id, productName, productCategory, lossQuantity: 0, lossCost: 0, addedQuantity: 0, addedCost: 0, days: 0, dates: new Set<string>() };
+      ?? { productId: row.product_id, productName, productCategory, productNames, lossQuantity: 0, lossCost: 0, addedQuantity: 0, addedCost: 0, days: 0, dates: new Set<string>() };
     for (const bucket of [day, product]) {
       if (sign === 1) {
         bucket.addedQuantity += quantity;

@@ -6979,5 +6979,34 @@
         "md5": "2ca0b723f945b8896c4afba0326bfaaa"
       }
     ]
+  },
+  {
+    "file": "235_product_language_names.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.products",
+        "column": "name_uz"
+      },
+      {
+        "kind": "column",
+        "table": "public.products",
+        "column": "name_ru"
+      },
+      {
+        "kind": "column",
+        "table": "public.products",
+        "column": "name_en"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.products",
+        "name": "trg_enforce_product_language_names_owner"
+      },
+      {
+        "kind": "function",
+        "signature": "public.enforce_product_language_names_owner()"
+      }
+    ]
   }
 ]

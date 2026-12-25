@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useMemo, useRef, useState, type ElementType, type KeyboardEvent } from 'react';
 import {
   BarChart3, CalendarDays, CalendarRange, ChartPie, CircleDollarSign, ClipboardList, CornerDownLeft, Gamepad2, HandCoins,
@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { UserRole } from '@/types';
 import type { FeatureKey } from '@/lib/permissions';
-import { commandPages, filterCommands, quickActions, type CommandItem } from '@/lib/commands';
+import { commandPages, filterCommands, filterProductCommands, quickActions, type CommandItem } from '@/lib/commands';
 import { requestPageSearch, requestQuickAction, type SearchTarget } from '@/lib/quickActions';
 import { createClient } from '@/lib/supabase/client';
 import { EMPTY_COMMAND_SEARCH, fetchCommandSearchData, type CommandSearchData } from '@/lib/supabase/commandSearch';
@@ -139,6 +139,7 @@ const NAME_RESULTS = 6;
 function CommandSearch({ titleId, onClose, role, featureAccess, clubId, onNavigate }: Omit<CommandSurfaceProps, 'open'> & { titleId: string }) {
   const { actions, pages, label, run, find, tCommands: t } = useCommands(role, featureAccess, onNavigate, onClose);
   const tc = useTranslations('common');
+  const locale = useLocale();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -165,9 +166,9 @@ function CommandSearch({ titleId, onClose, role, featureAccess, clubId, onNaviga
   });
   const matchingActions = filterCommands(actions.map(entry), query);
   const matchingPages = filterCommands(pages.map(entry), query);
-  const matchingProducts = searchesNames ? filterCommands((names?.products ?? []).map((name): Entry => ({
-    id: `product:${name}`, label: name, keywords: '', icon: Package, run: () => find('products', '/products', name),
-  })), query).slice(0, NAME_RESULTS) : [];
+  const matchingProducts = searchesNames ? filterProductCommands(names?.products ?? [], query, locale).slice(0, NAME_RESULTS).map(({ product, label: name }): Entry => ({
+    id: `product:${product.id}`, label: name, keywords: '', icon: Package, run: () => find('products', '/products', name),
+  })) : [];
   const matchingDebtors = searchesNames ? filterCommands((names?.debtors ?? []).map((debtor): Entry => ({
     id: `debtor:${debtor.name}`, label: debtor.name, keywords: '', icon: Users,
     hint: `${formatCurrency(debtor.remaining)} ${tc('currency')}`, run: () => find('debts', '/debts', debtor.name),

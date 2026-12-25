@@ -32,7 +32,6 @@ import {
   MetricMoney,
   PageHeader,
   ProductImage,
-  SearchInput,
   SectionHeading,
   SegmentedControl,
   Select,
@@ -56,6 +55,7 @@ import { ClosingStockGallery, ClosingStockGallerySkeleton, preventNonSignedInteg
 import { ProductDetailsModal } from './ProductDetailsModal';
 import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
 import { groupByCategory } from '@/lib/productSections';
+import { productDisplayName, productLanguageNames, productSearchNames } from '@/lib/productNames';
 import { matchesProductSearch } from '@/lib/productSearch';
 import { calendarTodayIso, cn, isoDateParam, todayIso } from '@/lib/utils';
 import { dayRange, financialAnalysisHref, moneyDetailsHref, productsHref, purchaseHistoryHref, reportsHref } from '@/lib/detailLinks';
@@ -100,6 +100,8 @@ import {
 } from '@/lib/closingStock';
 import { applyStockWriteOff, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, shouldNotifyStockAdjustment, stockWriteOffRpcArgs, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry } from '@/lib/stockWriteOffs';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
+import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
+import { ProductSearchBox } from '@/components/bar/ProductSearchBox';
 import {
   Banknote,
   CalendarX,
@@ -480,7 +482,7 @@ export default function ClosingStockPage() {
 
   const filteredRows = useMemo(() => rows.filter((row) => (
     (!selectedCategory || productCategory(row.product.category) === selectedCategory)
-    && matchesProductSearch(query, row.product.name)
+    && matchesProductSearch(query, productSearchNames(row.product))
   )), [query, rows, selectedCategory]);
 
   const hasCategories = categoryOptions.length > 0;
@@ -538,7 +540,8 @@ export default function ClosingStockPage() {
     () => promotions.filter((promotion) => promotionsForProduct([promotion], promotion.product_id, date).length > 0),
     [promotions, date],
   );
-  const productNameById = useMemo(() => new Map(rows.map((row) => [row.product.id, row.product.name])), [rows]);
+  /** Each product's name in the app's language. Pictures go by `product.name`, the main one. */
+  const productNameById = useMemo(() => new Map(rows.map((row) => [row.product.id, productDisplayName(row.product, locale)])), [locale, rows]);
 
   // KPIs describe the whole day; filters only narrow the table and its footer.
   const totals = useMemo(() => summarizeStockRows(rows.map((row) => (
@@ -548,9 +551,10 @@ export default function ClosingStockPage() {
   const glanceRows = useMemo(() => rows.map((row) => ({
     id: row.product.id,
     name: row.product.name,
+    label: productDisplayName(row.product, locale),
     category: productCategory(row.product.category),
     input: closingStockRowTotalsInput(row, purchaseCostsByProduct[row.product.id] ?? 0),
-  })), [rows, purchaseCostsByProduct]);
+  })), [locale, rows, purchaseCostsByProduct]);
   const findProduct = useCallback((name: string) => {
     setSelectedCategory('');
     setQuery(name);
@@ -587,16 +591,17 @@ export default function ClosingStockPage() {
   }
 
   function validationMessage(validationError: NonNullable<ReturnType<typeof validateClosingStockRows>>) {
+    const product = productNames([validationError.productId]);
     const validationMessages = {
-      closing_required: t('closingRequired', { product: validationError.productName }),
-      sold_required: t('soldRequired', { product: validationError.productName }),
-      adjustment_reason_required: t('adjustmentReasonRequired', { product: validationError.productName }),
+      closing_required: t('closingRequired', { product }),
+      sold_required: t('soldRequired', { product }),
+      adjustment_reason_required: t('adjustmentReasonRequired', { product }),
       closing_exceeds_available: t('closingExceedsAvailable', {
-        product: validationError.productName,
+        product,
         available: formatNumber(validationError.availableStock),
       }),
-      negative_available_stock: t('negativeAvailableStock', { product: validationError.productName }),
-      sold_quantity_mismatch: t('soldQuantityMismatch', { product: validationError.productName }),
+      negative_available_stock: t('negativeAvailableStock', { product }),
+      sold_quantity_mismatch: t('soldQuantityMismatch', { product }),
     };
     return validationMessages[validationError.code];
   }
@@ -743,7 +748,7 @@ export default function ClosingStockPage() {
     } catch (bulkError) {
       if (bulkError instanceof BulkStockAvailabilityError) {
         return t('bulkInsufficientStock', {
-          product: bulkError.productName,
+          product: productNames([bulkError.productId]),
           available: formatNumber(bulkError.availableQuantity),
         });
       }
@@ -775,12 +780,12 @@ export default function ClosingStockPage() {
       if (writeOffError instanceof StockWriteOffError) {
         if (writeOffError.code === 'exceeds_stock') {
           return t('writeOffExceedsStock', {
-            product: writeOffError.productName,
+            product: productNames([writeOff.productId]),
             available: formatNumber(writeOffError.availableQuantity),
           });
         }
         if (writeOffError.code === 'positive_adjustment') {
-          return t('writeOffHasAdjustment', { product: writeOffError.productName });
+          return t('writeOffHasAdjustment', { product: productNames([writeOff.productId]) });
         }
       }
       return tc('error');
@@ -827,9 +832,9 @@ export default function ClosingStockPage() {
       if (err) {
         switch (classifyStockWriteError(err)) {
           case 'writeOffExceedsStock':
-            return t('writeOffExceedsStock', { product: row.product.name, available: formatNumber(writeOffAvailableQuantity(err) ?? 0) });
+            return t('writeOffExceedsStock', { product: productNames([writeOff.productId]), available: formatNumber(writeOffAvailableQuantity(err) ?? 0) });
           case 'writeOffHasAdjustment':
-            return t('writeOffHasAdjustment', { product: row.product.name });
+            return t('writeOffHasAdjustment', { product: productNames([writeOff.productId]) });
           default:
             return saveErrorMessage(err);
         }
@@ -857,6 +862,7 @@ export default function ClosingStockPage() {
       productId: row.product.id,
       productName: row.product.name,
       productCategory: row.product.category,
+      productNames: productLanguageNames(row.product),
       kind: writeOff.kind === 'correction' ? 'other' : writeOff.kind,
       note: writeOff.note,
       quantity: writeOff.quantity,
@@ -1108,12 +1114,14 @@ export default function ClosingStockPage() {
                       value={view}
                       onChange={changeView}
                     />
-                    <SearchInput
-                      className="w-full md:w-72"
-                      controlSize="sm"
+                    <ProductSearchBox
+                      className="w-full md:w-auto"
+                      inputClassName="md:w-72 md:flex-none"
                       value={query}
                       onChange={setQuery}
                       placeholder={t('searchPlaceholder')}
+                      count={filteredRows.length}
+                      total={rows.length}
                     />
                   </div>
                 )}
@@ -1160,7 +1168,7 @@ export default function ClosingStockPage() {
               <EmptyState
                 compact
                 icon={Search}
-                title={t('noMatchTitle')}
+                title={query.trim() && !selectedCategory ? tc('noSearchMatches', { query: query.trim() }) : t('noMatchTitle')}
                 description={t('noMatchBody')}
                 action={hasFilters ? (
                   <Button variant="outline" size="sm" onClick={() => { setQuery(''); setSelectedCategory(''); }}>{t('clearFilters')}</Button>
@@ -1171,6 +1179,7 @@ export default function ClosingStockPage() {
                 sections={gallerySections}
                 showSectionHeaders={hasCategories}
                 rowNumberById={rowNumberById}
+                query={query}
                 totals={filteredTotals}
                 totalCount={filteredRows.length}
                 rowSummary={rowSummary}
@@ -1275,7 +1284,8 @@ export default function ClosingStockPage() {
                             <div className="flex items-center gap-3 sm:gap-4">
                               <ProductImage name={row.product.name} category={row.product.category} className="max-sm:hidden" />
                               <div className="min-w-0">
-                                <p className="font-semibold text-gray-900">{row.product.name}</p>
+                                <p className="font-semibold text-gray-900">{productNameById.get(productId)}</p>
+                                <ProductAlsoNamed product={row.product} query={query} />
                                 {!tracksInventory && (
                                   <Badge variant="purple" size="sm" className="mt-1">{t('madeToOrder')}</Badge>
                                 )}
@@ -1359,7 +1369,7 @@ export default function ClosingStockPage() {
                                   controlSize="sm"
                                   className="text-center text-base font-semibold sm:text-sm"
                                   value={row.giveawayQuantity ?? '0'}
-                                  aria-label={`${t('giveaway')} · ${row.product.name}`}
+                                  aria-label={`${t('giveaway')} · ${productNameById.get(productId)}`}
                                   disabled={inputsDisabled}
                                   invalid={rowFlagged && giveawayQuantity > 0}
                                   onKeyDown={preventNonSignedIntegerNumberInput}
@@ -1371,7 +1381,7 @@ export default function ClosingStockPage() {
                                     controlSize="sm"
                                     className="text-base sm:text-xs"
                                     value={row.promotionId ?? ''}
-                                    aria-label={`${t('promotion')} · ${row.product.name}`}
+                                    aria-label={`${t('promotion')} · ${productNameById.get(productId)}`}
                                     disabled={inputsDisabled}
                                     onChange={(event) => updatePromotion(productId, event.target.value)}
                                   >
@@ -1401,7 +1411,7 @@ export default function ClosingStockPage() {
                             ) : (
                               <Stepper
                                 className="mx-auto flex w-fit"
-                                label={`${t('closingStock')} · ${row.product.name}`}
+                                label={`${t('closingStock')} · ${productNameById.get(productId)}`}
                                 decreaseLabel={t('decreaseClosingStock')}
                                 increaseLabel={t('increaseClosingStock')}
                                 value={row.closingStock}
@@ -1416,7 +1426,7 @@ export default function ClosingStockPage() {
                             {!rowReadOnly && (usesSoldEntry || !tracksInventory) ? (
                               <Stepper
                                 className="mx-auto flex w-fit"
-                                label={`${t('soldQty')} · ${row.product.name}`}
+                                label={`${t('soldQty')} · ${productNameById.get(productId)}`}
                                 decreaseLabel={t('decreaseSoldQty')}
                                 increaseLabel={t('increaseSoldQty')}
                                 value={row.soldQuantity}

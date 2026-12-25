@@ -76,6 +76,17 @@ describe('matchesProductSearch', () => {
     for (const query of queries) expect([query, find(query).sort()]).toEqual([query, [...expected].sort()]);
   });
 
+  it('answers by any one of a product\'s names, never by words gathered from two', () => {
+    const names = ['Snack 5', 'Сухарики с сыром', 'Suxariki'];
+    for (const query of ['snack', 'сухар', 'suharik', 'сыр', '']) expect(matchesProductSearch(query, names)).toBe(true);
+    expect(matchesProductSearch('snack сыр', names)).toBe(false);
+    expect(matchesProductSearch('fanta', names)).toBe(false);
+    // The category still helps each name, and answers for a product with none.
+    expect(matchesProductSearch('snack чипсы', names, 'Чипсы')).toBe(true);
+    expect(matchesProductSearch('chipsi', [], 'Чипсы')).toBe(true);
+    expect(matchesProductSearch('snack', [])).toBe(false);
+  });
+
   it('narrows by every word typed, the size included', () => {
     expect(find('кола 0,5')).toEqual(['Coca cola 0,5', 'Кока кола 0.5']);
     expect(find('cola can')).toEqual(['COLA 0.45 BANICHNIY', 'Кола ЖБ']);

@@ -211,7 +211,7 @@ describe('a day\'s giveaways and adjustments, the write-off ledger', () => {
       const { db, reads } = fakeDb();
       await expect(fetchStockAdjustmentRows(db, 'club-1', { from: '2026-11-01', to: '2026-11-30', withSalePrice })).resolves.toEqual([]);
       expect(reads).toEqual([{ table: 'daily_stock_counts', calls: [
-        ['select', [`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name,category)`]],
+        ['select', [`date,product_id,adjustment_quantity,adjustment_reason,cost_price,${withSalePrice ? 'sale_price,' : ''}products(name,category, name_uz, name_ru, name_en)`]],
         ['eq', ['club_id', 'club-1']],
         ['gte', ['date', '2026-11-01']],
         ['lte', ['date', '2026-11-30']],
@@ -245,6 +245,29 @@ describe('a day\'s giveaways and adjustments, the write-off ledger', () => {
   });
 });
 
+describe('a database without the product language names (before 235)', () => {
+  it('reads the write-off ledger and Stock Purchase again without them, in the same scope', async () => {
+    const row = { id: 'r1' };
+    const older = () => fakeDb((read) => (String(read.calls[0][1][0]).includes('name_uz')
+      ? { data: null, error: { code: '42703', message: 'column products_1.name_uz does not exist' } }
+      : { data: [row], error: null, count: 1 }));
+    const everything: PurchaseScope = { bounds: null, productIds: null, paymentMethods: null, search: null };
+    const cases: Array<[(db: InventoryDb) => Promise<unknown>, unknown, string]> = [
+      [(db) => fetchStockAdjustmentRows(db, 'club-1', { from: '2026-11-01', to: '2026-11-30', withSalePrice: false }), [row], 'date,product_id,adjustment_quantity,adjustment_reason,cost_price,products(name,category)'],
+      [(db) => fetchPurchaseFilterProducts(db, 'club-1'), { data: [row], error: null }, 'id, name, category'],
+      [(db) => fetchPurchasePage(db, 'club-1', everything, { from: 0, to: 19 }), { data: [row], error: null, count: 1 }, '*, products(name, sale_price)'],
+    ];
+    for (const [read, expected, columns] of cases) {
+      const { db, reads } = older();
+      await expect(read(db)).resolves.toEqual(expected);
+      expect(reads).toHaveLength(2);
+      expect(reads[1].calls[0][1][0]).toBe(columns);
+      expect(reads[1].calls.slice(1)).toEqual(reads[0].calls.slice(1));
+      expect(reads[1].calls).toContainEqual(['eq', ['club_id', 'club-1']]);
+    }
+  });
+});
+
 describe('Stock Purchase\'s reads', () => {
   const everything: PurchaseScope = { bounds: null, productIds: null, paymentMethods: null, search: null };
   const narrow: PurchaseScope = {
@@ -265,7 +288,7 @@ describe('Stock Purchase\'s reads', () => {
     const { db, reads } = fakeDb();
     await fetchPurchaseFilterProducts(db, 'club-1');
     expect(reads).toEqual([{ table: 'products', calls: [
-      ['select', ['id, name, category']],
+      ['select', ['id, name, category, name_uz, name_ru, name_en']],
       ['eq', ['club_id', 'club-1']],
       ['order', ['name', { ascending: true }]],
       ['order', ['id', { ascending: true }]],
@@ -294,7 +317,7 @@ describe('Stock Purchase\'s reads', () => {
       const { db, reads } = fakeDb(() => ({ data: rows, error: null, count: 41 }));
       await expect(fetchPurchasePage(db, 'club-1', scope, { from: 20, to: 39 })).resolves.toEqual({ data: rows, error: null, count: 41 });
       expect(reads).toEqual([{ table: 'stock_purchases', calls: [
-        ['select', ['*, products(name, sale_price)', { count: 'exact' }]],
+        ['select', ['*, products(name, sale_price, name_uz, name_ru, name_en)', { count: 'exact' }]],
         ['eq', ['club_id', 'club-1']],
         ...filters,
         ['order', ['created_at', { ascending: false }]],

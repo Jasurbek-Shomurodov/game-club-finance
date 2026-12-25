@@ -87,6 +87,17 @@ describe('product pictures in the write-off sheets', () => {
     expect(unnamed).toContain('Unknown product');
   });
 
+  it('titles the details and names the charge lines in the app\'s language', () => {
+    const productNames = { name_uz: null, name_ru: null, name_en: 'Coke' };
+    const entry = { date: '2026-12-20', productId: 'cola', productName: 'Cola', productNames, kind: 'shortage' as const, note: '', quantity: 2, cost: 15_000 };
+    const details = renderToStaticMarkup(wrap(<WriteOffDetailsModal entry={entry} onClose={nothing} />));
+    expect(details).toContain('>Coke<');
+    // The picture still goes by the main name.
+    expect(details).toContain('c-cola.webp');
+    const line = { date: '2026-12-20', productId: 'cola', productName: 'Cola', productNames, units: 2, salePrice: 12_000, costPrice: 7_500 };
+    expect(renderToStaticMarkup(wrap(<ShortageChargeSheet open clubId="club-1" today="2026-12-24" lines={[line]} onClose={nothing} onCharged={nothing} />))).toContain('>Coke<');
+  });
+
   it('shows a picture on each of today\'s recorded adjustments in the record modal', () => {
     expect(renderToStaticMarkup(wrap(recordModal))).toContain('data-product-image="chocolate"');
     // Nothing is chosen yet, so only the recorded one has a picture.

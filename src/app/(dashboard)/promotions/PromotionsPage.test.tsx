@@ -10,7 +10,7 @@ const promotion = (id: string, product_id: string) => ({
 });
 const data = {
   promotions: [promotion('a', 'cola'), promotion('b', 'xyz'), promotion('c', 'gone')],
-  products: [{ id: 'cola', name: 'Cola', category: null, sale_price: 12_000, cost_price: 7_500 }, { id: 'xyz', name: 'Xyz', category: 'Шоколад и батончики', sale_price: 9_000, cost_price: 5_000 }],
+  products: [{ id: 'cola', name: 'Cola', name_uz: 'Koka-kola', category: null, sale_price: 12_000, cost_price: 7_500 }, { id: 'xyz', name: 'Xyz', category: 'Шоколад и батончики', sale_price: 9_000, cost_price: 5_000 }],
 };
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }), usePathname: () => '/promotions', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/productImageOverrides', () => ({ useProductImageOverrides: () => ({ items: { cola: 'c-cola.webp' }, canUpload: false }) }));
@@ -31,5 +31,15 @@ describe('PromotionsPage', () => {
     expect([...html.matchAll(/data-product-image="([^"]+)"/g)].map((match) => match[1])).toEqual(['picture', 'chocolate', 'other']);
     expect(html).toContain('c-cola.webp');
     expect(html).toContain('Unknown product');
+  });
+
+  it('names the product in the app\'s language (PROMO-R20)', () => {
+    const rules = (locale: 'en' | 'uz') => renderToStaticMarkup(
+      <AppLocaleContext.Provider value={{ locale, setLocale: () => undefined }}>
+        <NextIntlClientProvider locale={locale} messages={messages} timeZone="Asia/Tashkent"><PromotionsPage /></NextIntlClientProvider>
+      </AppLocaleContext.Provider>,
+    );
+    expect(rules('uz')).toContain('Koka-kola');
+    expect(rules('en')).not.toContain('Koka-kola');
   });
 });

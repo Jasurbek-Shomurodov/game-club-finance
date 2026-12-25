@@ -3,6 +3,8 @@ import { canAccessFeature, canAccessPath } from '@/lib/permissions';
 import { canManageDebts } from '@/lib/calculations/debt';
 import { DASHBOARD_PATH } from '@/lib/routes';
 import type { TabLabelNamespace } from '@/lib/navigation';
+import { productDisplayName, productSearchNames, type NamedProduct } from '@/lib/productNames';
+import { matchesProductSearch } from '@/lib/productSearch';
 
 /** A form a page opens by itself when it is reached through a quick action. */
 export type PendingQuickAction = 'expense' | 'debt';
@@ -115,4 +117,18 @@ export function filterCommands<T extends { label: string; keywords: string }>(it
     .filter((match): match is { item: T; index: number; rank: number } => match !== null)
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map((match) => match.item);
+}
+
+/**
+ * The bar products a query finds by any of their names, in any language (the
+ * rule of every bar search), each with the name shown in `locale`. One whose
+ * shown name starts with the query comes first, then one that contains it.
+ */
+export function filterProductCommands<T extends NamedProduct>(products: readonly T[], query: string, locale: string): Array<{ product: T; label: string }> {
+  const items = products
+    .filter((product) => matchesProductSearch(query, productSearchNames(product)))
+    .map((product) => ({ product, label: productDisplayName(product, locale), keywords: '' }));
+  const byLabel = filterCommands(items, query);
+  const listed = new Set(byLabel);
+  return [...byLabel, ...items.filter((item) => !listed.has(item))].map(({ product, label }) => ({ product, label }));
 }
