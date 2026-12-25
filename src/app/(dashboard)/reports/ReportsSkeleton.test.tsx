@@ -36,6 +36,9 @@ describe('ReportsSkeleton', () => {
   it('draws five summary figures over the closeout, Bar sales among them', () => {
     const html = render();
     expect(html).toContain('lg:grid-cols-5');
+    // Each with two lines under its figure, as "Bar money now" has.
+    expect(html.match(/mt-4 h-3 w-full bg-gray-100/g)).toHaveLength(5);
+    expect(html.match(/mt-2 h-3 w-3\/4 bg-gray-100/g)).toHaveLength(5);
   });
 
   it('draws the Write-offs tab as the owner\'s ledger: five figures with "Charged to staff", the chart row and the table', () => {

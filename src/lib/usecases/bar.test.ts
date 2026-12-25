@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildBarSummary } from '@/lib/calculations/barSummary';
 import type { BarTillFlows } from '@/lib/calculations/barTillBreakdown';
 import type { CollectedMoneyMove, CollectionBalances } from '@/lib/calculations/collectedMoney';
-import { loadBarSummary, loadBarTillBridge, loadBarTillNow } from './bar';
+import { loadBarMoneyNow, loadBarSummary, loadBarTillBridge, loadBarTillNow } from './bar';
 import { loadBarTillNow as reportsBarTillNow } from './moneyWhereabouts';
 
 /**
@@ -290,6 +290,82 @@ describe('loadBarTillBridge', () => {
   });
 });
 
+describe('loadBarMoneyNow (Reports\' "Bar money now")', () => {
+  const held = (shownTill: number, collected: number): CollectionBalances => {
+    const read = balances(shownTill);
+    return { ...read, bar: { ...read.bar, collected } };
+  };
+
+  it('gives the till and collected bar money from the one read while the till is above zero', async () => {
+    reads.balances.mockResolvedValue(held(2_553_353, 700_000));
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toEqual({ till: 2_553_353, collected: 700_000, shortfall: 0 });
+    expect(reads.balances).toHaveBeenCalledTimes(1);
+    expect(reads.flows).not.toHaveBeenCalled();
+  });
+
+  it("reads the till's flows today only when it shows 0, for how much it is short by", async () => {
+    reads.balances.mockResolvedValue(held(0, 3_117_348));
+    reads.flows.mockResolvedValue(flows({ sales: 1_000_000, purchases: 2_079_585.79 }));
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toEqual({ till: 0, collected: 3_117_348, shortfall: 1_079_586 });
+    expect(reads.flows.mock.calls).toEqual([[db, CLUB, TODAY]]);
+  });
+
+  it('has no shortfall when the till is 0 only because of later-dated entries', async () => {
+    reads.balances.mockResolvedValue(held(0, 10_000));
+    reads.flows.mockResolvedValue(flows({ sales: 500_000 }));
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toEqual({ till: 0, collected: 10_000, shortfall: 0 });
+  });
+
+  it('leaves only the shortfall unknown when the flows cannot be read or are missing (before 217)', async () => {
+    reads.balances.mockResolvedValue(held(0, 10_000));
+    reads.flows.mockRejectedValueOnce(new Error('breakdown failed'));
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toEqual({ till: 0, collected: 10_000, shortfall: null });
+    reads.flows.mockResolvedValueOnce(null);
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toEqual({ till: 0, collected: 10_000, shortfall: null });
+  });
+
+  it('is unknown as a whole, with no second read, when the balance read fails or the club has no bar activity', async () => {
+    reads.balances.mockRejectedValueOnce(new Error('offline'));
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toBeNull();
+    reads.balances.mockResolvedValueOnce({ ...balances(0), bar: { till: 0, shownTill: 0, collected: 0, monthSales: 0 } });
+    expect(await loadBarMoneyNow(db, CLUB, TODAY)).toBeNull();
+    expect(reads.flows).not.toHaveBeenCalled();
+  });
+});
+
+describe("the bridge to a till that is short (Reports' dialog)", () => {
+  // January as above, but 5 000 000 collected instead of 1 500 000: 2 563 491 + 1 489 862 - 5 000 000 = -946 647.
+  beforeEach(() => {
+    const short = flows({ sales: 38_196_500, purchases: 30_606_638, reserve: 100_000, collected: 8_436_509 });
+    reads.flows.mockImplementation(async (_db: unknown, _club: string, date: string) => (date === '2026-12-31' ? TILL_FLOWS[date] : short));
+    reads.moves.mockResolvedValue([move({ kind: 'collect', date: '2027-01-05', amount: 5_000_000 })]);
+    reads.balances.mockResolvedValue(balances(0));
+  });
+  const LINES = [
+    { key: 'carriedIn', amount: 2_563_491, date: '2027-01-01' },
+    { key: 'periodLeft', amount: 1_489_862 },
+    { key: 'collected', amount: -5_000_000 },
+  ];
+
+  it('ends in the shortfall when asked to, the till itself still 0', async () => {
+    const result = await loadBarSummary(db, CLUB, RANGE, TODAY, { tillShortfall: true });
+    expect(result.tillNow).toBe(0);
+    expect(result.tillBridge).toEqual([...LINES, { key: 'tillNow', amount: -946_647 }]);
+  });
+
+  it('ends in 0 with what the floor adds everywhere else', async () => {
+    expect((await loadBarSummary(db, CLUB, RANGE, TODAY)).tillBridge)
+      .toEqual([...LINES, { key: 'other', amount: 946_647 }, { key: 'tillNow', amount: 0 }]);
+  });
+
+  it('is the same bridge with or without the option while the till is above zero', async () => {
+    reads.flows.mockImplementation(async (_db: unknown, _club: string, date: string) => TILL_FLOWS[date] ?? null);
+    reads.moves.mockResolvedValue(COLLECTED_MOVES);
+    reads.balances.mockResolvedValue(balances(2_553_353));
+    expect(await loadBarSummary(db, CLUB, RANGE, TODAY, { tillShortfall: true })).toEqual(await loadBarSummary(db, CLUB, RANGE, TODAY));
+  });
+});
+
 describe('the till line on its own', () => {
   it('a failed period read leaves the till line, and the bridge from the figures a page already has', async () => {
     reads.rows.mockResolvedValue({ data: null, error: { message: 'snapshot failed' } });
@@ -318,6 +394,13 @@ describe('loadBarTillNow', () => {
   it('is the one till read, re-exported for Reports', async () => {
     expect(reportsBarTillNow).toBe(loadBarTillNow);
     expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(2_553_353);
+  });
+
+  it('is one read even when the till shows 0: never the shortfall\'s', async () => {
+    reads.balances.mockResolvedValue(balances(0));
+    expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(0);
+    expect(reads.balances).toHaveBeenCalledTimes(1);
+    expect(reads.flows).not.toHaveBeenCalled();
   });
 
   it('is the till as shown, every stock purchase off on its own day, not what a collection may take (225)', async () => {

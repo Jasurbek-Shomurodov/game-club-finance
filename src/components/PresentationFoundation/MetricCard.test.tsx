@@ -82,6 +82,12 @@ describe('tappable cards', () => {
     expect(html).not.toContain('<button');
   });
 
+  it('holds the place of every helper line while a metric card loads', () => {
+    const lines = (html: string) => html.match(/\bh-3\b/g)?.length;
+    expect(lines(render(<MetricCard label="Expired" value="0" loading />))).toBe(1);
+    expect(lines(render(<MetricCard label="Bar money now" value="0" loading helperLines={2} />))).toBe(2);
+  });
+
   it('links an amount card', () => {
     const html = render(<AmountCard label="Bar sales" amount={1_000_000} icon={PackageMinus} href="/bar-money-details?from=2026-11-01" />);
     expect(html).toMatch(/^<a [^>]*href="\/bar-money-details/);

@@ -18,7 +18,7 @@ export default function BarMoneyDetailsPage({ requestedFrom, requestedTo }: { re
     async (clubId: string, from: string, to: string) => loadBarMoneyDetails(createClient(), clubId, from, to),
     [],
   );
-  // "In the bar till now" (MD-R23): the same figure as Reports' card (REP-R78), whose breakdown lives there.
+  // "In the bar till now" (MD-R23): the same till as on Reports' "Bar money now" card (REP-R78), whose breakdown lives there.
   // The loader keeps its identity across languages, so switching language never refetches it either.
   const loadTillNow = useCallback(
     async (clubId: string, today: string) => loadBarTillNow(createClient(), clubId, today),

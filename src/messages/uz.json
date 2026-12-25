@@ -3920,6 +3920,12 @@
     "leftHint": "Savdo minus tovar xaridi va bar pulidan to‘lovlar",
     "tillNow": "Hozir bar kassasida",
     "tillHint": "Faqat shu davr emas, {date} sanasidan beri hammasi",
+    "moneyNow": "Hozirgi bar puli",
+    "moneyNowHint": "Hali klubda turgan naqd pul va yig‘uvchi olib, hali sarflamagan pul, {date} dan beri.",
+    "moneyNowCollected": "Yig‘ilgan",
+    "moneyNowTill": "Kassada",
+    "tillShort": "<nowrap>{amount}</nowrap> yetishmaydi",
+    "tillShortReason": "kassada boridan ko‘proq sarflangan",
     "tillForDay": "Kun davomida bar kassasiga",
     "tillForDayHint": "Savdo minus shu kuni bar kassasidan to‘langanlar; yig‘ilgan puldan xarajatlar ayirilmaydi",
     "shortages": {

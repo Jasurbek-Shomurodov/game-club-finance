@@ -283,7 +283,9 @@ days), the bar money details' days, Financial Analysis' days and flows, the
 Telegram figures, the owner bot, the assistant and the owner profit fallback
 take their bar figures from it. `src/lib/usecases/bar.ts` (`loadBarSummary`,
 `loadBarTillNow`) loads a period's summary, the bar money taken in it and "In the bar till now"
-(re-exported from `moneyWhereabouts.ts` for Reports' reads).
+(re-exported from `moneyWhereabouts.ts` for Reports' reads); `loadBarMoneyNow`
+gives Reports' "Bar money now" the till, collected bar money and, only when the
+till shows 0, how much it is short by.
 
 **Money details.** `src/lib/repositories/moneyDetails.ts` reads the rows
 behind Game Club money and Bar money details (`get_finance_report_snapshot`

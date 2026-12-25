@@ -3920,6 +3920,12 @@
     "leftHint": "Sales minus stock bought and what the bar paid",
     "tillNow": "In the bar till now",
     "tillHint": "Everything since {date}, not only this period",
+    "moneyNow": "Bar money now",
+    "moneyNowHint": "Cash still at the club plus what the collector has taken and not spent yet, counted from {date}.",
+    "moneyNowCollected": "Collected",
+    "moneyNowTill": "In the till",
+    "tillShort": "short by <nowrap>{amount}</nowrap>",
+    "tillShortReason": "more was spent than the till had",
     "tillForDay": "Bar till for the day",
     "tillForDayHint": "Sales minus what bar cash paid that day; spending from collected money is left out",
     "shortages": {

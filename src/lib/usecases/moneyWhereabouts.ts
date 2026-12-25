@@ -10,7 +10,7 @@ import {
 import { collectedHeldByLine, type BarShareReads } from '@/lib/calculations/ownerWithdrawalPools';
 import { fetchCollectedMoneyMoves, fetchCollectionBalances, fetchExpenseCategories } from '@/lib/supabase/moneyCollections';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
-import { loadBarMoneyNow, loadBarTillNow } from './bar';
+import { loadBarMoneyNow, loadBarTillNow, type BarMoneyNow } from './bar';
 import { loadTillBalance, type TillBalance } from './moneyReport';
 import { loadReserveSumsOn } from './reserve';
 
@@ -42,19 +42,23 @@ export interface MoneyWhereaboutsReads {
    */
   reserveSums: number | null;
   /**
-   * The bar till today (`get_collection_balances(...).bar.shown_till`, 225,
-   * the Collect form's "Bar till" header line, `loadBarTillNow`): `now` for "In the bar till now", and `onBalanceDay`
-   * for "With the admin"'s Bar line, set only when the whereabouts day is
-   * today (on an earlier day the figure is capped by every later day, not
-   * that day's balance). Null when it cannot be read (before 169, a
-   * failed read) or the club has no bar activity (`barCollectable`, as the
+   * The bar's cash today for "Bar money now", whatever period is picked
+   * (`loadBarMoneyNow`): the till (`get_collection_balances(...).bar.shown_till`, 225,
+   * the Collect form's "Bar till" header line, `loadBarTillNow`'s figure), collected bar
+   * money held and how much the till is short by. Null when it cannot be read (before
+   * 169, a failed read) or the club has no bar activity (`barCollectable`, as the
    * Collect form shows its Bar row).
    */
-  barTill: { now: number | null; onBalanceDay: number | null };
+  barMoneyNow: BarMoneyNow | null;
   /**
-   * Collected bar money held (`get_collection_balances(...).bar.collected`, from the
-   * same read as `barTill`), for "Collected"'s Bar line: known on the same terms as
-   * `barTill.onBalanceDay`. The moves read here start on the 1st of the month, so
+   * `barMoneyNow`'s till for "With the admin"'s Bar line, set only when the
+   * whereabouts day is today (on an earlier day the figure is capped by every
+   * later day, not that day's balance).
+   */
+  barTillOnBalanceDay: number | null;
+  /**
+   * `barMoneyNow`'s collected bar money (`get_collection_balances(...).bar.collected`),
+   * for "Collected"'s Bar line: known on the same terms as `barTillOnBalanceDay`. The moves read here start on the 1st of the month, so
    * they cannot give it: the bar's balance carries across months (204).
    */
   barCollectedOnBalanceDay: number | null;
@@ -63,7 +67,8 @@ export interface MoneyWhereaboutsReads {
 export const NO_MONEY_WHEREABOUTS_READS: MoneyWhereaboutsReads = {
   tillBalance: null,
   reserveSums: null,
-  barTill: { now: null, onBalanceDay: null },
+  barMoneyNow: null,
+  barTillOnBalanceDay: null,
   barCollectedOnBalanceDay: null,
 };
 
@@ -71,7 +76,7 @@ export const NO_MONEY_WHEREABOUTS_READS: MoneyWhereaboutsReads = {
 export { loadBarTillNow };
 
 /**
- * The bar's cash today, in its till and collected, from one read. Unknown
+ * The bar's cash today, in its till and collected (`loadBarMoneyNow`). Unknown
  * (null) when the read fails or the club has no bar activity: the cards then
  * fall back to the period's figures and "With the admin" and "Collected" to
  * Game Club alone, as they do for an earlier day.
@@ -80,20 +85,21 @@ async function loadBarNow(
   db: MoneyWhereaboutsDb,
   clubId: string,
   { day, businessToday }: { day: string; businessToday: string },
-): Promise<Pick<MoneyWhereaboutsReads, 'barTill' | 'barCollectedOnBalanceDay'>> {
-  const bar = await loadBarMoneyNow(db, clubId, businessToday);
-  const onBalanceDay = day === businessToday ? bar : null;
+): Promise<Pick<MoneyWhereaboutsReads, 'barMoneyNow' | 'barTillOnBalanceDay' | 'barCollectedOnBalanceDay'>> {
+  const barMoneyNow = await loadBarMoneyNow(db, clubId, businessToday);
+  const onBalanceDay = day === businessToday ? barMoneyNow : null;
   return {
-    barTill: { now: bar?.till ?? null, onBalanceDay: onBalanceDay?.till ?? null },
+    barMoneyNow,
+    barTillOnBalanceDay: onBalanceDay?.till ?? null,
     barCollectedOnBalanceDay: onBalanceDay?.collected ?? null,
   };
 }
 
 /**
- * Reports' reads for "Where the money is" and "In the bar till now", started
+ * Reports' reads for "Where the money is" and "Bar money now", started
  * together: the reserve's sums (owners), the till's balance (only when the
  * period is not already that span, so no snapshot is read twice) and the bar's
- * till and collected money (one read). A failed till-balance read rejects; the other two read as unknown.
+ * till and collected money (one read, and the till's flows only when it shows 0). A failed till-balance read rejects; the other two read as unknown.
  * `buildPeriodMoneyWhereabouts` turns them, with the period's own report, into the figures.
  */
 export async function readMoneyWhereabouts(

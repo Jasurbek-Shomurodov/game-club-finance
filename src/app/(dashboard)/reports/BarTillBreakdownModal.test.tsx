@@ -25,7 +25,7 @@ function render(overrides: Partial<BarTillBreakdownViewProps> = {}): string {
         failed={false}
         onRetry={() => {}}
         flows={square}
-        till={6_241_114}
+        now={{ till: 6_241_114, collected: 0, shortfall: 0 }}
         today="2026-12-12"
         periodLabel="December 2026"
         periodLeft={-1_988_374}
@@ -39,10 +39,10 @@ function render(overrides: Partial<BarTillBreakdownViewProps> = {}): string {
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 describe('BarTillBreakdownView', () => {
-  it('lists how the bar till is made, ending in the card\'s figure', () => {
+  it('lists how the bar till is made, ending in the card\'s till', () => {
     const shown = text(render());
-    const order = ['Bar sales', 'Stock bought from bar cash', 'Bar expenses', 'Taken by the owner before', 'In the bar till now']
-      .map((label) => shown.indexOf(label));
+    const order = ['Bar sales', 'Stock bought from bar cash', 'Bar expenses', 'Taken by the owner before', 'In the till']
+      .map((label) => shown.lastIndexOf(label));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(shown).toContain(`+${formatCurrency(82_480_000)}`);
@@ -52,6 +52,45 @@ describe('BarTillBreakdownView', () => {
     expect(shown).not.toContain('Put into the reserve');
     expect(shown).not.toContain('Collected from the bar');
     expect(shown).not.toContain('Adjustment');
+  });
+
+  /** The text before the list since the till's first day: the card's figures (and the bridge). */
+  const top = (html: string) => text(html).split('Since 1 December 2026')[0];
+
+  it("opens with the card's figures, adding up", () => {
+    const shown = top(render({ now: { till: 6_241_114, collected: 700_000, shortfall: 0 } }));
+    expect(shown).toContain(`Collected ${formatCurrency(700_000)} UZS In the till ${formatCurrency(6_241_114)} UZS Bar money now ${formatCurrency(6_941_114)} UZS`);
+    expect(shown).not.toContain('short by');
+  });
+
+  it('says how much the till is short by, and both lists end in it with nothing lifting it to 0', () => {
+    const shown = text(render({
+      flows: { ...square, collected: 7_320_700 },
+      now: { till: 0, collected: 3_117_348, shortfall: 1_079_586 },
+      tillBridge: [
+        { key: 'periodLeft', amount: 6_241_114 },
+        { key: 'collected', amount: -7_320_700 },
+        { key: 'tillNow', amount: -1_079_586 },
+      ],
+    }));
+    const short = `short by ${formatCurrency(1_079_586)} UZS`;
+    expect(shown).toContain(`Collected ${formatCurrency(3_117_348)} UZS In the till ${short} more was spent than the till had Bar money now ${formatCurrency(2_037_762)} UZS`);
+    expect(shown).toContain(`In the bar till now ${short}`);
+    expect(shown.split('Since 1 December 2026')[1]).toContain(`In the till ${short}`);
+    expect(shown).not.toContain('Adjustment');
+    expect(shown).not.toContain('Other: never below zero');
+    // The bridge that ends in 0 is not this till.
+    expect(text(render({
+      flows: square, now: { till: 0, collected: 0, shortfall: 1_079_586 }, tillBridge: [{ key: 'periodLeft', amount: 0 }, { key: 'tillNow', amount: 0 }],
+    }))).not.toContain('to the till now');
+  });
+
+  it('shows the till at 0 and no total while its shortfall is unknown', () => {
+    const shown = text(render({ flows: { ...square, collected: 7_320_700 }, now: { till: 0, collected: 3_117_348, shortfall: null } }));
+    expect(shown).toContain(`In the bar till now 0 UZS Collected ${formatCurrency(3_117_348)} UZS`);
+    expect(shown).not.toContain('Bar money now');
+    expect(shown).not.toContain('short by');
+    expect(shown).toContain('Adjustment');
   });
 
   it('links the picked period\'s own bar money left to its bar money details while its bridge is unknown', () => {
@@ -120,21 +159,21 @@ describe('BarTillBreakdownView', () => {
       { key: 'withdrawals' as const, amount: -200_000 },
       { key: 'tillNow' as const, amount: 1_389_862 },
     ];
+    const now = { till: 1_389_862, collected: 0, shortfall: 0 };
     const bridgeText = (html: string) => text(html).split('Since 1 December 2026')[0];
-    const member = bridgeText(render({ periodLeft: 1_589_862, till: 1_389_862, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' } }));
+    const member = bridgeText(render({ periodLeft: 1_589_862, now, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' } }));
     expect(member).toContain('Other money taken from the till');
     expect(member).not.toContain('Taken by the owner from the till');
-    const ownerHtml = render({ periodLeft: 1_589_862, till: 1_389_862, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' }, ownerWithdrawals: true });
+    const ownerHtml = render({ periodLeft: 1_589_862, now, tillBridge, tillBridgeLinks: { withdrawals: '/money-taken' }, ownerWithdrawals: true });
     expect(bridgeText(ownerHtml)).toContain('Taken by the owner from the till');
     expect(ownerHtml).toContain('href="/money-taken"');
   });
 
-  it('leaves the bridge to the till out when it does not end in the card\'s figure (the till moved since)', () => {
+  it('leaves the bridge to the till out when it does not end in the card\'s till (the till moved since)', () => {
     const shown = text(render({
       tillBridge: [{ key: 'periodLeft', amount: 1_589_862 }, { key: 'tillNow', amount: 6_000_000 }],
     }));
     expect(shown).not.toContain('to the till now');
-    expect(shown).not.toContain('Since 1 December 2026');
   });
 
   it('holds the bridge\'s place while it loads', () => {
@@ -143,7 +182,7 @@ describe('BarTillBreakdownView', () => {
   });
 
   it('adds nothing back for stock bought after the last count and links collected money when some was collected', () => {
-    const html = render({ flows: { ...square, collected: 100_000 }, till: 6_141_114 });
+    const html = render({ flows: { ...square, collected: 100_000 }, now: { till: 6_141_114, collected: 100_000, shortfall: 0 } });
     const shown = text(html);
     expect(shown).not.toContain('after the last stock count');
     expect(shown).not.toContain('Adjustment');
@@ -152,7 +191,7 @@ describe('BarTillBreakdownView', () => {
   });
 
   it('shows the difference the flows do not explain', () => {
-    expect(text(render({ till: 6_000_000 }))).toContain(`Adjustment: never below zero, capped by later days ${formatCurrency(-241_114)}`);
+    expect(text(render({ now: { till: 6_000_000, collected: 0, shortfall: 0 } }))).toContain(`Adjustment: never below zero, capped by later days ${formatCurrency(-241_114)}`);
   });
 
   it('keeps the period link when the breakdown is unavailable or failed', () => {

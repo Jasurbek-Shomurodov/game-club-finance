@@ -77,7 +77,7 @@ import {
   getDashboardRange,
   type ExpenseRow,
 } from '@/lib/calculations/dashboardMetrics';
-import { capitalizeFirst, formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatPeriodName, formatTime } from '@/lib/formatters';
+import { formatCurrency, formatDateOnly, formatDateShort, formatDollars, formatPeriodName, formatTime } from '@/lib/formatters';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { requestDailyCashDeletion } from '@/lib/dailyCashApi';
 import { cn } from '@/lib/utils';
@@ -148,6 +148,7 @@ import { ReportsTabs, type ReportsView } from './ReportsTabs';
 import { ReportsActionButtons, ReportsHeader, reportsPeriodClassName } from './ReportsHeader';
 import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
+import { BarMoneyNowCard } from './BarMoneyNowCard';
 import { BarTillBreakdownModal } from './BarTillBreakdownModal';
 import type { DayFigure } from '@/lib/calculations/dayExclusion';
 import {
@@ -208,7 +209,7 @@ const emptyReportRows = {
    */
   collectedMoves: [] as CollectedMoneyMove[],
   /**
-   * "Where the money is" and "In the bar till now"'s reads (`readMoneyWhereabouts`):
+   * "Where the money is" and "Bar money now"'s reads (`readMoneyWhereabouts`):
    * the reserve's sums on the whereabouts day (owners), the till's balance when
    * the period is not that span, and the bar's till and collected money today.
    */
@@ -733,7 +734,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // month; the Collected page shows the same collected figure for the same period.
   const balanceDay = whereaboutsDay(range, businessToday);
   // "With the admin" shows the Game Club till and the bar till apart and together (owner's choice, slice 6),
-  // only when it stands on today; an earlier day is Game Club alone (onBalanceDay is null then).
+  // only when it stands on today; an earlier day is Game Club alone (barTillOnBalanceDay is null then).
   // Each method's part of the till and of collected money is listed under its tile (REP-R81).
   const moneyWhereabouts = useMemo(() => buildPeriodMoneyWhereabouts({
     period: range,
@@ -741,14 +742,14 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     periodMethods: paymentCardData,
     periodCollectedMoves: reportRows.collectedMoves,
     tillBalance: reportRows.tillBalance,
-    barTillOnDay: reportRows.barTill.onBalanceDay,
+    barTillOnDay: reportRows.barTillOnBalanceDay,
     barCollectedOnDay: reportRows.barCollectedOnBalanceDay,
-  }), [businessToday, paymentCardData, range, reportRows.barCollectedOnBalanceDay, reportRows.barTill.onBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
+  }), [businessToday, paymentCardData, range, reportRows.barCollectedOnBalanceDay, reportRows.barTillOnBalanceDay, reportRows.collectedMoves, reportRows.tillBalance]);
   /** The period as "Bar left for {period}" names it on every screen: the month when it is one whole month ("December 2026"), else its days. */
   const barPeriodLabel = formatPeriodName(range.from, range.to, locale);
-  /** The bar till today, as the Collect form shows it; null when it could not be read. */
-  const barTillNow = reportRows.barTill.now;
-  /** "In the bar till now" tapped: what the till is made of (REP-R88). */
+  /** The bar's cash today, in its till and collected; null when it could not be read. */
+  const { barMoneyNow } = reportRows;
+  /** "Bar money now" tapped: what the till is made of (REP-R88). */
   const [barTillOpen, setBarTillOpen] = useState(false);
   const [collectDialogOpen, setCollectDialogOpen] = useState(false);
   /** Owner: the reserve deposit form, open with the day and amounts it starts from (none: today, all the till holds). */
@@ -1918,17 +1919,15 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               tone="success"
               helper={report.barPurchases > 0 ? <>{t('barPurchases')}: <Money amount={report.barPurchases} /></> : undefined}
             />
-            {/* The bar till now (the Collect form's figure, never below zero), the period's own bar money left under it; the period's figure alone when the till is unknown.
-                Known, it opens what the till is made of (REP-R88); unknown, the period's bar money details. */}
-            <SummaryCard
+            {/* The bar's cash today, collected and in the till, whatever period is picked (REP-R96); it opens what it is made of (REP-R88).
+                The period's own bar left alone when the till is unknown, opening its bar money details. */}
+            <BarMoneyNowCard
               loading={loading}
-              href={barTillNow !== null ? undefined : moneyDetailsHref('bar', range)}
-              onClick={barTillNow !== null ? () => setBarTillOpen(true) : undefined}
-              label={barTillNow !== null ? tb('tillNow') : capitalizeFirst(tb('leftForPeriod', { period: barPeriodLabel }), locale)}
-              value={barTillNow ?? report.barLeft}
-              icon={Banknote}
-              tone={barTillNow !== null ? 'default' : toneForAmount(report.barLeft, 'default')}
-              helper={barTillNow !== null ? <>{capitalizeFirst(tb('leftForPeriod', { period: barPeriodLabel }), locale)}: <Money amount={report.barLeft} /></> : undefined}
+              now={barMoneyNow}
+              periodLabel={barPeriodLabel}
+              periodLeft={report.barLeft}
+              periodHref={moneyDetailsHref('bar', range)}
+              onOpen={() => setBarTillOpen(true)}
             />
           </section>
 
@@ -2126,10 +2125,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       />
 
       <BarTillBreakdownModal
-        open={barTillOpen && barTillNow !== null}
+        open={barTillOpen}
         clubId={selectedClubId}
         today={businessToday}
-        till={barTillNow ?? 0}
+        now={barMoneyNow}
         range={range}
         periodLabel={barPeriodLabel}
         periodLeft={report.barLeft}

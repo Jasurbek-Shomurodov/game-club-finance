@@ -1,5 +1,5 @@
 import { buildBarSummary, type BarSummary, type BarSummaryInput } from './barSummary';
-import type { BarTillFlows } from './barTillBreakdown';
+import { barTillRunningSum, type BarTillFlows } from './barTillBreakdown';
 import { BAR_BALANCE_START, barMoneyTaken, type CollectedMoneyMove } from './collectedMoney';
 
 /**
@@ -104,7 +104,7 @@ export interface BarTillBridgeInput extends BarTillBridgePeriod {
   now: BarTillFlows;
   /** Collected money's moves of the period (get_collected_money_moves); only the bar's collections, expenses and reserve moves count. */
   collectedMoves: readonly BarTillBridgeMove[];
-  /** "In the bar till now" (`loadBarTillNow`). */
+  /** "In the bar till now" (`loadBarTillNow`); below zero for a till that is short (`loadBarTillBridge`'s `tillShortfall`). */
   tillNow: number;
 }
 
@@ -136,10 +136,6 @@ export function barSummaryInTill(input: DatedBarSummaryInput): BarSummary | unde
 }
 
 const ZERO_FLOWS: BarTillFlows = { sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
-
-/** The till's running sum, before its floor and cap: what its flows leave in it through a day. */
-const runningSum = (flows: BarTillFlows) =>
-  flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
 
 /** Whole tiyin, so the lines add up exactly. */
 const toTiyin = (amount: number) => Math.round(amount * 100);
@@ -197,8 +193,8 @@ export function buildBarTillBridge(input: BarTillBridgeInput): BarTillBridgeLine
   ];
   if (misses.some((miss) => Math.abs(miss) > SHARED_TOLERANCE)) return null;
 
-  const after = runningSum(now) - runningSum(end);
-  const carriedIn: Line = { key: 'carriedIn', tiyin: toTiyin(runningSum(before)), date: from };
+  const after = barTillRunningSum(now) - barTillRunningSum(end);
+  const carriedIn: Line = { key: 'carriedIn', tiyin: toTiyin(barTillRunningSum(before)), date: from };
   const afterLine: Line = to < today
     ? { key: 'afterPeriod', tiyin: toTiyin(after), date: to }
     : { key: 'datedAfterToday', tiyin: toTiyin(after) };

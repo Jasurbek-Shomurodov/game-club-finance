@@ -1,9 +1,9 @@
 /**
  * What the bar till is made of (docs/plans/bar-till-breakdown.md): Reports'
- * "In the bar till now" card shows the bar till now (get_collection_balances'
- * `shown_till`, 225), and tapping it lists the till's own flows from the day
- * it starts (`BAR_BALANCE_START`, 1 December 2026) through today, ending in
- * that figure:
+ * "Bar money now" card shows the bar till now (get_collection_balances'
+ * `shown_till`, 225) beside collected bar money, and tapping it lists the
+ * till's own flows from the day it starts (`BAR_BALANCE_START`, 1 December
+ * 2026) through today, ending in the till's figure:
  *
  *   bar till = bar sales
  *            - stock purchases not paid from collected, each on its own day
@@ -17,7 +17,10 @@
  * The flows come from get_bar_till_breakdown (217, 230), which reads them as
  * the till does (204, 225, 230). The till is also floored at zero and capped by later
  * days, so whatever the lines do not explain shows on an `other` line of its
- * own: the lines always add up to the card's figure.
+ * own: the lines always add up to the till shown. When more was spent than the
+ * till had, the sum below zero is the shortfall (`barTillShortfall`), and the
+ * list ends in it instead of being lifted to 0
+ * (docs/plans/bar-money-now-card.md).
  */
 
 /**
@@ -78,8 +81,54 @@ export function parseBarTillFlows(value: unknown): BarTillFlows | null {
   };
 }
 
+/** The till's running sum, before its floor and cap: what its flows leave in it through a day, below zero when more went out than came in. */
+export function barTillRunningSum(flows: BarTillFlows): number {
+  return flows.sales - flows.purchases - flows.expenses - flows.reserve - flows.withdrawals - flows.collected;
+}
+
 /**
- * The breakdown's lines in order, each signed, ending at `till`. Bar sales
+ * How far the till's running sum is below zero, in whole sums: more was spent
+ * than the till had. 0 when it is not, or by under one sum (the till keeps
+ * whole sums, so a fraction is not a shortfall).
+ */
+export function barTillShortfall(flows: BarTillFlows): number {
+  const short = Math.round(-barTillRunningSum(flows) * 100) / 100;
+  return short >= 1 ? Math.round(short) : 0;
+}
+
+/** Reports' "Bar money now": its two parts and their total, in whole sums that add up as shown. */
+export interface BarMoneyNowFigures {
+  /** Bar money the collector holds. */
+  collected: number;
+  /** What is in the till, never below zero. */
+  till: number;
+  /** How much more was spent than the till had; 0 when nothing is missing. */
+  shortfall: number;
+  /** The till's end as it is: `till`, or the shortfall below zero. */
+  tillEnd: number;
+  /** `collected + tillEnd`; below zero when more is missing than the collector holds. */
+  total: number;
+}
+
+/**
+ * The card's figures from the till, collected bar money and the shortfall
+ * (`loadBarMoneyNow`); null while the shortfall is unknown, since the total
+ * could then be wrong.
+ */
+export function barMoneyNowFigures({ till, collected, shortfall }: {
+  till: number;
+  collected: number;
+  shortfall: number | null;
+}): BarMoneyNowFigures | null {
+  if (shortfall === null) return null;
+  const parts = { collected: Math.round(collected), till: Math.round(till) };
+  const tillEnd = shortfall > 0 ? -shortfall : parts.till;
+  return { ...parts, shortfall, tillEnd, total: parts.collected + tillEnd };
+}
+
+/**
+ * The breakdown's lines in order, each signed, ending at `till` (below zero
+ * for a till that is short, `barMoneyNowFigures().tillEnd`). Bar sales
  * always show; any other line that is zero is left out. `other` is the part
  * of `till` the flows do not explain (the floor at zero and later days' cap),
  * shown only when it is a whole sum or more: the till is floored to whole

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barTillBreakdown, parseBarTillFlows, type BarTillFlows, type BarTillLine } from './barTillBreakdown';
+import { barMoneyNowFigures, barTillBreakdown, barTillShortfall, parseBarTillFlows, type BarTillFlows, type BarTillLine } from './barTillBreakdown';
 
 const flows = (overrides: Partial<BarTillFlows> = {}): BarTillFlows => ({
   sales: 0,
@@ -38,6 +38,44 @@ describe('parseBarTillFlows', () => {
     expect(parseBarTillFlows(null)).toBeNull();
     expect(parseBarTillFlows('oops')).toBeNull();
     expect(parseBarTillFlows([])).toBeNull();
+  });
+});
+
+describe('barTillShortfall', () => {
+  it("is how far the flows' sum is below zero, in whole sums", () => {
+    expect(barTillShortfall(flows({ sales: 100_000, purchases: 150_000 }))).toBe(50_000);
+    expect(barTillShortfall(flows({ sales: 1_000_000, purchases: 1_500_000, expenses: 79_585.79, collected: 500_000 }))).toBe(1_079_586);
+    expect(barTillShortfall(flows({ reserve: -10_000, withdrawals: 30_000 }))).toBe(20_000);
+  });
+
+  it('is 0 for a till at or above zero and for under one sum', () => {
+    expect(barTillShortfall(flows())).toBe(0);
+    expect(barTillShortfall(flows({ sales: 400_000 }))).toBe(0);
+    expect(barTillShortfall(flows({ purchases: 0.99 }))).toBe(0);
+    expect(barTillShortfall(flows({ purchases: 1 }))).toBe(1);
+    // Float noise is not a sum: 0.1 + 0.2 against 0.3.
+    expect(barTillShortfall(flows({ sales: 0.3, purchases: 0.1, expenses: 0.2 }))).toBe(0);
+  });
+});
+
+describe('barMoneyNowFigures', () => {
+  it('adds the till to what the collector holds', () => {
+    expect(barMoneyNowFigures({ till: 44_000, collected: 100_000, shortfall: 0 })).toEqual({ collected: 100_000, till: 44_000, shortfall: 0, tillEnd: 44_000, total: 144_000 });
+    expect(barMoneyNowFigures({ till: 0, collected: 100_000, shortfall: 0 })).toMatchObject({ tillEnd: 0, total: 100_000 });
+  });
+
+  it('takes a shortfall off, below zero when more is missing than was collected', () => {
+    expect(barMoneyNowFigures({ till: 0, collected: 3_117_348, shortfall: 1_079_586 })).toMatchObject({ tillEnd: -1_079_586, total: 2_037_762 });
+    expect(barMoneyNowFigures({ till: 0, collected: 30_000, shortfall: 50_000 })).toMatchObject({ total: -20_000 });
+  });
+
+  it('adds up in whole sums exactly as shown', () => {
+    expect(barMoneyNowFigures({ till: 0, collected: 100.6, shortfall: 50 })).toMatchObject({ collected: 101, total: 51 });
+    expect(barMoneyNowFigures({ till: 1_000, collected: 99.4, shortfall: 0 })).toMatchObject({ collected: 99, total: 1_099 });
+  });
+
+  it('gives no total while the shortfall is unknown', () => {
+    expect(barMoneyNowFigures({ till: 0, collected: 100_000, shortfall: null })).toBeNull();
   });
 });
 
@@ -90,6 +128,12 @@ describe('barTillBreakdown', () => {
     // Capped by a later day.
     const capped = barTillBreakdown(flows({ sales: 400_000 }), 250_000);
     expect(capped).toEqual([{ key: 'sales', amount: 400_000 }, { key: 'other', amount: -150_000 }]);
+  });
+
+  it('ends in the shortfall, with nothing lifting it to 0, when the till is short', () => {
+    const short = flows({ sales: 1_000_000, purchases: 2_079_585.79 });
+    const lines = barTillBreakdown(short, -barTillShortfall(short));
+    expect(lines.map((line) => line.key)).toEqual(['sales', 'purchases']);
   });
 
   it('leaves zero lines out but always shows bar sales', () => {

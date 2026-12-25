@@ -71,7 +71,10 @@ export interface MetricCardProps extends TappableCardProps {
   tone?: MetricTone;
   trend?: 'up' | 'down' | 'neutral';
   trendLabel?: ReactNode;
+  /** Phrasing content only (it sits in a `<p>`); separate lines as block spans. */
   helper?: ReactNode;
+  /** Lines the helper takes, for the loading placeholder; defaults to one. */
+  helperLines?: number;
   /**
    * `StatTileRow` lines under the figure that each open something of their own (what makes up
    * the figure); the card's own `href`/`onClick` then moves to its head, so no link holds another.
@@ -92,6 +95,7 @@ export function MetricCard({
   trend,
   trendLabel,
   helper,
+  helperLines = 1,
   rows,
   loading = false,
   className,
@@ -122,6 +126,7 @@ export function MetricCard({
         <div className="mt-3 space-y-2" role="status" aria-label={tc('loading')}>
           <Skeleton className="h-6 w-36 max-w-full" />
           <Skeleton className="h-3 w-20 bg-gray-100" />
+          {Array.from({ length: helperLines - 1 }, (_, index) => <Skeleton key={index} className="h-3 w-28 max-w-full bg-gray-100" />)}
         </div>
       ) : (
         <p className={cn('mt-2', metricValueClassName, metricToneClassName[tone])}>

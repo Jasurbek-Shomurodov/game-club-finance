@@ -1697,6 +1697,24 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(whereabouts).toContainText(uzs(1_470_000));
   await expect(whereabouts).not.toContainText(uzs(1_470_000 + barTill));
 
+  // "Bar money now" is the same collected bar money and the empty till. A bar bill paid from that till then takes
+  // it below zero: the card says how much is short, never a bare 0, and what it opens ends in the same sum.
+  const barMoneyNow = page.getByRole('button', { name: /^Bar money now/ });
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: ${uzs(barTill)} UZSIn the till: 0 UZS`);
+  const barBill = await page.request.post('/api/expenses', { data: {
+    id: crypto.randomUUID(), clubId: clubs.arcade.id, date: today, amount: 20_000, category: 'cleaning',
+    paymentMethod: 'cash', paymentSource: 'bar', comment: 'Cleaning supplies for the bar counter',
+  } });
+  expect(barBill.status()).toBe(201);
+  await page.reload();
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill - 20_000)} UZSCollected: ${uzs(barTill)} UZSIn the till: short by ${uzs(20_000)} UZS`);
+  await barMoneyNow.click();
+  const barMoney = page.getByRole('dialog', { name: 'Bar money now' });
+  await expect(barMoney).toContainText(`Collected from the bar−${uzs(barTill)}In the tillshort by ${uzs(20_000)} UZS`);
+  await expect(barMoney.getByTestId('bar-till-bridge')).toContainText(`In the bar till nowshort by ${uzs(20_000)} UZS`);
+  await expect(barMoney).not.toContainText('never below zero');
+  await barMoney.getByRole('button', { name: 'Close' }).first().click();
+
   // Last month's period shows what the collector held on its last day (nothing), and today's money
   // cannot be moved from there.
   await page.goto(`/collected?from=${lastMonthEnd.slice(0, 8)}01&to=${lastMonthEnd}`);
@@ -1716,6 +1734,8 @@ test('REP-019 closing a day names and collects the Game Club money and the bar\'
   await page.goto('/reports');
   const whereabouts = page.locator('section').filter({ hasText: 'Money still in the club’s kassa' }).first();
   await expect(whereabouts).toContainText(uzs(expected.gameClubMoneyLeft));
+  const barMoneyNow = page.getByRole('button', { name: /^Bar money now/ });
+  await expect(barMoneyNow).toContainText(`Collected: 0 UZSIn the till: ${uzs(barTill)} UZS`);
 
   // The dialog names both sums before anything is collected, each on its own line, never added together.
   await page.getByRole('button', { name: /^Close the day: / }).click();
@@ -1728,6 +1748,8 @@ test('REP-019 closing a day names and collects the Game Club money and the bar\'
   expect(await collections()).toEqual([]);
   await closing.getByRole('button', { name: 'Close the day' }).click();
   await expect(page.getByText(/^Day closed\. Collected: /)).toContainText(`Bar ${uzs(barTill)} UZS`);
+  // The bar's cash went from the till to the collector: the same bar money now.
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: ${uzs(barTill)} UZSIn the till: 0 UZS`);
 
   const rows = await collections();
   expect(rows.map(({ payment_method, amount, date }) => ({ payment_method, amount, date }))).toEqual([

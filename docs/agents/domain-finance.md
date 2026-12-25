@@ -165,6 +165,20 @@ bar left for period  = sales - stock bought (from 2026-07-02) - expenses the bar
 in the bar till now  = get_collection_balances(club, today).bar.shown_till   -- since 2026-12-01, not the period
 ```
 
+Reports' "Bar money now" card (REP-R96, `loadBarMoneyNow`) is not a fourth
+figure but the bar's cash today from two that exist:
+
+```text
+bar money now  = collected bar money held (bar.collected) + in the bar till now
+till short by  = how far the till's running sum through today is below zero (`barTillShortfall`),
+                 read (get_bar_till_breakdown) only when the till shows 0; under one sum is none
+bar money now  = collected bar money held - till short by        -- when the till is short
+```
+
+Its parts are rounded to whole sums before adding (`barMoneyNowFigures`). An
+unknown shortfall gives no total: the card is then the till alone. Everywhere
+else the till stays floored at zero.
+
 "Expenses the bar paid" leave out the ones the owner reserve paid (sums or
 dollars, 156). The two period figures differ only by these lines, the
 bridge `buildBarSummary` returns (each line rounded, a tiyin of residue put
@@ -219,6 +233,9 @@ in the till before the period            carriedIn (the running sum, before floo
 + the till's floor and cap               other (one sum or more, only what nothing else explains)
 = in the bar till now
 ```
+
+In Reports' dialog alone (`tillShortfall`) a till that is short ends below
+zero, in its shortfall, with no `other` line for the floor.
 
 Both rules date a reserve move by its entry date (get_reserve_moves since
 162, the till since 204), so the reserve has no line: the till's reserve
@@ -678,8 +695,8 @@ collect cap  = get_collection_balances(...).bar.till          (method_spendable_
 ```
 
 Every surface that shows the bar till reads the shown till through
-`loadBarTillNow` (Reports' "In the bar till now" and "With the admin", the bar
-till dialog and both bridges, the bar money details, the Dashboard, the
+`loadBarTillNow`, or `loadBarMoneyNow` over the same balance read (Reports'
+"Bar money now" and "With the admin"; the bar till dialog and both bridges, the bar money details, the Dashboard, the
 Collect form's "The admin holds now", the salary form's Bar money). Only
 collecting reads the cap: the Collect form's Bar row offer, its "Can be
 collected" and "Take all", `collect_money` (`assert_method_never_negative`

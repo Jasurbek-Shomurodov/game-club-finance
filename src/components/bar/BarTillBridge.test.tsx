@@ -66,6 +66,15 @@ describe('BarTillBridge', () => {
     expect(text(member)).toContain(formatCurrency(-200_000));
   });
 
+  it('says how much a till below zero is short by, in every language', () => {
+    const lines: BarTillBridgeLine[] = [{ key: 'periodLeft', amount: -50_000 }, { key: 'tillNow', amount: -50_000 }];
+    const amount = formatCurrency(50_000);
+    for (const [messages, locale, short] of [[en, 'en', `short by ${amount} UZS`], [ru, 'ru', `не хватает ${amount} сум`], [uz, 'uz', `${amount} so'm yetishmaydi`]] as const) {
+      const shown = text(render(<BarTillBridge lines={lines} period="X" />, messages as typeof en, locale)).replaceAll('&#x27;', "'");
+      expect(shown).toContain(`${messages.bar.tillNow} ${short}`);
+    }
+  });
+
   it('names every line, in every language', () => {
     const every: BarTillBridgeLine[] = [
       { key: 'carriedIn', amount: 1, date: '2026-12-01' },

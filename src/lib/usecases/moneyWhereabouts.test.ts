@@ -25,6 +25,7 @@ const reads = vi.hoisted(() => ({
   names: vi.fn(),
   till: vi.fn(),
   reserveSums: vi.fn(),
+  flows: vi.fn(),
 }));
 vi.mock('@/lib/supabase/moneyCollections', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/supabase/moneyCollections')>(),
@@ -33,12 +34,14 @@ vi.mock('@/lib/supabase/moneyCollections', async (importOriginal) => ({
   fetchExpenseCategories: reads.categories,
 }));
 vi.mock('@/lib/supabase/profileNames', () => ({ fetchProfileNames: reads.names }));
+vi.mock('@/lib/supabase/barTillBreakdown', () => ({ fetchBarTillBreakdown: reads.flows }));
 vi.mock('./moneyReport', () => ({ loadTillBalance: reads.till }));
 vi.mock('./reserve', () => ({ loadReserveSumsOn: reads.reserveSums }));
 
 const db = {} as SupabaseClient;
 const CLUB = 'club-1';
 const TODAY = '2026-12-13';
+const NO_FLOWS = { sales: 0, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0 };
 
 const balances = (barTill: number, barCollected: number, monthSales = 0): CollectionBalances => ({
   cash: { till: 10, collected: 20 },
@@ -57,6 +60,7 @@ beforeEach(() => {
   reads.balances.mockResolvedValue(balances(5_000, 1_700));
   reads.till.mockResolvedValue({ methods: {}, collectedMoves: [] });
   reads.reserveSums.mockResolvedValue(900_000);
+  reads.flows.mockResolvedValue(NO_FLOWS);
 });
 
 describe('readMoneyWhereabouts (Reports)', () => {
@@ -66,7 +70,7 @@ describe('readMoneyWhereabouts (Reports)', () => {
     expect(reads.till).not.toHaveBeenCalled();
     expect(reads.balances).toHaveBeenCalledTimes(1);
     expect(reads.balances).toHaveBeenCalledWith(db, CLUB, TODAY);
-    expect(result).toEqual({ reserveSums: 900_000, tillBalance: null, barTill: { now: 5_000, onBalanceDay: 5_000 }, barCollectedOnBalanceDay: 1_700 });
+    expect(result).toEqual({ reserveSums: 900_000, tillBalance: null, barMoneyNow: { till: 5_000, collected: 1_700, shortfall: 0 }, barTillOnBalanceDay: 5_000, barCollectedOnBalanceDay: 1_700 });
   });
 
   it('reads the till balance from the 1st of an earlier whereabouts day\'s month, no reserve for a member, and no bar line on an earlier day', async () => {
@@ -75,9 +79,9 @@ describe('readMoneyWhereabouts (Reports)', () => {
     const result = await readMoneyWhereabouts(db, CLUB, { period: { from: '2026-11-10', to: '2026-11-20' }, businessToday: TODAY, reserve: false });
     expect(reads.till).toHaveBeenCalledWith(db, CLUB, { from: '2026-11-01', to: '2026-11-20' });
     expect(reads.reserveSums).not.toHaveBeenCalled();
-    // The bar till is still today's: "In the bar till now" shows it whatever the period.
+    // The bar's cash is still today's: "Bar money now" shows it whatever the period.
     expect(reads.balances).toHaveBeenCalledWith(db, CLUB, TODAY);
-    expect(result).toEqual({ reserveSums: null, tillBalance, barTill: { now: 5_000, onBalanceDay: null }, barCollectedOnBalanceDay: null });
+    expect(result).toEqual({ reserveSums: null, tillBalance, barMoneyNow: { till: 5_000, collected: 1_700, shortfall: 0 }, barTillOnBalanceDay: null, barCollectedOnBalanceDay: null });
   });
 
   it('reads an unknown bar till for a club with no bar activity, before 169 and on a failed read; a failed till balance rejects', async () => {
@@ -85,19 +89,30 @@ describe('readMoneyWhereabouts (Reports)', () => {
     for (const answer of [Promise.resolve(balances(0, 0)), Promise.resolve(null), Promise.reject(new Error('down'))]) {
       reads.balances.mockReturnValueOnce(answer);
       expect(await readMoneyWhereabouts(db, CLUB, { period, businessToday: TODAY, reserve: false }))
-        .toMatchObject({ barTill: { now: null, onBalanceDay: null }, barCollectedOnBalanceDay: null });
+        .toMatchObject({ barMoneyNow: null, barTillOnBalanceDay: null, barCollectedOnBalanceDay: null });
     }
+    expect(reads.flows).not.toHaveBeenCalled();
     // A bar that only sold this month still has a till to show.
     reads.balances.mockResolvedValueOnce(balances(0, 0, 40_000));
     expect(await readMoneyWhereabouts(db, CLUB, { period, businessToday: TODAY, reserve: false }))
-      .toMatchObject({ barTill: { now: 0, onBalanceDay: 0 }, barCollectedOnBalanceDay: 0 });
+      .toMatchObject({ barMoneyNow: { till: 0, collected: 0, shortfall: 0 }, barTillOnBalanceDay: 0, barCollectedOnBalanceDay: 0 });
     reads.till.mockRejectedValue(new Error('snapshot down'));
     await expect(readMoneyWhereabouts(db, CLUB, { period: { from: '2026-12-05', to: TODAY }, businessToday: TODAY, reserve: false })).rejects.toThrow('snapshot down');
-    expect(NO_MONEY_WHEREABOUTS_READS).toEqual({ tillBalance: null, reserveSums: null, barTill: { now: null, onBalanceDay: null }, barCollectedOnBalanceDay: null });
+    expect(NO_MONEY_WHEREABOUTS_READS).toEqual({ tillBalance: null, reserveSums: null, barMoneyNow: null, barTillOnBalanceDay: null, barCollectedOnBalanceDay: null });
+  });
+
+  it("passes the till's shortfall on for any period, and With the admin's Bar till line stays the till shown, 0", async () => {
+    reads.balances.mockResolvedValue(balances(0, 3_117_348));
+    reads.flows.mockResolvedValue({ ...NO_FLOWS, sales: 1_000_000, purchases: 2_079_586 });
+    const barMoneyNow = { till: 0, collected: 3_117_348, shortfall: 1_079_586 };
+    expect(await readMoneyWhereabouts(db, CLUB, { period: { from: '2026-12-01', to: '2026-12-31' }, businessToday: TODAY, reserve: false }))
+      .toMatchObject({ barMoneyNow, barTillOnBalanceDay: 0, barCollectedOnBalanceDay: 3_117_348 });
+    expect(await readMoneyWhereabouts(db, CLUB, { period: { from: '2026-11-10', to: '2026-11-20' }, businessToday: TODAY, reserve: false }))
+      .toMatchObject({ barMoneyNow, barTillOnBalanceDay: null, barCollectedOnBalanceDay: null });
   });
 });
 
-describe('loadBarTillNow (Reports\' card and the bar money details line)', () => {
+describe('loadBarTillNow (the till on Reports\' card and the bar money details line)', () => {
   it('reads the bar till today when the bar is collectable, and null with no bar activity, before 169 or on a failed read', async () => {
     reads.balances.mockResolvedValueOnce(balances(3_653_353, 0));
     expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(3_653_353);
@@ -108,11 +123,11 @@ describe('loadBarTillNow (Reports\' card and the bar money details line)', () =>
     }
   });
 
-  it('gives the same figure as Reports\' "In the bar till now" for the same club, whatever period Reports shows', async () => {
+  it('gives the same till as Reports\' "Bar money now" for the same club, whatever period Reports shows', async () => {
     reads.balances.mockResolvedValue(balances(3_653_353, 120_000));
     const detailsLine = await loadBarTillNow(db, CLUB, TODAY);
     for (const period of [{ from: '2026-12-01', to: '2026-12-31' }, { from: '2026-11-10', to: '2026-11-20' }]) {
-      const reportsCard = (await readMoneyWhereabouts(db, CLUB, { period, businessToday: TODAY, reserve: false })).barTill.now;
+      const reportsCard = (await readMoneyWhereabouts(db, CLUB, { period, businessToday: TODAY, reserve: false })).barMoneyNow?.till;
       expect(reportsCard).toBe(detailsLine);
     }
   });

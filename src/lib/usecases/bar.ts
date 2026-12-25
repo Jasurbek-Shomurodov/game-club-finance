@@ -7,8 +7,8 @@ import {
   type BarTillBridgeMove,
   type BarTillBridgePeriod,
 } from '@/lib/calculations/barTillBridge';
-import type { BarTillFlows } from '@/lib/calculations/barTillBreakdown';
-import { BAR_BALANCE_START, barCollectable, barMoneyTaken } from '@/lib/calculations/collectedMoney';
+import { barTillShortfall, type BarTillFlows } from '@/lib/calculations/barTillBreakdown';
+import { BAR_BALANCE_START, barCollectable, barMoneyTaken, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { addIsoDays } from '@/lib/calculations/reserveExplorer';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { loadFinanceReportRows } from '@/lib/supabase/financeReportSnapshot';
@@ -59,30 +59,48 @@ export interface BarMoneyNow {
   till: number;
   /** Collected bar money held (`bar.collected`), the balance since `BAR_BALANCE_START`: the Collected page's Bar tile. */
   collected: number;
+  /**
+   * How much more was spent than the till had (`barTillShortfall`): 0 when
+   * nothing is missing, null when it cannot be told (a failed read, before
+   * migration 217). `till` is then 0 without saying why.
+   */
+  shortfall: number | null;
+}
+
+/** The bar's line of the balance read (`get_collection_balances(club, businessToday)`); null when it fails, the RPC is missing or the club has no bar activity (`barCollectable`). */
+async function readBarBalance(db: BarDb, clubId: string, businessToday: string): Promise<CollectionBalances['bar'] | null> {
+  return fetchCollectionBalances(db, clubId, businessToday)
+    .then((balances) => (balances && barCollectable(balances) ? balances.bar : null))
+    .catch(() => null);
 }
 
 /**
- * Both figures from the one balance read (`get_collection_balances(club,
- * businessToday)`). Unknown (null) when the read fails, the RPC is missing or
- * the club has no bar activity (`barCollectable`).
+ * The till and collected bar money from the one balance read, unknown (null)
+ * together. The till shows 0 both when it is empty and when more was spent
+ * than it had, so only then a second read of its flows
+ * (`fetchBarTillBreakdown`) tells the shortfall; when that read fails only the
+ * shortfall is unknown.
  */
 export async function loadBarMoneyNow(db: BarDb, clubId: string, businessToday: string): Promise<BarMoneyNow | null> {
-  return fetchCollectionBalances(db, clubId, businessToday)
-    .then((balances) => (barCollectable(balances) && balances ? { till: balances.bar.shownTill, collected: balances.bar.collected } : null))
-    .catch(() => null);
+  const bar = await readBarBalance(db, clubId, businessToday);
+  if (!bar) return null;
+  const shortfall = bar.shownTill > 0
+    ? 0
+    : await fetchBarTillBreakdown(db, clubId, businessToday).then((flows) => flows && barTillShortfall(flows)).catch(() => null);
+  return { till: bar.shownTill, collected: bar.collected, shortfall };
 }
 
 /**
  * "In the bar till now": `get_collection_balances(club, businessToday).bar.shown_till`
  * (225: every stock purchase taken off on its own day, not only once its day
- * is counted), the one use case for the figure (Reports' card and "With the
- * admin" through `readMoneyWhereabouts`, the bar money details page's line,
- * the Dashboard's). What a collection may take (`bar.till`, 205) is the
+ * is counted), the one use case for the figure (the bar money details page's
+ * line, the Dashboard's; Reports' card and "With the admin" take the same read
+ * through `loadBarMoneyNow`). Always one read, never the shortfall's. What a collection may take (`bar.till`, 205) is the
  * Collect form's alone. Unknown (null) when the read fails, the RPC is missing
  * or the club has no bar activity (`barCollectable`).
  */
 export async function loadBarTillNow(db: BarDb, clubId: string, businessToday: string): Promise<number | null> {
-  return (await loadBarMoneyNow(db, clubId, businessToday))?.till ?? null;
+  return (await readBarBalance(db, clubId, businessToday))?.shownTill ?? null;
 }
 
 interface TillReads {
@@ -125,22 +143,27 @@ async function readTill(
  * period and collected money's moves in it (unless the caller has them,
  * `collectedMoves`), never the period again. Null for
  * a period starting after today or before migration 217; rejects when a read
- * fails, so a failed read hides only the bridge.
+ * fails, so a failed read hides only the bridge. With `tillShortfall` a till at
+ * 0 because more was spent than it had ends in that shortfall, below zero
+ * (Reports' dialog), instead of in 0 with an `other` line.
  */
 export async function loadBarTillBridge(
   db: BarDb,
   clubId: string,
-  { range, period, inTill, tillNow, collectedMoves }: BarTillBridgePeriod & {
+  { range, period, inTill, tillNow, collectedMoves, tillShortfall = false }: BarTillBridgePeriod & {
     range: { from: string; to: string };
     tillNow: number;
     /** Collected money's moves of `range`, when already read. */
     collectedMoves?: readonly BarTillBridgeMove[];
+    /** End in the till's shortfall when it has one. */
+    tillShortfall?: boolean;
   },
   businessToday: string,
 ): Promise<BarTillBridgeLine[] | null> {
   const till = await readTill(db, clubId, range, businessToday, collectedMoves);
   if (!till) return null;
-  return buildBarTillBridge({ from: range.from, to: range.to, today: businessToday, period, inTill, ...till, tillNow });
+  const tillEnd = tillShortfall && tillNow <= 0 ? 0 - barTillShortfall(till.now) : tillNow;
+  return buildBarTillBridge({ from: range.from, to: range.to, today: businessToday, period, inTill, ...till, tillNow: tillEnd });
 }
 
 /**
@@ -150,14 +173,15 @@ export async function loadBarTillBridge(
  * `taken: null` (and no bridge) and a failed bridge read `tillBridge: null`,
  * still with the period. The bridge is `loadBarTillBridge` over the period
  * read here; a page that does not show it passes `tillBridge: false`, which
- * skips its reads and changes no other figure.
+ * skips its reads and changes no other figure. `tillShortfall` is
+ * `loadBarTillBridge`'s and changes only the bridge (`tillNow` stays 0).
  */
 export async function loadBarSummary(
   db: BarDb,
   clubId: string,
   range: { from: string; to: string },
   businessToday: string,
-  { tillBridge: withTillBridge = true }: { tillBridge?: boolean } = {},
+  { tillBridge: withTillBridge = true, tillShortfall = false }: { tillBridge?: boolean; tillShortfall?: boolean } = {},
 ): Promise<ClubBarSummary> {
   const { from, to } = range;
   const [rows, reserveMoves, shortageSalaryRows, tillNow, collectedMoves] = await Promise.all([
@@ -182,6 +206,6 @@ export async function loadBarSummary(
   const inTill = barSummaryInTill(input);
   const tillBridge = !withTillBridge || tillNow === null || collectedMoves === null
     ? null
-    : await loadBarTillBridge(db, clubId, { range, period, inTill, tillNow, collectedMoves }, businessToday).catch(() => null);
+    : await loadBarTillBridge(db, clubId, { range, period, inTill, tillNow, collectedMoves, tillShortfall }, businessToday).catch(() => null);
   return { period, tillNow, taken: collectedMoves && barMoneyTaken(collectedMoves, range), tillBridge };
 }

@@ -13,6 +13,7 @@ import { BAR_BALANCE_START } from '@/lib/calculations/collectedMoney';
 import { capitalizeFirst, formatCurrency, formatDateOnly } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { BarBridgeSkeleton } from './BarBridge';
+import { TillShort } from './TillShort';
 
 export interface BarTillBridgeProps {
   /** `loadBarTillBridge`'s lines (`loadBarSummary`'s `tillBridge`): the till now last; never recomputed here. */
@@ -42,7 +43,8 @@ const signTone = (amount: number) => (amount > 0 ? toneClasses.success.text : am
  * exactly the figure shown beside it. The lines come as they are from
  * `loadBarTillBridge` (`buildBarTillBridge`); this only names and links them,
  * in the same rows as `BarBridge`, and folds the owner's withdrawals into a
- * neutral line for a member who cannot open Owner Profit. Shared by the Dashboard's bar
+ * neutral line for a member who cannot open Owner Profit. A till now below zero
+ * (only Reports' dialog asks for it) reads "short by X". Shared by the Dashboard's bar
  * card, the bar money details page and Reports' bar till dialog.
  */
 export function BarTillBridge({ lines: given, period, links = {}, ownerWithdrawals = false, help = true, className }: BarTillBridgeProps) {
@@ -81,7 +83,8 @@ export function BarTillBridge({ lines: given, period, links = {}, ownerWithdrawa
           const last = index === lines.length - 1;
           // The figures as they are (what was in the till, the period's bar left, the till now); each line on the way signed, as it is added.
           const figure = line.key === 'periodLeft' || line.key === 'tillNow' || line.key === 'carriedIn';
-          const value = <Money amount={line.amount} showPlus={!figure} className={cn(last && 'font-semibold', signTone(line.amount))} />;
+          const short = line.key === 'tillNow' && line.amount < 0;
+          const value = short ? <TillShort amount={-line.amount} className="font-semibold" /> : <Money amount={line.amount} showPlus={!figure} className={cn(last && 'font-semibold', signTone(line.amount))} />;
           return (
             <li key={line.key} className={cn(last && 'mt-0.5 border-t border-gray-100 pt-0.5')}>
               <StatTileRow

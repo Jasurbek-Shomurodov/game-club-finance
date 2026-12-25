@@ -84,7 +84,7 @@ export function CloseoutTableSkeleton() {
 
 /**
  * Reports while the route loads, in the shape of the view being opened.
- * Closeout: the four period totals, where the money is (its method lines open
+ * Closeout: the four period totals and the bar's money now, where the money is (its method lines open
  * each method's breakdown), the day-by-day chart beside the spending donut and
  * the closeout table.
  * Write-offs: the owner's ledger (five figures with "Charged to staff", the
@@ -115,7 +115,7 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
   }
   return (
     <div className="space-y-5">
-      {/* Collected, Game Club expenses, Game Club left, Bar sales and In the bar till now. */}
+      {/* Collected, Game Club expenses, Game Club left, Bar sales and Bar money now, each with room for the two lines under the last one's figure. */}
       <MetricGridSkeleton count={5} className={moneyTilesGridClassName(5)} />
       <MoneyTilesCardSkeleton count={whereabouts} description tall action={whereabouts === 3} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">

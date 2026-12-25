@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatasetLoader } from '@/lib/assistant/loaders';
-import { barTillBreakdown } from '@/lib/calculations/barTillBreakdown';
+import { barMoneyNowFigures, barTillBreakdown } from '@/lib/calculations/barTillBreakdown';
 import type { BarTillBridgeLine } from '@/lib/calculations/barTillBridge';
 import { COLLECTED_METHODS, type CollectionBalances } from '@/lib/calculations/collectedMoney';
 import { buildDashboardDataFromSnapshot, getDashboardSnapshotRanges } from '@/lib/calculations/dashboardSnapshot';
@@ -37,7 +37,7 @@ import { openOwnerBotDay, type OwnerBotDayState } from '@/lib/telegram/ownerBot/
 import { fetchOwnerBotDayOn } from '@/lib/telegram/ownerBot/day';
 import type { OwnerBotDay } from '@/lib/telegram/ownerBot/texts';
 import { buildDailyFinanceTelegramReport } from '@/lib/telegram/sendDailyFinanceReport';
-import { loadBarSummary, loadBarTillBridge, type ClubBarSummary } from './bar';
+import { loadBarSummary, loadBarTillBridge, type ClubBarSummary, type BarMoneyNow } from './bar';
 import { loadDailyReport, loadMonthlyReport, type ClubDailyReport } from './clubMoney';
 import { loadDebtPaymentsAfter, loadDebts, loadDebtsAsOf, type DebtsAsOfRows } from './debts';
 import { loadProductSales, loadPurchaseSpendingRows } from './inventory';
@@ -189,7 +189,9 @@ interface Surfaces {
   /** Reports and the Collected page in January, with December's collected bar money carried over (13 January). */
   reportsWhereaboutsJanuary: MoneyWhereaboutsView;
   collectedPageJanuary: ReturnType<typeof buildCollectedView>;
-  /** Reports' "In the bar till now" (the bar till today). */
+  /** Reports' "Bar money now": the bar till today, collected bar money and the shortfall. */
+  reportsBarMoney: BarMoneyNow;
+  /** Its till, "In the bar till now" everywhere else. */
   reportsBarTill: number | null;
   /** The bar money details page's "In the bar till now" line (`loadBarTillNow`). */
   barMoneyDetailsTillNow: number | null;
@@ -346,7 +348,7 @@ beforeAll(async () => {
     fetchCollectionBalances(member, clubId, EARLIER_DAY),
     openOwnerBotDay(club.service, { telegramUserId: OWNER_TELEGRAM_ID, clubId, businessDate: EARLIER_DAY }),
   ]);
-  if (!balances || !balancesEarlierDay || !barFlows || whereaboutsReads.barTill.now === null) throw new Error('collected money could not be read');
+  if (!balances || !balancesEarlierDay || !barFlows || whereaboutsReads.barMoneyNow === null) throw new Error('collected money could not be read');
   const [januaryReport, januaryReads, januaryRows] = await Promise.all([
     loadMoneyReport(member, clubId, JANUARY, { dollarAmounts: true, collectedPaid: true, debtsWritten: true }),
     readMoneyWhereabouts(member, clubId, { period: JANUARY, businessToday: JANUARY_TODAY, reserve: false }),
@@ -436,7 +438,7 @@ beforeAll(async () => {
       periodMethods: reports.report.paymentMethods,
       periodCollectedMoves: reports.ledgers.collectedMoves,
       tillBalance: whereaboutsReads.tillBalance,
-      barTillOnDay: whereaboutsReads.barTill.onBalanceDay,
+      barTillOnDay: whereaboutsReads.barTillOnBalanceDay,
       barCollectedOnDay: whereaboutsReads.barCollectedOnBalanceDay,
     }),
     reportsWhereaboutsMidMonth: buildPeriodMoneyWhereabouts({
@@ -445,7 +447,7 @@ beforeAll(async () => {
       periodMethods: midMonthReport.report.paymentMethods,
       periodCollectedMoves: midMonthReport.ledgers.collectedMoves,
       tillBalance: midMonthReads.tillBalance,
-      barTillOnDay: midMonthReads.barTill.onBalanceDay,
+      barTillOnDay: midMonthReads.barTillOnBalanceDay,
       barCollectedOnDay: midMonthReads.barCollectedOnBalanceDay,
     }),
     reportsWhereaboutsJanuary: buildPeriodMoneyWhereabouts({
@@ -454,17 +456,18 @@ beforeAll(async () => {
       periodMethods: januaryReport.report.paymentMethods,
       periodCollectedMoves: januaryReport.ledgers.collectedMoves,
       tillBalance: januaryReads.tillBalance,
-      barTillOnDay: januaryReads.barTill.onBalanceDay,
+      barTillOnDay: januaryReads.barTillOnBalanceDay,
       barCollectedOnDay: januaryReads.barCollectedOnBalanceDay,
     }),
     collectedPageJanuary: buildCollectedView(januaryRows.moves, { range: JANUARY, businessToday: JANUARY_TODAY }),
-    reportsBarTill: whereaboutsReads.barTill.now,
+    reportsBarMoney: whereaboutsReads.barMoneyNow,
+    reportsBarTill: whereaboutsReads.barMoneyNow.till,
     barMoneyDetailsTillNow,
     collectedPage: buildCollectedView(collectedRows.moves, { range: RANGE, businessToday: BUSINESS_DATE }),
     balances,
     expenseForm: formSources.holdings,
     ownerProfitCollected,
-    barTillLines: barTillBreakdown(barFlows, whereaboutsReads.barTill.now),
+    barTillLines: barTillBreakdown(barFlows, whereaboutsReads.barMoneyNow.till),
     ownerBot,
     reportsWhereaboutsEarlierDay: buildPeriodMoneyWhereabouts({
       period: earlierDay,
@@ -472,7 +475,7 @@ beforeAll(async () => {
       periodMethods: earlierDayReport.report.paymentMethods,
       periodCollectedMoves: earlierDayReport.ledgers.collectedMoves,
       tillBalance: earlierDayReads.tillBalance,
-      barTillOnDay: earlierDayReads.barTill.onBalanceDay,
+      barTillOnDay: earlierDayReads.barTillOnBalanceDay,
       barCollectedOnDay: earlierDayReads.barCollectedOnBalanceDay,
     }),
     balancesEarlierDay,
@@ -796,6 +799,7 @@ describe('one club, every surface (level 2)', () => {
         // Reports reads the balance, not its moves: those start on the 1st of the month.
         reports: s.reportsWhereabouts.barCollected!,
         reportsMidMonth: s.reportsWhereaboutsMidMonth.barCollected!,
+        reportsBarMoneyNow: s.reportsBarMoney.collected,
         collectedPage: s.collectedPage.heldNow.bar,
         balances: s.balances.bar.collected,
         expenseForm: moneySourceHeld('collected_bar', 'cash', s.expenseForm)!,
@@ -1022,6 +1026,12 @@ describe('one club, every surface (level 2)', () => {
     expect(s.reportsWhereabouts.collected).toBe(COLLECTED_METHODS.reduce((sum, method) => sum + s.reportsWhereabouts.collectedByMethod[method], 0));
     // A period that ends before today has no bar line.
     expect(s.reportsWhereaboutsEarlierDay.barCollected).toBeNull();
+  });
+
+  it('"Bar money now" on Reports is the Collected page\'s Bar tile and the till, adding up as shown (REP-R96, COL-R47)', () => {
+    expect(s.reportsBarMoney).toEqual({ till: 44_000, collected: s.collectedPage.heldNow.bar, shortfall: 0 });
+    expect(s.collectedPage.heldNow.bar).toBe(100_000);
+    expect(barMoneyNowFigures(s.reportsBarMoney)).toMatchObject({ collected: 100_000, till: 44_000, total: 144_000 });
   });
 
   it("explains the bar till Reports shows with the breakdown sheet's flows, to under a sum (no unexplained line)", () => {
