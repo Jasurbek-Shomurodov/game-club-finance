@@ -639,13 +639,14 @@ day", but closing a day through `POST /api/collections` also collects it right
 away (REP-R77, COL-R57), and only that day's own money (owner, 26 Dec 2026):
 per line the smaller of the day's own net not collected yet and what the till
 can still give from that day on, in whole sums (`planDayClose` over
-`get_day_close_ledger`, 249). Which day's money a collection
+`get_day_close_ledger`, 249 and 250). Which day's money a collection
 took (`uncollectedByDay`, which the Telegram report's uncollected days share)
 depends on `money_collections.own_day`: a day's own (a close, collecting it
-again, an entry's one-tap collect, all through `collect_day_money`) pays off
-the day it is dated first, then earlier days, oldest first; one by hand
-(`collect_money`: the Collect money form, the owner bot, and everything from
-before 249) pays off money that is no day's own first, then the oldest days up
+again, an entry's one-tap collect, all through `collect_day_money`; and, without
+the mark, every collection made before `COLLECTIONS_MARKED_FROM`, 26 Dec 2026
+12:52 UTC, which closes made, 250) pays off the day it is dated first, then
+earlier days, oldest first; one by hand (`collect_money`: the Collect money
+form, the owner bot) pays off money that is no day's own first, then the oldest days up
 to its date, its own day last. (While there is carried bar
 money, a sum that is exactly the day's own bar money is that day's.) The days' own all count before the ones by hand.
 Earlier open days' money stays in

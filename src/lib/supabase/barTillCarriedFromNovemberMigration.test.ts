@@ -203,7 +203,8 @@ describe('the bar till opens with what was carried over from November (234)', ()
   });
 
   it('closes the day with its own cash only, and refuses the undo once the carried cash is collected', async () => {
-    await db.exec(readMigration('249_day_close_ledger.sql')); // what a close reads the day from today
+    // What a close reads the day from today.
+    for (const name of ['249_day_close_ledger.sql', '250_day_close_ledger_old_closes.sql']) await db.exec(readMigration(name));
     const collectBar = (club: string, amount: number) => supabase.rpc('collect_money', { p_club_id: club, p_request_id: newId(), p_date: DAY, p_amounts: { bar: amount }, p_comment: null });
     // The carried cash is no day's own money: it stays in the till, so it can still be undone.
     const id = await carry(unused, 500_000);

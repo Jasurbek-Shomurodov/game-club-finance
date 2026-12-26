@@ -53,6 +53,14 @@ export const BAR_BALANCE_START = '2026-12-01';
 export const BAR_CARRIED_FROM_MONTH = previousYearMonth(BAR_BALANCE_START.slice(0, 7));
 
 /**
+ * When a day's own collections began to be marked (`money_collections.own_day`,
+ * 249). The collections made before it were made by closing a day, each dated
+ * that day, so they count as its own without the mark. The same moment as `v_marked_from` in
+ * `get_day_close_ledger` (250).
+ */
+export const COLLECTIONS_MARKED_FROM = '2026-12-26T12:52:00Z';
+
+/**
  * The first day bar money can be collected: a bar collection, and anything
  * paid from collected bar money, is never dated earlier (the 230 check
  * constraints). The Collect form offers no Bar row before it.
@@ -84,7 +92,7 @@ export interface CollectedMoneyMove {
   createdBy: string | null;
   createdAt: string;
   /**
-   * A collect that is its day's own (`money_collections.own_day`, 249): it paid off that day, not the oldest one.
+   * A collect that is its day's own (`money_collections.own_day`, 249, or made before `COLLECTIONS_MARKED_FROM`): it paid off that day, not the oldest one.
    * Set only by `fetchCollectedMoneyMovesWithOwnDays`.
    */
   ownDay?: boolean;

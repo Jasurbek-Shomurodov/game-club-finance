@@ -22,9 +22,12 @@ Closing day D collects, per line (cash, terminal, card, playstation, bar):
 - **Not collected yet**: net less the collections attributed to D. Two kinds
   of collection, told apart by `money_collections.own_day` (below):
   - *A day's own* (made by closing a day, by its recollect, or by the one-tap collect of an
-    income entry): pays off the day it is dated first; anything over, earlier days, oldest first.
-  - *By hand* (the Collect money form, the owner bot, and every collection from before this
-    change, old sweeps included): it usually takes older money and is dated the day it is
+    income entry, and every collection created before 2026-12-26 12:52:00 UTC, when the marks began,
+    old sweeps included): pays off the day it is dated first; anything over, earlier days, oldest first.
+    (Until migration 250 the old ones counted as by hand. In Algoritm, with 18 and 19 December open and
+    the 20th reopened, the 21st's own old collection was then charged to the 18th, whose close took too little.
+    In production every December collection from before the marks is dated a closed day: a close made it.)
+  - *By hand* (the Collect money form and the owner bot): it usually takes older money and is dated the day it is
     taken. It pays off money that is no day's own first (November's bar carryover), then the
     oldest days up to its date, its own day last. While there is carried money, a bar sum taken by hand that is
     exactly the day's own is that day's (the Collect money form offers that sum). (Before the review of 26 Dec every
@@ -51,6 +54,10 @@ replaced and no existing row is updated). `collect_day_money(...)`: same argumen
 as `collect_money`; it sets that setting for the call only (reset right after, also on failure), calls `collect_money`,
 nothing else. Browser roles cannot insert into the table, so the mark cannot be forged beyond what
 collecting already allows. The ledger also returns each day's own-day sum (`collected_own`, part of `collected`) and `carried`.
+
+Migration 250 (additive: the read-only ledger function is replaced with the same signature, no row is updated):
+`collected_own` = the sum where `own_day` or `created_at < timestamptz '2026-12-26 12:52:00+00'`. The Telegram
+report's reader uses the same moment, `COLLECTIONS_MARKED_FROM`; a test keeps the two equal.
 
 `public.get_day_close_ledger(p_club_id uuid, p_date date) returns jsonb`,
 STABLE SECURITY DEFINER, `search_path` as its neighbours, the same authorization
@@ -141,6 +148,10 @@ Collected), then make the change and close the day again." Without a date the cu
 - Route, dialog, messages; `e2e/p0.spec.mjs` REP-020 (the carried money now stays, named as
   not included; adapt the undo-carryover assertion to what is then true) and any other spec that changes.
 
+- Collections from before the marks (migration 250), on the full schema with `created_at` set back: Algoritm's 18 to 21
+  December (nothing for the swept days while the 20th stands; income raised on a swept day stays with the open days; the 20th
+  reopened, then 20, 18, 19 and 18, 19, 20 closed: each exactly its own, and a recollect takes nothing into the 21st), an old bar close beside
+  carried money, and a collection by hand from the cutoff on.
 - From the review: A) the 10th open with 700 000, taken by hand dated the 11th, then the 11th earns 600 000: closing the
   11th collects 600 000, the 10th later 0, and `listUncollectedDays` names the 11th; B) close the 10th (500 000), take
   the carried 9 190 000 by hand dated the 10th, close the 9th: 800 000; B2) the carried sum taken by hand before that
@@ -161,12 +172,12 @@ In docs/plans/close-day-collects-bar.md add one line on top saying rule 1 is rep
 In a club with carried bar money, a day's bar sum taken by hand stops matching the day's own sum when that day is corrected
 afterwards or more is taken by hand on the same date; the close then takes the day's bar money from the carried money. The dialog
 names the sum before the close and an owner can undo it.
-In a month with a sweep from before this change, income raised on an open day that the sweep covered is collected into the closed day that swept it.
+Income raised on an open day that an old sweep covered stays in the till for the open days the sweep covered; a sweep
+pays off the oldest day first, so raising an older one shows as left of the latest of them (raise the 18th, and the
+19th is named). It is never collected into a closed day.
 
 Reopening a day whose old close swept other days gives all of it back, and closing it again takes only its own: the rest
 stays in the till, named in the dialog, until those days are closed (Collect money, or a correction of that month, takes it for days already closed).
-In a club with carried bar money, bar cash an old close took for an earlier day still open would be collected again from the
-carried money when that day is closed (no club has such a day on 26 Dec 2026).
 
 A sum taken by hand while an older day is still open counts as that older day's money, also when the person meant
 a newer one: totals stay right, and the older day's close then takes less. When a closed day could not collect all its money

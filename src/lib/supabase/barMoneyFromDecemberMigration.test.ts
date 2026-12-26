@@ -148,7 +148,8 @@ describe('bar money counts from 1 December 2026 (230)', () => {
     expect(before.uncounted).toEqual({ till: 600_000, shownTill: 470_000, collected: 0 });
     // Adding the 29 November purchase back would let 70 000 be collected from a till that never held it.
     expect(await bar('2026-12-02', uncounted)).toEqual({ till: 0, shownTill: 0, collected: 0 });
-    await db.exec(readMigration('249_day_close_ledger.sql')); // what a close reads the day from today
+    // What a close reads the day from today.
+    for (const name of ['249_day_close_ledger.sql', '250_day_close_ledger_old_closes.sql']) await db.exec(readMigration(name));
     expect(await collectClosedDay(supabase, uncounted, '2026-12-02')).toEqual({ taken: {}, collectFailed: false, barCollectFailed: false });
   });
 

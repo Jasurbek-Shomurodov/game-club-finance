@@ -133,7 +133,8 @@ describe('December\'s bar money on closed days is marked collected (231)', () =>
   });
 
   it('lets a normal close take only what is new', async () => {
-    await db.exec(readMigration('249_day_close_ledger.sql')); // what a close reads the day from today
+    // What a close reads the day from today.
+    for (const name of ['249_day_close_ledger.sql', '250_day_close_ledger_old_closes.sql']) await db.exec(readMigration(name));
     expect(await collectClosedDay(supabase, club, '2026-12-06')).toEqual({ taken: { bar: 80_000 }, collectFailed: false, barCollectFailed: false });
     expect(await shownTill('2026-12-06')).toBe(0);
   });

@@ -7,7 +7,7 @@
  *   min(the day's own money not collected yet, what the till can give from the day on)
  *
  * An earlier day still open keeps its money in the till until it is closed
- * itself. Everything is computed from one read, `get_day_close_ledger` (249),
+ * itself. Everything is computed from one read, `get_day_close_ledger` (249, 250),
  * so the close, the dialog that announces it and the collect of a corrected
  * month (`recollectClosedDays`) agree.
  */
@@ -22,7 +22,7 @@ export interface DayCloseRow {
   net: number;
   /** Collections dated that day. */
   collected: number;
-  /** The part of them that is the day's own (`money_collections.own_day`): made by closing it, collecting it again or an entry's one-tap collect. */
+  /** The part of them that is the day's own: made by closing it, collecting it again or an entry's one-tap collect (`money_collections.own_day`), or before `COLLECTIONS_MARKED_FROM`. */
   collectedOwn: number;
   /** What the till held at the end of the day. */
   balance: number;
@@ -106,12 +106,13 @@ export type DayCollections = Pick<DayCloseRow, 'day' | 'net' | 'collected' | 'co
 /**
  * What of each day's own money is not collected yet, by day. Which money a
  * collection took depends on how it was made (`money_collections.own_day`):
- * - a day's own (closing it, collecting it again, an entry's one-tap collect)
- *   pays off the day it is dated; only what is over, earlier days, oldest first;
- * - one by hand (the Collect money form, the owner bot, and every collection
- *   from before 249, old closes that swept the till included) usually takes
- *   older money and is dated the day it is taken: it pays off money that is no
- *   day's own first (`carried`), then the oldest days, its own day last.
+ * - a day's own (closing it, collecting it again, an entry's one-tap collect,
+ *   and every collection from before `COLLECTIONS_MARKED_FROM`, made by closes
+ *   that swept the till) pays off the day it is dated; only what is over,
+ *   earlier days, oldest first;
+ * - one by hand (the Collect money form, the owner bot) usually takes older
+ *   money and is dated the day it is taken: it pays off money that is no day's
+ *   own first (`carried`), then the oldest days, its own day last.
  *   While there is carried money, one of exactly the day's own sum is that day's: the
  *   Collect money form offers the day's own bar money, and the close must not
  *   take the same sum again out of the carried money.

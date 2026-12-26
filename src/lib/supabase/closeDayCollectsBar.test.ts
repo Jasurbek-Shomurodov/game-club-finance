@@ -2,6 +2,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { groupCollectionsByRequest, type DayCollectionRow } from '@/lib/calculations/dayReopen';
+import { COLLECTIONS_MARKED_FROM } from '@/lib/calculations/collectedMoney';
 import { planDayClose } from '@/lib/calculations/dayCloseMoney';
 import { collectClosedDay, recollectClosedDays } from '@/lib/closedDayCollect';
 import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
@@ -25,7 +26,7 @@ const reclosed = '10000000-0000-0000-0000-000000000232';
 const respent = '10000000-0000-0000-0000-000000000233';
 const undone = '10000000-0000-0000-0000-000000000234';
 /** And per scenario of the third. */
-const [anyOrder, swept, racing, carried, recollected, stranger, byHand, carriedByHand, marked] = ['235', '236', '237', '238', '239', '240', '241', '242', '243'].map((id) => `10000000-0000-0000-0000-000000000${id}`);
+const [anyOrder, swept, racing, carried, recollected, stranger, byHand, carriedByHand, marked, algoritm, oldBar, afterMark] = ['235', '236', '237', '238', '239', '240', '241', '242', '243', '244', '245', '246'].map((id) => `10000000-0000-0000-0000-000000000${id}`);
 const colaOf = (clubId: string) => clubId.replace('1', '4');
 let db: PGlite;
 
@@ -102,7 +103,7 @@ const reopen = async (date: string, clubId = club) => {
 beforeAll(async () => {
   db = await fullSchemaDatabase();
   await db.exec(`insert into auth.users values ('${owner}','o@x.test'), ('${other}','n@x.test');`);
-  for (const id of [club, twice, reclosed, respent, undone, anyOrder, swept, racing, carried, recollected, stranger, byHand, carriedByHand, marked]) {
+  for (const id of [club, twice, reclosed, respent, undone, anyOrder, swept, racing, carried, recollected, stranger, byHand, carriedByHand, marked, algoritm, oldBar, afterMark]) {
     await db.exec(`
       insert into public.clubs (id, name, business_day_start_hour) values ('${id}', 'Club ${id.slice(-3)}', 6);
       insert into public.club_memberships (club_id, user_id, role) values ('${id}','${owner}','owner');
@@ -226,6 +227,15 @@ describe('two closes and the bar\'s request id (full schema)', () => {
 describe('a close takes only its own day (full schema)', () => {
   const nothing = { taken: {}, collectFailed: false, barCollectFailed: false };
   const DAYS = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+  const collectByHand = async (clubId: string, requestId: string, date: string, amounts: Record<string, number>) => {
+    expect(await supabase.rpc('collect_money', { p_club_id: clubId, p_request_id: requestId, p_date: date, p_amounts: amounts, p_comment: null })).toEqual({ data: true, error: null });
+  };
+  const madeAt = (requestId: string, at: string) => db.query('update public.money_collections set created_at = $2 where request_id = $1', [requestId, at]);
+  /** What a close before 249 stored: `collect_money` with no mark, created before the marks began. */
+  const oldClose = async (clubId: string, requestId: string, date: string, amounts: Record<string, number>) => {
+    await collectByHand(clubId, requestId, date, amounts);
+    await madeAt(requestId, `${date}T20:00:00Z`);
+  };
 
   it('collects each open day when it is closed, in any order, as the confirm said, and the same in all', async () => {
     await income(anyOrder, DAYS[0], { cash: 400_000, terminal: 1_000_000, playstation: 45_000 });
@@ -267,9 +277,7 @@ describe('a close takes only its own day (full schema)', () => {
     await income(swept, DAYS[0], { terminal: 2_000_000 });
     await income(swept, DAYS[1], { terminal: 1_555_000 });
     await income(swept, DAYS[2], { terminal: 2_000_000 });
-    expect((await supabase.rpc('collect_money', {
-      p_club_id: swept, p_request_id: '23600000-0000-0000-0000-000000000001', p_date: DAYS[2], p_amounts: { terminal: 5_555_000 }, p_comment: null,
-    })).data).toBe(true);
+    await oldClose(swept, '23600000-0000-0000-0000-000000000001', DAYS[2], { terminal: 5_555_000 });
     for (const day of DAYS) expect(await collectClosedDay(supabase, swept, day)).toEqual(nothing);
     // New money of a later day is that day's alone.
     await income(swept, DAYS[3], { terminal: 100_000 });
@@ -328,10 +336,6 @@ describe('a close takes only its own day (full schema)', () => {
     expect(await tills(recollected, DAYS[3])).toEqual({ cash: 100_000 });
   });
 
-  const collectByHand = async (clubId: string, requestId: string, date: string, amounts: Record<string, number>) => {
-    expect(await supabase.rpc('collect_money', { p_club_id: clubId, p_request_id: requestId, p_date: date, p_amounts: amounts, p_comment: null })).toEqual({ data: true, error: null });
-  };
-
   it('collects all of a day after older money was taken by hand on it, and nothing of the older day later (review case A)', async () => {
     await income(byHand, DAYS[0], { cash: 700_000 });
     await collectByHand(byHand, '24100000-0000-0000-0000-000000000001', DAYS[1], { cash: 700_000 });
@@ -364,6 +368,105 @@ describe('a close takes only its own day (full schema)', () => {
     await count(DAYS[3], 40_000, carriedByHand);
     expect((await collectClosedDay(supabase, carriedByHand, DAYS[3])).taken).toEqual({ bar: 40_000 });
     expect(await tills(carriedByHand, DAYS[3])).toEqual({});
+  });
+
+  describe('collections from before the marks (250), Algoritm\'s 18 to 21 December', () => {
+    const [D18, D19, D20, D21] = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21'];
+    const close = async (date: string) => {
+      await tick(algoritm, date);
+      const result = await collectClosedDay(supabase, algoritm, date);
+      expect(result).toMatchObject({ collectFailed: false, barCollectFailed: false });
+      return result.taken;
+    };
+    const open = async (date: string) => {
+      await db.query('delete from public.daily_cash_collections where club_id = $1 and date = $2', [algoritm, date]);
+      await reopen(date, algoritm);
+    };
+    const setCash = (date: string, cash: number) => db.query('update public.daily_cash_entries set cash_income = $3 where club_id = $1 and date = $2', [algoritm, date, cash]);
+    const left = async (date: string) => planDayClose(await fetchDayCloseLedger(supabase, algoritm, date), date).openDays;
+
+    beforeAll(async () => {
+      await income(algoritm, D18, { cash: 944_000, terminal: 3_250_000 });
+      await income(algoritm, D19, { cash: 3_634_000, terminal: 1_416_000 });
+      await income(algoritm, D20, { cash: 1_796_000, terminal: 889_000 });
+      // The 20th was closed with the 18th and the 19th open and swept all three; the 21st then took its own.
+      await tick(algoritm, D20);
+      await oldClose(algoritm, '24400000-0000-0000-0000-000000000001', D20, { cash: 6_374_000, terminal: 5_555_000 });
+      await income(algoritm, D21, { cash: 811_000, terminal: 1_740_000 });
+      await tick(algoritm, D21);
+      await oldClose(algoritm, '24400000-0000-0000-0000-000000000002', D21, { cash: 811_000, terminal: 1_740_000 });
+    });
+
+    it('takes nothing for the swept days while the close that swept them stands', async () => {
+      expect(await left(D21)).toEqual([]);
+      for (const day of [D18, D19, D20, D21]) expect(await collectClosedDay(supabase, algoritm, day)).toEqual(nothing);
+      expect(await recollectClosedDays(supabase, algoritm, [D18, D19])).toEqual([]);
+    });
+
+    it('leaves income raised on an open swept day to the open days, never to a closed one', async () => {
+      await setCash(D19, 3_734_000);
+      expect(await recollectClosedDays(supabase, algoritm, [D19])).toEqual([]);
+      expect(await left(D21)).toEqual([{ date: D19, gameClub: 100_000, bar: 0 }]);
+      expect(await close(D19)).toEqual({ cash: 100_000 });
+      await open(D19);
+      await setCash(D19, 3_634_000);
+      // The sweep pays off the 18th first, so what the 18th is raised by is left of the 19th, open too.
+      await setCash(D18, 1_044_000);
+      expect(await recollectClosedDays(supabase, algoritm, [D18])).toEqual([]);
+      expect(await left(D21)).toEqual([{ date: D19, gameClub: 100_000, bar: 0 }]);
+      await setCash(D18, 944_000);
+    });
+
+    it('gives each day exactly its own once the 20th is reopened, in either order, and nothing more to the 21st', async () => {
+      const own = { [D18]: { cash: 944_000, terminal: 3_250_000 }, [D19]: { cash: 3_634_000 }, [D20]: { cash: 1_796_000, terminal: 889_000 } };
+      await open(D20);
+      // The correction the sweep stood in the way of: the 19th had no Terminal money.
+      await db.query('update public.daily_cash_entries set terminal_income = 0 where club_id = $1 and date = $2', [algoritm, D19]);
+      for (const order of [[D20, D18, D19], [D18, D19, D20]]) {
+        // Three days' money is in the till and none of it is the closed 21st's.
+        expect(await recollectClosedDays(supabase, algoritm, [D18])).toEqual([]);
+        expect(await left(D21)).toEqual([
+          { date: D18, gameClub: 4_194_000, bar: 0 }, { date: D19, gameClub: 3_634_000, bar: 0 }, { date: D20, gameClub: 2_685_000, bar: 0 },
+        ]);
+        for (const day of order) {
+          expect(await close(day)).toEqual(own[day]);
+          expect(await recollectClosedDays(supabase, algoritm, [D18])).toEqual([]);
+        }
+        expect(await tills(algoritm, D21)).toEqual({});
+        expect((await db.query(`select payment_method, amount::int from public.money_collections where club_id = $1 and date = $2 order by payment_method`, [algoritm, D21])).rows)
+          .toEqual([{ payment_method: 'cash', amount: 811_000 }, { payment_method: 'terminal', amount: 1_740_000 }]);
+        for (const day of order) await open(day);
+      }
+    });
+  });
+
+  it('does not collect again, out of the carried money, the bar cash an old close took for an earlier open day (250)', async () => {
+    await db.query(`insert into public.owner_profit_carryovers (id, club_id, from_month, source, payment_method, amount, created_by)
+      values ('24500000-0000-0000-0000-000000000001', $1, '2026-11-01', 'bar', null, 500000, $2)`, [oldBar, owner]);
+    await count(DAYS[0], 100_000, oldBar);
+    await count(DAYS[1], 80_000, oldBar);
+    await oldClose(oldBar, '24500000-0000-0000-0000-000000000002', DAYS[1], { bar: 180_000 });
+    for (const day of [DAYS[1], DAYS[0]]) expect(await collectClosedDay(supabase, oldBar, day)).toEqual(nothing);
+    expect(await tills(oldBar, DAYS[1])).toEqual({ bar: 500_000 });
+    // Sales added to the open day are still that day's.
+    await recount(DAYS[0], 130_000, oldBar);
+    expect(await collectClosedDay(supabase, oldBar, DAYS[1])).toEqual(nothing);
+    expect((await collectClosedDay(supabase, oldBar, DAYS[0])).taken).toEqual({ bar: 30_000 });
+  });
+
+  it('still takes a collection by hand for the oldest days from the moment the marks began (250)', async () => {
+    const request = '24600000-0000-0000-0000-000000000001';
+    await income(afterMark, DAYS[0], { cash: 300_000 });
+    await income(afterMark, DAYS[1], { cash: 300_000 });
+    await collectByHand(afterMark, request, DAYS[1], { cash: 300_000 });
+    const own = async () => (await fetchDayCloseLedger(supabase, afterMark, DAYS[1])).lines.cash.map((row) => [row.collected, row.collectedOwn]);
+    expect(await own()).toEqual([[0, 0], [300_000, 0]]);
+    await madeAt(request, '2026-12-26T12:51:59.999999Z');
+    expect(await own()).toEqual([[0, 0], [300_000, 300_000]]);
+    await madeAt(request, COLLECTIONS_MARKED_FROM);
+    expect(await own()).toEqual([[0, 0], [300_000, 0]]);
+    expect(await collectClosedDay(supabase, afterMark, DAYS[0])).toEqual(nothing);
+    expect((await collectClosedDay(supabase, afterMark, DAYS[1])).taken).toEqual({ cash: 300_000 });
   });
 
   it('marks a day\'s own collection and nothing after it, also when it is refused, in one transaction', async () => {

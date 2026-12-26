@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  COLLECTIONS_MARKED_FROM,
   parseCollectedMoneyMoves,
   parseCollectionBalances,
   type CollectedLine,
@@ -32,7 +33,9 @@ export async function fetchCollectedMoneyMoves(
 /**
  * `fetchCollectedMoneyMoves` with each collect that is its day's own marked
  * (`ownDay`): what `listUncollectedDays` needs to tell which day's money a
- * collection took. Before migration 249 none is.
+ * collection took. One made before `COLLECTIONS_MARKED_FROM` is its day's own
+ * without the mark, as in `get_day_close_ledger` (250). Before migration 249
+ * none is.
  */
 export async function fetchCollectedMoneyMovesWithOwnDays(
   supabase: SupabaseClient,
@@ -46,7 +49,7 @@ export async function fetchCollectedMoneyMovesWithOwnDays(
       .from('money_collections')
       .select('request_id')
       .eq('club_id', clubId)
-      .eq('own_day', true)
+      .or(`own_day.eq.true,created_at.lt.${COLLECTIONS_MARKED_FROM}`)
       .gte('date', from)
       .lte('date', to)
       .order('id')),

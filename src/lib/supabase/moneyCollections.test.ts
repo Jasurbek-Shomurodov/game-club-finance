@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { COLLECTIONS_MARKED_FROM } from '@/lib/calculations/collectedMoney';
+import { readMigration } from './__tests__/snapshotDatabase';
 import {
   deleteMoneyCollection,
   fetchBarDayFlows,
@@ -36,7 +38,7 @@ describe('fetchCollectedMoneyMovesWithOwnDays', () => {
   function read(own: { data: unknown; error: { code?: string; message: string } | null }) {
     const filters: unknown[][] = [];
     const query: Record<string, unknown> = { range: async () => own };
-    for (const step of ['select', 'eq', 'gte', 'lte', 'order']) {
+    for (const step of ['select', 'eq', 'or', 'gte', 'lte', 'order']) {
       query[step] = (...args: unknown[]) => { filters.push([step, ...args]); return query; };
     }
     const supabase = { rpc: async () => ({ data: [move('own'), move('hand'), move('own', 'expense')], error: null }), from: () => query };
@@ -46,7 +48,12 @@ describe('fetchCollectedMoneyMovesWithOwnDays', () => {
   it('marks the collections that are a day\'s own, scoped to the club and range', async () => {
     const { moves, filters } = read({ data: [{ request_id: 'own' }], error: null });
     expect((await moves).map(({ id, kind, ownDay }) => [id, kind, ownDay])).toEqual([['own', 'collect', true], ['hand', 'collect', undefined], ['own', 'expense', undefined]]);
-    expect(filters).toEqual([['select', 'request_id'], ['eq', 'club_id', 'club'], ['eq', 'own_day', true], ['gte', 'date', '2026-12-01'], ['lte', 'date', '2026-12-10'], ['order', 'id']]);
+    expect(filters).toEqual([['select', 'request_id'], ['eq', 'club_id', 'club'], ['or', 'own_day.eq.true,created_at.lt.2026-12-26T12:52:00Z'], ['gte', 'date', '2026-12-01'], ['lte', 'date', '2026-12-10'], ['order', 'id']]);
+  });
+
+  it('takes the collections from before the mark for a day\'s own from the same moment as get_day_close_ledger (250)', () => {
+    const written = readMigration('250_day_close_ledger_old_closes.sql').match(/v_marked_from constant timestamptz := timestamptz '([^']+)'/)?.[1];
+    expect(new Date(`${written}:00`).toISOString()).toBe(new Date(COLLECTIONS_MARKED_FROM).toISOString());
   });
 
   it('marks none before migration 249, and throws on any other error', async () => {

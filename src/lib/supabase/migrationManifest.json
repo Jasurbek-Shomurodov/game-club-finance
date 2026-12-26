@@ -6148,11 +6148,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.collect_money(uuid,uuid,date,jsonb,text)",
-        "md5": "7f28a0b2cab94292802b3efddf445542"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.move_collected_to_reserve(uuid,uuid,date,text,numeric,text)",
         "md5": "1d9286dad81a6fc1b58943caac8cee6a"
       },
@@ -7898,10 +7893,26 @@
       {
         "kind": "function",
         "signature": "public.collect_day_money(uuid,uuid,date,jsonb,text)"
-      },
+      }
+    ]
+  },
+  {
+    "file": "250_day_close_ledger_old_closes.sql",
+    "probes": [
       {
-        "kind": "function",
-        "signature": "public.get_day_close_ledger(uuid,date)"
+        "kind": "functionBody",
+        "signature": "public.get_day_close_ledger(uuid,date)",
+        "md5": "029e7e1023d39d7311c3f670be39761d"
+      }
+    ]
+  },
+  {
+    "file": "251_collect_money_members_only.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.collect_money(uuid,uuid,date,jsonb,text)",
+        "md5": "cae536aac0792b8b134af38802e9564d"
       }
     ]
   }
