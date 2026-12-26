@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { answerOwnerBotCallback, editOwnerBotMessage } from './telegramApi';
+import { answerOwnerBotCallback, editOwnerBotMessage, setTelegramReaction } from './telegramApi';
 
 const TOKEN = 'test-owner-bot-token';
 const KEYBOARD = { inline_keyboard: [[{ text: '✅ Да', callback_data: 'v1:yes:x' }]] };
@@ -31,6 +31,18 @@ describe('owner bot Telegram calls', () => {
     const bare = answering(200, { ok: true, result: {} });
     await editOwnerBotMessage({ botToken: TOKEN, chatId: 42, messageId: 7, text: '🏢 Square', keyboard: null, fetchImpl: bare });
     expect(sent(bare).body).toEqual({ chat_id: 42, message_id: 7, text: '🏢 Square' });
+  });
+
+  it('sets one reaction on a message, and fails without the token when the chat does not allow it', async () => {
+    const fetchImpl = answering(200, { ok: true, result: true });
+    await setTelegramReaction({ botToken: TOKEN, chatId: -5, messageId: 7, emoji: '👍', fetchImpl });
+    const { url, body } = sent(fetchImpl);
+    expect(url).toBe(`https://api.telegram.org/bot${TOKEN}/setMessageReaction`);
+    expect(body).toEqual({ chat_id: -5, message_id: 7, reaction: [{ type: 'emoji', emoji: '👍' }] });
+
+    const refused = answering(400, { ok: false, description: `Bad Request: REACTION_INVALID (${TOKEN})` });
+    await expect(setTelegramReaction({ botToken: TOKEN, chatId: -5, messageId: 7, emoji: '👎', fetchImpl: refused }))
+      .rejects.toThrow('Telegram setMessageReaction failed: Bad Request: REACTION_INVALID ([REDACTED])');
   });
 
   it('treats an unchanged message as done and other refusals as errors without the token', async () => {

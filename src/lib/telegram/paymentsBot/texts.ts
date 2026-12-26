@@ -1,6 +1,6 @@
 import { clubCommands, type NamedClub } from '../clubWords';
 import { lines } from '../messageParts';
-import { PAYMENTS_COMMANDS } from '../ownerBot/texts';
+import { HOW_TO_LINK, PAYMENTS_COMMANDS } from '../ownerBot/texts';
 import { russianCount } from '../russianCount';
 import { PAYMENTS_BOT_USERNAME } from './config';
 import type { LinkRefusal, LinkStatus } from './link';
@@ -91,6 +91,23 @@ export function unknownClubText(words: string, clubs: readonly NamedClub[]): str
   return lines(
     words ? `❓ Не понял, какой клуб: «${words}». Ничего не изменено.` : '❓ Не указан клуб. Ничего не изменено.',
     `✏️ Напишите в группе: ${clubCommands('start', clubs)}, затем источник, например ${EXAMPLE_SOURCE}`,
+  );
+}
+
+const WRITE_AGAIN = '🔁 Потом напишите /start в группе ещё раз.';
+
+/** The admin's own Telegram is not linked to an app account yet, so whose clubs to look in is not known. */
+export function groupNotLinkedAccountText(title: string | null): string {
+  return lines(`🔒 ${group(title)}: ничего не изменено, ваш Telegram ещё не подключён к приложению.`, HOW_TO_LINK, WRITE_AGAIN);
+}
+
+/** The linked account owns no club at all, or (`club`) no longer the one named. */
+export function groupNotOwnerText(title: string | null, club: string | null): string {
+  return lines(
+    `🚫 ${group(title)}: ничего не изменено.`,
+    `👤 Ваш Telegram подключён к аккаунту, который ${club ? `больше не владелец клуба ${club}` : 'не владеет ни одним активным клубом'}.`,
+    '🔗 Отвяжите его там в приложении (Настройки → Telegram), получите код в аккаунте владельца и отправьте его сюда: /link КОД',
+    WRITE_AGAIN,
   );
 }
 

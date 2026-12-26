@@ -30,10 +30,11 @@ describe('parsePaymentsBotUpdate', () => {
 
   it('reads /start with its club, and the bot it names', () => {
     expect(parse({ from: person, text: '/start  square  beepul ' })).toEqual({
-      kind: 'link', chatId: -100_500, chatTitle: 'PIXEL & CLICK', telegramUserId: 42, botName: null, words: 'square beepul',
+      kind: 'link', chatId: -100_500, chatTitle: 'PIXEL & CLICK', messageId: 5, telegramUserId: 42, botName: null, words: 'square beepul',
     });
     expect(parse({ from: person, text: '/start@Hoggish_Hisobchi_Bot алгоритм' })).toMatchObject({ botName: 'hoggish_hisobchi_bot', words: 'алгоритм' });
     expect(parse({ from: person, text: '/start' })).toMatchObject({ words: '' });
+    expect(parse({ from: person, text: '/start', message_id: 0 })).toMatchObject({ kind: 'link', messageId: null });
     expect(parse({ from: person, text: '/started square' })).toBeNull();
     expect(parse({ from: person, text: '/start square', forward_origin: { type: 'user' } })).toBeNull();
     expect(parse({ from: person, text: '/start square', via_bot: bot })).toBeNull();

@@ -23,6 +23,8 @@ export interface LinkCommand {
   kind: 'link';
   chatId: number;
   chatTitle: string | null;
+  /** The command's own message, for the reaction; null when Telegram gave none. */
+  messageId: number | null;
   telegramUserId: number;
   /** The bot the command names ("/start@name"), in lower case; null when it names none. */
   botName: string | null;
@@ -134,6 +136,7 @@ export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | nul
     kind: 'link',
     chatId,
     chatTitle,
+    messageId: positiveId(message.message_id),
     telegramUserId: senderId,
     botName: command[1]?.toLowerCase() ?? null,
     words: commandWords(command[2]),

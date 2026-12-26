@@ -19,6 +19,7 @@ vi.mock('@/lib/telegram/paymentsBot/read', async (importOriginal) => {
 import { BROKEN_BODIES, NOT_TEXT, PERIOD_WORDS, WRONG_WORDS } from '@/lib/telegram/__tests__/wrongUpdates';
 import { fakeSupabase, type RpcAnswer } from '@/lib/telegram/ownerBot/__tests__/fakeSupabase';
 import { CLICK_MESSAGE } from '@/lib/telegram/paymentsBot/__tests__/messages';
+import { stubReactions } from '@/lib/telegram/paymentsBot/__tests__/reactions';
 import { POST } from './route';
 
 /**
@@ -66,8 +67,10 @@ function answers(): string[] {
   return sent.map(({ text }) => text);
 }
 
+let reactions: ReturnType<typeof stubReactions>;
 let logged: string[];
 beforeEach(() => {
+  reactions = stubReactions('payments-token');
   mocks.sendTelegramMessage.mockReset().mockResolvedValue({ ok: true, result: { message_id: 1 } });
   vi.stubEnv('TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET', SECRET);
   vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', String(ADMIN));
@@ -75,13 +78,14 @@ beforeEach(() => {
   logged = [];
   for (const level of ['error', 'warn'] as const) vi.spyOn(console, level).mockImplementation((...args) => { logged.push(args.join(' ')); });
 });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('a wrong /start in a payment group', () => {
   it.each([['no words', ''], ['spaces only', ' \u00a0\u3000\n\t'], ...Object.entries({ ...WRONG_WORDS, ...PERIOD_WORDS })])('%s: a short private answer with an example, and the next payment is saved', async (_name, words) => {
     const fake = database();
     expect(await call(update({ text: `/start ${words}` }))).toBe(200);
     expect(fake.links()).toBe(0);
+    expect(reactions.taken()).toEqual([[-5, 9, '👎']]);
     const [answer, ...others] = answers();
     expect(others).toEqual([]);
     expect(answer).toContain('Ничего не изменено');
@@ -102,6 +106,7 @@ describe('a wrong /start in a payment group', () => {
     expect(await call(update({ text: `/start${words.startsWith('\u00a0') ? '' : ' '}${words}` }))).toBe(200);
     expect(fake.links()).toBe(1);
     expect(answers()).toEqual([expect.stringMatching(/^✅/)]);
+    expect(reactions.taken()).toEqual([[-5, 9, '👍']]);
   });
 
   it('a source that is not the group\'s bot: the database refuses, the admin is told how', async () => {
@@ -120,7 +125,7 @@ describe('a wrong /start in a payment group', () => {
       update({ text: '/start@other_bot square' }),
       ...['/payments', '/payments декабрь', '/startsquare', '/', '//start square', 'start square', '/стоп', '/start'.repeat(500)].map((text) => update({ text })),
     ]) expect(await call(body)).toBe(200);
-    expect([fake.links(), fake.saves(), answers()]).toEqual([0, 0, []]);
+    expect([fake.links(), fake.saves(), answers(), reactions.taken()]).toEqual([0, 0, [], []]);
     expect(await call(PAYMENT)).toBe(200);
     expect(fake.saves()).toBe(1);
   });

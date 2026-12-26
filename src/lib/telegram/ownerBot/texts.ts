@@ -13,7 +13,7 @@ import type { OwnerBotBarLine, OwnerBotDayView, OwnerBotLine, OwnerBotLineStatus
  */
 
 const SETTINGS_PATH = 'Настройки → Telegram';
-const HOW_TO_LINK = `🔗 Откройте в приложении ${SETTINGS_PATH}, получите код и отправьте его сюда: /link КОД`;
+export const HOW_TO_LINK = `🔗 Откройте в приложении ${SETTINGS_PATH}, получите код и отправьте его сюда: /link КОД`;
 const COMMANDS = [
   '📅 /today — деньги за последний закрытый день',
   '🏢 /clubs — ваши клубы',

@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadNamedClubs } from '../clubWords';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked } from '../ownerBot/accounts';
+import { setTelegramReaction } from '../ownerBot/telegramApi';
 import { sendTelegramMessage, TelegramSendError } from '../sendDailyFinanceReport';
 import { paymentsAdminUserId } from './config';
 import { foundSourceText, newServiceText } from './texts';
-import type { BotMessage } from './update';
+import type { BotMessage, LinkCommand } from './update';
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
 
@@ -35,6 +36,27 @@ export async function answerInPrivate(telegramUserId: number, text: string, dead
     // TelegramSendError messages never contain the token (boundedDescription).
     console.error('[telegram/payments-bot] answer not sent:', describe(error));
     return false;
+  }
+}
+
+const REACTION_TIMEOUT_MS = 5_000;
+
+/**
+ * 👍 or 👎 on the admin's own command, the one thing the bot ever shows in a
+ * group. Never throws: a group may not allow the emoji, and what the command
+ * did is already saved.
+ */
+export async function reactInGroup({ chatId, messageId }: LinkCommand, linked: boolean, deadlineAt: number): Promise<void> {
+  if (messageId === null) return;
+  try {
+    const botToken = process.env.TELEGRAM_PAYMENTS_BOT_TOKEN;
+    if (!botToken) throw new Error('TELEGRAM_PAYMENTS_BOT_TOKEN is not set');
+    const timeoutMs = Math.min(REACTION_TIMEOUT_MS, deadlineAt - Date.now());
+    if (timeoutMs <= 0) throw new Error('not enough time left');
+    await setTelegramReaction({ botToken, chatId, messageId, emoji: linked ? '👍' : '👎', timeoutMs });
+  } catch (error) {
+    // The transport takes the token out of its errors.
+    console.warn('[telegram/payments-bot] reaction not set:', describe(error));
   }
 }
 

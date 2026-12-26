@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked } from '../ownerBot/accounts';
 import { foldClubName, loadNamedClubs, matchClub, type NamedClub } from '../clubWords';
 import { PAYMENTS_BOT_USERNAME, paymentsAdminUserId } from './config';
-import { invalidSourceText, linkedGroupText, refusedLinkText, unknownClubText } from './texts';
+import { groupNotLinkedAccountText, groupNotOwnerText, invalidSourceText, linkedGroupText, refusedLinkText, unknownClubText } from './texts';
 import type { LinkCommand } from './update';
 
 /** What payments_bot_link_group (238) answers: the first three link the group, the others change nothing. */
@@ -10,6 +10,14 @@ const LINK_STATUSES = ['linked', 'unchanged', 'changed'] as const;
 export type LinkStatus = (typeof LINK_STATUSES)[number];
 const REFUSALS = ['ambiguous', 'contradiction', 'source_needed'] as const;
 export type LinkRefusal = (typeof REFUSALS)[number];
+
+/** What the admin is told: `linked` when the group is linked to the club, now or already; otherwise nothing was changed and the text says why. */
+export interface LinkAnswer {
+  linked: boolean;
+  text: string;
+}
+
+const nothingLinked = (text: string): LinkAnswer => ({ linked: false, text });
 
 /** A source: one new word of 2 to 20 letters or digits, no fixed list. */
 const SOURCE_WORD = /^[\p{L}\p{N}]{2,20}$/u;
@@ -45,12 +53,11 @@ function sourceLabel(word: string): string {
  * one payment service whose bot's name contains the word, already seen there
  * or posting later. Only the person named in the environment may, and only for
  * a club they own through their linked Telegram account; the database checks
- * the ownership again (`payments_bot_link_group`, 238). Answers the text to
- * send that person in private, or null when nobody gets an answer: a command
- * for another bot, or a sender who may not link. Throws when the database
- * fails.
+ * the ownership again (`payments_bot_link_group`, 238). That person always
+ * gets an answer; null, for silence, is for a command for another bot and for
+ * anyone else. Throws when the database fails.
  */
-export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand): Promise<string | null> {
+export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand): Promise<LinkAnswer | null> {
   if (command.botName !== null && command.botName !== PAYMENTS_BOT_USERNAME) return null;
   const admin = paymentsAdminUserId();
   if (admin === null) {
@@ -58,16 +65,16 @@ export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand
     return null;
   }
   if (command.telegramUserId !== admin) return null;
-  if (!await isOwnerBotTelegramLinked(db, command.telegramUserId)) return null;
+  if (!await isOwnerBotTelegramLinked(db, command.telegramUserId)) return nothingLinked(groupNotLinkedAccountText(command.chatTitle));
   const owned = await fetchOwnerBotClubs(db, command.telegramUserId);
-  if (owned.length === 0) return null;
+  if (owned.length === 0) return nothingLinked(groupNotOwnerText(command.chatTitle, null));
 
   const clubs = await loadNamedClubs(db, owned);
   const wanted = readArguments(clubs, command.words);
-  if (!wanted) return unknownClubText(command.words, clubs);
+  if (!wanted) return nothingLinked(unknownClubText(command.words, clubs));
   const { club, rest } = wanted;
   const word = rest.normalize('NFC').toLowerCase() || null;
-  if (word !== null && !SOURCE_WORD.test(word)) return invalidSourceText(club);
+  if (word !== null && !SOURCE_WORD.test(word)) return nothingLinked(invalidSourceText(club));
 
   const { data, error } = await db.rpc('payments_bot_link_group', {
     p_chat_id: command.chatId,
@@ -77,11 +84,9 @@ export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand
     p_label: word && sourceLabel(word),
   });
   if (error) {
-    // No longer an owner since the check above: the same as not being one.
-    if (error.code === '42501') {
-      console.warn('[telegram/payments-bot] a group was not linked: the database refused the account');
-      return null;
-    }
+    // Unlinked, or no longer an owner, since the checks above (`owner_bot_act_as`, 192).
+    if (error.hint === 'owner_bot_not_linked') return nothingLinked(groupNotLinkedAccountText(command.chatTitle));
+    if (error.hint === 'owner_bot_not_owner') return nothingLinked(groupNotOwnerText(command.chatTitle, club.label));
     throw error;
   }
   const row = (Array.isArray(data) ? data[0] : data) as {
@@ -90,12 +95,12 @@ export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand
   const refusal = REFUSALS.find((known) => known === row?.status);
   if (row && refusal) {
     const services = Array.isArray(row.service_names) ? row.service_names.map(String) : [];
-    return refusedLinkText(refusal, { title: command.chatTitle, club, source: word && sourceLabel(word), services });
+    return nothingLinked(refusedLinkText(refusal, { title: command.chatTitle, club, source: word && sourceLabel(word), services }));
   }
   const status = LINK_STATUSES.find((known) => known === row?.status);
   if (!row || !status) throw new Error('payments_bot_link_group returned an unknown status');
   const [botName, botUsername = null] = Array.isArray(row.service_names) ? row.service_names.map(String) : [];
-  return linkedGroupText(status, {
+  const text = linkedGroupText(status, {
     title: command.chatTitle,
     club: club.label,
     // The earlier club is named only when this person owns it too.
@@ -104,4 +109,5 @@ export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand
     bot: row.bot_found === true ? { name: botName ?? String(row.source ?? ''), username: botUsername } : null,
     countedPayments: Number(row.counted_payments ?? 0),
   });
+  return { linked: true, text };
 }

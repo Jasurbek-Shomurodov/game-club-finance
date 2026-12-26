@@ -11,6 +11,7 @@ import { NOT_TEXT, WRONG_WORDS } from '@/lib/telegram/__tests__/wrongUpdates';
 import { fakeSupabase, type RpcAnswer } from '@/lib/telegram/ownerBot/__tests__/fakeSupabase';
 import { errorText, linkResultText, linkUsageText, noClubsText, notLinkedText } from '@/lib/telegram/ownerBot/texts';
 import { CLICK_MESSAGE } from '@/lib/telegram/paymentsBot/__tests__/messages';
+import { stubReactions } from '@/lib/telegram/paymentsBot/__tests__/reactions';
 import { accountLinkedText, privateHelpText } from '@/lib/telegram/paymentsBot/texts';
 import { TelegramSendError } from '@/lib/telegram/sendDailyFinanceReport';
 import { POST } from './route';
@@ -69,8 +70,10 @@ function answers(): string[] {
   return texts;
 }
 
+let reactions: ReturnType<typeof stubReactions>;
 let logged: string[];
 beforeEach(() => {
+  reactions = stubReactions(TOKEN);
   mocks.sendTelegramMessage.mockReset().mockResolvedValue({ ok: true, result: { message_id: 1 } });
   vi.stubEnv('TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET', SECRET);
   vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', String(ADMIN));
@@ -79,7 +82,7 @@ beforeEach(() => {
   logged = [];
   for (const level of ['error', 'warn'] as const) vi.spyOn(console, level).mockImplementation((...args) => { logged.push(args.join(' ')); });
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the payments bot in its admin\'s private chat', () => {
   it.each(['', `@${BOT}`, '@Hoggish_Hisobchi_Bot'])('/payments%s: every form, for the clubs the linked account owns', async (name) => {
@@ -165,10 +168,11 @@ describe('the payments bot in its admin\'s private chat', () => {
   it('never writes to a group, whatever its admin writes there', async () => {
     const fake = database();
     for (const text of ['/payments', `/payments@${BOT}`, '/help', '/link ABCD2345', 'привет']) expect(await call(direct(text, { chat: GROUP }))).toBe(200);
-    expect([answers(), fake.rpcCalls]).toEqual([[], []]);
+    expect([answers(), fake.rpcCalls, reactions.taken()]).toEqual([[], [], []]);
     expect(await call(direct(`/start@${BOT} square click`, { chat: GROUP }))).toBe(200);
     expect(fake.count('payments_bot_link_group')).toBe(1);
     expect(answers()).toEqual([expect.stringMatching(/^✅ Группа/)]);
+    expect(reactions.taken()).toEqual([[GROUP.id, 3, '👍']]);
   });
 });
 
@@ -191,6 +195,7 @@ describe('a private command that fails', () => {
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
     expect(logged).toEqual([
       '[telegram/payments-bot] private message not answered: TELEGRAM_PAYMENTS_BOT_TOKEN is not set',
+      '[telegram/payments-bot] reaction not set: TELEGRAM_PAYMENTS_BOT_TOKEN is not set',
       '[telegram/payments-bot] answer not sent: TELEGRAM_PAYMENTS_BOT_TOKEN is not set',
     ]);
     // The notices stay for when there is a token.

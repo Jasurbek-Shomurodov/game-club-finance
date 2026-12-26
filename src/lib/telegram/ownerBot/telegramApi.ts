@@ -2,9 +2,10 @@ import { truncateTelegramText } from '../sendDailyFinanceReport';
 import type { OwnerBotKeyboard } from './keyboard';
 
 /**
- * The two Bot API calls a button press needs: answerCallbackQuery (the toast
- * or alert, which also stops the button's spinner) and editMessageText (the
- * message redrawn in place). Errors never carry the bot token.
+ * The Bot API calls that send no message: answerCallbackQuery (a button
+ * press's toast or alert, which also stops its spinner), editMessageText (the
+ * message redrawn in place) and setMessageReaction (the payments bot's answer
+ * in a group). One attempt each. Errors never carry the bot token.
  */
 
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
@@ -24,7 +25,7 @@ interface CallOptions {
 }
 
 async function callTelegram(
-  method: 'answerCallbackQuery' | 'editMessageText',
+  method: 'answerCallbackQuery' | 'editMessageText' | 'setMessageReaction',
   body: Record<string, unknown>,
   { botToken, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch }: CallOptions,
 ): Promise<TelegramAnswer | null> {
@@ -54,6 +55,20 @@ export async function answerOwnerBotCallback(
     callback_query_id: callbackQueryId,
     ...(text ? { text: text.slice(0, CALLBACK_ANSWER_MAX_LENGTH) } : {}),
     ...(showAlert ? { show_alert: true } : {}),
+  }, options);
+}
+
+/** Among the emoji Telegram lets a bot react with; a group's admins may still allow fewer. */
+export type TelegramReaction = '👍' | '👎';
+
+/** Sets the bot's one reaction on a message, in place of its earlier one. The bot has to be in the chat, not an admin of it. */
+export async function setTelegramReaction(
+  { chatId, messageId, emoji, ...options }: CallOptions & { chatId: number; messageId: number; emoji: TelegramReaction },
+): Promise<void> {
+  await callTelegram('setMessageReaction', {
+    chat_id: chatId,
+    message_id: messageId,
+    reaction: [{ type: 'emoji', emoji }],
   }, options);
 }
 

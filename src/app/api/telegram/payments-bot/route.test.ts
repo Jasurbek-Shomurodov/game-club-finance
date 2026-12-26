@@ -9,6 +9,7 @@ vi.mock('@/lib/telegram/sendDailyFinanceReport', async (importOriginal) => ({
 
 import { fakeSupabase, type RpcAnswer } from '@/lib/telegram/ownerBot/__tests__/fakeSupabase';
 import { BEEPUL_MESSAGE, CLICK_MESSAGE } from '@/lib/telegram/paymentsBot/__tests__/messages';
+import { stubReactions } from '@/lib/telegram/paymentsBot/__tests__/reactions';
 import { TelegramSendError } from '@/lib/telegram/sendDailyFinanceReport';
 import { POST } from './route';
 
@@ -46,8 +47,10 @@ function call(body: unknown, secret: string | null = SECRET) {
   }));
 }
 
+let reactions: ReturnType<typeof stubReactions>;
 let logged: string[];
 beforeEach(() => {
+  reactions = stubReactions('payments-token');
   vi.clearAllMocks();
   vi.stubEnv('TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET', SECRET);
   vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', String(ADMIN));
@@ -57,7 +60,7 @@ beforeEach(() => {
   logged = [];
   for (const level of ['error', 'warn'] as const) vi.spyOn(console, level).mockImplementation((...args) => { logged.push(args.join(' ')); });
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('POST /api/telegram/payments-bot', () => {
   it('refuses with 503 while it is not configured and 401 for a wrong secret', async () => {
@@ -83,6 +86,7 @@ describe('POST /api/telegram/payments-bot', () => {
       },
     });
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(reactions.taken()).toEqual([]);
     expect(logged).toEqual([]);
   });
 
@@ -115,7 +119,7 @@ describe('POST /api/telegram/payments-bot', () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it('links a group and answers the admin in private, by the payments bot itself', async () => {
+  it('links a group, marks the command and answers the admin in private, by the payments bot itself', async () => {
     const { rpcCalls } = database();
     const command = update({ from: { id: ADMIN, is_bot: false }, text: '/start square click' });
     expect((await call(command)).status).toBe(200);
@@ -124,6 +128,7 @@ describe('POST /api/telegram/payments-bot', () => {
 
     mocks.sendTelegramMessage.mockRejectedValueOnce(new Error('blocked'));
     expect((await call(command)).status).toBe(200);
+    expect(reactions.taken()).toEqual([[-5, 9, '👍'], [-5, 9, '👍']]);
     expect(logged).toEqual(['[telegram/payments-bot] answer not sent: blocked']);
   });
 

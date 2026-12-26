@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/service';
-import { handleLinkCommand } from '@/lib/telegram/paymentsBot/link';
-import { answerInPrivate, errorCode, tellAdminAboutNewServices } from '@/lib/telegram/paymentsBot/notices';
+import { handleLinkCommand, type LinkAnswer } from '@/lib/telegram/paymentsBot/link';
+import { answerInPrivate, errorCode, reactInGroup, tellAdminAboutNewServices } from '@/lib/telegram/paymentsBot/notices';
 import { answerPrivateMessage } from '@/lib/telegram/paymentsBot/privateChat';
 import { migrateGroup, saveBotMessage } from '@/lib/telegram/paymentsBot/save';
 import { paymentsAdminUserId } from '@/lib/telegram/paymentsBot/config';
@@ -14,7 +14,8 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
  * docs/runbooks/payments-bot.md). In the groups the bot only reads: it saves
  * the payments that payment services' bots announce there, and links a group to
  * a club on `/start <club>`. It writes only to its admin's private chat, where
- * it also answers `/payments` (`paymentsBot/privateChat.ts`), never to a group.
+ * it also answers `/payments` (`paymentsBot/privateChat.ts`), never to a group:
+ * there it only puts 👍 or 👎 on the admin's `/start`.
  *
  * Telegram resends an update until it gets a 2xx, and holds back the ones after
  * it. Only a service's message or a group's new id that the database could not
@@ -29,7 +30,7 @@ export const fetchCache = 'force-no-store';
 export const runtime = 'nodejs';
 export const maxDuration = 30;
 
-/** Time left for the private messages, kept under maxDuration. */
+/** Time left for the private messages and the reaction, kept under maxDuration. */
 const SEND_DEADLINE_MS = 25_000;
 
 function json(body: unknown, status = 200) {
@@ -99,12 +100,17 @@ export async function POST(request: Request) {
 
 /** Never throws: the group can be linked by writing the command again, and a payment must not wait for it. */
 async function answerLinkCommand(supabase: SupabaseClient, command: LinkCommand, deadlineAt: number): Promise<void> {
-  let answer: string | null;
+  let answer: LinkAnswer | null;
   try {
     answer = await handleLinkCommand(supabase, command);
   } catch (error) {
     console.error('[telegram/payments-bot] command not handled:', errorCode(error));
-    answer = command.telegramUserId === paymentsAdminUserId() ? linkFailedText() : null;
+    answer = command.telegramUserId === paymentsAdminUserId() ? { linked: false, text: linkFailedText() } : null;
   }
-  if (answer) await answerInPrivate(command.telegramUserId, answer, deadlineAt);
+  if (!answer) return;
+  // Side by side, and neither throws: one that hangs or fails does not touch the other.
+  await Promise.all([
+    reactInGroup(command, answer.linked, deadlineAt),
+    answerInPrivate(command.telegramUserId, answer.text, deadlineAt),
+  ]);
 }

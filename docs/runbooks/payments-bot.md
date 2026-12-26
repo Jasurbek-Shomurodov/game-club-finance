@@ -7,7 +7,8 @@ Payme, Beepul and others) announce payments, so the owner can compare a day's
 online payments with what the club recorded. The totals are for checking only:
 they are never income, profit or a till.
 
-The bot never sends anything to a group. It writes only to its admin, in their
+The bot never sends a message to a group; there it only puts 👍 or 👎 on its
+admin's `/start`. It writes only to its admin, in their
 private chat with it: the answers to their commands there, the result of `/start`
 in a group and the notices about new services. The owner money bot
 (`docs/runbooks/owner-money-bot.md`) is another bot, which is off, and is not
@@ -18,7 +19,7 @@ needed for any of this.
 | Piece | Where |
 |---|---|
 | Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
-| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, new services), `privateChat.ts` (the admin's private commands), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
+| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
 | Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`) and the 08:00 report (`onlinePaymentsLines.ts`) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
 | Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at` |
@@ -37,8 +38,8 @@ enters the values himself; agents never type or print them.
   nobody can link or gets an answer, payments still save.
 - `TELEGRAM_PAYMENTS_BOT_TOKEN`: the token BotFather gives for this bot. The app
   sends the private messages with it, and the webhook script reads it on the
-  owner's Mac. Without it nothing is sent (the log says so), payments still save
-  and groups are still linked.
+  owner's Mac. Without it nothing is sent and no reaction is set (the log says
+  so), payments still save and groups are still linked.
 
 There are no chat ids, sender ids or per-service variables.
 `NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME` stays unset: Settings → Telegram then
@@ -67,8 +68,8 @@ names this bot (`PAYMENTS_BOT_USERNAME` in `config.ts`).
 5. The admin opens Settings → Telegram in the app, takes a code and sends
    `/link <code>` to the bot in private, once. A bot cannot write first, so until
    then nothing reaches them; notices about new services wait for it.
-6. In each group write `/start@hoggish_hisobchi_bot <club> <source>`. The answer
-   comes in private.
+6. In each group write `/start@hoggish_hisobchi_bot <club> <source>`. The bot
+   answers with 👍 or 👎 on that message, and with the words in private.
 
 ## The private chat
 
@@ -90,7 +91,16 @@ one word after `/start` gets the short help, and one word is read as a code.
 ## Linking a group
 
 `/start square beepul`, in either order, by the admin as themselves (not as an
-anonymous admin, and not forwarded). Anyone else gets no answer.
+anonymous admin, and not forwarded). Anyone else gets no answer and no reaction.
+
+- 👍 on the command: the group is linked, also when it already was or when the
+  bot still waits for the service's first message. 👎: nothing was changed, and
+  the private chat says why and what to do. That includes the admin's Telegram not
+  being linked in the app yet (take the code in Settings → Telegram, send it to the
+  bot, then write `/start` in the group again) and a linked account that owns no
+  club.
+- The link is saved before either is sent. The reaction and the private answer go
+  side by side, so one that fails or hangs changes neither the other nor the link.
 
 - The club is matched, among the clubs that account owns, by any word of its
   own name (`Pixel Gaming (Square)`), the address of its public page
@@ -248,11 +258,18 @@ are deleted afterwards.
   is missing. **401**: the secret differs from the registered one; run `set`
   again. **500**: the database could not save a service's message or a group's new
   id; Telegram sends the update again and holds back the ones after it.
-- **A wrong command** never stops the bot: the group sees nothing, the admin gets
+- **A wrong command** never stops the bot: it gets 👎 in the group, and the admin
   one private answer with an example. `update not read` or `command not handled`
   in the log names the error only; the command can be written again. In private:
   `private message not handled`, and a short "try again" answer. A failed
   `/payments` read is logged as `[telegram/owner-bot]`: both bots share that code.
+- **`/start` in a group got no reaction**: the writer is not
+  `TELEGRAM_PAYMENTS_ADMIN_USER_ID` or wrote as an anonymous admin, the command names
+  another bot or was edited, or the log has `reaction not set` with Telegram's
+  reason. `REACTION_INVALID`: the group allows only some reactions; allow 👍 and 👎
+  in the group's settings, or go by the private answer. The link does not depend on it.
+- **👎 and nothing in private**: the admin has not pressed Start in the chat with
+  the bot, or blocked it (below). Open the chat and write `/start` in the group again.
 - **The bot is silent in private**: the writer is not
   `TELEGRAM_PAYMENTS_ADMIN_USER_ID`, or the log has `private message not answered`
   (no `TELEGRAM_PAYMENTS_BOT_TOKEN`) or `answer not sent` with Telegram's reason

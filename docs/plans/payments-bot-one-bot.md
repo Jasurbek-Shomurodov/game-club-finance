@@ -66,3 +66,32 @@ visits the Settings card or the payments bot.
 `docs/runbooks/payments-bot.md`, `docs/runbooks/owner-money-bot.md`,
 `.env.example`, and the module files in `docs/modules/` whose requirements
 change.
+
+## Slice 2: `/start` in a group is never answered with silence
+
+On 26 December the owner wrote a correct `/start` in a group before linking
+their account in Settings, saw nothing, and could not tell whether it worked.
+
+- **Reaction.** The bot sets a reaction on the admin's own `/start` message in
+  the group (`setMessageReaction`): 👍 when the group is linked (also when it
+  already was, or when the bot is still waiting for the service's first
+  message), 👎 when nothing was linked, whatever the reason. Still no message in
+  the group.
+- **Reason in private.** Every 👎 has its reason and the next step in the private
+  chat. New: the admin's Telegram is not linked in the app yet (Settings →
+  Payments bot → get the code, then `/start` in the group again), and the linked
+  account owns no club. The other answers stay as they are.
+- **Only the admin.** Only `TELEGRAM_PAYMENTS_ADMIN_USER_ID` gets a reaction or an
+  answer; anyone else, a command for another bot and an edited message get
+  silence as today.
+- **Never in the way.** The link is saved first. A failed or slow reaction and a
+  failed private answer are independent of each other, are logged without
+  message text, answer 200 and change nothing about the link or about payments.
+  Both share the route's deadline.
+- No migration, no new variable, no change to the webhook.
+- Tests: 👍 and 👎 for each outcome, the exact chat and message id, not linked,
+  no club, a stranger, another bot's command, a reaction that fails or hangs (the
+  link and private answer remain), a private answer that fails (the reaction
+  remains), a database error (👎 and "try again"), a payment right after.
+- Docs in the same commit: `docs/runbooks/payments-bot.md`,
+  `docs/modules/telegram-report.md`.
