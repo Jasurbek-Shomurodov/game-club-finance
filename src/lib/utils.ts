@@ -39,6 +39,25 @@ export function todayIso(date = new Date(), businessDayStartHour = DEFAULT_BUSIN
 /** The clubs operate in Uzbekistan; see docs/agents/architecture.md (Localization). */
 export const APP_TIME_ZONE = 'Asia/Tashkent';
 
+const wallClockFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per time zone: making one costs far more than using it, and payment days ask thousands of times. */
+function wallClockFormat(timeZone: string): Intl.DateTimeFormat {
+  let format = wallClockFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+    });
+    wallClockFormats.set(timeZone, format);
+  }
+  return format;
+}
+
 /**
  * Business date in the app time zone, for server code and the browser's
  * `useBusinessToday`. `todayIso` uses the process's or device's local clock,
@@ -50,14 +69,7 @@ export function serverTodayIso(
   businessDayStartHour = DEFAULT_BUSINESS_DAY_START_HOUR,
   timeZone = APP_TIME_ZONE,
 ): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-  }).formatToParts(date);
+  const parts = wallClockFormat(timeZone).formatToParts(date);
   const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
   // Build a timezone-free local date from the zone's wall-clock fields.
   const wallClock = new Date(part('year'), part('month') - 1, part('day'), part('hour'));
