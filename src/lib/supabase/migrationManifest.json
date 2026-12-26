@@ -7878,5 +7878,9 @@
   {
     "file": "246_switch_on_qr_income.sql",
     "probes": []
+  },
+  {
+    "file": "247_qr_income_starts_today.sql",
+    "probes": []
   }
 ]

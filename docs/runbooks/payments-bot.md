@@ -248,7 +248,7 @@ can type it. Any other day is typed by the admins, 0 when there was none ("The d
 
 ### Switching it on for a club
 
-Both clubs start on 28 December 2026 (migration 246).
+Both clubs start on 26 December 2026 (migration 247, which also moved Square's link moments back a day so that the 26th is automatic).
 
 Before the date, tell the club's admins: **from that day on Terminal is typed without Click, Payme
 and Beepul**. An admin who keeps typing the slip's whole sum counts the QR money twice.

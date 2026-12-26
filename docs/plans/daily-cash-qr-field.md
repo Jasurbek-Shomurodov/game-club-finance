@@ -1,7 +1,8 @@
 # QR code: its own field on Daily Cash
 
 Status: live since 26 December 2026 (migrations 243 to 245). Both clubs start on business date
-28 December 2026 (migration 246), confirmed by the owner.
+26 December 2026 (migration 247; 246 had said the 28th): the owner, 16:22, "Qr code field should start from
+today right away". Square's links, made at 11:50 that day, count from a day earlier, as its payments were complete.
 
 The owner, 26 December 2026: "Let's create a separate qr code field for game clubs it will
 be different than terminal. That qr core will be taken right away from the bot non editable
