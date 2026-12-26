@@ -27,12 +27,14 @@ export type QrField =
 export type QrRefusal =
   /** An amount was typed, but the app counts this day. */
   | 'automatic'
+  /** The page did not show the field, and the app counts this day (248). */
+  | 'outdated'
   /** The amount is missing: this day is typed. */
   | 'required'
   /** The day has no QR field. */
   | 'off';
 
-const REFUSALS: Readonly<Record<string, QrRefusal>> = { qr_income_automatic: 'automatic', qr_income_required: 'required', qr_income_off: 'off' };
+const REFUSALS: Readonly<Record<string, QrRefusal>> = { qr_income_automatic: 'automatic', qr_page_outdated: 'outdated', qr_income_required: 'required', qr_income_off: 'off' };
 
 /** Why the save's QR amount was refused (243), or null when that was not the reason. */
 export function qrRefusalOf(error: { hint?: string | null } | null | undefined): QrRefusal | null {
@@ -65,12 +67,15 @@ export function qrField({ date, startsOn, entry, day, isUnread, refusal, hasType
   if (refusal === 'required' || (hasTyped && refusal === null)) return { status: 'typed' };
   if (day?.qr?.kind === 'auto' && !isUnread) return { status: 'preview', amount: Math.round(day.total) };
   // The page has not read the day again since: what it shows is from before.
-  if (refusal === 'automatic') return { status: 'unknown' };
+  if (refusal === 'automatic' || refusal === 'outdated') return { status: 'unknown' };
   // The answer from before a refresh that failed still says who fills it, but not how much of it there is.
   if (day) return { status: !day.qr ? 'off' : day.qr.kind === 'manual' ? 'typed' : 'unknown' };
   if (!startsOn || date < startsOn) return { status: 'off' };
   return { status: isUnread ? 'unknown' : 'checking' };
 }
+
+/** Whether the form shows the day's QR as the app's to count: only then may a first save leave the amount to the database (248). */
+export const isQrShownAsCounted = ({ status }: QrField): boolean => status !== 'off' && status !== 'typed';
 
 /** Whether the form's total is without an amount that the day has or will have. */
 export const isQrMissing = ({ status }: QrField): boolean => status === 'checking' || status === 'unknown' || status === 'uncounted';

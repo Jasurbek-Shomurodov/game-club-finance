@@ -1015,7 +1015,6 @@
       "uncountedLocked": "The QR payments of this day could not be counted when it was saved, so its income is without them. You can no longer change the day: ask the owner to open it and count them again.",
       "uncountedCollected": "The QR payments of this day could not be counted when it was saved, so its income is without them. The day is closed: the owner has to reopen it first, then count them again.",
       "countAgain": "Count again",
-      "appeared": "The entry is saved. This day has its own field for the QR payments now. If the Terminal amount has Click, Payme or Beepul payments in it, type Terminal without them and save again.",
       "stillUncounted": "The entry is saved, but the QR payments could not be counted this time either. Try again a little later."
     }
   },

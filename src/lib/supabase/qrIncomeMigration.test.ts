@@ -4,7 +4,7 @@ import { AFTERWARDS, DATES, paymentDayProblems, paymentDaySteps, random, START_H
 import { arePaymentsKnown, paymentCalendar, shiftPaymentDate, type PaymentDayCloses } from '../calculations/paymentDays';
 import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
 
-/** Migrations 243 and 245 on the full replayed schema: the database decides who fills a day's QR amount at its first save, and counts an automatic one itself. */
+/** Migrations 243, 245 and 248 on the full replayed schema: the database decides who fills a day's QR amount at its first save, and counts an automatic one itself. */
 
 const owner = '00000000-0000-0000-0000-000000000001';
 const admin = '00000000-0000-0000-0000-000000000002';
@@ -242,7 +242,7 @@ describe('who may name an automatic one', () => {
     const insert = (column: string, value: string, date = D20) => asUser(user, () => db.query(
       `insert into daily_cash_entries (club_id, date, created_by, ${column}) values ($1,$2,$3,$4)`, [club, date, owner, value],
     ), role);
-    for (const [column, value] of [['qr_income', '5'], ['qr_income', '0'], ['qr_kind', 'manual'], ['qr_kind', 'auto'], ['qr_counted_from', at(D20, '08:00')], ['qr_counted_until', at(D20, '08:00')], ['qr_services', '[]']]) {
+    for (const [column, value] of [['qr_income', '5'], ['qr_income', '0'], ['qr_kind', 'manual'], ['qr_counted_from', at(D20, '08:00')], ['qr_counted_until', at(D20, '08:00')], ['qr_services', '[]']]) {
       const hint = column === 'qr_income' ? 'qr_income_automatic' : refused.hint;
       await expect(insert(column, value), column).rejects.toMatchObject({ ...refused, hint });
       await expect(insert(column, value, D19), column).rejects.toMatchObject({ ...refused, hint: column === 'qr_income' ? 'qr_income_off' : refused.hint });
@@ -256,11 +256,50 @@ describe('who may name an automatic one', () => {
     expect((await qrOf(D20)).amount).toBe(1000);
   });
 
+  const saveFrom = (user: string, columns: Record<string, unknown> = {}, date = D20, role = 'authenticated') => {
+    const row = { club_id: club, date, created_by: user || owner, terminal_income: 1500, ...columns };
+    return asUser(user, () => db.query(
+      `insert into daily_cash_entries (${Object.keys(row).join()}) values (${Object.keys(row).map((_, index) => `$${index + 1}`).join()})`, Object.values(row),
+    ), role);
+  };
+
+  it.each([['owner', owner], ['admin', admin]])('a first save from a page that did not show the field is refused, and one that did is counted (248): %s', async (_who, user) => {
+    await pay(at(D20, '12:00'), 1000);
+    // The code every older page answers with "Refresh the page".
+    await expect(saveFrom(user)).rejects.toMatchObject({ code: '23505', hint: 'qr_page_outdated' });
+    expect(await rows()).toEqual([]);
+    await saveFrom(user, { qr_kind: 'auto' });
+    expect(await qrOf(D20)).toMatchObject({ kind: 'auto', amount: 1000 });
+    // An edit says nothing of the field, whichever page it comes from.
+    await db.exec('update daily_cash_entries set created_at = now()');
+    await asUser(user, () => db.exec(`update daily_cash_entries set terminal_income = 500 where date = '${D20}'`));
+    expect(await qrOf(D20)).toMatchObject({ kind: 'auto', amount: 1000 });
+  });
+
+  it('saying that the field was shown decides nothing: not who fills it, not the amount, not that the day has one (248)', async () => {
+    await expect(saveFrom(owner, { qr_kind: 'auto', qr_income: 5 })).rejects.toMatchObject({ hint: 'qr_income_automatic' });
+    await saveFrom(owner, { qr_kind: 'auto' }, D19);
+    expect(await qrOf(D19)).toMatchObject({ kind: null, amount: null });
+    await db.exec("update payment_groups set linked_at = '2027-01-01'");
+    await expect(saveFrom(owner, { qr_kind: 'auto' })).rejects.toMatchObject({ code: '23502', hint: 'qr_income_required' });
+    await saveFrom(owner, { qr_kind: 'auto', qr_income: 7 });
+    expect(await qrOf(D20)).toMatchObject({ kind: 'manual', amount: 7 });
+  });
+
+  it('is not asked where the page\'s field changes nothing: a day before the start, a typed one, and maintenance (248)', async () => {
+    await saveFrom(owner, {}, D19);
+    await saveFrom('', {}, D21, 'service_role');
+    expect((await qrOf(D21)).kind).toBe('auto');
+    await db.exec("update payment_groups set linked_at = '2027-01-01'");
+    await saveFrom(admin, { qr_income: 0 });
+    expect(await qrOf(D20)).toMatchObject({ kind: 'manual', amount: 0 });
+  });
+
   it('a signed-in member\'s save counts up to now, whatever moment it names', async () => {
     const { rows: [{ today }] } = await db.query<{ today: string }>(`select club_business_date('${club}')::text as today`);
     await db.query('update clubs set qr_income_from = $1 where id = $2', [today, club]);
     const before = Date.now();
-    await asUser(admin, () => db.query('insert into daily_cash_entries (club_id, date, created_by, created_at) values ($1,$2,$3,$4)', [club, today, admin, at(today, '06:01')]));
+    await asUser(admin, () => db.query('insert into daily_cash_entries (club_id, date, created_by, created_at, qr_kind) values ($1,$2,$3,$4,$5)', [club, today, admin, at(today, '06:01'), 'auto']));
     expect(Date.parse((await qrOf(today)).until!)).toBeGreaterThanOrEqual(before - 1);
   });
 });
@@ -362,7 +401,8 @@ describe('a club without a payment group types it', () => {
     // The form was opened before: refused with its own reason, and nothing is saved.
     await expect(typed(D21, 500)).rejects.toMatchObject(automatic);
     expect((await rows()).map((row) => row.date)).toEqual([D20]);
-    await typed(D21, null);
+    // The form follows the refusal and shows the field, so the next save says so.
+    await asUser(owner, () => db.query("insert into daily_cash_entries (club_id, date, created_by, qr_kind) values ($1,$2,$3,'auto')", [club, D21, owner]));
     expect(await qrOf(D21)).toMatchObject({ amount: 40, kind: 'auto' });
     await edit('qr_income = 350, terminal_income = 10');
     expect(await qrOf(D20)).toEqual(byHand(350));

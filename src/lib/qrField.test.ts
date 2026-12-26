@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isQrMissing, qrField, qrFieldAmount, qrRefusalOf, type QrFieldInput } from './qrField';
+import { isQrMissing, isQrShownAsCounted, qrField, qrFieldAmount, qrRefusalOf, type QrFieldInput } from './qrField';
 
 const START = '2026-12-27';
 const auto = { total: 1_500.4, qr: { kind: 'auto' as const } };
@@ -81,7 +81,14 @@ it('says that the total is without it while it is not known, and never when ther
   expect(isQrMissing({ status: 'preview', amount: 0 }) || isQrMissing({ status: 'counted', amount: 0 })).toBe(false);
 });
 
+it('tells the database that the field was shown wherever the page showed it as the app\'s, also while its amount is not known', () => {
+  expect((['off', 'typed', 'checking', 'unknown', 'uncounted'] as const).map((status) => isQrShownAsCounted({ status }))).toEqual([false, false, true, true, true]);
+  expect(isQrShownAsCounted({ status: 'preview', amount: 0 })).toBe(true);
+  // After the refusal the field is there, whatever the page could read, so the next save is never refused for it again.
+  for (const answer of [{ day: auto }, { day: manual }, { isUnread: true }, { startsOn: null }, {}]) expect(isQrShownAsCounted(field({ ...answer, refusal: 'outdated' })), JSON.stringify(answer)).toBe(true);
+});
+
 it('reads the refusal from the database\'s hint alone', () => {
-  expect(['qr_income_automatic', 'qr_income_required', 'qr_income_off', 'day_collected', null].map((hint) => qrRefusalOf({ hint }))).toEqual(['automatic', 'required', 'off', null, null]);
+  expect(['qr_income_automatic', 'qr_page_outdated', 'qr_income_required', 'qr_income_off', 'day_collected', null].map((hint) => qrRefusalOf({ hint }))).toEqual(['automatic', 'outdated', 'required', 'off', null, null]);
   expect(qrRefusalOf(null)).toBeNull();
 });

@@ -240,7 +240,7 @@ totals shown can differ by the payments of that night.
 
 ## The QR field
 
-`docs/plans/daily-cash-qr-field.md`, migrations 243 to 245, `docs/modules/daily-cash.md` CASH-R71 to R78.
+`docs/plans/daily-cash-qr-field.md`, migrations 243 to 248, `docs/modules/daily-cash.md` CASH-R71 to R78.
 From a club's start date (`clubs.qr_income_from`) Daily Cash has a QR code amount beside Terminal, and
 it is income. The app counts a day when the club has a linked payment group whose bot is known and every such
 group was linked by the day's own start: then the database fixes the amount at the day's first save and nobody
@@ -253,7 +253,7 @@ Both clubs start on 26 December 2026 (migration 247, which also moved Square's l
 Before the date, tell the club's admins: **from that day on Terminal is typed without Click, Payme
 and Beepul**. An admin who keeps typing the slip's whole sum counts the QR money twice.
 
-1. Migrations 243 to 245 are applied and the app of the same commit is live. Not before: an older app would
+1. Migrations 243 to 248 are applied and the app of the same commit is live. Not before: an older app would
    leave the QR money out of its totals. Then reload Daily Cash on **every device that has it open**, phones and
    the club's computer: an open tab keeps the old app until it is reloaded.
 2. In a club with payment groups, `/payments` shows yesterday's payments of every source.
@@ -262,15 +262,18 @@ and Beepul**. An admin who keeps typing the slip's whole sum counts the QR money
 4. The owner says yes to the club and the date. A new migration of one statement then sets it, reviewed
    and shipped like any other (it changes a row, so it needs that yes):
    `update public.clubs set qr_income_from = date '2027-01-01' where id = '<club id>' and qr_income_from is null;`
+   Since 248 a page that does not show the field cannot save a new day the app counts: nothing is saved and it says to
+   refresh. An edit from such a page is not stopped.
 5. Reload **every device that has Daily Cash open** again, once the date is set: an open tab does not know of it, and
-   an admin would type Terminal with the QR payments in it. If a day is saved from such a tab all the same, the form says
-   that it has a QR field now: type Terminal without those payments and save again. On the first day the field is there. After the first save compare QR with
+   an admin would type Terminal with the QR payments in it. Such a tab
+   cannot save a new counted day: nothing is saved and it says to refresh (the app on a phone's home screen: close it and open it again). On the first day the field is there. After the first save compare QR with
    `/payments` for that day, and Terminal with the slip.
 
 Moving the start to a later date, or taking it away, is possible until the first day with the field is
 saved. After that leave it: the saved days keep their QR amounts, and days without the field between
 them would have the payments in no total. Only maintenance can change the date: the database refuses it to
-every signed-in user, the owner too, and each change is in Edit history. Do not roll the app back to a version before 243 after the start.
+every signed-in user, the owner too, and each change is in Edit history. Do not roll the app back to a version before 248 after the start:
+it could not save a new automatic day at all until a migration puts back the function of 245, and one before 243 leaves the QR money out of its totals.
 
 Link the groups before the start date, all of them: with every group linked a day earlier, the first day with
 the field is automatic. Linking one later is possible any time; the day of the link is then typed.

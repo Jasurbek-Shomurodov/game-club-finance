@@ -7867,13 +7867,7 @@
   },
   {
     "file": "245_qr_income_moved_entries.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.set_qr_income()",
-        "md5": "b59dcef070cd97f6993d5e3cca73ea10"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "246_switch_on_qr_income.sql",
@@ -7882,5 +7876,15 @@
   {
     "file": "247_qr_income_starts_today.sql",
     "probes": []
+  },
+  {
+    "file": "248_qr_income_outdated_page.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.set_qr_income()",
+        "md5": "e019c263f9d745c1d31c4a2fef579811"
+      }
+    ]
   }
 ]

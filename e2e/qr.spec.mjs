@@ -95,7 +95,7 @@ test('CASH-R71 CASH-R72 the app fills QR of a club with a payments group, and th
 test('CASH-R73 the income has the QR amount on the dashboard, and a deleted day takes it away', async ({ page }) => {
   // Yesterday may be another month than the dashboard's.
   test.skip(yesterday.slice(0, 7) !== today.slice(0, 7), 'the first day of a month');
-  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: yesterday, cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0 })).ok).toBe(true);
+  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: yesterday, cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0, qr_kind: 'auto' })).ok).toBe(true);
   await page.goto('/daily-cash');
   await open(page, 'Dashboard');
   await expect.poll(() => dashboardAmount(page, 'Game Club Income')).toBe(uzs(expected.gameClubIncome + 450_000));
@@ -179,7 +179,7 @@ test('CASH-R75 CASH-R78 a by-hand club saved while the read hangs gets the typed
 });
 
 test('CASH-R75 counting again that fails again is said, and is no success', async ({ page }) => {
-  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: yesterday, cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0 })).ok).toBe(true);
+  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: yesterday, cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0, qr_kind: 'auto' })).ok).toBe(true);
   // The entry as it is when its payments could not be read at the save, and still cannot.
   await page.route('**/rest/v1/daily_cash_entries?**', async route => {
     const response = await route.fetch();
@@ -302,23 +302,22 @@ test('CASH-R78 an old count of a day that got the field is let go at Save: a Ter
   expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 50_000, qr_income: 300_000, qr_kind: 'auto' });
 });
 
-test('CASH-R78 a page from before the start date: the first save says that the day has a QR field now, and shows it', async ({ page }) => {
+test('CASH-R78 a page from before the start date: the first save is refused, shows the field and keeps what was typed', async ({ page }) => {
   await startOn(clubs.arcade, null);
   await openYesterday(page, clubs.arcade);
   await expect(countButton(page)).toBeVisible();
   await expect(qr(page)).toHaveCount(0);
   await startOn(clubs.arcade, yesterday);
+  await page.getByLabel('Cash', { exact: true }).fill('20000');
   await terminal(page).fill('350000');
-  await save(page, 'Entry saved.');
-  const appeared = page.getByText('This day has its own field for the QR payments now.');
-  await expect(appeared).toBeVisible();
+  await page.getByRole('button', { name: 'Save Entry' }).click();
+  await expect(page.getByText('Nothing is saved yet: the online payments of this day now have their own QR field.')).toBeVisible();
   await expect(qr(page)).toHaveValue(uzs(300_000));
   await expect(qr(page)).toBeDisabled();
-  expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 350_000, qr_income: 300_000, qr_kind: 'auto' });
+  expect(await entryOf(clubs.arcade)).toBeUndefined();
   await terminal(page).fill('50000');
-  await save(page, 'Entry updated.');
-  await expect(appeared).toHaveCount(0);
-  expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 50_000, qr_income: 300_000 });
+  await save(page, 'Entry saved.');
+  expect(await entryOf(clubs.arcade)).toMatchObject({ cash_income: 20_000, terminal_income: 50_000, qr_income: 300_000, qr_kind: 'auto' });
 });
 
 test('CASH-R72 a day that has only just begun says nothing of the bot before the save', async ({ page }) => {
