@@ -18,12 +18,11 @@ export interface BotMessage {
   text: string | null;
 }
 
-/** A command of this bot's written in a group by a person, in their own name. */
+/** A command of this bot's written in a group by a person. */
 interface GroupCommand {
   chatId: number;
   /** The command's own message, for the reaction; null when Telegram gave none. */
   messageId: number | null;
-  telegramUserId: number;
   /** The bot the command names ("/start@name"), in lower case; null when it names none. */
   botName: string | null;
 }
@@ -31,6 +30,7 @@ interface GroupCommand {
 /** `/start square`. */
 export interface LinkCommand extends GroupCommand {
   kind: 'link';
+  telegramUserId: number;
   chatTitle: string | null;
   /** What follows the command; empty when nothing does. */
   words: string;
@@ -39,6 +39,8 @@ export interface LinkCommand extends GroupCommand {
 /** `/payments`, in any form. */
 export interface GroupPaymentsCommand extends GroupCommand {
   kind: 'payments';
+  /** Null for an administrator who writes anonymously, in the group's own name. */
+  telegramUserId: number | null;
   /** The whole message, for the reader of the private chat's commands. */
   text: string;
 }
@@ -96,9 +98,9 @@ const NOT_OWN_WORDS = ['forward_origin', 'forward_from', 'forward_from_chat', 'f
 
 /**
  * What an update means to the payments bot, or null for everything it
- * ignores: private messages, people's own messages (an anonymous admin's and a
- * channel's too, which Telegram sends in a bot's name), payments a person
- * forwarded, Telegram's notices.
+ * ignores: private messages, people's own messages (an anonymous admin's, but
+ * for `/payments`, and a channel's too, which Telegram sends in a bot's name),
+ * payments a person forwarded, Telegram's notices.
  */
 export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | null {
   if (!isRecord(update)) return null;
@@ -117,10 +119,12 @@ export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | nul
 
   const from = isRecord(message.from) ? message.from : null;
   const senderId = positiveId(from?.id);
-  if (!from || senderId === null || message.sender_chat !== undefined) return null;
+  // Only the group's anonymous administrators write in its own name.
+  const anonymous = isRecord(message.sender_chat) && message.sender_chat.id === chatId;
+  if (!from || senderId === null || (message.sender_chat !== undefined && !anonymous)) return null;
   const chatTitle = plainName(chat.title, MAX_TITLE_LENGTH);
 
-  if (from.is_bot === true) {
+  if (from.is_bot === true && !anonymous) {
     const messageId = positiveId(message.message_id);
     if (messageId === null) return null;
     const text = typeof message.text === 'string' ? message.text : typeof message.caption === 'string' ? message.caption : null;
@@ -139,12 +143,12 @@ export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | nul
     };
   }
 
-  if (edited || from.is_bot !== false || typeof message.text !== 'string') return null;
+  if (edited || (from.is_bot !== false && !anonymous) || typeof message.text !== 'string') return null;
   if (NOT_OWN_WORDS.some((field) => message[field] !== undefined)) return null;
   const match = /^\/(start|payments)(?:@([A-Za-z0-9_]+))?(?: (.*))?$/i.exec(plainCommand(message.text));
   if (!match) return null;
   const [, name, botName, words] = match;
-  const command = { chatId, messageId: positiveId(message.message_id), telegramUserId: senderId, botName: botName?.toLowerCase() ?? null };
-  if (name.toLowerCase() === 'payments') return { kind: 'payments', ...command, text: message.text };
-  return { kind: 'link', ...command, chatTitle, words: commandWords(words) };
+  const command = { chatId, messageId: positiveId(message.message_id), botName: botName?.toLowerCase() ?? null };
+  if (name.toLowerCase() === 'payments') return { kind: 'payments', ...command, telegramUserId: anonymous ? null : senderId, text: message.text };
+  return anonymous ? null : { kind: 'link', ...command, telegramUserId: senderId, chatTitle, words: commandWords(words) };
 }

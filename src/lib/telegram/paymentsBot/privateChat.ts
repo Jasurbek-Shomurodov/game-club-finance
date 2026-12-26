@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchIsPaymentGroupLinked } from '@/lib/repositories/onlinePayments';
 import { plainCommand } from '../commandWords';
 import { isOwnerBotTelegramLinked, redeemOwnerBotLinkCode } from '../ownerBot/accounts';
 import { parseOwnerBotCommand } from '../ownerBot/commands';
@@ -7,9 +6,8 @@ import { handleOwnerBotMessage } from '../ownerBot/handler';
 import { errorText, linkResultText, linkUsageText, notLinkedText } from '../ownerBot/texts';
 import { parseOwnerBotMessage, type OwnerBotMessage } from '../ownerBot/update';
 import { PAYMENTS_BOT_USERNAME, paymentsAdminUserId } from './config';
-import { answerInPrivate, errorCode, REACTION_TIMEOUT_MS, reactInGroup } from './notices';
+import { answerInPrivate, errorCode } from './notices';
 import { accountLinkedText, privateHelpText } from './texts';
-import type { GroupPaymentsCommand } from './update';
 
 /** "/payments@other_bot": Telegram shows it to this bot too, but it is not for it. */
 function namesAnotherBot(text: string): boolean {
@@ -37,7 +35,7 @@ async function repliesTo(db: SupabaseClient, message: OwnerBotMessage): Promise<
 }
 
 /** Asked before a command is carried out: a one-time code must not be spent without an answer. */
-function canAnswer(): boolean {
+export function canAnswer(): boolean {
   if (process.env.TELEGRAM_PAYMENTS_BOT_TOKEN) return true;
   console.error('[telegram/payments-bot] private message not answered: TELEGRAM_PAYMENTS_BOT_TOKEN is not set');
   return false;
@@ -76,25 +74,7 @@ export async function answerPrivateMessage(db: SupabaseClient, update: unknown, 
   }
 }
 
-/**
- * `/payments` the admin wrote in a linked payment group: answered in their
- * private chat as if written there, then 👍 on the command when the whole
- * answer was delivered, 👎 when it was not. Nothing is written in the group;
- * anyone else, another bot's command and a group that is not linked get
- * silence. Never throws, as above.
- */
-export async function answerGroupPayments(db: SupabaseClient, command: GroupPaymentsCommand, deadlineAt: number): Promise<void> {
-  const { chatId, telegramUserId, botName, text } = command;
-  if (telegramUserId !== paymentsAdminUserId() || (botName !== null && botName !== PAYMENTS_BOT_USERNAME)) return;
-  if (!canAnswer()) return;
-  try {
-    if (!await fetchIsPaymentGroupLinked(db, chatId)) return;
-  } catch (error) {
-    console.error('[telegram/payments-bot] command not handled:', errorCode(error));
-    return;
-  }
-  const message: OwnerBotMessage = { updateId: 0, chatId: telegramUserId, telegramUserId, username: null, text, replyToMessageId: null };
-  // The reaction comes after the answer, so its time is kept free.
-  const delivered = await answerAll(db, message, deadlineAt - REACTION_TIMEOUT_MS);
-  await reactInGroup(command, delivered, deadlineAt);
+/** What the admin wrote in a group, answered in their private chat as if written there; false when a part was not delivered. Never throws. */
+export function answerAsInPrivate(db: SupabaseClient, telegramUserId: number, text: string, deadlineAt: number): Promise<boolean> {
+  return answerAll(db, { updateId: 0, chatId: telegramUserId, telegramUserId, username: null, text, replyToMessageId: null }, deadlineAt);
 }

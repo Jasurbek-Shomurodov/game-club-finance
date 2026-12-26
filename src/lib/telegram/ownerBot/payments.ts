@@ -18,7 +18,7 @@ import { foldClubName, loadNamedClubs, matchClub, type NamedClub } from '../club
 import { addDaysIso } from '../sendDailyFinanceReport';
 import type { OwnerBotClub } from './accounts';
 import { MAX_LISTED_DAYS, periodPaymentsText, type ClubPeriod } from './paymentsPeriodText';
-import { paymentsWords, periodRange, type PaymentsWords, type WrittenPeriod } from './paymentsRequest';
+import { paymentsWords, periodRange, type PaymentsWords, type PeriodProblem, type WrittenPeriod } from './paymentsRequest';
 import {
   clubPaymentsText,
   combinedPaymentsText,
@@ -63,7 +63,7 @@ export async function ownerBotPaymentsReplies(
   now: Date,
 ): Promise<string[]> {
   const named = await loadNamedClubs(supabase, clubs);
-  const request = await readRequest(supabase, named, words);
+  const request = await readRequest(named, words, ({ id }) => fetchPaymentSources(supabase, id));
   if (!request) return [paymentsHelpText(words ?? '', 'unknown', named)];
   if (request.period) return periodReplies(supabase, named, { ...request, period: request.period }, words ?? '', now);
 
@@ -87,8 +87,10 @@ export async function ownerBotPaymentsReplies(
   return unlinked ? [...texts, unlinked] : texts;
 }
 
-/** Null when a word is neither a club of the asker's, nor a source of theirs, nor part of a period. */
-async function readRequest(supabase: SupabaseClient, named: NamedClub[], words: string | null): Promise<Request | null> {
+type SourcesOf = (club: NamedClub) => Promise<string[]>;
+
+/** Null when a word is neither one of these clubs, nor a source of theirs, nor part of a period. */
+export async function readRequest(named: NamedClub[], words: string | null, sourcesOf: SourcesOf): Promise<Request | null> {
   if (words === null) return { clubs: named, oneClub: false, source: null, period: null };
   // First as a whole: a club's name may have a number or a sign in it.
   const whole = matchClub(named, words);
@@ -99,12 +101,12 @@ async function readRequest(supabase: SupabaseClient, named: NamedClub[], words: 
   if (written.names.length === 0) return { clubs: named, oneClub: false, source: null, period };
   const club = matchClub(named, written.names.join(' '));
   if (club) return { clubs: [club], oneClub: true, source: null, period };
-  return readSource(supabase, named, written);
+  return readSource(named, written, sourcesOf);
 }
 
 /** A source of the asker's clubs, alone or beside a club. Without a club: the clubs that have it. */
-async function readSource(supabase: SupabaseClient, named: NamedClub[], { names, period }: PaymentsWords): Promise<Request | null> {
-  const sources = await Promise.all(named.map(async (club) => ({ club, labels: await fetchPaymentSources(supabase, club.id) })));
+async function readSource(named: NamedClub[], { names, period }: PaymentsWords, sourcesOf: SourcesOf): Promise<Request | null> {
+  const sources = await Promise.all(named.map(async (club) => ({ club, labels: await sourcesOf(club) })));
   for (let start = 0; start < names.length; start += 1) {
     for (let end = names.length; end > start; end -= 1) {
       const wanted = foldClubName(names.slice(start, end).join(' '));
@@ -120,6 +122,31 @@ async function readSource(supabase: SupabaseClient, named: NamedClub[], { names,
   return null;
 }
 
+/** A club's day of online payments now, and its business date, which is a day further while the one before it is not closed. */
+export async function readClubDay(supabase: SupabaseClient, clubId: string, now: Date) {
+  const startHour = await fetchClubBusinessDayStartHour(supabase, clubId);
+  return { startHour, businessDate: serverTodayIso(now, startHour), today: (await loadCurrentPaymentDay(supabase, clubId, { startHour, now })).date };
+}
+
+/** The period's dates by the current day of each club that is asked about, or why it has none. */
+export function periodRanges(period: WrittenPeriod, days: ReadonlyArray<{ today: string; businessDate: string }>): { latest: BusinessDateRange; of: (today: string) => BusinessDateRange } | PeriodProblem {
+  // The day of the club that is furthest: one that has begun in one of them is not in the future, and neither is the
+  // business date, though it has nothing while the day before it is not closed.
+  const furthest = days.flatMap(({ today, businessDate }) => [today, businessDate]).sort().at(-1)!;
+  const latest = periodRange(period, furthest);
+  if (typeof latest === 'string') return latest;
+  return {
+    latest,
+    of(today) {
+      const range = periodRange(period, today, furthest);
+      return typeof range === 'string' ? latest : range;
+    },
+  };
+}
+
+/** Whether the period is short enough to show its days one by one. */
+export const listsDays = ({ from, to }: BusinessDateRange) => from !== to && to < addDaysIso(from, MAX_LISTED_DAYS);
+
 /** One message for the period, in each club's own days; the forms that work when the period cannot be one. */
 async function periodReplies(
   supabase: SupabaseClient,
@@ -130,38 +157,29 @@ async function periodReplies(
 ): Promise<string[]> {
   const days = await Promise.all(clubs.map(async (club) => {
     try {
-      const startHour = await fetchClubBusinessDayStartHour(supabase, club.id);
-      return { club, startHour, businessDate: serverTodayIso(now, startHour), today: (await loadCurrentPaymentDay(supabase, club.id, { startHour, now })).date };
+      return { club, ...await readClubDay(supabase, club.id, now) };
     } catch (error) {
       unavailable(club, error);
       const today = serverTodayIso(now, 0);
       return { club, startHour: null, businessDate: today, today };
     }
   }));
-  // The day of the club that is furthest: one that has begun in one of them is not in the future, and neither is the
-  // business date, though it has nothing while the day before it is not closed.
-  const furthest = days.flatMap(({ today, businessDate }) => [today, businessDate]).sort().at(-1)!;
-  const latest = periodRange(period, furthest);
-  if (typeof latest === 'string') return [paymentsHelpText(words, latest, named)];
-  const rangeOf = (today: string): BusinessDateRange => {
-    const range = periodRange(period, today, furthest);
-    return typeof range === 'string' ? latest : range;
-  };
+  const ranges = periodRanges(period, days);
+  if (typeof ranges === 'string') return [paymentsHelpText(words, ranges, named)];
 
   const read = await Promise.all(days.map(async ({ club, startHour, today }): Promise<ClubPeriod> => {
     if (startHour === null) return { club: club.label, read: null };
-    const range = rangeOf(today);
-    const listDays = range.from !== range.to && range.to < addDaysIso(range.from, MAX_LISTED_DAYS);
+    const range = ranges.of(today);
     try {
-      return { club: club.label, read: { range, period: await loadOnlinePaymentsPeriod(supabase, club.id, { range, startHour, now, listDays, source }) } };
+      return { club: club.label, read: { range, period: await loadOnlinePaymentsPeriod(supabase, club.id, { range, startHour, now, listDays: listsDays(range), source }) } };
     } catch (error) {
       unavailable(club, error);
       return { club: club.label, read: null };
     }
   }));
-  const text = periodPaymentsText(read, latest, now);
+  const text = periodPaymentsText(read, ranges.latest, now);
   if (oneClub || source !== null) return [text];
-  const unlinked = await unlinkedText(supabase, days, (startHour) => [rangeOf(serverTodayIso(now, startHour))], now);
+  const unlinked = await unlinkedText(supabase, days, (startHour) => [ranges.of(serverTodayIso(now, startHour))], now);
   return unlinked ? [text, unlinked] : [text];
 }
 

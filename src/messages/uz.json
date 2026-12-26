@@ -926,7 +926,7 @@
       "signedOut": "Seans tugagan, onlayn to‘lovlar hisoblanmadi. Qayta kiring.",
       "locked": "Bu kunni endi o‘zgartirib bo‘lmaydi, shuning uchun onlayn to‘lovlar hisoblanmadi.",
       "dayBeforeOpen": "Avval {date} kunini yoping: uning yozuvi hali yo‘q, shuning uchun to‘lovlar hozircha o‘sha kunga hisoblanadi. Hech narsa hisoblanmadi, summani o‘zingiz yozishingiz mumkin.",
-      "dayBeforeUnclear": "Avval {date} kunini hisoblab saqlang: u bu kundan keyin yozilgan, shuning uchun to‘lovlari qayerda tugashi noma’lum. Hech narsa hisoblanmadi, summani o‘zingiz yozishingiz mumkin.",
+      "dayBeforeUnclear": "Avval {date} kunini hisoblab saqlang: u bu kundan keyin yozilgan, shuning uchun to‘lovlari qayerda tugashi noma’lum. Agar siz bu kunni endi o‘zgartira olmasangiz, buni klub egasi qila oladi. Hech narsa hisoblanmadi, summani o‘zingiz yozishingiz mumkin.",
       "openDate": "{date} kunini ochish",
       "savedWithoutCount": "Siz yozgan summa hisobsiz saqlandi: hisoblangandan beri onlayn to‘lovlar o‘zgargan.",
       "dayChanged": "Forma boshqa kunga o‘tdi, shuning uchun hech narsa saqlanmadi. Sanani tekshirib, qayta saqlang."

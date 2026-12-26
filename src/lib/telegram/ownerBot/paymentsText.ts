@@ -108,19 +108,24 @@ export function paymentsUnavailableText(club: string): string {
   return `⚠️ ${club}: не удалось прочитать онлайн-оплаты. Попробуйте /payments ещё раз через минуту.`;
 }
 
-const HELP_REASONS = {
+export const HELP_REASONS = {
   unknown: 'Не понял',
-  impossible: 'Такой даты нет:',
-  future: 'Это ещё не наступило:',
+  impossible: 'Такой даты нет',
+  future: 'Это ещё не наступило',
 } as const;
+
+/** The days and periods that can be asked for. */
+export const PERIOD_FORMS = [
+  '📅 День: /payments вчера, /payments 02.12',
+  '🗓 Период: /payments 01.12-25.12, /payments декабрь, /payments 2 месяца',
+] as const;
 
 /** The answer to words that name no club, source or period of the asker's, or a day that cannot be shown. */
 export function paymentsHelpText(words: string, reason: keyof typeof HELP_REASONS, clubs: readonly NamedClub[]): string {
   return lines(
-    `❓ ${HELP_REASONS[reason]} «${words}».`,
+    `❓ ${HELP_REASONS[reason]}${reason === 'unknown' ? '' : ':'} «${words}».`,
     `✏️ Можно так: ${clubCommands('payments', clubs)}, или /payments для всех.`,
-    '📅 День: /payments вчера, /payments 02.12',
-    '🗓 Период: /payments 01.12-25.12, /payments декабрь, /payments 2 месяца',
+    ...PERIOD_FORMS,
     `🔎 Всё вместе: /payments ${clubs[0]?.command ?? ''} click 1-25 декабря`,
   );
 }

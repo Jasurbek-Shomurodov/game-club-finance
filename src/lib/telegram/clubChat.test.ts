@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clubMessageToReplyTo, messageToReplyToIn, staffChatId } from './clubChat';
+import { clubMessageToReplyTo, messageToReplyToIn, ownGroupOf, staffChatId } from './clubChat';
 
 describe('clubMessageToReplyTo', () => {
   const CLUB = 'club-main';
@@ -36,6 +36,36 @@ describe('staffChatId', () => {
     expect(staffChatId('other-club')).toBeNull();
     vi.stubEnv('TELEGRAM_PIXEL_STAFF_CHAT_ID', '  ');
     expect(staffChatId(CLUB)).toBeNull();
+  });
+});
+
+describe('ownGroupOf', () => {
+  const set = (over: Record<string, string> = {}) => {
+    for (const [name, value] of Object.entries({
+      PIXEL_CLUB_ID: 'sq', PIXEL_CHAT_ID: '-1', PIXEL_STAFF_CHAT_ID: '-3', PIXEL_OWNER_CHAT_ID: '-4',
+      MAIN_CLUB_ID: 'al', MAIN_CHAT_ID: ' -2 ', MAIN_STAFF_CHAT_ID: '-3', MAIN_OWNER_CHAT_ID: '', ...over,
+    })) vi.stubEnv(`TELEGRAM_${name}`, value);
+  };
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('is one club for its report group, none for the staff and the owners\' groups, and null for any other chat', () => {
+    set();
+    expect([-1, -2].map(ownGroupOf)).toEqual([{ clubId: 'sq' }, { clubId: 'al' }]);
+    expect([-3, -4].map(ownGroupOf)).toEqual(Array(2).fill({ clubId: null, reason: 'not_a_report_group' }));
+    expect([-5, 1, 0].map(ownGroupOf)).toEqual([null, null, null]);
+  });
+
+  it('is no club\'s when two clubs use the report group, or its club is not set', () => {
+    const several = { clubId: null, reason: 'several_clubs' };
+    set({ MAIN_CHAT_ID: '-1' });
+    expect(ownGroupOf(-1)).toEqual(several);
+    set({ MAIN_STAFF_CHAT_ID: '-1' });
+    expect(ownGroupOf(-1)).toEqual(several);
+    set({ PIXEL_CLUB_ID: '' });
+    expect(ownGroupOf(-1)).toEqual(several);
+    // Its own staff and owners may share it.
+    set({ PIXEL_STAFF_CHAT_ID: '-1', PIXEL_OWNER_CHAT_ID: '-1' });
+    expect(ownGroupOf(-1)).toEqual({ clubId: 'sq' });
   });
 });
 

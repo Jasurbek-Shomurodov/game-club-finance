@@ -7,9 +7,10 @@ Payme, Beepul and others) announce payments, so the owner can compare a day's
 online payments with what the club recorded. The totals are for checking only:
 they are never income, profit or a till.
 
-The bot never sends a message to a group; there it only puts 👍 or 👎 on its
-admin's `/start` and `/payments`. It writes only to its admin, in their
-private chat with it: the answers to their commands there, the result of `/start`
+In a group the bot writes one thing only: the answer to `/payments` of the group's
+own Telegram administrators, in the payment groups and in each club's own group. Beside
+it, it puts 👍 or 👎 on its admin's `/start` and `/payments`. Everything else goes to its
+admin, in their private chat with it: the answers to their commands there, the result of `/start`
 and the answer to `/payments` in a group, and the notices about new services. The owner money bot
 (`docs/runbooks/owner-money-bot.md`) is another bot, which is off, and is not
 needed for any of this.
@@ -19,10 +20,10 @@ needed for any of this.
 | Piece | Where |
 |---|---|
 | Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
-| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands, and `/payments` from a group), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
-| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R67) |
+| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands), `groupPayments.ts` (`/payments` in a group), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
+| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R69; which clubs have it: CASH-R70) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
-| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at` |
+| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered |
 | Scripts | `scripts/payments-bot-webhook.ts`, `scripts/payments-bot-import.ts` |
 
 ## Configuration
@@ -68,8 +69,16 @@ names this bot (`PAYMENTS_BOT_USERNAME` in `config.ts`).
 5. The admin opens Settings → Telegram in the app, takes a code and sends
    `/link <code>` to the bot in private, once. A bot cannot write first, so until
    then nothing reaches them; notices about new services wait for it.
-6. In each group write `/start@hoggish_hisobchi_bot <club> <source>`. The bot
+6. In each payment group write `/start@hoggish_hisobchi_bot <club> <source>`. The bot
    answers with 👍 or 👎 on that message, and with the words in private.
+7. For `/payments` in the clubs' own groups (the ones that get the 08:00 report), add the
+   bot to each of them **as an administrator**: only then does Telegram reliably tell it
+   who is one. Turn **Allow Groups** on for that and off again (step 3). No `/start` there:
+   the bot knows these groups by `TELEGRAM_*_CHAT_ID`.
+8. Who may ask is decided in Telegram alone: the bot does not know anybody's role in the
+   app. Make each manager and admin who should see the totals an **administrator** of the
+   group (group → Edit → Administrators → Add; every right can be off). In a
+   payment group that shows them that group's service only.
 
 ## The private chat
 
@@ -90,11 +99,31 @@ one word after `/start` gets the short help, and one word is read as a code.
 
 ### `/payments` in a payment group
 
-Written by the admin in a linked group, in any form, it is answered in the private
-chat, exactly as if written there. The command gets 👍 once the whole answer was
-delivered, 👎 when it was not (the chat was never opened, Telegram did not
-answer). Nobody else, no anonymous admin, no edited or forwarded command and no
-group without a link gets anything; `/help` and other commands there are ignored.
+Any administrator of a linked group, an anonymous one too, gets a reply in the group:
+that group's own service in its own club, the current day or the day or period asked for
+(`/payments вчера`, `/payments 01.12-25.12`, `/payments декабрь`), and the moments it was
+counted from and to. Never another service, a sum, held payments or anything to check,
+because a service's own staff can be in these groups. Another club or service named there
+gets the short help.
+
+Written by `TELEGRAM_PAYMENTS_ADMIN_USER_ID`, it is answered in the private chat as well,
+exactly as if written there, and the command gets 👍 once that whole answer was
+delivered, 👎 when it was not (the chat was never opened, Telegram did not answer).
+
+Ordinary members, other bots, edited or forwarded commands and groups without a
+link get nothing; `/help` and other commands there are ignored. The same question is
+answered once in 30 seconds, and a group gets at most 6 replies a minute.
+
+### `/payments` in a club's own group
+
+The same, for its administrators, with every service of that club and their sum, and
+each day of a period of 2 to 14 days. A club without payment groups is told that none is
+linked. The staff group the clubs share and the owners' groups get no answer. Everything
+else written in any of these groups is dropped: never read as a payment, saved or logged.
+`/start` there links nothing (👎, and the reason in private).
+
+When Telegram gives a club's group a new id (it becomes a supergroup), put the new one in
+`TELEGRAM_*_CHAT_ID` in Vercel, for the 08:00 report as well.
 
 ## Linking a group
 
@@ -297,8 +326,18 @@ are deleted afterwards.
   in the group's settings, or go by the private answer. The link does not depend on it.
 - **👎 and nothing in private**: the admin has not pressed Start in the chat with
   the bot, or blocked it (below). Open the chat and write `/start` in the group again.
-- **`/payments` in a group got no reaction**: as for `/start` above, or the group is not
-  linked (`command not handled` in the log: the link could not be read).
+- **`/payments` in a group got no reaction**: only the admin's own command in a payment group
+  gets one. As for `/start` above, or the group is not linked (`command not handled` in the
+  log: the link could not be read).
+- **`/payments` in a group got no reply**: the writer is not an administrator of that group in
+  Telegram; the same question was answered less than 30 seconds ago, or 6 were in the last
+  minute; a payment group is not linked; or the log says why. `administrator not checked`:
+  Telegram did not say who is one (make the bot an administrator of the group). `group not
+  answered`: with `PGRST202` migration 242 is not there yet, otherwise Telegram refused the
+  message (the bot may not write there). `the group is not set up for exactly one club`:
+  two clubs have the same chat id in Vercel.
+- **Daily Cash of a club has no `Посчитать` and no online payments**: no payment group is linked to
+  it. After `/start` in its group they appear by themselves (CASH-R70).
 - **The bot is silent in private**: the writer is not
   `TELEGRAM_PAYMENTS_ADMIN_USER_ID`, or the log has `private message not answered`
   (no `TELEGRAM_PAYMENTS_BOT_TOKEN`) or `answer not sent` with Telegram's reason

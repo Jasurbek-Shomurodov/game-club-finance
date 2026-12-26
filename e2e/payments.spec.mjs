@@ -560,6 +560,50 @@ test('CASH-R69 saving by hand is not held up by the day before', async ({ page }
   expect(await savedEntry()).toEqual({ terminal_income: 5_000, payment_count_id: null });
 });
 
+test('CASH-R70 a club without a payment group has neither the button nor the card, beside one that has both', async ({ page }) => {
+  const club = page.getByRole('combobox', { name: 'Club' });
+  await openDay(page);
+  await expect(tile(page, 'Total')).toContainText(uzs(616_000));
+  const read = page.waitForResponse(`**/api/daily-cash/online-payments?*clubId=${clubs.arena.id}*`);
+  await club.selectOption({ label: clubs.arena.name });
+  expect(await (await read).json()).toMatchObject({ use: 'none' });
+  await expect(page.locator('#daily-cash-cash_income')).toHaveValue(uzs(dailyCash.arena.cash_income));
+  await expect(card(page)).toHaveCount(0);
+  await expect(countButton(page)).toHaveCount(0);
+  // Terminal and Save are as they were before the feature.
+  await terminal(page).fill('70000');
+  await save(page);
+  const [entry] = await (await restAs(accounts.owner, 'GET', `daily_cash_entries?club_id=eq.${clubs.arena.id}&date=eq.${today}&select=terminal_income,payment_count_id`)).json();
+  expect(entry).toEqual({ terminal_income: 70_000, payment_count_id: null });
+  // Asked for all the same, it is refused and nothing is kept.
+  const refused = await page.request.post('/api/daily-cash/online-payments', { data: { clubId: clubs.arena.id, date: today } });
+  expect(await refused.json()).toEqual({ status: 'no_group', flags: 0, unapproved: [] });
+  expect(await (await service('payment_day_counts?select=id')).json()).toEqual([]);
+
+  await club.selectOption({ label: clubs.arcade.name });
+  await expect(countButton(page)).toBeVisible();
+  await expect(tile(page, 'Total')).toContainText(uzs(616_000));
+});
+
+test('CASH-R70 while it loads there is no button, and a first read that fails says so and never holds the form', async ({ page }) => {
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  const reads = '**/api/daily-cash/online-payments?**';
+  await page.route(reads, async route => { await held; await route.fulfill({ status: 500, json: { failure: 'failed' } }); });
+  await openDay(page);
+  await expect(countButton(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
+  await terminal(page).fill('5000');
+  await save(page);
+  answer();
+  await expect(card(page)).toContainText('Could not load the online payments. The form works without them.');
+  await expect(countButton(page)).toHaveCount(0);
+  await page.unroute(reads);
+  await card(page).getByRole('button', { name: 'Retry' }).click();
+  await expect(tile(page, 'Total')).toContainText(uzs(616_000));
+  await expect(countButton(page)).toBeVisible();
+});
+
 test.describe('as an admin', () => {
   test.use({ storageState: storageStatePath('admin') });
 

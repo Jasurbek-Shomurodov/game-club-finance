@@ -34,6 +34,7 @@ import { serverTodayIso } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
 import { loadDebtsAsOf } from './debts';
 import { loadEarlierInventoryCounts, loadLiveStockValueProducts } from './inventory';
+import { fetchOnlinePaymentsUse } from '@/lib/repositories/onlinePayments';
 import { hasOnlinePayments, loadOnlinePayments, loadUnlinkedOnlinePayments, type OnlinePayments } from './onlinePayments';
 import { loadReserve } from './reserve';
 import { loadSalaryMonthPayments } from './salaries';
@@ -312,7 +313,8 @@ async function getInventoryProductRows(supabase: SupabaseClient, clubId: string)
 /**
  * The report date's online payments (migration 238), of the club and of the
  * groups no club is linked to; undefined when there are none. For checking
- * only: no figure uses them. A failure, a database before 238 included,
+ * only: no figure uses them. A club without a linked group and without saved
+ * payments has none of the lines, not even those about groups of no club. A failure, a database before 238 included,
  * leaves the lines out; it never fails or holds the report. A date not closed
  * at `now` that can still be has its payments up to that moment.
  */
@@ -326,6 +328,7 @@ export async function getOnlinePaymentsOfDay(
   try {
     const hour = await startHour;
     if (hour === null) return undefined;
+    if (await fetchOnlinePaymentsUse(supabase, clubId) === 'none') return undefined;
     const options = { ranges: [{ from: businessDate, to: businessDate }], startHour: hour, now };
     const [club, unlinked] = await Promise.all([
       loadOnlinePayments(supabase, clubId, options),

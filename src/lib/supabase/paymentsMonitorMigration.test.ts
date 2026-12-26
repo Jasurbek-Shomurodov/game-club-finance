@@ -347,7 +347,7 @@ describe('what is saved stays (238)', () => {
         has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') as browser,
         has_function_privilege('service_role', p.oid, 'execute') as service
       from pg_proc p where p.proname like 'payments_bot_%' or p.proname in ('get_held_online_payments', 'get_online_payment_totals', 'keep_monitored_row') order by 1`);
-    expect(rows).toHaveLength(11);
+    expect(rows).toHaveLength(12);
     expect(rows.filter(({ browser }) => browser)).toEqual([]);
     expect(rows.filter(({ service }) => !service).map(({ name }) => name)).toEqual(['keep_monitored_row', 'payments_bot_count_held', 'payments_bot_lock_group']);
   });

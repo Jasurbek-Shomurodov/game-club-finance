@@ -1,12 +1,14 @@
 import { clubCommands, type NamedClub } from '../clubWords';
 import { lines } from '../messageParts';
+import { HELP_REASONS, PERIOD_FORMS } from '../ownerBot/paymentsText';
 import { HOW_TO_LINK, PAYMENTS_COMMANDS } from '../ownerBot/texts';
 import { russianCount } from '../russianCount';
 import { PAYMENTS_BOT_USERNAME } from './config';
 import type { LinkRefusal, LinkStatus } from './link';
 
 /**
- * What the payments admin is told, in their private chat with the payments bot.
+ * What the payments admin is told, in their private chat with the payments bot,
+ * and the short answers in a group that have no figures.
  * Russian, every line starts with an emoji, plain text (sent without a parse
  * mode, so names and words need no escaping).
  */
@@ -109,6 +111,25 @@ export function groupNotOwnerText(title: string | null, club: string | null): st
     '🔗 Отвяжите его там в приложении (Настройки → Telegram), получите код в аккаунте владельца и отправьте его сюда: /link КОД',
     WRITE_AGAIN,
   );
+}
+
+/** One of the clubs' own groups is never a payment group; `answers`: its administrators can ask `/payments` there. */
+export function clubsOwnGroupText(title: string | null, answers: boolean): string {
+  return lines(
+    `🚫 ${group(title)}: ничего не изменено, это группа клуба, а не группа платежей.`,
+    '🔗 /start нужен только в группах, куда пишут платёжные сервисы.',
+    answers && '📲 Здесь привязывать ничего не нужно: администраторы группы пишут /payments.',
+  );
+}
+
+/** In a group: words that are no day, period, or name of the group's own. Nothing of what was written, and no other club or source. */
+export function groupHelpText(reason: keyof typeof HELP_REASONS): string {
+  return lines(`❓ ${HELP_REASONS[reason]}. Здесь можно спросить о дне или периоде.`, '📲 Сегодня: /payments', ...PERIOD_FORMS);
+}
+
+/** In a club's own group, when no payment group is linked to the club. */
+export function noPaymentGroupsText(club: string): string {
+  return `🔗 ${club}: группы платежей ещё не привязаны, показывать пока нечего.`;
 }
 
 /** The command was right or wrong, but could not be looked at. */

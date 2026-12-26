@@ -101,11 +101,29 @@ export async function fetchPaymentGroupSource(db: OnlinePaymentsDb, chatId: numb
   return group?.service_id ? { clubId: group.club_id, source: group.source, serviceId: Number(group.service_id) } : null;
 }
 
-/** Whether the group is linked to a club, its bot known or still awaited. */
-export async function fetchIsPaymentGroupLinked(db: OnlinePaymentsDb, chatId: number): Promise<boolean> {
-  const { data, error } = await db.from('payment_groups').select('telegram_chat_id').eq('telegram_chat_id', chatId).maybeSingle();
+/** The club and source a payment group is linked to, its bot known or still awaited, or null when it is not linked. */
+export async function fetchLinkedPaymentGroup(db: OnlinePaymentsDb, chatId: number): Promise<{ clubId: string; source: string } | null> {
+  const { data, error } = await db.from('payment_groups').select('club_id,source').eq('telegram_chat_id', chatId).maybeSingle();
   if (error) throw error;
-  return data !== null;
+  const group = data as { club_id: string; source: string } | null;
+  return group && { clubId: group.club_id, source: group.source };
+}
+
+/** Whether any payment group is linked to the club, its bot known or still awaited. */
+export async function fetchHasPaymentGroups(db: OnlinePaymentsDb, clubId: string): Promise<boolean> {
+  const { data, error } = await db.from('payment_groups').select('telegram_chat_id').eq('club_id', clubId).order('telegram_chat_id').range(0, 0);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Whether the club has anything of the online payments: a linked group, only the payments of one it had (`history`), or neither. */
+export type OnlinePaymentsUse = 'linked' | 'history' | 'none';
+
+export async function fetchOnlinePaymentsUse(db: OnlinePaymentsDb, clubId: string): Promise<OnlinePaymentsUse> {
+  if (await fetchHasPaymentGroups(db, clubId)) return 'linked';
+  const { data, error } = await db.from('monitored_payments').select('id').eq('club_id', clubId).range(0, 0);
+  if (error) throw error;
+  return (data ?? []).length > 0 ? 'history' : 'none';
 }
 
 /** When the first payment ever counted for the club under this label was made, or null. */

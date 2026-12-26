@@ -1,8 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/service';
+import { ownGroupOf } from '@/lib/telegram/clubChat';
 import { handleLinkCommand, type LinkAnswer } from '@/lib/telegram/paymentsBot/link';
 import { answerInPrivate, errorCode, reactInGroup, tellAdminAboutNewServices } from '@/lib/telegram/paymentsBot/notices';
-import { answerGroupPayments, answerPrivateMessage } from '@/lib/telegram/paymentsBot/privateChat';
+import { answerGroupPayments } from '@/lib/telegram/paymentsBot/groupPayments';
+import { answerPrivateMessage } from '@/lib/telegram/paymentsBot/privateChat';
 import { migrateGroup, saveBotMessage } from '@/lib/telegram/paymentsBot/save';
 import { paymentsAdminUserId } from '@/lib/telegram/paymentsBot/config';
 import { linkFailedText } from '@/lib/telegram/paymentsBot/texts';
@@ -11,12 +13,13 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
 
 /**
  * Webhook of the payments bot (docs/plans/click-payments-bot.md,
- * docs/runbooks/payments-bot.md). In the groups the bot only reads: it saves
- * the payments that payment services' bots announce there, and links a group to
- * a club on `/start <club>`. It writes only to its admin's private chat, where
- * it also answers `/payments` (`paymentsBot/privateChat.ts`), wherever the
- * admin wrote it, never to a group: there it only puts 👍 or 👎 on the admin's
- * `/start` and `/payments`.
+ * docs/runbooks/payments-bot.md). In the payment groups it saves the payments
+ * that payment services' bots announce there, and links a group to a club on
+ * `/start <club>`. It writes to its admin's private chat
+ * (`paymentsBot/privateChat.ts`), and in a group only its answer to an
+ * administrator's `/payments` there (`paymentsBot/groupPayments.ts`), beside 👍
+ * or 👎 on its admin's own commands. In the clubs' own groups it knows nothing
+ * but these two commands: whatever else is written there is dropped.
  *
  * Telegram resends an update until it gets a 2xx, and holds back the ones after
  * it. Only a service's message or a group's new id that the database could not
@@ -81,6 +84,10 @@ export async function POST(request: Request) {
     await answerGroupPayments(supabase, update, deadlineAt);
     return handled();
   }
+
+  // Nothing of the clubs' own groups is ever a payment, or moves a payment group's link.
+  const chats = update.kind === 'bot' ? [update.chatId] : [update.oldChatId, update.newChatId];
+  if (chats.some((chatId) => ownGroupOf(chatId) !== null)) return handled();
 
   try {
     switch (update.kind) {

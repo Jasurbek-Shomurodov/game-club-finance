@@ -189,6 +189,8 @@ const R1_WRITES: Record<string, string[]> = {
   // Linking a payments group to a club, telling the admin about a new payment service, and saving the bots' messages
   // (238, TG-R64 to TG-R66); the totals are read through usecases/onlinePayments.ts.
   'lib/telegram/paymentsBot/link.ts': ['rpc payments_bot_link_group'],
+  // One place among a group's answers of the last minute (242, TG-R79).
+  'lib/telegram/paymentsBot/groupPayments.ts': ['rpc payments_bot_claim_group_reply'],
   'lib/telegram/paymentsBot/notices.ts': ['rpc payments_bot_claim_service_notices', 'rpc payments_bot_release_service_notice'],
   // Saving past payments from a file on the owner's Mac (241, TG-R75).
   'lib/telegram/paymentsBot/historyImport.ts': ['rpc payments_bot_import'],

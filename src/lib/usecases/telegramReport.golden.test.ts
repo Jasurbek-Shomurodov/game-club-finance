@@ -104,6 +104,7 @@ vi.mock('@/lib/repositories/onlinePayments', () => ({
   fetchFirstPaymentAt: async () => null,
   fetchHeldPayments: async () => [],
   fetchOnlinePaymentTotals: async () => [],
+  fetchOnlinePaymentsUse: async () => 'linked',
   fetchPaymentDayCloses: async () => ({ counts: [], saves: [] }),
   fetchPaymentFlags: async () => [],
   fetchPaymentSources: async () => [],

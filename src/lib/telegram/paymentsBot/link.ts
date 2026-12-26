@@ -1,8 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { ownGroupOf } from '../clubChat';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked } from '../ownerBot/accounts';
 import { foldClubName, loadNamedClubs, matchClub, type NamedClub } from '../clubWords';
 import { PAYMENTS_BOT_USERNAME, paymentsAdminUserId } from './config';
-import { groupNotLinkedAccountText, groupNotOwnerText, invalidSourceText, linkedGroupText, refusedLinkText, unknownClubText } from './texts';
+import { clubsOwnGroupText, groupNotLinkedAccountText, groupNotOwnerText, invalidSourceText, linkedGroupText, refusedLinkText, unknownClubText } from './texts';
 import type { LinkCommand } from './update';
 
 /** What payments_bot_link_group (238) answers: the first three link the group, the others change nothing. */
@@ -52,7 +53,8 @@ function sourceLabel(word: string): string {
  * `/start <club> [source]` in a group: links the group to that club and to the
  * one payment service whose bot's name contains the word, already seen there
  * or posting later. Only the person named in the environment may, and only for
- * a club they own through their linked Telegram account; the database checks
+ * a club they own through their linked Telegram account, never one of the
+ * clubs' own groups; the database checks
  * the ownership again (`payments_bot_link_group`, 238). That person always
  * gets an answer; null, for silence, is for a command for another bot and for
  * anyone else. Throws when the database fails.
@@ -65,6 +67,8 @@ export async function handleLinkCommand(db: SupabaseClient, command: LinkCommand
     return null;
   }
   if (command.telegramUserId !== admin) return null;
+  const own = ownGroupOf(command.chatId);
+  if (own) return nothingLinked(clubsOwnGroupText(command.chatTitle, own.clubId !== null));
   if (!await isOwnerBotTelegramLinked(db, command.telegramUserId)) return nothingLinked(groupNotLinkedAccountText(command.chatTitle));
   const owned = await fetchOwnerBotClubs(db, command.telegramUserId);
   if (owned.length === 0) return nothingLinked(groupNotOwnerText(command.chatTitle, null));

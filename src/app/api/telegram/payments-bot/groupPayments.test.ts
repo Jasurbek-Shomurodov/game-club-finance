@@ -14,7 +14,10 @@ import { stubReactions } from '@/lib/telegram/paymentsBot/__tests__/reactions';
 import { TelegramSendError } from '@/lib/telegram/sendDailyFinanceReport';
 import { POST } from './route';
 
-/** `/payments` the admin writes in a payment group: the private chat's own answer, in the private chat, and 👍 or 👎 in the group. */
+/**
+ * `/payments` the admin writes in a payment group: the private chat's own answer, in the private chat, and 👍 or 👎 in
+ * the group. To Telegram they are an ordinary member here, so the group itself gets no answer (groupAnswers.test.ts).
+ */
 
 const SECRET = 'test-payments-secret_0123456789';
 const TOKEN = 'payments-token';
@@ -116,17 +119,18 @@ describe('/payments in a payment group', () => {
   it('is met with silence from anyone else, for another bot, forwarded, edited, in a group that is not linked, and so is any other command', async () => {
     const fake = database();
     for (const body of [
-      group('/payments', { from: { id: 50, is_bot: false } }),
-      group('/payments', { from: { id: 1_087_968_824, is_bot: true }, sender_chat: chat }),
-      group('/payments', { sender_chat: chat }),
       group('/payments@other_bot'),
+      group('/payments', { sender_chat: { id: -100_9, type: 'channel' } }),
       group('/payments', { forward_origin: { type: 'user' } }),
       group('/payments', { edit_date: 5 }, 'edited_message'),
       ...['/paymentsx', 'payments', '/help', '/link ABCD2345', '/today'].map((text) => group(text)),
     ]) expect(await call(body)).toBe(200);
-    vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', '');
-    expect(await call(group('/payments'))).toBe(200);
     expect([fake.reads, fake.rpcCalls]).toEqual([[], []]);
+    for (const [from, admin] of [[{ id: 50, is_bot: false }, String(ADMIN)], [person, '']] as const) {
+      vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', admin);
+      expect(await call(group('/payments', { from }))).toBe(200);
+    }
+    expect([fake.reads.map(({ table }) => table), fake.rpcCalls]).toEqual([['payment_groups', 'payment_groups'], []]);
     vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', String(ADMIN));
     const elsewhere = database({ inGroups: [-5] });
     expect(await call(group('/payments'))).toBe(200);

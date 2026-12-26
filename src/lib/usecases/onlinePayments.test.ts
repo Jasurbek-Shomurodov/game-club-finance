@@ -90,7 +90,8 @@ describe('loadRecentOnlinePayments', () => {
     const read = async (rows: typeof tables, now: string) => {
       const fake = fakeSupabase({ tables: rows, rpc });
       const { ranges, since, payments } = await loadRecentOnlinePayments(fake.supabase, CLUB, { startHour: 6, now: new Date(now) });
-      expect(fake.reads.filter(({ table }) => table === 'daily_cash_entries')).toHaveLength(1);
+      // One read for all three, and one around the first payment ever, which is before them.
+      expect(fake.reads.filter(({ table }) => table === 'daily_cash_entries').map(({ bounds }) => bounds.date)).toEqual([{ gte: '2026-11-29', lte: '2026-12-28' }, { gte: '2026-11-27', lte: '2026-12-02' }]);
       expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
       expect(await loadCurrentPaymentDay(fake.supabase, CLUB, { startHour: 6, now: new Date(now) })).toEqual({ date: ranges[0].from, since });
       return { today: ranges[0].from, month: ranges[2], since, totals: ranges.map((_, place) => payments.services.reduce((sum, { totals }) => sum + totals[place].total, 0)) };
@@ -98,6 +99,22 @@ describe('loadRecentOnlinePayments', () => {
     expect(await read(tables, '2026-12-25T13:30:00Z')).toEqual({ today: '2026-12-25', month: { from: '2026-12-01', to: '2026-12-25' }, since: { at: new Date('2026-12-25T01:00:00Z'), kind: 'open' }, totals: [240, 100, 340] });
     // Closed at the very moment of the payment of 40: it is the next day's.
     expect(await read(closed, '2026-12-25T13:30:00Z')).toEqual({ today: '2026-12-26', month: { from: '2026-12-01', to: '2026-12-26' }, since: { at: new Date('2026-12-25T10:00:00Z'), kind: 'closed' }, totals: [40, 200, 340] });
+  });
+
+  it('knows how yesterday began when it is in the month before the last date\'s, as the card and the period do', async () => {
+    const entry = (date: string, at: string) => ({ club_id: CLUB, date, created_at: at });
+    // The 29th and the 30th were entered 45 minutes apart, so neither closed the 30th: it ended at 06:00. 1 January is not closed at 09:00 on the 2nd.
+    const { supabase } = fakeSupabase({ rpc, tables: {
+      ...tables,
+      daily_cash_entries: [entry('2026-12-29', '2026-12-30T12:30:00Z'), entry('2026-12-30', '2026-12-30T13:15:00Z'), entry('2026-12-31', '2026-12-31T18:30:00Z')],
+      monitored_payments: [payment(CLUB, 'Click', '2026-12-30T15:00:00.000Z', 9_000), payment(CLUB, 'Click', '2026-12-31T10:00:00.000Z', 70)],
+    } });
+    const at = { startHour: 6, now: new Date('2027-01-02T04:00:00Z') };
+    const { ranges, payments } = await loadRecentOnlinePayments(supabase, CLUB, at);
+    expect([ranges[0].from, ranges[1].from]).toEqual(['2027-01-01', '2026-12-31']);
+    expect(payments.services[0].totals[1]).toEqual({ count: 1, total: 70 });
+    expect(await loadOnlinePaymentsDay(supabase, CLUB, { ...at, date: '2026-12-31' })).toMatchObject({ total: 70 });
+    expect((await loadOnlinePaymentsPeriod(supabase, CLUB, { ...at, range: day('2026-12-31'), listDays: false })).payments.services[0].totals).toEqual([{ count: 1, total: 70 }]);
   });
 });
 
@@ -167,6 +184,15 @@ describe('a day that was closed with a count', () => {
     expect((await loadOnlinePayments(fakeSupabase({ tables: late, rpc }).supabase, CLUB, options)).services[0].firstDate).toBe('2026-12-26');
   });
 
+  it('dates it so also when the days asked for are far from it', async () => {
+    const late = { ...days, monitored_payments: days.monitored_payments.slice(1), payment_day_counts: closed };
+    for (const asked of ['2026-12-25', '2026-12-26', '2026-12-28', '2027-01-20', '2026-10-05']) {
+      const fake = fakeSupabase({ tables: late, rpc });
+      expect((await loadOnlinePayments(fake.supabase, CLUB, { ranges: [day(asked)], startHour: 6, now: LATER })).services[0].firstDate, asked).toBe('2026-12-26');
+      expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+    }
+  });
+
   it('is counted again up to now, and read up to its saved count', async () => {
     const now = new Date('2026-12-25T19:30:00Z');
     const again = await counted(database(closed), CLUB, { date: '2026-12-25', startHour: 6, now });
@@ -224,7 +250,7 @@ describe('what Daily Cash shows', () => {
 
   it('is the open day since the last close, with each source and what is not counted', async () => {
     expect(await see('2026-12-25')).toEqual({
-      date: '2026-12-25', range: { from: '2026-12-24T19:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 2, total: 2_040,
+      use: 'linked', date: '2026-12-25', range: { from: '2026-12-24T19:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 2, total: 2_040,
       services: [{ name: 'Click', firstDate: '2026-12-23', count: 2, total: 2_040 }, { name: 'Payme', firstDate: '2026-12-24', count: 0, total: 0 }],
       flags: 2, unapproved: [{ name: 'New', count: 1, total: 30 }], waitingFor: null, next: null,
     });
@@ -240,8 +266,18 @@ describe('what Daily Cash shows', () => {
   });
 
   it('has no sources without a group, and no range for a day that has only just begun', async () => {
-    expect(await see('2026-12-25', now, { payment_groups: [], monitored_payments: [] })).toMatchObject({ services: [], count: 0, range: { until: now.toISOString() } });
-    expect(await see('2026-12-25', new Date('2026-12-24T19:00:00Z'))).toEqual({ date: '2026-12-25', range: null, end: 'open', services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor: null, next: null });
+    const awaiting = { payment_groups: [{ club_id: CLUB, source: 'Click', service_id: null }], monitored_payments: [] };
+    expect(await see('2026-12-25', now, awaiting)).toMatchObject({ use: 'linked', services: [], count: 0, range: { until: now.toISOString() } });
+    expect(await see('2026-12-25', new Date('2026-12-24T19:00:00Z'))).toEqual({ use: 'linked', date: '2026-12-25', range: null, end: 'open', services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor: null, next: null });
+  });
+
+  it('says whether the club has any online payments: another club\'s group or payments are not its own', async () => {
+    const others = { payment_groups: tables.payment_groups.filter(({ club_id }) => club_id === OTHER), monitored_payments: [payment(OTHER, 'Click', '2026-12-25T10:00:00.000Z', 9_000)] };
+    expect(await see('2026-12-25', now, others)).toEqual({
+      use: 'none', date: '2026-12-25', range: null, end: 'open', services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor: null, next: null,
+    });
+    // Its group was unlinked: what was saved stays to look at.
+    expect(await see('2026-12-25', now, { payment_groups: others.payment_groups })).toMatchObject({ use: 'history', count: 2, total: 2_040 });
   });
 
   it('gives a closed day\'s next one while it is current: the payments since the closing', async () => {

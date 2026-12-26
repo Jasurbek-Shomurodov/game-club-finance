@@ -4,8 +4,8 @@ import type { OwnerBotKeyboard } from './keyboard';
 /**
  * The Bot API calls that send no message: answerCallbackQuery (a button
  * press's toast or alert, which also stops its spinner), editMessageText (the
- * message redrawn in place) and setMessageReaction (the payments bot's answer
- * in a group). One attempt each. Errors never carry the bot token.
+ * message redrawn in place), setMessageReaction (the payments bot's answer in a
+ * group) and getChatMember (whether a person runs a group). One attempt each. Errors never carry the bot token.
  */
 
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
@@ -15,6 +15,7 @@ const DEFAULT_TIMEOUT_MS = 5_000;
 
 interface TelegramAnswer {
   ok?: boolean;
+  result?: unknown;
   description?: string;
 }
 
@@ -25,7 +26,7 @@ interface CallOptions {
 }
 
 async function callTelegram(
-  method: 'answerCallbackQuery' | 'editMessageText' | 'setMessageReaction',
+  method: 'answerCallbackQuery' | 'editMessageText' | 'setMessageReaction' | 'getChatMember',
   body: Record<string, unknown>,
   { botToken, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch }: CallOptions,
 ): Promise<TelegramAnswer | null> {
@@ -70,6 +71,13 @@ export async function setTelegramReaction(
     message_id: messageId,
     reaction: [{ type: 'emoji', emoji }],
   }, options);
+}
+
+/** Whether the person is the group's creator or one of its administrators now, whatever their title and rights. The bot has to be an administrator to be sure of an answer. */
+export async function isTelegramChatAdmin({ chatId, userId, ...options }: CallOptions & { chatId: number; userId: number }): Promise<boolean> {
+  const { result } = await callTelegram('getChatMember', { chat_id: chatId, user_id: userId }, options) ?? {};
+  const status = typeof result === 'object' && result !== null ? (result as { status?: unknown }).status : null;
+  return status === 'creator' || status === 'administrator';
 }
 
 /**

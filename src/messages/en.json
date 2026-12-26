@@ -926,7 +926,7 @@
       "signedOut": "Your session has ended, so the online payments were not counted. Sign in again.",
       "locked": "This day can no longer be changed, so its online payments were not counted.",
       "dayBeforeOpen": "Close {date} first: it has no entry yet, so the payments still count for it. Nothing was counted, and you can type the amount yourself.",
-      "dayBeforeUnclear": "Count {date} first and save it: it was entered after this day, so nothing tells where its payments end. Nothing was counted, and you can type the amount yourself.",
+      "dayBeforeUnclear": "Count {date} first and save it: it was entered after this day, so nothing tells where its payments end. If you can no longer change that day, the owner can do it. Nothing was counted, and you can type the amount yourself.",
       "openDate": "Open {date}",
       "savedWithoutCount": "Saved with the amount you typed, without the count: the online payments have changed since it was made.",
       "dayChanged": "The form moved to another day meanwhile, so nothing was saved. Check the date and save again."

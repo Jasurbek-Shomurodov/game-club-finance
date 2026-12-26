@@ -5,6 +5,13 @@ import { requestOnlinePaymentsDay } from '@/lib/dailyCashApi';
 import { useClubQuery } from '@/lib/useClubQuery';
 import type { OnlinePaymentsDay } from '@/lib/usecases/onlinePayments';
 
+/**
+ * What the server last said of each club (`OnlinePaymentsDay.use`), or `failed`
+ * while it could not say anything yet. Kept while the app is open, so that another
+ * day, club or visit starts with what the page had, and only the first one waits.
+ */
+const lastUse = new Map<string, OnlinePaymentsDay['use'] | 'failed'>();
+
 interface Answer {
   clubId: string;
   day: OnlinePaymentsDay;
@@ -18,7 +25,16 @@ interface Answer {
  * reads nothing.
  */
 export function useOnlinePaymentsDay(clubId: string | null, date: string) {
-  const load = useCallback(async (): Promise<Answer> => ({ clubId: clubId!, day: await requestOnlinePaymentsDay(clubId!, date) }), [clubId, date]);
+  const load = useCallback(async (isCurrent: () => boolean): Promise<Answer> => {
+    try {
+      const day = await requestOnlinePaymentsDay(clubId!, date);
+      if (isCurrent()) lastUse.set(clubId!, day.use);
+      return { clubId: clubId!, day };
+    } catch (failure) {
+      if (isCurrent() && !lastUse.has(clubId!)) lastUse.set(clubId!, 'failed');
+      throw failure;
+    }
+  }, [clubId, date]);
   const { data, error, refreshing, reload } = useClubQuery<Answer | null>(clubId ? load : null, null);
   const refresh = useCallback(() => reload({ silent: true }), [reload]);
 
@@ -29,6 +45,8 @@ export function useOnlinePaymentsDay(clubId: string | null, date: string) {
   }, [refresh]);
 
   return {
+    /** Whether the club has any online payments (CASH-R70). Null until its first answer: nothing is shown that may have to go again. */
+    use: clubId === null ? null : lastUse.get(clubId) ?? null,
     /** Null until this club's and this date's answer is there: another one's is never shown in its place. */
     day: data && data.clubId === clubId && data.day.date === date ? data.day : null,
     error,

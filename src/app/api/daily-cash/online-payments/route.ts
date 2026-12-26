@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { addPaymentTotals } from '@/lib/calculations/onlinePayments';
 import { fetchClubBusinessDayStartHour } from '@/lib/repositories/clubs';
 import { lookupDailyCashEntryCount } from '@/lib/repositories/entryLookups';
-import { fetchRecordedPaymentCounts } from '@/lib/repositories/onlinePayments';
+import { fetchHasPaymentGroups, fetchRecordedPaymentCounts } from '@/lib/repositories/onlinePayments';
 import { canSeeDailyCashMonth, canSeeDailyOnlinePayments } from '@/lib/permissions';
 import { onlinePartInEntry, type CountAnswer } from '@/lib/onlinePaymentsCount';
 import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
@@ -110,7 +110,8 @@ export async function GET(request: Request) {
  *
  * The count is kept (`record_payment_day_count`, 239), and the club's group is
  * told after the answer; it ends the day only when an entry is saved with it.
- * With no linked group, nothing to count or a read that failed, nothing is kept.
+ * With no linked group (also when the club had one), nothing to count or a read
+ * that failed, nothing is kept.
  */
 export async function POST(request: Request) {
   const admitted = await admit(await request.json().catch(() => null));
@@ -120,10 +121,12 @@ export async function POST(request: Request) {
   try {
     const { service, now, startHour, today } = await clubClock(clubId);
     if (date > today) return answer({ failure: 'invalid' }, 400);
-    const [{ data: entry, error: entryError }, collected] = await Promise.all([
+    const [hasGroups, { data: entry, error: entryError }, collected] = await Promise.all([
+      fetchHasPaymentGroups(service, clubId),
       lookupDailyCashEntryCount(service, clubId, date),
       fetchIsDateCollected(service, clubId, date),
     ]);
+    if (!hasGroups) return answer({ status: 'no_group', flags: 0, unapproved: [] } satisfies CountAnswer);
     if (entryError) throw entryError;
     if (collected || (entry && !canEditEntryForRole(role, entry.created_at as string, now))) {
       return answer({ failure: 'locked' }, 409);

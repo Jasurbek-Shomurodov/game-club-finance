@@ -15,9 +15,11 @@ import {
   fetchFirstPaymentAt,
   fetchHeldPayments,
   fetchOnlinePaymentTotals,
+  fetchOnlinePaymentsUse,
   fetchPaymentDayCloses,
   fetchPaymentFlags,
   fetchPaymentSources,
+  type OnlinePaymentsUse,
   type PaymentsRange,
 } from '@/lib/repositories/onlinePayments';
 import { isTelegramReportClub } from '@/lib/telegram/clubChat';
@@ -118,7 +120,9 @@ export async function loadRecentOnlinePayments(
   { startHour, now, source = null }: Pick<PeriodOptions, 'startHour' | 'now' | 'source'>,
 ): Promise<RecentPayments> {
   const today = serverTodayIso(now, startHour);
-  const calendar = await loadCalendar(db, clubId, [{ from: `${shiftPaymentDate(today, -1).slice(0, 7)}-01`, to: shiftPaymentDate(today, 1) }], startHour, now);
+  // While yesterday waits to be closed it is today here, and the day before it is yesterday, which can be in an earlier month.
+  const from = [`${shiftPaymentDate(today, -1).slice(0, 7)}-01`, shiftPaymentDate(today, -2)].sort()[0];
+  const calendar = await loadCalendar(db, clubId, [{ from, to: shiftPaymentDate(today, 1) }], startHour, now);
   const { date, since } = calendar.current();
   const ranges = recentRanges(date);
   return { payments: await load(db, clubId, ranges.map(calendar.range), calendar, { closes: ranges.map(({ to }) => calendar.close(to)), source }), ranges, since };
@@ -167,7 +171,7 @@ export async function loadOnlinePaymentsPeriod(
 async function loadPeriod(
   db: SupabaseClient,
   clubId: string,
-  calendar: PaymentCalendar,
+  calendar: LoadedCalendar,
   { range, startHour, now, listDays, source = null }: PeriodOptions,
 ): Promise<PaymentsPeriod> {
   const dates = datesOf(range);
@@ -239,7 +243,7 @@ export async function loadOnlinePaymentsUntil(db: SupabaseClient, clubId: string
   return loadUntil(db, clubId, await loadCalendar(db, clubId, [{ from: date, to: date }], startHour, now), options);
 }
 
-async function loadUntil(db: SupabaseClient, clubId: string, calendar: PaymentCalendar, { date, now }: DayOptions): Promise<PaymentsUntil | null> {
+async function loadUntil(db: SupabaseClient, clubId: string, calendar: LoadedCalendar, { date, now }: DayOptions): Promise<PaymentsUntil | null> {
   const { start, end } = calendar.range({ from: date, to: date });
   if (now <= start) return null;
   const until = now < end ? now : end;
@@ -248,6 +252,8 @@ async function loadUntil(db: SupabaseClient, clubId: string, calendar: PaymentCa
 
 /** A day's online payments as Daily Cash shows them: totals only, never a payment. */
 export interface OnlinePaymentsDay extends NotCounted, PaymentTotals {
+  /** The club's, whatever the day: with `none` there is nothing to show on any day. */
+  use: OnlinePaymentsUse;
   date: string;
   /** The payments counted: from this moment on, and before the other. Null for a day that has only just begun. */
   range: { from: string; until: string } | null;
@@ -264,7 +270,12 @@ export interface OnlinePaymentsDay extends NotCounted, PaymentTotals {
 /** The day for looking at, up to the same moments as `loadOnlinePaymentsUntil`. */
 export async function loadOnlinePaymentsDay(db: SupabaseClient, clubId: string, options: DayOptions): Promise<OnlinePaymentsDay> {
   const { date, startHour, now } = options;
-  const calendar = await loadCalendar(db, clubId, [{ from: date, to: date }], startHour, now);
+  const [use, calendar] = await Promise.all([
+    fetchOnlinePaymentsUse(db, clubId),
+    loadCalendar(db, clubId, [{ from: date, to: date }], startHour, now),
+  ]);
+  const empty = { use, date, range: null, end: 'open' as const, services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor: null, next: null };
+  if (use === 'none') return empty;
   const close = calendar.close(date);
   const following = shiftPaymentDate(date, 1);
   const isNextCurrent = close.kind === 'closed' && calendar.current().date === following;
@@ -273,9 +284,10 @@ export async function loadOnlinePaymentsDay(db: SupabaseClient, clubId: string, 
     loadUntil(db, clubId, calendar, options),
     loadServiceTotalsBetween(db, clubId, isNextCurrent ? [{ start: close.at, end: now }] : []),
   ]);
-  if (!day) return { date, range: null, end: 'open', services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor, next: null };
+  if (!day) return { ...empty, waitingFor };
   const { payments, from, until } = day;
   return {
+    use,
     date,
     range: { from: from.toISOString(), until: until.toISOString() },
     end: close.at > now || close.kind === 'waiting' ? 'open' : close.kind === 'closed' ? 'closed' : 'cutoff',
@@ -335,16 +347,30 @@ export async function loadUnlinkedOnlinePayments(
   { ranges, startHour, now }: LoadOptions,
 ): Promise<OnlinePayments | null> {
   if (!clubIds.some(isTelegramReportClub)) return null;
-  // No club, so nobody closes their days: they end at the start hour.
-  const calendar = paymentCalendar(startHour, null, now);
+  const calendar = await loadCalendar(db, null, ranges, startHour, now);
   return load(db, null, ranges.map(calendar.range), calendar);
 }
 
-/** The club's days around these ranges, read once however long they are. */
-async function loadCalendar(db: SupabaseClient, clubId: string, ranges: readonly BusinessDateRange[], startHour: number, now: Date): Promise<PaymentCalendar> {
+interface LoadedCalendar extends PaymentCalendar {
+  /** The day of a payment made at any moment, with the closings around it read when they are not among the calendar's own. */
+  dateOfAny(at: Date): Promise<string>;
+}
+
+/** The club's days around these ranges, read once however long they are. Without a club nobody closes the days: they end at the start hour. */
+async function loadCalendar(db: SupabaseClient, clubId: string | null, ranges: readonly BusinessDateRange[], startHour: number, now: Date): Promise<LoadedCalendar> {
   const from = ranges.map((range) => range.from).sort()[0];
   const to = ranges.map((range) => range.to).sort().at(-1) as string;
-  return paymentCalendar(startHour, await fetchPaymentDayCloses(db, clubId, shiftPaymentDate(from, -CLOSE_REACH_DAYS), shiftPaymentDate(to, CLOSE_REACH_DAYS)), now);
+  const closes = clubId === null ? null : await fetchPaymentDayCloses(db, clubId, shiftPaymentDate(from, -CLOSE_REACH_DAYS), shiftPaymentDate(to, CLOSE_REACH_DAYS));
+  const calendar = paymentCalendar(startHour, closes, now);
+  return {
+    ...calendar,
+    async dateOfAny(at) {
+      const date = serverTodayIso(at, startHour);
+      const around = { from: shiftPaymentDate(date, -1), to: date };
+      const known = clubId === null || (from <= around.from && around.to <= to);
+      return (known ? calendar : await loadCalendar(db, clubId, [around], startHour, now)).dateOf(at);
+    },
+  };
 }
 
 interface LoadedParts {
@@ -356,7 +382,7 @@ async function load(
   db: SupabaseClient,
   clubId: string | null,
   instants: InstantRange[],
-  calendar: PaymentCalendar,
+  calendar: LoadedCalendar,
   { closes = [], source = null }: LoadedParts = {},
 ): Promise<OnlinePayments> {
   const [services, uncounted] = await Promise.all([
@@ -393,7 +419,7 @@ async function loadCounted(
   db: SupabaseClient,
   clubId: string,
   instants: InstantRange[],
-  calendar: PaymentCalendar,
+  calendar: LoadedCalendar,
   source: string | null,
 ): Promise<ServicePayments[]> {
   const { labels, rowsOf } = await loadLabelled(db, clubId, instants);
@@ -402,7 +428,7 @@ async function loadCounted(
     return {
       name,
       totals: instants.map((_, place) => totalsOfRange(rowsOf(name), place)),
-      firstDate: first === null ? null : calendar.dateOf(new Date(first)),
+      firstDate: first === null ? null : await calendar.dateOfAny(new Date(first)),
       mixedNumbers: mixedServiceNumbers(rowsOf(name)),
     };
   }));

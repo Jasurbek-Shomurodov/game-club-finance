@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadNamedClubs } from '../clubWords';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked } from '../ownerBot/accounts';
-import { setTelegramReaction } from '../ownerBot/telegramApi';
+import { isTelegramChatAdmin, setTelegramReaction } from '../ownerBot/telegramApi';
 import { sendTelegramMessage, TelegramSendError } from '../sendDailyFinanceReport';
 import { paymentsAdminUserId } from './config';
 import { foundSourceText, newServiceText } from './texts';
@@ -16,11 +16,17 @@ export function errorCode(error: unknown): string {
   return error instanceof Error ? error.name : 'unknown';
 }
 
-/** A message to the payments admin's private chat, the only place the payments bot writes to. */
-async function sendToAdmin(telegramUserId: number, text: string, deadlineAt: number): Promise<void> {
+function paymentsBotToken(): string {
   const botToken = process.env.TELEGRAM_PAYMENTS_BOT_TOKEN;
   if (!botToken) throw new Error('TELEGRAM_PAYMENTS_BOT_TOKEN is not set');
-  await sendTelegramMessage({ botToken, chatId: String(telegramUserId), text, maxAttempts: 2, timeoutMs: 5_000, deadlineAt });
+  return botToken;
+}
+
+/** A message to the payments admin's private chat, or the answer to a command in a group (`replyInGroup`): the only two places the payments bot writes to. */
+async function send(chatId: number, text: string, deadlineAt: number, replyToMessageId: number | null = null): Promise<void> {
+  await sendTelegramMessage({
+    botToken: paymentsBotToken(), chatId: String(chatId), text, maxAttempts: 2, timeoutMs: 5_000, deadlineAt, ...(replyToMessageId === null ? {} : { replyToMessageId }),
+  });
 }
 
 /**
@@ -30,7 +36,7 @@ async function sendToAdmin(telegramUserId: number, text: string, deadlineAt: num
  */
 export async function answerInPrivate(telegramUserId: number, text: string, deadlineAt: number): Promise<boolean> {
   try {
-    await sendToAdmin(telegramUserId, text, deadlineAt);
+    await send(telegramUserId, text, deadlineAt);
     return true;
   } catch (error) {
     // TelegramSendError messages never contain the token (boundedDescription).
@@ -39,21 +45,45 @@ export async function answerInPrivate(telegramUserId: number, text: string, dead
   }
 }
 
-export const REACTION_TIMEOUT_MS = 5_000;
+/** The answer to a `/payments` in a group, below the command: the only text the bot ever writes in one. Never throws. */
+export async function replyInGroup({ chatId, messageId }: GroupPaymentsCommand, text: string, deadlineAt: number): Promise<void> {
+  try {
+    await send(chatId, text, deadlineAt, messageId);
+  } catch (error) {
+    console.error('[telegram/payments-bot] group not answered:', describe(error));
+  }
+}
+
+const CALL_TIMEOUT_MS = 5_000;
+/** What is left of a call's five seconds before the deadline. */
+function callTimeoutMs(deadlineAt: number): number {
+  const timeoutMs = Math.min(CALL_TIMEOUT_MS, deadlineAt - Date.now());
+  if (timeoutMs <= 0) throw new Error('not enough time left');
+  return timeoutMs;
+}
+
+/** Whether an administrator of the group wrote the command, asked of Telegram each time; false when it cannot tell. Never throws. */
+export async function isWrittenByGroupAdmin({ chatId, telegramUserId }: GroupPaymentsCommand, deadlineAt: number): Promise<boolean> {
+  // Only an administrator can write in the group's name.
+  if (telegramUserId === null) return true;
+  try {
+    return await isTelegramChatAdmin({ botToken: paymentsBotToken(), chatId, userId: telegramUserId, timeoutMs: callTimeoutMs(deadlineAt) });
+  } catch (error) {
+    console.warn('[telegram/payments-bot] administrator not checked:', describe(error));
+    return false;
+  }
+}
+
+export const REACTION_TIMEOUT_MS = CALL_TIMEOUT_MS;
 
 /**
- * 👍 or 👎 on the admin's own command, the one thing the bot ever shows in a
- * group. Never throws: a group may not allow the emoji, and what the command
+ * 👍 or 👎 on the admin's own command. Never throws: a group may not allow the emoji, and what the command
  * did is already saved.
  */
 export async function reactInGroup({ chatId, messageId }: LinkCommand | GroupPaymentsCommand, done: boolean, deadlineAt: number): Promise<void> {
   if (messageId === null) return;
   try {
-    const botToken = process.env.TELEGRAM_PAYMENTS_BOT_TOKEN;
-    if (!botToken) throw new Error('TELEGRAM_PAYMENTS_BOT_TOKEN is not set');
-    const timeoutMs = Math.min(REACTION_TIMEOUT_MS, deadlineAt - Date.now());
-    if (timeoutMs <= 0) throw new Error('not enough time left');
-    await setTelegramReaction({ botToken, chatId, messageId, emoji: done ? '👍' : '👎', timeoutMs });
+    await setTelegramReaction({ botToken: paymentsBotToken(), chatId, messageId, emoji: done ? '👍' : '👎', timeoutMs: callTimeoutMs(deadlineAt) });
   } catch (error) {
     // The transport takes the token out of its errors.
     console.warn('[telegram/payments-bot] reaction not set:', describe(error));
@@ -95,7 +125,7 @@ export async function tellAdminAboutNewServices(db: SupabaseClient, message: Bot
       const here = found ? Number(service.telegram_chat_id) === message.chatId : Number(service.service_id) === message.serviceId;
       const title = here ? message.chatTitle : null;
       try {
-        await sendToAdmin(admin, found
+        await send(admin, found
           ? foundSourceText(service, { title, source: service.source ?? '', club: clubs.find(({ id }) => id === service.club_id) ?? null })
           : newServiceText(service.name, title, clubs), deadlineAt);
       } catch (sendError) {

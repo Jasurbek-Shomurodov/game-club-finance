@@ -7722,5 +7722,43 @@
         "signature": "public.payments_bot_import(bigint,bigint,jsonb)"
       }
     ]
+  },
+  {
+    "file": "242_payments_bot_group_replies.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.payments_bot_group_replies"
+      },
+      {
+        "kind": "column",
+        "table": "public.payments_bot_group_replies",
+        "column": "telegram_chat_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.payments_bot_group_replies",
+        "column": "questions"
+      },
+      {
+        "kind": "column",
+        "table": "public.payments_bot_group_replies",
+        "column": "replied_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payments_bot_group_replies",
+        "name": "payments_bot_group_replies_is_group"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.payments_bot_group_replies",
+        "name": "payments_bot_group_replies_few"
+      },
+      {
+        "kind": "function",
+        "signature": "public.payments_bot_claim_group_reply(bigint,text)"
+      }
+    ]
   }
 ]

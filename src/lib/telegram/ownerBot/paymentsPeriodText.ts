@@ -31,9 +31,9 @@ const dayName = (date: string, { to }: BusinessDateRange) => (date.slice(0, 4) =
 const momentName = (moment: Date, range: BusinessDateRange) => `${formatClubTime(moment)}, ${dayName(serverTodayIso(moment, 0), range)}`;
 
 /** The sources and their total; where the payments begin, when that is after the period does. */
-function totalsLines(services: readonly ServicePayments[], range: BusinessDateRange): string[] {
+function totalsLines(services: readonly ServicePayments[], range: BusinessDateRange, withTotal = true): string[] {
   return [
-    allServicesLine(addPaymentTotals(services.map(({ totals }) => totals[0]))) ?? '📭 Нет данных',
+    ...(withTotal ? [allServicesLine(addPaymentTotals(services.map(({ totals }) => totals[0]))) ?? '📭 Нет данных'] : []),
     ...services.map(({ name, totals: [total], firstDate }, place) => {
       const line = serviceTotalLine(name, total, place);
       if (firstDate === null || firstDate <= range.from) return line;
@@ -54,15 +54,15 @@ function unclosedLine({ unclosed, startTime }: PaymentsPeriod, range: BusinessDa
   return `⏱ До ${startTime}, не по закрытию: ${which}`;
 }
 
-/** `ownDates`: the clubs are on different dates, so each says which ones are its own. */
-function clubBlock({ club, read }: ClubPeriod, withDays: boolean, ownDates: boolean, now: Date): string {
+/** `ownDates`: the clubs are on different dates, so each says which ones are its own. `withTotal`: also the sources together. */
+function clubBlock({ club, read }: ClubPeriod, withDays: boolean, ownDates: boolean, now: Date, withTotal = true): string {
   if (!read) return paymentsUnavailableText(club);
   const { range, period } = read;
   const { payments, start, end, days, waitingFor } = period;
   const listed = withDays ? days : [];
   return lines(
     `🏢 ${club}${ownDates ? ` · ${formatPeriodName(range.from, range.to, 'ru')}` : ''}`,
-    ...totalsLines(payments.services, range),
+    ...totalsLines(payments.services, range, withTotal),
     start >= now ? `⏳ Этот день здесь ещё не начался${waitingFor ? `: ${dayName(waitingFor, range)} не закрыто` : ''}` : `🕓 С ${momentName(start, range)}, ${end >= now ? 'до этой минуты' : `до ${momentName(end, range)}`}`,
     listed.length === 0 && unclosedLine(period, range),
     ...listed.map((day) => dayLine(day, range, now)),
@@ -87,12 +87,39 @@ function togetherBlock(clubs: readonly ClubPeriod[]): string {
 export function periodPaymentsText(clubs: readonly ClubPeriod[], asked: BusinessDateRange, now: Date): string {
   const ownDates = onDifferentDates(clubs);
   const range = readClubs(clubs)[0]?.range ?? asked;
-  const build = (withDays: boolean) => [
+  return fitted((withDays) => [
     `📲 Онлайн-оплаты${ownDates ? '' : ` · ${formatPeriodName(range.from, range.to, 'ru')}`}`,
     clubs.length > 1 && togetherBlock(clubs),
     ...clubs.map((club) => clubBlock(club, withDays, ownDates, now)),
     FOR_CHECKING,
-  ].filter(Boolean).join('\n\n');
+  ]);
+}
+
+/** The blocks as one message: without the days when they make it too long. */
+function fitted(blocks: (withDays: boolean) => Array<string | false>): string {
+  const build = (withDays: boolean) => blocks(withDays).filter(Boolean).join('\n\n');
   const full = build(true);
   return full.length <= TELEGRAM_MESSAGE_MAX_LENGTH ? full : truncateTelegramText(build(false));
+}
+
+/**
+ * The answer in a group, about its one club: never the held payments, the
+ * messages to check or the services' numbers. With `onlySource`, for a payment
+ * group, where people from outside the club read along: that source's number,
+ * total and moments and nothing else, not even how the club closes its days.
+ */
+export function groupPeriodText(club: string, { range, period }: NonNullable<ClubPeriod['read']>, onlySource: string | null, now: Date): string {
+  const { services } = period.payments;
+  const counted = services.filter(({ name }) => onlySource === null || name.toLowerCase() === onlySource.toLowerCase()).map((service) => ({ ...service, mixedNumbers: [] }));
+  const none: ServicePayments = { name: onlySource ?? '', totals: [{ count: 0, total: 0 }], firstDate: null, mixedNumbers: [] };
+  const shown: PaymentsPeriod = {
+    ...period,
+    payments: { services: onlySource !== null && counted.length === 0 ? [none] : counted, unapproved: [], flags: [0], closes: [] },
+    ...(onlySource === null ? {} : { days: [], unclosed: [], waitingFor: null }),
+  };
+  return fitted((withDays) => [
+    `📲 Онлайн-оплаты · ${formatPeriodName(range.from, range.to, 'ru')}`,
+    clubBlock({ club, read: { range, period: shown } }, withDays, false, now, onlySource === null),
+    onlySource === null && FOR_CHECKING,
+  ]);
 }

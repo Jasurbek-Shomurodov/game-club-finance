@@ -6,9 +6,11 @@ import { OnlinePaymentsCardSkeleton } from './OnlinePaymentsCard';
  * Daily cash while the day loads, in one column like the page: the entry form
  * (date line, a row of amount fields with Terminal's button under it, a one-line comment, the total beside
  * the buttons), the day's summary tiles in a row, its online payments, then the month at a glance.
- * Keep it in step with DailyCashPage.
+ * Terminal's button and the online payments are there only when the page already
+ * knows that the club has them: a card that comes is calmer than one that goes
+ * away (CASH-R70). Keep it in step with DailyCashPage.
  */
-export function DailyCashSkeleton({ showSummary = true, showOnlinePayments = true, showMonth = true }: { showSummary?: boolean; showOnlinePayments?: boolean; showMonth?: boolean }) {
+export function DailyCashSkeleton({ showSummary = true, showOnlinePayments = false, showCount = false, showMonth = true }: { showSummary?: boolean; showOnlinePayments?: boolean; showCount?: boolean; showMonth?: boolean }) {
   return (
     <div className="space-y-4" aria-hidden="true">
       <SkeletonCard>
@@ -22,7 +24,7 @@ export function DailyCashSkeleton({ showSummary = true, showOnlinePayments = tru
               <Skeleton className="h-3 w-24 bg-gray-100" />
               <Skeleton className="h-11 w-full rounded-xl" />
               {/* Terminal's button that counts the online payments. */}
-              {index === 1 && <Skeleton className="h-9 w-28 rounded-xl bg-gray-100" />}
+              {showCount && index === 1 && <Skeleton className="h-9 w-28 rounded-xl bg-gray-100" />}
             </div>
           ))}
         </div>

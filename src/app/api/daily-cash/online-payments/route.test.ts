@@ -126,7 +126,8 @@ describe('POST /api/daily-cash/online-payments', () => {
     let test = setUp({ tables: { ...TABLES, monitored_payments: [] } });
     expect(await call()).toEqual({ status: 200, body: { status: 'no_payments', flags: 1, unapproved: [] } });
     expect(test.recorded()).toEqual([]);
-    test = setUp({ tables: { clubs: TABLES.clubs } });
+    // Its group waits for its service.
+    test = setUp({ tables: { clubs: TABLES.clubs, payment_groups: [{ club_id: CLUB, source: 'Click', service_id: null }] } });
     expect((await call()).body).toMatchObject({ status: 'no_group' });
     expect(test.recorded()).toEqual([]);
     for (const table of ['payment_groups', 'monitored_payments', 'payment_message_flags', 'payment_day_counts', 'clubs', 'daily_cash_entries', 'daily_cash_collections']) {
@@ -136,6 +137,17 @@ describe('POST /api/daily-cash/online-payments', () => {
     }
     setUp({ recordFails: true });
     expect(await call()).toEqual({ status: 500, body: { failure: 'failed' } });
+    expect(mocks.paymentDays).not.toHaveBeenCalled();
+  });
+
+  it('refuses a club without a linked group, also with saved payments, and counts, keeps and sends nothing', async () => {
+    const others = TABLES.payment_groups.filter(({ club_id }) => club_id === OTHER);
+    for (const monitored_payments of [TABLES.monitored_payments, []]) {
+      const { service, recorded } = setUp({ tables: { ...TABLES, payment_groups: others, monitored_payments } });
+      expect(await call()).toEqual({ status: 200, body: { status: 'no_group', flags: 0, unapproved: [] } });
+      expect(recorded()).toEqual([]);
+      expect(service.reads.some(({ table }) => table === 'monitored_payments')).toBe(false);
+    }
     expect(mocks.paymentDays).not.toHaveBeenCalled();
   });
 
@@ -224,7 +236,7 @@ describe('GET /api/daily-cash/online-payments', () => {
     const { service, recorded } = setUp({ tables, held: [{ service_id: 800, name: 'Uzum', payment_count: 1, total: 5000 }] });
     const { status, body } = await look();
     expect([status, body]).toEqual([200, {
-      date: DATE, range: { from: '2026-12-24T18:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 2, total: 470_000.4,
+      use: 'linked', date: DATE, range: { from: '2026-12-24T18:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 2, total: 470_000.4,
       services: [{ name: 'Click', firstDate: DATE, count: 2, total: 470_000.4 }, { name: 'Payme', firstDate: null, count: 0, total: 0 }],
       flags: 1, unapproved: [{ name: 'Uzum', count: 1, total: 5000 }], waitingFor: null, next: null,
     }]);
@@ -234,6 +246,14 @@ describe('GET /api/daily-cash/online-payments', () => {
     expect(mocks.paymentDays).not.toHaveBeenCalled();
     // Only this club's rows.
     expect(service.reads.filter(({ table }) => table !== 'clubs').every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+  });
+
+  it('says that a club has nothing of them, or only what its unlinked group left', async () => {
+    const payment_groups = TABLES.payment_groups.filter(({ club_id }) => club_id === OTHER);
+    setUp({ tables: { ...tables, payment_groups } });
+    expect((await look()).body).toMatchObject({ use: 'history', total: 470_000.4 });
+    setUp({ tables: { ...tables, payment_groups, monitored_payments: TABLES.monitored_payments.filter(({ club_id }) => club_id === OTHER) } });
+    expect(await look()).toMatchObject({ status: 200, body: { use: 'none', services: [], count: 0, range: null } });
   });
 
   it('shows a collected day and one an admin may not edit any more', async () => {

@@ -1,5 +1,8 @@
 # One bot: @hoggish_hisobchi_bot answers its admin in private
 
+**Status, 26 December 2026:** slices 1 to 3 are live. Slices 4 and 5 are built (migration
+242), not shipped yet.
+
 ## Goal
 
 The owner asked why a second bot is needed. For payments it is not.
@@ -157,3 +160,16 @@ adming can ask how much for current date? Like /payments".
   the bot knows nobody's role in the app, so a manager is made an administrator there.
 - `/payments 01.12-25.12` in the group: number and total of each source and of all of
   them, for both end days and those between, each by its closing.
+
+## Slices 4 and 5 as built
+
+- Without a day or period the groups get the current payment day only; today, yesterday and
+  the month together stay in the private chat.
+- In a payment group the reply has no "Всего", no list of days and no remarks about closings;
+  in a club's group it has them, and "Для сверки, в доход не входит".
+- The owner gets the private answer (slice 3) for a command in a payment group, not for one in
+  a club's own group. The reply in the group needs them to be its administrator as well.
+- The limits are one additive migration, 242: a row per group with at most 6 answers of the last
+  minute. Before it is applied the groups get silence, and the private answer works.
+- The bot must be an administrator of the clubs' own groups for `getChatMember` to be reliable.
+- `/start` in a club's, staff or owners' group: 👎, and the reason in private.

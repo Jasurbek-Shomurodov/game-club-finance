@@ -185,7 +185,9 @@ describe('buildDailyFinanceTelegramReport', () => {
 });
 
 describe('buildDailyFinanceTelegramReport online payments', () => {
+  const linked = { payment_groups: [{ telegram_chat_id: -5, source: 'Click', service_id: 700 }] };
   const payments = {
+    ...linked,
     // Only the read of when the day was closed has it: the report's own figures stay as without it.
     daily_cash_entries: ({ select }: RecordedQuery) => (select === 'date,created_at' ? [{ date: '2026-09-03', created_at: '2026-09-03T18:00:00Z' }] : []),
   };
@@ -206,8 +208,19 @@ describe('buildDailyFinanceTelegramReport online payments', () => {
   });
 
   it('says so when the day is not closed yet', async () => {
-    const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, {}, totals);
+    const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, linked, totals);
     expect((await build(client)).caption).toContain('📲 Онлайн-оплаты по 00:00, день не закрыт: 470 000 UZS (Click 470 000)');
+  });
+
+  it('has none of it for a club without a group and without saved payments, whatever groups of no club have', async () => {
+    vi.stubEnv('TELEGRAM_MAIN_CLUB_ID', 'club');
+    const held = { get_held_online_payments: { data: [{ service_id: 800, name: 'Uzum', payment_count: 1, total: 5_000 }], error: null } };
+    const withGroups = (payment_groups: unknown[]) => build(recordingClient({ id: 'club', name: 'Pixel' }, null, { ...payments, payment_groups }, held).client);
+    const [report, plain, other] = [await withGroups([]), await without(), await withGroups(linked.payment_groups)];
+    vi.unstubAllEnvs();
+    expect([report.caption, report.message]).toEqual([plain.caption, plain.message]);
+    // A club with a group is told of them.
+    expect(other.message).toContain('группа не привязана к клубу');
   });
 
   it('sends the report without the line when a read fails or the database is older', async () => {

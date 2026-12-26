@@ -62,6 +62,23 @@ export function targetChatId(clubId: string): string | null {
   return null;
 }
 
+/** One of the clubs' own Telegram groups: `clubId` when it is the report group of exactly one club, else null with what it is. */
+export type OwnGroup = { clubId: string } | { clubId: null; reason: 'not_a_report_group' | 'several_clubs' };
+
+/**
+ * What a chat is among the groups configured for the clubs, or null for any
+ * other chat. A report group that another club uses too, or whose club is not
+ * set, belongs to no single club: nobody can say whose figures it may see.
+ */
+export function ownGroupOf(chatId: number): OwnGroup | null {
+  const isChat = (envName: string) => process.env[envName]?.trim() === String(chatId);
+  const reports = TELEGRAM_REPORT_TARGET_ENV.filter(({ chatEnvName }) => isChat(chatEnvName));
+  const others = TELEGRAM_REPORT_TARGET_ENV.filter(({ key }) => isChat(STAFF_CHAT_ENV[key]) || isChat(OWNER_CHAT_ENV[key]));
+  if (reports.length === 0) return others.length === 0 ? null : { clubId: null, reason: 'not_a_report_group' };
+  const [clubId, ...more] = new Set([...reports, ...others].map(({ clubEnvName }) => process.env[clubEnvName]?.trim()));
+  return clubId && more.length === 0 ? { clubId } : { clubId: null, reason: 'several_clubs' };
+}
+
 /** Where a record's own announcement was posted (stored beside the record, user-writable under RLS). */
 export interface TelegramMessageCoordinates {
   telegram_chat_id: string | number | null;

@@ -89,3 +89,22 @@ the club's time zone, money through the shared formatters.
 
 `docs/modules/daily-cash.md`: new CASH-R61 onward, CASH-R02 (order of sections)
 and the header table; keep every other requirement, above all CASH-R54 to R60.
+
+## Only where the club has online payments (26 December 2026)
+
+The owner: "if nothing is added to algorithm club do not show calculate button?"
+
+- `loadOnlinePaymentsDay` says what the club has: `linked` (a payment group, its service known
+  or not), `history` (no group any more, saved payments), `none`. One small read
+  (`fetchOnlinePaymentsUse`), in the answer the card asks for anyway, behind the same checks.
+- Button: `linked`. Card with its days and hints: `linked` and `history`. `none`: neither, and
+  Terminal and Save are as before the feature.
+- Until a club's first answer nothing shows, in the skeleton neither: of the two ways the calmer
+  one, as no club ever sees a card or a button go away. The answer is then kept while the app is
+  open, so the wait is once per club. A first read that fails shows the card's error with Retry.
+- `POST` answers `no_group` without a linked group before it reads a payment; nothing is
+  counted, kept or sent.
+- The 08:00 report and the message about a closed day already had no line for such a club, but
+  the report could still warn of payments in groups no club is linked to: now it does not there.
+  Clubs with a group, `/payments` and the bot's private notices still do.
+- Requirements: CASH-R70 new; CASH-R02, R47, R54, R57, R69 and TG-R68 changed. No migration.

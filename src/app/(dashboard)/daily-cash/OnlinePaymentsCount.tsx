@@ -20,10 +20,13 @@ const REASONS: Record<(NothingCounted | CountRefused)['status'], { key: string; 
 /**
  * Under the Terminal field: the button that counts the day's online payments
  * into it, and what the count was made of. For checking only; nothing here is
- * saved before Save Entry (CASH-R54 to CASH-R59).
+ * saved before Save Entry (CASH-R54 to CASH-R59). Without `canCount` there is no
+ * button (CASH-R70); a count already in the form still says what it was made of.
  */
-export function OnlinePaymentsCount({ payments, disabled, onSelectDate }: {
+export function OnlinePaymentsCount({ payments, canCount, disabled, onSelectDate }: {
   payments: OnlinePaymentsCountState;
+  /** The club has a linked payment group. */
+  canCount: boolean;
   disabled: boolean;
   /** Opens another date in the form, as the calendar does. */
   onSelectDate: (date: string) => void;
@@ -35,21 +38,24 @@ export function OnlinePaymentsCount({ payments, disabled, onSelectDate }: {
   const { current, counting, nothing } = payments;
   const dayBefore = nothing && isDayBeforeRefusal(nothing) ? formatDateOnly(nothing.date, locale) : '';
   const shown: NotCounted | null = nothing && 'flags' in nothing ? nothing : current;
+  if (!canCount && !nothing && !current) return null;
 
   return (
     <div className="mt-2 space-y-1.5">
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={disabled}
-        loading={counting}
-        loadingLabel={t('counting')}
-        aria-label={t('countLabel')}
-        icon={<Calculator size={15} aria-hidden="true" />}
-        onClick={() => void payments.count()}
-      >
-        {t('count')}
-      </Button>
+      {canCount && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          loading={counting}
+          loadingLabel={t('counting')}
+          aria-label={t('countLabel')}
+          icon={<Calculator size={15} aria-hidden="true" />}
+          onClick={() => void payments.count()}
+        >
+          {t('count')}
+        </Button>
+      )}
       <div aria-live="polite" className="space-y-0.5 text-xs leading-5 text-gray-500 empty:hidden">
         {nothing && (
           <p className={REASONS[nothing.status].failed ? 'font-medium text-danger-600' : 'text-gray-700'}>

@@ -47,6 +47,14 @@ describe('parsePaymentsBotUpdate', () => {
       kind: 'payments', chatId: -100_500, messageId: 5, telegramUserId: 42, botName: 'hoggish_hisobchi_bot', text: '/payments@Hoggish_Hisobchi_Bot  1-25 декабря',
     });
     for (const text of ['/payment', '/paymentsx', 'payments', '/help']) expect(parse({ from: person, text }), text).toBeNull();
+    const anonymous = { from: { id: 1_087_968_824, is_bot: true, first_name: 'Group' }, sender_chat: group };
+    expect(parse({ ...anonymous, text: '/payments вчера' })).toMatchObject({ kind: 'payments', telegramUserId: null, text: '/payments вчера' });
+    // What else an anonymous administrator writes is no bot's message; a channel or another group is no administrator.
+    expect(parse({ ...anonymous, text: 'payment' })).toBeNull();
+    expect(parse({ ...anonymous, text: '/payments', edit_date: 9 }, 'edited_message')).toBeNull();
+    expect(parse({ ...anonymous, sender_chat: { id: -100_9, type: 'channel' }, text: '/payments' })).toBeNull();
+    // A bot's own words never start an answer.
+    expect(parse({ text: '/payments' })).toMatchObject({ kind: 'bot' });
     expect(parse({ from: person, text: '/payments', forward_origin: { type: 'user' } })).toBeNull();
     expect(parse({ from: person, text: '/payments', edit_date: 9 }, 'edited_message')).toBeNull();
   });

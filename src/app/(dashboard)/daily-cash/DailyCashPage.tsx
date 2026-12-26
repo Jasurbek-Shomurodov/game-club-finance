@@ -237,6 +237,9 @@ export default function DailyCashPage() {
   const { reset: resetCount } = onlinePayments;
   // The same payments to look at (CASH-R61): it writes nothing, and nothing in the form waits for it.
   const onlineDay = useOnlinePaymentsDay(canSeeOnlinePayments ? selectedClubId : null, date);
+  // A club that never had a payment group sees none of it; the button needs a group that is linked now (CASH-R70).
+  const showOnlinePayments = onlineDay.use !== null && onlineDay.use !== 'none';
+  const canCountPayments = onlineDay.use === 'linked';
   const loadDay = useCallback(async (isCurrent: () => boolean): Promise<DailyCashData> => {
     summarySequence.current++;
     if (!selectedClubId) {
@@ -604,7 +607,7 @@ export default function DailyCashPage() {
     return (
       <div className="space-y-4">
         {header}
-        <SkeletonStatus><DailyCashSkeleton showSummary={canSeeBarSales} showOnlinePayments={canSeeOnlinePayments} showMonth={canSeeMonth} /></SkeletonStatus>
+        <SkeletonStatus><DailyCashSkeleton showSummary={canSeeBarSales} showOnlinePayments={showOnlinePayments} showCount={canCountPayments} showMonth={canSeeMonth} /></SkeletonStatus>
       </div>
     );
   }
@@ -714,7 +717,7 @@ export default function DailyCashPage() {
               icon={card.icon}
               currency={tc('currency')}
             >
-              {card.key === 'terminal_income' && <OnlinePaymentsCount payments={onlinePayments} disabled={disabled} onSelectDate={(next) => void selectDate(next)} />}
+              {card.key === 'terminal_income' && <OnlinePaymentsCount payments={onlinePayments} canCount={canCountPayments} disabled={disabled} onSelectDate={(next) => void selectDate(next)} />}
             </PaymentField>
           ))}
         </div>
@@ -780,7 +783,7 @@ export default function DailyCashPage() {
       )}
 
       {/* The day's online payments, for checking Terminal; a failed form load leaves its Terminal unknown. */}
-      {canSeeOnlinePayments && selectedClubId && (
+      {showOnlinePayments && selectedClubId && (
         <OnlinePaymentsCard
           clubId={selectedClubId}
           date={form.date}

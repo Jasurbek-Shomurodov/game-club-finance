@@ -24,7 +24,7 @@ const MESSAGES = { en, ru, uz };
 const DATE = '2026-12-25';
 const service = (name: string, count: number, total: number, firstDate: string | null = '2026-12-01') => ({ name, count, total, firstDate });
 const DAY: OnlinePaymentsDay = {
-  date: DATE, range: { from: '2026-12-24T19:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 4, total: 616_000,
+  use: 'linked', date: DATE, range: { from: '2026-12-24T19:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 4, total: 616_000,
   services: [service('Click', 3, 470_000), service('Payme', 1, 146_000), service('Beepul', 0, 0, null)], flags: 0, unapproved: [], waitingFor: null, next: null,
 };
 
@@ -34,7 +34,7 @@ function text(node: ReactNode, locale: keyof typeof MESSAGES = 'en') {
   return html.replaceAll(/<roll-chars.*?<\/roll-chars>/g, '').replaceAll(/<[^>]+>/g, '|').replaceAll(/\|+/g, '|').replaceAll(/[\u00a0\u202f]/g, ' ');
 }
 function card(day: Partial<OnlinePaymentsDay> | null = {}, { terminal = null as number | null, error = false, owner = true, month = true, locale = 'en' as keyof typeof MESSAGES } = {}) {
-  const payments: OnlinePaymentsDayState = { day: day && { ...DAY, ...day }, error, refreshing: false, refresh: async () => undefined };
+  const payments: OnlinePaymentsDayState = { day: day && { ...DAY, ...day }, use: 'linked', error, refreshing: false, refresh: async () => undefined };
   return text(<OnlinePaymentsCard clubId="club" date={DATE} today={DATE} payments={payments} terminal={terminal} showPayments={owner} showMonth={month} onSelectDate={() => undefined} />, locale);
 }
 
@@ -205,6 +205,40 @@ describe('useOnlinePaymentsDay', () => {
     expect(result.current).toMatchObject({ day: null, error: true });
     act(() => { void result.current.refresh(); });
     expect(result.current).toMatchObject({ day: null, error: false });
+  });
+
+  it('knows what the club has only once the server said it, and then on every day and visit', async () => {
+    const { result, show } = start('new');
+    expect(result.current.use).toBeNull();
+    await act(async () => requests[0].resolve({ ...DAY, use: 'none' }));
+    expect(result.current.use).toBe('none');
+    // Another club is not known by it.
+    show('second', DATE);
+    expect(result.current.use).toBeNull();
+    await act(async () => requests[1].resolve(DAY));
+    expect(result.current.use).toBe('linked');
+    // Another day, also when it cannot be read; and the page opened again.
+    show('second', '2026-12-24');
+    expect(result.current).toMatchObject({ use: 'linked', day: null });
+    await act(async () => requests[2].reject(new Error('down')));
+    expect(result.current).toMatchObject({ use: 'linked', day: null, error: true });
+    unmount?.();
+    expect(start('new').result.current.use).toBe('none');
+    // A group was linked meanwhile.
+    await act(async () => requests[3].resolve(DAY));
+    unmount?.();
+    expect(start('new').result.current.use).toBe('linked');
+  });
+
+  it('says that it could not read what the club has, until it can', async () => {
+    const { result } = start('unread');
+    await act(async () => requests[0].reject(new Error('down')));
+    expect(result.current).toMatchObject({ use: 'failed', error: true });
+    act(() => { void result.current.refresh(); });
+    // The card stays while it tries again.
+    expect(result.current).toMatchObject({ use: 'failed', error: false });
+    await act(async () => requests[1].resolve({ ...DAY, use: 'none' }));
+    expect(result.current).toMatchObject({ use: 'none', error: false });
   });
 
   it('reads again when the page is looked at and after a save, keeping the figures meanwhile, and nothing without a club', async () => {
