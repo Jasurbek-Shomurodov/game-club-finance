@@ -1,21 +1,24 @@
 # Payments bot runbook
 
 Read this before changing or operating the payments bot
-(`docs/plans/click-payments-bot.md`): `@hoggish_hisobchi_bot`, a separate
-Telegram bot that reads the groups where payment services' own bots (Click,
+(`docs/plans/click-payments-bot.md`, `docs/plans/payments-bot-one-bot.md`):
+`@hoggish_hisobchi_bot`, a Telegram bot that reads the groups where payment services' own bots (Click,
 Payme, Beepul and others) announce payments, so the owner can compare a day's
 online payments with what the club recorded. The totals are for checking only:
 they are never income, profit or a till.
 
-The bot never sends anything. What its admin is told goes to their private chat
-with the owner money bot (`docs/runbooks/owner-money-bot.md`).
+The bot never sends anything to a group. It writes only to its admin, in their
+private chat with it: the answers to their commands there, the result of `/start`
+in a group and the notices about new services. The owner money bot
+(`docs/runbooks/owner-money-bot.md`) is another bot, which is off, and is not
+needed for any of this.
 
 ## Pieces
 
 | Piece | Where |
 |---|---|
 | Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
-| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (new services), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
+| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, new services), `privateChat.ts` (the admin's private commands), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
 | Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`) and the 08:00 report (`onlinePaymentsLines.ts`) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
 | Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at` |
@@ -29,12 +32,17 @@ enters the values himself; agents never type or print them.
 - `TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET`: a random string of 16 to 256
   characters from `A–Z`, `a–z`, `0–9`, `_` and `-`, not the owner bot's.
 - `TELEGRAM_PAYMENTS_ADMIN_USER_ID`: the Telegram user id of the one person who
-  may link groups. That account must be linked to an owner of the club in
-  Settings → Telegram. Unset or malformed: nobody can link, payments still save.
+  may link groups and whom the bot answers in private. That account must be
+  linked to an owner of the club in Settings → Telegram. Unset or malformed:
+  nobody can link or gets an answer, payments still save.
+- `TELEGRAM_PAYMENTS_BOT_TOKEN`: the token BotFather gives for this bot. The app
+  sends the private messages with it, and the webhook script reads it on the
+  owner's Mac. Without it nothing is sent (the log says so), payments still save
+  and groups are still linked.
 
-`TELEGRAM_PAYMENTS_BOT_TOKEN` is read only by the script, on the owner's Mac;
-the app does not use it. `TELEGRAM_OWNER_BOT_TOKEN` must be set for the private
-answers. There are no chat ids, sender ids or per-service variables.
+There are no chat ids, sender ids or per-service variables.
+`NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME` stays unset: Settings → Telegram then
+names this bot (`PAYMENTS_BOT_USERNAME` in `config.ts`).
 
 ## Setting up
 
@@ -50,13 +58,34 @@ answers. There are no chat ids, sender ids or per-service variables.
    knows the bot's name can otherwise add it to a group of their own, and what
    bots write there would be stored. It stays in the groups it is in. Turn it on
    for a moment to add another payment group, and off again.
-4. Ship the code with migrations 238 to 240 and the two variables, then register:
+4. Ship the code with migrations 238 to 240 and the three variables, then register:
    `npm run payments-bot:webhook -- set`, and check with `-- info`. `set`
    refuses to replace another address without `--replace`; `--url <https url>`
    registers another one and `--drop-pending` discards what Telegram still
    holds. The script reads the token and secret from the shell or `.env.local`
    and never prints them.
-5. In each group write `/start@hoggish_hisobchi_bot <club> <source>`.
+5. The admin opens Settings → Telegram in the app, takes a code and sends
+   `/link <code>` to the bot in private, once. A bot cannot write first, so until
+   then nothing reaches them; notices about new services wait for it.
+6. In each group write `/start@hoggish_hisobchi_bot <club> <source>`. The answer
+   comes in private.
+
+## The private chat
+
+Only `TELEGRAM_PAYMENTS_ADMIN_USER_ID` is answered; anyone else gets silence, also
+an owner who takes a code in Settings. Which clubs are shown comes from the linked
+app account, checked by the same database functions as the owner money bot's.
+
+| Message | Answer |
+|---|---|
+| `/payments [club] [source] [period]` | The totals (below) |
+| `/link <code>`, `/start <code>` | Links the account with a code from Settings; 5 wrong codes in 15 minutes at most |
+| `/start`, `/help`, any other text | The short help, or how to link while the account is not linked |
+
+Each may carry the bot's name (`/payments@hoggish_hisobchi_bot`); one with another
+bot's name is ignored, and so are photos, stickers, edited messages and button
+presses. `/start square click` belongs in the group: in private, more than
+one word after `/start` gets the short help, and one word is read as a code.
 
 ## Linking a group
 
@@ -137,7 +166,7 @@ totals shown can differ by the payments of that night.
 
 ## Asking about a period
 
-`/payments` in the owner bot takes a period, a club and a source in any order:
+`/payments` in the bot's private chat takes a period, a club and a source in any order:
 `/payments 02.12`, `/payments 1-25 декабря`, `/payments square декабрь`, `/payments click
 2 месяца`, `/payments вчера`. Russian, Uzbek and English are read. A date without a
 year is the most recent one; "2 месяца" is this month and the last one, up to now.
@@ -221,7 +250,14 @@ are deleted afterwards.
   id; Telegram sends the update again and holds back the ones after it.
 - **A wrong command** never stops the bot: the group sees nothing, the admin gets
   one private answer with an example. `update not read` or `command not handled`
-  in the log names the error only; the command can be written again.
+  in the log names the error only; the command can be written again. In private:
+  `private message not handled`, and a short "try again" answer. A failed
+  `/payments` read is logged as `[telegram/owner-bot]`: both bots share that code.
+- **The bot is silent in private**: the writer is not
+  `TELEGRAM_PAYMENTS_ADMIN_USER_ID`, or the log has `private message not answered`
+  (no `TELEGRAM_PAYMENTS_BOT_TOKEN`) or `answer not sent` with Telegram's reason
+  (`403` or `chat not found`: they have not pressed Start in the chat, or blocked the
+  bot). Groups are linked and payments saved all the same.
 - **No payments at all**: `-- info` shows the address and Telegram's last error.
   Then check that the bot is an admin and Bot-to-Bot mode is on.
 - **"Сообщений на проверку"**: the log line `[telegram/payments-bot] message to

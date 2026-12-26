@@ -8,11 +8,34 @@ import type { BotMessage } from './update';
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
 
-/** A private message to the payments admin through the owner bot; the payments bot itself never sends. */
-export async function sendToAdmin(telegramUserId: number, text: string, deadlineAt: number): Promise<void> {
-  const botToken = process.env.TELEGRAM_OWNER_BOT_TOKEN;
-  if (!botToken) throw new Error('TELEGRAM_OWNER_BOT_TOKEN is not set');
+/** A database error's code only: its message and details can quote the row. */
+export function errorCode(error: unknown): string {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
+  if (typeof code === 'string' && code) return code;
+  return error instanceof Error ? error.name : 'unknown';
+}
+
+/** A message to the payments admin's private chat, the only place the payments bot writes to. */
+async function sendToAdmin(telegramUserId: number, text: string, deadlineAt: number): Promise<void> {
+  const botToken = process.env.TELEGRAM_PAYMENTS_BOT_TOKEN;
+  if (!botToken) throw new Error('TELEGRAM_PAYMENTS_BOT_TOKEN is not set');
   await sendTelegramMessage({ botToken, chatId: String(telegramUserId), text, maxAttempts: 2, timeoutMs: 5_000, deadlineAt });
+}
+
+/**
+ * An answer to the admin; false when it was not sent, which is only logged (a
+ * chat never opened, for one): what the command did is already saved, and
+ * Telegram must not send the update again for it.
+ */
+export async function answerInPrivate(telegramUserId: number, text: string, deadlineAt: number): Promise<boolean> {
+  try {
+    await sendToAdmin(telegramUserId, text, deadlineAt);
+    return true;
+  } catch (error) {
+    // TelegramSendError messages never contain the token (boundedDescription).
+    console.error('[telegram/payments-bot] answer not sent:', describe(error));
+    return false;
+  }
 }
 
 /** A row of `payments_bot_claim_service_notices` (238): with a chat id, the bot that became that group's awaited source. */
@@ -29,14 +52,16 @@ interface ServiceNotice {
  * Tells the admin once about each payment service seen for the first time,
  * with the command that makes it count, and once which bot became the source
  * a group was waiting for: a bot is chosen by a word in its name, so a person
- * has to see which one it was. `notice_due` of both tables is the outbox: a row is claimed before sending and given back only when Telegram
- * certainly did not post the message; the next update from any group then
- * sends it. Runs after the message is saved and never throws.
+ * has to see which one it was. `notice_due` of both tables is the outbox: a
+ * row is claimed before sending and given back only when Telegram certainly
+ * did not post the message, also because the admin has not opened the chat
+ * yet; the next update from any group then sends it. Runs after the message is
+ * saved and never throws.
  */
 export async function tellAdminAboutNewServices(db: SupabaseClient, message: BotMessage, deadlineAt: number): Promise<void> {
   const admin = paymentsAdminUserId();
   // Nobody to tell: leave the rows for when there is.
-  if (admin === null || !process.env.TELEGRAM_OWNER_BOT_TOKEN) return;
+  if (admin === null || !process.env.TELEGRAM_PAYMENTS_BOT_TOKEN) return;
   try {
     const { data, error } = await db.rpc('payments_bot_claim_service_notices');
     if (error) throw new Error(`claim failed ${error.code ?? ''}`.trim());
@@ -53,7 +78,7 @@ export async function tellAdminAboutNewServices(db: SupabaseClient, message: Bot
           : newServiceText(service.name, title, clubs), deadlineAt);
       } catch (sendError) {
         console.error('[telegram/payments-bot] service notice not sent:', service.service_id, describe(sendError));
-        if (sendError instanceof TelegramSendError && sendError.retryable && !sendError.requiresManualReview) {
+        if (sendError instanceof TelegramSendError && !sendError.requiresManualReview) {
           await db.rpc('payments_bot_release_service_notice', { p_service_id: service.service_id, p_chat_id: service.telegram_chat_id });
         }
       }

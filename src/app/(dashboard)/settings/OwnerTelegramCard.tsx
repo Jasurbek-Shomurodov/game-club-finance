@@ -22,7 +22,7 @@ import { SettingsSection } from './SettingsSection';
 export type OwnerTelegramBusy = 'code' | 'check' | 'unlink' | null;
 
 export interface OwnerTelegramCardProps {
-  /** The owner bot's username, without "@". */
+  /** The bot's username, without "@". */
   botUsername: string;
   status: 'loading' | 'error' | 'ready';
   link: OwnerTelegramLink | null;
@@ -60,8 +60,8 @@ export function OwnerTelegramCardSkeleton() {
 }
 
 /**
- * Settings → Telegram: links the signed-in owner to the owner money bot with a
- * one-time code (docs/plans/owner-money-bot.md, slice 1), or shows the linked
+ * Settings → Telegram: links the signed-in owner's Telegram account to the bot
+ * with a one-time code (docs/plans/payments-bot-one-bot.md), or shows the linked
  * account with a way to unlink it.
  */
 export function OwnerTelegramCard({

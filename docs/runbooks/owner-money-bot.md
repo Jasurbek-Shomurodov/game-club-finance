@@ -5,6 +5,13 @@ Read this before changing or operating the owner money bot
 club owners in private chats. It is not the club-group bot of
 `docs/runbooks/telegram-report.md` and never posts to a group.
 
+It is off: none of its variables is set. `/payments` and linking a Telegram account
+work without it, in the payments bot's private chat
+(`docs/runbooks/payments-bot.md`), which shares the link, its codes and the
+`/payments` code with it. Without `TELEGRAM_OWNER_BOT_TOKEN` the webhook answers
+503 and there is no morning message; the payments bot's token is never used
+instead.
+
 ## Pieces
 
 | Piece | Where |
@@ -14,7 +21,7 @@ club owners in private chats. It is not the club-group bot of
 | Reads | `src/lib/usecases/ownerBot.ts` (`loadOwnerBotDayRows`: the club's payment methods, then the day's four ledgers through `fetchOwnerBotDayLedgers` in `src/lib/repositories/periodLedgers.ts`) and `src/lib/repositories/ownerBot.ts` (the link, the owned clubs, a club's linked owners), on the service client; the bot's RPC writes stay in `actions.ts`, `accounts.ts` (linking) and `morning.ts` (claims) |
 | Morning send | `src/app/api/cron/daily-finance-report/route.ts` calls `sendOwnerBotMorningMessages` after a club's scheduled report is delivered |
 | Database | Migration 190 (links, one-time codes, handovers, `owner_bot_redeem_link_code`, `owner_bot_owner_clubs`), 191 (`owner_bot_link_throttle`, `owner_bot_redeem_link_code_limited`), 192 (`owner_bot_pending_actions` and the acting-as-owner wrappers `owner_bot_open_day`, `owner_bot_pending`, `owner_bot_choose`, `owner_bot_confirm`, `owner_bot_undo`) and 193 (`owner_money_handovers.group_id`, `owner_bot_steps`, `owner_bot_day_messages` and `owner_bot_today`, `owner_bot_button`, `owner_bot_pick`, `owner_bot_ask_amount`, `owner_bot_prompt_sent`, `owner_bot_answer_amount`, `owner_bot_confirm_any`, `owner_bot_undo_any`, plus the morning functions), and 202 (a collection undone in the app also undoes its bot mark). The webhook calls only the 193 wrappers; they call the 192 ones for one Game Club method |
-| Linking in the app | Settings → Telegram (owners only), shown when `NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME` is set |
+| Linking in the app | Settings → Telegram (owners only). It names this bot when `NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME` is set, else the payments bot |
 
 ## Configuration
 
@@ -29,7 +36,9 @@ or print them.
   `openssl rand -hex 32`). Telegram sends it back in the
   `X-Telegram-Bot-Api-Secret-Token` header of every webhook call.
 - `NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME`: the bot's username without `@`;
-  it shows the Settings card. A build-time value, so redeploy after setting it.
+  the Settings card then names this bot instead of the payments bot. Its text
+  (`settings.ownerTelegram`) is written for the payments bot, so change it in the
+  same release. A build-time value, so redeploy after setting it.
 
 `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_URL` are already set for
 the app. Redeploy after changing any of them.

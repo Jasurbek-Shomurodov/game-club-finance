@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/service';
 import { handleLinkCommand } from '@/lib/telegram/paymentsBot/link';
-import { sendToAdmin, tellAdminAboutNewServices } from '@/lib/telegram/paymentsBot/notices';
+import { answerInPrivate, errorCode, tellAdminAboutNewServices } from '@/lib/telegram/paymentsBot/notices';
+import { answerPrivateMessage } from '@/lib/telegram/paymentsBot/privateChat';
 import { migrateGroup, saveBotMessage } from '@/lib/telegram/paymentsBot/save';
 import { paymentsAdminUserId } from '@/lib/telegram/paymentsBot/config';
 import { linkFailedText } from '@/lib/telegram/paymentsBot/texts';
@@ -10,17 +11,16 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
 
 /**
  * Webhook of the payments bot (docs/plans/click-payments-bot.md,
- * docs/runbooks/payments-bot.md). The bot only reads: it saves the payments
- * that payment services' bots announce in their groups, and links a group to
- * a club on `/start <club>`. It never sends anything itself, so this route
- * does not read its token; what the admin is told goes to their private chat
- * with the owner bot, never to the group.
+ * docs/runbooks/payments-bot.md). In the groups the bot only reads: it saves
+ * the payments that payment services' bots announce there, and links a group to
+ * a club on `/start <club>`. It writes only to its admin's private chat, where
+ * it also answers `/payments` (`paymentsBot/privateChat.ts`), never to a group.
  *
  * Telegram resends an update until it gets a 2xx, and holds back the ones after
  * it. Only a service's message or a group's new id that the database could not
  * save is answered 500, to be sent again. Everything else is answered 200: what
  * the bot does not act on, what it cannot read, and a command that failed,
- * which the admin is asked to write again.
+ * in a group or in private, which the admin is asked to write again.
  */
 
 export const dynamic = 'force-dynamic';
@@ -38,13 +38,6 @@ function json(body: unknown, status = 200) {
 
 const handled = () => json({ ok: true });
 const notConfigured = () => json({ ok: false, error: 'The payments bot is not configured' }, 503);
-
-/** A database error's code only: its message and details can quote the row. */
-function errorCode(error: unknown): string {
-  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
-  if (typeof code === 'string' && code) return code;
-  return error instanceof Error ? error.name : 'unknown';
-}
 
 export async function POST(request: Request) {
   const deadlineAt = Date.now() + SEND_DEADLINE_MS;
@@ -73,7 +66,10 @@ export async function POST(request: Request) {
     console.error('[telegram/payments-bot] update not read:', errorCode(error));
     return handled();
   }
-  if (!update) return handled();
+  if (!update) {
+    await answerPrivateMessage(supabase, body, deadlineAt);
+    return handled();
+  }
   if (update.kind === 'link') {
     await answerLinkCommand(supabase, update, deadlineAt);
     return handled();
@@ -111,14 +107,4 @@ async function answerLinkCommand(supabase: SupabaseClient, command: LinkCommand,
     answer = command.telegramUserId === paymentsAdminUserId() ? linkFailedText() : null;
   }
   if (answer) await answerInPrivate(command.telegramUserId, answer, deadlineAt);
-}
-
-/** The link is already saved, so a failed answer is only logged: Telegram must not send the command again for it. */
-async function answerInPrivate(telegramUserId: number, text: string, deadlineAt: number): Promise<void> {
-  try {
-    await sendToAdmin(telegramUserId, text, deadlineAt);
-  } catch (error) {
-    // TelegramSendError messages never contain the token (boundedDescription).
-    console.error('[telegram/payments-bot] answer not sent:', error instanceof Error ? error.message : 'unknown');
-  }
 }

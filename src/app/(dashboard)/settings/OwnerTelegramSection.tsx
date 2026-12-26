@@ -16,10 +16,10 @@ import { OWNER_BOT_USERNAME, ownsAnyClub } from '@/lib/ownerTelegramLink';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { OwnerTelegramCard, type OwnerTelegramBusy } from './OwnerTelegramCard';
 
-/** Settings → Telegram, for owners of any club once the owner bot is configured. */
+/** Settings → Telegram, for owners of any club. */
 export function OwnerTelegramSection() {
   const { account, memberships } = useClub();
-  if (!OWNER_BOT_USERNAME || !account.userId || !ownsAnyClub(memberships)) return null;
+  if (!account.userId || !ownsAnyClub(memberships)) return null;
   return <OwnerTelegramLinkCard botUsername={OWNER_BOT_USERNAME} userId={account.userId} />;
 }
 

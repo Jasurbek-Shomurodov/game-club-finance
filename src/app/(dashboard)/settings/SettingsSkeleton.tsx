@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
-import { OWNER_BOT_USERNAME } from '@/lib/ownerTelegramLink';
 import { cn } from '@/lib/utils';
 import { OwnerTelegramCardSkeleton } from './OwnerTelegramCard';
 
@@ -34,9 +33,8 @@ function SettingRowsSkeleton({ rows, stacked = [] }: { rows: number; stacked?: n
 }
 
 /**
- * Settings while the route loads: the account card, the owner bot link (once
- * the bot is set up), the selected club's settings, the club cards and the
- * expense presets. Keep it in step with SettingsPageClient.
+ * Settings while the route loads: the account card, the Telegram link, the
+ * selected club's settings, the club cards and the expense presets. Keep it in step with SettingsPageClient.
  */
 export function SettingsSkeleton() {
   return (
@@ -51,7 +49,7 @@ export function SettingsSkeleton() {
         </div>
         <Skeleton className="h-10 w-28 rounded-lg bg-gray-100" />
       </SkeletonCard>
-      {OWNER_BOT_USERNAME && <OwnerTelegramCardSkeleton />}
+      <OwnerTelegramCardSkeleton />
       {/* Club details and payment methods put their control under the label. */}
       <SectionSkeleton><SettingRowsSkeleton rows={4} stacked={[0, 2]} /></SectionSkeleton>
       <SectionSkeleton>

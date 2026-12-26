@@ -1759,8 +1759,8 @@
     },
     "ownerTelegram": {
       "title": "Telegram",
-      "rowTitle": "Klub egasi boti",
-      "help": "{bot} har bir klubingizning kunlik pulini shaxsiy chatga yuboradi, siz esa u qayerga ketganini belgilaysiz. Bu akkauntni bir marta bog‘lang.",
+      "rowTitle": "Onlayn to‘lovlar boti",
+      "help": "{bot} klublaringizning onlayn to‘lovlarini shaxsiy chatda ko‘rsatadi va faqat o‘zi sozlangan klub egasiga javob beradi. Bu akkauntni bir marta bog‘lang.",
       "getCode": "Bog‘lash kodini olish",
       "newCode": "Yangi kod olish",
       "sendCommand": "Ushbu xabarni Telegramda {bot} ga yuboring:",
@@ -1775,7 +1775,7 @@
       "linked": "Telegram bog‘landi",
       "unlink": "Uzish",
       "unlinkTitle": "Telegram uzilsinmi?",
-      "unlinkDescription": "Klub egasi boti sizga xabar yubormaydi va uning tugmalari siz uchun ishlamaydi. Istalgan vaqtda qayta bog‘lashingiz mumkin.",
+      "unlinkDescription": "Bot sizga onlayn to‘lovlarni ko‘rsatmaydi va siz to‘lov guruhlarini bog‘lay olmaysiz. Akkauntni istalgan vaqtda qayta bog‘lashingiz mumkin.",
       "unlinked": "Telegram uzildi",
       "loadError": "Telegram bog‘lanishini yuklab bo‘lmadi.",
       "saveError": "Saqlab bo‘lmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring."

@@ -36,8 +36,8 @@ function render(props: Partial<OwnerTelegramCardProps> = {}) {
 describe('OwnerTelegramCard', () => {
   it('offers a link code when the account is not linked', () => {
     const html = render();
-    expect(html).toContain('Owner bot');
-    expect(html).toContain('@PixelOwnerBot sends you');
+    expect(html).toContain('Payments bot');
+    expect(html).toContain('@PixelOwnerBot answers about your clubs’ online payments');
     expect(html).toContain('Get link code');
     expect(html).not.toContain('/link');
     expect(html).not.toContain('Unlink');
@@ -75,7 +75,7 @@ describe('OwnerTelegramCard', () => {
   it('shows a skeleton while loading and a retry after a failed load', () => {
     const loading = render({ status: 'loading' });
     expect(loading).toContain('class="skeleton ');
-    expect(loading).not.toContain('Owner bot');
+    expect(loading).not.toContain('Payments bot');
     const failed = render({ status: 'error' });
     expect(failed).toContain(messages.settings.ownerTelegram.loadError);
     expect(failed).not.toContain('Get link code');

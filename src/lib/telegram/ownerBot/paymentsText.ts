@@ -6,7 +6,8 @@ import { lines } from '../messageParts';
 import { allServicesLine, dayEndText, mixedNumbersLines, newServiceLines, serviceTotalLine } from '../onlinePaymentsLines';
 
 /**
- * The owner bot's /payments messages (docs/plans/click-payments-bot.md).
+ * The /payments messages of the payments bot and the owner bot
+ * (docs/plans/click-payments-bot.md).
  * Russian, every line starts with an emoji, plain text. A service without
  * payments has "нет данных", never 0. The answer for a period is in
  * paymentsPeriodText.ts.

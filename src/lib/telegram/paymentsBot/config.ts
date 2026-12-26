@@ -1,4 +1,4 @@
-/** The payments bot's own username, for "/start@name" in a group with several bots. */
+/** The payments bot's own username: for "/start@name" among several bots, and in Settings → Telegram (browser code, so nothing server-only here). */
 export const PAYMENTS_BOT_USERNAME = 'hoggish_hisobchi_bot';
 
 /** The one person who may link a group to a club; null (nobody may) when unset or not a Telegram user id. */

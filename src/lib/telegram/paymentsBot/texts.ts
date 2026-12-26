@@ -1,10 +1,12 @@
 import { clubCommands, type NamedClub } from '../clubWords';
 import { lines } from '../messageParts';
+import { PAYMENTS_COMMANDS } from '../ownerBot/texts';
 import { russianCount } from '../russianCount';
+import { PAYMENTS_BOT_USERNAME } from './config';
 import type { LinkRefusal, LinkStatus } from './link';
 
 /**
- * What the payments admin is told, in their private chat with the owner bot.
+ * What the payments admin is told, in their private chat with the payments bot.
  * Russian, every line starts with an emoji, plain text (sent without a parse
  * mode, so names and words need no escaping).
  */
@@ -14,6 +16,20 @@ const named = (services: readonly string[]) => services.map((name) => `«${name}
 const EXAMPLE_SOURCE = 'click';
 /** A bot as a person can check it: its name can be anything, its username is its own. */
 const botName = ({ name, username }: { name: string; username: string | null }) => `«${name}»${username ? ` (@${username})` : ''}`;
+
+const PRIVATE_COMMANDS = [
+  ...PAYMENTS_COMMANDS,
+  `🔗 Привязать группу: напишите в ней /start@${PAYMENTS_BOT_USERNAME}, клуб и источник, например ${EXAMPLE_SOURCE}`,
+];
+
+/** The answer to /start, /help and anything that is no command, once the account is linked. */
+export function privateHelpText(): string {
+  return lines('👋 Я считаю онлайн-оплаты из групп платёжных сервисов.', ...PRIVATE_COMMANDS);
+}
+
+export function accountLinkedText(): string {
+  return lines('✅ Telegram подключён.', ...PRIVATE_COMMANDS);
+}
 
 export function linkedGroupText(status: LinkStatus, { title, club, previousClub, source, bot, countedPayments }: {
   title: string | null;

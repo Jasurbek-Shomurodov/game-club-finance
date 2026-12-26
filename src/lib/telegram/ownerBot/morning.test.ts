@@ -57,8 +57,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe('sendOwnerBotMorningMessages', () => {
-  it('does nothing while the owner bot is not configured', async () => {
+  it('does nothing while the owner bot is not configured, also when the payments bot is', async () => {
     vi.stubEnv('TELEGRAM_OWNER_BOT_TOKEN', '');
+    vi.stubEnv('TELEGRAM_PAYMENTS_BOT_TOKEN', 'payments-token');
     const { supabase, rpcCalls } = setup();
     expect(await run(supabase)).toEqual({ skipped: true, sent: 0, alreadySent: 0, failed: 0 });
     expect(rpcCalls).toEqual([]);

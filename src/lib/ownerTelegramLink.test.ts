@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ownerBotLinkCommand, ownerBotUrl, ownerBotUsername, ownsAnyClub, telegramAccountName } from './ownerTelegramLink';
 
 describe('ownerBotUsername', () => {
@@ -15,6 +15,21 @@ describe('ownerBotUsername', () => {
     expect(ownerBotUsername('pixel bot')).toBeNull();
     expect(ownerBotUsername('https://t.me/pixel_bot')).toBeNull();
     expect(ownerBotUsername('a'.repeat(33))).toBeNull();
+  });
+});
+
+describe('OWNER_BOT_USERNAME', () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
+  const inBuild = async (name: string) => {
+    vi.stubEnv('NEXT_PUBLIC_TELEGRAM_OWNER_BOT_USERNAME', name);
+    vi.resetModules();
+    return (await import('./ownerTelegramLink')).OWNER_BOT_USERNAME;
+  };
+
+  it('is the owner bot of the build, or the payments bot without one', async () => {
+    expect(await inBuild('@PixelOwnerBot')).toBe('PixelOwnerBot');
+    expect(await inBuild('')).toBe('hoggish_hisobchi_bot');
+    expect(await inBuild('not a name')).toBe('hoggish_hisobchi_bot');
   });
 });
 

@@ -19,8 +19,8 @@ const COMMANDS = [
   '🏢 /clubs — ваши клубы',
 ];
 
-/** Listed in the help only, so the other texts stay as they are. */
-const PAYMENTS_COMMANDS = [
+/** Listed in the help only, so the other texts stay as they are; the payments bot's own help has them too. */
+export const PAYMENTS_COMMANDS = [
   '📲 /payments — онлайн-оплаты, для сверки',
   '🗓 За период: /payments вчера, /payments 02.12, /payments 01.12-25.12, /payments декабрь, /payments 2 месяца',
 ];

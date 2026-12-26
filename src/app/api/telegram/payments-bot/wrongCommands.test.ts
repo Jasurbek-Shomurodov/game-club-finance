@@ -62,7 +62,7 @@ const call = async (body: unknown) => (await POST(new Request('https://example.t
 /** Every message sent, all of them to the admin's own chat: the group never sees one. */
 function answers(): string[] {
   const sent = mocks.sendTelegramMessage.mock.calls.map(([options]) => options);
-  expect(sent.every(({ chatId, botToken }) => chatId === String(ADMIN) && botToken === 'owner-token')).toBe(true);
+  expect(sent.every(({ chatId, botToken }) => chatId === String(ADMIN) && botToken === 'payments-token')).toBe(true);
   return sent.map(({ text }) => text);
 }
 
@@ -71,7 +71,7 @@ beforeEach(() => {
   mocks.sendTelegramMessage.mockReset().mockResolvedValue({ ok: true, result: { message_id: 1 } });
   vi.stubEnv('TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET', SECRET);
   vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', String(ADMIN));
-  vi.stubEnv('TELEGRAM_OWNER_BOT_TOKEN', 'owner-token');
+  vi.stubEnv('TELEGRAM_PAYMENTS_BOT_TOKEN', 'payments-token');
   logged = [];
   for (const level of ['error', 'warn'] as const) vi.spyOn(console, level).mockImplementation((...args) => { logged.push(args.join(' ')); });
 });

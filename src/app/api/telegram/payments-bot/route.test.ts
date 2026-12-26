@@ -52,7 +52,7 @@ beforeEach(() => {
   vi.stubEnv('TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET', SECRET);
   vi.stubEnv('TELEGRAM_PAYMENTS_ADMIN_USER_ID', String(ADMIN));
   vi.stubEnv('TELEGRAM_OWNER_BOT_TOKEN', 'owner-token');
-  vi.stubEnv('TELEGRAM_PAYMENTS_BOT_TOKEN', '');
+  vi.stubEnv('TELEGRAM_PAYMENTS_BOT_TOKEN', 'payments-token');
   mocks.sendTelegramMessage.mockResolvedValue({ ok: true, result: { message_id: 1 } });
   logged = [];
   for (const level of ['error', 'warn'] as const) vi.spyOn(console, level).mockImplementation((...args) => { logged.push(args.join(' ')); });
@@ -115,12 +115,12 @@ describe('POST /api/telegram/payments-bot', () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it('links a group and answers the admin in private, through the owner bot', async () => {
+  it('links a group and answers the admin in private, by the payments bot itself', async () => {
     const { rpcCalls } = database();
     const command = update({ from: { id: ADMIN, is_bot: false }, text: '/start square click' });
     expect((await call(command)).status).toBe(200);
     expect(rpcCalls.map(({ name }) => name)).toContain('payments_bot_link_group');
-    expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ botToken: 'owner-token', chatId: String(ADMIN), text: expect.stringContaining('Square') }));
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledWith(expect.objectContaining({ botToken: 'payments-token', chatId: String(ADMIN), text: expect.stringContaining('Square') }));
 
     mocks.sendTelegramMessage.mockRejectedValueOnce(new Error('blocked'));
     expect((await call(command)).status).toBe(200);
@@ -144,6 +144,10 @@ describe('POST /api/telegram/payments-bot', () => {
     mocks.sendTelegramMessage.mockRejectedValueOnce(new TelegramSendError('busy', [], true));
     expect((await call(update({ text: CLICK_MESSAGE }))).status).toBe(200);
     expect(released()).toBe(1);
+    // The chat was never opened: nothing was posted, and the notice waits for it.
+    mocks.sendTelegramMessage.mockRejectedValueOnce(new TelegramSendError('Forbidden', [], false));
+    expect((await call(update({ text: CLICK_MESSAGE }))).status).toBe(200);
+    expect(released()).toBe(2);
   });
 
   it('tells the admin which bot became the source a group was waiting for, and gives the notice back by its group', async () => {

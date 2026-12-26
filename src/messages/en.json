@@ -1759,8 +1759,8 @@
     },
     "ownerTelegram": {
       "title": "Telegram",
-      "rowTitle": "Owner bot",
-      "help": "{bot} sends you the day’s money of each club you own in a private chat, and you mark where it went. Link this account once.",
+      "rowTitle": "Payments bot",
+      "help": "{bot} answers about your clubs’ online payments in a private chat, and only to the owner set up for it. Link this account once.",
       "getCode": "Get link code",
       "newCode": "Get a new code",
       "sendCommand": "Send this message to {bot} in Telegram:",
@@ -1775,7 +1775,7 @@
       "linked": "Telegram linked",
       "unlink": "Unlink",
       "unlinkTitle": "Unlink Telegram?",
-      "unlinkDescription": "The owner bot stops sending you messages, and its buttons stop working for you. You can link again at any time.",
+      "unlinkDescription": "The bot stops showing you online payments, and you can no longer link payment groups. You can link this account again at any time.",
       "unlinked": "Telegram unlinked",
       "loadError": "Could not load the Telegram link.",
       "saveError": "Could not save. Check the connection and try again."
