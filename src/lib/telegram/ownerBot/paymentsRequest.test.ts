@@ -66,6 +66,21 @@ describe('a period after /payments', () => {
     expect(range('вчера', '2026-12-31', '2027-01-01')).toEqual({ from: '2026-12-30', to: '2026-12-30' });
   });
 
+  it('reads a second day written with a dash for its dot, and guesses no looser mix', () => {
+    for (const text of ['1.12-25-12', '01.12-25-12', '1.12 - 25 - 12', '1/12–25-12', '01.12—25—12']) {
+      expect(read(text), text).toBe('2026-12-01..2026-12-25');
+    }
+    expect(read('square 1.12-25-12')).toBe('2026-12-01..2026-12-25 square');
+    expect(read('1.12-32-12')).toBe('impossible');
+    // What already has a meaning keeps it: 1 to 12 December 2026.
+    expect(read('01.12.26-12')).toBe('2026-12-01..2026-12-12');
+    for (const text of [
+      'square 17 1-10.12', 'click 17 1-10.12', '2 1-10.12', '1-5.12-12', '1-5.12 10', '1-12-26 - 12', '1 12 26 - 12', '1-12-26 12',
+      '01-12-26-12', '26-12-01-12', '1-5 10-12', '17 1-10 12', '1-12-25-12', '1-12-25.12', '01 12-25 12', '1.12-25 12', '17 1.12-25-12',
+      '1 12 25 12', '1.12.25.12', '1-12-25', '1.12-25-12-3', '1.12-25-12-2026', '1.12-25-12 26', '1.12-25-123', '5-1.12-25-12',
+    ]) expect(paymentsWords(text), text).toBeNull();
+  });
+
   it('keeps the names around it', () => {
     expect(read('square 02.12')).toBe('2026-12-02..2026-12-02 square');
     expect(read('Click 1-25 декабря Square')).toBe('2026-12-01..2026-12-25 click square');

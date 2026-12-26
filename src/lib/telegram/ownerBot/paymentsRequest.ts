@@ -197,6 +197,22 @@ function withMonthOf(end: End, other: End): WrittenDate | Relative | null {
 
 /** What the words after /payments say, or null when any part of them has no certain meaning. */
 export function paymentsWords(text: string): PaymentsWords | null {
+  const read = readWords(text);
+  if (read) return read;
+  const mended = text.replace(DASHED_SECOND_DAY, '$1.$2-$3.$4');
+  return mended === text ? null : readWords(mended);
+}
+
+/**
+ * Two days without years, the second written with a dash for its dot
+ * ("1.12-25-12"). Only this slip: with the first day whole and a dash after it
+ * the rest is far most likely the other day. Looser mixes ("17 1-10.12", "1-12-26-12")
+ * have other readings, so they are not guessed. Tried only when the text means
+ * nothing as it is written.
+ */
+const DASHED_SECOND_DAY = /(?<![\d./‐‑‒–—−-]\s*)(\d{1,2})[./](\d{1,2})\s*[‐‑‒–—−-]\s*(\d{1,2})\s*[‐‑‒–—−-]\s*(\d{1,2})(?!\s*[./‐‑‒–—−-]?\s*\d)/;
+
+function readWords(text: string): PaymentsWords | null {
   const tokens = tokensOf(text);
   if (!tokens) return null;
   const names = tokens.flatMap((token) => (token.kind === 'name' ? [token.word] : []));
