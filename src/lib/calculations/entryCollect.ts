@@ -1,6 +1,6 @@
 /**
  * The one-tap collect of a Reports income entry (1 December 2026): a member
- * who may collect (the `collection` feature, or an owner, as `collect_money`
+ * who may collect (the `collection` feature, or an owner, as `collect_day_money`
  * checks) takes a Game Club income entry's money out of the admin's till into
  * collected money (169), a method at a time or all at once, dated the entry's
  * business day. Which methods are already collected, and which are in the
@@ -97,7 +97,7 @@ export interface EntryDayMoney {
 type CollectMove = Pick<CollectedMoneyMove, 'kind' | 'date' | 'method' | 'amount'>;
 
 /** What a day's collected money moves of one kind amount to, per Game Club method (never the bar's), as positive sums. */
-function collectedByMethodOn(
+export function collectedByMethodOn(
   collectedMoves: readonly CollectMove[],
   date: string,
   kind: CollectedMoneyMove['kind'] = 'collect',

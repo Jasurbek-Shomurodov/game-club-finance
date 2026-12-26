@@ -78,6 +78,8 @@ const HIDDEN_FIELDS = new Set([
   'qr_counted_from',
   'qr_counted_until',
   'qr_services',
+  // Whether a collection is its day's own or by hand (249): how the app counts it, not what it was.
+  'own_day',
   // A purchase's snapshot of the product before it (224), internal to its delete.
   'cost_before',
   'stock_before',

@@ -167,8 +167,9 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
  * out. On a day with the QR field the method that holds QR money says so. Without the day's money (the read failed) the total line names its
  * methods. The total line is the Game Club money closing the day collected
  * (`taken`, `collectClosedDay`), and "Собрано из бара" the bar cash it
- * collected, earlier days' included, never added in; "Бар" above is only what
- * the bar took in that day. So a close sends one message (owner's ask, 14 Dec 2026).
+ * collected, never added in. Both are that day's own money only (owner, 26 Dec
+ * 2026), less when part of it was collected or spent before. So a close sends
+ * one message (owner's ask, 14 Dec 2026).
  */
 export function buildDayCollectedNotice(
   isoDate: string,

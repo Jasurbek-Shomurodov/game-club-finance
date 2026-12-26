@@ -583,7 +583,7 @@ into it only through `move_collected_to_reserve` (169, see Collected money). The
 when the owner moves owner profit in or out of it (136), when money is exchanged
 into or out of dollars (143), or when it pays for a purchase. Ticking a date as
 collected (`mark_daily_cash_collected`) only closes the day (096, 097); closing
-it through `POST /api/collections` then collects the day's Game Club money into
+it through `POST /api/collections` then collects the day's own money into
 collected money (REP-R77, COL-R57), which leaves the reserve alone too.
 Migrations 137 and 139 used to deposit a collected day's Game Club money into
 the reserve (`owner_reserve_entries.collection_date`); 148 removed every such
@@ -636,21 +636,33 @@ calculations are in `collectedMoney.ts`.
 
 The 096 day tick itself only closes the day (097) and is labelled "Close the
 day", but closing a day through `POST /api/collections` also collects it right
-away (REP-R77, COL-R57): what the tills can still give from that day on
-(`get_collection_balances`), in whole sums, as two `collect_money` calls dated
-that day, each with its own request id: cash, terminal, card and PlayStation,
-then the bar's cash (since 23 Dec 2026), the lower of its collect cap and its
-shown till (below), because the cap adds back stock whose cash has already left
-the till. For the same reason the cap cannot refuse a second collect of the same
-bar cash, so the bar's id is derived from the state read (`closeBarRequestId`)
-and two closes at the same moment store it once. A balance refusal reads the till again and retries that side once; a
-failed side leaves the day closed, never undoes the other, and the page says
-which. Money that later comes back to the till (a deleted or corrected Game Club till expense,
-salary payment, exchange or till reserve deposit, or income raised or moved on
-an open day) is collected the same way into every closed day on or before its
-date in that month, earliest first, each capped by its own running balance and
-re-checked as still closed (COL-R61, `src/lib/closedDayCollect.ts`); the bar's
-cash is left for the next close. Reopening the day gives all its collections
+away (REP-R77, COL-R57), and only that day's own money (owner, 26 Dec 2026):
+per line the smaller of the day's own net not collected yet and what the till
+can still give from that day on, in whole sums (`planDayClose` over
+`get_day_close_ledger`, 249). Which day's money a collection
+took (`uncollectedByDay`, which the Telegram report's uncollected days share)
+depends on `money_collections.own_day`: a day's own (a close, collecting it
+again, an entry's one-tap collect, all through `collect_day_money`) pays off
+the day it is dated first, then earlier days, oldest first; one by hand
+(`collect_money`: the Collect money form, the owner bot, and everything from
+before 249) pays off money that is no day's own first, then the oldest days up
+to its date, its own day last. (While there is carried bar
+money, a sum that is exactly the day's own bar money is that day's.) The days' own all count before the ones by hand.
+Earlier open days' money stays in
+the till until they are closed, and money that is no day's own (November's
+carried bar profit) until Collect money takes it. It is two `collect_day_money`
+calls dated that day, cash, terminal, card and PlayStation, then the bar's cash
+(since 23 Dec 2026). The database cannot refuse a second collect while other
+days' money is in the till, so each request id is derived from the state read
+(`closeDayRequestId`) and two closes at the same moment store it once. A
+balance refusal reads the ledger again and retries that side once; a failed
+side leaves the day closed, never undoes the other, and the page says which.
+Money that later comes back to the till (a deleted or corrected Game Club till
+expense, salary payment, exchange or till reserve deposit, or income raised or
+moved on an open day) is collected the same way into the closed days of that
+month that were short of it, earliest first, each re-checked as still closed
+(COL-R61, `src/lib/closedDayCollect.ts`); the bar's cash is left for a close or
+Collect money. Reopening the day gives all its collections
 back, the bar's included (REP-R76, COL-R46). Migration 169 recorded, for every month with
 ticked days, the till's balance at the end of the last ticked day as collected.
 
@@ -692,7 +704,7 @@ counting the withdrawal too would take it out twice.
 Any other carryover (into a later month, or the Game Club's) moves no cash and
 is ignored: the running balance already holds that money. The one into December
 2026 is cash in the till, never sales, bar left, collected money or a day's own
-bar money; a collection or a day's close may take it. Undoing it
+bar money; a collection may take it, a day's close leaves it (COL-R57). Undoing it
 (`delete_owner_profit_carryover`) is refused when the till without it would be
 below zero on any day (`method_daily_lowest_balance`, under the lock a
 collection takes). The till is therefore no longer one
@@ -737,13 +749,12 @@ Collect form's "The admin holds now", the salary form's Bar money). Only
 collecting reads the cap: the Collect form's Bar row offer, its "Can be
 collected" and "Take all", `collect_money` (`assert_method_never_negative`
 through `method_daily_lowest_balance`) and the till's part of
-`deposit_bar_profit_to_reserve`. Closing a day reads both and collects the
-lower one (`dayCloseBarAmounts`). While a day's count is open the cap is higher
+`deposit_bar_profit_to_reserve`. Closing a day is capped by the shown till, in
+`get_day_close_ledger`'s balances. While a day's count is open the cap is higher
 by that day's purchases (Square, 14 Dec 2026: 3 653 353 could be collected
 while 2 063 490 of that day's cash purchases had already left the till); once
 the day is counted they agree. Before 225 the
-reply has no `shown_till` and the app shows the cap, as it did (a close then
-takes no bar cash).
+reply has no `shown_till` and the app shows the cap, as it did.
 The Collect form prefills the Bar row with the picked day's bar money not yet
 collected that day (`barDayMoney`, `barDayOffer` in
 `src/lib/calculations/barDayMoney.ts`, flows from `get_bar_day_money`, 205),

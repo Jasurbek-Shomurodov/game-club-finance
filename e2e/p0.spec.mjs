@@ -1709,7 +1709,7 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   const barCard = page.locator('section').filter({ hasText: 'Taken by the collector' }).first();
   await expect(barCard).toContainText(uzs(expected.barSales));
   await expect(barCard).toContainText(uzs(expected.stockPurchaseCost));
-  await expect(barCard).toContainText('Closing a day collects the bar’s cash.');
+  await expect(barCard).toContainText('Closing a day collects that day’s bar cash.');
   // The card first, then the split bar's legend naming the same share.
   await expect(page.getByText('Paid from collected').first()).toBeVisible();
 
@@ -1731,7 +1731,7 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(withCollector).not.toContainText(uzs(1_470_000 + barTill));
   // The bar card follows the collection: the till's cash is taken, so its note goes.
   await expect(barCard.getByRole('button').filter({ hasText: 'Taken by the collector' })).toContainText(uzs(barTill));
-  await expect(barCard).not.toContainText('Closing a day collects the bar’s cash.');
+  await expect(barCard).not.toContainText('Closing a day collects that day’s bar cash.');
   const barRows = await (await restAs(accounts.owner, 'GET', `money_collections?select=amount&club_id=eq.${clubs.arcade.id}&payment_method=eq.bar`)).json();
   expect(barRows).toEqual([{ amount: barTill }]);
 
@@ -1790,6 +1790,8 @@ test('REP-019 closing a day names and collects the Game Club money and the bar\'
   await expect(closing).not.toContainText(uzs(expected.gameClubMoneyLeft + barTill));
   // The fixture's stock is counted today, so nothing is said to be missing from the sum.
   await expect(closing).not.toContainText('isn’t saved');
+  // One day of money: nothing stays behind.
+  await expect(closing).not.toContainText('Not included, stays in the kassa');
   expect(await collections()).toEqual([]);
   await closing.getByRole('button', { name: 'Close the day' }).click();
   await expect(page.getByText(/^Day closed\. Collected: /)).toContainText(`Bar ${uzs(barTill)} UZS`);
@@ -1817,7 +1819,7 @@ test('REP-019 closing a day names and collects the Game Club money and the bar\'
   await expect(whereabouts).toContainText(uzs(expected.gameClubMoneyLeft));
 });
 
-test('REP-020 bar profit carried over from November is in the bar till, named on its own line, and a closed day collects it', async ({ page }) => {
+test('REP-020 bar profit carried over from November is in the bar till, named on its own line, and closing a day leaves it there', async ({ page }) => {
   const carried = 500_000;
   const barLeft = expected.barSales - expected.stockPurchaseCost; // 48 000
   const barTill = barLeft + carried; // 548 000
@@ -1848,15 +1850,20 @@ test('REP-020 bar profit carried over from November is in the bar till, named on
   await expect(barMoney.getByRole('link', { name: /^Carried over from November 2026/ })).toHaveCount(2);
   await barMoney.getByRole('button', { name: 'Close' }).first().click();
 
-  // Closing the day collects the whole till, the carried cash with it; the move can then no longer be undone.
+  // Closing the day collects the day's own bar cash. The carried cash is no day's: the dialog says it stays, and it does.
   await page.getByRole('button', { name: /^Close the day: / }).click();
   const closing = page.getByRole('dialog', { name: 'Close the day' });
-  await expect(closing).toContainText(`Bar (cash)${uzs(barTill)} UZS`);
+  await expect(closing).toContainText(`Bar (cash)${uzs(barLeft)} UZS`);
+  await expect(closing).toContainText('Not included, stays in the kassa');
+  await expect(closing).toContainText(`Other bar money, from before${uzs(carried)} UZS`);
   await closing.getByRole('button', { name: 'Close the day' }).click();
-  await expect(page.getByText(/^Day closed\. Collected: /)).toContainText(`Bar ${uzs(barTill)} UZS`);
-  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: ${uzs(barTill)} UZSIn the till: 0 UZS`);
+  await expect(page.getByText(/^Day closed\. Collected: /)).toContainText(`Bar ${uzs(barLeft)} UZS`);
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: ${uzs(barLeft)} UZSIn the till: ${uzs(carried)} UZS`);
+  // Still in the till, so the move can be undone.
   const undo = await restAs(accounts.owner, 'POST', 'rpc/delete_owner_profit_carryover', { p_club_id: clubs.arcade.id, p_carryover_id: carryoverId });
-  expect((await undo.json()).code).toBe('23514');
+  expect(undo.ok).toBe(true);
+  await page.reload();
+  await expect(barMoneyNow).toContainText(`Bar money now${uzs(barLeft)} UZSCollected: ${uzs(barLeft)} UZSIn the till: 0 UZS`);
 });
 
 // The reserve (/reserve) is the home of everything done with reserve money: paying from it and returning it to profit.

@@ -62,9 +62,10 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
  * Closes a business date and tells the club group. The RPC runs as the
  * signed-in user and decides access (the `collection` feature, migration 148;
  * closing a day never touches the reserve); a date that was already ticked
- * succeeds without a second "day closed" notice. Either way the Game Club
- * money and the bar's cash still in their tills are then collected, each as
- * its own collection (`collectClosedDay`), with a "money collected" notice on
+ * succeeds without a second "day closed" notice. Either way that day's own
+ * Game Club money and bar cash are then collected, as far as they still are in
+ * their tills, each as its own collection (`collectClosedDay`; other days'
+ * money stays), with a "money collected" notice on
  * a day that was already closed when anything was taken. The reply names what
  * was collected (`taken`, the bar's cash as `bar`) and which side's collect
  * failed (`collectFailed` Game Club, `barCollectFailed` the bar; the day stays

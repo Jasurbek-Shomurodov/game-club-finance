@@ -132,6 +132,8 @@ describe('/api/money-collections', () => {
       expect(await response.json()).toEqual({
         saved: ['cash', 'card', 'playstation'], alreadyStored: [], stored: { cash: 1_200_000, card: 350_000, playstation: 250_000 }, failure: null,
       });
+      // The entry's own day's money (249), unlike the form's collect by hand.
+      expect(rpc.mock.calls.map((args) => (args as unknown[])[0])).toEqual(Array(3).fill('collect_day_money'));
       expect(rpc.mock.calls.map((args) => (args as unknown[])[1])).toEqual([
         { p_club_id: CLUB, p_request_id: CASH, p_date: DATE, p_amounts: { cash: 1_200_000 }, p_comment: null },
         { p_club_id: CLUB, p_request_id: CARD, p_date: DATE, p_amounts: { card: 350_000 }, p_comment: null },

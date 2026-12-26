@@ -18,7 +18,7 @@ import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
 import { fetchAdjustmentRowsOn, fetchGiveawayRowsOn, fetchInventoryCatalog, fetchLowStockProductRows } from '@/lib/repositories/inventory';
 import { fetchMonthOwnerWithdrawals } from '@/lib/repositories/ownerProfit';
 import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
-import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
+import { fetchCollectedMoneyMovesWithOwnDays } from '@/lib/supabase/moneyCollections';
 import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchAllRows } from '@/lib/supabase/pagination';
@@ -252,8 +252,8 @@ async function oldGetMoneyWhereaboutsRows(
 ): Promise<{ collectedMoves: CollectedMoneyMove[]; reserveHoldings: { sums: number; usd: number } } | undefined> {
   try {
     const [collectedMoves, reserve] = await Promise.all([
-      fetchCollectedMoneyMoves(supabase, clubId, monthStart, businessDate),
-      // Read strictly, as every surface reads the reserve since D5.
+      fetchCollectedMoneyMovesWithOwnDays(supabase, clubId, monthStart, businessDate),
+      // The moves with the days' own collections marked (249); the reserve read strictly, as every surface reads it since D5.
       loadReserve(supabase, clubId, { throughDate: businessDate }),
     ]);
     if (!reserve.supported) {

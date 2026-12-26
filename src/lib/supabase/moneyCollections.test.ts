@@ -4,6 +4,7 @@ import {
   deleteMoneyCollection,
   fetchBarDayFlows,
   fetchCollectedMoneyMoves,
+  fetchCollectedMoneyMovesWithOwnDays,
   fetchCollectedPaidExpenseIds,
   fetchCollectionBalances,
   isCollectedInsufficientError,
@@ -27,6 +28,31 @@ describe('fetchCollectedMoneyMoves', () => {
   it('is empty before migration 169 and throws on other errors', async () => {
     expect(await fetchCollectedMoneyMoves(client({ data: null, error: missing('get_collected_money_moves') }).supabase, 'c', 'a', 'b')).toEqual([]);
     await expect(fetchCollectedMoneyMoves(client({ data: null, error: { message: 'boom' } }).supabase, 'c', 'a', 'b')).rejects.toThrow('boom');
+  });
+});
+
+describe('fetchCollectedMoneyMovesWithOwnDays', () => {
+  const move = (id: string, kind = 'collect') => ({ kind, id, date: '2026-12-02', method: 'cash', amount: kind === 'collect' ? 5 : -5 });
+  function read(own: { data: unknown; error: { code?: string; message: string } | null }) {
+    const filters: unknown[][] = [];
+    const query: Record<string, unknown> = { range: async () => own };
+    for (const step of ['select', 'eq', 'gte', 'lte', 'order']) {
+      query[step] = (...args: unknown[]) => { filters.push([step, ...args]); return query; };
+    }
+    const supabase = { rpc: async () => ({ data: [move('own'), move('hand'), move('own', 'expense')], error: null }), from: () => query };
+    return { filters, moves: fetchCollectedMoneyMovesWithOwnDays(supabase as unknown as SupabaseClient, 'club', '2026-12-01', '2026-12-10') };
+  }
+
+  it('marks the collections that are a day\'s own, scoped to the club and range', async () => {
+    const { moves, filters } = read({ data: [{ request_id: 'own' }], error: null });
+    expect((await moves).map(({ id, kind, ownDay }) => [id, kind, ownDay])).toEqual([['own', 'collect', true], ['hand', 'collect', undefined], ['own', 'expense', undefined]]);
+    expect(filters).toEqual([['select', 'request_id'], ['eq', 'club_id', 'club'], ['eq', 'own_day', true], ['gte', 'date', '2026-12-01'], ['lte', 'date', '2026-12-10'], ['order', 'id']]);
+  });
+
+  it('marks none before migration 249, and throws on any other error', async () => {
+    const before = await read({ data: null, error: { code: '42703', message: 'column money_collections.own_day does not exist' } }).moves;
+    expect(before.some(({ ownDay }) => ownDay)).toBe(false);
+    await expect(read({ data: null, error: { message: 'boom' } }).moves).rejects.toThrow('boom');
   });
 });
 

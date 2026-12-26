@@ -21,6 +21,15 @@ describe('requestDailyCashDeletion', () => {
     mutate.mockResolvedValue(new Response(null, { status: 200 }));
     await expect(requestDailyCashDeletion('club-1', 'entry-1')).resolves.toEqual({ status: 200, code: null });
   });
+
+  it('names the day whose collection took the money, for a deletion and a correction', async () => {
+    const refusal = { status: 409, code: 'INSUFFICIENT_BALANCE', collectedOn: '2026-12-20' };
+    mutate.mockImplementation(async () => Response.json({ code: refusal.code, collectedOn: refusal.collectedOn }, { status: 409 }));
+    await expect(requestDailyCashDeletion('club-1', 'entry-1')).resolves.toEqual(refusal);
+    await expect(requestDailyCashUpdate('club-1', 'entry-1', {
+      date: '2026-12-19', cashIncome: 1, terminalIncome: 0, cardIncome: 0, playstationIncome: 0, comment: null,
+    })).resolves.toEqual(refusal);
+  });
 });
 
 describe('the count of the online payments', () => {

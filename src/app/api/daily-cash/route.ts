@@ -1,10 +1,12 @@
 import { after } from 'next/server';
 import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
+import { collectionBehindRefusal, type DayIncomeRow } from '@/lib/calculations/dayCloseMoney';
 import { isQrUncounted, qrIncomeOf } from '@/lib/calculations/qrMoney';
 import { createClient } from '@/lib/supabase/server';
 import { deleteDailyCashEntry } from '@/lib/supabase/dailyCashEntries';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
 import { isInsufficientBalanceError, isPaymentCountInvalidError } from '@/lib/supabase/errors';
+import { fetchDayCloseLedger } from '@/lib/supabase/moneyCollections';
 import { qrRefusalOf } from '@/lib/qrField';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildIncomeChangedNotice, buildIncomeDeletedNotice, sendClubNotice, type IncomeNoticeRow } from '@/lib/telegram/entryChangeNotification';
@@ -37,6 +39,27 @@ function errorResponse(code: keyof typeof ERRORS) {
 }
 
 /**
+ * The refusal of a change that would leave a method below zero, with the day
+ * of the collection that took the money (`collectedOn`), so the page can say
+ * which day to reopen. Without one the money was spent or exchanged, or the
+ * days could not be read: the refusal is the same.
+ */
+async function insufficientBalanceResponse(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  clubId: string,
+  before: DayIncomeRow,
+  after: DayIncomeRow | null,
+) {
+  let collectedOn: string | null = null;
+  try {
+    collectedOn = collectionBehindRefusal(await fetchDayCloseLedger(supabase, clubId, before.date), before, after);
+  } catch (lookupError) {
+    console.error('[daily-cash] day ledger lookup failed', { clubId, date: before.date, error: lookupError instanceof Error ? lookupError.message : String(lookupError) });
+  }
+  return Response.json({ code: 'INSUFFICIENT_BALANCE', ...(collectedOn ? { collectedOn } : {}) }, { status: ERRORS.INSUFFICIENT_BALANCE });
+}
+
+/**
  * Deletes a daily income entry and tells the club group. The delete runs as
  * the signed-in user, so RLS (owner only, migration 036) decides; a refused
  * or missing row is a 404, a collected day or already-spent money a 409 and a
@@ -63,7 +86,7 @@ export async function DELETE(request: Request) {
   const deletion = await deleteDailyCashEntry(supabase, clubId, entryId);
   if (deletion === 'not_found') return errorResponse('NOT_FOUND');
   if (deletion === 'day_closed') return errorResponse('DAY_COLLECTED');
-  if (deletion === 'already_spent') return errorResponse('INSUFFICIENT_BALANCE');
+  if (deletion === 'already_spent') return insufficientBalanceResponse(supabase, clubId, entry, null);
   if (deletion === 'failed') {
     console.error('[daily-cash] deletion failed', { clubId, entryId });
     return errorResponse('SERVER_ERROR');
@@ -152,7 +175,10 @@ export async function PATCH(request: Request) {
   if (error) {
     if (error.code === '23505') return errorResponse('DUPLICATE_DATE');
     if (isDayCollectedError(error)) return errorResponse('DAY_COLLECTED');
-    if (isInsufficientBalanceError(error)) return errorResponse('INSUFFICIENT_BALANCE');
+    if (isInsufficientBalanceError(error)) {
+      // The QR amount is the typed one, or as it was: what the database would have counted is not known.
+      return insufficientBalanceResponse(supabase, clubId, before, { ...changes, qr_income: (body.qrIncome as number | undefined) ?? before.qr_income });
+    }
     if (isPaymentCountInvalidError(error)) return errorResponse('PAYMENT_COUNT_INVALID');
     if (qrRefusalOf(error)) return errorResponse('QR_INCOME_REFUSED');
     console.error('[daily-cash] update failed', { ...context, code: error.code, error: error.message });
@@ -185,9 +211,11 @@ export async function PATCH(request: Request) {
       { ...context, action: 'changed' },
     ));
   }
-  // A closed day's income is locked (097), but more income on a later open day,
-  // or income moved off a day, can free money an earlier closed day could not
-  // collect: a closed day it belongs to collects it right away.
+  // A closed day's income is locked (097), but more income on an open day, or
+  // income moved to one, can free money a closed day of the month could not
+  // collect: that day collects it here. Only a correction does: a day's first
+  // save goes straight to the database, and what it frees waits for the
+  // month's next correction or Collect money (COL-R61).
   const incomeUp = changes.cash_income > Number(previous.cash_income ?? 0)
     || changes.terminal_income > Number(previous.terminal_income ?? 0)
     || changes.card_income > Number(previous.card_income ?? 0)

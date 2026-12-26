@@ -1,11 +1,12 @@
 import 'server-only';
 import { after } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import { closedDaysToRecollect } from '@/lib/calculations/closedDayRecollect';
-import { dayCloseBarAmounts, dayCloseCollectAmounts, hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
-import { closeBarRequestId } from '@/lib/closeBarRequestId';
-import { fetchClosedDaysUpTo, fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
-import { fetchBarDayFlows, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { BAR_LINE } from '@/lib/calculations/collectedMoney';
+import { planDayClose } from '@/lib/calculations/dayCloseMoney';
+import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
+import { closeDayRequestId } from '@/lib/closeDayRequestId';
+import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
+import { fetchDayCloseLedger } from '@/lib/supabase/moneyCollections';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildMoneyCollectedNotice, sendClubNotice } from '@/lib/telegram/entryChangeNotification';
 
@@ -26,41 +27,30 @@ interface SideCollect {
 /** Postgres unique_violation: `money_collections_request_method` when two closes save one request id at once. */
 const UNIQUE_VIOLATION = '23505';
 
-/** The bar money already collected and dated the day, for the bar's request id; null when it cannot be read (logged). */
-async function barCollectedOnDay(supabase: SupabaseClient, clubId: string, date: string): Promise<number | null> {
-  try {
-    return (await fetchBarDayFlows(supabase, clubId, date))?.collected ?? null;
-  } catch (lookupError) {
-    console.error('[collections] bar day lookup failed', { clubId, date, error: lookupError instanceof Error ? lookupError.message : String(lookupError) });
-    return null;
-  }
-}
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message
+  : typeof (error as { message?: unknown } | null)?.message === 'string' ? (error as { message: string }).message : String(error));
 
 /**
  * Collects one side of a closed day, the Game Club methods or the bar's cash:
- * its whole sums from what the tills can still give from that day on
- * (`get_collection_balances`), taken in one `collect_money` call dated that
- * day. Nothing in the till, or no balances (before 169), collects nothing.
+ * the day's own money not collected yet, as far as the till can give it
+ * (`planDayClose`), taken in one `collect_day_money` call dated that day. Money of
+ * other days stays in the till. Nothing of the day's to take collects nothing.
  *
- * The Game Club's request id is random: the database refuses to take the same
- * till money twice. It would not for the bar, so the bar's id is derived from
- * the state read (`closeBarRequestId`), the day's collected bar money before
- * the tills: a close that runs in between then changes the sum or empties the
- * till, and never gives the same money a new id. When that money cannot be
- * read, the bar's cash stays in the till and the side is `failed`.
+ * Because other days' money stays there, the database would let a second
+ * close at the same moment take it, so the request id is derived from the
+ * state read (`closeDayRequestId`): the same state gives the same id, which is
+ * stored once.
  *
  * An id already stored (`false`, or a unique violation) is another close that
  * took this money: it is not in `taken`, so it is announced once, and the
- * state is read again, which normally finds the till empty. The same id a
- * second time is money that came back to the till under a sum collected
- * before (a collection undone on Collected): `failed`, never passed over.
+ * state is read again, which normally finds the day collected. The same id a
+ * second time is `failed`, never passed over.
  *
- * A balance refusal (`INSUFFICIENT_BALANCE`: another collect or an expense
- * took some of the money first) reads the till again: if nothing is left
- * there is nothing to collect and nothing failed; otherwise it tries once
- * more with the fresh sums and a new request id. A second refusal, 42501, any
- * other error, or an unreadable till is `failed`; an unexpected error is
- * logged.
+ * A balance refusal (`INSUFFICIENT_BALANCE`: an expense or another collect
+ * took some of the money first) reads the state again: if nothing is left to
+ * take, nothing failed; otherwise it tries once more with the fresh sums. A
+ * second refusal, 42501, any other error, or a ledger that cannot be read
+ * (`fetchDayCloseLedger`) is `failed`; an unexpected error is logged.
  */
 async function collectSide(
   supabase: SupabaseClient,
@@ -73,26 +63,25 @@ async function collectSide(
   let storedId: string | null = null;
   // One try, one more after a refusal and one after an id already stored.
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const collectedOnDay = side === 'bar' ? await barCollectedOnDay(supabase, clubId, date) : null;
     let amounts: MethodSums;
+    let requests: string[];
     try {
-      const balances = await fetchCollectionBalances(supabase, clubId, date);
-      amounts = side === 'bar' ? dayCloseBarAmounts(balances, date) : dayCloseCollectAmounts(balances);
+      const ledger = await fetchDayCloseLedger(supabase, clubId, date);
+      const plan = planDayClose(ledger, date);
+      amounts = side === 'bar' ? { [BAR_LINE]: plan.bar } : plan.gameClub;
+      requests = ledger.requests[side];
     } catch (lookupError) {
-      console.error('[collections] till lookup failed', { clubId, date, error: lookupError instanceof Error ? lookupError.message : String(lookupError) });
+      console.error('[collections] till lookup failed', { clubId, date, error: messageOf(lookupError) });
       return failed;
     }
     if (!hasMethodSums(amounts)) return { taken: {}, failed: false };
-    if (side === 'bar' && collectedOnDay === null) return failed;
 
-    const requestId = collectedOnDay === null
-      ? crypto.randomUUID()
-      : await closeBarRequestId(clubId, date, collectedOnDay, amounts.bar ?? 0);
+    const requestId = await closeDayRequestId(side, clubId, date, requests, amounts);
     if (requestId === storedId) {
-      console.error('[collections] the bar\'s cash was collected under this id before', { clubId, date });
+      console.error('[collections] the day\'s money was collected under this id before', { clubId, date, side });
       return failed;
     }
-    const { data, error } = await supabase.rpc('collect_money', {
+    const { data, error } = await supabase.rpc('collect_day_money', {
       p_club_id: clubId,
       p_request_id: requestId,
       p_date: date,
@@ -117,11 +106,10 @@ async function collectSide(
 }
 
 /**
- * Collects what a closed day still holds: the Game Club money (169), then the
- * bar's cash (201), each its own collection (`collectSide`), so one side's
- * refusal, failure or thrown error never undoes, fails or stops the other's.
- * The bar's day and tills are read after the Game Club collect, just before
- * its own.
+ * Collects a closed day's own money (owner, 26 Dec 2026): the Game Club's
+ * (169), then the bar's cash (201), each its own collection (`collectSide`),
+ * so one side's refusal, failure or thrown error never undoes, fails or stops
+ * the other's. Each reads the ledger just before its own collect.
  */
 export async function collectClosedDay(
   supabase: SupabaseClient,
@@ -132,7 +120,7 @@ export async function collectClosedDay(
     try {
       return await collectSide(supabase, clubId, date, side);
     } catch (collectError) {
-      console.error('[collections] collecting the closed day failed', { clubId, date, error: collectError instanceof Error ? collectError.message : String(collectError) });
+      console.error('[collections] collecting the closed day failed', { clubId, date, error: messageOf(collectError) });
       return { taken: {}, failed: true };
     }
   };
@@ -150,49 +138,48 @@ export interface RecollectedDay {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Collects money that came back to the Game Club till on `dates` (a deleted
- * or corrected expense, salary payment, exchange or reserve deposit, or
- * raised or moved income) into every closed day on or before each date in
- * its month, the same way closing that day does (`collectSide`): a closed
- * day's Game Club money is collected right away. The bar's cash is left alone:
- * a corrected Game Club entry must not collect it, and since the bar till
- * never resets, the next close takes whatever is in it. Each collect is capped
- * by that day's own running balance, so an earlier capped day takes back its
- * own leftover and the later days take the rest. Each day collects once,
- * earliest first, and only if it is still closed just before its collect (a
- * day reopened in between is skipped).
+ * After money came back to the Game Club till on `dates` (a deleted or
+ * corrected expense, salary payment, exchange or reserve deposit, or raised or
+ * moved income), collects what the closed days of those months can now be
+ * collected of, the same way closing them does (`collectSide`): each closed
+ * day its own money only, so money that comes back to an open day stays in the
+ * till until that day is closed. Every closed day of the month is looked at,
+ * later ones too: a shortfall on an earlier day may have capped a later close,
+ * and no other close picks that up. The bar's cash is left alone: a corrected
+ * Game Club entry must not collect it. The month is read once, and only the
+ * days with something to take are collected, earliest first, each only if it
+ * is still closed just before its collect (a day reopened in between is
+ * skipped).
  *
  * Never throws: the caller's own change has already succeeded. An unreadable
- * list of closed days or a failed check or collect is logged and skipped; a
- * member without collect rights (42501) is skipped silently. Returns the days
- * that took money and what each took.
+ * month or a failed check or collect is logged and skipped; a member without
+ * collect rights (42501) is skipped silently. Returns the days that took money
+ * and what each took.
  */
 export async function recollectClosedDays(
   supabase: SupabaseClient,
   clubId: string,
   dates: readonly string[],
 ): Promise<RecollectedDay[]> {
-  const valid = [...new Set(dates.filter((date) => ISO_DATE.test(date)))];
-  if (valid.length === 0) return [];
-
-  let days: string[];
-  try {
-    days = closedDaysToRecollect(valid, await fetchClosedDaysUpTo(supabase, clubId, valid));
-  } catch (lookupError) {
-    console.error('[collections] closed days lookup failed', { clubId, error: lookupError instanceof Error ? lookupError.message : String(lookupError) });
-    return [];
-  }
-
+  const months = [...new Set(dates.filter((date) => ISO_DATE.test(date)).map((date) => date.slice(0, 7)))].sort();
   const recollected: RecollectedDay[] = [];
-  for (const date of days) {
+  for (const month of months) {
+    let days: string[];
     try {
-      if (!(await fetchIsDateCollected(supabase, clubId, date))) continue;
-      const { taken } = await collectSide(supabase, clubId, date, 'gameClub');
-      if (hasMethodSums(taken)) recollected.push({ date, taken });
-    } catch (collectError) {
-      const message = collectError instanceof Error ? collectError.message
-        : typeof (collectError as { message?: unknown } | null)?.message === 'string' ? (collectError as { message: string }).message : String(collectError);
-      console.error('[collections] collecting a closed day again failed', { clubId, date, error: message });
+      const ledger = await fetchDayCloseLedger(supabase, clubId, `${month}-01`);
+      days = ledger.closed.filter((day) => day.startsWith(month) && hasMethodSums(planDayClose(ledger, day).gameClub)).sort();
+    } catch (lookupError) {
+      console.error('[collections] closed days lookup failed', { clubId, month, error: messageOf(lookupError) });
+      continue;
+    }
+    for (const date of days) {
+      try {
+        if (!(await fetchIsDateCollected(supabase, clubId, date))) continue;
+        const { taken } = await collectSide(supabase, clubId, date, 'gameClub');
+        if (hasMethodSums(taken)) recollected.push({ date, taken });
+      } catch (collectError) {
+        console.error('[collections] collecting a closed day again failed', { clubId, date, error: messageOf(collectError) });
+      }
     }
   }
   return recollected;

@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SalaryEntry } from '@/lib/calculations/salaries';
 import { fetchPresetTermsLocked } from '@/lib/supabase/expensePresets';
-import { fetchClosedDaysUpTo } from '@/lib/supabase/dailyCashCollections';
-import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from '@/lib/supabase/errors';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { fetchClubMembershipAccess } from '@/lib/supabase/memberships';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { DEBT_ENTRY_COLUMNS, DEBT_ENTRY_FILTER, fetchShortageChargeNoticeRows } from '@/lib/supabase/shortageCharges';
 import { countPendingRequests, type TeamMembershipRow, type TeamProfileRow } from '@/lib/team';
 import type { ClubMembership } from '@/types';
-import { monthRange } from '@/lib/utils';
 import { run, type Failure, type Read, type Row, type StandInData } from '@/lib/usecases/__tests__/loggingSupabase';
 import { fetchClubInternetPaymentDaySetting } from './clubs';
 import {
@@ -58,34 +56,6 @@ async function oldTermsLocked(createClient: () => SupabaseClient, clubId: string
     .limit(1);
   const termsLocked = Boolean(error) || (data?.length ?? 0) > 0;
   return termsLocked;
-}
-
-/** closedDayCollect.ts: fetchClosedDaysUpTo. */
-async function oldFetchClosedDaysUpTo(supabase: SupabaseClient, clubId: string, dates: string[]): Promise<string[]> {
-  const latestByMonth = new Map<string, string>();
-  for (const date of dates) {
-    const month = date.slice(0, 7);
-    const latest = latestByMonth.get(month);
-    if (!latest || date > latest) latestByMonth.set(month, date);
-  }
-  const closed: string[] = [];
-  for (const [month, latest] of latestByMonth) {
-    const { data, error } = await supabase
-      .from('daily_cash_collections')
-      .select('date')
-      .eq('club_id', clubId)
-      .gte('date', monthRange(month).from)
-      .lte('date', latest)
-      .order('date', { ascending: true });
-    if (error) {
-      if (isMissingDatabaseTable(error, 'daily_cash_collections')) return [];
-      throw new Error(error.message);
-    }
-    for (const row of (data ?? []) as Array<{ date?: unknown }>) {
-      if (typeof row.date === 'string') closed.push(row.date);
-    }
-  }
-  return closed;
 }
 
 /** SettingsPageClient.tsx: the internet payment day's read, up to what the effect used (the error, or the day). */
@@ -384,14 +354,6 @@ describe('slice 9 golden test: the moved reads send and give what the old code d
     await same({
       old: (db) => oldTermsLocked(() => db, CLUB, 'p1'),
       next: (db) => fetchPresetTermsLocked(db, CLUB, 'p1'),
-    });
-  });
-
-  it('the closed days a correction collects again (closedDayCollect)', async () => {
-    const dates = ['2026-11-14', '2026-11-03', '2026-12-02', '2026-10-30'];
-    await same({
-      old: (db) => oldFetchClosedDaysUpTo(db, CLUB, dates),
-      next: (db) => fetchClosedDaysUpTo(db, CLUB, dates),
     });
   });
 

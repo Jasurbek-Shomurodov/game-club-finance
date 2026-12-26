@@ -53,6 +53,12 @@ describe('auditFieldChanges', () => {
     ]);
   });
 
+  it('leaves out whether an undone collection was its day\'s own (249)', () => {
+    const row = { id: 'x', request_id: 'r', date: '2026-12-20', payment_method: 'cash', amount: 700_000, own_day: true };
+    expect(auditFieldChanges({ table_name: 'money_collections', action: 'delete', old_row: row, new_row: null }).map(({ field }) => field).sort())
+      .toEqual(['amount', 'date', 'payment_method']);
+  });
+
   it('shows the QR amount and leaves out what it was counted from (243)', () => {
     expect(auditFieldChanges({
       action: 'update',

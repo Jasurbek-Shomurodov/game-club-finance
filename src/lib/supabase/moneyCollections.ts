@@ -7,7 +7,9 @@ import {
   type CollectionBalances,
 } from '@/lib/calculations/collectedMoney';
 import { parseBarDayFlows, type BarDayFlows } from '@/lib/calculations/barDayMoney';
+import { parseDayCloseLedger, type DayCloseLedger } from '@/lib/calculations/dayCloseMoney';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from './errors';
+import { fetchAllRows } from './pagination';
 
 /**
  * Collections and what collected money paid between two dates (169). Before
@@ -25,6 +27,33 @@ export async function fetchCollectedMoneyMoves(
     throw new Error(error.message);
   }
   return parseCollectedMoneyMoves(data);
+}
+
+/**
+ * `fetchCollectedMoneyMoves` with each collect that is its day's own marked
+ * (`ownDay`): what `listUncollectedDays` needs to tell which day's money a
+ * collection took. Before migration 249 none is.
+ */
+export async function fetchCollectedMoneyMovesWithOwnDays(
+  supabase: SupabaseClient,
+  clubId: string,
+  from: string,
+  to: string,
+): Promise<CollectedMoneyMove[]> {
+  const [moves, own] = await Promise.all([
+    fetchCollectedMoneyMoves(supabase, clubId, from, to),
+    fetchAllRows<{ request_id: string }>(() => supabase
+      .from('money_collections')
+      .select('request_id')
+      .eq('club_id', clubId)
+      .eq('own_day', true)
+      .gte('date', from)
+      .lte('date', to)
+      .order('id')),
+  ]);
+  if (own.error && !isMissingDatabaseColumn(own.error, 'own_day')) throw new Error(own.error.message);
+  const ownIds = new Set((own.data ?? []).map((row) => row.request_id));
+  return moves.map((move) => (move.kind === 'collect' && ownIds.has(move.id) ? { ...move, ownDay: true } : move));
 }
 
 /** What the till and collected money can give per method, and the bar's line (201), on a day; null before migration 169. */
@@ -53,6 +82,20 @@ export async function fetchBarDayFlows(
     throw new Error(error.message);
   }
   return parseBarDayFlows(data);
+}
+
+/**
+ * Every day's own till money and collections around a day's close (249), read
+ * at once: what `planDayClose` works from. Throws on any failure, a database
+ * without the function and a malformed reply included: a close then collects
+ * nothing rather than guess (never the whole till, as before 26 Dec 2026).
+ */
+export async function fetchDayCloseLedger(supabase: SupabaseClient, clubId: string, date: string): Promise<DayCloseLedger> {
+  const { data, error } = await supabase.rpc('get_day_close_ledger', { p_club_id: clubId, p_date: date });
+  if (error) throw new Error(error.message);
+  const ledger = parseDayCloseLedger(data);
+  if (!ledger) throw new Error('get_day_close_ledger gave an unreadable reply.');
+  return ledger;
 }
 
 /** Owner: give a collection back to the till. */

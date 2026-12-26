@@ -163,8 +163,8 @@ const R1_WRITES: Record<string, string[]> = {
   'app/(dashboard)/write-offs/WriteOffsPage.tsx': ['rpc record_stock_write_off'],
   // An expense plan's edit and insert; its terms lock is read through supabase/expensePresets.ts.
   'components/expense-presets/useExpensePresetForm.tsx': ['expense_presets.update', 'expense_presets.insert'],
-  // collect_money for a closed day; the till and the closed days are read through the repositories.
-  'lib/closedDayCollect.ts': ['rpc collect_money'],
+  // collect_day_money for a closed day; the till and the closed days are read through the repositories.
+  'lib/closedDayCollect.ts': ['rpc collect_day_money'],
   // The review digest's completion, resend and release marks.
   'lib/googleBusiness/reviewDigestRows.ts': ['google_review_digests.update', 'google_review_digests.update', 'google_review_digests.update'],
   // The notice queue (release, claim and expire: TG-R38, TG-R43); the names it mentions are read through repositories/telegram.ts.
@@ -450,7 +450,7 @@ describe('architecture guard matchers', () => {
   });
 
   it('R1 tells writes from reads: inserts, updates, upserts, deletes and RPCs the read cache does not list', () => {
-    expect(['expenses.insert', 'products.update', 'showcase_brands.upsert', 'owner_withdrawals.delete', 'rpc collect_money'].every(isWrite)).toBe(true);
+    expect(['expenses.insert', 'products.update', 'showcase_brands.upsert', 'owner_withdrawals.delete', 'rpc collect_money', 'rpc collect_day_money'].every(isWrite)).toBe(true);
     expect(['expenses.select', 'rpc get_money_report_snapshot', 'rpc count_pending_access_requests'].some(isWrite)).toBe(false);
   });
 

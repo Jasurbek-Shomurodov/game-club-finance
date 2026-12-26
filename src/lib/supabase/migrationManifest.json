@@ -7886,5 +7886,23 @@
         "md5": "e019c263f9d745c1d31c4a2fef579811"
       }
     ]
+  },
+  {
+    "file": "249_day_close_ledger.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.money_collections",
+        "column": "own_day"
+      },
+      {
+        "kind": "function",
+        "signature": "public.collect_day_money(uuid,uuid,date,jsonb,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_day_close_ledger(uuid,date)"
+      }
+    ]
   }
 ]

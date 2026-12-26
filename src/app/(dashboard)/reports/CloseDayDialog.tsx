@@ -5,39 +5,44 @@ import { useTranslations } from 'next-intl';
 import { ButtonLink, ConfirmDialog, DetailList, InlineAlert, Money, Skeleton, SkeletonStatus } from '@/components/PresentationFoundation';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import { dayClosePreview } from '@/lib/calculations/dayReopen';
+import { BAR_COLLECTED_START, barCollectable } from '@/lib/calculations/collectedMoney';
+import { planDayClose, type OpenDayMoney, type SideSums } from '@/lib/calculations/dayCloseMoney';
 import { isQrUncounted } from '@/lib/calculations/qrMoney';
 import { closingStockHref } from '@/lib/detailLinks';
 import { formatDateOnly } from '@/lib/formatters';
 import { fetchDailyCashEntry } from '@/lib/repositories/dailyCash';
 import { createClient } from '@/lib/supabase/client';
-import { fetchBarDayFlows, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
+import { fetchBarDayFlows, fetchCollectionBalances, fetchDayCloseLedger } from '@/lib/supabase/moneyCollections';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { withTimeout } from '@/lib/withTimeout';
 
-/** A till read still hanging after this counts as failed, so Close is never disabled for good. */
+/** A read of the day's money still hanging after this counts as failed, so Close is never disabled for good. */
 export const CLOSE_DAY_READ_TIMEOUT_MS = 8_000;
-/** The day's bar flows and its entry only add a note each, so the sums wait for them no longer than this. */
+/** The tills, the day's bar flows and its entry only decide on a line or a note, so the sums wait for them no longer than this. */
 export const CLOSE_DAY_NOTE_TIMEOUT_MS = 3_000;
 
-/** What closing the day will collect (`dayClosePreview`), and whether the day's bar sales are not entered yet. */
+/** What closing the day will collect and what stays in the till (`planDayClose`), and whether the day's bar sales are not entered yet. */
 export interface CloseDayAmounts {
   gameClub: number;
   /** Null for a day or club with no bar line. */
   bar: number | null;
+  /** Earlier days still open, oldest first: their money is collected when they are closed. */
+  openDays: OpenDayMoney[];
+  /** Money that is neither this day's nor an open day's. */
+  rest: SideSums;
   barUncounted: boolean;
   /** The day's QR payments could not be counted (243): its income is without them, and once closed the day cannot be counted again. */
   qrUncounted: boolean;
 }
 
-const NO_AMOUNTS: CloseDayAmounts = { gameClub: 0, bar: null, barUncounted: false, qrUncounted: false };
+const NO_AMOUNTS: CloseDayAmounts = { gameClub: 0, bar: null, openDays: [], rest: { gameClub: 0, bar: 0 }, barUncounted: false, qrUncounted: false };
 
 /**
  * The text of the close confirm (REP-R46): what closing does, then the Game
  * Club money and the bar's cash it will collect, each on its own line and
- * never added together (COL-R48). `amounts` is null when they could not be
- * read; the day can still be closed. The figures are plain: the dialog only
- * asks for a yes.
+ * never added together (COL-R48), and what stays in the kassa because it is
+ * not this day's. `amounts` is null when they could not be read; the day can
+ * still be closed. The figures are plain: the dialog only asks for a yes.
  */
 export function CloseDayDetails({ date, loading, amounts }: { date: string; loading: boolean; amounts: CloseDayAmounts | null }) {
   const t = useTranslations('reports');
@@ -51,6 +56,37 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
         <Icon size={14} aria-hidden="true" />
         {t(side === 'bar' ? 'collectMoney.barLine' : 'collectMoney.inKassaGameClub')}
       </span>
+    );
+  }
+
+  /** One day's money that stays, each side on a line of its own. */
+  function sideSums({ gameClub, bar }: SideSums) {
+    return (['gameClub', 'bar'] as const).map((side) => {
+      const amount = side === 'bar' ? bar : gameClub;
+      return amount > 0 && (
+        <span key={side} className="flex flex-wrap items-center gap-x-2 sm:justify-end">
+          <span className="font-normal text-gray-500">{label(side)}</span>
+          <Money amount={amount} />
+        </span>
+      );
+    });
+  }
+
+  function notIncluded({ openDays, rest }: CloseDayAmounts) {
+    if (openDays.length === 0 && rest.gameClub === 0 && rest.bar === 0) return null;
+    return (
+      <>
+        <p className="font-medium text-gray-900">{t('collectionMarkNotIncluded')}</p>
+        <DetailList
+          stack
+          items={[
+            ...openDays.map((open) => ({ key: open.date, label: formatDateOnly(open.date, locale), value: sideSums(open) })),
+            rest.gameClub > 0 && { key: 'restGameClub', label: t('collectionMarkRestGameClub'), value: <Money amount={rest.gameClub} /> },
+            rest.bar > 0 && { key: 'restBar', label: t('collectionMarkRestBar'), value: <Money amount={rest.bar} /> },
+          ]}
+        />
+        <p className="text-xs text-gray-500">{t('collectionMarkNotIncludedHint')}</p>
+      </>
     );
   }
 
@@ -71,7 +107,6 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
             amounts.bar !== null && { key: 'bar', label: label('bar'), value: <Money amount={amounts.bar} /> },
           ]}
         />
-        <p className="text-xs text-gray-500">{t('collectionMarkIncludesEarlier')}</p>
         {/* No button: Daily Cash opens on today, not on this day. */}
         {amounts.qrUncounted && <InlineAlert variant="warning" size="sm">{t('collectionMarkQrNotCounted', { date: day })}</InlineAlert>}
         {amounts.barUncounted && (
@@ -81,6 +116,7 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
             <ButtonLink variant="outline" size="sm" className="mt-2" href={closingStockHref(date)}>{t('collectMoney.barNotCountedLink')}</ButtonLink>
           </InlineAlert>
         )}
+        {notIncluded(amounts)}
       </>
     );
   }
@@ -96,7 +132,7 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
 
 /**
  * Asks before a day is closed, naming what will be collected (REP-R46). The
- * tills are read when it opens, by the same rules the close uses, and Close
+ * day's money is read when it opens, by the same rules the close uses, and Close
  * waits for that read, so nobody confirms before seeing the sums; a read that
  * failed or took too long says so and lets the day be closed.
  */
@@ -114,14 +150,26 @@ export function CloseDayDialog({ clubId, date, onCancel, onConfirm }: {
     const supabase = createClient();
     const controller = new AbortController();
     reading.current = controller;
-    const [balances, barDay, cashEntry] = await Promise.all([
-      withTimeout(fetchCollectionBalances(supabase, clubId, date), CLOSE_DAY_READ_TIMEOUT_MS, controller.signal),
+    const [ledger, balances, barDay, cashEntry] = await Promise.all([
+      withTimeout(fetchDayCloseLedger(supabase, clubId, date), CLOSE_DAY_READ_TIMEOUT_MS, controller.signal),
+      // Only whether an empty bar gets its line (`barCollectable`, as in the Collect form); bar cash to collect always does.
+      // Unknown, the line shows whenever the day's bar flows were read, so the "not counted" warning is not lost with it.
+      withTimeout(fetchCollectionBalances(supabase, clubId, date), CLOSE_DAY_NOTE_TIMEOUT_MS, controller.signal).catch(() => null),
       // Only the "not counted" note needs the day's bar flows: without them there is no note, as in the Collect form.
       withTimeout(fetchBarDayFlows(supabase, clubId, date), CLOSE_DAY_NOTE_TIMEOUT_MS, controller.signal).catch(() => null),
       withTimeout(fetchDailyCashEntry(supabase, clubId, date), CLOSE_DAY_NOTE_TIMEOUT_MS, controller.signal).catch(() => null),
     ]);
-    const preview = dayClosePreview(balances, date);
-    return { ...preview, barUncounted: preview.bar !== null && barDay !== null && !barDay.counted, qrUncounted: cashEntry !== null && isQrUncounted(cashEntry) };
+    const plan = planDayClose(ledger, date);
+    const hasBar = plan.bar > 0 || (balances ? barCollectable(balances) : barDay !== null);
+    const bar = date >= BAR_COLLECTED_START && hasBar ? plan.bar : null;
+    return {
+      gameClub: Object.values(plan.gameClub).reduce((sum, amount) => sum + amount, 0),
+      bar,
+      openDays: plan.openDays,
+      rest: plan.rest,
+      barUncounted: bar !== null && barDay !== null && !barDay.counted,
+      qrUncounted: cashEntry !== null && isQrUncounted(cashEntry),
+    };
   }, [clubId, date]);
   // Closing the dialog or another day drops the read (useClubQuery) and its timers.
   useEffect(() => () => reading.current?.abort(), [load]);

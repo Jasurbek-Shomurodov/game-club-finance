@@ -158,7 +158,7 @@ describe('parseCollectionBalances', () => {
 
   it('offers whole sums: a bar till with a fraction (a fractional stock cost) is rounded down (201)', () => {
     const balances = parseCollectionBalances({ bar: { till: '1234567.5', collected: 99.9, month_sales: 2_000_000 } });
-    expect(balances?.bar).toEqual({ till: 1_234_567, shownTill: 1_234_567, shownTillMissing: true, collected: 99, monthSales: 2_000_000 });
+    expect(balances?.bar).toEqual({ till: 1_234_567, shownTill: 1_234_567, collected: 99, monthSales: 2_000_000 });
   });
 
   it('reads the bar till as shown apart from what a collection may take (225), and the collect cap before 225', () => {

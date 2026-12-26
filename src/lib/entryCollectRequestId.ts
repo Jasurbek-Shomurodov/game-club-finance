@@ -6,7 +6,7 @@ import { nameBasedRequestId } from './entryReserveRequestId';
  * The collection request id for one method of one Daily club entry, collected
  * with one tap from its Reports sheet. The same entry and method always give
  * the same id, so a repeat tap (another session, a reload, a lost reply) is
- * the same collection: `collect_money` (169) stores a request id once and
+ * the same collection: `collect_money` (169, behind `collect_day_money`) stores a request id once and
  * answers false on a repeat, and the club's Telegram group hears it once.
  *
  * `nameBasedRequestId` of `entry-collect:<entryId>:<method>` for the first

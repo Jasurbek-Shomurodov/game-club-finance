@@ -1,3 +1,5 @@
+> Rule 1 (a close takes the whole till) was replaced on 26 Dec 2026 by [close-collects-own-day.md](close-collects-own-day.md): a close takes only that day's money.
+
 # Closing a day collects the bar cash too
 
 Owner, 23 Dec 2026: "yes closing day should collect the bar amount too". This

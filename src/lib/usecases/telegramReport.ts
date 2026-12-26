@@ -17,7 +17,7 @@ import { fetchMonthOwnerWithdrawals } from '@/lib/repositories/ownerProfit';
 import { fetchReportWindowLedgers } from '@/lib/repositories/periodLedgers';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
-import { fetchCollectedMoneyMoves } from '@/lib/supabase/moneyCollections';
+import { fetchCollectedMoneyMovesWithOwnDays } from '@/lib/supabase/moneyCollections';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 import { fetchShortageChargesOfDay, fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
@@ -198,7 +198,7 @@ export async function getMoneyWhereaboutsRows(
 ): Promise<{ collectedMoves: CollectedMoneyMove[]; reserveHoldings: { sums: number; usd: number } } | undefined> {
   try {
     const [collectedMoves, reserve] = await Promise.all([
-      fetchCollectedMoneyMoves(supabase, clubId, monthStart, businessDate),
+      fetchCollectedMoneyMovesWithOwnDays(supabase, clubId, monthStart, businessDate),
       loadReserve(supabase, clubId, { throughDate: businessDate }),
     ]);
     if (!reserve.supported) {

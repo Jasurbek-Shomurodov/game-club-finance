@@ -81,7 +81,7 @@ async function storedAmount(
   }
 }
 
-/** The refusal code of a failed `collect_money` call. */
+/** The refusal code of a failed collect call. */
 function refusalOf(error: CollectRpcError, context: { clubId: string; date: string }): Exclude<keyof typeof ERRORS, 'UNAUTHORIZED'> {
   if (error.code === '42501') return 'FORBIDDEN';
   if (error.hint === 'INSUFFICIENT_BALANCE') return 'INSUFFICIENT_BALANCE';
@@ -97,11 +97,12 @@ function refusalOf(error: CollectRpcError, context: { clubId: string; date: stri
  *
  * Two bodies:
  * - `{ clubId, requestId, date, amounts, comment? }`: one collect of several
- *   methods (the Collect money form), saved together or not at all. `bar`
+ *   methods (the Collect money form), saved together or not at all: by hand, so it
+ *   counts as the oldest days' money (`uncollectedByDay`). `bar`
  *   takes the bar's cash (201); the notice keeps it out of the Game Club sum.
  * - `{ clubId, date, parts: [{ requestId, method, amount }], comment? }`: the
- *   one-tap collect of an income entry, one `collect_money` call per method
- *   in order, stopping at the first refusal. The reply names the methods
+ *   one-tap collect of an income entry, that day's own money, one
+ *   `collect_day_money` call (249) per method in order, stopping at the first refusal. The reply names the methods
  *   stored (`saved`), those of them stored before (`alreadyStored`), what
  *   each saved method's request id holds (`stored`: the part for a new one,
  *   the earlier amount for a repeat) and the refusal (`failure`); one notice
@@ -136,7 +137,7 @@ export async function POST(request: Request) {
     const stored: Partial<Record<CollectedMethod, number>> = {};
     let failure: { method: CollectedMethod; code: Exclude<keyof typeof ERRORS, 'UNAUTHORIZED'> } | null = null;
     for (const part of parts) {
-      const { data, error } = await supabase.rpc('collect_money', {
+      const { data, error } = await supabase.rpc('collect_day_money', {
         p_club_id: clubId,
         p_request_id: part.requestId,
         p_date: date,

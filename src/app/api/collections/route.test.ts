@@ -19,6 +19,15 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const DATE = '2026-12-12';
 
 type RpcError = { code: string; message: string; hint?: string };
+/** `get_day_close_ledger` of a day whose own money, still in the till, is `amounts`; `ids` are the collections it has. */
+const held = (amounts: Record<string, number>, ids: { gameClub?: string[]; bar?: string[] } = {}) => ({
+  lines: Object.fromEntries(['cash', 'terminal', 'card', 'playstation', 'bar'].map((line) => [
+    line, amounts[line] ? [{ day: DATE, net: amounts[line], collected: 0, collected_own: 0, balance: amounts[line] }] : [],
+  ])),
+  carried: 0,
+  closed: [],
+  requests: { game_club: ids.gameClub ?? [], bar: ids.bar ?? [] },
+});
 type CollectionRow = { request_id: string; payment_method: string; amount: number };
 
 function mockSupabase({
@@ -29,45 +38,36 @@ function mockSupabase({
   collectionsError = null as RpcError | null,
   refused = {} as Record<string, RpcError>,
   gone = [] as string[],
-  balances = null as unknown,
-  balancesError = null as RpcError | null,
+  ledger = held({}) as unknown,
+  ledgerError = null as RpcError | null,
   collectError = null as RpcError | null,
-  // Per-call answers, used in order before `balances` / `collectError` (a till read again after a refusal).
-  balancesSequence = [] as unknown[],
+  // Per-call answers, used in order before `ledger` / `collectError` (the day read again after a refusal).
+  ledgers = [] as unknown[],
   collectErrors = [] as Array<RpcError | null>,
   // The answer to each collect_money call of the bar's cash alone, in order (then success).
   barCollectErrors = [] as Array<RpcError | null>,
-  // Bar collects, in order, whose request id is already stored: the RPC answers false.
+  // Collects of each side, in order, whose request id is already stored: the RPC answers false.
   barReplays = 0,
-  // The bar money already collected that day (get_bar_day_money), one answer per read, the last one kept.
-  barCollectedOnDay = [0] as number[],
-  barDayError = null as RpcError | null,
+  clubReplays = 0,
 } = {}) {
-  const balanceAnswers = [...balancesSequence];
+  const ledgerAnswers = [...ledgers];
   const collectAnswers = [...collectErrors];
   const barAnswers = [...barCollectErrors];
-  const barDayAnswers = [...barCollectedOnDay];
-  let replaysLeft = barReplays;
+  const replaysLeft = { bar: barReplays, gameClub: clubReplays };
   const rpc = vi.fn((name: string, args: Record<string, unknown>) => {
-    if (name === 'get_collection_balances') {
-      if (balanceAnswers.length > 0) return Promise.resolve({ data: balanceAnswers.shift(), error: null });
-      return Promise.resolve({ data: balancesError ? null : balances, error: balancesError });
+    if (name === 'get_day_close_ledger') {
+      if (ledgerAnswers.length > 0) return Promise.resolve({ data: ledgerAnswers.shift(), error: null });
+      return Promise.resolve({ data: ledgerError ? null : ledger, error: ledgerError });
     }
-    if (name === 'get_bar_day_money') {
-      const collected = barDayAnswers.length > 1 ? barDayAnswers.shift() : barDayAnswers[0];
-      return Promise.resolve(barDayError ? { data: null, error: barDayError } : { data: { collected }, error: null });
-    }
-    if (name === 'collect_money') {
-      if (Object.keys(args.p_amounts as object).join() === 'bar') {
-        const refusal = barAnswers.shift() ?? null;
-        if (!refusal && replaysLeft > 0) {
-          replaysLeft -= 1;
-          return Promise.resolve({ data: false, error: null });
-        }
-        return Promise.resolve({ data: refusal ? null : true, error: refusal });
+    if (name === 'collect_day_money') {
+      const side = Object.keys(args.p_amounts as object).join() === 'bar' ? 'bar' : 'gameClub';
+      const answers = side === 'bar' ? barAnswers : collectAnswers;
+      const refusal = answers.length > 0 ? answers.shift() ?? null : side === 'bar' ? null : collectError;
+      if (!refusal && replaysLeft[side] > 0) {
+        replaysLeft[side] -= 1;
+        return Promise.resolve({ data: false, error: null });
       }
-      const answer = collectAnswers.length > 0 ? collectAnswers.shift() ?? null : collectError;
-      return Promise.resolve({ data: answer ? null : true, error: answer });
+      return Promise.resolve({ data: refusal ? null : true, error: refusal });
     }
     if (name === 'delete_money_collection') {
       const error = refused[String(args.p_request_id)] ?? null;
@@ -165,33 +165,27 @@ describe('/api/collections', () => {
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
-  const TILL = {
-    cash: { till: 1_128_000.6, collected: 0 },
-    terminal: { till: 180_000, collected: 0 },
-    card: { till: 0, collected: 50_000 },
-    playstation: { till: 45_000, collected: 0 },
-    bar: { till: 0, shown_till: 0, collected: 0, month_sales: 900_000 },
-  };
-  /** The same day with cash in the bar till: 500 000 may be collected, 200 000 of it already paid for stock not counted yet. */
-  const BAR = { till: 500_000, shown_till: 300_000.4, collected: 0, month_sales: 900_000 };
-  const TILL_WITH_BAR = { ...TILL, bar: BAR };
-  const NO_GAME_CLUB = { cash: { till: 0.4 }, terminal: { till: 0 }, card: { till: 0 }, playstation: { till: 0 } };
+  const TILL = held({ cash: 1_128_000.6, terminal: 180_000, playstation: 45_000 });
+  const TILL_WITH_BAR = held({ cash: 1_128_000.6, terminal: 180_000, playstation: 45_000, bar: 300_000.4 });
+  const BAR_ONLY = held({ cash: 0.4, bar: 300_000.4 });
+  const INSUFFICIENT = { code: 'P0001', message: 'Insufficient balance', hint: 'INSUFFICIENT_BALANCE' };
+  const DUPLICATE = { code: '23505', message: 'duplicate key value violates unique constraint "money_collections_request_method"' };
   const collectCalls = (rpc: ReturnType<typeof mockSupabase>['rpc']) => (
-    rpc.mock.calls.filter(([name]) => name === 'collect_money').map(([, args]) => args));
+    rpc.mock.calls.filter(([name]) => name === 'collect_day_money').map(([, args]) => args));
 
-  it('collects the closed day\'s floored till of the four Game Club methods in one call', async () => {
-    const { rpc } = mockSupabase({ balances: TILL });
+  it('collects the closed day\'s own money of the four Game Club methods in one call, in whole sums', async () => {
+    const { rpc } = mockSupabase({ ledger: TILL });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       collected: true, taken: { cash: 1_128_000, terminal: 180_000, playstation: 45_000 }, collectFailed: false, barCollectFailed: false,
     });
-    // The day closes first; then the till is read for that club and day, and collected once; the bar's till holds nothing.
+    // The day closes first; then its money is read for that club and day, and collected once; the bar has none.
     expect(rpc.mock.calls.map(([name]) => name)).toEqual([
-      'mark_daily_cash_collected', 'get_collection_balances', 'collect_money', 'get_bar_day_money', 'get_collection_balances',
+      'mark_daily_cash_collected', 'get_day_close_ledger', 'collect_day_money', 'get_day_close_ledger',
     ]);
-    expect(rpc).toHaveBeenCalledWith('get_collection_balances', { p_club_id: CLUB, p_date: DATE });
-    expect(rpc).toHaveBeenCalledWith('collect_money', {
+    expect(rpc).toHaveBeenCalledWith('get_day_close_ledger', { p_club_id: CLUB, p_date: DATE });
+    expect(rpc).toHaveBeenCalledWith('collect_day_money', {
       p_club_id: CLUB,
       p_request_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
       p_date: DATE,
@@ -207,8 +201,8 @@ describe('/api/collections', () => {
     ].join(' '));
   });
 
-  it('collects the bar\'s cash as a collection of its own, the lower of its two tills, on a line of its own', async () => {
-    const { rpc } = mockSupabase({ balances: TILL_WITH_BAR });
+  it('collects the bar\'s cash as a collection of its own, on a line of its own', async () => {
+    const { rpc } = mockSupabase({ ledger: TILL_WITH_BAR });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({
       collected: true,
@@ -229,15 +223,23 @@ describe('/api/collections', () => {
     ].join(' '));
   });
 
-  it('takes no bar cash from a database without the shown till (before 225)', async () => {
-    const { rpc } = mockSupabase({ balances: { ...TILL, bar: { till: 500_000, collected: 0, month_sales: 900_000 } } });
+  it('leaves the money of other days in the till, naming only the day\'s own', async () => {
+    const day = (date: string, net: number, balance: number) => ({ day: date, net, collected: 0, collected_own: 0, balance });
+    const { rpc } = mockSupabase({ ledger: {
+      ...held({}),
+      lines: {
+        ...held({}).lines,
+        terminal: [day('2026-12-10', 2_000_000, 2_000_000), day('2026-12-11', 1_555_000, 3_555_000), day(DATE, 2_000_000, 5_555_000)],
+        bar: [day('2026-12-11', 70_000, 570_000), day(DATE, 30_000, 600_000)],
+      },
+    } });
     const response = await call(POST, { clubId: CLUB, date: DATE });
-    expect(await response.json()).toMatchObject({ taken: { cash: 1_128_000 }, barCollectFailed: false });
-    expect(collectCalls(rpc)).toHaveLength(1);
+    expect((await response.json()).taken).toEqual({ terminal: 2_000_000, bar: 30_000 });
+    expect(collectCalls(rpc).map((args) => args.p_amounts)).toEqual([{ terminal: 2_000_000 }, { bar: 30_000 }]);
   });
 
   it('collects both sides left on a day already closed, with the bar on its own line of the notice', async () => {
-    mockSupabase({ balances: TILL_WITH_BAR, rpcResult: { data: false, error: null } });
+    mockSupabase({ ledger: TILL_WITH_BAR, rpcResult: { data: false, error: null } });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect((await response.json()).taken).toEqual({ cash: 1_128_000, terminal: 180_000, playstation: 45_000, bar: 300_000 });
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
@@ -245,48 +247,39 @@ describe('/api/collections', () => {
     expect(text).toContain('💼 Деньги собраны: 1 353 000 UZS 🍺 Бар: 300 000 UZS');
   });
 
-  it('uses a fresh request id for each close\'s Game Club collect', async () => {
-    const { rpc } = mockSupabase({ balances: TILL, rpcResult: { data: false, error: null } });
-    await call(POST, { clubId: CLUB, date: DATE });
-    await call(POST, { clubId: CLUB, date: DATE });
-    const ids = rpc.mock.calls.filter(([name]) => name === 'collect_money').map(([, args]) => args.p_request_id);
-    expect(ids).toHaveLength(2);
-    expect(ids[0]).not.toBe(ids[1]);
+  it('sends each side the same request id from the same state, and another once the day has more collections', async () => {
+    const ids: unknown[][] = [];
+    for (const requests of [{}, {}, { gameClub: ['a'], bar: ['b'] }]) {
+      const { rpc } = mockSupabase({ ledger: { ...TILL_WITH_BAR, requests: held({}, requests).requests } });
+      await call(POST, { clubId: CLUB, date: DATE });
+      ids.push(collectCalls(rpc).map((args) => args.p_request_id));
+    }
+    expect(ids[1]).toEqual(ids[0]);
+    expect(new Set([...ids[0], ...ids[2]]).size).toBe(4);
   });
 
   it('collects on a day already closed with only the money-collected notice', async () => {
-    mockSupabase({ balances: TILL, rpcResult: { data: false, error: null } });
+    mockSupabase({ ledger: TILL, rpcResult: { data: false, error: null } });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect((await response.json()).taken).toEqual({ cash: 1_128_000, terminal: 180_000, playstation: 45_000 });
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
     expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toMatch(/^💼 Деньги собраны: /);
   });
 
-  it('collects the bar\'s cash alone when the Game Club till is empty', async () => {
-    const { rpc } = mockSupabase({ balances: { ...NO_GAME_CLUB, bar: BAR } });
+  it('collects the bar\'s cash alone when the Game Club has nothing of the day', async () => {
+    const { rpc } = mockSupabase({ ledger: BAR_ONLY });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({ collected: true, taken: { bar: 300_000 }, collectFailed: false, barCollectFailed: false });
     expect(collectCalls(rpc).map((args) => args.p_amounts)).toEqual([{ bar: 300_000 }]);
   });
 
-  it('collects nothing when both tills are empty', async () => {
-    const { rpc } = mockSupabase({ balances: { ...NO_GAME_CLUB, bar: { till: 500_000, shown_till: 0 } } });
+  it('collects nothing when the day has nothing to collect', async () => {
+    const { rpc } = mockSupabase({ ledger: held({ cash: 0.4 }) });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: false, barCollectFailed: false });
-    expect(rpc).not.toHaveBeenCalledWith('collect_money', expect.anything());
+    expect(rpc).not.toHaveBeenCalledWith('collect_day_money', expect.anything());
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
   });
-
-  it('collects nothing before migration 169 (no balances function)', async () => {
-    const { rpc } = mockSupabase({
-      balancesError: { code: 'PGRST202', message: 'Could not find the function public.get_collection_balances' },
-    });
-    const response = await call(POST, { clubId: CLUB, date: DATE });
-    expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: false, barCollectFailed: false });
-    expect(rpc).not.toHaveBeenCalledWith('collect_money', expect.anything());
-  });
-
-  const INSUFFICIENT = { code: 'P0001', message: 'Insufficient balance', hint: 'INSUFFICIENT_BALANCE' };
 
   it('keeps the Game Club collection when the bar\'s is refused or fails, and names the bar', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -294,7 +287,7 @@ describe('/api/collections', () => {
       [[INSUFFICIENT, INSUFFICIENT], 2],
       [[{ code: 'XX000', message: 'boom' }], 1],
     ] as Array<[RpcError[], number]>) {
-      const { rpc } = mockSupabase({ balances: TILL_WITH_BAR, barCollectErrors });
+      const { rpc } = mockSupabase({ ledger: TILL_WITH_BAR, barCollectErrors });
       const response = await call(POST, { clubId: CLUB, date: DATE });
       expect(await response.json()).toEqual({
         collected: true, taken: { cash: 1_128_000, terminal: 180_000, playstation: 45_000 }, collectFailed: false, barCollectFailed: true,
@@ -307,14 +300,14 @@ describe('/api/collections', () => {
 
   it('still collects the bar when the Game Club collect fails, or throws', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    mockSupabase({ balances: TILL_WITH_BAR, collectError: { code: 'XX000', message: 'boom' } });
+    mockSupabase({ ledger: TILL_WITH_BAR, collectError: { code: 'XX000', message: 'boom' } });
     let response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({ collected: true, taken: { bar: 300_000 }, collectFailed: true, barCollectFailed: false });
 
-    const { rpc } = mockSupabase({ balances: TILL_WITH_BAR });
+    const { rpc } = mockSupabase({ ledger: TILL_WITH_BAR });
     const answer = rpc.getMockImplementation()!;
     rpc.mockImplementation((name, args) => {
-      if (name === 'collect_money' && 'cash' in (args.p_amounts as object)) throw new Error('network down');
+      if (name === 'collect_day_money' && 'cash' in (args.p_amounts as object)) throw new Error('network down');
       return answer(name, args);
     });
     response = await call(POST, { clubId: CLUB, date: DATE });
@@ -324,7 +317,7 @@ describe('/api/collections', () => {
 
   it('retries a refused bar collect once with the fresh till and a new request id', async () => {
     const { rpc } = mockSupabase({
-      balancesSequence: [TILL_WITH_BAR, TILL_WITH_BAR, { ...TILL, bar: { ...BAR, shown_till: 120_000 } }],
+      ledgers: [TILL_WITH_BAR, TILL_WITH_BAR, held({ bar: 120_000 })],
       barCollectErrors: [INSUFFICIENT],
     });
     const response = await call(POST, { clubId: CLUB, date: DATE });
@@ -336,78 +329,39 @@ describe('/api/collections', () => {
     expect(new Set(collects.map((args) => args.p_request_id)).size).toBe(3);
   });
 
-  const barIds = (rpc: ReturnType<typeof mockSupabase>['rpc']) => (
-    collectCalls(rpc).filter((args) => 'bar' in (args.p_amounts as object)).map((args) => args.p_request_id));
-  const BAR_ONLY = { ...NO_GAME_CLUB, bar: BAR };
-  const BAR_TAKEN = { ...NO_GAME_CLUB, bar: { ...BAR, shown_till: 0 } };
+  const sides = [
+    { side: 'gameClub', amounts: { cash: 100_000 } as Record<string, number>, replays: (count: number) => ({ clubReplays: count }), errors: (list: RpcError[]) => ({ collectErrors: list }), failed: { collectFailed: true, barCollectFailed: false } },
+    { side: 'bar', amounts: { bar: 300_000 } as Record<string, number>, replays: (count: number) => ({ barReplays: count }), errors: (list: RpcError[]) => ({ barCollectErrors: list }), failed: { collectFailed: false, barCollectFailed: true } },
+  ];
 
-  it('sends the same bar request id from the same state, and another once the day has collected more', async () => {
-    const ids: unknown[] = [];
-    for (const collected of [0, 0, 300_000]) {
-      const { rpc } = mockSupabase({ balances: BAR_ONLY, barCollectedOnDay: [collected] });
-      await call(POST, { clubId: CLUB, date: DATE });
-      // The day's collected bar money is read before the till.
-      const names = rpc.mock.calls.map(([name]) => name);
-      expect(names.slice(-3)).toEqual(['get_bar_day_money', 'get_collection_balances', 'collect_money']);
-      expect(rpc).toHaveBeenCalledWith('get_bar_day_money', { p_club_id: CLUB, p_date: DATE });
-      ids.push(...barIds(rpc));
-    }
-    expect(ids).toHaveLength(3);
-    expect(ids[1]).toBe(ids[0]);
-    expect(ids[2]).not.toBe(ids[0]);
-  });
-
-  it('takes a bar collect stored by another close at the same moment as collected: nothing failed, nothing announced again', async () => {
-    const DUPLICATE = { code: '23505', message: 'duplicate key value violates unique constraint "money_collections_request_method"' };
+  it.each(sides)('takes a $side collect stored by another close at the same moment as collected: nothing failed, nothing announced again', async ({ side, amounts, replays, errors }) => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    for (const stored of [{ barReplays: 1 }, { barCollectErrors: [DUPLICATE] }]) {
+    for (const stored of [replays(1), errors([DUPLICATE])]) {
       mocks.sendTelegramMessage.mockClear();
-      const { rpc } = mockSupabase({
-        ...stored, rpcResult: { data: false, error: null }, barCollectedOnDay: [0, 300_000], balancesSequence: [BAR_ONLY, BAR_ONLY, BAR_TAKEN],
-      });
+      // The Game Club side reads first, so its own read sees the money and every later one that it is gone.
+      const { rpc } = mockSupabase({ ...stored, rpcResult: { data: false, error: null }, ledgers: side === 'bar' ? [held({}), held(amounts)] : [held(amounts)] });
       const response = await call(POST, { clubId: CLUB, date: DATE });
       expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: false, barCollectFailed: false });
-      expect(barIds(rpc)).toHaveLength(1);
+      expect(collectCalls(rpc)).toHaveLength(1);
       expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
     }
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
   });
 
-  it('finds the till taken by the other close after a refusal and then a stored id, without a failure', async () => {
-    mockSupabase({
-      barCollectErrors: [INSUFFICIENT], barReplays: 1, barCollectedOnDay: [0, 0, 300_000],
-      balancesSequence: [BAR_ONLY, BAR_ONLY, BAR_ONLY, BAR_TAKEN],
-    });
+  it.each(sides)('finds the $side money taken by the other close after a refusal and then a stored id, without a failure', async ({ side, amounts, replays, errors }) => {
+    mockSupabase({ ...errors([INSUFFICIENT]), ...replays(1), ledgers: [...(side === 'bar' ? [held({})] : []), held(amounts), held(amounts)] });
     const response = await call(POST, { clubId: CLUB, date: DATE });
-    expect(await response.json()).toMatchObject({ taken: {}, barCollectFailed: false });
+    expect(await response.json()).toMatchObject({ taken: {}, collectFailed: false, barCollectFailed: false });
   });
 
-  it('names the bar as failed when its money is still in the till under an id already stored', async () => {
+  it.each(sides)('names the $side as failed when its money is still in the till under an id already stored', async ({ amounts, replays, failed }) => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { rpc } = mockSupabase({ balances: BAR_ONLY, barReplays: 5 });
+    const { rpc } = mockSupabase({ ledger: held(amounts), ...replays(5) });
     const response = await call(POST, { clubId: CLUB, date: DATE });
-    expect(await response.json()).toMatchObject({ taken: {}, barCollectFailed: true });
-    expect(barIds(rpc)).toHaveLength(1);
-    error.mockRestore();
-  });
-
-  it('takes no bar cash when the day\'s bar money cannot be read, and never under a random id', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    for (const barDayError of [
-      { code: 'XX000', message: 'boom' },
-      { code: 'PGRST202', message: 'Could not find the function public.get_bar_day_money' },
-    ]) {
-      const { rpc } = mockSupabase({ balances: TILL_WITH_BAR, barDayError });
-      const response = await call(POST, { clubId: CLUB, date: DATE });
-      expect(await response.json()).toEqual({
-        collected: true, taken: { cash: 1_128_000, terminal: 180_000, playstation: 45_000 }, collectFailed: false, barCollectFailed: true,
-      });
-      expect(barIds(rpc)).toEqual([]);
-    }
-    // With nothing in the bar till there is nothing to fail.
-    mockSupabase({ balances: TILL, barDayError: { code: 'XX000', message: 'boom' } });
-    expect(await (await call(POST, { clubId: CLUB, date: DATE })).json()).toMatchObject({ barCollectFailed: false });
+    expect(await response.json()).toMatchObject({ taken: {}, ...failed });
+    expect(collectCalls(rpc)).toHaveLength(1);
+    expect(error).toHaveBeenCalledOnce();
     error.mockRestore();
   });
 
@@ -419,11 +373,11 @@ describe('/api/collections', () => {
       [{ code: '42501', message: 'Collection access is required to collect money.' }, 1],
     ] as const) {
       mocks.sendTelegramMessage.mockClear();
-      const { rpc } = mockSupabase({ balances: TILL, collectError });
+      const { rpc } = mockSupabase({ ledger: TILL, collectError });
       const response = await call(POST, { clubId: CLUB, date: DATE });
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: true, barCollectFailed: false });
-      expect(rpc.mock.calls.filter(([name]) => name === 'collect_money')).toHaveLength(collectCalls);
+      expect(rpc.mock.calls.filter(([name]) => name === 'collect_day_money')).toHaveLength(collectCalls);
       expect(rpc).not.toHaveBeenCalledWith('unmark_daily_cash_collected', expect.anything());
       // Only the day-closed notice: nothing was collected.
       expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
@@ -435,15 +389,15 @@ describe('/api/collections', () => {
 
   it('reports nothing failed when a refused collect finds the till already emptied', async () => {
     const { rpc } = mockSupabase({
-      balancesSequence: [TILL, { cash: { till: 0 }, terminal: { till: 0 }, card: { till: 0 }, playstation: { till: 0 } }],
+      ledgers: [TILL],
       collectErrors: [INSUFFICIENT],
     });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: false, barCollectFailed: false });
     expect(rpc.mock.calls.map(([name]) => name)).toEqual([
-      'mark_daily_cash_collected', 'get_collection_balances', 'collect_money', 'get_collection_balances',
-      // The bar's own reads.
-      'get_bar_day_money', 'get_collection_balances',
+      'mark_daily_cash_collected', 'get_day_close_ledger', 'collect_day_money', 'get_day_close_ledger',
+      // The bar's own read.
+      'get_day_close_ledger',
     ]);
     // Only the day-closed notice.
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
@@ -451,12 +405,12 @@ describe('/api/collections', () => {
 
   it('retries a refused collect once with the fresh till and a new request id', async () => {
     const { rpc } = mockSupabase({
-      balancesSequence: [TILL, { cash: { till: 900_000.5 }, terminal: { till: 0 }, card: { till: 0 }, playstation: { till: 45_000 } }],
+      ledgers: [TILL, held({ cash: 900_000.5, playstation: 45_000 })],
       collectErrors: [INSUFFICIENT, null],
     });
     const response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({ collected: true, taken: { cash: 900_000, playstation: 45_000 }, collectFailed: false, barCollectFailed: false });
-    const collects = rpc.mock.calls.filter(([name]) => name === 'collect_money').map(([, args]) => args);
+    const collects = rpc.mock.calls.filter(([name]) => name === 'collect_day_money').map(([, args]) => args);
     expect(collects).toHaveLength(2);
     expect(collects[1]).toEqual(expect.objectContaining({ p_club_id: CLUB, p_date: DATE, p_amounts: { cash: 900_000, playstation: 45_000 } }));
     expect(collects[1].p_request_id).not.toBe(collects[0].p_request_id);
@@ -467,17 +421,20 @@ describe('/api/collections', () => {
 
   it('logs and reports a collect that failed for another reason, or a till that could not be read', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    mockSupabase({ balances: TILL, collectError: { code: 'XX000', message: 'boom' } });
+    mockSupabase({ ledger: TILL, collectError: { code: 'XX000', message: 'boom' } });
     let response = await call(POST, { clubId: CLUB, date: DATE });
     expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: true, barCollectFailed: false });
     expect(error).toHaveBeenCalledWith('[collections] collecting the closed day failed', expect.objectContaining({ code: 'XX000' }));
 
-    const { rpc } = mockSupabase({ balancesError: { code: 'XX000', message: 'boom' } });
-    response = await call(POST, { clubId: CLUB, date: DATE });
-    // An unreadable till leaves both sides uncollected.
-    expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: true, barCollectFailed: true });
-    expect(rpc).not.toHaveBeenCalledWith('collect_money', expect.anything());
-    expect(error).toHaveBeenCalledWith('[collections] till lookup failed', expect.objectContaining({ clubId: CLUB, date: DATE }));
+    // An unreadable day leaves both sides uncollected; so does a database without the function (before 249).
+    for (const ledgerError of [{ code: 'XX000', message: 'boom' }, { code: 'PGRST202', message: 'Could not find the function public.get_day_close_ledger' }]) {
+      error.mockClear();
+      const { rpc } = mockSupabase({ ledgerError });
+      response = await call(POST, { clubId: CLUB, date: DATE });
+      expect(await response.json()).toEqual({ collected: true, taken: {}, collectFailed: true, barCollectFailed: true });
+      expect(rpc).not.toHaveBeenCalledWith('collect_day_money', expect.anything());
+      expect(error).toHaveBeenCalledWith('[collections] till lookup failed', expect.objectContaining({ clubId: CLUB, date: DATE }));
+    }
     error.mockRestore();
   });
 
@@ -661,7 +618,7 @@ describe('/api/collections', () => {
     expect((await call(DELETE, { clubId: CLUB, date: DATE })).status).toBe(403);
     expect(rpc).not.toHaveBeenCalledWith('delete_money_collection', expect.anything());
     expect((await call(POST, { clubId: CLUB, date: DATE })).status).toBe(403);
-    expect(rpc).not.toHaveBeenCalledWith('collect_money', expect.anything());
+    expect(rpc).not.toHaveBeenCalledWith('collect_day_money', expect.anything());
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
   });
 

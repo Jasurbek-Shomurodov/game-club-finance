@@ -45,7 +45,7 @@ describe('listUncollectedDays', () => {
     ]);
   });
 
-  it('takes off the day\'s till-paid expenses and its collections, and pays the oldest dues first', () => {
+  it('takes off the day\'s till-paid expenses and its collections, and pays the day itself first for its own collection', () => {
     const days = listUncollectedDays({
       ...base,
       cashRows: [cash('2026-12-10', 500_000), cash('2026-12-11', 300_000)],
@@ -55,14 +55,14 @@ describe('listUncollectedDays', () => {
         expense('2026-12-10', 50_000, { paid_from_collected: true }),
       ],
       collectedMoves: [
-        { kind: 'collect', date: '2026-12-10', method: 'cash', amount: 150_000 },
-        { kind: 'collect', date: '2026-12-11', method: 'cash', amount: 300_000 },
+        { kind: 'collect', date: '2026-12-10', method: 'cash', amount: 150_000, ownDay: true },
+        { kind: 'collect', date: '2026-12-11', method: 'cash', amount: 300_000, ownDay: true },
         // The bar's cash is not Game Club money.
         { kind: 'collect', date: '2026-12-10', method: 'bar', amount: 999_000 },
       ],
     });
-    // 10 Dec keeps 250 000 after its own collect; the 11th's 300 000 takes that first, so 250 000 of the 11th is left.
-    expect(days).toEqual([{ date: '2026-12-11', amount: 250_000, byMethod: { cash: 250_000 } }]);
+    // 10 Dec keeps 250 000 after its own collect; the 11th's 300 000 is the 11th's own money.
+    expect(days).toEqual([{ date: '2026-12-10', amount: 250_000, byMethod: { cash: 250_000 } }]);
   });
 
   it('caps the days by what the admin still holds, newest days first', () => {
@@ -106,14 +106,42 @@ describe('listUncollectedDays', () => {
     expect(days).toEqual([{ date: '2026-12-10', amount: 1_000_000, byMethod: { cash: 1_000_000 } }]);
   });
 
-  it('lets a collection that swept several days cover the oldest first', () => {
+  const three = { ...base, to: '2026-12-12', cashRows: [cash('2026-12-10', 300_000), cash('2026-12-11', 300_000), cash('2026-12-12', 300_000)] };
+
+  it('keeps an earlier open day listed when a later day is closed', () => {
+    const days = listUncollectedDays({
+      ...three,
+      collectedMoves: [{ kind: 'collect', date: '2026-12-12', method: 'cash', amount: 300_000, ownDay: true }],
+      collectedDates: ['2026-12-12'],
+      tillHeld: { cash: 600_000, terminal: 0, card: 0, playstation: 0 },
+    });
+    expect(days.map(({ date, amount }) => [date, amount])).toEqual([['2026-12-10', 300_000], ['2026-12-11', 300_000]]);
+  });
+
+  it('lets a collection that swept several days cover the oldest days first', () => {
+    const swept = (amount: number) => listUncollectedDays({
+      ...three, collectedMoves: [{ kind: 'collect', date: '2026-12-12', method: 'cash', amount }],
+      tillHeld: { cash: 900_000 - amount, terminal: 0, card: 0, playstation: 0 },
+    });
+    expect(swept(600_000)).toEqual([{ date: '2026-12-12', amount: 300_000, byMethod: { cash: 300_000 } }]);
+    expect(swept(900_000)).toEqual([]);
+  });
+
+  it('counts a collection of a day without a cash row, which is never listed itself', () => {
+    const days = listUncollectedDays({
+      ...three, collectedMoves: [{ kind: 'collect', date: '2026-12-09', method: 'cash', amount: 100_000 }, { kind: 'collect', date: '2026-12-11', method: 'cash', amount: 400_000 }],
+    });
+    // Money taken on the 9th pays no later day; the 11th's pays the 10th first.
+    expect(days.map(({ date, amount }) => [date, amount])).toEqual([['2026-12-11', 200_000], ['2026-12-12', 300_000]]);
+  });
+
+  it('names the newer day, not the older one, after older money was taken by hand on it (review case A)', () => {
     const days = listUncollectedDays({
       ...base,
-      to: '2026-12-12',
-      cashRows: [cash('2026-12-10', 300_000), cash('2026-12-11', 300_000), cash('2026-12-12', 300_000)],
-      collectedMoves: [{ kind: 'collect', date: '2026-12-12', method: 'cash', amount: 600_000 }],
-      tillHeld: { cash: 300_000, terminal: 0, card: 0, playstation: 0 },
+      cashRows: [cash('2026-12-10', 700_000), cash('2026-12-11', 600_000)],
+      collectedMoves: [{ kind: 'collect', date: '2026-12-11', method: 'cash', amount: 700_000 }],
+      tillHeld: { cash: 600_000, terminal: 0, card: 0, playstation: 0 },
     });
-    expect(days).toEqual([{ date: '2026-12-12', amount: 300_000, byMethod: { cash: 300_000 } }]);
+    expect(days).toEqual([{ date: '2026-12-11', amount: 600_000, byMethod: { cash: 600_000 } }]);
   });
 });

@@ -7,6 +7,18 @@ export interface DailyCashDeletionResult {
   status: number;
   /** The route's error code, e.g. DAY_COLLECTED or INSUFFICIENT_BALANCE; null when none. */
   code: string | null;
+  /** With INSUFFICIENT_BALANCE: the day whose collection took the money, when that is what happened. */
+  collectedOn?: string;
+}
+
+/** What a refused change says. */
+async function readRefusal(response: Response): Promise<DailyCashDeletionResult> {
+  const body = await response.json().catch(() => null) as { code?: unknown; collectedOn?: unknown } | null;
+  return {
+    status: response.status,
+    code: typeof body?.code === 'string' ? body.code : null,
+    ...(typeof body?.collectedOn === 'string' ? { collectedOn: body.collectedOn } : {}),
+  };
 }
 
 /**
@@ -19,9 +31,7 @@ export async function requestDailyCashDeletion(clubId: string, entryId: string):
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ clubId, entryId }),
   });
-  if (response.ok) return { status: response.status, code: null };
-  const body = await response.json().catch(() => null) as { code?: unknown } | null;
-  return { status: response.status, code: typeof body?.code === 'string' ? body.code : null };
+  return response.ok ? { status: response.status, code: null } : readRefusal(response);
 }
 
 export interface DailyCashUpdateResult extends DailyCashDeletionResult {
@@ -88,7 +98,7 @@ export async function requestDailyCashUpdate(clubId: string, entryId: string, up
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ clubId, entryId, ...update }),
   });
-  const body = await response.json().catch(() => null) as { code?: unknown; qrUncounted?: unknown } | null;
-  if (response.ok) return { status: response.status, code: null, ...(body?.qrUncounted === true ? { qrUncounted: true } : {}) };
-  return { status: response.status, code: typeof body?.code === 'string' ? body.code : null };
+  if (!response.ok) return readRefusal(response);
+  const body = await response.json().catch(() => null) as { qrUncounted?: unknown } | null;
+  return { status: response.status, code: null, ...(body?.qrUncounted === true ? { qrUncounted: true } : {}) };
 }

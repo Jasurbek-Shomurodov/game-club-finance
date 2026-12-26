@@ -676,10 +676,13 @@
       "toCollect": "Olinadigan: {amount}"
     },
     "collectionMark": "Kunni yopish",
-    "collectionMarkConfirm": "{date} yopilsinmi? Admin qo‘lida qolgan pul «Yig‘ilgan pul»ga yig‘iladi, bar naqd puli ham. Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi.",
+    "collectionMarkConfirm": "{date} yopilsinmi? Shu kunning puli admindan «Yig‘ilgan pul»ga o‘tadi, bar naqd puli ham. Bu kunga daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Uni faqat egasi qayta ocha oladi.",
     "collectionMarkAmounts": "Yig‘iladi",
-    "collectionMarkIncludesEarlier": "Oldingi kunlardan qolgan pul ham kiradi.",
-    "collectionMarkUnknown": "Qancha yig‘ilishini tekshirib bo‘lmadi. Kunni baribir yopish mumkin: admin qo‘lidagi pul yig‘iladi.",
+    "collectionMarkNotIncluded": "Kirmaydi, kassada qoladi",
+    "collectionMarkRestGameClub": "O‘yin klubining boshqa puli",
+    "collectionMarkRestBar": "Barning boshqa puli, oldingi kunlardan",
+    "collectionMarkNotIncludedHint": "Ochiq kunning puli o‘sha kunni yopganingizda yig‘iladi. Qolganini «Pulni olish» orqali oling.",
+    "collectionMarkUnknown": "Qancha yig‘ilishini tekshirib bo‘lmadi. Kunni baribir yopish mumkin: faqat shu kunning puli yig‘iladi.",
     "collectionMarkBarNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi bu summaga kirmaydi.",
     "collectionMarkQrNotCounted": "{date} kunining QR to‘lovlarini hisoblab bo‘lmadi, shuning uchun ular bu summaga kirmaydi. Avval ularni «Kunlik kassa»da hisoblang: yopilgan kunni buning uchun qayta ochish kerak bo‘ladi.",
     "collectionUndo": "Kunni qayta ochish",
@@ -716,7 +719,7 @@
       "barPeriod": {
         "title": "{period} uchun bar",
         "taken": "Yig‘uvchi olgan",
-        "takenNote": "Kunni yopish barning naqd pulini yig‘adi. Uni «Pulni olish» orqali ham olish mumkin."
+        "takenNote": "Kunni yopish barning shu kungi naqd pulini yig‘adi. Qolganini «Pulni olish» orqali oling."
       }
     },
     "collectedDescription": "Admindan har safar pul olinganda: kim, qachon va har bir to‘lov usulidan qancha.",
@@ -2322,7 +2325,8 @@
       "example": "Masalan: «Bar uchun 12 ta suv sotib oldik».",
       "dialogButton": "Izoh yozish"
     },
-    "incomeAlreadySpent": "Bu daromad allaqachon sarflangan yoki almashtirilgan: uni kamaytirsangiz yoki o‘chirsangiz, to‘lov usuli minusga tushadi. Avval keyingi xarajat yoki almashtirishlarni o‘chiring."
+    "incomeAlreadySpent": "Bu daromad allaqachon sarflangan, almashtirilgan yoki yig‘ilgan: uni kamaytirsangiz yoki o‘chirsangiz, to‘lov usuli minusga tushadi. Avval keyingi xarajat, almashtirish yoki pul yig‘ishlarni bekor qiling.",
+    "incomeAlreadyCollected": "Bu pul {date} kuni allaqachon yig‘ilgan. Egasi o‘sha kunni «Hisobotlar»da qayta ochishi (yoki yig‘ishni «Yig‘ilgan» sahifasida bekor qilishi) mumkin, so‘ng o‘zgartiring va kunni yana yoping."
   },
   "salaries": {
     "addEmployee": "Yangi xodim",

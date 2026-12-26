@@ -1,31 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedDaysToRecollect, expenseTookGameClubTill, isGameClubTillMethod } from './closedDayRecollect';
-
-describe('closedDaysToRecollect', () => {
-  it('picks every closed day on or before each date in its month, earliest first', () => {
-    expect(closedDaysToRecollect(['2026-12-03'], ['2026-12-02', '2026-12-01'])).toEqual(['2026-12-01', '2026-12-02']);
-    expect(closedDaysToRecollect(['2026-12-02'], ['2026-12-01', '2026-12-02', '2026-12-05'])).toEqual(['2026-12-01', '2026-12-02']);
-  });
-
-  it('ignores later closed days and closed days of another month', () => {
-    expect(closedDaysToRecollect(['2026-12-03'], ['2026-12-04', '2026-12-10'])).toEqual([]);
-    expect(closedDaysToRecollect(['2026-12-01'], ['2026-11-30'])).toEqual([]);
-    expect(closedDaysToRecollect(['2026-12-03'], ['2026-11-29', '2026-11-30', '2026-12-05'])).toEqual([]);
-  });
-
-  it('dedupes days across dates and returns them ascending', () => {
-    expect(closedDaysToRecollect(
-      ['2026-12-10', '2026-12-03', '2026-12-04', '2026-11-20'],
-      ['2026-12-09', '2026-11-15', '2026-12-02', '2026-12-02', '2026-11-25'],
-    )).toEqual(['2026-11-15', '2026-12-02', '2026-12-09']);
-  });
-
-  it('skips malformed dates and collects nothing without dates or closed days', () => {
-    expect(closedDaysToRecollect(['12/03/2026', ''], ['2026-12-01'])).toEqual([]);
-    expect(closedDaysToRecollect([], ['2026-12-01'])).toEqual([]);
-    expect(closedDaysToRecollect(['2026-12-03'], [])).toEqual([]);
-  });
-});
+import { expenseTookGameClubTill, isGameClubTillMethod } from './closedDayRecollect';
 
 describe('expenseTookGameClubTill', () => {
   const till = { payment_source: 'game_club', payment_method: 'cash', paid_from_reserve: false, paid_from_collected: false };

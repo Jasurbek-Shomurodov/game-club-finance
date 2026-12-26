@@ -474,7 +474,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const [entryTill, setEntryTill] = useState<{ key: string; till: EntryMethodSums | null } | null>(null);
   const [entryTillVersion, setEntryTillVersion] = useState(0);
   const isOwner = role === 'owner';
-  // Collects an income entry's money from its sheet: collectors and owners, as Collect money (collect_money checks the same).
+  // Collects an income entry's money from its sheet: collectors and owners, as Collect money (collect_day_money checks the same).
   const canCollectEntry = canCollect || isOwner;
   const loadReport = useCallback(async (isCurrent: () => boolean): Promise<typeof emptyReportRows> => {
     if (!selectedClubId || !hasReportsAccess) return emptyReportRows;
@@ -943,10 +943,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               : t('deleteError');
         }
       } else {
-        const { status, code } = await requestDailyCashDeletion(clubId, activity.id);
+        const { status, code, collectedOn } = await requestDailyCashDeletion(clubId, activity.id);
         if (status !== 200) {
           deleteError = code === 'INSUFFICIENT_BALANCE'
-            ? tc('incomeAlreadySpent')
+            ? collectedOn ? tc('incomeAlreadyCollected', { date: formatDateOnly(collectedOn, locale) }) : tc('incomeAlreadySpent')
             : status === 409
             ? tc('dayClosed')
             : status === 401 || status === 403 ? tc('accessDeniedDescription') : t('deleteError');
@@ -1062,8 +1062,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }
 
   /**
-   * A collector closes a date, which also collects the Game Club money and
-   * the bar's cash still in their tills (REP-R77), named in the dialog first
+   * A collector closes a date, which also collects that day's own Game Club
+   * money and bar cash (REP-R77), named in the dialog first
    * (`CloseDayDialog`); an owner can also reopen it, which gives the day's
    * collections back except money already spent or moved into the reserve
    * (named in an alert).

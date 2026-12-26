@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
+import type { DayCloseLedger } from '@/lib/calculations/dayCloseMoney';
 import messages from '@/messages/en.json';
 import { CLOSE_DAY_NOTE_TIMEOUT_MS, CLOSE_DAY_READ_TIMEOUT_MS, CloseDayDetails, CloseDayDialog, type CloseDayAmounts } from './CloseDayDialog';
 
@@ -19,7 +20,9 @@ interface DialogProps {
 }
 
 const mocks = vi.hoisted(() => ({
-  balances: [] as Read[],
+  ledgers: [] as Read[],
+  /** The tills answer at once unless a test holds them. */
+  balances: { answer: null as unknown },
   flows: [] as Read[],
   /** The day's cash entry answers at once unless a test holds it. */
   entry: { answer: null as unknown },
@@ -30,7 +33,7 @@ vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
 vi.mock('@/lib/supabase/moneyCollections', () => {
   const pending = (list: Read[]) => (_supabase: unknown, _clubId: string, date: string) => (
     new Promise((resolve, reject) => { list.push({ date, resolve, reject }); }));
-  return { fetchCollectionBalances: pending(mocks.balances), fetchBarDayFlows: pending(mocks.flows) };
+  return { fetchDayCloseLedger: pending(mocks.ledgers), fetchCollectionBalances: async () => mocks.balances.answer, fetchBarDayFlows: pending(mocks.flows) };
 });
 // The dialog's own props are what is checked: the repo has no DOM test environment to draw a modal in.
 vi.mock('@/components/PresentationFoundation', async (original) => ({
@@ -42,7 +45,7 @@ vi.mock('@/components/PresentationFoundation', async (original) => ({
 }));
 
 const DATE = '2026-12-22';
-const both: CloseDayAmounts = { gameClub: 1_353_000, bar: 436_501, barUncounted: false, qrUncounted: false };
+const both: CloseDayAmounts = { gameClub: 1_353_000, bar: 436_501, openDays: [], rest: { gameClub: 0, bar: 0 }, barUncounted: false, qrUncounted: false };
 
 function render(props: { loading?: boolean; amounts?: CloseDayAmounts | null } = {}) {
   return renderToStaticMarkup(
@@ -62,13 +65,30 @@ describe('CloseDayDetails', () => {
     expect(html).toContain('Bar (cash)');
     expect(html).toContain('436 501');
     expect(html).not.toContain('1 789 501');
-    expect(html).toContain(messages.reports.collectionMarkIncludesEarlier);
+    expect(html).not.toContain(messages.reports.collectionMarkNotIncluded);
     expect(html).not.toContain('/closing-stock');
   });
 
   it('has no bar line for a club or day without one', () => {
     expect(render({ amounts: { ...both, bar: null } })).not.toContain('Bar (cash)');
     expect(render({ amounts: { ...both, bar: 0 } })).toContain('Bar (cash)');
+  });
+
+  it('names what stays in the till: each open day, then the rest, with the sides never added', () => {
+    const text = render({ amounts: {
+      ...both,
+      openDays: [{ date: '2026-12-20', gameClub: 2_000_000, bar: 60_000 }, { date: '2026-12-21', gameClub: 1_555_000, bar: 0 }],
+      rest: { gameClub: 0, bar: 9_190_000 },
+    } }).replace(/<[^>]*>/g, '|');
+    const order = [
+      'Not included, stays in the kassa', '20 December 2026', '2 000 000', '60 000', '21 December 2026', '1 555 000',
+      'Other bar money, from before', '9 190 000', messages.reports.collectionMarkNotIncludedHint,
+    ].map((part) => text.indexOf(part));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(text).not.toContain('2 060 000');
+    expect(text).not.toContain('Other Game Club money');
+    expect(render({ amounts: { ...both, rest: { gameClub: 40_000, bar: 0 } } })).toContain('Other Game Club money');
   });
 
   it('says the day\'s bar sales are not in the sum when its stock is not counted, with a link to Closing Stock', () => {
@@ -100,10 +120,16 @@ describe('CloseDayDialog', () => {
     nodeType: 1, tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: null, textContent: '',
     addEventListener() {}, removeEventListener() {},
   } as unknown as Element;
-  const BALANCES = {
-    cash: { till: 1_353_000, collected: 0 },
-    bar: { till: 500_000, shownTill: 436_501, collected: 0, monthSales: 900_000 },
-  };
+  const barTill = (till: number) => ({ bar: { till, shownTill: till, collected: 0, monthSales: 0 } });
+  /** The day's own 1 353 000 cash and `bar`, all still in the till. */
+  const ledgerOf = (bar: number, date = DATE): DayCloseLedger => ({
+    lines: {
+      cash: [{ day: date, net: 1_353_000, collected: 0, collectedOwn: 0, balance: 1_353_000 }], terminal: [], card: [], playstation: [],
+      bar: bar === 0 ? [] : [{ day: date, net: bar, collected: 0, collectedOwn: 0, balance: bar }],
+    },
+    carried: 0, closed: [], requests: { gameClub: [], bar: [] },
+  });
+  const LEDGER = ledgerOf(436_501);
   const unknown = { disabled: false, loading: false, amounts: null };
 
   beforeAll(() => {
@@ -111,11 +137,14 @@ describe('CloseDayDialog', () => {
     vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined });
   });
   let unmount: (() => void) | undefined;
-  beforeEach(() => { vi.useFakeTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.balances.answer = barTill(500_000);
+  });
   afterEach(() => {
     unmount?.();
     unmount = undefined;
-    mocks.balances.length = 0;
+    mocks.ledgers.length = 0;
     mocks.flows.length = 0;
     mocks.entry.answer = null;
     vi.useRealTimers();
@@ -144,7 +173,7 @@ describe('CloseDayDialog', () => {
     open(DATE);
     expect(shown()).toMatchObject({ disabled: true, loading: true });
     await act(async () => {
-      mocks.balances[0].resolve(BALANCES);
+      mocks.ledgers[0].resolve(LEDGER);
       mocks.flows[0].resolve({ counted: false });
     });
     expect(shown()).toEqual({ disabled: false, loading: false, amounts: { ...both, barUncounted: true } });
@@ -154,10 +183,10 @@ describe('CloseDayDialog', () => {
   it('reads whether the day\'s QR payments are counted, and neither fails nor waits for long without that', async () => {
     const answer = async (entry: unknown) => {
       mocks.entry.answer = entry;
-      const { length } = mocks.balances;
+      const { length } = mocks.ledgers;
       const show = open(DATE);
       await act(async () => {
-        mocks.balances[length].resolve(BALANCES);
+        mocks.ledgers[length].resolve(LEDGER);
         mocks.flows[length].resolve({ counted: true });
       });
       return show;
@@ -176,27 +205,68 @@ describe('CloseDayDialog', () => {
     expect(shown()).toEqual({ disabled: false, loading: false, amounts: both });
   });
 
-  it('lets the day be closed with the sums unknown when the till read hangs, and drops its late answer', async () => {
+  it('shows the bar line whenever there is bar cash to collect, and at zero only for a club whose bar holds or sold something', async () => {
+    const answer = async (balances: unknown, bar: number) => {
+      mocks.balances.answer = balances;
+      const { length } = mocks.ledgers;
+      open(DATE);
+      await act(async () => {
+        mocks.ledgers[length].resolve(ledgerOf(bar));
+        mocks.flows[length].resolve({ counted: true });
+      });
+      const { amounts } = shown();
+      unmount?.();
+      return amounts?.bar;
+    };
+    expect(await answer(barTill(500_000), 0)).toBe(0);
+    expect(await answer(barTill(0), 0)).toBeNull();
+    expect(await answer(Promise.reject(new Error('down')), 436_501)).toBe(436_501);
+  });
+
+  it('keeps the bar line and the not-counted warning when the tills cannot be read in time but the day\'s bar flows can', async () => {
+    const close = async (date: string, flows: unknown) => {
+      const { length } = mocks.ledgers;
+      open(date);
+      await act(async () => {
+        mocks.ledgers[length].resolve(ledgerOf(0, date));
+        mocks.flows[length].resolve(flows);
+      });
+      await wait(CLOSE_DAY_NOTE_TIMEOUT_MS);
+      const { amounts } = shown();
+      unmount?.();
+      return amounts;
+    };
+    for (const till of [Promise.reject(new Error('down')), new Promise(() => undefined)]) {
+      mocks.balances.answer = till;
+      expect(await close(DATE, { counted: false })).toMatchObject({ bar: 0, barUncounted: true });
+      expect(await close(DATE, { counted: true })).toMatchObject({ bar: 0, barUncounted: false });
+      // Neither read, or a day before bar money was collected: no line.
+      expect(await close(DATE, null)).toMatchObject({ bar: null, barUncounted: false });
+      expect(await close('2026-11-30', { counted: false })).toMatchObject({ bar: null, barUncounted: false });
+    }
+  });
+
+  it('lets the day be closed with the sums unknown when the read of the day\'s money hangs, and drops its late answer', async () => {
     open(DATE);
     await act(async () => mocks.flows[0].resolve({ counted: true }));
     await wait(CLOSE_DAY_READ_TIMEOUT_MS - 1);
     expect(shown()).toMatchObject({ disabled: true, loading: true });
     await wait(1);
     expect(shown()).toEqual(unknown);
-    await act(async () => mocks.balances[0].resolve(BALANCES));
+    await act(async () => mocks.ledgers[0].resolve(LEDGER));
     expect(shown()).toEqual(unknown);
   });
 
   it('names the sums without the note when only the bar flows fail or hang', async () => {
     const show = open(DATE);
     await act(async () => {
-      mocks.balances[0].resolve(BALANCES);
+      mocks.ledgers[0].resolve(LEDGER);
       mocks.flows[0].reject(new Error('boom'));
     });
     expect(shown()).toEqual({ disabled: false, loading: false, amounts: both });
 
     show('2026-12-21');
-    await act(async () => mocks.balances[1].resolve(BALANCES));
+    await act(async () => mocks.ledgers[1].resolve(ledgerOf(436_501, '2026-12-21')));
     expect(shown()).toMatchObject({ disabled: true, loading: true });
     await wait(CLOSE_DAY_NOTE_TIMEOUT_MS);
     expect(shown()).toEqual({ disabled: false, loading: false, amounts: both });
@@ -205,15 +275,15 @@ describe('CloseDayDialog', () => {
   it('ignores the read of a day it no longer asks about, and leaves no timer behind once shut', async () => {
     const show = open(DATE);
     show('2026-12-21');
-    expect(mocks.balances.map((read) => read.date)).toEqual([DATE, '2026-12-21']);
-    // The first day's timers are gone: only the second day's three run.
-    expect(vi.getTimerCount()).toBe(3);
-    await act(async () => mocks.balances[0].resolve({ cash: { till: 1, collected: 0 } }));
+    expect(mocks.ledgers.map((read) => read.date)).toEqual([DATE, '2026-12-21']);
+    // The first day's timers are gone: only the second day's four run.
+    expect(vi.getTimerCount()).toBe(4);
+    await act(async () => mocks.ledgers[0].resolve(ledgerOf(1)));
     expect(shown()).toMatchObject({ disabled: true, loading: true });
 
     show(null);
     expect(vi.getTimerCount()).toBe(0);
-    await act(async () => mocks.balances[1].resolve(BALANCES));
+    await act(async () => mocks.ledgers[1].resolve(LEDGER));
     expect(mocks.dialog.current).toMatchObject({ open: false, description: null });
   });
 });

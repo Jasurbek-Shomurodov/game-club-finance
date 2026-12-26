@@ -16,8 +16,8 @@ export async function requestCollectionChange(clubId: string, date: string, coll
 }
 
 /**
- * Closes a day through `POST /api/collections`, which also collects the Game
- * Club money and the bar's cash still in their tills. Resolves to the HTTP
+ * Closes a day through `POST /api/collections`, which also collects that
+ * day's own Game Club money and bar cash. Resolves to the HTTP
  * status and, on success, what was collected (`taken`, whole sums by method,
  * the bar's cash as `bar`) and which side could not be: `collectFailed` the
  * Game Club money, `barCollectFailed` the bar's cash (the day is closed all

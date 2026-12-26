@@ -20,7 +20,20 @@ const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const ENTRY = '40c05af5-5a59-45ae-a891-19a18228a721';
 const entry = { date: '2026-10-24', cash_income: 2_134_000, terminal_income: 0, card_income: 0, playstation_income: 0 };
 
-function mockSupabase({ found = entry as typeof entry | null, deleted = [{ id: ENTRY }], deleteError = null as { message: string; hint?: string } | null, user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as object | null } = {}) {
+/** `get_day_close_ledger` with the entry's cash taken by a collection of the 25th, a later day. */
+const TAKEN_ON_25TH = {
+  lines: { cash: [
+    { day: '2026-10-24', net: 2_134_000, collected: 0, collected_own: 0, balance: 2_134_000 },
+    { day: '2026-10-25', net: 100_000, collected: 2_234_000, collected_own: 0, balance: 0 },
+  ], terminal: [], card: [], playstation: [], bar: [] },
+  carried: 0,
+  closed: ['2026-10-25'],
+  requests: { game_club: [], bar: [] },
+};
+const INSUFFICIENT = { message: 'Insufficient payment method balance', hint: 'INSUFFICIENT_BALANCE' };
+type LedgerReply = { data: unknown; error: { code: string; message: string } | null };
+
+function mockSupabase({ ledger = { data: TAKEN_ON_25TH, error: null } as LedgerReply, found = entry as typeof entry | null, deleted = [{ id: ENTRY }], deleteError = null as { message: string; hint?: string } | null, user = { id: 'u1', email: 'o@example.test', user_metadata: {} } as object | null } = {}) {
   const deleteSpy = vi.fn();
   const from = vi.fn((table: string) => {
     const builder: Record<string, unknown> = {};
@@ -32,8 +45,9 @@ function mockSupabase({ found = entry as typeof entry | null, deleted = [{ id: E
     builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: deleting && !deleteError ? deleted : null, error: deleting ? deleteError : null }).then(resolve);
     return builder;
   });
-  mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user } }) }, from });
-  return { deleteSpy };
+  const rpc = vi.fn(async () => ledger);
+  mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user } }) }, from, rpc });
+  return { deleteSpy, rpc };
 }
 
 async function call(body: unknown) {
@@ -81,6 +95,25 @@ describe('DELETE /api/daily-cash', () => {
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
   });
 
+  it('names the collection that already took the money, and says it was spent when none did or the days cannot be read', async () => {
+    const { rpc } = mockSupabase({ deleteError: INSUFFICIENT });
+    const response = await call({ clubId: CLUB, entryId: ENTRY });
+    expect([response.status, await response.json()]).toEqual([409, { code: 'INSUFFICIENT_BALANCE', collectedOn: '2026-10-25' }]);
+    expect(rpc).toHaveBeenCalledWith('get_day_close_ledger', { p_club_id: CLUB, p_date: '2026-10-24' });
+
+    const spent = { ...TAKEN_ON_25TH, lines: { ...TAKEN_ON_25TH.lines, cash: [{ day: '2026-10-24', net: 2_134_000, collected: 0, collected_own: 0, balance: 2_134_000 }, { day: '2026-10-25', net: -2_134_000, collected: 0, collected_own: 0, balance: 0 }] } };
+    mockSupabase({ deleteError: INSUFFICIENT, ledger: { data: spent, error: null } });
+    expect(await (await call({ clubId: CLUB, entryId: ENTRY })).json()).toEqual({ code: 'INSUFFICIENT_BALANCE' });
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockSupabase({ deleteError: INSUFFICIENT, ledger: { data: null, error: { code: 'PGRST202', message: 'no such function' } } });
+    const unread = await call({ clubId: CLUB, entryId: ENTRY });
+    expect([unread.status, await unread.json()]).toEqual([409, { code: 'INSUFFICIENT_BALANCE' }]);
+    expect(consoleError).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+  });
+
   it('rejects a signed-out user and a malformed request', async () => {
     mockSupabase({ user: null });
     expect((await call({ clubId: CLUB, entryId: ENTRY })).status).toBe(401);
@@ -94,7 +127,7 @@ describe('PATCH /api/daily-cash', () => {
   const stored = { ...entry, comment: null as string | null };
   const edit = { clubId: CLUB, entryId: ENTRY, date: entry.date, cashIncome: 2_234_000, terminalIncome: 0, cardIncome: 0, playstationIncome: 0, comment: null };
 
-  function mockUpdate({ updated = [{ id: ENTRY }], updateError = null as { message: string; code?: string; hint?: string } | null, found = stored as typeof stored | null } = {}) {
+  function mockUpdate({ ledger = { data: TAKEN_ON_25TH, error: null } as LedgerReply, updated = [{ id: ENTRY }], updateError = null as { message: string; code?: string; hint?: string } | null, found = stored as typeof stored | null } = {}) {
     const updateSpy = vi.fn();
     const from = vi.fn((table: string) => {
       const builder: Record<string, unknown> = {};
@@ -109,7 +142,7 @@ describe('PATCH /api/daily-cash', () => {
       builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: updating && !updateError ? updated : null, error: updating ? updateError : null }).then(resolve);
       return builder;
     });
-    mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user: { id: 'u1', email: 'o@example.test', user_metadata: {} } } }) }, from });
+    mocks.createClient.mockResolvedValue({ auth: { getUser: () => Promise.resolve({ data: { user: { id: 'u1', email: 'o@example.test', user_metadata: {} } } }) }, from, rpc: vi.fn(async () => ledger) });
     return { updateSpy };
   }
 
@@ -153,6 +186,23 @@ describe('PATCH /api/daily-cash', () => {
     mockUpdate({ updateError: { message: 'duplicate key', code: '23505' } });
     expect(await (await patch(edit)).json()).toEqual({ code: 'DUPLICATE_DATE' });
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+  });
+
+  it('names the collection that already took the income being lowered, QR money too', async () => {
+    mockUpdate({ updateError: INSUFFICIENT });
+    const response = await patch({ ...edit, cashIncome: 2_000_000 });
+    expect([response.status, await response.json()]).toEqual([409, { code: 'INSUFFICIENT_BALANCE', collectedOn: '2026-10-25' }]);
+
+    // QR money is in Terminal; a QR amount the form did not send stays as it was.
+    const terminal = { ...TAKEN_ON_25TH, lines: { ...TAKEN_ON_25TH.lines, cash: [], terminal: TAKEN_ON_25TH.lines.cash } };
+    const lowered = async (change: object) => {
+      mockUpdate({ updateError: INSUFFICIENT, found: { ...stored, qr_income: 500_000, qr_kind: 'manual' } as never, ledger: { data: terminal, error: null } });
+      return (await patch({ ...edit, cashIncome: entry.cash_income, ...change })).json();
+    };
+    expect(await lowered({ qrIncome: 400_000 })).toEqual({ code: 'INSUFFICIENT_BALANCE', collectedOn: '2026-10-25' });
+    expect(await lowered({})).toEqual({ code: 'INSUFFICIENT_BALANCE' });
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(mocks.recollect).not.toHaveBeenCalled();
   });
 
   it('rejects malformed amounts, dates and future days before writing', async () => {

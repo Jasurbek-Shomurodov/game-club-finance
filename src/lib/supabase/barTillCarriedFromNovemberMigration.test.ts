@@ -202,13 +202,20 @@ describe('the bar till opens with what was carried over from November (234)', ()
     expect(await bar(short)).toMatchObject({ shownTill: 300_000 });
   });
 
-  it('closes the day with the carried cash in it, and then refuses the undo', async () => {
+  it('closes the day with its own cash only, and refuses the undo once the carried cash is collected', async () => {
+    await db.exec(readMigration('249_day_close_ledger.sql')); // what a close reads the day from today
+    const collectBar = (club: string, amount: number) => supabase.rpc('collect_money', { p_club_id: club, p_request_id: newId(), p_date: DAY, p_amounts: { bar: amount }, p_comment: null });
+    // The carried cash is no day's own money: it stays in the till, so it can still be undone.
     const id = await carry(unused, 500_000);
-    expect((await collectClosedDay(supabase, unused, DAY)).taken.bar).toBe(600_000);
-    expect(await bar(unused)).toEqual({ till: 0, shownTill: 0, collected: 600_000 });
-    await expect(undo(unused, id)).rejects.toMatchObject({ code: '23514' });
+    expect((await collectClosedDay(supabase, unused, DAY)).taken.bar).toBe(100_000);
+    expect(await bar(unused)).toEqual({ till: 500_000, shownTill: 500_000, collected: 100_000 });
+    await undo(unused, id);
+    const again = await carry(unused, 500_000);
+    expect((await collectBar(unused, 500_000)).error).toBeNull();
+    await expect(undo(unused, again)).rejects.toMatchObject({ code: '23514' });
     // One of two is refused the same way once the whole till is collected.
-    expect((await collectClosedDay(supabase, carried, DAY)).taken.bar).toBe(3_500_000);
+    expect((await collectClosedDay(supabase, carried, DAY)).taken.bar).toBe(500_000);
+    expect((await collectBar(carried, 3_000_000)).error).toBeNull();
     await expect(undo(carried, await carryoverId(carried, '2026-11-01', 'bar'))).rejects.toMatchObject({ code: '23514' });
   });
 

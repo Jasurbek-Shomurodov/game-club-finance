@@ -457,7 +457,7 @@ export default function DailyCashPage() {
       let isStillUncounted = false;
       if (entry) {
         // Corrections go through the route so the club group hears about them.
-        const { status, code, qrUncounted } = await requestDailyCashUpdate(clubId, entry.id, {
+        const { status, code, collectedOn, qrUncounted } = await requestDailyCashUpdate(clubId, entry.id, {
           date,
           cashIncome: values.cashIncome,
           terminalIncome,
@@ -482,7 +482,7 @@ export default function DailyCashPage() {
             : code === 'QR_INCOME_REFUSED' ? t('qr.changed')
             : code === 'DUPLICATE_DATE' ? t('duplicateEntryError')
             : code === 'DAY_COLLECTED' ? tc('dayClosed')
-            : code === 'INSUFFICIENT_BALANCE' ? tc('incomeAlreadySpent')
+            : code === 'INSUFFICIENT_BALANCE' ? incomeTakenText(collectedOn)
             : status === 401 || status === 403 ? tc('accessDeniedDescription') : t('saveError'));
           return;
         }
@@ -541,6 +541,11 @@ export default function DailyCashPage() {
     }
   }
 
+  /** Why income cannot be lowered or deleted: the day whose collection took it, when that is known. */
+  function incomeTakenText(collectedOn?: string) {
+    return collectedOn ? tc('incomeAlreadyCollected', { date: formatDateOnly(collectedOn, locale) }) : tc('incomeAlreadySpent');
+  }
+
   async function handleDelete() {
     if (!entry || !isOwner || !selectedClubId || mutationPending.current) return;
     const clubId = selectedClubId;
@@ -562,12 +567,12 @@ export default function DailyCashPage() {
 
     try {
       // Through the route, so the club group is told about the deletion.
-      const { status, code } = await requestDailyCashDeletion(clubId, target.id);
+      const { status, code, collectedOn } = await requestDailyCashDeletion(clubId, target.id);
 
       if (currentClubId.current !== clubId) return;
 
       if (status !== 200) {
-        setError(code === 'INSUFFICIENT_BALANCE' ? tc('incomeAlreadySpent')
+        setError(code === 'INSUFFICIENT_BALANCE' ? incomeTakenText(collectedOn)
           : status === 409 ? tc('dayClosed') : t('deleteError'));
         return;
       }

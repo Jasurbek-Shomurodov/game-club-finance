@@ -83,6 +83,11 @@ export interface CollectedMoneyMove {
   comment: string | null;
   createdBy: string | null;
   createdAt: string;
+  /**
+   * A collect that is its day's own (`money_collections.own_day`, 249): it paid off that day, not the oldest one.
+   * Set only by `fetchCollectedMoneyMovesWithOwnDays`.
+   */
+  ownDay?: boolean;
 }
 
 /**
@@ -338,11 +343,10 @@ export type CollectionBalances = Record<CollectedMethod, { till: number; collect
    * from the day on (205: stock bought after the last counted day is added
    * back, so earlier counted days can be collected while a count is open);
    * `shownTill` what the bar till holds, every stock purchase taken off on
-   * its own day ("In the bar till now", 225; `till` before 225, marked by
-   * `shownTillMissing`); collected bar money; and the month's bar sales
-   * through the day.
+   * its own day ("In the bar till now", 225; `till` before 225); collected
+   * bar money; and the month's bar sales through the day.
    */
-  bar: { till: number; shownTill: number; shownTillMissing?: true; collected: number; monthSales: number };
+  bar: { till: number; shownTill: number; collected: number; monthSales: number };
 };
 
 export function parseCollectionBalances(value: unknown): CollectionBalances | null {
@@ -355,13 +359,11 @@ export function parseCollectionBalances(value: unknown): CollectionBalances | nu
   // The bar in whole sums: its till can hold a fraction (a fractional stock cost) and a collection is whole.
   const bar = read(row.bar);
   // Before migration 225 the reply has no shown till: the till then shows what a collection may take, as it did.
-  const shownTillMissing = row.bar?.shown_till === undefined || row.bar?.shown_till === null;
-  const shownTill = shownTillMissing ? bar.till : Math.max(0, Number(row.bar?.shown_till) || 0);
+  const shownTill = row.bar?.shown_till === undefined || row.bar.shown_till === null ? bar.till : Math.max(0, Number(row.bar.shown_till) || 0);
   const result = {
     bar: {
       till: wholeSumLimit(bar.till),
       shownTill: wholeSumLimit(shownTill),
-      ...(row.bar && shownTillMissing ? { shownTillMissing: true as const } : {}),
       collected: wholeSumLimit(bar.collected),
       monthSales: Math.max(0, Number(row.bar?.month_sales) || 0),
     },

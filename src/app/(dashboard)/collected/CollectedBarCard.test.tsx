@@ -8,7 +8,7 @@ import type { ClubBarSummary } from '@/lib/usecases/bar';
 import { CollectedBarCard } from './CollectedBarCard';
 
 const DECEMBER = { from: '2026-12-01', to: '2026-12-31' };
-const NOTE = 'Closing a day collects the bar’s cash.';
+const NOTE = 'Closing a day collects that day’s bar cash.';
 
 /** The owner's December (docs/plans/bar-period-on-collected.md), 50 000 of its expenses paid by the reserve. */
 const december: ClubBarSummary = {

@@ -5,19 +5,22 @@
  * (`daily_cash_collections`). What is still due of it, per method, is the
  * day's net left in the till (`calculateGameClubDayByPaymentMethod`, plus that
  * day's exchanges between methods, less its reserve deposits from the till:
- * `entryDayMoney`), never below zero, less the collections that cover it:
- * a collection pays off the oldest dues up to its own date first, so one that
- * swept several days covers the earliest of them. Ticking a later day collects whatever the
- * till holds, earlier days' money included, so the days' dues are capped by
- * what the admin still holds of each method (Reports' "With the admin"),
- * handed to the newest days first: the total never exceeds the till, and an
- * older day whose money a later tick swept away drops out. Game Club money
- * starts each month at zero, so the days are those of one business month.
+ * `entryDayMoney`), never below zero, less the collections that cover it, by
+ * the rule closing a day uses (`uncollectedByDay`): a day's own collection (a
+ * close, an entry's one-tap collect) pays off that day, one by hand the oldest
+ * days first. So closing a day leaves an earlier open one listed, and a
+ * collection that swept several days (as closes did before 26 Dec 2026) still
+ * covers them. The days' dues are
+ * capped by what the admin still holds of each method (Reports' "With the
+ * admin"), handed to the newest days first, so the total never exceeds the
+ * till. Game Club money starts each month at zero, so the days are those of one
+ * business month.
  * The bar's cash is not in it.
  */
 import { calculateGameClubDayByPaymentMethod, type DailyCashRow, type DebtPaymentValueRow, type ExpenseRow } from './dashboardMetrics';
 import { COLLECTED_METHODS, type CollectedMethod, type CollectedMoneyMove } from './collectedMoney';
-import { entryDayMoney } from './entryCollect';
+import { uncollectedByDay, type DayCollections } from './dayCloseMoney';
+import { collectedByMethodOn, entryDayMoney } from './entryCollect';
 import type { ReserveMove } from './reserveMoves';
 import { exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 
@@ -38,7 +41,7 @@ export function listUncollectedDays(input: {
   debtPaymentRows?: readonly DebtPaymentValueRow[];
   /** Money exchanges between methods: they move a day's money from one method to another. */
   exchangeRows?: readonly MoneyExchangeRow[];
-  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'method' | 'amount'>[];
+  collectedMoves: readonly Pick<CollectedMoneyMove, 'kind' | 'date' | 'method' | 'amount' | 'ownDay'>[];
   reserveMoves?: readonly ReserveMove[];
   /** Days ticked collected. */
   collectedDates: readonly string[];
@@ -47,20 +50,23 @@ export function listUncollectedDays(input: {
 }): UncollectedDay[] {
   const inRange = (date: string) => date >= input.from && date <= input.to;
   const closed = new Set(input.cashRows.map((row) => row.date).filter(inRange));
-  const collectDates = input.collectedMoves
-    .filter((move) => move.kind === 'collect' && inRange(move.date))
-    .map((move) => move.date);
-  const dates = Array.from(new Set([...closed, ...collectDates])).sort();
+  // Every day with money in or out: a day without a cash row is not listed, but a collection still pays it off.
+  const dates = Array.from(new Set([
+    ...input.cashRows,
+    ...input.expenseRows,
+    ...(input.debtPaymentRows ?? []),
+    ...(input.exchangeRows ?? []),
+    ...(input.reserveMoves ?? []),
+    ...input.collectedMoves.filter((move) => move.kind === 'collect'),
+  ].map(({ date }) => date))).filter(inRange).sort();
   const cashRows = [...input.cashRows];
   const expenseRows = [...input.expenseRows];
   const debtPaymentRows = [...(input.debtPaymentRows ?? [])];
   const exchangeRows = input.exchangeRows ?? [];
 
-  // Oldest first: each closed day's due joins the queue, then that day's
-  // collections pay off the oldest dues first (a collect takes the oldest
-  // money in the till, so a sweep over several days covers the earliest).
-  const due = new Map<string, Record<CollectedMethod, number>>();
-  const queue: { date: string; dues: Record<CollectedMethod, number> }[] = [];
+  const rows = Object.fromEntries(COLLECTED_METHODS.map((method) => [method, []])) as unknown as
+    Record<CollectedMethod, DayCollections[]>;
+  const ownMoves = input.collectedMoves.filter((move) => move.ownDay);
   for (const date of dates) {
     const flow = calculateGameClubDayByPaymentMethod(date, cashRows, expenseRows, debtPaymentRows);
     const exchanged = exchangeNetByMethod(exchangeRows.filter((row) => row.date === date));
@@ -75,24 +81,18 @@ export function listUncollectedDays(input: {
       input.collectedMoves,
       input.reserveMoves ?? [],
     );
-    if (closed.has(date)) {
-      const dues = Object.fromEntries(COLLECTED_METHODS.map((method) => [
-        method,
-        Math.max(0, Math.floor(day.left[method] ?? 0)),
-      ])) as Record<CollectedMethod, number>;
-      queue.push({ date, dues });
-      due.set(date, dues);
-    }
+    const own = collectedByMethodOn(ownMoves, date);
     COLLECTED_METHODS.forEach((method) => {
-      let collected = Math.floor(day.collected[method] ?? 0);
-      for (const open of queue) {
-        if (collected <= 0) break;
-        const take = Math.min(open.dues[method], collected);
-        open.dues[method] -= take;
-        collected -= take;
-      }
+      rows[method].push({
+        day: date,
+        net: Math.floor(day.left[method] ?? 0),
+        collected: Math.floor(day.collected[method] ?? 0),
+        collectedOwn: Math.floor(own[method] ?? 0),
+      });
     });
   }
+  const due = Object.fromEntries(COLLECTED_METHODS.map((method) => [method, uncollectedByDay(rows[method])])) as
+    Record<CollectedMethod, Map<string, number>>;
 
   const ticked = new Set(input.collectedDates);
   const cap = Object.fromEntries(COLLECTED_METHODS.map((method) => [
@@ -100,13 +100,12 @@ export function listUncollectedDays(input: {
     input.tillHeld ? Math.max(0, Math.floor(Number(input.tillHeld[method] ?? 0))) : Number.POSITIVE_INFINITY,
   ])) as Record<CollectedMethod, number>;
   const days: UncollectedDay[] = [];
-  for (const date of [...due.keys()].sort().reverse()) {
+  for (const date of [...closed].sort().reverse()) {
     if (ticked.has(date)) continue;
-    const dues = due.get(date)!;
     const byMethod: Partial<Record<CollectedMethod, number>> = {};
     let amount = 0;
     COLLECTED_METHODS.forEach((method) => {
-      const take = Math.min(dues[method], cap[method]);
+      const take = Math.min(due[method].get(date) ?? 0, cap[method]);
       if (take <= 0) return;
       cap[method] -= take;
       byMethod[method] = take;
