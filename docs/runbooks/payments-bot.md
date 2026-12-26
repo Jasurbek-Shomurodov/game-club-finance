@@ -4,8 +4,9 @@ Read this before changing or operating the payments bot
 (`docs/plans/click-payments-bot.md`, `docs/plans/payments-bot-one-bot.md`):
 `@hoggish_hisobchi_bot`, a Telegram bot that reads the groups where payment services' own bots (Click,
 Payme, Beepul and others) announce payments, so the owner can compare a day's
-online payments with what the club recorded. The totals are for checking only:
-they are never income, profit or a till.
+online payments with what the club recorded. The totals are for checking only,
+except in a club whose Daily Cash has the QR field: there a day's payments become its QR income
+when the day is first saved ("The QR field" below).
 
 In a group the bot writes one thing only: the answer to `/payments` of the group's
 own Telegram administrators, in the payment groups and in each club's own group. Beside
@@ -23,7 +24,7 @@ needed for any of this.
 | Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands), `groupPayments.ts` (`/payments` in a group), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
 | Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R69; which clubs have it: CASH-R70) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
-| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered |
+| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered. 243: the QR amount of a day, counted from `monitored_payments`; 244: that amount in every total |
 | Scripts | `scripts/payments-bot-webhook.ts`, `scripts/payments-bot-import.ts` |
 
 ## Configuration
@@ -158,11 +159,18 @@ anonymous admin, and not forwarded). Anyone else gets no answer and no reaction.
 - Without a source, a linked group keeps the one it has. A new group takes the
   name of the one bot that has sent payments there; with none or several the
   answer asks for the source.
-- Another club or source later is for new payments only.
+- Another club or source later is for new payments only, and is a new link: with the QR field on, that
+  day is typed by hand in the club that now has the group ("The day of a link" below). Sending the same
+  `/start` again changes nothing.
 - When Telegram gives the group a new id (it becomes a supergroup), the link
   moves with it, and so do its held payments.
 
-There is no unlinking command: remove the bot from the group.
+**There is no unlinking yet.** Removing the bot from the group does not unlink it: the group's row stays, the
+bot hears nothing more, and in a club with the QR field every later day would be an automatic 0 that nobody
+can type over (the form and the group's message then warn that no payment reached the app). To unlink, a
+reviewed migration deletes that row of `payment_groups` (it needs the owner's yes, like every delete); do it
+before the bot is removed. The saved payments stay, and the club's next unsaved days are typed by hand once it
+has no other group.
 
 ## What is saved
 
@@ -229,6 +237,73 @@ date; saving the day with a new count before its cutoff takes it back.
 When a club's start hour is changed, check the night around the change by hand:
 closes that no longer lie inside their day are ignored, so a saved count and the
 totals shown can differ by the payments of that night.
+
+## The QR field
+
+`docs/plans/daily-cash-qr-field.md`, migrations 243 and 244, `docs/modules/daily-cash.md` CASH-R71 to R78.
+From a club's start date (`clubs.qr_income_from`) Daily Cash has a QR code amount beside Terminal, and
+it is income. The app counts a day when the club has a linked payment group whose bot is known and every such
+group was linked by the day's own start: then the database fixes the amount at the day's first save and nobody
+can type it. Any other day is typed by the admins, 0 when there was none ("The day of a link" below).
+
+### Switching it on for a club
+
+Before the date, tell the club's admins: **from that day on Terminal is typed without Click, Payme
+and Beepul**. An admin who keeps typing the slip's whole sum counts the QR money twice.
+
+1. Both migrations are applied and the app of the same commit is live. Not before: an older app would
+   leave the QR money out of its totals.
+2. In a club with payment groups, `/payments` shows yesterday's payments of every source.
+3. Choose a business date that has no Daily Cash entry yet, best the next one, so that nobody has the
+   form of that day open. A saved day never gets the field by itself.
+4. The owner says yes to the club and the date. A new migration of one statement then sets it, reviewed
+   and shipped like any other (it changes a row, so it needs that yes):
+   `update public.clubs set qr_income_from = date '2027-01-01' where id = '<club id>' and qr_income_from is null;`
+5. Reload Daily Cash on the first day: the field is there. After the first save compare QR with
+   `/payments` for that day, and Terminal with the slip.
+
+Moving the start to a later date, or taking it away, is possible until the first day with the field is
+saved. After that leave it: the saved days keep their QR amounts, and days without the field between
+them would have the payments in no total. Only maintenance can change the date: the database refuses it to
+every signed-in user, the owner too, and each change is in Edit history. Do not roll the app back to a version before 243 after the start.
+
+Link the groups before the start date, all of them: with every group linked a day earlier, the first day with
+the field is automatic. Linking one later is possible any time; the day of the link is then typed.
+
+### What an amount covers
+
+From the end of the day before to the save (or to the start hour, when the day is saved more than 12
+hours after it or the next day has an entry); see "Which day a payment belongs to". Payments that come
+later are not added; Daily Cash and the group say how many there were.
+
+**Delete and save again.** Only the owner deletes. The amount goes with the entry, and the new save decides
+everything afresh: who fills the field, and the payments of the day up to that moment. So it takes in payments
+that came late, but only while the next day has no entry; once it has one, the day still ends where the next
+day began and the amount is the same again. Write down cash, Terminal, card and PlayStation first: they have
+to be typed again. A collected day has to be reopened before.
+
+**The day of a link.** A day is automatic only if every group of the club was linked at or before the day's own
+start, the start hour on its date; not the close of the day before. Every earlier day, the day of the link
+included, is typed by hand, 0 when there was none, and an empty field is refused. Examples with the start hour at
+06:00: Click linked on the 25th at 15:00, or at 23:30 after the 25th was closed at 23:00: the 25th is typed, also when it is
+deleted and saved again, and the 26th is automatic. Click linked on 1 December and Payme on the 20th: the 20th
+and any earlier day saved now is typed. A group moved to another club or source counts as linked at that
+moment. Imported history does not change this: it shows on the card and in `/payments`, and the amount is
+still typed. For a typed day the card shows what the bot heard, for checking only.
+
+When the group is linked after an early close and before the next start hour, the payments between the two are
+not heard, though the next day is automatic: compare that day with the slip.
+
+**"No online payment reached the app this day"** in the form and `⚠️ … проверьте бота` in the group: the app
+counted, and there was not one payment from any source. The day can be saved with QR 0. If there were payments,
+check that the bots and ours are still in the group (`/payments`), then have the owner delete the day and save it
+again once the payments are there.
+
+**"QR payments could not be counted"** on Daily Cash, in the group and in the report: the payments could not
+be read when the day was saved, and its income is without them. Open the day and press "Count again"
+(any save does it); if they still cannot be read it says so and the day stays not counted. A collected day has
+to be reopened first, on Reports; closing a day that is not counted warns of it. A day that by the rule
+above is typed by hand is never counted this way: the owner deletes the entry, and it is typed at the new save.
 
 ## Asking about a period
 
@@ -337,7 +412,8 @@ are deleted afterwards.
   message (the bot may not write there). `the group is not set up for exactly one club`:
   two clubs have the same chat id in Vercel.
 - **Daily Cash of a club has no `Посчитать` and no online payments**: no payment group is linked to
-  it. After `/start` in its group they appear by themselves (CASH-R70).
+  it. After `/start` in its group they appear by themselves (CASH-R70). With the QR field on there is
+  no `Посчитать` in any club: the amount is in the QR field.
 - **The bot is silent in private**: the writer is not
   `TELEGRAM_PAYMENTS_ADMIN_USER_ID`, or the log has `private message not answered`
   (no `TELEGRAM_PAYMENTS_BOT_TOKEN`) or `answer not sent` with Telegram's reason

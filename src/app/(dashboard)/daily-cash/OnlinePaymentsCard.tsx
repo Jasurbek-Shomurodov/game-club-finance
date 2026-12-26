@@ -4,11 +4,18 @@ import { useState } from 'react';
 import { CalendarDays, List, RefreshCcw } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge, Button, Card, EmptyState, IconButton, LoadErrorAlert, SectionHeading, Skeleton, SkeletonCard, StatTile } from '@/components/PresentationFoundation';
-import { paymentDataState, terminalDifference } from '@/lib/calculations/onlinePayments';
+import { paymentDataState, savedDifference } from '@/lib/calculations/onlinePayments';
 import { formatClubDateTime, formatCurrency, formatDateOnly } from '@/lib/formatters';
 import type { OnlinePaymentsDay } from '@/lib/usecases/onlinePayments';
 import { OnlinePaymentsList, OnlinePaymentsMonthDays } from './OnlinePaymentsDialogs';
 import type { OnlinePaymentsDayState } from './useOnlinePaymentsDay';
+
+/** What the comparison with the saved entry says, per field. */
+const COMPARED = {
+  terminal: { label: 'terminal', equal: 'equal', more: 'more', less: 'less', note: 'terminalNote' },
+  qr: { label: 'qr', equal: 'qrEqual', more: 'qrMore', less: 'qrLess', note: 'qrNote' },
+  typedQr: { label: 'qr', equal: 'qrEqual', more: 'qrMore', less: 'qrLess', note: 'qrTypedNote' },
+} as const;
 
 /** The total, then the sources: on phones the total and a source left alone take the whole line. */
 const TILES = 'grid grid-cols-2 gap-2 max-sm:[&>*:first-child]:col-span-2 max-sm:[&>*:last-child:nth-child(even)]:col-span-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]';
@@ -17,8 +24,11 @@ const TILES = 'grid grid-cols-2 gap-2 max-sm:[&>*:first-child]:col-span-2 max-sm
  * The picked day's online payments, looked at without counting them
  * (docs/plans/daily-cash-online-payments.md, CASH-R61 to R69): nothing here
  * writes, and no other figure uses it. What has no payments has no data, never 0.
+ * On a day with the QR field its payments are income there (CASH-R74), so the card says that and
+ * compares them with the QR amount; where that is typed by hand they are for checking it only,
+ * and on any other day for checking Terminal only.
  */
-export function OnlinePaymentsCard({ clubId, date, today, payments, terminal, showPayments, showMonth, onSelectDate }: {
+export function OnlinePaymentsCard({ clubId, date, today, payments, terminal, qr = null, showPayments, showMonth, onSelectDate }: {
   clubId: string;
   /** The date open in the form. */
   date: string;
@@ -27,6 +37,8 @@ export function OnlinePaymentsCard({ clubId, date, today, payments, terminal, sh
   payments: OnlinePaymentsDayState;
   /** The saved entry's Terminal amount, or null when the day has no entry. */
   terminal: number | null;
+  /** On a day with the QR field: the saved entry's QR amount, null without an entry and while it is not counted, and whether it is typed by hand. */
+  qr?: { saved: number | null; isTyped: boolean } | null;
   /** Owners: the payments themselves. */
   showPayments: boolean;
   /** Members who see the month on this page. */
@@ -44,7 +56,7 @@ export function OnlinePaymentsCard({ clubId, date, today, payments, terminal, sh
     <Card as="section" aria-labelledby="daily-cash-online-payments">
       <SectionHeading
         title={<span id="daily-cash-online-payments">{t('title')}</span>}
-        description={`${formatDateOnly(date, locale)}. ${t('description')}`}
+        description={`${formatDateOnly(date, locale)}. ${t(!qr ? 'description' : qr.isTyped ? 'descriptionQrTyped' : 'descriptionQr')}`}
         badge={!error && day?.end === 'open' && !day.waitingFor && <Badge variant="info">{t('stillOpen')}</Badge>}
         action={(
           <>
@@ -57,7 +69,7 @@ export function OnlinePaymentsCard({ clubId, date, today, payments, terminal, sh
       {error ? (
         <LoadErrorAlert className="mt-4" retrying={refreshing} onRetry={() => void refresh()}>{t('loadError')}</LoadErrorAlert>
       ) : day ? (
-        <DayBody day={day} terminal={terminal} onOpenPayments={canList ? () => setOpen('payments') : undefined} onSelectDate={onSelectDate} />
+        <DayBody day={day} saved={qr ? { field: qr.isTyped ? 'typedQr' : 'qr', amount: qr.saved } : { field: 'terminal', amount: terminal }} onOpenPayments={canList ? () => setOpen('payments') : undefined} onSelectDate={onSelectDate} />
       ) : (
         <div role="status" aria-label={tc('loading')}><OnlinePaymentsBodySkeleton /></div>
       )}
@@ -76,9 +88,10 @@ export function OnlinePaymentsCard({ clubId, date, today, payments, terminal, sh
   );
 }
 
-function DayBody({ day, terminal, onOpenPayments, onSelectDate }: {
+function DayBody({ day, saved, onOpenPayments, onSelectDate }: {
   day: OnlinePaymentsDay;
-  terminal: number | null;
+  /** What the entry has for these payments, and in which field. */
+  saved: { field: keyof typeof COMPARED; amount: number | null };
   onOpenPayments?: () => void;
   onSelectDate: (date: string) => void;
 }) {
@@ -95,7 +108,8 @@ function DayBody({ day, terminal, onOpenPayments, onSelectDate }: {
   );
   const { range, services, waitingFor, next } = day;
   const states = services.map((service) => ({ ...service, state: paymentDataState(service, day.date) }));
-  const difference = terminalDifference(terminal, day);
+  const difference = savedDifference(saved.amount, day);
+  const words = COMPARED[saved.field];
 
   return (
     <div className="mt-4 space-y-3">
@@ -139,19 +153,19 @@ function DayBody({ day, terminal, onOpenPayments, onSelectDate }: {
         {day.unapproved.map(({ name, total }) => <p key={name} className="text-warning-700">{tCount('unapproved', { name, amount: money(total) })}</p>)}
       </div>
 
-      {terminal !== null && (
+      {saved.amount !== null && (
         <StatTile
           variant="soft"
           size="sm"
-          label={t('terminal')}
-          value={formatCurrency(terminal)}
+          label={t(words.label)}
+          value={formatCurrency(saved.amount)}
           unit={currency}
           detail={difference === null ? t('nothingToCompare') : (
             <>
               <span className="block font-medium text-gray-900">
-                {difference === 0 ? t('equal') : t(difference > 0 ? 'more' : 'less', { amount: money(Math.abs(difference)) })}
+                {difference === 0 ? t(words.equal) : t(difference > 0 ? words.more : words.less, { amount: money(Math.abs(difference)) })}
               </span>
-              <span className="block">{t('terminalNote')}</span>
+              <span className="block">{t(words.note)}</span>
             </>
           )}
         />

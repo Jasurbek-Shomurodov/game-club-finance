@@ -30,6 +30,7 @@ import {
   barMenuText,
   confirmText,
   dayText,
+  hasQrIn,
   methodMenuText,
   pressFailedText,
   refusalText,
@@ -132,12 +133,13 @@ export async function handleOwnerBotCallback(
   // The money is already saved or undone: the toast says so even when the
   // day cannot be read again, and the message then stays as it is.
   const afterSave = async (state: OwnerBotDayWithResult): Promise<OwnerBotCallbackReply> => {
-    const answer = { text: resultToastText(state.result), showAlert: false };
+    const answer = (hasQr: boolean) => ({ text: resultToastText(state.result, hasQr), showAlert: false });
     try {
-      return { answer, edit: dayEdit(await viewOf(state)) };
+      const view = await viewOf(state);
+      return { answer: answer(hasQrIn(view, state.result.method)), edit: dayEdit(view) };
     } catch (error) {
       console.error('[telegram/owner-bot] message not redrawn after a press:', button.action, describe(error));
-      return { answer, edit: null };
+      return { answer: answer(false), edit: null };
     }
   };
   // Read only and never refused for age (193), so an old button still brings the day back.
@@ -197,7 +199,7 @@ export async function handleOwnerBotCallback(
           answer: { text: amountPromptToastText(), showAlert: false },
           // The day again: the question below is answered in a reply, and the confirmation comes back here.
           edit: dayEdit(view),
-          prompt: { promptId: state.prompt.id, text: amountPromptText({ clubName: view.clubName, ...state.prompt }) },
+          prompt: { promptId: state.prompt.id, text: amountPromptText({ clubName: view.clubName, ...state.prompt, hasQr: hasQrIn(view, state.prompt.method) }) },
         };
       }
       case 'yes':

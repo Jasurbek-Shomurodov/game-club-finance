@@ -24,6 +24,12 @@ export const DATASET_HELP: Record<AssistantDataset, string> = {
   debts: 'customer debts with paid and remaining amounts; `debt_status` open (default), paid or all; ignores dates',
 };
 
+/** What the datasets have besides that in a club with the QR field (243). */
+const QR_DATASET_HELP: Partial<Record<AssistantDataset, string>> = {
+  summary: 'qrPayments is the part of computers paid by QR',
+  money: 'QR payments are inside the terminal row, and its qrCollected says how much',
+};
+
 const queryShape = {
   from: z.string().optional()
     .describe('Period start, YYYY-MM-DD. Defaults to the first day of the current business month. For checks and upcoming, any day of the month wanted.'),
@@ -70,15 +76,18 @@ export function assistantTools({
   loader,
   translate,
   locale,
+  hasQr,
 }: {
   datasets: AssistantDataset[];
   loader: Pick<ReturnType<typeof createDatasetLoader>, 'load'>;
   translate: Translate;
   locale: AssistantLocale;
+  /** The club has the QR field, from whatever date. */
+  hasQr: boolean;
 }): AssistantTools {
   if (datasets.length === 0) return {};
   const datasetSchema = z.enum(datasets as [AssistantDataset, ...AssistantDataset[]]);
-  const datasetList = datasets.map((dataset) => `- ${dataset}: ${DATASET_HELP[dataset]}`).join('\n');
+  const datasetList = datasets.map((dataset) => `- ${dataset}: ${[DATASET_HELP[dataset], hasQr && QR_DATASET_HELP[dataset]].filter(Boolean).join('; ')}`).join('\n');
   const periodLabel = (period?: { from: string; to: string }) => (
     period ? `${formatDateOnly(period.from, locale)} – ${formatDateOnly(period.to, locale)}` : undefined
   );

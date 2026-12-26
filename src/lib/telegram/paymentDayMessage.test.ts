@@ -112,6 +112,41 @@ describe('what the group is told about a day\'s online payments', () => {
     expect(told({ ...count(), result: 'failed' }, count())[1]).toBe(FULL);
   });
 
+  describe('on a day whose QR amount the app counts (243)', () => {
+    const own = (services: ServiceTotals[]) => ({ services, counted_from: FROM, counted_until: UNTIL });
+    const saved = (income: number | null, terminal = 90_000, services: ServiceTotals[] | null = FIRST): Event => ({ kind: 'save', qr_kind: 'auto', qr_income: income, terminal, ...(services ? own(services) : {}) });
+    const edited = (income: number | null, terminal = 90_000, services: ServiceTotals[] | null = null): Event => ({ ...saved(income, terminal, services), kind: 'edit' });
+    const QR_FULL = `${FULL.replace('Онлайн-оплаты', 'QR-оплаты')}\n✅ Записано в доход как QR: 616 000 UZS\n🏧 Терминал без QR: 90 000 UZS`;
+    const UNCOUNTED = '⚠️ QR-оплаты за 25 декабря не посчитаны, доход дня без них\n🔁 Откройте этот день в кассе и нажмите «Посчитать ещё раз»';
+
+    it('says what went into the income, and never compares it with Terminal', () => {
+      expect(told(saved(616_000))).toEqual([QR_FULL]);
+      expect(told(saved(616_000), edited(616_000, 5_000))).toEqual([QR_FULL, null]);
+      expect(told(saved(0, 90_000, NOTHING))[0]).toBe('💳 QR-оплаты за 25 декабря\n🔵 Click: нет данных\n🕓 С 06:00 до 23:40\n⚠️ За этот день в приложение не пришло ни одной онлайн-оплаты: проверьте бота\n✅ Записано в доход как QR: 0 UZS\n🏧 Терминал без QR: 90 000 UZS');
+    });
+
+    it('warns only when no source had a payment', () => {
+      const [text] = told(saved(100, 5, [{ name: 'Click', count: 1, total: 100 }, { name: 'Payme', count: 0, total: 0 }]));
+      expect(text).toContain('🟢 Payme: нет данных');
+      expect(text).not.toContain('проверьте бота');
+    });
+
+    it('says once that it could not be counted, and then what it is', () => {
+      expect(told(saved(null, 90_000, null), edited(null, 80_000), edited(616_000, 90_000, FIRST))).toEqual([UNCOUNTED, null, MARK + QR_FULL]);
+    });
+
+    it('says that a payment which came after the save is not in the income', () => {
+      const [, text] = told(saved(616_000), late(MORE, UNTIL));
+      expect(text).toContain('🔄 Обновление\n💳 QR-оплаты за 25 декабря');
+      expect(text).toContain('➕ Click: 30 000 UZS (1 платёж)\n✅ Записано в доход как QR: 616 000 UZS\n⚠️ Поступило после сохранения дня: в доход не вошло');
+    });
+
+    it('starts every line with an emoji', () => {
+      const texts = [...told(saved(616_000), late(MORE)), ...told(saved(null, 1, null)), ...told(saved(0, 1, NOTHING))];
+      for (const line of texts.join('\n').split('\n')) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
+    });
+  });
+
   it('every line starts with an emoji', () => {
     const texts = told(save(650_000), edit(1), late(MORE)).join('\n').split('\n');
     for (const line of texts) expect(line).toMatch(/^\p{Extended_Pictographic}/u);

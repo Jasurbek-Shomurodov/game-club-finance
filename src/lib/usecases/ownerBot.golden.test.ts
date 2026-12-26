@@ -83,7 +83,7 @@ async function oldFetchOwnerBotDayOn(supabase: SupabaseClient, club: OwnerBotClu
   });
 
   const [cash, expenses, debtPayments, stock] = await Promise.all([
-    onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date']),
+    onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind', ['date']),
     onDay<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['id']),
     onDay<DebtPaymentValueRow & { id: string }>('debt_payments', 'id,date,amount,payment_method', ['id']),
     onDay<BarSalesRow & { product_id: string }>('daily_stock_counts', 'product_id,date,bar_income', ['product_id']),

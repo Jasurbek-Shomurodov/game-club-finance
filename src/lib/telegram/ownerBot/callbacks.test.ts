@@ -27,11 +27,11 @@ const buttonRow = (id: string) => {
   return pendingPayload({ id });
 };
 
-function setup(rpc: Record<string, RpcAnswer> = {}) {
+function setup(rpc: Record<string, RpcAnswer> = {}, qr: Record<string, unknown> = {}) {
   return fakeSupabase({
     tables: {
       clubs: [{ id: CLUB, business_day_start_hour: 0, enabled_payment_methods: ['cash', 'terminal', 'card'] }],
-      daily_cash_entries: [{ club_id: CLUB, date: '2026-11-27', cash_income: 1_200_000, terminal_income: 800_000, card_income: 300_000, playstation_income: 0 }],
+      daily_cash_entries: [{ club_id: CLUB, date: '2026-11-27', cash_income: 1_200_000, terminal_income: 800_000, card_income: 300_000, playstation_income: 0, ...qr }],
       daily_stock_counts: [{ club_id: CLUB, product_id: 'a', date: '2026-11-27', bar_income: 450_000 }],
     },
     rpc: {
@@ -203,6 +203,30 @@ describe('handleOwnerBotCallback', () => {
       name: 'owner_bot_confirm_any',
       args: { p_telegram_user_id: TELEGRAM, p_choice_id: CHOICE, p_chat_id: TELEGRAM, p_message_id: 7 },
     });
+  });
+
+  it('calls Terminal by one name through a whole exchange on a day with a QR amount, and plain on any other', async () => {
+    const terminal = { id: HANDOVER, side: 'game_club', payment_method: 'terminal', action: 'reserve', amount: 700_000, group_id: null, created_at: '2026-11-28T04:59:00+00:00', undo_until: '2026-11-28T05:09:00+00:00', mine: true };
+    const result = (status: string) => ({ status, handover_id: HANDOVER, side: 'game_club', payment_method: 'terminal', action: 'reserve', amount: 700_000, group: false });
+    const said = async (qr: Record<string, unknown>) => {
+      const { supabase } = setup({
+        owner_bot_button: () => ({ data: dayPayload({ pending: pendingPayload({ payment_method: 'terminal' }) }), error: null }),
+        owner_bot_ask_amount: () => ({ data: dayPayload({ prompt: { id: PROMPT, side: 'game_club', payment_method: 'terminal', action: 'reserve', max_amount: 700_000, day_chat_id: TELEGRAM, day_message_id: 7 } }), error: null }),
+        owner_bot_pick: () => ({ data: dayPayload({ pending: pendingPayload({ id: CHOICE, kind: 'choice', payment_method: 'terminal', action: 'reserve', amount: 700_000 }) }), error: null }),
+        owner_bot_confirm_any: () => ({ data: dayPayload({ handovers: [terminal], result: result('saved') }), error: null }),
+        owner_bot_undo_any: () => ({ data: dayPayload({ handovers: [], result: result('undone') }), error: null }),
+      }, qr);
+      const texts: string[] = [];
+      for (const [action, id] of [['menu', LINE], ['amount', LINE], ['askreserve', LINE], ['reserve', LINE], ['yes', CHOICE], ['undo', HANDOVER]] as const) {
+        const reply = await handleOwnerBotCallback(supabase, press(action, id), { now: NOW });
+        texts.push(reply.answer.text, reply.edit?.text ?? '', reply.prompt?.text ?? '', ...(reply.edit?.keyboard?.inline_keyboard.flat().map(({ text }) => text) ?? []));
+      }
+      return texts.join('\n');
+    };
+    const withQr = await said({ qr_kind: 'auto', qr_income: 100_000 });
+    for (const text of ['💳 Терминал и QR: сколько переместить в резерв?', '🏦 В резерве: Терминал и QR 700 000 UZS', '↩️ Отменить: терминал и QR в резерв', '↩️ Отменено: Терминал и QR 700 000 UZS']) expect(withQr).toContain(text);
+    expect(withQr).not.toMatch(/терминал(?! и QR)/i);
+    expect(await said({})).not.toContain('QR');
   });
 
   it('undoes a group with a toast and redraws its lines as not marked', async () => {

@@ -3,6 +3,8 @@ export interface GameClubIncomeInput {
   terminalIncome: number;
   cardIncome: number;
   playstationIncome?: number;
+  /** The day's QR payments, apart from Terminal (`qrMoney.ts`); absent or null: none. */
+  qrIncome?: number | null;
 }
 
 export function calculateGameClubIncome({
@@ -10,6 +12,7 @@ export function calculateGameClubIncome({
   terminalIncome,
   cardIncome,
   playstationIncome = 0,
+  qrIncome,
 }: GameClubIncomeInput): number {
-  return cashIncome + terminalIncome + cardIncome + playstationIncome;
+  return cashIncome + terminalIncome + cardIncome + playstationIncome + (qrIncome ?? 0);
 }

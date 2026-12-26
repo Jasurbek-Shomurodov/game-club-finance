@@ -47,16 +47,19 @@ export function fakeSupabase({
       const filters: Record<string, unknown> = {};
       const bounds: FakeRead['bounds'] = {};
       const filled: string[] = [];
+      let latestFirst: string | null = null;
       reads.push({ table, filters, bounds });
       const within = (row: Record<string, unknown>) => Object.entries(bounds).every(([column, { gte, lte, lt }]) => (
         (gte === undefined || (row[column] as string) >= (gte as string)) && (lte === undefined || (row[column] as string) <= (lte as string))
         && (lt === undefined || (row[column] as string) < (lt as string))
       ));
-      const rows = () => (tables[table] ?? []).filter((row) => Object.entries(filters).every(([column, value]) => row[column] === value) && filled.every((column) => (row[column] ?? null) !== null) && within(row));
+      const rows = () => (tables[table] ?? []).filter((row) => Object.entries(filters).every(([column, value]) => row[column] === value) && filled.every((column) => (row[column] ?? null) !== null) && within(row))
+        .toSorted((a, b) => (latestFirst === null ? 0 : String(b[latestFirst]).localeCompare(String(a[latestFirst]))));
       const fail = failTables.includes(table) ? { message: `${table} unavailable` } : null;
       const builder = {
         select: () => builder,
-        order: () => builder,
+        /** The rows are kept in their order in the table; only the newest first is sorted. */
+        order(column: string, { ascending = true }: { ascending?: boolean } = {}) { if (!ascending) latestFirst ??= column; return builder; },
         eq(column: string, value: unknown) { filters[column] = value; return builder; },
         is(column: string, value: unknown) { filters[column] = value; return builder; },
         /** Only not(column, 'is', null). */

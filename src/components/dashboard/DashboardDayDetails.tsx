@@ -78,6 +78,7 @@ export function DashboardDayDetails({ summary, paymentMethods, links }: {
 }) {
   const t = useTranslations('dashboard');
   const ts = useTranslations('bar.shortages');
+  const tc = useTranslations('common');
   const tf = useTranslations('financialAnalysis');
   const tr = useTranslations('dailyReport');
   const { gameClub, bar } = summary;
@@ -104,6 +105,7 @@ export function DashboardDayDetails({ summary, paymentMethods, links }: {
       ...METHODS
         .filter((method) => paymentMethods.includes(method) || gameClub[method] !== 0)
         .map((method) => ({ key: method, label: t(method), value: gameClub[method] })),
+      ...(gameClub.qr === undefined ? [] : [{ key: 'qr', label: tc('paymentMethods.qr'), value: gameClub.qr }]),
       { key: 'playstation', label: t('playstation'), value: gameClub.playstation },
       ...(gameClub.debtIncome !== 0 ? [{ key: 'newDebts', label: tf('sources.debts'), value: gameClub.debtIncome }] : []),
       { key: 'income', label: t('income'), value: gameClub.income, strong: true },

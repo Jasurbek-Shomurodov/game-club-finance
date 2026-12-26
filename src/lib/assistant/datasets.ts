@@ -94,6 +94,8 @@ export function summaryTable(analysis: FinancialAnalysis): DataTable {
   const metrics: Array<[string, number | null, ColumnType]> = [
     ['gameClubIncome', indicators.gameClub.income, 'money'],
     ['computers', source('computers'), 'money'],
+    // Click, Payme and Beepul apart from Terminal, inside `computers`; only once the club's days have the QR field (243).
+    ...(totals.qrIncome === undefined ? [] : [['qrPayments', totals.qrIncome, 'money'] satisfies [string, number, ColumnType]]),
     ['playstation', source('playstation'), 'money'],
     ['newDebts', source('debts'), 'money'],
     ['debtPayments', totals.debtPaymentsCollected, 'money'],
@@ -138,9 +140,12 @@ const MONEY_METHODS = ['cash', 'terminal', 'card', 'playstation'] as const;
  * the bar row's money left.
  */
 export function moneyTable(report: MoneyReport): DataTable {
+  // QR money is inside one method's row, which then says how much of it that is.
+  const hasQr = MONEY_METHODS.some((method) => report.paymentMethods[method].qrCollected !== undefined);
+  const noQr: Record<string, null> = hasQr ? { qrCollected: null } : {};
   const methods = MONEY_METHODS.map((method) => {
-    const { collected, expenses, exchanged, left } = report.paymentMethods[method];
-    return { line: method, collected, expenses, exchanged, left };
+    const { collected, qrCollected, expenses, exchanged, left } = report.paymentMethods[method];
+    return { line: method, collected, ...noQr, ...(qrCollected === undefined ? {} : { qrCollected }), expenses, exchanged, left };
   });
   const gameClubExpenses = methods.reduce((sum, row) => sum + row.expenses, 0);
   // Exchanges only move money between methods (or into dollars), so the Game
@@ -150,14 +155,15 @@ export function moneyTable(report: MoneyReport): DataTable {
     columns: [
       { key: 'line', type: 'text' },
       { key: 'collected', type: 'money' },
+      ...(hasQr ? [{ key: 'qrCollected', type: 'money' } as const] : []),
       { key: 'expenses', type: 'money' },
       { key: 'exchanged', type: 'money' },
       { key: 'left', type: 'money' },
     ],
     rows: [
       ...methods,
-      { line: 'gameClub', collected: report.totalCollected, expenses: gameClubExpenses, exchanged: null, left: report.gameClubLeft },
-      { line: 'bar', collected: null, expenses: report.barExpenses, exchanged: null, left: report.barLeft },
+      { line: 'gameClub', collected: report.totalCollected, ...noQr, expenses: gameClubExpenses, exchanged: null, left: report.gameClubLeft },
+      { line: 'bar', collected: null, ...noQr, expenses: report.barExpenses, exchanged: null, left: report.barLeft },
     ],
   };
 }

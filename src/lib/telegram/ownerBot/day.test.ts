@@ -65,6 +65,17 @@ describe('owner bot day', () => {
     expect(reads.find((read) => read.table === 'expenses')?.filters.date).toBe('2026-11-26');
   });
 
+  it('has the day\'s QR amount on the method that holds it, as the 08:00 report (243)', async () => {
+    const [entry, ...others] = tables.daily_cash_entries;
+    const terminal = async (qr: object) => {
+      const { supabase } = fakeSupabase({ tables: { ...tables, daily_cash_entries: [{ ...entry, ...qr }, ...others] } });
+      return (await fetchOwnerBotDay(supabase, { id: CLUB, name: 'Square' }, NOW)).methods.find(({ method }) => method === 'terminal');
+    };
+    expect(await terminal({ qr_income: 616_000, qr_kind: 'auto' })).toEqual({ method: 'terminal', moneyIn: 1_416_000, moneyOut: 100_000, exchanged: 0, net: 1_316_000, qr: 616_000 });
+    expect(await terminal({ qr_income: 0, qr_kind: 'manual' })).toMatchObject({ net: 700_000, qr: 0 });
+    for (const qr of [{ qr_income: null, qr_kind: 'auto' }, { qr_income: null, qr_kind: null }]) expect(await terminal(qr)).not.toHaveProperty('qr');
+  });
+
   it('fails when a ledger cannot be read, never showing a partial day', async () => {
     const { supabase } = fakeSupabase({ tables, failTables: ['expenses'] });
     await expect(fetchOwnerBotDay(supabase, { id: CLUB, name: 'Square' }, NOW)).rejects.toMatchObject({ message: 'expenses unavailable' });

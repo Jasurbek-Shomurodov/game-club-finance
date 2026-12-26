@@ -1,5 +1,8 @@
 import { businessRangeInstants, serverTodayIso } from '../utils';
-import type { InstantRange } from './onlinePayments';
+import { addPaymentTotals, type InstantRange, type PaymentTotals } from './onlinePayments';
+import type { QrIncomeRow, QrKind } from './qrMoney';
+import type { QrServiceTotals } from '@/types';
+import { roundMoney } from './roundMoney';
 
 /**
  * Where one day's online payments end and the next day's begin
@@ -21,6 +24,11 @@ import type { InstantRange } from './onlinePayments';
  * saved. Where it would begin a count elsewhere than the day begins here, there
  * is no count (`newCount`). For online payments only; every other figure keeps
  * the club's business date.
+ *
+ * Where the club has the QR field (docs/plans/daily-cash-qr-field.md) the
+ * database fixes a day's payments itself when its entry is first saved, and the
+ * range it stored (`fixedQrRanges`) is a fact: its day and the one before it end there.
+ * `saveRange` is the rule it fixes them by.
  */
 
 const HOUR_MS = 60 * 60 * 1_000;
@@ -45,10 +53,60 @@ export interface FirstSave {
   created_at: string | null;
 }
 
+/** A day's cash entry with its QR amount (243), as far as the online payments go. */
+export interface SavedDay extends FirstSave, QrIncomeRow {
+  qr_counted_from?: string | null;
+  qr_counted_until?: string | null;
+  qr_services?: readonly QrServiceTotals[] | null;
+}
+
+/** The ranges the days' QR amounts cover; a day without the QR field, typed or not counted yet has none. */
+export function fixedQrRanges(days: readonly SavedDay[]): SavedPaymentCount[] {
+  return days.flatMap(({ date, qr_counted_from: from, qr_counted_until: until }) => (from && until ? [{ date, counted_from: from, counted_until: until }] : []));
+}
+
+/** A QR amount and the payments of its time that are not in it. */
+export interface QrDay {
+  kind: QrKind;
+  /**
+   * Payments of the time a saved automatic amount covers that came in after it
+   * was counted: they are in no income. Null when there are none.
+   */
+  late: PaymentTotals | null;
+}
+
+/**
+ * Whether the payments bot hears a whole day: every group of the club whose bot
+ * is known was linked by the moment the date starts (`linkedAt`, when each was).
+ * Otherwise, on the day of a link too, the day's QR payments are typed. The same
+ * rule as `qr_payments_known` (243).
+ */
+export function arePaymentsKnown(linkedAt: readonly Date[], dayStart: Date): boolean {
+  return linkedAt.length > 0 && linkedAt.every((moment) => moment <= dayStart);
+}
+
+/**
+ * The QR field of a day, or null when it has none: as its entry says, else as
+ * the database would make it at a save now (`set_qr_income`, 243): from the
+ * club's start date on, automatic when the payments bot hears the whole day
+ * (`arePaymentsKnown`), else by hand.
+ * `now` are the payments of its time as they are at this moment.
+ */
+export function qrDay(
+  date: string,
+  { entry, startsOn, isCounted, now }: { entry: SavedDay | null; startsOn: string | null; isCounted: boolean; now: PaymentTotals },
+): QrDay | null {
+  if (!entry) return startsOn !== null && date >= startsOn ? { kind: isCounted ? 'auto' : 'manual', late: null } : null;
+  if (!entry.qr_kind) return null;
+  const counted = entry.qr_kind === 'auto' && entry.qr_services ? addPaymentTotals(entry.qr_services) : null;
+  const late = counted && { count: now.count - counted.count, total: roundMoney(now.total - counted.total) };
+  return { kind: entry.qr_kind, late: late && late.count > 0 && late.total > 0 ? late : null };
+}
+
 /** What decides where days end. A range needs both from two days before it to two days after it (`CLOSE_REACH_DAYS`). */
 export interface PaymentDayCloses {
   counts: readonly SavedPaymentCount[];
-  saves: readonly FirstSave[];
+  saves: readonly SavedDay[];
 }
 export const CLOSE_REACH_DAYS = 2;
 
@@ -85,9 +143,11 @@ export function shiftPaymentDate(date: string, days: number): string {
 
 /** The club's days of online payments as they are at `now`. `closes` null: a group without a club, whose days nobody closes. */
 export function paymentCalendar(startHour: number, closes: PaymentDayCloses | null, now: Date) {
-  const { counts, saves } = closes ?? { counts: [], saves: [] };
+  const { counts, saves }: PaymentDayCloses = closes ?? { counts: [], saves: [] };
   const countOf = new Map(counts.map((count) => [count.date.slice(0, 10), count]));
   const saveOf = new Map(saves.map((save) => [save.date.slice(0, 10), save]));
+  const fixedOf = new Map(fixedQrRanges(saves).map((range) => [range.date.slice(0, 10), { start: Date.parse(range.counted_from), end: Date.parse(range.counted_until) }]));
+  const savedRanges = counts.map((count) => [count.date.slice(0, 10), { start: Date.parse(count.counted_from), end: Date.parse(count.counted_until) }] as const);
   const startOf = (date: string) => businessRangeInstants({ from: date, to: date }, startHour).start.getTime();
   const cutoffOf = (date: string) => startOf(shiftPaymentDate(date, 1));
 
@@ -96,9 +156,12 @@ export function paymentCalendar(startHour: number, closes: PaymentDayCloses | nu
     const at = Date.parse(instant ?? '');
     return at > startOf(date) && at <= cutoffOf(date) + LATEST_CLOSE_HOURS * HOUR_MS ? at : null;
   };
-  /** Where the next day's saved count began: the day never ends anywhere else. */
-  const limitOf = (date: string) => believable(date, countOf.get(shiftPaymentDate(date, 1))?.counted_from);
-  const countedEnd = (date: string) => limitOf(date) ?? believable(date, countOf.get(date)?.counted_until);
+  /** Where the next day's QR or saved count began: the day never ends anywhere else. */
+  const limitOf = (date: string) => {
+    const next = shiftPaymentDate(date, 1);
+    return fixedOf.get(next)?.start ?? believable(date, countOf.get(next)?.counted_from);
+  };
+  const countedEnd = (date: string) => limitOf(date) ?? fixedOf.get(date)?.end ?? believable(date, countOf.get(date)?.counted_until);
   const firstSave = (date: string) => believable(date, saveOf.get(date)?.created_at);
 
   /** Where the database lets a count of the next day begin: `payment_day_end` (239) without the next day's own first save. */
@@ -146,9 +209,29 @@ export function paymentCalendar(startHour: number, closes: PaymentDayCloses | nu
     return at.getTime() < endOf(date) ? date : shiftPaymentDate(date, 1);
   };
 
+  /** What days on one side of this one have already: a QR amount or a saved count never covers them again. */
+  const takenBefore = (date: string) => Math.max(...[...fixedOf, ...savedRanges].filter(([other]) => other < date).map(([, { end }]) => end));
+  const takenAfter = (date: string) => Math.min(...[...fixedOf, ...savedRanges].filter(([other]) => other > date).map(([, { start }]) => start));
+
   return {
     close,
     dateOf,
+
+    /**
+     * The payments a first save of the day's entry at `now` puts into its QR
+     * amount (`qr_payment_range`, 243). It never waits for the day before: when
+     * that is not saved yet it ends at its cutoff, and saving it later gives it
+     * exactly the payments up to there.
+     */
+    saveRange(date: string): InstantRange {
+      const at = now.getTime();
+      const settled = settledEnd(shiftPaymentDate(date, -1));
+      const isNextSaved = Date.parse(saveOf.get(shiftPaymentDate(date, 1))?.created_at ?? '') <= at;
+      const isTooLate = at > cutoffOf(date) + LATEST_CLOSE_HOURS * HOUR_MS;
+      const end = Math.min(limitOf(date) ?? Math.min(at, isNextSaved || isTooLate ? cutoffOf(date) : at), takenAfter(date));
+      const start = Math.max(settled > at ? startOf(date) : settled, takenBefore(date));
+      return { start: new Date(Math.min(start, end)), end: new Date(end) };
+    },
 
     /** The day before the business date while it waits to be closed and takes its payments, else null. */
     waiting,

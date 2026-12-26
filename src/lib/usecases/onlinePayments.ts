@@ -8,22 +8,25 @@ import {
   type InstantRange,
   type PaymentTotals,
 } from '@/lib/calculations/onlinePayments';
+import { qrIncomeOf } from '@/lib/calculations/qrMoney';
 import type { NotCounted } from '@/lib/onlinePaymentsCount';
 import { fetchDailyCashGlanceRows } from '@/lib/repositories/dailyCash';
-import { CLOSE_REACH_DAYS, paymentCalendar, shiftPaymentDate, type CountBlock, type CurrentPaymentDay, type DayClose, type PaymentCalendar } from '@/lib/calculations/paymentDays';
+import { arePaymentsKnown, CLOSE_REACH_DAYS, paymentCalendar, qrDay, shiftPaymentDate, type QrDay, type SavedDay, type CountBlock, type CurrentPaymentDay, type DayClose, type PaymentCalendar } from '@/lib/calculations/paymentDays';
 import {
   fetchFirstPaymentAt,
   fetchHeldPayments,
+  fetchLinkTimes,
   fetchOnlinePaymentTotals,
   fetchOnlinePaymentsUse,
   fetchPaymentDayCloses,
   fetchPaymentFlags,
   fetchPaymentSources,
+  fetchQrIncomeFrom,
   type OnlinePaymentsUse,
   type PaymentsRange,
 } from '@/lib/repositories/onlinePayments';
 import { isTelegramReportClub } from '@/lib/telegram/clubChat';
-import { serverTodayIso } from '@/lib/utils';
+import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
 
 /**
  * The online payments the payments bot saved, totalled per source (Click, Payme):
@@ -31,8 +34,10 @@ import { serverTodayIso } from '@/lib/utils';
  * the count and the card on Daily Cash and the club group's message about it
  * (docs/plans/click-payments-bot.md). A day runs from the close of the day before
  * it to its own (`calculations/paymentDays.ts`), for every one of them, and
- * "today" is the day that is not closed yet (`current` there). For checking only:
- * no other figure uses it. Every function throws when a part cannot be read,
+ * "today" is the day that is not closed yet (`current` there). Before a club's QR
+ * field (`qrIncomeFrom`) they are for checking only; from then on the database
+ * puts a day's payments into its QR income when its entry is first saved (243),
+ * over the same time as here. Every function throws when a part cannot be read,
  * so a total is never short without saying so.
  */
 
@@ -67,6 +72,10 @@ export interface OnlinePayments {
   flags: number[];
   /** Where the last day of each range ends. Empty for groups without a club: nobody closes their days. */
   closes: DayClose[];
+  /** The date from which the club's payments are income, in its QR field; absent or null: they are for checking only. */
+  qrIncomeFrom?: string | null;
+  /** Whether all or only some of the ranges' days with the QR field have it typed by hand, so that these payments are not in it; absent when none has. */
+  typedQr?: 'all' | 'some';
 }
 
 interface LoadOptions {
@@ -88,7 +97,7 @@ export function hasOnlinePayments(payments: OnlinePayments | null): boolean {
 /** The club's online payments. Never includes a group that is not linked to it. */
 export async function loadOnlinePayments(db: SupabaseClient, clubId: string, { ranges, startHour, now, source = null }: LoadOptions): Promise<OnlinePayments> {
   const calendar = await loadCalendar(db, clubId, ranges, startHour, now);
-  return load(db, clubId, ranges.map(calendar.range), calendar, { closes: ranges.map(({ to }) => calendar.close(to)), source });
+  return withTypedQr(db, clubId, { ranges, startHour, calendar }, load(db, clubId, ranges.map(calendar.range), calendar, { closes: ranges.map(({ to }) => calendar.close(to)), source }));
 }
 
 /** The club's payment day at this moment. */
@@ -125,7 +134,8 @@ export async function loadRecentOnlinePayments(
   const calendar = await loadCalendar(db, clubId, [{ from, to: shiftPaymentDate(today, 1) }], startHour, now);
   const { date, since } = calendar.current();
   const ranges = recentRanges(date);
-  return { payments: await load(db, clubId, ranges.map(calendar.range), calendar, { closes: ranges.map(({ to }) => calendar.close(to)), source }), ranges, since };
+  const payments = load(db, clubId, ranges.map(calendar.range), calendar, { closes: ranges.map(({ to }) => calendar.close(to)), source });
+  return { payments: await withTypedQr(db, clubId, { ranges, startHour, calendar }, payments), ranges, since };
 }
 
 /** One day of a period. */
@@ -165,8 +175,28 @@ export async function loadOnlinePaymentsPeriod(
   clubId: string,
   options: PeriodOptions,
 ): Promise<PaymentsPeriod> {
-  return loadPeriod(db, clubId, await loadCalendar(db, clubId, [options.range], options.startHour, options.now), options);
+  const calendar = await loadCalendar(db, clubId, [options.range], options.startHour, options.now);
+  const period = await loadPeriod(db, clubId, calendar, options);
+  return { ...period, payments: await withTypedQr(db, clubId, { ranges: [options.range], startHour: options.startHour, calendar }, period.payments) };
 }
+
+/** The payments with which of the ranges' days are typed by hand. A club without the QR field in them is not read for it. */
+async function withTypedQr(
+  db: SupabaseClient,
+  clubId: string,
+  { ranges, startHour, calendar }: { ranges: readonly BusinessDateRange[]; startHour: number; calendar: LoadedCalendar },
+  loading: OnlinePayments | Promise<OnlinePayments>,
+): Promise<OnlinePayments> {
+  const startsOn = calendar.qrIncomeFrom;
+  const dates = startsOn === null ? [] : [...new Set(ranges.flatMap(datesOf))].filter((date) => date >= startsOn);
+  if (dates.length === 0) return loading;
+  const [payments, linkedAt] = await Promise.all([loading, fetchLinkTimes(db, clubId)]);
+  const fields = dates.flatMap((date) => qrDay(date, { entry: calendar.entryOf(date), startsOn, isCounted: arePaymentsKnown(linkedAt, startOfDay(date, startHour)), now: { count: 0, total: 0 } }) ?? []);
+  const typed = fields.filter(({ kind }) => kind === 'manual').length;
+  return typed === 0 ? payments : { ...payments, typedQr: typed === fields.length ? 'all' : 'some' };
+}
+
+const startOfDay = (date: string, startHour: number) => businessRangeInstants({ from: date, to: date }, startHour).start;
 
 async function loadPeriod(
   db: SupabaseClient,
@@ -184,7 +214,7 @@ async function loadPeriod(
   ]);
   const firstDate = firstPaymentDate(services);
   return {
-    payments: { services: services.map((service) => ({ ...service, totals: service.totals.slice(0, 1) })), ...uncounted, closes: [calendar.close(range.to)] },
+    payments: { services: services.map((service) => ({ ...service, totals: service.totals.slice(0, 1) })), ...uncounted, closes: [calendar.close(range.to)], ...(calendar.qrIncomeFrom === null ? {} : { qrIncomeFrom: calendar.qrIncomeFrom }) },
     ...whole,
     days: listed.map((date, index) => ({ date, close: calendar.close(date), ...addPaymentTotals(services.map(({ totals }) => totals[index + 1])) })),
     unclosed: firstDate === null ? [] : dates.filter((date) => {
@@ -243,8 +273,8 @@ export async function loadOnlinePaymentsUntil(db: SupabaseClient, clubId: string
   return loadUntil(db, clubId, await loadCalendar(db, clubId, [{ from: date, to: date }], startHour, now), options);
 }
 
-async function loadUntil(db: SupabaseClient, clubId: string, calendar: LoadedCalendar, { date, now }: DayOptions): Promise<PaymentsUntil | null> {
-  const { start, end } = calendar.range({ from: date, to: date });
+async function loadUntil(db: SupabaseClient, clubId: string, calendar: LoadedCalendar, { date, now }: Pick<DayOptions, 'date' | 'now'>, range = calendar.range({ from: date, to: date })): Promise<PaymentsUntil | null> {
+  const { start, end } = range;
   if (now <= start) return null;
   const until = now < end ? now : end;
   return { payments: await load(db, clubId, [{ start, end: until }], calendar, { closes: [calendar.close(date)] }), from: start, until };
@@ -265,6 +295,13 @@ export interface OnlinePaymentsDay extends NotCounted, PaymentTotals {
   waitingFor: string | null;
   /** Once the day is closed and the next one is current: that date, and its payments from the closing (`from`) up to now. */
   next: (PaymentTotals & { date: string; from: string }) | null;
+  /**
+   * The day's QR field (243), or null when it has none; absent for a club that
+   * never had the field. For an automatic day without an entry the figures here
+   * are exactly what a save now would put into it; for a saved one they are the
+   * payments of the same time as they are now.
+   */
+  qr?: QrDay | null;
 }
 
 /** The day for looking at, up to the same moments as `loadOnlinePaymentsUntil`. */
@@ -274,37 +311,49 @@ export async function loadOnlinePaymentsDay(db: SupabaseClient, clubId: string, 
     fetchOnlinePaymentsUse(db, clubId),
     loadCalendar(db, clubId, [{ from: date, to: date }], startHour, now),
   ]);
-  const empty = { use, date, range: null, end: 'open' as const, services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor: null, next: null };
+  const entry = calendar.entryOf(date);
+  const hasField = entry === null && calendar.qrIncomeFrom !== null && date >= calendar.qrIncomeFrom;
+  const isCounted = hasField && use === 'linked' && arePaymentsKnown(await fetchLinkTimes(db, clubId), startOfDay(date, startHour));
+  const qrOf = (totals: PaymentTotals) => (calendar.qrIncomeFrom === null && !entry?.qr_kind ? {} : { qr: qrDay(date, { entry, startsOn: calendar.qrIncomeFrom, isCounted, now: totals }) });
+  const nothing = { count: 0, total: 0 };
+  const empty = { use, date, range: null, end: 'open' as const, services: [], ...nothing, flags: 0, unapproved: [], waitingFor: null, next: null, ...qrOf(nothing) };
   if (use === 'none') return empty;
   const close = calendar.close(date);
   const following = shiftPaymentDate(date, 1);
   const isNextCurrent = close.kind === 'closed' && calendar.current().date === following;
   const waitingFor = calendar.waiting === shiftPaymentDate(date, -1) ? calendar.waiting : null;
   const [day, [since = null]] = await Promise.all([
-    loadUntil(db, clubId, calendar, options),
+    // Before its first save an automatic day shows what the save would count, also while the day before it is not saved.
+    loadUntil(db, clubId, calendar, options, isCounted ? calendar.saveRange(date) : undefined),
     loadServiceTotalsBetween(db, clubId, isNextCurrent ? [{ start: close.at, end: now }] : []),
   ]);
   if (!day) return { ...empty, waitingFor };
   const { payments, from, until } = day;
+  const totals = addPaymentTotals(serviceTotals(payments));
   return {
     use,
     date,
     range: { from: from.toISOString(), until: until.toISOString() },
     end: close.at > now || close.kind === 'waiting' ? 'open' : close.kind === 'closed' ? 'closed' : 'cutoff',
     services: payments.services.map(({ name, firstDate, totals: [totals] }) => ({ name, firstDate, ...totals })),
-    ...addPaymentTotals(serviceTotals(payments)),
+    ...totals,
     ...notCounted(payments),
     waitingFor,
     next: since && { date: following, from: close.at.toISOString(), ...addPaymentTotals(since) },
+    ...qrOf(totals),
   };
 }
 
-/** A month's days as Daily Cash shows them, with each day's saved Terminal amount (null without an entry). */
+/**
+ * A month's days as Daily Cash shows them, with each day's saved Terminal amount
+ * (null without an entry) and, on a day with the QR field, its QR amount: null
+ * while its payments are not counted. `qr` is absent on every other day.
+ */
 export interface OnlinePaymentsMonth extends PaymentTotals {
   range: BusinessDateRange;
   /** The business date of the first payment ever, or null when there is none. */
   firstDate: string | null;
-  days: Array<PaymentTotals & { date: string; terminal: number | null }>;
+  days: Array<PaymentTotals & { date: string; terminal: number | null; qr?: number | null }>;
 }
 
 /** The days of a calendar month (`range`: its first and last date) that has begun, up to the club's current payment day, by the period `/payments` shows. A month whose day before it is not closed yet has its first day only, still empty. */
@@ -318,12 +367,15 @@ export async function loadOnlinePaymentsMonth(db: SupabaseClient, clubId: string
     loadPeriod(db, clubId, calendar, { range, startHour, now, listDays: true }),
     fetchDailyCashGlanceRows(db, clubId, range.from, range.to),
   ]);
-  const terminalOf = new Map(entries.map((entry) => [entry.date.slice(0, 10), Number(entry.terminal_income ?? 0)]));
+  const entryOf = new Map(entries.map((entry) => [entry.date.slice(0, 10), entry]));
   return {
     range,
     ...addPaymentTotals(serviceTotals(payments)),
     firstDate: firstPaymentDate(payments.services),
-    days: days.map(({ date, count, total }) => ({ date, count, total, terminal: terminalOf.get(date) ?? null })),
+    days: days.map(({ date, count, total }) => {
+      const entry = entryOf.get(date);
+      return { date, count, total, terminal: entry ? Number(entry.terminal_income ?? 0) : null, ...(entry?.qr_kind ? { qr: qrIncomeOf(entry) } : {}) };
+    }),
   };
 }
 
@@ -354,16 +406,25 @@ export async function loadUnlinkedOnlinePayments(
 interface LoadedCalendar extends PaymentCalendar {
   /** The day of a payment made at any moment, with the closings around it read when they are not among the calendar's own. */
   dateOfAny(at: Date): Promise<string>;
+  /** From when the club's Daily Cash has the QR field, or null. */
+  qrIncomeFrom: string | null;
+  /** The date's cash entry as far as its payments go, for the dates it was loaded for. */
+  entryOf(date: string): SavedDay | null;
 }
 
 /** The club's days around these ranges, read once however long they are. Without a club nobody closes the days: they end at the start hour. */
 async function loadCalendar(db: SupabaseClient, clubId: string | null, ranges: readonly BusinessDateRange[], startHour: number, now: Date): Promise<LoadedCalendar> {
   const from = ranges.map((range) => range.from).sort()[0];
   const to = ranges.map((range) => range.to).sort().at(-1) as string;
-  const closes = clubId === null ? null : await fetchPaymentDayCloses(db, clubId, shiftPaymentDate(from, -CLOSE_REACH_DAYS), shiftPaymentDate(to, CLOSE_REACH_DAYS));
+  const [closes, qrIncomeFrom] = clubId === null ? [null, null] : await Promise.all([
+    fetchPaymentDayCloses(db, clubId, shiftPaymentDate(from, -CLOSE_REACH_DAYS), shiftPaymentDate(to, CLOSE_REACH_DAYS)),
+    fetchQrIncomeFrom(db, clubId),
+  ]);
   const calendar = paymentCalendar(startHour, closes, now);
   return {
     ...calendar,
+    qrIncomeFrom,
+    entryOf: (date) => closes?.saves.find((save) => save.date.slice(0, 10) === date) ?? null,
     async dateOfAny(at) {
       const date = serverTodayIso(at, startHour);
       const around = { from: shiftPaymentDate(date, -1), to: date };
@@ -389,7 +450,7 @@ async function load(
     clubId === null ? [] : loadCounted(db, clubId, instants, calendar, source),
     loadUncounted(db, clubId, instants, source),
   ]);
-  return { services, ...uncounted, closes };
+  return { services, ...uncounted, closes, ...(calendar.qrIncomeFrom === null ? {} : { qrIncomeFrom: calendar.qrIncomeFrom }) };
 }
 
 /** What is in no total: the held services' payments and the flagged messages. Neither has a source, so for one source there are none. */

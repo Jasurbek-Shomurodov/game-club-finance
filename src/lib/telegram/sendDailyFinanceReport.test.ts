@@ -65,6 +65,8 @@ function recordingClient(
           return error ? { data: null, error } : { data: (typeof rows === 'function' ? rows(recorded) : rows) ?? [], error: null };
         },
         single: async () => ({ data: clubRow, error: clubError }),
+        // The club's QR start date (243): none.
+        maybeSingle: async () => ({ data: { qr_income_from: null }, error: null }),
       };
       return query;
     },
@@ -189,7 +191,7 @@ describe('buildDailyFinanceTelegramReport online payments', () => {
   const payments = {
     ...linked,
     // Only the read of when the day was closed has it: the report's own figures stay as without it.
-    daily_cash_entries: ({ select }: RecordedQuery) => (select === 'date,created_at' ? [{ date: '2026-09-03', created_at: '2026-09-03T18:00:00Z' }] : []),
+    daily_cash_entries: ({ select }: RecordedQuery) => (select?.startsWith('date,created_at,qr_income') ? [{ date: '2026-09-03', created_at: '2026-09-03T18:00:00Z' }] : []),
   };
   const totals = { get_online_payment_totals: { data: [{ range: 0, source: 'Click', payment_count: 3, total: 470_000, telegram_chat_id: -5, service_number: null }], error: null } };
   const LINE = '📲 Онлайн-оплаты за день: 470 000 UZS (Click 470 000)';

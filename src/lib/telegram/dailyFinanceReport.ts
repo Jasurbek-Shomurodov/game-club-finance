@@ -14,6 +14,7 @@ import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN, stockW
 import type { AnalysisLedgers } from '../calculations/financialAnalysis';
 import type { MoneyExchangeRow } from '../calculations/moneyExchanges';
 import type { MoneyLeftByPaymentMethod, PaymentMethodDayFlow } from '../calculations/dashboardMetrics';
+import { QR_MONEY_METHOD, sumQrIncome } from '../calculations/qrMoney';
 import type { EntryPaymentMethod } from '@/types';
 import type { DrillSankey } from '../calculations/sankeyDrill';
 import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../calculations/analysisSeries';
@@ -40,6 +41,10 @@ export interface DailyFinanceReportInput {
    */
   debtPaymentsReceived?: number;
   playstationIncome: number;
+  /** The day's QR payments, part of `computerIncome`; absent on a day without the QR field. */
+  qrIncome?: number;
+  /** The day's QR payments could not be counted at its save: every figure of it is without them. */
+  qrUncounted?: true;
   barSales: number;
   /** The day's saved bar cost: already less what shortages charged to staff took off it (228). */
   barCost: number;
@@ -146,7 +151,7 @@ export interface DailyFinanceReportInput {
    * be read; the report then says nothing about them.
    */
   uncollectedDays?: UncollectedDay[];
-  /** The day's online payments, for checking only (onlinePaymentsLines.ts). Absent when they could not be read. */
+  /** The day's online payments as the bots announced them; no figure uses them (onlinePaymentsLines.ts). Absent when they could not be read. */
   onlinePayments?: ReportOnlinePayments;
 }
 
@@ -164,6 +169,8 @@ export type DailyFinanceDayMethodKey = keyof MoneyLeftByPaymentMethod;
 
 export interface DailyFinanceDayMethod extends PaymentMethodDayFlow {
   method: DailyFinanceDayMethodKey;
+  /** The part of `moneyIn` that is QR payments, on the method that holds them; absent without the QR field. */
+  qr?: number;
 }
 
 /** Display order of the methods, the same as the month's money section. */
@@ -176,6 +183,9 @@ export const DAY_METHOD_LABELS: Record<DailyFinanceDayMethodKey, string> = {
   playstation: 'PlayStation',
 };
 
+/** A method's name, with QR beside it where its money includes the QR payments. */
+export const methodLabelWithQr = (label: string, hasQr: boolean) => (hasQr ? `${label} и QR` : label);
+
 /**
  * The methods the day section shows: enabled ones (PlayStation is never a
  * setting, so only when it moved money) and any other method with money that
@@ -184,13 +194,14 @@ export const DAY_METHOD_LABELS: Record<DailyFinanceDayMethodKey, string> = {
 export function selectDayPaymentMethods(
   flows: Record<DailyFinanceDayMethodKey, PaymentMethodDayFlow>,
   enabled: readonly EntryPaymentMethod[],
+  qrIncome?: number,
 ): DailyFinanceDayMethod[] {
   const moved = (method: DailyFinanceDayMethodKey) => flows[method].moneyIn !== 0 || flows[method].moneyOut !== 0
     || (flows[method].exchanged ?? 0) !== 0;
   if (!DAY_METHOD_ORDER.some(moved)) return [];
   return DAY_METHOD_ORDER
     .filter((method) => moved(method) || (method !== 'playstation' && enabled.includes(method)))
-    .map((method) => ({ method, ...flows[method] }));
+    .map((method) => ({ method, ...flows[method], ...(method === QR_MONEY_METHOD && qrIncome !== undefined ? { qr: qrIncome } : {}) }));
 }
 
 export interface DailyFinanceMonthForecast {
@@ -213,6 +224,8 @@ export interface DailyFinanceBySource {
 export interface DailyFinanceMonthMoney {
   /** Game Club money left this month per payment method (exchanges and reserve moves applied). */
   byMethod: MoneyLeftByPaymentMethod;
+  /** The month has QR payments, in the method that holds them; absent: none of its days has the QR field. */
+  hasQr?: true;
   /** `investments` expenses this month. */
   invested: DailyFinanceBySource;
   /** Money put into the owner reserve this month, money returned from it, and the net. */
@@ -490,6 +503,7 @@ export function summarizeMonthMoney(input: {
       input.exchangeRows ?? [],
       moves,
     ), ['cash', 'terminal', 'card', 'playstation']),
+    ...(sumQrIncome(input.cashRows) === null ? {} : { hasQr: true as const }),
     invested: bySource(input.expenseRows.filter((row) => row.category === 'investments')),
     reserve: { deposited, returned, net: roundMoney(deposited - returned) },
     withdrawn: input.withdrawalRows === undefined
@@ -512,7 +526,7 @@ function dayMethodLines(methods: DailyFinanceDayMethod[] | undefined): string[] 
   return [
     '',
     '💳 Оплаты за день (клуб, без бара):',
-    ...methods.map((item) => `  • ${DAY_METHOD_LABELS[item.method]}: ${money(item.net)} (приход ${money(item.moneyIn)}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
+    ...methods.map((item) => `  • ${methodLabelWithQr(DAY_METHOD_LABELS[item.method], item.qr !== undefined)}: ${money(item.net)} (приход ${money(item.moneyIn)}${item.qr === undefined ? '' : `, из них QR ${money(item.qr)}`}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
   ];
 }
 
@@ -528,10 +542,9 @@ function monthMoneyLines(value: DailyFinanceMonthMoney | undefined): string[] {
   return [
     '',
     '💵 Деньги клуба по способам оплаты (за месяц):',
-    `  • Наличные: ${money(methods.cash)}`,
-    `  • Терминал: ${money(methods.terminal)}`,
-    `  • Карта: ${money(methods.card)}`,
-    ...(methods.playstation ? [`  • PlayStation: ${money(methods.playstation)}`] : []),
+    ...DAY_METHOD_ORDER
+      .filter((method) => method !== 'playstation' || methods.playstation)
+      .map((method) => `  • ${methodLabelWithQr(DAY_METHOD_LABELS[method], method === QR_MONEY_METHOD && Boolean(value.hasQr))}: ${money(methods[method])}`),
     `📈 Инвестировано за месяц: ${money(value.invested.gameClub + value.invested.bar)}`,
     `🏦 В резерв за месяц: ${money(value.reserve.net)} (внесено ${money(value.reserve.deposited)}, возвращено ${money(value.reserve.returned)})`,
     ...(value.withdrawn ? [`👤 Выведено владельцами: ${money(value.withdrawn.gameClub + value.withdrawn.bar)}`] : []),
@@ -910,6 +923,11 @@ export function previousComparableMonthRangeIso(date: string): { from: string; t
   return { from: `${prefix}-01`, to: `${prefix}-${String(comparableDay).padStart(2, '0')}` };
 }
 
+/** The day's income is short: said in the text and in the caption, as nobody would look for it. */
+const qrUncountedLine = (input: DailyFinanceReportInput) => (input.qrUncounted
+  ? ['⚠️ QR-оплаты за день не посчитаны, доход без них. Откройте день в кассе и нажмите «Посчитать ещё раз»']
+  : []);
+
 export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput): string {
   return [
     '📊 Ежедневный финансовый отчёт',
@@ -918,6 +936,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     '',
     `🎮 Доход клуба: ${money(input.gameClubIncome)}`,
     `  • Компьютеры: ${money(input.computerIncome)} (${percent(input.computerIncome, input.gameClubIncome)})`,
+    ...(input.qrIncome === undefined ? [] : [`  • из них QR-оплаты: ${money(input.qrIncome)}`]),
     `  • Новые долги: ${money(input.debtIncome)} (${percent(input.debtIncome, input.gameClubIncome)})`,
     `  • PlayStation: ${money(input.playstationIncome)} (${percent(input.playstationIncome, input.gameClubIncome)})`,
     ...(input.debtPaymentsReceived === undefined
@@ -935,6 +954,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     `🍫 Прибыль бара: ${money(input.barProfit)}`,
     `📦 Закупки склада: ${money(input.stockPurchases)}`,
     ...dayMethodLines(input.dayByMethod),
+    ...qrUncountedLine(input),
     ...onlinePaymentsLines(input.onlinePayments),
     '',
     `🗓 Доход клуба с начала месяца: ${money(input.monthToDateRevenue)}`,
@@ -1017,7 +1037,7 @@ function moneyWhereaboutsLines(value: MoneyWhereabouts | undefined): string[] {
  * the online payments leave room for them too.
  */
 export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReportInput, last: string[] = []): string {
-  return captionWithOnlinePayments(moneyWhereaboutsLines(input.moneyWhereabouts), [
+  return captionWithOnlinePayments([...qrUncountedLine(input), ...moneyWhereaboutsLines(input.moneyWhereabouts)], [
     ...uncollectedDayLines(input.uncollectedDays),
     ...(input.monthMoney
       ? [`📈 Инвестировано за месяц: ${money(input.monthMoney.invested.gameClub + input.monthMoney.invested.bar)}`]

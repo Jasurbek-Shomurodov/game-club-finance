@@ -47,6 +47,8 @@ export interface Club {
   internet_payment_day?: number | null;
   /** How staff record the bar (223): 'sold' = enter units sold, 'closing' = count closing stock, null = not chosen (name rule). */
   stock_entry_mode?: StockEntryMode | null;
+  /** The business date from which Daily Cash has the QR field (243); null: off. */
+  qr_income_from?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -87,6 +89,9 @@ export interface Product {
   updated_at: string;
 }
 
+/** One source's payments inside a day's automatic QR amount (243), as they were when it was counted. */
+export type QrServiceTotals = { name: string; count: number; total: number };
+
 export interface DailyCashEntry {
   id: string;
   club_id: string;
@@ -95,6 +100,14 @@ export interface DailyCashEntry {
   terminal_income: number;
   card_income: number;
   playstation_income: number;
+  /** The day's QR payments, apart from Terminal (243); null: a day without the QR field, or payments not counted yet (`qr_kind` auto). */
+  qr_income?: number | null;
+  /** Who sets the QR amount: `auto` the database from the payment groups, `manual` the admin; null: a day without the QR field. */
+  qr_kind?: 'auto' | 'manual' | null;
+  /** An automatic day's counted time range and its services; null otherwise. */
+  qr_counted_from?: string | null;
+  qr_counted_until?: string | null;
+  qr_services?: QrServiceTotals[] | null;
   comment: string | null;
   created_by: string | null;
   created_at: string;

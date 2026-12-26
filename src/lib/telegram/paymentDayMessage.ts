@@ -1,3 +1,4 @@
+import { qrIncomeOf } from '../calculations/qrMoney';
 import { addPaymentTotals, type InstantRange, type PaymentTotals } from '../calculations/onlinePayments';
 import type { PaymentDayMessageRow, ServiceTotals } from '../repositories/paymentDays';
 import { lines, noticeDate, sum } from './messageParts';
@@ -8,6 +9,10 @@ import { allServicesLine, momentText, paymentsCount, serviceTotalLine } from './
  * nothing is (docs/plans/click-payments-bot.md, slice 3). Pure: the rows of
  * one day in, one message or none out. Neutral words only: a difference
  * between Terminal and the online payments may be the bank card machine's.
+ *
+ * On a day whose QR field the app fills (243) the payments are income there and
+ * Terminal is without them, so the two are never compared: the group is told
+ * what went into QR, that it could not be counted, or what came too late for it.
  */
 
 /** A day's totals and the time they cover. */
@@ -56,9 +61,13 @@ export function sameTotals(one: readonly ServiceTotals[], other: readonly Servic
 }
 
 function fullText(date: string, { services, range }: DayTotals, updated: boolean, ...more: Array<string | null>): string {
+  return dayText('💳 Онлайн-оплаты', date, { services, range }, updated, ...more);
+}
+
+function dayText(title: string, date: string, { services, range }: DayTotals, updated: boolean, ...more: Array<string | null>): string {
   return lines(
     updated && MARK,
-    `💳 Онлайн-оплаты за ${noticeDate(date)}`,
+    `${title} за ${noticeDate(date)}`,
     ...services.map(({ name, ...totals }, place) => serviceTotalLine(name, totals, place)),
     allServicesLine(addPaymentTotals(services)),
     `🕓 С ${momentText(range.start, date)} до ${momentText(range.end, date)}`,
@@ -75,6 +84,36 @@ function terminalLines(terminal: number, online: number): string[] {
 const shortText = (date: string, terminal: number, online: number, updated: boolean) => (
   lines(updated && MARK, `📅 ${noticeDate(date)}`, ...terminalLines(terminal, online))
 );
+
+const QR_TITLE = '💳 QR-оплаты';
+const qrRecorded = (income: number) => `✅ Записано в доход как QR: ${sum(income)}`;
+
+/** A day without a payment from any source: most likely the bot heard nothing. */
+const NONE_HEARD = '⚠️ За этот день в приложение не пришло ни одной онлайн-оплаты: проверьте бота';
+
+/** What a counted QR amount was made of; Terminal beside it, as it no longer has these payments. */
+const qrText = (date: string, totals: DayTotals, updated: boolean, income: number, terminal: number) => dayText(
+  QR_TITLE, date, totals, updated,
+  addPaymentTotals(totals.services).count === 0 ? NONE_HEARD : null,
+  qrRecorded(income),
+  `🏧 Терминал без QR: ${sum(terminal)}`,
+);
+
+const qrUncountedText = (date: string) => lines(
+  `⚠️ QR-оплаты за ${noticeDate(date)} не посчитаны, доход дня без них`,
+  '🔁 Откройте этот день в кассе и нажмите «Посчитать ещё раз»',
+);
+
+/** A day whose QR amount the app keeps: `qr` null while it is not counted. */
+interface QrState {
+  income: number | null;
+}
+
+/** Of the day's settled rows the last that says it. */
+const lastQr = (history: readonly PaymentDayMessageRow[]): QrState | null => {
+  const row = history.findLast(({ qr_kind: kind }) => kind === 'auto');
+  return row ? { income: qrIncomeOf(row) } : null;
+};
 
 /** What the group already knows of the day, from its settled rows, oldest first. */
 interface Known {
@@ -161,8 +200,12 @@ export function decidePaymentDayMessage(row: PaymentDayMessageRow, history: read
     // What arrived since, not what a moved close brought along.
     const added = addedPayments(known.services ?? [], live?.toldNow ?? services);
     if (added.length === 0) return nothing(true);
+    const more = added.map(({ name, count, total }) => `➕ ${name}: ${sum(total)} (${paymentsCount(count)})`);
+    const income = lastQr(history)?.income ?? null;
     return {
-      text: fullText(row.date, totals, true, ...added.map(({ name, count, total }) => `➕ ${name}: ${sum(total)} (${paymentsCount(count)})`)),
+      text: income === null
+        ? fullText(row.date, totals, true, ...more)
+        : dayText(QR_TITLE, row.date, totals, true, ...more, qrRecorded(income), '⚠️ Поступило после сохранения дня: в доход не вошло'),
       services,
       baseline: true,
       range,
@@ -170,6 +213,13 @@ export function decidePaymentDayMessage(row: PaymentDayMessageRow, history: read
   }
 
   const terminal = Number(row.terminal ?? 0);
+  if (row.qr_kind === 'auto') {
+    const income = qrIncomeOf(row);
+    // Counted by this very save. Anything else about the day the correction's own notice says.
+    if (row.services && income !== null) return { text: qrText(row.date, totals, known.told, income, terminal), services, baseline: true, range };
+    const before = lastQr(history);
+    return { text: income === null && (before === null || before.income !== null) ? qrUncountedText(row.date) : null, services: known.services ?? [], baseline: false, range: null };
+  }
   const compared = (online: number) => known.terminal?.amount === terminal && known.terminal.online === online;
 
   // Saved with a count. The group has it, unless its message never went out.

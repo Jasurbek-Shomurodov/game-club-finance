@@ -16,6 +16,7 @@ import {
   helpText,
   linkResultText,
   linkUsageText,
+  methodButtonText,
   methodMenuText,
   noClubsText,
   notLinkedText,
@@ -62,6 +63,28 @@ describe('owner bot texts', () => {
       '👛 Осталось у администратора: 1 900 000 UZS',
     ].join('\n'));
     expectEmojiLines(text);
+  });
+
+  it('names Terminal with QR on a day with a QR amount, in the lines, the questions and the confirmations', () => {
+    const plain = view();
+    const withQr = view({ lines: plain.lines.map((line) => (line.method === 'terminal' ? { ...line, hasQr: true } : line)) });
+    const terminal = withQr.lines[1];
+    const items = [{ method: 'cash' as const, amount: 1 }, { method: 'terminal' as const, amount: 2 }];
+    const texts = [
+      dayText(withQr), methodMenuText(withQr, terminal), amountMenuText(withQr, terminal),
+      confirmText(withQr, { kind: 'method', method: 'terminal', action: 'reserve', amount: 5 }), confirmText(withQr, { kind: 'all', action: 'collected', items }),
+    ];
+    for (const text of texts) {
+      // Everywhere it is named, and only it.
+      expect(text.split('💳 Терминал').length).toBe(text.split('💳 Терминал и QR').length);
+      expect(text).toContain('💳 Терминал и QR: 700 000 UZS');
+      expect(text).toContain('💵 Наличные:');
+      expectEmojiLines(text.replace('\n\n', '\n'));
+    }
+    expect(texts[3]).toContain('🏦 Переместить в резерв 5 UZS · 💳 Терминал и QR · Square?');
+    expect(texts[4]).toContain('💳 Терминал и QR: 2 UZS');
+    expect([methodButtonText(terminal), methodButtonText(plain.lines[1])]).toEqual(['💳 Терминал и QR', '💳 Терминал']);
+    expect(dayText(plain)).not.toContain('QR');
   });
 
   it('shows the bar\'s mark, with what it moved when that differs from the sales', () => {
@@ -128,6 +151,7 @@ describe('owner bot texts', () => {
     expect(amountPromptText(question)).toBe('✏️ Square · 💵 Наличные: сколько забрали?\n👇 Ответьте на это сообщение суммой до 1 200 000 UZS.');
     expect(amountPromptText({ ...question, side: 'bar', method: null, action: 'reserve', maxAmount: 300_000 }).split('\n')[0])
       .toBe('✏️ Square · 🍺 Бар: сколько переместить в резерв?');
+    expect(amountPromptText({ ...question, method: 'terminal', hasQr: true }).split('\n')[0]).toBe('✏️ Square · 💳 Терминал и QR: сколько забрали?');
     expect(amountPromptText(question, 'invalid').split('\n')[0]).toBe('❌ Не понял сумму. Напишите целое число сум, например 500 000.');
     expect(amountPromptText(question, 'too_large').split('\n')[0]).toBe('⚠️ Это больше, чем можно.');
     [amountPromptText(question, 'invalid'), amountPromptText(question, 'too_large'), amountPromptToastText(), amountPromptExpiredText()].forEach(expectEmojiLines);
@@ -143,11 +167,17 @@ describe('owner bot texts', () => {
     expect(undoButtonText({ side: 'game_club', method: null, action: 'reserve', group: true })).toBe('↩️ Отменить: всё в резерв');
     expect(undoButtonText({ side: 'game_club', method: null, action: 'collected', group: true })).toBe('↩️ Отменить: всё забрал');
 
+    // The same name as in the lines and the question before it.
+    expect(undoButtonText({ ...one, method: 'terminal', action: 'collected', hasQr: true })).toBe('↩️ Отменить: забрал терминал и QR');
+    expect(undoButtonText({ ...one, method: 'terminal', action: 'reserve', hasQr: true })).toBe('↩️ Отменить: терминал и QR в резерв');
+
     const result = { ...one, handoverId: 'h', method: 'cash', action: 'reserve', amount: 1_200_000 } as const;
     expect(resultToastText({ ...result, status: 'saved' })).toBe('🏦 В резерве: Наличные 1 200 000 UZS');
     expect(resultToastText({ ...result, status: 'already_saved', action: 'collected' })).toBe('✅ Забрал: Наличные 1 200 000 UZS');
     expect(resultToastText({ ...result, status: 'undone' })).toBe('↩️ Отменено: Наличные 1 200 000 UZS');
     expect(resultToastText({ ...result, status: 'already_undone' })).toBe('↩️ Уже отменено: Наличные 1 200 000 UZS');
+    expect(resultToastText({ ...result, method: 'terminal', status: 'saved' }, true)).toBe('🏦 В резерве: Терминал и QR 1 200 000 UZS');
+    expect(resultToastText({ ...result, method: 'terminal', status: 'undone' }, true)).toBe('↩️ Отменено: Терминал и QR 1 200 000 UZS');
     const bar = { ...result, side: 'bar', method: null, amount: 300_000 } as const;
     expect(resultToastText({ ...bar, status: 'saved' })).toBe('🏦 В резерве: Бар 300 000 UZS');
     expect(resultToastText({ ...bar, status: 'saved', action: 'left' })).toBe('👌 Оставил в баре: 300 000 UZS');

@@ -1,12 +1,13 @@
 import { calculateGameClubIncome } from './dailyCash';
 import type { StockPurchaseCostRow } from './barMoney';
 import type { BarSummaryShortageSalaryRow } from './barSummary';
+import { qrIncomeOf, type QrIncomeRow } from './qrMoney';
 import { buildClubMoney, sumDebtIncome, type ClubMoneyExpenseRow, type ClubMoneyStockRow } from './clubMoney';
 import type { ReserveMove } from './reserveMoves';
 
 export { sumDebtIncome };
 
-export interface DailyCashEntry {
+export interface DailyCashEntry extends QrIncomeRow {
   cash_income: number;
   terminal_income: number;
   card_income: number;
@@ -74,6 +75,7 @@ export function calculateManualIncome(entry: DailyCashEntry): number {
     terminalIncome: entry.terminal_income,
     cardIncome: entry.card_income,
     playstationIncome: entry.playstation_income ?? 0,
+    qrIncome: qrIncomeOf(entry),
   });
 }
 

@@ -1940,13 +1940,7 @@
   },
   {
     "file": "050_owner_profit_monthly_payment_balances.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.get_owner_profit_snapshot(uuid,date)",
-        "md5": "87f0285cffb3120db9052b91ecc423ab"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "051_custom_owner_withdrawals.sql",
@@ -1964,12 +1958,7 @@
   },
   {
     "file": "052_migration_health.sql",
-    "probes": [
-      {
-        "kind": "function",
-        "signature": "public.get_migration_health(uuid)"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "053_remove_pre_multiclub_policies.sql",
@@ -3794,11 +3783,6 @@
         "kind": "constraint",
         "table": "public.clubs",
         "name": "clubs_logo_url_http"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_dashboard_bootstrap()",
-        "md5": "d83924abb7a0e2374aeb6547c624e134"
       }
     ]
   },
@@ -4484,21 +4468,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.owner_source_earned_for_month(uuid,text,date)",
-        "md5": "8f4f6201cf483fa320f7d55851b3ca08"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.owner_payment_method_earned_for_month(uuid,text,date)",
-        "md5": "7409b041ea2ab9a2295e34bf97c51c87"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.expense_method_balance(uuid,text,date,uuid)",
-        "md5": "367445eb0911aa0e2aef3bef5562b0cd"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.enforce_expense_method_balance()",
         "md5": "479431182755c349f65b987246874660"
       }
@@ -4511,10 +4480,6 @@
         "kind": "column",
         "table": "public.owner_reserve_entries",
         "column": "collection_date"
-      },
-      {
-        "kind": "function",
-        "signature": "public.collection_day_method_money(uuid,text,date)"
       }
     ]
   },
@@ -4645,10 +4610,6 @@
       {
         "kind": "function",
         "signature": "public.money_exchanges_never_negative()"
-      },
-      {
-        "kind": "function",
-        "signature": "public.daily_cash_never_negative()"
       }
     ]
   },
@@ -4847,13 +4808,7 @@
   },
   {
     "file": "156_reserve_purchases_apart.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.get_money_report_snapshot(uuid,date,date)",
-        "md5": "324302044d214da229b630347e1a5624"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "157_showcase_game_zone_images.sql",
@@ -6386,11 +6341,6 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.get_salary_profit_snapshot(uuid,date)",
-        "md5": "737bc510f225abbccbeb89050972390d"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.guard_reserve_expense()",
         "md5": "5fd21e6dc71c9dfc89cdbc4d05a8ce2f"
       },
@@ -6887,18 +6837,8 @@
       },
       {
         "kind": "functionBody",
-        "signature": "public.get_dashboard_snapshot(uuid,date,date,date,date,date,date)",
-        "md5": "02e3d749c5d7d73eeee0d9352ff9f79e"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.validate_daily_stock_count_integrity()",
         "md5": "ae9a3022ceead38140c03cee165fc294"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_finance_report_snapshot(uuid,date,date,text[])",
-        "md5": "14bc6a0c3ceefb593c2fab1cabf12649"
       },
       {
         "kind": "functionBody",
@@ -6967,11 +6907,6 @@
         "kind": "functionBody",
         "signature": "public.delete_owner_profit_carryover(uuid,uuid)",
         "md5": "ecc368ca5d2a18756daa3002d008eaa9"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.method_daily_balances(uuid,text,date,text)",
-        "md5": "f514cf3ec43515b1a1c4c0589830d292"
       },
       {
         "kind": "functionBody",
@@ -7384,10 +7319,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.payments_bot_link_group(bigint,bigint,uuid,text,text)"
-      },
-      {
-        "kind": "function",
         "signature": "public.payments_bot_migrate_group(bigint,bigint)"
       },
       {
@@ -7532,23 +7463,11 @@
       },
       {
         "kind": "function",
-        "signature": "public.payment_day_limit(uuid,date)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.payment_day_counted_end(uuid,date)"
-      },
-      {
-        "kind": "function",
         "signature": "public.payment_day_first_save(uuid,date)"
       },
       {
         "kind": "function",
         "signature": "public.payment_day_end(uuid,date,boolean)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.payment_day_count_fits(uuid,date,timestamp with time zone,timestamp with time zone)"
       },
       {
         "kind": "function",
@@ -7675,15 +7594,6 @@
         "name": "queue_payment_day_message_insert"
       },
       {
-        "kind": "trigger",
-        "table": "public.daily_cash_entries",
-        "name": "queue_payment_day_message_update"
-      },
-      {
-        "kind": "function",
-        "signature": "public.queue_payment_day_message()"
-      },
-      {
         "kind": "function",
         "signature": "public.claim_payment_day_message(uuid)"
       },
@@ -7758,6 +7668,194 @@
       {
         "kind": "function",
         "signature": "public.payments_bot_claim_group_reply(bigint,text)"
+      }
+    ]
+  },
+  {
+    "file": "243_daily_cash_qr_income.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.clubs",
+        "column": "qr_income_from"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "qr_kind"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "qr_counted_from"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "qr_counted_until"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "qr_services"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.clubs",
+        "name": "guard_qr_income_from_insert"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.clubs",
+        "name": "guard_qr_income_from_update"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.clubs",
+        "name": "record_activity_audit"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.daily_cash_entries",
+        "name": "daily_cash_entries_qr_check"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "qr_income"
+      },
+      {
+        "kind": "column",
+        "table": "public.payment_day_messages",
+        "column": "qr_kind"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "set_qr_income"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_dashboard_bootstrap()",
+        "md5": "d64468bf5c706ac151016135b7f5477d"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.payments_bot_link_group(bigint,bigint,uuid,text,text)",
+        "md5": "68c3a80cc929be8efaf83844600f9b82"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.payment_day_limit(uuid,date)",
+        "md5": "5b32dbfce850cd930e9ce13872430555"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.payment_day_counted_end(uuid,date)",
+        "md5": "2cf20ab31058520b43ee06c9d4c16c79"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.payment_day_count_fits(uuid,date,timestamp with time zone,timestamp with time zone)",
+        "md5": "07ea77425816eac5de03f78bf738d1df"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.queue_payment_day_message()",
+        "md5": "3c15dcd4126ef1f0bd9fa52ece664ae1"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_qr_income_from()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.has_qr_field(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.qr_payment_range(uuid,date,timestamp with time zone,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.qr_payment_totals(uuid,timestamp with time zone,timestamp with time zone)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.qr_payments_known(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.set_qr_income()"
+      }
+    ]
+  },
+  {
+    "file": "244_qr_income_in_totals.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_source_earned_for_month(uuid,text,date)",
+        "md5": "ff6fc29829f65b63f5e3588c9ca4125c"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_dashboard_snapshot(uuid,date,date,date,date,date,date)",
+        "md5": "ef611b62c61b077ded31eb261d0c2fcb"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_owner_profit_snapshot(uuid,date)",
+        "md5": "01fca1975c9d585d085900f1be961ed9"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_money_report_snapshot(uuid,date,date)",
+        "md5": "347c5a743157ef109effeca55a867587"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_finance_report_snapshot(uuid,date,date,text[])",
+        "md5": "9a68127294ed48cc32cb4db0e54a16cb"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_migration_health(uuid)",
+        "md5": "aaafd8ff1a25a0b45297cdfde8eee292"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_salary_profit_snapshot(uuid,date)",
+        "md5": "ac5321bb76ba2cda8996727950d141f6"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_payment_method_earned_for_month(uuid,text,date)",
+        "md5": "c183435ef0022da61a3f1ad6da64641f"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.expense_method_balance(uuid,text,date,uuid)",
+        "md5": "4820c696b4aede8b173168b416f3fc31"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.collection_day_method_money(uuid,text,date)",
+        "md5": "d0f48109580a2da12d7c507b0b17eb5f"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.daily_cash_never_negative()",
+        "md5": "015669a1cac2da206ed1abebea5f195b"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.method_daily_balances(uuid,text,date,text)",
+        "md5": "350e88a895bde66ee92540f57948129f"
+      },
+      {
+        "kind": "function",
+        "signature": "public.qr_money_method()"
       }
     ]
   }

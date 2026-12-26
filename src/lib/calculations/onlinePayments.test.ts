@@ -6,7 +6,7 @@ import {
   coveringRange,
   mixedServiceNumbers,
   paymentDataState,
-  terminalDifference,
+  savedDifference,
   totalsOfRange,
   type PaymentTotalsRow,
 } from './onlinePayments';
@@ -37,14 +37,14 @@ it('addPaymentTotals adds to the tiyin', () => {
   expect(addPaymentTotals([])).toEqual({ count: 0, total: 0 });
 });
 
-it('terminalDifference is Terminal minus the online payments as the count fills them in, and nothing without both', () => {
-  expect(terminalDifference(700_000, { count: 2, total: 616_000 })).toBe(84_000);
-  expect(terminalDifference(600_000, { count: 2, total: 616_000 })).toBe(-16_000);
+it('savedDifference is the saved Terminal or QR amount minus the online payments as the count fills them in, and nothing without both', () => {
+  expect(savedDifference(700_000, { count: 2, total: 616_000 })).toBe(84_000);
+  expect(savedDifference(600_000, { count: 2, total: 616_000 })).toBe(-16_000);
   // The count writes whole UZS, so an amount it filled in is equal.
-  expect(terminalDifference(470_000, { count: 1, total: 470_000.4 })).toBe(0);
-  expect(terminalDifference(0, { count: 1, total: 5_000 })).toBe(-5_000);
-  expect(terminalDifference(null, { count: 1, total: 5_000 })).toBeNull();
-  expect(terminalDifference(5_000, { count: 0, total: 0 })).toBeNull();
+  expect(savedDifference(470_000, { count: 1, total: 470_000.4 })).toBe(0);
+  expect(savedDifference(0, { count: 1, total: 5_000 })).toBe(-5_000);
+  expect(savedDifference(null, { count: 1, total: 5_000 })).toBeNull();
+  expect(savedDifference(5_000, { count: 0, total: 0 })).toBeNull();
 });
 
 it('paymentDataState says why a day has no data, and when it may not be whole', () => {

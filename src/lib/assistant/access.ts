@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AssistantError } from 'hoggish-assistant/server';
+import { fetchQrIncomeFrom } from '@/lib/repositories/onlinePayments';
 import { createClient } from '@/lib/supabase/server';
 import { fetchClubMembershipAccess, relatedClub } from '@/lib/supabase/memberships';
 import { canAccessFeature } from '@/lib/permissions';
@@ -18,6 +19,8 @@ export interface AssistantAccess {
   locale: AssistantLocale;
   membership: Pick<ClubMembership, 'role' | 'feature_access'>;
   club: Club | null;
+  /** The club has the QR field (243), from whatever date. It only changes what the model is told of the figures, so a failed read is no. */
+  hasQr: boolean;
 }
 
 /**
@@ -42,11 +45,16 @@ export async function authorizeAssistant(context: unknown): Promise<AssistantAcc
   if (!membership || !canAccessFeature(membership.role, membership.feature_access, 'assistant')) {
     throw new AssistantError('FORBIDDEN');
   }
+  const qrIncomeFrom = await fetchQrIncomeFrom(supabase, clubId).catch((failure: unknown) => {
+    console.error('[assistant] QR start date not read', { clubId, message: failure instanceof Error ? failure.message : String(failure) });
+    return null;
+  });
   return {
     supabase,
     clubId,
     locale,
     membership: { role: membership.role, feature_access: membership.feature_access },
     club: relatedClub(membership.clubs ?? null),
+    hasQr: qrIncomeFrom !== null,
   };
 }

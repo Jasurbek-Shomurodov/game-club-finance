@@ -493,6 +493,14 @@ describe('payments of the day section', () => {
     { method: 'playstation' as const, moneyIn: 100_000, moneyOut: 300_000, net: -200_000 },
   ];
 
+  it('names QR on the tile of the method that holds it, with its part of what came in (243)', () => {
+    const [cash, terminal] = dayByMethod;
+    const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: [cash, { ...terminal, qr: 400_000 }] });
+    expect(svg).toContain('ТЕРМИНАЛ И QR');
+    expect(svg).toMatch(/приход, QR 400/);
+    expect(buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod })).not.toContain('QR');
+  });
+
   it('draws a tile per method with its net, what came in and went out, and its share of the takings', () => {
     const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod });
 

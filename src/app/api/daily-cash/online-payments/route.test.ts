@@ -208,6 +208,24 @@ describe('POST /api/daily-cash/online-payments', () => {
     expect((await call()).status).toBe(403);
   });
 
+  it('counts nothing into Terminal on a day with the QR field, and as before on any other (243)', async () => {
+    const field = { status: 409, body: { failure: 'qr_field' } };
+    const from = (qr_income_from: string) => ({ ...TABLES, clubs: [{ id: CLUB, business_day_start_hour: 6, qr_income_from }, TABLES.clubs[1]] });
+    const saved = (qr_kind: string | null) => [{ club_id: CLUB, date: DATE, created_at: '2026-12-25T18:30:00Z', payment_count_id: null, terminal_income: 0, qr_kind }];
+    const started = setUp({ tables: from(DATE) });
+    expect(await call()).toEqual(field);
+    expect(started.recorded()).toEqual([]);
+    setUp({ tables: from('2026-12-26') });
+    expect((await call()).status).toBe(200);
+    // A saved day is what its entry says, whatever the club has now.
+    for (const kind of ['auto', 'manual']) {
+      setUp({ tables: { ...TABLES, daily_cash_entries: saved(kind) } });
+      expect(await call(), kind).toEqual(field);
+    }
+    setUp({ tables: { ...from(DATE), daily_cash_entries: saved(null) } });
+    expect((await call()).status).toBe(200);
+  });
+
   it('refuses a malformed request and a day after today', async () => {
     const { recorded } = setUp();
     for (const body of ['{', {}, { clubId: 'x', date: DATE }, { clubId: CLUB, date: '25.12.2026' }, { clubId: CLUB, date: '2026-02-31' }, { clubId: CLUB, date: '2026-12-26' }]) {

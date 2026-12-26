@@ -42,6 +42,14 @@ describe('loadCollectedDayMoney', () => {
     });
   });
 
+  it('has the QR payments in the method that holds them, and says how much they are (243)', async () => {
+    const row = { id: 'c1', date: DATE, cash_income: 10_000, terminal_income: 50_000, card_income: 0, playstation_income: 0 };
+    mocks.fetchMoneyReportRows.mockResolvedValue(ledgers({ cash: [{ ...row, qr_income: 616_000, qr_kind: 'auto' }] as never }));
+    expect(await loadCollectedDayMoney({} as never, CLUB, DATE)).toMatchObject({ received: 676_000, methods: [{ method: 'cash', amount: 10_000 }, { method: 'terminal', amount: 666_000 }], qr: 616_000 });
+    mocks.fetchMoneyReportRows.mockResolvedValue(ledgers({ cash: [row] as never }));
+    expect(await loadCollectedDayMoney({} as never, CLUB, DATE)).not.toHaveProperty('qr');
+  });
+
   it('counts the debts paid that day by method inside what came in', async () => {
     mocks.fetchMoneyReportRows.mockResolvedValue(ledgers({
       debtPayments: [

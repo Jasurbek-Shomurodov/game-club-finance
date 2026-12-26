@@ -94,7 +94,7 @@ async function tableRows(db: PeriodLedgerDb, clubId: string, range: { from: stri
   const readExpenses = (columns: string) => fetchAllRows<ExpenseRow>(() => inRange('expenses', columns)
     .order('id', { ascending: true }) as never);
   const [cash, expenses, debtPayments, barSales, stockPurchases] = await Promise.all([
-    fetchAllRows<MoneyReportCashRow>(() => inRange('daily_cash_entries', 'id,date,cash_income,terminal_income,card_income,playstation_income,comment,created_by,created_at')
+    fetchAllRows<MoneyReportCashRow>(() => inRange('daily_cash_entries', 'id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,comment,created_by,created_at')
       .order('created_at', { ascending: true }) as never),
     readExpenses(`${EXPENSE_COLUMNS},paid_from_reserve`)
       .then((result) => (result.error && isMissingDatabaseColumn(result.error, 'paid_from_reserve') ? readExpenses(EXPENSE_COLUMNS) : result)),
@@ -252,7 +252,7 @@ export async function fetchReportWindowLedgers(
       return query as never;
     });
   const [cash, stock, purchases, expenses, debtPayments] = await Promise.all([
-    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
+    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind', ['date'], incomeFrom),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
     // With each row's charge credit (228), read again without it on a database before that.
     windowed<StockCountRow & InventorySnapshotRow>(
@@ -301,7 +301,7 @@ export async function fetchOwnerBotDayLedgers(
 
   const [cash, expenses, debtPayments, stock] = await Promise.all([
     // One entry per club and date (014).
-    onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date']),
+    onDay<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind', ['date']),
     // The method, source and reserve flag decide which method an expense left (156).
     onDay<ExpenseRow>('expenses', 'id,date,amount,category,payment_method,payment_source,paid_from_reserve,paid_from_collected,comment,created_at', ['id']),
     onDay<DebtPaymentValueRow & { id: string }>('debt_payments', 'id,date,amount,payment_method', ['id']),

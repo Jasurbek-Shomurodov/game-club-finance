@@ -24,6 +24,11 @@ export async function requestDailyCashDeletion(clubId: string, entryId: string):
   return { status: response.status, code: typeof body?.code === 'string' ? body.code : null };
 }
 
+export interface DailyCashUpdateResult extends DailyCashDeletionResult {
+  /** Saved, but the day's QR payments could not be counted this time either (243). */
+  qrUncounted?: boolean;
+}
+
 export interface DailyCashUpdate {
   date: string;
   cashIncome: number;
@@ -33,6 +38,8 @@ export interface DailyCashUpdate {
   comment: string | null;
   /** The count of the online payments Terminal was filled from; left out when there is none. */
   paymentCountId?: string;
+  /** The typed QR amount; left out on a day without the QR field and on one the app counts. */
+  qrIncome?: number;
 }
 
 /** Long enough for the slowest answer; Save waits for a count that is being taken. */
@@ -50,6 +57,7 @@ export async function requestOnlinePaymentsCount(clubId: string, date: string): 
     if (response.ok) return await response.json() as CountAnswer;
     if (response.status !== 409) return { status: response.status === 401 ? 'signed_out' : 'failed' };
     const { failure = '', date: dayBefore = '' } = await response.json().catch(() => ({})) as { failure?: string; date?: string };
+    if (failure === 'qr_field') return { status: 'qr_field' };
     const refused = { status: failure, date: dayBefore };
     return dayBefore && isDayBeforeRefusal(refused) ? refused : { status: 'locked' };
   } catch {
@@ -74,13 +82,13 @@ export const requestOnlinePaymentsMonth = (clubId: string, date: string) => read
  * Browser call that saves a correction to a daily income entry through
  * /api/daily-cash, so the club's Telegram group is told what changed.
  */
-export async function requestDailyCashUpdate(clubId: string, entryId: string, update: DailyCashUpdate): Promise<DailyCashDeletionResult> {
+export async function requestDailyCashUpdate(clubId: string, entryId: string, update: DailyCashUpdate): Promise<DailyCashUpdateResult> {
   const response = await mutateFinanceRequest('/api/daily-cash', {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ clubId, entryId, ...update }),
   });
-  if (response.ok) return { status: response.status, code: null };
-  const body = await response.json().catch(() => null) as { code?: unknown } | null;
+  const body = await response.json().catch(() => null) as { code?: unknown; qrUncounted?: unknown } | null;
+  if (response.ok) return { status: response.status, code: null, ...(body?.qrUncounted === true ? { qrUncounted: true } : {}) };
   return { status: response.status, code: typeof body?.code === 'string' ? body.code : null };
 }

@@ -29,7 +29,7 @@ describe('fetchDailyCashEntry', () => {
     await expect(fetchDailyCashEntry(db, 'club-1', '2026-11-20')).resolves.toBe(ENTRY);
     expect(from).toHaveBeenCalledWith('daily_cash_entries');
     expect(calls).toEqual([
-      ['select', ['id,club_id,date,cash_income,terminal_income,card_income,playstation_income,comment,created_by,created_at,updated_at']],
+      ['select', ['id,club_id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services,comment,created_by,created_at,updated_at']],
       ['eq', ['club_id', 'club-1']],
       ['eq', ['date', '2026-11-20']],
       ['maybeSingle', []],
@@ -50,7 +50,7 @@ describe('fetchDailyCashGlanceRows', () => {
     await expect(fetchDailyCashGlanceRows(db, 'club-1', '2026-10-01', '2026-11-30')).resolves.toBe(rows);
     expect(from).toHaveBeenCalledWith('daily_cash_entries');
     expect(calls).toEqual([
-      ['select', ['date,cash_income,terminal_income,card_income,playstation_income']],
+      ['select', ['date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind']],
       ['eq', ['club_id', 'club-1']],
       ['gte', ['date', '2026-10-01']],
       ['lte', ['date', '2026-11-30']],

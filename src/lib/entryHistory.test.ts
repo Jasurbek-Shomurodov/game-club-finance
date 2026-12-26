@@ -53,6 +53,14 @@ describe('auditFieldChanges', () => {
     ]);
   });
 
+  it('shows the QR amount and leaves out what it was counted from (243)', () => {
+    expect(auditFieldChanges({
+      action: 'update',
+      old_row: { qr_income: null, qr_kind: 'auto', qr_counted_from: null, qr_counted_until: null, qr_services: null },
+      new_row: { qr_income: 616000, qr_kind: 'auto', qr_counted_from: 'a', qr_counted_until: 'b', qr_services: [{ name: 'Click', count: 1, total: 616000 }] },
+    })).toEqual([{ field: 'qr_income', before: null, after: 616000 }]);
+  });
+
   it('leaves out which count of the online payments (239) an entry names', () => {
     expect(auditFieldChanges({
       action: 'update',
@@ -259,6 +267,13 @@ describe('auditFieldChanges for the records 183 logs', () => {
   });
 });
 
+describe('the first day of the QR field', () => {
+  it('is a change of the club like any other setting (243)', () => {
+    expect(auditFieldChanges({ table_name: 'clubs', action: 'update', old_row: { name: 'Pixel', qr_income_from: null }, new_row: { name: 'Pixel', qr_income_from: '2027-01-01' } }))
+      .toEqual([{ field: 'qr_income_from', before: null, after: '2027-01-01' }]);
+  });
+});
+
 describe('auditFieldKind by table', () => {
   it('reads the new settings, people and bar fields', () => {
     expect(auditFieldKind('sale_price')).toBe('unitMoney');
@@ -268,6 +283,7 @@ describe('auditFieldKind by table', () => {
     expect(auditFieldKind('business_day_start_hour')).toBe('hour');
     expect(auditFieldKind('enabled_payment_methods')).toBe('methods');
     expect(auditFieldKind('internet_payment_day')).toBe('dayOfMonth');
+    expect(auditFieldKind('qr_income_from')).toBe('date');
     expect(auditFieldKind('adjustment')).toBe('stockAdjustment');
     expect(auditFieldKind('archived_at')).toBe('dateTime');
     // A product's category is the club's own text, a planned expense's is an expense category.

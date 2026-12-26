@@ -45,8 +45,8 @@ export type CountAnswer = CountedPayments | NothingCounted;
 /** Why the day before this one comes first: it is not closed yet, or it was entered after this one and only its own count tells where it ends. */
 export type DayBeforeReason = 'day_before_open' | 'day_before_unclear';
 
-/** Not counted: the session ended, the entry may not be changed any more, it went wrong, or another day (`date`) comes first. */
-export type CountRefused = { status: 'signed_out' | 'locked' | 'failed' } | { status: DayBeforeReason; date: string };
+/** Not counted: the session ended, the entry may not be changed any more, the day's payments go to its QR field, it went wrong, or another day (`date`) comes first. */
+export type CountRefused = { status: 'signed_out' | 'locked' | 'qr_field' | 'failed' } | { status: DayBeforeReason; date: string };
 
 /** Refused because of the day before, which it names. */
 export const isDayBeforeRefusal = (refused: { status: string }): refused is Extract<CountRefused, { date: string }> => (

@@ -1,5 +1,5 @@
 import { addPaymentTotals } from '../../calculations/onlinePayments';
-import { capitalizeFirst, formatDateShort, formatPeriodName, formatYearMonth } from '../../formatters';
+import { capitalizeFirst, formatDateOnly, formatDateShort, formatPeriodName, formatYearMonth } from '../../formatters';
 import type { BusinessDateRange, OnlinePayments, RecentPayments, RecentRanges, ServicePayments } from '../../usecases/onlinePayments';
 import { clubCommands, type NamedClub } from '../clubWords';
 import { lines } from '../messageParts';
@@ -13,7 +13,39 @@ import { allServicesLine, dayEndText, daySinceText, mixedNumbersLines, newServic
  * paymentsPeriodText.ts.
  */
 
-export const FOR_CHECKING = 'ℹ️ Для сверки, в доход не входит';
+const FOR_CHECKING = 'ℹ️ Для сверки, в доход не входит';
+/** The club's days with the field are all typed: these payments are in none of them. */
+const TYPED_QR = 'ℹ️ Для сверки: в доход входит QR, введённый вручную';
+const EXCEPT_TYPED_QR = '✍️ Кроме дней, где QR вводят вручную: там в доход входит введённая сумма';
+
+/** One club's payments in an answer: the dates it is about, from when they are income there, and whether its QR is typed. */
+export type IncomePart = BusinessDateRange & Pick<OnlinePayments, 'qrIncomeFrom' | 'typedQr'>;
+
+/**
+ * Whether these payments are income (243): before a club's QR field, and on its
+ * days whose QR is typed, they are for checking only; on every other day they go
+ * into its QR amount when it is saved. One short line that is true of every day
+ * and club in the answer, and one more when only some of its days are typed.
+ */
+export function incomeLine(parts: readonly IncomePart[]): string {
+  const withField = parts.filter(({ to, qrIncomeFrom }) => qrIncomeFrom && to >= qrIncomeFrom);
+  if (withField.length === 0) return FOR_CHECKING;
+  if (withField.every(({ typedQr }) => typedQr === 'all')) return TYPED_QR;
+  return lines(countedIncomeLine(parts), withField.some(({ typedQr }) => typedQr) && EXCEPT_TYPED_QR);
+}
+
+function countedIncomeLine(parts: readonly IncomePart[]): string {
+  const starts = new Set(parts.map(({ qrIncomeFrom }) => qrIncomeFrom ?? null));
+  if (parts.every(({ from, qrIncomeFrom }) => qrIncomeFrom && from >= qrIncomeFrom)) return 'ℹ️ Входит в доход как QR: сумма закрепляется при сохранении дня';
+  if (starts.size === 1) return `ℹ️ С ${formatDateOnly([...starts][0]!, 'ru')} входит в доход как QR, раньше только для сверки`;
+  return 'ℹ️ В доход входит только как QR, с даты его включения в клубе';
+}
+
+/** All the dates of an answer with several ranges. */
+const spanOf = (ranges: readonly BusinessDateRange[]): BusinessDateRange => ({
+  from: ranges.map(({ from }) => from).sort()[0],
+  to: ranges.map(({ to }) => to).sort().at(-1)!,
+});
 
 /** The month's place in `RecentRanges`. */
 const MONTH = 2;
@@ -46,6 +78,7 @@ function serviceLine({ name, totals, firstDate }: ServicePayments, place: number
 function message(
   title: string,
   { payments, ranges, since }: { payments: OnlinePayments; ranges: RecentRanges | readonly [BusinessDateRange]; since: RecentPayments['since'] | null },
+  clubs: ReadonlyArray<Pick<IncomePart, 'qrIncomeFrom' | 'typedQr'>>,
   ...notes: Array<string | null>
 ): string {
   const blocks = headings(ranges, payments.closes, since).map((heading, range) => {
@@ -59,12 +92,12 @@ function message(
       payments.flags[range] > 0 ? `⚠️ Сообщений на проверку: ${payments.flags[range]}` : null,
     );
   });
-  return [title, ...blocks, lines(...notes, FOR_CHECKING)].join('\n\n');
+  return [title, ...blocks, lines(...notes, incomeLine(clubs.map(({ qrIncomeFrom, typedQr }) => ({ ...spanOf(ranges), qrIncomeFrom, typedQr }))))].join('\n\n');
 }
 
 /** One club: its payments of today, yesterday and the month so far. */
 export function clubPaymentsText(club: string, recent: RecentPayments): string {
-  return message(`🏢 ${club} · онлайн-оплаты`, recent, ...mixedNumbersLines(recent.payments));
+  return message(`🏢 ${club} · онлайн-оплаты`, recent, [recent.payments], ...mixedNumbersLines(recent.payments));
 }
 
 /**
@@ -74,6 +107,7 @@ export function unlinkedPaymentsText({ unapproved, flags }: OnlinePayments, rang
   return message(
     '🔓 Группа не привязана к клубу · онлайн-оплаты',
     { payments: { services: unapproved.map((held) => ({ ...held, firstDate: null, mixedNumbers: [] })), unapproved: [], flags, closes: [] }, ranges, since: null },
+    [{}],
     calendarDays ? '🕛 Дни считаются с полуночи' : null,
     '🔗 Привязать: напишите в группе платежей /start, клуб и источник',
   );
@@ -100,7 +134,7 @@ export function combinedPaymentsText(clubs: readonly RecentPayments[], clubCount
   const [{ ranges }] = clubs;
   if (clubs.some((club) => club.ranges[0].from !== ranges[0].from)) return OTHER_DAYS;
   const services = togetherBySource(clubs.map(({ payments }) => payments));
-  return message(`🧮 Все клубы (${clubs.length}) · онлайн-оплаты`, { payments: { services, unapproved: [], flags: [], closes: [] }, ranges, since: null });
+  return message(`🧮 Все клубы (${clubs.length}) · онлайн-оплаты`, { payments: { services, unapproved: [], flags: [], closes: [] }, ranges, since: null }, clubs.map(({ payments }) => payments));
 }
 
 /** One club whose payments could not be read; the other clubs still get their message. */

@@ -1,3 +1,4 @@
+import { QR_MONEY_METHOD } from './qrMoney';
 import { gameClubExpensePaymentBucket, type ExpenseRow } from './dashboardMetrics';
 import type { MoneyExchangeRow } from './moneyExchanges';
 import type {
@@ -38,7 +39,8 @@ export function activityUsesPaymentMethod(activity: MoneyReportActivity, methods
   const chosen = new Set(methods);
   if (activity.exchange) return chosen.has(activity.exchange.from) || chosen.has(activity.exchange.to);
   const breakdown = activity.paymentBreakdown;
-  if (breakdown) return methods.some((method) => isColumnMethod(method) && breakdown[method] !== 0);
+  // QR money is in the method that holds it, so that method's filter keeps it.
+  if (breakdown) return methods.some((method) => isColumnMethod(method) && (breakdown[method] !== 0 || (method === QR_MONEY_METHOD && (breakdown.qr ?? 0) !== 0)));
   return recordedMethodMatches(activity.paymentMethod, chosen);
 }
 
@@ -57,11 +59,13 @@ export function activityForPaymentMethods(activity: MoneyReportActivity, methods
     terminal: chosen.has('terminal') ? breakdown.terminal : 0,
     card: chosen.has('card') ? breakdown.card : 0,
     playstation: chosen.has('playstation') ? breakdown.playstation : 0,
+    ...(breakdown.qr !== undefined && chosen.has(QR_MONEY_METHOD) ? { qr: breakdown.qr } : {}),
   };
   return {
     ...activity,
     paymentBreakdown,
-    amount: paymentBreakdown.cash + paymentBreakdown.terminal + paymentBreakdown.card + paymentBreakdown.playstation,
+    amount: paymentBreakdown.cash + paymentBreakdown.terminal + paymentBreakdown.card + paymentBreakdown.playstation
+      + (paymentBreakdown.qr ?? 0),
   };
 }
 
@@ -81,13 +85,15 @@ export function rowsForPaymentMethods(rows: PaymentMethodRows, methods: readonly
   const chosen = new Set(methods);
   const columns = methods.filter(isColumnMethod);
   const cash = rows.cash
-    .filter((row) => columns.some((method) => Number(row[INCOME_COLUMN[method]] ?? 0) !== 0))
+    .filter((row) => columns.some((method) => Number(row[INCOME_COLUMN[method]] ?? 0) !== 0
+      || (method === QR_MONEY_METHOD && Number(row.qr_income ?? 0) !== 0)))
     .map((row) => ({
       ...row,
       cash_income: chosen.has('cash') ? Number(row.cash_income ?? 0) : 0,
       terminal_income: chosen.has('terminal') ? Number(row.terminal_income ?? 0) : 0,
       card_income: chosen.has('card') ? Number(row.card_income ?? 0) : 0,
       playstation_income: chosen.has('playstation') ? Number(row.playstation_income ?? 0) : 0,
+      ...(row.qr_income === undefined ? {} : { qr_income: chosen.has(QR_MONEY_METHOD) ? row.qr_income : null }),
     }));
   return {
     cash,

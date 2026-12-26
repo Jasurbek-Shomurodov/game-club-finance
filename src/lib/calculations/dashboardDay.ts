@@ -10,6 +10,8 @@ export interface DashboardDayGameClub {
   cash: number;
   terminal: number;
   card: number;
+  /** QR payments, apart from Terminal; absent on a day without the QR field. */
+  qr?: number;
   /** PlayStation money, collected with the day's cash. */
   playstation: number;
   /** Principal of the debts issued that day; it counts as income. */
@@ -89,6 +91,7 @@ export function buildDashboardDaySummary(
       cash: collected.cashIncome,
       terminal: collected.terminalIncome,
       card: collected.cardIncome,
+      ...(collected.qrIncome === undefined ? {} : { qr: collected.qrIncome }),
       playstation: collected.playstationIncome,
       debtIncome: money.debtsWritten,
       income: money.income,

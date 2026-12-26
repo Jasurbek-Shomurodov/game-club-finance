@@ -6,7 +6,7 @@ import { lines, noticeDate, sum } from '../messageParts';
 import { allServicesLine, dayEndText, mixedNumbersLines, newServiceLines, paymentsCount, serviceTotalLine } from '../onlinePaymentsLines';
 import { russianCount } from '../russianCount';
 import { TELEGRAM_MESSAGE_MAX_LENGTH, truncateTelegramText } from '../sendDailyFinanceReport';
-import { FOR_CHECKING, NOT_ALL_CLUBS, OTHER_DAYS, paymentsUnavailableText, togetherBySource } from './paymentsText';
+import { incomeLine, NOT_ALL_CLUBS, OTHER_DAYS, paymentsUnavailableText, togetherBySource } from './paymentsText';
 
 /**
  * The owner bot's answer to /payments with a period: one message, the total
@@ -72,6 +72,7 @@ function clubBlock({ club, read }: ClubPeriod, withDays: boolean, ownDates: bool
   );
 }
 
+const incomePart = ({ range, period }: NonNullable<ClubPeriod['read']>) => ({ ...range, qrIncomeFrom: period.payments.qrIncomeFrom, typedQr: period.payments.typedQr });
 const readClubs = (clubs: readonly ClubPeriod[]) => clubs.flatMap((item) => (item.read ? [item.read] : []));
 const onDifferentDates = (clubs: readonly ClubPeriod[]) => new Set(readClubs(clubs).map(({ range }) => `${range.from} ${range.to}`)).size > 1;
 
@@ -91,7 +92,7 @@ export function periodPaymentsText(clubs: readonly ClubPeriod[], asked: Business
     `📲 Онлайн-оплаты${ownDates ? '' : ` · ${formatPeriodName(range.from, range.to, 'ru')}`}`,
     clubs.length > 1 && togetherBlock(clubs),
     ...clubs.map((club) => clubBlock(club, withDays, ownDates, now)),
-    FOR_CHECKING,
+    incomeLine(readClubs(clubs).map(incomePart)),
   ]);
 }
 
@@ -120,6 +121,6 @@ export function groupPeriodText(club: string, { range, period }: NonNullable<Clu
   return fitted((withDays) => [
     `📲 Онлайн-оплаты · ${formatPeriodName(range.from, range.to, 'ru')}`,
     clubBlock({ club, read: { range, period: shown } }, withDays, false, now, onlySource === null),
-    onlySource === null && FOR_CHECKING,
+    onlySource === null && incomeLine([incomePart({ range, period })]),
   ]);
 }

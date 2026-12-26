@@ -85,7 +85,7 @@ export async function fetchGameClubMoneyDetailLedgers(
   // Compatibility path while migration 049 is being deployed.
   const [cashRes, debtRes, expenseRes] = await Promise.all([
     fetchAllRows<MoneyDetailCashRow>(() => inRange(
-      supabase.from('daily_cash_entries').select('date,cash_income,terminal_income,card_income,playstation_income').eq('club_id', clubId).order('date', { ascending: true }).order('id', { ascending: true }),
+      supabase.from('daily_cash_entries').select('date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind').eq('club_id', clubId).order('date', { ascending: true }).order('id', { ascending: true }),
       from,
       to,
     )),

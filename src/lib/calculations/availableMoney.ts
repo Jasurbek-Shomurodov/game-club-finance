@@ -142,7 +142,8 @@ function calculateMonthResult({
       + numericAmount(row.cash_income)
       + numericAmount(row.terminal_income)
       + numericAmount(row.card_income)
-      + numericAmount(row.playstation_income ?? 0),
+      + numericAmount(row.playstation_income ?? 0)
+      + numericAmount(Number(row.qr_income ?? 0)),
     0,
   );
   const debtCollections = debtPaymentRows.reduce(

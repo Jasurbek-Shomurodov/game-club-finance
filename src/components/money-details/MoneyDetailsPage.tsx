@@ -54,6 +54,7 @@ import {
   highlightRingClassName,
 } from '@/components/PresentationFoundation';
 import { ShareBar } from '@/components/charts/ShareBar';
+import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { chartColors, paymentMethodColor } from '@/components/dashboard/ChartCard';
 import { MoneyDetailsSkeleton } from './MoneyDetailsSkeleton';
 import { BarBridge } from '@/components/bar/BarBridge';
@@ -132,6 +133,7 @@ const COLLECTED_ICONS: Record<MoneyDetailCollectedKey, LucideIcon> = {
   cash: Banknote,
   terminal: CreditCard,
   card: WalletCards,
+  qr: PAYMENT_METHOD_ICONS.qr,
   playstation: Gamepad2,
   debtPayments: HandCoins,
 };
@@ -329,6 +331,7 @@ export default function MoneyDetailsPage({ variant, requestedFrom, requestedTo, 
       case 'cash': return t('cash');
       case 'terminal': return t('terminal');
       case 'card': return t('card');
+      case 'qr': return tc('paymentMethods.qr');
       case 'playstation': return t('playstation');
       case 'debtPayments': return t('debtPaymentsCollected');
     }

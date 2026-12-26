@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASSISTANT_SYSTEM_PROMPT } from './prompt';
+import { ASSISTANT_SYSTEM_PROMPT, assistantContextPrompt } from './prompt';
 
 describe('ASSISTANT_SYSTEM_PROMPT', () => {
   it('defines income, expenses and profit per side and never as one combined figure', () => {
@@ -35,5 +35,14 @@ describe('ASSISTANT_SYSTEM_PROMPT', () => {
   it('says the money dataset counts only expenses that left the till', () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain("The money dataset's expenses are only what left the till");
     expect(ASSISTANT_SYSTEM_PROMPT).toContain('owner reserve or in dollars');
+  });
+});
+
+describe('assistantContextPrompt', () => {
+  it('explains the QR payments only for a club with the QR field: every other one is told nothing new', () => {
+    const context = (hasQr: boolean) => assistantContextPrompt({ clubName: 'Square', businessToday: '2026-12-26', locale: 'en', datasets: ['money'], hasQr });
+    expect(ASSISTANT_SYSTEM_PROMPT + context(false)).not.toMatch(/QR|qr[A-Z]/);
+    expect(context(true).startsWith(`${context(false)}\n`)).toBe(true);
+    for (const words of ['qrPayments', 'qrCollected', 'name it "Terminal + QR"']) expect(context(true)).toContain(words);
   });
 });

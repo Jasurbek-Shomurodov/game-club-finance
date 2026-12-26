@@ -16,7 +16,7 @@ describe('fetchCountedPayments', () => {
       payment('2026-12-25T10:00:00.000Z', 50_000, 'club-2'),
     ] } });
     const rows = await fetchCountedPayments(supabase, CLUB, range);
-    expect(rows.map(({ amount }) => amount)).toEqual([20.5, 300]);
+    expect(rows.map(({ amount }) => amount)).toEqual([300, 20.5]);
     expect(reads[0].filters).toEqual({ club_id: CLUB });
     expect(await fetchOnlinePaymentTotals(supabase, CLUB, [range])).toMatchObject([{ payment_count: rows.length, total: sum(rows) }]);
   });

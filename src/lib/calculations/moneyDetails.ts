@@ -23,7 +23,7 @@ import { isReservePaidExpense, type ReserveMove } from './reserveMoves';
 import type { ShortageSalaryRow } from './shortageCharges';
 
 /** Collected-money buckets; translated at render time so language changes never refetch. */
-export type MoneyDetailCollectedKey = 'barSales' | 'cash' | 'terminal' | 'card' | 'playstation' | 'debtPayments';
+export type MoneyDetailCollectedKey = 'barSales' | 'cash' | 'terminal' | 'card' | 'qr' | 'playstation' | 'debtPayments';
 
 export type MoneyDetailLine =
   | {
@@ -160,7 +160,7 @@ function reservedByDate(moves: readonly ReserveMove[], source: ReserveMove['sour
 const reserveLines = (amount: number): MoneyDetailLine[] => (amount === 0 ? [] : [{ kind: 'reserve', amount }]);
 
 /**
- * One row per day with game-club collections (cash, terminal, card,
+ * One row per day with game-club collections (cash, terminal, card, QR,
  * playstation and debt payments) against the expenses paid from game-club
  * money. `moneyLeft` is the money report's day total, so the rows sum to the
  * dashboard's game-club money left for the same range.
@@ -200,10 +200,12 @@ export function buildGameClubMoneyDetailRows(
         { key: 'cash' as const, amount: income.cashIncome },
         { key: 'terminal' as const, amount: income.terminalIncome },
         { key: 'card' as const, amount: income.cardIncome },
+        ...(income.qrIncome === undefined ? [] : [{ key: 'qr' as const, amount: income.qrIncome }]),
         { key: 'playstation' as const, amount: income.playstationIncome },
         { key: 'debtPayments' as const, amount: debtPayments },
       ].filter((item) => (
         item.amount !== 0
+        || item.key === 'qr'
         || item.key === 'playstation'
         || item.key === 'debtPayments'
         || enabledMethods.includes(item.key)

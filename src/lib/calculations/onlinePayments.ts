@@ -74,12 +74,12 @@ export function paymentDataState({ count, firstDate }: { count: number; firstDat
 }
 
 /**
- * A day's saved Terminal amount minus its online payments, in whole UZS as the
- * count fills Terminal. Null when there is nothing to compare: no entry, or no
+ * A day's saved Terminal amount, or its QR amount where it has the QR field,
+ * minus its online payments, in whole UZS as both take them. Null when there is nothing to compare: no entry, or no
  * online data.
  */
-export function terminalDifference(terminal: number | null, { count, total }: PaymentTotals): number | null {
-  return terminal === null || count === 0 ? null : terminal - Math.round(total);
+export function savedDifference(saved: number | null, { count, total }: PaymentTotals): number | null {
+  return saved === null || count === 0 ? null : saved - Math.round(total);
 }
 
 /**

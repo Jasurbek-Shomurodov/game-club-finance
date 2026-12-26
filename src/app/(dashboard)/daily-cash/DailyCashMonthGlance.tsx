@@ -96,9 +96,11 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
   const slices = useMemo(() => toPaymentMethodSlices(
     (['cash', 'terminal', 'card', 'playstation'] as const)
       .filter((method) => method === 'playstation' || enabledPaymentMethods.includes(method) || glance.byMethod[method] > 0)
-      .map((method: DailyCashMethod) => ({ key: method, label: td(method), value: glance.byMethod[method] })),
+      .map((method: DailyCashMethod) => ({ key: method as string, label: td(method), value: glance.byMethod[method] }))
+      // Apart from Terminal, once a day of the month has a QR amount.
+      .concat(glance.qrIncome === null ? [] : [{ key: 'qr', label: tc('paymentMethods.qr'), value: glance.qrIncome }]),
     { key: 'other', label: t('other') },
-  ), [glance.byMethod, enabledPaymentMethods, t, td]);
+  ), [glance.byMethod, glance.qrIncome, enabledPaymentMethods, t, tc, td]);
 
   const lastEntered = [...glance.values.keys()].sort().at(-1) ?? null;
   const missing = glance.missingDates;

@@ -113,7 +113,8 @@ export async function seed(fake) {
       [debt.payment.id, clubs.arcade.id, debt.id, debt.payment.amount, debt.payment.payment_method, today]);
   }
   // The group waits for its service; the first payment is what makes the bot its source.
-  await q(`insert into public.payment_groups (telegram_chat_id, club_id, source, awaited_word) values ($1, $2, $3, 'click')`, [paymentsGroup.chat, clubs.arcade.id, paymentsGroup.source]);
+  // Linked for a week, so that yesterday was heard from its start (CASH-R71).
+  await q(`insert into public.payment_groups (telegram_chat_id, club_id, source, awaited_word, linked_at) values ($1, $2, $3, 'click', now() - interval '7 days')`, [paymentsGroup.chat, clubs.arcade.id, paymentsGroup.source]);
   for (const [index, payment] of onlinePayments.entries()) {
     const args = paymentArguments(payment, index + 1);
     await q(`select public.payments_bot_save(${Object.keys(args).map((name, position) => `${name} => $${position + 1}`).join(', ')})`, Object.values(args));

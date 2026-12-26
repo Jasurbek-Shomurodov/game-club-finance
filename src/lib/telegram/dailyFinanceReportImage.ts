@@ -10,6 +10,7 @@ import { layoutSankey } from '../sankeyLayout';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { MoneyCheck } from '../calculations/moneyChecks';
 import type { MoneyWhereabouts } from '../calculations/collectedMoney';
+import { QR_MONEY_METHOD } from '../calculations/qrMoney';
 import { chargeDeductionNote, hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
 import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
@@ -295,6 +296,7 @@ function monthMoneySection(value: DailyFinanceMonthMoney, y: number): { svg: str
   const gap = 16;
   const methods = (['cash', 'terminal', 'card', 'playstation'] as const)
     .map((key) => ({ key, ...METHOD_STYLES[key], amount: value.byMethod[key] }))
+    .map((method) => ({ ...method, label: method.key === QR_MONEY_METHOD && value.hasQr ? `${method.label} И QR` : method.label }))
     .filter((method) => method.key === 'cash' || method.amount !== 0);
   const total = methods.reduce((sum, method) => sum + method.amount, 0);
   const positiveTotal = methods.reduce((sum, method) => sum + Math.max(0, method.amount), 0);
@@ -369,7 +371,9 @@ const DAY_METHOD_EXCHANGE_ROW = 26;
 
 /**
  * One method's day: the net as the big figure, what came in and went out (and
- * what exchanges moved, on a day with one), and its share of the takings.
+ * what exchanges moved, on a day with one), and its share of the takings. The
+ * method that holds QR money says how much of what came in that is: the rest is
+ * what its own slip shows.
  */
 function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDayMethod, totalIn: number, exchangeRow: boolean): string {
   const style = METHOD_STYLES[item.method];
@@ -383,9 +387,9 @@ function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDa
   const height = DAY_METHOD_TILE_HEIGHT + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0);
   return `${card(x, y, width, height, style.fill, `${style.color}55`)}
     ${iconTile(x + 18, y + 18, 44, style.color, style.glyph)}
-    <text x="${x + 74}" y="${y + 47}" font-size="16" font-weight="800" fill="${style.color}">${escapeXml(style.label)}</text>
+    <text x="${x + 74}" y="${y + 47}" font-size="16" font-weight="800" fill="${style.color}">${escapeXml(item.qr === undefined ? style.label : `${style.label} И QR`)}</text>
     ${moneyText(left, y + 106, item.net, 30, item.net < 0 ? RED : style.color)}
-    <text x="${left}" y="${y + 140}" font-size="15" fill="${MUTED}">приход</text>
+    <text x="${left}" y="${y + 140}" font-size="15" fill="${MUTED}">${item.qr === undefined ? 'приход' : escapeXml(`приход, QR ${compactMoney(item.qr)}`)}</text>
     <text x="${right}" y="${y + 140}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyIn))}</text>
     <text x="${left}" y="${y + 166}" font-size="15" fill="${MUTED}">расход</text>
     <text x="${right}" y="${y + 166}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyOut))}</text>${exchangeRow ? `

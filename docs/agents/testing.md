@@ -99,7 +99,8 @@ each other. `playwright.config.mjs` starts the fake and `next start` on their ow
 ports (5156 and 54330), with every key from the local env files and every Telegram
 variable of the shell blanked, and the server may connect to this machine only
 (`e2e/no-network.mjs`), so a run never reaches a real service.
-`e2e/payments.spec.mjs` covers the button that counts a day's online payments. The `e2e` job in `.github/workflows/checks.yml`
+`e2e/payments.spec.mjs` covers the button that counts a day's online payments and
+`e2e/qr.spec.mjs` the QR code field, counted and typed. The `e2e` job in `.github/workflows/checks.yml`
 runs it on every push and uploads the Playwright report when it fails.
 
 A reproducible S0 finding from `/qa` gets a test here together with its fix, and

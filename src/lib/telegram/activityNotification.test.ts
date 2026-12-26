@@ -307,6 +307,8 @@ describe('club settings', () => {
     expect(text(log('clubs', 'update', club, { ...club, name: 'Pixel Gaming', enabled_payment_methods: null }))[0])
       .toContain('Способы оплаты: Наличные, Терминал → все');
     expect(text(log('clubs', 'update', club, { ...club }))).toEqual([]);
+    // Set by maintenance (243): in the history, and no news for the group.
+    expect(text(log('clubs', 'update', club, { ...club, qr_income_from: '2027-01-01' }))).toEqual([]);
   });
 });
 

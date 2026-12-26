@@ -26,6 +26,8 @@ export interface OwnerBotLine {
   dayNet: number;
   /** The line's button row, only while it is open (null too when the database gave none). */
   buttonId: string | null;
+  /** The day has a QR amount and this method holds it: it is named with it, as in the report. */
+  hasQr?: true;
 }
 
 export interface OwnerBotBarLine {
@@ -45,6 +47,8 @@ export interface OwnerBotUndo {
   method: CollectedMethod | null;
   action: OwnerBotHandoverAction;
   group: boolean;
+  /** As `OwnerBotLine.hasQr`, for the method. */
+  hasQr?: true;
 }
 
 export interface OwnerBotDayView {
@@ -70,6 +74,7 @@ const total = (handovers: readonly OwnerBotHandover[]) => handovers.reduce((sum,
 
 export function buildOwnerBotDayView(day: OwnerBotDay, state: OwnerBotDayState, now: Date): OwnerBotDayView {
   const dayNet = new Map(day.methods.map((item) => [item.method, item.net]));
+  const withQr = new Set(day.methods.filter((item) => item.qr !== undefined).map((item) => item.method));
   const tillOf = (method: CollectedMethod) => Math.max(0, Math.floor(state.till[method] ?? 0));
   const gameMarks = state.handovers.filter((handover) => handover.side === 'game_club');
   const marksOf = (method: CollectedMethod) => gameMarks.filter((handover) => handover.method === method);
@@ -81,10 +86,11 @@ export function buildOwnerBotDayView(day: OwnerBotDay, state: OwnerBotDayState, 
     const marks = marksOf(method);
     const last = latest(marks);
     const net = dayNet.get(method) ?? 0;
-    if (last) return { method, status: last.action, amount: total(marks), dayNet: net, buttonId: null };
+    const named = withQr.has(method) ? { method, hasQr: true as const } : { method };
+    if (last) return { ...named, status: last.action, amount: total(marks), dayNet: net, buttonId: null };
     const till = tillOf(method);
     const buttonId = till > 0 ? state.lineIds[method] ?? null : null;
-    return { method, status: till > 0 ? 'open' : 'empty', amount: till, dayNet: net, buttonId };
+    return { ...named, status: till > 0 ? 'open' : 'empty', amount: till, dayNet: net, buttonId };
   });
 
   const barMarks = state.handovers.filter((handover) => handover.side === 'bar');
@@ -111,6 +117,7 @@ export function buildOwnerBotDayView(day: OwnerBotDay, state: OwnerBotDayState, 
           method: lastOwn.groupId ? null : lastOwn.method,
           action: lastOwn.action,
           group: lastOwn.groupId !== null,
+          ...(lastOwn.groupId === null && lastOwn.method && withQr.has(lastOwn.method) ? { hasQr: true as const } : {}),
         }
       : null,
   };

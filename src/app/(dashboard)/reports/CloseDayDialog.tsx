@@ -6,8 +6,10 @@ import { ButtonLink, ConfirmDialog, DetailList, InlineAlert, Money, Skeleton, Sk
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { dayClosePreview } from '@/lib/calculations/dayReopen';
+import { isQrUncounted } from '@/lib/calculations/qrMoney';
 import { closingStockHref } from '@/lib/detailLinks';
 import { formatDateOnly } from '@/lib/formatters';
+import { fetchDailyCashEntry } from '@/lib/repositories/dailyCash';
 import { createClient } from '@/lib/supabase/client';
 import { fetchBarDayFlows, fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -15,7 +17,7 @@ import { withTimeout } from '@/lib/withTimeout';
 
 /** A till read still hanging after this counts as failed, so Close is never disabled for good. */
 export const CLOSE_DAY_READ_TIMEOUT_MS = 8_000;
-/** The day's bar flows only add a note, so the sums wait for them no longer than this. */
+/** The day's bar flows and its entry only add a note each, so the sums wait for them no longer than this. */
 export const CLOSE_DAY_NOTE_TIMEOUT_MS = 3_000;
 
 /** What closing the day will collect (`dayClosePreview`), and whether the day's bar sales are not entered yet. */
@@ -24,9 +26,11 @@ export interface CloseDayAmounts {
   /** Null for a day or club with no bar line. */
   bar: number | null;
   barUncounted: boolean;
+  /** The day's QR payments could not be counted (243): its income is without them, and once closed the day cannot be counted again. */
+  qrUncounted: boolean;
 }
 
-const NO_AMOUNTS: CloseDayAmounts = { gameClub: 0, bar: null, barUncounted: false };
+const NO_AMOUNTS: CloseDayAmounts = { gameClub: 0, bar: null, barUncounted: false, qrUncounted: false };
 
 /**
  * The text of the close confirm (REP-R46): what closing does, then the Game
@@ -68,6 +72,8 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
           ]}
         />
         <p className="text-xs text-gray-500">{t('collectionMarkIncludesEarlier')}</p>
+        {/* No button: Daily Cash opens on today, not on this day. */}
+        {amounts.qrUncounted && <InlineAlert variant="warning" size="sm">{t('collectionMarkQrNotCounted', { date: day })}</InlineAlert>}
         {amounts.barUncounted && (
           <InlineAlert variant="warning" size="sm">
             {t('collectionMarkBarNotCounted', { date: day })}
@@ -108,13 +114,14 @@ export function CloseDayDialog({ clubId, date, onCancel, onConfirm }: {
     const supabase = createClient();
     const controller = new AbortController();
     reading.current = controller;
-    const [balances, barDay] = await Promise.all([
+    const [balances, barDay, cashEntry] = await Promise.all([
       withTimeout(fetchCollectionBalances(supabase, clubId, date), CLOSE_DAY_READ_TIMEOUT_MS, controller.signal),
       // Only the "not counted" note needs the day's bar flows: without them there is no note, as in the Collect form.
       withTimeout(fetchBarDayFlows(supabase, clubId, date), CLOSE_DAY_NOTE_TIMEOUT_MS, controller.signal).catch(() => null),
+      withTimeout(fetchDailyCashEntry(supabase, clubId, date), CLOSE_DAY_NOTE_TIMEOUT_MS, controller.signal).catch(() => null),
     ]);
     const preview = dayClosePreview(balances, date);
-    return { ...preview, barUncounted: preview.bar !== null && barDay !== null && !barDay.counted };
+    return { ...preview, barUncounted: preview.bar !== null && barDay !== null && !barDay.counted, qrUncounted: cashEntry !== null && isQrUncounted(cashEntry) };
   }, [clubId, date]);
   // Closing the dialog or another day drops the read (useClubQuery) and its timers.
   useEffect(() => () => reading.current?.abort(), [load]);

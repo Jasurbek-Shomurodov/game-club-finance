@@ -196,12 +196,12 @@ const OLD_LOOKUPS = {
   /** api/daily-cash DELETE. */
   dailyCashIncomes: (supabase: SupabaseClient, clubId: string, entryId: string) => supabase
     .from('daily_cash_entries')
-    .select('date, cash_income, terminal_income, card_income, playstation_income')
+    .select('date, cash_income, terminal_income, card_income, playstation_income, qr_income, qr_kind')
     .eq('club_id', clubId)
     .eq('id', entryId)
     .maybeSingle(),
   /** api/daily-cash PATCH (NOTICE_COLUMNS). */
-  dailyCashWithComment: (supabase: SupabaseClient, clubId: string, entryId: string) => supabase.from('daily_cash_entries').select('date, cash_income, terminal_income, card_income, playstation_income, comment').eq('club_id', clubId).eq('id', entryId).maybeSingle(),
+  dailyCashWithComment: (supabase: SupabaseClient, clubId: string, entryId: string) => supabase.from('daily_cash_entries').select('date, cash_income, terminal_income, card_income, playstation_income, qr_income, qr_kind, comment').eq('club_id', clubId).eq('id', entryId).maybeSingle(),
   /** api/exchanges POST and api/reserve/exchange. */
   exchange: (supabase: SupabaseClient, clubId: string, id: string) => supabase
     .from('money_exchanges')

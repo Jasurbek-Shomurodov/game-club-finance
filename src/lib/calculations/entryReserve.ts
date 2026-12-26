@@ -6,6 +6,7 @@
  * by the day's reserve moves still show as "In the reserve", read-only. Pure,
  * so the sheet only renders the answer.
  */
+import { QR_MONEY_METHOD, qrMoneyOf } from './qrMoney';
 import type { MoneyReportActivity } from './moneyReport';
 import type { ReserveDepositAmounts } from './ownerReserve';
 import type { CollectedMoneyMove } from './collectedMoney';
@@ -15,7 +16,10 @@ import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } f
 /** One payment method of a split entry, as the sheet lists it. */
 export interface EntryMethodRow {
   method: OwnerWithdrawalPaymentMethod;
+  /** What came in by it, QR money included in the method that holds it, as a collect takes it. */
   amount: number;
+  /** The QR part of `amount`, on that method's row only; absent on an entry without the QR field. */
+  qr?: number;
   /** Share of the entry's positive money, 0..1; 0 for a negative part (it gets no bar). */
   share: number;
 }
@@ -24,8 +28,12 @@ export interface EntryMethodRow {
 export function entryMethodRows(breakdown: MoneyReportActivity['paymentBreakdown']): EntryMethodRow[] {
   if (!breakdown) return [];
   const amounts = OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => {
-    const amount = Number(breakdown[method] ?? 0);
-    return { method, amount: Number.isFinite(amount) ? amount : 0 };
+    const amount = Number(breakdown[method] ?? 0) + qrMoneyOf(method, breakdown.qr);
+    return {
+      method,
+      amount: Number.isFinite(amount) ? amount : 0,
+      ...(breakdown.qr !== undefined && method === QR_MONEY_METHOD ? { qr: breakdown.qr } : {}),
+    };
   });
   const positive = amounts.reduce((sum, part) => sum + Math.max(part.amount, 0), 0);
   return amounts

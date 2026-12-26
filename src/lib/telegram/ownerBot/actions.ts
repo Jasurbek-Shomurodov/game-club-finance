@@ -120,7 +120,7 @@ export interface OwnerBotDayWithPrompt extends OwnerBotDayState {
 /** The answer to a typed amount: a choice to confirm, or the question again. */
 export type OwnerBotAmountAnswer =
   | ({ status: 'chosen' } & OwnerBotDayWithPending & { prompt: OwnerBotAmountPrompt })
-  | { status: 'invalid' | 'too_large'; clubName: string; prompt: OwnerBotAmountPrompt };
+  | { status: 'invalid' | 'too_large'; clubId: string; clubName: string; businessDate: string; prompt: OwnerBotAmountPrompt };
 
 /**
  * Why a press was refused, from the hint of the wrapper (192, 193) or of the
@@ -420,7 +420,7 @@ export async function answerOwnerBotAmount(
     return { status: 'chosen', ...parseOwnerBotDayState(data), pending: parsePending(data.pending), prompt };
   }
   if (data.status !== 'invalid' && data.status !== 'too_large') invalid();
-  return { status: data.status, clubName: text(data.club_name) || '—', prompt };
+  return { status: data.status, clubId: text(data.club_id), clubName: text(data.club_name) || '—', businessDate: text(data.business_date), prompt };
 }
 
 /** ✅ Да: saves the choice once; a repeated press answers already_saved. */

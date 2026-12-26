@@ -10,7 +10,8 @@ import { russianCount } from './russianCount';
  * How the online payments are worded (docs/plans/click-payments-bot.md): the
  * 08:00 report's lines, and what the owner bot's /payments and the club
  * group's message about a day share with them.
- * For checking only; no figure of the report uses them. To take them out of
+ * What the bots announced: no figure of the report uses them, also where the
+ * club's QR field puts them into its income (243). To take them out of
  * the report, remove `onlinePaymentsLines` and `captionWithOnlinePayments` from
  * its text and its caption.
  */

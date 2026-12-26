@@ -39,8 +39,11 @@ const today = (date: unknown) => ({
   day_id: DAY,
 });
 
-function setup({ linked = true, clubs = [{ id: CLUB, name: 'Square' }], status = 'linked' } = {}) {
+function setup({ linked = true, clubs = [{ id: CLUB, name: 'Square' }], status = 'linked', method = 'cash', qr = {}, failTables = [] as string[] } = {}) {
+  const asked = { ...prompt, payment_method: method };
+  const about = { club_id: CLUB, club_name: 'Square', business_date: '2026-11-27', prompt: asked };
   return fakeSupabase({
+    failTables,
     tables: {
       owner_telegram_links: linked ? [{ user_id: 'u1', telegram_user_id: TELEGRAM }] : [],
       clubs: [
@@ -48,7 +51,7 @@ function setup({ linked = true, clubs = [{ id: CLUB, name: 'Square' }], status =
         // Read fine, but the database refuses acting as its owner.
         { id: BROKEN, business_day_start_hour: 0, enabled_payment_methods: ['cash'] },
       ],
-      daily_cash_entries: [{ club_id: CLUB, date: '2026-11-27', cash_income: 1_200_000, terminal_income: 0, card_income: 0, playstation_income: 0 }],
+      daily_cash_entries: [{ club_id: CLUB, date: '2026-11-27', cash_income: 1_200_000, terminal_income: 0, card_income: 0, playstation_income: 0, ...qr }],
       daily_stock_counts: [{ club_id: CLUB, product_id: 'a', date: '2026-11-27', bar_income: 450_000 }],
     },
     rpc: {
@@ -59,8 +62,8 @@ function setup({ linked = true, clubs = [{ id: CLUB, name: 'Square' }], status =
         : { data: null, error: { message: 'Only an owner of this club can do that.', code: '42501', hint: 'owner_bot_not_owner' } }),
       owner_bot_answer_amount: (args) => {
         if (args.p_prompt_message_id !== 901) return { data: null, error: { message: 'gone', code: 'P0002', hint: 'owner_bot_expired' } };
-        if (args.p_amount === null) return { data: { status: 'invalid', club_name: 'Square', prompt }, error: null };
-        if (Number(args.p_amount) > 1_000_000) return { data: { status: 'too_large', club_name: 'Square', prompt }, error: null };
+        if (args.p_amount === null) return { data: { status: 'invalid', ...about }, error: null };
+        if (Number(args.p_amount) > 1_000_000) return { data: { status: 'too_large', ...about }, error: null };
         return {
           data: {
             ...today('2026-11-27'),
@@ -164,6 +167,16 @@ describe('handleOwnerBotMessage', () => {
     expect(reply.retire?.text).not.toContain('?');
     expect(rpcCalls.find((call) => call.name === 'owner_bot_answer_amount')?.args)
       .toEqual({ p_telegram_user_id: TELEGRAM, p_prompt_message_id: 901, p_amount: 500_000 });
+  });
+
+  it('asks again about Terminal by the name of the first question, and plain when the day cannot be read', async () => {
+    const again = async (options: Parameters<typeof setup>[0]) => (await handleOwnerBotMessage(setup({ method: 'terminal', ...options }).supabase, message('много', 901), { now: NOW }))[0].text;
+    expect(await again({ qr: { qr_kind: 'auto', qr_income: 100_000 } })).toContain('✏️ Square · 💳 Терминал и QR: сколько забрали?');
+    expect(await again({})).toContain('✏️ Square · 💳 Терминал: сколько забрали?');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await again({ failTables: ['daily_cash_entries'] })).toContain('✏️ Square · 💳 Терминал: сколько забрали?');
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 
   it('asks again, with the reason, after an answer that is not a sum or is too much', async () => {

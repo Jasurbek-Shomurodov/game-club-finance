@@ -51,14 +51,14 @@ import type { EntryAuditLog } from '@/types';
 const EMPTY_HISTORY: EntryHistory = { logs: [], names: new Map(), products: new Map(), employees: new Map(), missing: false };
 
 const KNOWN_FIELDS = new Set([
-  'date', 'period_month', 'from_month', 'to_month', 'amount', 'cash_income', 'terminal_income', 'card_income',
+  'date', 'period_month', 'from_month', 'to_month', 'amount', 'cash_income', 'terminal_income', 'qr_income', 'card_income',
   'playstation_income', 'from_amount', 'to_amount', 'rate', 'cost_price', 'sale_price', 'quantity', 'product_id',
   'payment_method', 'from_method', 'to_method', 'payment_source', 'source', 'category', 'comment', 'person_name',
   'kind', 'collection_date', 'usd_amount', 'usd_rate', 'paid_from_reserve',
   'entry_date', 'taken_on', 'paid_from_collected', 'from_collected', 'reason',
   'name', 'low_stock_threshold', 'is_active', 'is_deleted', 'closing_stock', 'adjustment', 'free_quantity', 'min_spend',
   'starts_on', 'ends_on', 'role', 'pages', 'pages_opened', 'pages_closed', 'address', 'business_day_start_hour',
-  'enabled_payment_methods', 'internet_payment_day', 'monthly_amount', 'archived_at', 'job_title',
+  'enabled_payment_methods', 'internet_payment_day', 'qr_income_from', 'monthly_amount', 'archived_at', 'job_title',
 ]);
 const KNOWN_KINDS = new Set(['deposit', 'return']);
 const KNOWN_METHODS = new Set(['cash', 'terminal', 'card', 'playstation', 'usd']);

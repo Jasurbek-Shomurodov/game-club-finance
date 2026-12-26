@@ -43,6 +43,7 @@ describe('toPaymentMethodSlices', () => {
       { key: 'playstation', label: 'PlayStation', value: 200 },
       { key: 'terminal', label: 'Terminal', value: 150 },
       { key: 'cash', label: 'Cash', value: 100 },
+      { key: 'qr', label: 'QR', value: 50 },
     ], other);
     const colorOf = Object.fromEntries(slices.map((slice) => [slice.key, slice.color]));
     expect(colorOf).toEqual(paymentMethodColors);
@@ -53,12 +54,13 @@ describe('toPaymentMethodSlices', () => {
     expect(slices[0].color).toBe(paymentMethodColors.card);
   });
 
-  it('uses the shared colours: cash teal, terminal magenta, card lime, PlayStation pink', () => {
+  it('uses the shared colours: cash teal, terminal magenta, card lime, PlayStation pink, QR apart from them', () => {
     expect(paymentMethodColors).toEqual({
       cash: 'rgb(var(--c-viz-1))',
       terminal: 'rgb(var(--c-viz-2))',
       card: 'rgb(var(--c-viz-3))',
       playstation: chartColors.playstation,
+      qr: 'rgb(var(--c-viz-4))',
     });
     expect(chartColors.playstation).toBe('rgb(var(--c-pink-500))');
   });

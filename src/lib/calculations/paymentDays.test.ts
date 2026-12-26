@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { serverTodayIso } from '../utils';
 import { AFTERWARDS, countProblems, edgesAfter, paymentDayProblems, paymentDaySteps, START_HOUR } from './__tests__/paymentDaySteps';
-import { paymentCalendar, shiftPaymentDate, type FirstSave, type SavedPaymentCount } from './paymentDays';
+import { arePaymentsKnown, fixedQrRanges, paymentCalendar, qrDay, shiftPaymentDate, type FirstSave, type SavedDay, type SavedPaymentCount } from './paymentDays';
 
 /** A moment by the clubs' clock. */
 const at = (date: string, time: string) => new Date(`${date}T${time}:00+05:00`);
@@ -252,3 +252,87 @@ it('puts every payment in exactly one day through any week, and keeps what a sav
   }
   for (const [kind, times] of Object.entries(seen)) expect(times, kind).toBeGreaterThan(15);
 }, 20_000);
+
+/** A day whose QR amount was counted over this time (243). */
+const counted = (date: string, from: Date, until: Date, services: SavedDay['qr_services'] = []): SavedDay => ({
+  ...save(date, until), qr_kind: 'auto', qr_income: 0, qr_counted_from: from.toISOString(), qr_counted_until: until.toISOString(), qr_services: services,
+});
+
+describe('a day whose QR amount is fixed', () => {
+  it('has exactly the time that was counted, whatever its save and the day before it say', () => {
+    const saves = [save(D24, at(D25, '03:00')), counted(D25, at(D25, '02:00'), at(D25, '23:40'))];
+    expect(fixedQrRanges(saves)).toEqual([count(D25, at(D25, '02:00'), at(D25, '23:40'))]);
+    expect(calendar({ saves }).range(day(D25))).toEqual({ start: at(D25, '02:00'), end: at(D25, '23:40') });
+    expect(calendar({ saves }).range(day(D24)).end).toEqual(at(D25, '02:00'));
+    expect(calendar({ saves }).range(day(D26)).start).toEqual(at(D25, '23:40'));
+  });
+
+  it('is none while it is typed, not counted yet, or before the field', () => {
+    expect(fixedQrRanges([save(D24, EVENING), { ...save(D25, EVENING), qr_kind: 'auto', qr_income: null }, { ...save(D26, EVENING), qr_kind: 'manual', qr_income: 5 }])).toEqual([]);
+  });
+});
+
+describe('what a first save puts into the QR amount', () => {
+  const range = (date: string, now: Date, saves: SavedDay[] = [], counts: SavedPaymentCount[] = []) => {
+    const { start, end } = calendar({ saves, counts }, now).saveRange(date);
+    return [start, end];
+  };
+
+  it('is from the close of the day before up to the save, also the next morning', () => {
+    const before = save(D24, at(D24, '23:00'));
+    expect(range(D25, EVENING, [before])).toEqual([at(D24, '23:00'), EVENING]);
+    expect(range(D25, at(D26, '03:00'), [before])).toEqual([at(D24, '23:00'), at(D26, '03:00')]);
+  });
+
+  it('is up to the cutoff when it is too late to be the close, or when the next day is saved already', () => {
+    const before = save(D24, at(D24, '23:00'));
+    expect(range(D25, at(D26, '18:01'), [before])).toEqual([at(D24, '23:00'), CUTOFF]);
+    expect(range(D25, at(D26, '12:00'), [before, save(D26, at(D26, '11:00'))])).toEqual([at(D24, '23:00'), CUTOFF]);
+  });
+
+  it('never waits for the day before: it begins at the start hour, and that day then ends there', () => {
+    const first = range(D25, EVENING);
+    expect(first).toEqual([at(D25, '06:00'), EVENING]);
+    expect(range(D24, at(D26, '00:10'), [counted(D25, first[0], first[1])])).toEqual([at(D24, '06:00'), at(D25, '06:00')]);
+  });
+
+  it('takes nothing another day has: a saved count, a QR amount on either side', () => {
+    expect(range(D25, EVENING, [], [count(D24, at(D24, '06:00'), at(D25, '09:00'))])).toEqual([at(D25, '09:00'), EVENING]);
+    expect(range(D25, AFTERWARDS, [counted(D24, at(D24, '06:00'), at(D25, '01:00')), counted(D26, at(D26, '02:00'), at(D26, '23:00'))])).toEqual([at(D25, '01:00'), at(D26, '02:00')]);
+  });
+});
+
+describe('who fills the QR field of a day', () => {
+  const now = { count: 4, total: 700.4 };
+  const club = { entry: null, startsOn: D25, isCounted: true, now };
+  const services = [{ name: 'Click', count: 2, total: 500 }, { name: 'Payme', count: 1, total: 100.4 }];
+
+  it('is nobody before the start or without one; else the app with a group, a person without', () => {
+    expect([qrDay(D24, club), qrDay(D25, { ...club, startsOn: null })]).toEqual([null, null]);
+    expect(qrDay(D25, club)).toEqual({ kind: 'auto', late: null });
+    expect(qrDay(D26, { ...club, isCounted: false })).toEqual({ kind: 'manual', late: null });
+  });
+
+  it('is the app only when every group was linked by the day\'s own start', () => {
+    const dayStart = at(D25, '06:00');
+    const by = (ms: number) => new Date(dayStart.getTime() + ms);
+    expect(arePaymentsKnown([], dayStart)).toBe(false);
+    expect([-1, 0, 1].map((ms) => arePaymentsKnown([by(ms)], dayStart))).toEqual([true, true, false]);
+    // A second source linked later: the first one alone does not tell the day.
+    expect(arePaymentsKnown([at(D24, '12:00'), at(D25, '15:00')], dayStart)).toBe(false);
+    expect(arePaymentsKnown([at(D24, '12:00'), at(D25, '15:00')], at(D26, '06:00'))).toBe(true);
+  });
+
+  it('is what the saved entry says, whatever the club has now', () => {
+    expect(qrDay(D25, { ...club, entry: save(D25, EVENING) })).toBeNull();
+    expect(qrDay(D25, { ...club, entry: { ...save(D25, EVENING), qr_kind: 'manual', qr_income: 5 } })).toEqual({ kind: 'manual', late: null });
+    expect(qrDay(D24, { ...club, startsOn: null, isCounted: false, entry: { ...save(D24, EVENING), qr_kind: 'auto', qr_income: null } })).toEqual({ kind: 'auto', late: null });
+  });
+
+  it('names the payments that came after the amount was fixed, and nothing when there are none or fewer', () => {
+    const entry = counted(D25, at(D25, '06:00'), EVENING, services);
+    expect(qrDay(D25, { ...club, entry })).toEqual({ kind: 'auto', late: { count: 1, total: 100 } });
+    expect(qrDay(D25, { ...club, entry, now: { count: 3, total: 600.4 } })).toEqual({ kind: 'auto', late: null });
+    expect(qrDay(D25, { ...club, entry, now: { count: 2, total: 500 } })).toEqual({ kind: 'auto', late: null });
+  });
+});

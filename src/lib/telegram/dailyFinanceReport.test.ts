@@ -1201,6 +1201,27 @@ describe('payments of the day', () => {
     expect(lines).toContain('  • Терминал: 300 000 UZS (приход 300 000 UZS, расход 0 UZS)');
   });
 
+  it('has the QR payments in every income, beside the method that holds them, and says when they are not counted (243)', () => {
+    const report = (row: object) => buildDailyFinanceReportInput({
+      clubName: 'Pixel', businessDate: '2026-12-27', businessDateLabel: '27 декабря 2026',
+      cashRows: [{ date: '2026-12-27', cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0, ...row }],
+      stockRows: [], stockPurchaseRows: [], expenseRows: [], debtRows: [], enabledPaymentMethods: ['cash', 'terminal'],
+    });
+    const counted = report({ qr_income: 616_000, qr_kind: 'auto' });
+    expect(counted).toMatchObject({ gameClubIncome: 766_000, computerIncome: 766_000, qrIncome: 616_000, monthToDateRevenue: 766_000 });
+    const lines = formatRussianDailyFinanceReport(counted).split('\n');
+    expect(lines).toContain('  • из них QR-оплаты: 616 000 UZS');
+    expect(lines).toContain('  • Терминал и QR: 666 000 UZS (приход 666 000 UZS, из них QR 616 000 UZS, расход 0 UZS)');
+    const uncounted = report({ qr_income: null, qr_kind: 'auto' });
+    expect(uncounted).toMatchObject({ gameClubIncome: 150_000, qrUncounted: true });
+    for (const text of [formatRussianDailyFinanceReport(uncounted), formatRussianDailyFinanceReportCaption(uncounted)]) expect(text).toContain('⚠️ QR-оплаты за день не посчитаны, доход без них.');
+    // Typed by hand: the same figures.
+    expect(report({ qr_income: 616_000, qr_kind: 'manual' })).toEqual(counted);
+    const before = formatRussianDailyFinanceReport(report({}));
+    expect(before).toBe(formatRussianDailyFinanceReport(report({ qr_income: null, qr_kind: null })));
+    expect(before).not.toContain('QR');
+  });
+
   it('lists a method an exchange alone moved that day', () => {
     expect(selectDayPaymentMethods(
       { cash: zero, terminal: zero, card: { moneyIn: 0, moneyOut: 0, exchanged: 50_000, net: 50_000 }, playstation: zero },

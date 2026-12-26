@@ -73,6 +73,11 @@ const HIDDEN_FIELDS = new Set([
   'sort_order',
   // Names the count of the day's online payments behind the Terminal amount (239).
   'payment_count_id',
+  // Who fills the QR amount and what it was counted from (243); the amount itself shows.
+  'qr_kind',
+  'qr_counted_from',
+  'qr_counted_until',
+  'qr_services',
   // A purchase's snapshot of the product before it (224), internal to its delete.
   'cost_before',
   'stock_before',
@@ -88,7 +93,7 @@ const WATCHED_FIELDS: Partial<Record<AuditedTable, readonly string[]>> = {
   daily_stock_counts: ['closing_stock', 'adjustment_quantity', 'adjustment_reason'],
   promotions: ['name', 'product_id', 'free_quantity', 'min_spend', 'starts_on', 'ends_on', 'is_active'],
   club_memberships: ['role', 'feature_access'],
-  clubs: ['name', 'address', 'business_day_start_hour', 'enabled_payment_methods', 'internet_payment_day'],
+  clubs: ['name', 'address', 'business_day_start_hour', 'enabled_payment_methods', 'internet_payment_day', 'qr_income_from'],
   expense_presets: ['name', 'category', 'payment_source', 'payment_method', 'monthly_amount', 'archived_at'],
   salary_employees: ['name', 'job_title'],
   salary_entries: ['payment_method', 'payment_source'],
@@ -104,6 +109,7 @@ export type AuditFieldKind =
 const FIELD_KINDS: Record<string, AuditFieldKind> = {
   cash_income: 'money',
   terminal_income: 'money',
+  qr_income: 'money',
   card_income: 'money',
   playstation_income: 'money',
   amount: 'money',
@@ -154,6 +160,8 @@ const FIELD_KINDS: Record<string, AuditFieldKind> = {
   pages_closed: 'pages',
   business_day_start_hour: 'hour',
   internet_payment_day: 'dayOfMonth',
+  // Set by maintenance only (243).
+  qr_income_from: 'date',
   adjustment: 'stockAdjustment',
 };
 

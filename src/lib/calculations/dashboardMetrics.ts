@@ -1,5 +1,6 @@
 import { serverTodayIso } from '@/lib/utils';
 import { calculateGameClubIncome } from './dailyCash';
+import { qrMoneyOf, sumQrIncome, type QrIncomeRow } from './qrMoney';
 import type { StockPurchaseCostRow } from './barMoney';
 import type { BarSummaryShortageSalaryRow } from './barSummary';
 import { buildClubMoney, isBarPaidExpense, sumDebtIncome } from './clubMoney';
@@ -20,7 +21,7 @@ export type DashboardPeriod =
   | 'lastMonth'
   | 'custom';
 
-export interface DailyCashRow {
+export interface DailyCashRow extends QrIncomeRow {
   date: string;
   cash_income: number;
   terminal_income: number;
@@ -113,6 +114,9 @@ export interface DashboardTotals {
   debtIncome: number;
   debtPaymentsCollected: number;
   playstationIncome: number;
+  /** QR payments apart from Terminal; absent when no day of the period has the QR field (`qrMoney.ts`). */
+  qrIncome?: number;
+  /** Cash, Terminal, Card and QR: everything but PlayStation. */
   computerIncome: number;
   gameClubIncome: number;
   barSales: number;
@@ -506,6 +510,7 @@ export function sumGameClubRows(rows: readonly DailyCashRow[]): Pick<
   | 'terminalIncome'
   | 'cardIncome'
   | 'playstationIncome'
+  | 'qrIncome'
   | 'computerIncome'
   | 'gameClubIncome'
 > {
@@ -513,14 +518,16 @@ export function sumGameClubRows(rows: readonly DailyCashRow[]): Pick<
   const terminalIncome = rows.reduce((sum, row) => sum + Number(row.terminal_income ?? 0), 0);
   const cardIncome = rows.reduce((sum, row) => sum + Number(row.card_income ?? 0), 0);
   const playstationIncome = rows.reduce((sum, row) => sum + Number(row.playstation_income ?? 0), 0);
-  const computerIncome = cashIncome + terminalIncome + cardIncome;
+  const qrIncome = sumQrIncome(rows);
+  const computerIncome = cashIncome + terminalIncome + cardIncome + (qrIncome ?? 0);
   return {
     cashIncome,
     terminalIncome,
     cardIncome,
     playstationIncome,
+    ...(qrIncome === null ? {} : { qrIncome }),
     computerIncome,
-    gameClubIncome: calculateGameClubIncome({ cashIncome, terminalIncome, cardIncome, playstationIncome }),
+    gameClubIncome: calculateGameClubIncome({ cashIncome, terminalIncome, cardIncome, playstationIncome, qrIncome }),
   };
 }
 
@@ -538,8 +545,10 @@ export function gameClubExpensePaymentBucket(method: string | null | undefined):
 
 /** One period's Game Club money per payment method, before exchanges and the reserve. */
 export interface GameClubMethodSums {
-  /** Daily cash entries' takings. */
+  /** Daily cash entries' takings; QR money is in the method that holds it (`QR_MONEY_METHOD`). */
   income: MoneyLeftByPaymentMethod;
+  /** The QR payments among them, as one figure; absent when no entry has the QR field. */
+  qrIncome?: number;
   /** Debt payments received, by the method they came in. */
   debtPayments: MoneyLeftByPaymentMethod;
   /** Expenses a Game Club method paid: not the Bar's, not the owner reserve's (156). */
@@ -576,11 +585,12 @@ export function gameClubMethodSums(
   );
   return {
     income: {
-      cash: gameClub.cashIncome,
-      terminal: gameClub.terminalIncome,
-      card: gameClub.cardIncome,
-      playstation: gameClub.playstationIncome,
+      cash: gameClub.cashIncome + qrMoneyOf('cash', gameClub.qrIncome),
+      terminal: gameClub.terminalIncome + qrMoneyOf('terminal', gameClub.qrIncome),
+      card: gameClub.cardIncome + qrMoneyOf('card', gameClub.qrIncome),
+      playstation: gameClub.playstationIncome + qrMoneyOf('playstation', gameClub.qrIncome),
     },
+    ...(gameClub.qrIncome === undefined ? {} : { qrIncome: gameClub.qrIncome }),
     debtPayments,
     expenses,
   };
@@ -667,7 +677,7 @@ export function calculateGameClubDayByPaymentMethod(
 
 /** Every money figure of `DashboardTotals`: all but the count of open debts. */
 const DASHBOARD_MONEY_FIELDS = [
-  'cashIncome', 'terminalIncome', 'cardIncome', 'debtIncome', 'debtPaymentsCollected', 'playstationIncome',
+  'cashIncome', 'terminalIncome', 'cardIncome', 'debtIncome', 'debtPaymentsCollected', 'playstationIncome', 'qrIncome',
   'computerIncome', 'gameClubIncome', 'barSales', 'barCost', 'barChargedToStaff', 'stockPurchaseCost',
   'barSalaryRepaidShortages', 'gameClubSalaryRepaidShortages', 'barProfit', 'barIncome',
   'totalExpenses', 'gameClubExpenses', 'barExpenses', 'gameClubMoneyLeft', 'gameClubProfit', 'inventoryValue',

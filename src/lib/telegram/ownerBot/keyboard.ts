@@ -39,7 +39,7 @@ function inRows<T>(items: readonly T[], size: number): T[][] {
 export function dayKeyboard(view: OwnerBotDayView): OwnerBotKeyboard | null {
   const methods = view.lines
     .filter((line) => line.status === 'open' && line.buttonId)
-    .map((line) => ({ text: methodButtonText(line.method), callback_data: buildOwnerBotCallbackData('menu', line.buttonId!) }));
+    .map((line) => ({ text: methodButtonText(line), callback_data: buildOwnerBotCallbackData('menu', line.buttonId!) }));
   const rows = inRows(methods, METHODS_PER_ROW);
   if (view.bar.status === 'open' && view.bar.buttonId) {
     rows.push([{ text: BUTTON_TEXT.bar, callback_data: buildOwnerBotCallbackData('menu', view.bar.buttonId) }]);

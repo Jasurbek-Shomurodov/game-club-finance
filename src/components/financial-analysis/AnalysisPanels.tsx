@@ -14,6 +14,7 @@ import type {
 } from '@/lib/calculations/financialAnalysis';
 import type { ExpenseRow } from '@/lib/calculations/dashboardMetrics';
 import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
+import { methodNameWithQr } from '@/lib/calculations/qrMoney';
 import { formatCompactMoney, formatShare } from './analysisFormat';
 
 interface CommonProps {
@@ -139,6 +140,7 @@ export function PaymentMethodFlow({
   methodLabel: (method: PaymentMethodFlowRow['method']) => string;
 }) {
   const t = useTranslations('financialAnalysis');
+  const tc = useTranslations('common');
   const visible = rows.filter((row) => row.income > 0 || row.expenses > 0 || row.exchanged !== 0 || (row.reserved ?? 0) !== 0);
   if (!visible.length) return <ChartEmpty title={t('empty')} className="mt-4" />;
   const max = Math.max(...visible.map((row) => Math.max(row.income, row.expenses)), 1);
@@ -148,7 +150,7 @@ export function PaymentMethodFlow({
       {visible.map((row) => (
         <div key={row.method} className="rounded-xl border border-gray-200 bg-gray-50 p-3">
           <div className="mb-2 flex items-baseline justify-between gap-2">
-            <span className="text-sm font-semibold text-gray-950">{methodLabel(row.method)}</span>
+            <span className="text-sm font-semibold text-gray-950">{methodNameWithQr(row.method, methodLabel(row.method), tc('paymentMethods.qr'), row.qr)}</span>
             <span className={cn('whitespace-nowrap text-sm font-semibold tabular-nums', row.left < 0 ? 'text-danger-600' : 'text-success-600')}>
               {formatCurrency(row.left)} <span className="text-xs font-medium text-gray-500">{currency}</span>
             </span>

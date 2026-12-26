@@ -208,6 +208,52 @@ describe('PATCH /api/daily-cash', () => {
     });
   });
 
+  describe('the QR amount (243)', () => {
+    const typed = { ...stored, qr_income: 500_000, qr_kind: 'manual' };
+    const notice = () => mocks.sendTelegramMessage.mock.lastCall?.[0].text as string | undefined;
+
+    it('is written only when the form typed one, as a whole amount', async () => {
+      const { updateSpy } = mockUpdate({ found: typed, updated: [{ id: ENTRY, qr_income: 0, qr_kind: 'manual' }] as never });
+      expect((await patch({ ...edit, cashIncome: entry.cash_income, qrIncome: 0 })).status).toBe(200);
+      expect(updateSpy).toHaveBeenLastCalledWith(expect.objectContaining({ qr_income: 0 }));
+      expect(notice()).toContain('QR: 500 000 → 0');
+      expect((await patch(edit)).status).toBe(200);
+      expect(updateSpy.mock.lastCall?.[0]).not.toHaveProperty('qr_income');
+      for (const qrIncome of [-1, '5', null, Number.NaN]) expect((await patch({ ...edit, qrIncome })).status).toBe(400);
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('has its own error when the database refuses it, and nothing is told', async () => {
+      for (const hint of ['qr_income_automatic', 'qr_income_required', 'qr_income_off']) {
+        mockUpdate({ updateError: { message: 'refused', code: '42501', hint } });
+        const response = await patch({ ...edit, qrIncome: 5 });
+        expect([response.status, await response.json()], hint).toEqual([409, { code: 'QR_INCOME_REFUSED' }]);
+      }
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+      expect(mocks.paymentDays).not.toHaveBeenCalled();
+    });
+
+    it('that this very save counted is told, and its money can cover an earlier closed day', async () => {
+      mockUpdate({ found: { ...stored, qr_income: null, qr_kind: 'auto' } as never, updated: [{ id: ENTRY, qr_income: 616_000, qr_kind: 'auto' }] as never });
+      expect((await patch({ ...edit, cashIncome: entry.cash_income })).status).toBe(200);
+      expect(notice()?.replaceAll(/\s/g, ' ')).toContain('Изменена выручка: 2 750 000 UZS');
+      expect(notice()?.replaceAll(/\s/g, ' ')).toContain('QR: не посчитано → 616 000');
+      expect(mocks.recollect).toHaveBeenCalledOnce();
+      expect(mocks.paymentDays).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('answers that the QR payments are still not counted, so the page calls that no success, and tells the group nothing', async () => {
+    const before = { ...stored, qr_income: null, qr_kind: 'auto' };
+    const again = async (qrIncome: number | null) => {
+      mockUpdate({ found: before as never, updated: [{ id: ENTRY, qr_income: qrIncome, qr_kind: 'auto' }] as never });
+      return (await patch({ ...edit, cashIncome: entry.cash_income })).json();
+    };
+    expect(await again(null)).toEqual({ updated: true, qrUncounted: true });
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(await again(0)).toEqual({ updated: true });
+  });
+
   describe('money freed for an earlier closed day', () => {
     it('collects it after raised income, with the same reply', async () => {
       const { updateSpy } = mockUpdate();

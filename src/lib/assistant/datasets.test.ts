@@ -68,6 +68,33 @@ describe('moneyTable', () => {
   });
 });
 
+describe('QR payments in the assistant datasets (243)', () => {
+  const cashRows = [
+    { date: '2026-12-26', cash_income: 100_000, terminal_income: 700_000, card_income: 0, playstation_income: 0 },
+    { date: '2026-12-27', cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0, qr_income: 616_000, qr_kind: 'auto' as const },
+  ];
+
+  it('are in the income and in one method\'s money, with their own figure in both', async () => {
+    const { buildFinancialAnalysis } = await import('@/lib/calculations/financialAnalysis');
+    const { summaryTable } = await import('./datasets');
+    const metric = (rows: typeof cashRows, name: string) => summaryTable(buildFinancialAnalysis({ from: '2026-12-26', to: '2026-12-27' }, { cashRows: rows, stockRows: [], purchaseRows: [], expenseRows: [], debtRows: [], debtPaymentRows: [] })).rows.find((row) => row.metric === name)?.value;
+    expect([metric(cashRows, 'gameClubIncome'), metric(cashRows, 'qrPayments')]).toEqual([1_566_000, 616_000]);
+    expect(metric(cashRows.slice(0, 1), 'qrPayments')).toBeUndefined();
+    const table = moneyTable(buildMoneyReport(cashRows, []));
+    expect(table.columns.map(({ key }) => key)).toContain('qrCollected');
+    expect(table.rows.map(({ line, collected, qrCollected }) => [line, collected, qrCollected])).toEqual([
+      ['cash', 200_000, null], ['terminal', 1_366_000, 616_000], ['card', 0, null], ['playstation', 0, null], ['gameClub', 1_566_000, null], ['bar', null, null],
+    ]);
+  });
+
+  it('have their words in every language', async () => {
+    for (const locale of ['en', 'ru', 'uz']) {
+      const { assistant } = (await import(`@/messages/${locale}.json`)).default as { assistant: { columns: Record<string, string>; metrics: Record<string, string> } };
+      expect([assistant.columns.qrCollected, assistant.metrics.qrPayments].every(Boolean), locale).toBe(true);
+    }
+  });
+});
+
 describe('productSalesTable', () => {
   it('sums each product across days and ranks by sales', () => {
     const table = productSalesTable([

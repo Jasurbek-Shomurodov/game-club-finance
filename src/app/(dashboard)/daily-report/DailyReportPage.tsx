@@ -38,6 +38,7 @@ import { capitalizeFirst, formatCurrency, formatNumber, formatPeriodName } from 
 import { isoDateParam } from '@/lib/utils';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PaymentDetails } from '@/components/financial-analysis/PaymentDetails';
+import { qrIncomeOf } from '@/lib/calculations/qrMoney';
 import { canAccessPath } from '@/lib/permissions';
 import { ChevronRight, FileText } from 'lucide-react';
 import type { Expense } from '@/types';
@@ -120,6 +121,7 @@ export default function DailyReportPage() {
     ? [
         { label: tc('paymentMethods.cash'), amount: cashEntry.cash_income },
         { label: tc('paymentMethods.terminal'), amount: cashEntry.terminal_income },
+        { label: tc('paymentMethods.qr'), amount: qrIncomeOf(cashEntry) ?? 0 },
         { label: tc('paymentMethods.card'), amount: cashEntry.card_income },
         { label: t('playstation'), amount: cashEntry.playstation_income ?? 0 },
       ].filter((item) => item.amount > 0)

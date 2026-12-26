@@ -108,6 +108,7 @@ vi.mock('@/lib/repositories/onlinePayments', () => ({
   fetchPaymentDayCloses: async () => ({ counts: [], saves: [] }),
   fetchPaymentFlags: async () => [],
   fetchPaymentSources: async () => [],
+  fetchQrIncomeFrom: async () => null,
 }));
 
 // ---- Oracle: telegram/sendDailyFinanceReport.ts at HEAD af742e9c, verbatim ----------------------
@@ -396,7 +397,7 @@ async function oldBuildDailyFinanceTelegramReport(
   const businessDayStartHourPromise = oldGetClubBusinessDayStartHourOrNull(supabase, clubId);
   const [clubRes, cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts] = await Promise.all([
     oldGetClub(supabase, clubId),
-    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income', ['date'], incomeFrom),
+    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind', ['date'], incomeFrom),
     // 228 reads each row's charge credit too; the read is otherwise the same.
     windowed<StockWindowRow>(
       'daily_stock_counts',

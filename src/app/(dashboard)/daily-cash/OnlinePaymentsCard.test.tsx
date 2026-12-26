@@ -33,9 +33,9 @@ function text(node: ReactNode, locale: keyof typeof MESSAGES = 'en') {
   // Rolling figures: their final text only, as a screen reader gets it.
   return html.replaceAll(/<roll-chars.*?<\/roll-chars>/g, '').replaceAll(/<[^>]+>/g, '|').replaceAll(/\|+/g, '|').replaceAll(/[\u00a0\u202f]/g, ' ');
 }
-function card(day: Partial<OnlinePaymentsDay> | null = {}, { terminal = null as number | null, error = false, owner = true, month = true, locale = 'en' as keyof typeof MESSAGES } = {}) {
-  const payments: OnlinePaymentsDayState = { day: day && { ...DAY, ...day }, use: 'linked', error, refreshing: false, refresh: async () => undefined };
-  return text(<OnlinePaymentsCard clubId="club" date={DATE} today={DATE} payments={payments} terminal={terminal} showPayments={owner} showMonth={month} onSelectDate={() => undefined} />, locale);
+function card(day: Partial<OnlinePaymentsDay> | null = {}, { terminal = null as number | null, qr = null as { saved: number | null; isTyped: boolean } | null, error = false, owner = true, month = true, locale = 'en' as keyof typeof MESSAGES } = {}) {
+  const payments: OnlinePaymentsDayState = { day: day && { ...DAY, ...day }, use: 'linked', error, unread: error, refreshing: false, refresh: async () => undefined };
+  return text(<OnlinePaymentsCard clubId="club" date={DATE} today={DATE} payments={payments} terminal={terminal} qr={qr} showPayments={owner} showMonth={month} onSelectDate={() => undefined} />, locale);
 }
 
 describe('the online payments card', () => {
@@ -93,6 +93,27 @@ describe('the online payments card', () => {
     expect(alone).not.toContain('less than');
   });
 
+  it('on a day with the QR field says that they are income there, and compares them with QR instead of Terminal', () => {
+    const open = card({}, { qr: { saved: null, isTyped: false } });
+    expect(open).toContain('They are part of the income in the QR field, not in Terminal.');
+    expect(open).not.toMatch(/checking only|in the saved entry/);
+    const saved = card({}, { terminal: 5, qr: { saved: 616_000, isTyped: false } });
+    expect(saved).toContain('|QR in the saved entry|616 000|UZS|QR is equal to the online payments.|QR is fixed when the day is saved.');
+    expect(saved).not.toContain('Terminal in the saved entry');
+    expect(card({}, { qr: { saved: 470_000, isTyped: false } })).toContain('|QR is 146 000 UZS less than the online payments.|');
+    expect(card()).toContain('For checking only, not part of any income.');
+  });
+
+  it('on a day whose QR is typed says that they are for checking it only', () => {
+    const typed = card({}, { terminal: 5, qr: { saved: 470_000, isTyped: true } });
+    expect(typed).toContain('For checking only: the QR payments of this day are typed by hand.');
+    expect(typed).toContain('|QR in the saved entry|470 000|UZS|QR is 146 000 UZS less than the online payments.|QR was typed by hand. The bot may not have heard every payment of this day.|');
+    expect(typed).not.toMatch(/part of the income|fixed when the day is saved|Terminal/);
+    // Its group was unlinked: what was saved stays to look at (CASH-R70).
+    expect(card({ use: 'history' }, { qr: { saved: null, isTyped: true } })).toContain('|Total so far|616 000|');
+    for (const locale of ['ru', 'uz'] as const) expect(card({}, { qr: { saved: 1, isTyped: true }, locale })).toContain(MESSAGES[locale].dailyCash.onlineDay.descriptionQrTyped);
+  });
+
   it('gives the payments to an owner, and the days to who sees the month', () => {
     expect(card()).toContain('|Payments|By day|');
     expect(card({}, { owner: false })).not.toContain('|Payments|');
@@ -131,6 +152,22 @@ describe('the payments behind the total', () => {
   it('say when they are not the card\'s any more', () => {
     expect(rows({ ...DAY, count: 1, total: 470_000 })).toContain('|The payments have changed since the card&#x27;s total was read.|Update|');
   });
+});
+
+it('the month compares each day with the field its payments are in', () => {
+  const month: OnlinePaymentsMonth = {
+    range: { from: '2026-12-01', to: '2026-12-26' }, firstDate: '2026-12-01', count: 6, total: 600_000,
+    days: [
+      { date: '2026-12-24', count: 2, total: 100_000, terminal: 130_000 }, { date: '2026-12-25', count: 2, total: 200_000, terminal: 7_000, qr: 180_000 }, { date: '2026-12-26', count: 2, total: 300_000, terminal: 8_000, qr: null },
+    ],
+  };
+  const shown = text(<MonthRows month={month} today="2026-12-26" onSelectDate={() => undefined} />);
+  expect(shown).toContain('|In the entry|');
+  expect(shown).toMatch(/130 000\|.*Terminal\|.*30 000/);
+  expect(shown).toMatch(/180 000\|.*QR Code\|.*20 000/);
+  expect(shown).toMatch(/Not counted\|QR Code\|/);
+  // Terminal of a day with the field is not what its payments are compared with.
+  expect(shown).not.toMatch(/\|7 000\||\|8 000\|/);
 });
 
 it('the month has its total on top and its days newest first, without data or an entry never 0', () => {

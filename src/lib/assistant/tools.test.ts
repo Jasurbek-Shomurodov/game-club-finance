@@ -11,9 +11,9 @@ const stockTable: DataTable = {
   rows: [{ product: 'Cola', currentStock: 2 }],
 };
 
-function setup(datasets: Parameters<typeof assistantTools>[0]['datasets'] = ['summary', 'stock']) {
+function setup(datasets: Parameters<typeof assistantTools>[0]['datasets'] = ['summary', 'stock'], hasQr = false) {
   const load = vi.fn().mockResolvedValue({ table: stockTable, links: [{ label: 'Products and stock', href: '/products' }] });
-  const tools = assistantTools({ datasets, loader: { load }, translate: createTranslator('en'), locale: 'en' });
+  const tools = assistantTools({ datasets, loader: { load }, translate: createTranslator('en'), locale: 'en', hasQr });
   const attachFile = vi.fn();
   const options = { signal: new AbortController().signal, toolCallId: 'call-1', attachFile };
   return { tools, load, attachFile, options };
@@ -33,6 +33,14 @@ describe('assistantTools', () => {
     expect((await validate(tools.get_data.inputSchema, { dataset: 'stock' })).issues).toBeUndefined();
     expect((await validate(tools.get_data.inputSchema, { dataset: 'debts' })).issues).toBeDefined();
     expect((await validate(tools.export_excel.inputSchema, { datasets: ['debts'] })).issues).toBeDefined();
+  });
+
+  it('tells of the QR figures only in a club with the QR field', () => {
+    const told = (hasQr: boolean) => setup(['summary', 'money', 'stock'], hasQr).tools.get_data.description;
+    expect(told(false)).not.toMatch(/qr/i);
+    expect(told(false)).toContain(`- summary: ${DATASET_HELP.summary}\n- money: ${DATASET_HELP.money}\n`);
+    expect(told(true)).toContain(`${DATASET_HELP.summary}; qrPayments is the part of computers paid by QR\n`);
+    expect(told(true)).toContain('its qrCollected says how much\n- stock:');
   });
 
   it('is read-only: no tool asks for confirmation', () => {

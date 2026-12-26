@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { InstantRange, PaymentFlagRow, PaymentTotalsRow } from '@/lib/calculations/onlinePayments';
-import type { FirstSave, PaymentDayCloses, SavedPaymentCount } from '@/lib/calculations/paymentDays';
+import type { PaymentDayCloses, SavedDay, SavedPaymentCount } from '@/lib/calculations/paymentDays';
 import type { RecordedCount } from '@/lib/onlinePaymentsCount';
 import { fetchAllRows, type PagedQuery } from '@/lib/supabase/pagination';
 
@@ -39,6 +39,16 @@ export async function fetchPaymentSources(db: OnlinePaymentsDb, clubId: string):
   return groups.filter((group) => group.service_id !== null).map(({ source }) => source);
 }
 
+/** When each of the club's groups whose bot is known was linked to it. */
+export async function fetchLinkTimes(db: OnlinePaymentsDb, clubId: string): Promise<Date[]> {
+  const groups = await allRows<{ linked_at: string; service_id: number | null }>(() => db.from('payment_groups')
+    .select('linked_at,service_id')
+    .eq('club_id', clubId)
+    .order('linked_at')
+    .order('telegram_chat_id'));
+  return groups.filter((group) => group.service_id !== null).map((group) => new Date(group.linked_at));
+}
+
 /** A range that leaves out the payments imported (241) from this moment on; without one nothing is left out. */
 export type PaymentsRange = InstantRange & { importedBefore?: Date };
 
@@ -61,7 +71,8 @@ export async function fetchOnlinePaymentTotals(db: OnlinePaymentsDb, clubId: str
 
 /**
  * What decides where the club's days `from` to `to` end (239): their saved
- * counts, at most one per day, and when each day's cash entry was first saved.
+ * counts, at most one per day, and when each day's cash entry was first saved,
+ * with the time its QR amount covers (243).
  * Counts nobody saved end no day.
  */
 export async function fetchPaymentDayCloses(db: OnlinePaymentsDb, clubId: string, from: string, to: string): Promise<PaymentDayCloses> {
@@ -73,14 +84,21 @@ export async function fetchPaymentDayCloses(db: OnlinePaymentsDb, clubId: string
       .gte('date', from)
       .lte('date', to)
       .order('date')),
-    allRows<FirstSave>(() => db.from('daily_cash_entries')
-      .select('date,created_at')
+    allRows<SavedDay>(() => db.from('daily_cash_entries')
+      .select('date,created_at,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services')
       .eq('club_id', clubId)
       .gte('date', from)
       .lte('date', to)
       .order('date')),
   ]);
   return { counts, saves };
+}
+
+/** The business date from which the club's Daily Cash has the QR field (243), or null while it is off. */
+export async function fetchQrIncomeFrom(db: OnlinePaymentsDb, clubId: string): Promise<string | null> {
+  const { data, error } = await db.from('clubs').select('qr_income_from').eq('id', clubId).maybeSingle();
+  if (error) throw error;
+  return (data as { qr_income_from: string | null } | null)?.qr_income_from ?? null;
 }
 
 /** Every count of the club's date, saved with an entry or not. */

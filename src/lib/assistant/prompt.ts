@@ -76,16 +76,22 @@ Answer style:
 - Expense categories, payment methods and other stored keys should be shown as natural words in the user's language, not as raw keys.
 - Point out anything notable you see (unusual spikes, low stock, large unpaid debts), briefly.`;
 
+/** Only for a club with the QR field (`qr_income_from`, 243); every other one has no such figure. */
+const QR_PAYMENTS = `QR payments (Click, Payme, Beepul) are their own income field from the day a club gets it: qrPayments in the summary, part of computers. In the money dataset they are inside the terminal row, where qrCollected says how much, so that row then holds more than the terminal slip: name it "Terminal + QR". Without qrCollected the period has no such field, and QR payments were typed into terminal: say that they cannot be told apart.`;
+
 export function assistantContextPrompt({
   clubName,
   businessToday,
   locale,
   datasets,
+  hasQr,
 }: {
   clubName: string;
   businessToday: string;
   locale: AssistantLocale;
   datasets: AssistantDataset[];
+  /** The club has the QR field, from whatever date. */
+  hasQr: boolean;
 }): string {
   const access = datasets.length
     ? `This member can read these datasets: ${datasets.join(', ')}. Anything else is outside their access; say so if asked.`
@@ -95,5 +101,6 @@ export function assistantContextPrompt({
     `Current business date: ${businessToday}.`,
     `Reply in ${LANGUAGE_NAMES[locale]} unless the user writes in another language.`,
     access,
+    ...(hasQr ? [QR_PAYMENTS] : []),
   ].join('\n');
 }

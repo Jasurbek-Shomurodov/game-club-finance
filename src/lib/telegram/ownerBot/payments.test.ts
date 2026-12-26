@@ -19,9 +19,9 @@ const base = () => ({
     { club_id: ALGORITM, translations: { branch: { ru: 'Algoritm' } } },
   ],
   payment_groups: [
-    { club_id: SQUARE, source: CLICK, service_id: 700 },
-    { club_id: SQUARE, source: PAYME, service_id: 701 },
-    { club_id: ALGORITM, source: CLICK, service_id: 700 },
+    { club_id: SQUARE, source: CLICK, service_id: 700, linked_at: '2026-10-01T10:00:00Z' },
+    { club_id: SQUARE, source: PAYME, service_id: 701, linked_at: '2026-10-01T10:00:00Z' },
+    { club_id: ALGORITM, source: CLICK, service_id: 700, linked_at: '2026-10-01T10:00:00Z' },
   ],
   monitored_payments: [
     payment(SQUARE, CLICK, '2026-12-24T10:00:00.000Z', 100_000),
@@ -82,6 +82,56 @@ describe('/payments', () => {
     expect(texts[1]).toContain('📅 Вчера, 24 декабря (по 06:00, закрытия нет)\n🔵 Click: нет данных\n\n');
     expect(texts[2]).toContain('🧮 Все клубы (2) · онлайн-оплаты\n\n📅 Сегодня, 25 декабря\n🔵 Click: 401 000 UZS (2 платежа)\n🟢 Payme: 146 000 UZS (1 платёж)\n💰 Всего: 547 000 UZS (3 платежа)');
     for (const line of texts.join('\n').split('\n').filter(Boolean)) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
+  });
+
+  it('says whether they are income: not before a club\'s QR field, from then on as QR (243)', async () => {
+    const last = async (words: string | null, square: string | null, algoritm: string | null) => {
+      const starts = new Map([[SQUARE, square], [ALGORITM, algoritm]]);
+      const tables = { ...base(), clubs: base().clubs.map((club) => ({ ...club, qr_income_from: starts.get(club.id) })) };
+      return (await ownerBotPaymentsReplies(database(tables).supabase, owned, words, NOW)).map((text) => text.split('\n').at(-1));
+    };
+    const [checking, income, mixed, clubs] = [
+      'ℹ️ Для сверки, в доход не входит',
+      'ℹ️ Входит в доход как QR: сумма закрепляется при сохранении дня',
+      'ℹ️ С 20 декабря 2026 входит в доход как QR, раньше только для сверки',
+      'ℹ️ В доход входит только как QR, с даты его включения в клубе',
+    ];
+    expect(await last(null, null, null)).toEqual([checking, checking, checking]);
+    // Starts after every day of the answer.
+    expect(await last(null, '2027-01-01', null)).toEqual([checking, checking, checking]);
+    expect(await last(null, '2026-12-01', '2026-11-01')).toEqual([income, income, income]);
+    expect(await last(null, '2026-12-20', '2026-12-20')).toEqual([mixed, mixed, mixed]);
+    // Only one club has it: true of each alone and of both.
+    expect(await last(null, '2026-12-20', null)).toEqual([mixed, checking, clubs]);
+    expect(await last('25.12', '2026-12-20', '2026-12-25')).toEqual([income]);
+    expect(await last('1-25 декабря', '2026-12-20', '2026-12-20')).toEqual([mixed]);
+    expect(await last('1-25 декабря', '2026-12-20', null)).toEqual([clubs]);
+    expect(await last('square 1-19 декабря', '2026-12-20', null)).toEqual([checking]);
+  });
+
+  it('says that days whose QR is typed by hand are not in the income (243)', async () => {
+    const TYPED = 'ℹ️ Для сверки: в доход входит QR, введённый вручную';
+    const EXCEPT = 'ℹ️ Входит в доход как QR: сумма закрепляется при сохранении дня\n✍️ Кроме дней, где QR вводят вручную: там в доход входит введённая сумма';
+    // Square's Payme was linked during the 24th; Algoritm has no field.
+    const answers = (words: string | null, startsOn = '2026-12-01') => {
+      const tables = base();
+      return ownerBotPaymentsReplies(database({
+        ...tables,
+        clubs: tables.clubs.map((club) => ({ ...club, qr_income_from: club.id === SQUARE ? startsOn : null })),
+        payment_groups: tables.payment_groups.map((group) => (group.source === PAYME ? { ...group, linked_at: '2026-12-24T10:00:00Z' } : group)),
+      }).supabase, owned, words, NOW);
+    };
+    expect((await answers('square 24.12'))[0].endsWith(TYPED)).toBe(true);
+    expect((await answers('square 20-24 декабря'))[0].endsWith(TYPED)).toBe(true);
+    expect((await answers('square 24-25 декабря'))[0].endsWith(EXCEPT)).toBe(true);
+    expect((await answers('square 25.12'))[0]).not.toContain('вручную');
+    // Together with a club that has no field: no payment of the day is income in either.
+    expect((await answers('24.12'))[0].endsWith(TYPED)).toBe(true);
+    const [square, algoritm, both] = await answers(null, '2026-12-20');
+    expect(square.endsWith('раньше только для сверки\n✍️ Кроме дней, где QR вводят вручную: там в доход входит введённая сумма')).toBe(true);
+    expect(algoritm.endsWith('ℹ️ Для сверки, в доход не входит')).toBe(true);
+    expect(both).toContain('✍️ Кроме дней');
+    for (const line of [square, both].join('\n').split('\n').filter(Boolean)) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
   });
 
   it('ends each day where it was closed, and says where', async () => {
@@ -407,7 +457,7 @@ describe('/payments with a period', () => {
   it('fits two months of every day in one Telegram message', async () => {
     const tables = december();
     const sources = Array.from({ length: 8 }, (_, index) => `Source with a long name ${index}`);
-    tables.payment_groups = [SQUARE, ALGORITM].flatMap((club_id) => sources.map((source, index) => ({ club_id, source, service_id: 700 + index })));
+    tables.payment_groups = [SQUARE, ALGORITM].flatMap((club_id) => sources.map((source, index) => ({ club_id, source, service_id: 700 + index, linked_at: '2026-10-01T10:00:00Z' })));
     tables.monitored_payments = Array.from({ length: 2_000 }, (_, index) => payment([SQUARE, ALGORITM][index % 2], sources[index % 8], new Date(Date.parse('2026-11-01T05:00:00Z') + index * 2_300_000).toISOString(), 999_999_999));
     for (const words of ['2 месяца', '24 месяца', '1-14 декабря', '12-25 декабря']) {
       const texts = await ask(words, tables);

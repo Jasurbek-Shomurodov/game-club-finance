@@ -21,8 +21,11 @@ interface DialogProps {
 const mocks = vi.hoisted(() => ({
   balances: [] as Read[],
   flows: [] as Read[],
+  /** The day's cash entry answers at once unless a test holds it. */
+  entry: { answer: null as unknown },
   dialog: { current: null as unknown },
 }));
+vi.mock('@/lib/repositories/dailyCash', () => ({ fetchDailyCashEntry: async () => (mocks.entry.answer instanceof Promise ? mocks.entry.answer : mocks.entry.answer ?? null) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
 vi.mock('@/lib/supabase/moneyCollections', () => {
   const pending = (list: Read[]) => (_supabase: unknown, _clubId: string, date: string) => (
@@ -39,7 +42,7 @@ vi.mock('@/components/PresentationFoundation', async (original) => ({
 }));
 
 const DATE = '2026-12-22';
-const both: CloseDayAmounts = { gameClub: 1_353_000, bar: 436_501, barUncounted: false };
+const both: CloseDayAmounts = { gameClub: 1_353_000, bar: 436_501, barUncounted: false, qrUncounted: false };
 
 function render(props: { loading?: boolean; amounts?: CloseDayAmounts | null } = {}) {
   return renderToStaticMarkup(
@@ -72,6 +75,13 @@ describe('CloseDayDetails', () => {
     const html = render({ amounts: { ...both, barUncounted: true } });
     expect(html).toContain('that day’s bar sales are not in this sum');
     expect(html).toContain(`href="/closing-stock?date=${DATE}"`);
+  });
+
+  it('warns that a day\'s uncounted QR payments are not in the sum, and that a closed day has to be reopened to count them', () => {
+    const html = render({ amounts: { ...both, qrUncounted: true } });
+    expect(html).toContain('The QR payments of 22 December 2026 could not be counted, so they are not in this sum.');
+    expect(html).toContain('a closed day has to be reopened for that');
+    expect(render()).not.toContain('QR payments');
   });
 
   it('says the sums are unknown after a failed read, and shows none while loading', () => {
@@ -107,6 +117,7 @@ describe('CloseDayDialog', () => {
     unmount = undefined;
     mocks.balances.length = 0;
     mocks.flows.length = 0;
+    mocks.entry.answer = null;
     vi.useRealTimers();
   });
 
@@ -140,6 +151,31 @@ describe('CloseDayDialog', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('reads whether the day\'s QR payments are counted, and neither fails nor waits for long without that', async () => {
+    const answer = async (entry: unknown) => {
+      mocks.entry.answer = entry;
+      const { length } = mocks.balances;
+      const show = open(DATE);
+      await act(async () => {
+        mocks.balances[length].resolve(BALANCES);
+        mocks.flows[length].resolve({ counted: true });
+      });
+      return show;
+    };
+    await answer({ qr_kind: 'auto', qr_income: null });
+    expect(shown()).toEqual({ disabled: false, loading: false, amounts: { ...both, qrUncounted: true } });
+    for (const entry of [{ qr_kind: 'auto', qr_income: 0 }, { qr_kind: 'manual', qr_income: 5 }, { qr_kind: null, qr_income: null }]) {
+      unmount?.();
+      await answer(entry);
+      expect(shown().amounts).toEqual(both);
+    }
+    unmount?.();
+    await answer(new Promise(() => undefined));
+    expect(shown()).toMatchObject({ disabled: true, loading: true });
+    await wait(CLOSE_DAY_NOTE_TIMEOUT_MS);
+    expect(shown()).toEqual({ disabled: false, loading: false, amounts: both });
+  });
+
   it('lets the day be closed with the sums unknown when the till read hangs, and drops its late answer', async () => {
     open(DATE);
     await act(async () => mocks.flows[0].resolve({ counted: true }));
@@ -170,8 +206,8 @@ describe('CloseDayDialog', () => {
     const show = open(DATE);
     show('2026-12-21');
     expect(mocks.balances.map((read) => read.date)).toEqual([DATE, '2026-12-21']);
-    // The first day's timers are gone: only the second day's two run.
-    expect(vi.getTimerCount()).toBe(2);
+    // The first day's timers are gone: only the second day's three run.
+    expect(vi.getTimerCount()).toBe(3);
     await act(async () => mocks.balances[0].resolve({ cash: { till: 1, collected: 0 } }));
     expect(shown()).toMatchObject({ disabled: true, loading: true });
 

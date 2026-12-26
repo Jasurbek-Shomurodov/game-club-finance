@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PaymentTotals } from '@/lib/calculations/onlinePayments';
+import type { QrKind } from '@/lib/calculations/qrMoney';
 import { fetchAllRows, type PagedQuery } from '@/lib/supabase/pagination';
 
 /**
@@ -28,6 +29,9 @@ export interface PaymentDayMessageRow {
   counted_until: string | null;
   /** The saved Terminal amount (save, edit). */
   terminal: number | string | null;
+  /** The day's QR amount at this save, null while it is not counted; and `auto` where the app counts it (243). Absent before that. */
+  qr_income?: number | string | null;
+  qr_kind?: QrKind | null;
   created_at: string;
   settled_at: string | null;
   outcome: 'sent' | 'failed' | 'silent' | 'expired' | null;
@@ -38,7 +42,7 @@ export interface PaymentDayMessageRow {
 /** Every row of the club's days `from` to `to`, oldest first. */
 export async function fetchPaymentDayMessages(db: PaymentDaysDb, clubId: string, from: string, to: string): Promise<PaymentDayMessageRow[]> {
   const { data, error } = await fetchAllRows<PaymentDayMessageRow>(() => db.from('payment_day_messages')
-    .select('id,club_id,date,kind,services,counted_from,counted_until,terminal,created_at,settled_at,outcome,baseline')
+    .select('id,club_id,date,kind,services,counted_from,counted_until,terminal,qr_income,qr_kind,created_at,settled_at,outcome,baseline')
     .eq('club_id', clubId)
     .gte('date', from)
     .lte('date', to)

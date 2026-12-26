@@ -12,6 +12,7 @@ const REASONS: Record<(NothingCounted | CountRefused)['status'], { key: string; 
   no_group: { key: 'noGroup' },
   signed_out: { key: 'signedOut', failed: true },
   locked: { key: 'locked', failed: true },
+  qr_field: { key: 'qrField', failed: true },
   failed: { key: 'failed', failed: true },
   day_before_open: { key: 'dayBeforeOpen', failed: true },
   day_before_unclear: { key: 'dayBeforeUnclear', failed: true },

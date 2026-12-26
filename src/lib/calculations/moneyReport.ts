@@ -13,6 +13,7 @@ import {
 } from './dashboardMetrics';
 import { dayIncomeAndReceived } from './dayIncome';
 import { exchangeFlowByMethod, heldDollars, type DollarExpenseRow, type ExchangeMethod, type MoneyExchangeRow } from './moneyExchanges';
+import { QR_MONEY_METHOD, qrIncomeOf, sumQrIncome } from './qrMoney';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import { roundMoney, roundMoneyFields } from './roundMoney';
 import { buildBarSummary, type BarSalesRow, type StockPurchaseCostRow } from './barSummary';
@@ -31,6 +32,8 @@ export interface MoneyReportPaymentBreakdown {
   exchangedIn: number;
   /** Money this method gave to exchanges, as a positive amount. */
   exchangedOut: number;
+  /** The part of `collected` that is QR payments (`QR_MONEY_METHOD`'s breakdown only); absent when no day has the QR field. */
+  qrCollected?: number;
   /** Net money put into the owner reserve from this method (156); already taken out of `left`. */
   reserved?: number;
   left: number;
@@ -55,6 +58,8 @@ export interface MoneyReportActivity {
     terminal: number;
     card: number;
     playstation: number;
+    /** The day's QR payments, apart from Terminal; absent on a day without the QR field. */
+    qr?: number;
   };
   /** Only on expenses paid from the club's dollars (124): dollars spent and the rate they were booked at. */
   dollars?: { amount: number; rate: number };
@@ -80,6 +85,8 @@ export interface MoneyReportDay {
   terminal: number;
   card: number;
   playstation: number;
+  /** The day's QR income, already inside `received` and the method that holds it; absent without the QR field. */
+  qr?: number;
   /**
    * Game-club money left for the day: income minus the expenses the Game Club
    * till paid (a purchase the reserve or collected money paid is not one), minus dollars bought, which
@@ -212,12 +219,12 @@ export type MoneyReportCategoryFilter =
 
 /** Every figure of a method's breakdown, each rounded to the tiyin (D6). */
 const BREAKDOWN_FIELDS = [
-  'opening', 'collected', 'expenses', 'exchanged', 'exchangedIn', 'exchangedOut', 'reserved', 'left',
+  'opening', 'collected', 'qrCollected', 'expenses', 'exchanged', 'exchangedIn', 'exchangedOut', 'reserved', 'left',
 ] as const satisfies readonly (keyof MoneyReportPaymentBreakdown)[];
 
 /** Every money figure of a day, each rounded to the tiyin (D6). */
 const DAY_FIELDS = [
-  'cash', 'terminal', 'card', 'playstation', 'total', 'received', 'income', 'debtsWritten', 'expenses', 'gameClubExpenses', 'barExpenses',
+  'cash', 'terminal', 'card', 'playstation', 'qr', 'total', 'received', 'income', 'debtsWritten', 'expenses', 'gameClubExpenses', 'barExpenses',
   'barSales', 'barPurchases', 'barLeft',
 ] as const satisfies readonly (keyof MoneyReportDay)[];
 
@@ -229,7 +236,7 @@ function buildPaymentMethods(
   reserveMoves: readonly ReserveMove[] = [],
 ): MoneyReport['paymentMethods'] {
   // The same per-method sums the money left is built from; collected counts the debt payments received.
-  const { income, debtPayments, expenses } = gameClubMethodSums(cashRows, expenseRows, debtPaymentRows);
+  const { income, debtPayments, expenses, qrIncome } = gameClubMethodSums(cashRows, expenseRows, debtPaymentRows);
   const collected: MoneyLeftByPaymentMethod = {
     cash: income.cash + debtPayments.cash,
     terminal: income.terminal + debtPayments.terminal,
@@ -243,10 +250,15 @@ function buildPaymentMethods(
     const reserved = reservedNetBy(reserveMoves, 'game_club', key);
     return reserved === 0 ? {} : { reserved };
   };
+  // Named on its own inside the method that holds it, so nobody looks for it in the slip.
+  const qrField = (key: keyof MoneyLeftByPaymentMethod) => (
+    qrIncome === undefined || key !== QR_MONEY_METHOD ? {} : { qrCollected: qrIncome }
+  );
   const flow = exchangeFlowByMethod(exchangeRows);
   const method = (key: 'cash' | 'terminal' | 'card'): MoneyReportPaymentBreakdown => roundMoneyFields({
     opening: 0,
     collected: collected[key],
+    ...qrField(key),
     expenses: expenses[key],
     exchanged: flow[key].in - flow[key].out,
     exchangedIn: flow[key].in,
@@ -262,6 +274,7 @@ function buildPaymentMethods(
     playstation: roundMoneyFields({
       opening: 0,
       collected: collected.playstation,
+      ...qrField('playstation'),
       expenses: expenses.playstation,
       exchanged: 0,
       exchangedIn: 0,
@@ -310,11 +323,13 @@ function buildDailyActivities(
   const activities: MoneyReportActivity[] = [];
 
   cashRows.forEach((row) => {
+    const qr = qrIncomeOf(row);
     const paymentBreakdown = {
       cash: Number(row.cash_income ?? 0),
       terminal: Number(row.terminal_income ?? 0),
       card: Number(row.card_income ?? 0),
       playstation: Number(row.playstation_income ?? 0),
+      ...(qr === null ? {} : { qr }),
     };
     activities.push({
       id: row.id ?? null,
@@ -493,12 +508,14 @@ export function buildMoneyReport(
       collectedPaidPurchases: collectedPaidPurchasesByDate.get(date) ?? [],
       shortageSalaryRows: [],
     }, { tillOnly: true });
+    const qr = sumQrIncome(dayCashRows);
     const day = {
       date,
       cash: dayMethods.cash.net,
       terminal: dayMethods.terminal.net,
       card: dayMethods.card.net,
       playstation: dayMethods.playstation.net,
+      ...(qr === null ? {} : { qr }),
       // The day's total in one pass over its rows, rounded once (D6), not its rounded methods added up.
       total: roundMoney(Object.values(calculateGameClubMoneyLeftByPaymentMethod(
         dayCashRows,

@@ -56,6 +56,15 @@ describe('buildOwnerBotDayView', () => {
     expect(view.undo).toBeNull();
   });
 
+  it('marks the line whose money includes the day\'s QR payments, open or marked', () => {
+    const withQr = { ...day, methods: day.methods.map((item) => (item.method === 'terminal' ? { ...item, qr: 0 } : item)) };
+    for (const handovers of [[], [handover({ method: 'terminal' })]]) {
+      expect(buildOwnerBotDayView(withQr, state({ handovers }), NOW).lines.map(({ hasQr }) => hasQr)).toEqual([undefined, true, undefined]);
+    }
+    const undoOf = (method: 'cash' | 'terminal', of = withQr) => buildOwnerBotDayView(of, state({ handovers: [handover({ method })] }), NOW).undo;
+    expect([undoOf('terminal')?.hasQr, undoOf('cash')?.hasQr, undoOf('terminal', day)?.hasQr]).toEqual([true, undefined, undefined]);
+  });
+
   it('adds a method the day did not move when the till still holds it, in the report\'s order', () => {
     const view = buildOwnerBotDayView(day, state({ till: { cash: 0, terminal: 0, card: 0, playstation: 99_999.6 } }), NOW);
     expect(view.lines.map((line) => [line.method, line.status, line.amount])).toEqual([

@@ -13,7 +13,7 @@ import type { DailyCashEntry } from '@/types';
  */
 export type DailyCashDb = Pick<SupabaseClient, 'from'>;
 
-const DAILY_CASH_COLUMNS = 'id,club_id,date,cash_income,terminal_income,card_income,playstation_income,comment,created_by,created_at,updated_at';
+const DAILY_CASH_COLUMNS = 'id,club_id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services,comment,created_by,created_at,updated_at';
 
 /** The club's entry for one date, or null when there is none (one entry per club and date). */
 export async function fetchDailyCashEntry(db: DailyCashDb, clubId: string, date: string): Promise<DailyCashEntry | null> {
@@ -27,7 +27,7 @@ export async function fetchDailyCashEntry(db: DailyCashDb, clubId: string, date:
   return data as DailyCashEntry | null;
 }
 
-const GLANCE_COLUMNS = 'date,cash_income,terminal_income,card_income,playstation_income';
+const GLANCE_COLUMNS = 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind';
 
 /**
  * The entries' amounts between two dates, oldest first, for the month glance

@@ -9,6 +9,7 @@ import {
 import type { MoneyExchangeRow } from '../../calculations/moneyExchanges';
 import { loadOwnerBotDayRows } from '@/lib/usecases/ownerBot';
 import type { EntryPaymentMethod } from '@/types';
+import { sumQrIncome } from '../../calculations/qrMoney';
 import { selectDayPaymentMethods } from '../dailyFinanceReport';
 import { getClubBusinessDayStartHour, previousClubBusinessDateIso } from '../sendDailyFinanceReport';
 import type { OwnerBotClub } from './accounts';
@@ -39,6 +40,7 @@ export function summarizeOwnerBotDay(rows: OwnerBotDayRows): OwnerBotDay {
     methods: selectDayPaymentMethods(
       calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows, rows.exchangeRows ?? []),
       rows.enabledPaymentMethods,
+      sumQrIncome(rows.cashRows.filter(({ date }) => date === rows.businessDate)) ?? undefined,
     ),
     barSales: buildBarSummary({ stockRows: rows.stockRows, shortageSalaryRows: [] }).sales,
   };

@@ -17,6 +17,7 @@ import {
   type StockPurchaseCostRow,
 } from './dashboardMetrics';
 import { exchangeFlowByMethod, type MoneyExchangeRow } from './moneyExchanges';
+import { QR_MONEY_METHOD, qrMoneyOf } from './qrMoney';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import type { ShortageSalaryRow } from './shortageCharges';
 
@@ -109,6 +110,8 @@ export interface DailyAnalysisRow {
 export interface PaymentMethodFlowRow {
   method: keyof MoneyLeftByPaymentMethod;
   income: number;
+  /** The QR payments among `income`, on the method that holds them; absent while no entry has a QR amount. */
+  qr?: number;
   expenses: number;
   /** Net money moved in (+) or out (-) by exchanges; PlayStation is never exchanged. */
   exchanged: number;
@@ -368,10 +371,11 @@ export function buildPaymentMethodFlow(ledgers: AnalysisLedgers, exchangeRows: M
     playstation: { income: 0, expenses: 0 },
   };
   const collected = sumGameClubRows(ledgers.cashRows);
-  flow.cash.income += collected.cashIncome;
-  flow.terminal.income += collected.terminalIncome;
-  flow.card.income += collected.cardIncome;
-  flow.playstation.income += collected.playstationIncome;
+  // QR money is in the method that holds it (`QR_MONEY_METHOD`), as in `gameClubMethodSums`.
+  flow.cash.income += collected.cashIncome + qrMoneyOf('cash', collected.qrIncome);
+  flow.terminal.income += collected.terminalIncome + qrMoneyOf('terminal', collected.qrIncome);
+  flow.card.income += collected.cardIncome + qrMoneyOf('card', collected.qrIncome);
+  flow.playstation.income += collected.playstationIncome + qrMoneyOf('playstation', collected.qrIncome);
   for (const payment of ledgers.debtPaymentRows) flow[gameClubExpensePaymentBucket(payment.payment_method)].income += amountOf(payment);
   for (const expense of ledgers.expenseRows) {
     // The reserve paid its purchases, not a method (156).
@@ -385,7 +389,7 @@ export function buildPaymentMethodFlow(ledgers: AnalysisLedgers, exchangeRows: M
     const exchanged = exchangedIn - exchangedOut;
     const reserved = reservedNetBy(ledgers.reserveMoves ?? [], 'game_club', method);
     return {
-      method, ...flow[method], exchanged, exchangedIn, exchangedOut, ...(reserved === 0 ? {} : { reserved }),
+      method, ...flow[method], ...(method === QR_MONEY_METHOD && collected.qrIncome !== undefined ? { qr: collected.qrIncome } : {}), exchanged, exchangedIn, exchangedOut, ...(reserved === 0 ? {} : { reserved }),
       left: flow[method].income - flow[method].expenses + exchanged - reserved,
     };
   });

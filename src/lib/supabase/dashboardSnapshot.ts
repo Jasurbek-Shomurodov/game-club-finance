@@ -229,7 +229,7 @@ export async function fetchDashboardSnapshotFromTables(
     fetchAllRows<DailyCashRow>(() =>
       supabase
         .from('daily_cash_entries')
-        .select('date,cash_income,terminal_income,card_income,playstation_income,created_at')
+        .select('date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,created_at')
         .eq('club_id', clubId)
         .gte('date', financeFrom)
         .lte('date', financeTo)

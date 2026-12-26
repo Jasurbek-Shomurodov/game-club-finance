@@ -5,6 +5,7 @@
  */
 import { previousYearMonth } from '@/lib/utils';
 import { calculateGameClubIncome } from './dailyCash';
+import { qrIncomeOf, sumQrIncome, type QrIncomeRow } from './qrMoney';
 import { summarizeStockRow, type StockTotalsRowInput } from './stock';
 
 const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -37,7 +38,7 @@ export function changeRatio(now: number, before: number): number | null {
   return (now - before) / Math.abs(before);
 }
 
-export interface DailyCashGlanceEntry {
+export interface DailyCashGlanceEntry extends QrIncomeRow {
   date: string;
   cash_income: number | null;
   terminal_income: number | null;
@@ -51,6 +52,8 @@ export interface DailyCashMonthGlance {
   yearMonth: string;
   total: number;
   byMethod: Record<DailyCashMethod, number>;
+  /** The month's QR payments, apart from Terminal; null when no day of it has the QR field. */
+  qrIncome: number | null;
   /** Each entered day's total. */
   values: Map<string, number>;
   /** Days of the month through `through` (inclusive) that should have an entry. */
@@ -69,6 +72,7 @@ const entryTotal = (entry: DailyCashGlanceEntry) => calculateGameClubIncome({
   terminalIncome: Number(entry.terminal_income ?? 0),
   cardIncome: Number(entry.card_income ?? 0),
   playstationIncome: Number(entry.playstation_income ?? 0),
+  qrIncome: qrIncomeOf(entry),
 });
 
 /**
@@ -97,13 +101,15 @@ export function dailyCashMonthGlance(entries: readonly DailyCashGlanceEntry[], y
     const date = `${yearMonth}-${String(day).padStart(2, '0')}`;
     if (!values.has(date)) missingDates.push(date);
   }
-  const sum = byMethod.cash + byMethod.terminal + byMethod.card + byMethod.playstation;
+  const qrIncome = sumQrIncome(entries.filter((entry) => entry.date.slice(0, 7) === yearMonth));
+  const sum = byMethod.cash + byMethod.terminal + byMethod.card + byMethod.playstation + (qrIncome ?? 0);
   const enteredDays = values.size;
   const averagePerEnteredDay = enteredDays ? sum / enteredDays : 0;
   return {
     yearMonth,
     total: sum,
     byMethod,
+    qrIncome,
     values,
     expectedDays: lastDay,
     enteredDays,

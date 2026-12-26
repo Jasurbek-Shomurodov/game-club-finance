@@ -370,6 +370,14 @@ describe('buildPaymentMethodFlow', () => {
       .toEqual(calculateGameClubMoneyLeftByPaymentMethod(rows.cashRows, rows.expenseRows, rows.debtPaymentRows));
   });
 
+  it('says how much of the method that holds QR money is QR, and nothing without a QR amount', () => {
+    const withQr = { ...rows, cashRows: [...rows.cashRows, { date: '2026-09-03', cash_income: 0, terminal_income: 0, card_income: 0, playstation_income: 0, qr_income: 616_000, qr_kind: 'auto' as const }] };
+    const flow = buildPaymentMethodFlow(withQr);
+    expect(flow.map(({ method, qr }) => [method, qr])).toEqual([['cash', undefined], ['terminal', 616_000], ['card', undefined], ['playstation', undefined]]);
+    expect(flow.find((row) => row.method === 'terminal')?.income).toBe(1_000_000 + 40_000 + 616_000);
+    for (const row of buildPaymentMethodFlow(rows)) expect(row).not.toHaveProperty('qr');
+  });
+
   it('reaches the analysis through its options', () => {
     const analysis = buildFinancialAnalysis(range, rows, { exchangeRows: [exchange('cash', 'card', 2_000_000, 2_000_000)] });
     expect(analysis.paymentMethods.find((row) => row.method === 'card')?.exchanged).toBe(2_000_000);

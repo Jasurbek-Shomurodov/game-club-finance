@@ -84,9 +84,10 @@ describe('Settings migration health check (full migration chain in PGlite)', () 
   it('reports every fingerprinted function as matching on a fully migrated database', async () => {
     const data = ready(await check());
     expect(data.checks).toEqual([
-      { version: '050', name: 'get_owner_profit_snapshot', status: 'matching' },
       { version: '051', name: 'enforce_owner_withdrawal_month_balance', status: 'matching' },
       { version: '051', name: 'withdraw_owner_money_for_month', status: 'matching' },
+      // 050's function, with QR money since 244.
+      { version: '244', name: 'get_owner_profit_snapshot', status: 'matching' },
     ]);
   });
 

@@ -10,6 +10,7 @@ import {
 import { calculateOutstandingDebtsAsOf } from '@/lib/calculations/debtsView';
 import type { AnalysisLedgers } from '@/lib/calculations/financialAnalysis';
 import { buildMoneyWhereabouts } from '@/lib/calculations/moneyWhereaboutsView';
+import { isQrUncounted } from '@/lib/calculations/qrMoney';
 import { buildDrillSankey } from '@/lib/calculations/sankeyDrill';
 import { listLowStockProducts } from '@/lib/calculations/stock';
 import { listUncollectedDays } from '@/lib/calculations/uncollectedDays';
@@ -201,6 +202,8 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     debtIncome: dailyTotals.debtIncome,
     debtPaymentsReceived: dailyTotals.debtPaymentsCollected,
     playstationIncome: dailyTotals.playstationIncome,
+    ...(dailyTotals.qrIncome === undefined ? {} : { qrIncome: dailyTotals.qrIncome }),
+    ...(rows.cashRows.some(isQrUncounted) ? { qrUncounted: true as const } : {}),
     barSales: dailyTotals.barSales,
     barCost: dailyTotals.barCost,
     // The stock rows' charge credit: what shortages charged to staff took off bar cost (228).
@@ -272,6 +275,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
     dayByMethod: selectDayPaymentMethods(
       calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? [], rows.monthExchangeRows ?? []),
       rows.enabledPaymentMethods ?? normalizePaymentMethods(undefined),
+      dailyTotals.qrIncome,
     ),
     // The till is each method's money left this month (Reports' cards) less what collections took out of it.
     moneyWhereabouts: whereabouts?.summary ?? undefined,

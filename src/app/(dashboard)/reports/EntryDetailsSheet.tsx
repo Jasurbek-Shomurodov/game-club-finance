@@ -24,6 +24,7 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { paymentMethodColor } from '@/components/dashboard/ChartCard';
 import { entryMethodRows, isGameClubIncomeEntry } from '@/lib/calculations/entryReserve';
+import { methodNameWithQr } from '@/lib/calculations/qrMoney';
 import {
   entryCollectActions,
   entryMethodCollectAmounts,
@@ -284,7 +285,8 @@ export function EntryDetailsBody({
               const reserved = actions.kind === 'open' && actions.reserved.includes(row.method);
               const collected = actions.kind === 'open' && actions.collected.includes(row.method);
               const notInTill = actions.kind === 'open' && actions.notInTill.includes(row.method);
-              const label = paymentLabel(row.method);
+              // The QR payments are kept with this method's money, so its line says so and splits them out.
+              const label = methodNameWithQr(row.method, paymentLabel(row.method), paymentLabel('qr'), row.qr);
               return (
                 <li key={row.method} className="flex items-center gap-3 px-4 py-2.5">
                   <IconChip icon={Icon} tone="primary" size="sm" />
@@ -297,6 +299,11 @@ export function EntryDetailsBody({
                         currencyClassName="text-xs text-gray-500"
                       />
                     </div>
+                    {row.qr !== undefined && (
+                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums">
+                        {`${paymentLabel(row.method)} ${formatCurrency(row.amount - row.qr)} · ${paymentLabel('qr')} ${formatCurrency(row.qr)}`}
+                      </p>
+                    )}
                     {offer !== null && (
                       <p className="mt-0.5 text-right text-xs text-gray-500 tabular-nums">
                         {t('entryCollect.toCollect', { amount: `${formatCurrency(offer)} ${tc('currency')}` })}

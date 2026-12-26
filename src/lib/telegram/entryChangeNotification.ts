@@ -1,5 +1,6 @@
 import { formatCurrency } from '../formatters';
 import type { ExchangeMethod } from '../calculations/moneyExchanges';
+import { isQrUncounted, QR_MONEY_METHOD, qrIncomeOf, type QrIncomeRow } from '../calculations/qrMoney';
 import type { CollectedDayMoney, DayMoneyMethod } from '../usecases/dayCollected';
 import { targetChatId } from './clubChat';
 import { exchangeAmounts, exchangeMethods, exchangeReserveNote } from './exchangeNotification';
@@ -93,7 +94,7 @@ export function buildExchangeDeletedNotice(exchange: ExchangeNoticeRow, deletedB
   );
 }
 
-export interface IncomeNoticeRow {
+export interface IncomeNoticeRow extends QrIncomeRow {
   date: string;
   cash_income: number | null;
   terminal_income: number | null;
@@ -104,12 +105,15 @@ export interface IncomeNoticeRow {
 const incomeParts = (entry: IncomeNoticeRow): Array<[string, number]> => [
   ['Наличные', Number(entry.cash_income ?? 0)],
   ['Терминал', Number(entry.terminal_income ?? 0)],
+  ['QR', qrIncomeOf(entry) ?? 0],
   ['Карта', Number(entry.card_income ?? 0)],
   ['PlayStation', Number(entry.playstation_income ?? 0)],
 ];
 const incomeTotal = (entry: IncomeNoticeRow) => incomeParts(entry).reduce((total, [, amount]) => total + amount, 0);
 const incomeDetails = (entry: IncomeNoticeRow) => details(
   ...incomeParts(entry).filter(([, amount]) => amount !== 0).map(([label, amount]) => `${label} ${formatCurrency(amount)}`),
+  // Its total is without them: a missing amount is said, never left to read as 0.
+  isQrUncounted(entry) && 'QR не посчитано',
   noticeDate(entry.date),
 );
 
@@ -121,6 +125,9 @@ export function buildIncomeDeletedNotice(entry: IncomeNoticeRow, deletedBy: stri
   );
 }
 
+/** The QR amount as a change says it: one the app could not count yet is not 0. */
+const qrText = (entry: IncomeNoticeRow) => (isQrUncounted(entry) ? 'не посчитано' : formatCurrency(qrIncomeOf(entry) ?? 0));
+
 /** The corrected income entry, then "Field: old → new" for each field that changed. */
 export function buildIncomeChangedNotice(
   before: IncomeNoticeRow & { comment?: string | null },
@@ -130,8 +137,9 @@ export function buildIncomeChangedNotice(
   const afterParts = incomeParts(after);
   const changes = incomeParts(before)
     .map(([label, old], index) => [label, old, afterParts[index][1]] as const)
-    .filter(([, old, now]) => old !== now)
-    .map(([label, old, now]) => `${label}: ${formatCurrency(old)} → ${formatCurrency(now)}`);
+    .filter(([label, old, now]) => old !== now && label !== 'QR')
+    .map(([label, old, now]) => `${label}: ${formatCurrency(old)} → ${formatCurrency(now)}`)
+    .concat(qrText(before) === qrText(after) ? [] : [`QR: ${qrText(before)} → ${qrText(after)}`]);
   const commentChanged = (before.comment ?? '') !== (after.comment ?? '');
   return lines(
     `✏️ Изменена выручка: ${sum(incomeTotal(after))}`,
@@ -156,7 +164,7 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
  * Reports' day header shows it (what is left after the till paid the day's
  * expenses, `loadCollectedDayMoney`), the bar's money for the day ("В кассу
  * бара за день"), then the total collected. A line whose amount is 0 is left
- * out. Without the day's money (the read failed) the total line names its
+ * out. On a day with the QR field the method that holds QR money says so. Without the day's money (the read failed) the total line names its
  * methods. The total line is the Game Club money closing the day collected
  * (`taken`, `collectClosedDay`), and "Собрано из бара" the bar cash it
  * collected, earlier days' included, never added in; "Бар" above is only what
@@ -173,7 +181,7 @@ export function buildDayCollectedNotice(
   const takenLines = taken ? collectedLines(taken, false) : [];
   return lines(
     title,
-    ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
+    ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}${line.method === QR_MONEY_METHOD && money.qr !== undefined ? ' и QR' : ''}: ${sum(line.amount)}`),
     money.barLeft !== 0 && `🍺 Бар: ${sum(money.barLeft)}`,
     ...takenLines,
   );

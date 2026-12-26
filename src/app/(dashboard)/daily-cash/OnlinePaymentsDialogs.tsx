@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, DataTable, EmptyState, InlineAlert, LoadErrorAlert, Modal, Money, SkeletonStatus, StatTile, TableSkeleton } from '@/components/PresentationFoundation';
-import { addPaymentTotals, terminalDifference } from '@/lib/calculations/onlinePayments';
+import { addPaymentTotals, savedDifference } from '@/lib/calculations/onlinePayments';
 import { requestOnlinePaymentsMonth } from '@/lib/dailyCashApi';
 import { capitalizeFirst, formatClubDateTime, formatCurrency, formatDateOnly, formatPeriodName } from '@/lib/formatters';
 import { fetchCountedPayments, type CountedPayment } from '@/lib/repositories/onlinePayments';
@@ -102,7 +102,7 @@ export function OnlinePaymentsMonthDays({ open, clubId, date, today, onSelectDat
   const query = useClubQuery<OnlinePaymentsMonth | null>(open ? load : null, null);
 
   return (
-    <Modal open={open} onClose={onClose} size="xl" title={t('monthTitle')} description={t('terminalNote')}>
+    <Modal open={open} onClose={onClose} size="xl" title={t('monthTitle')} description={query.data?.days.some(({ qr }) => qr !== undefined) ? t('monthNoteQr') : t('terminalNote')}>
       {query.error ? (
         <LoadErrorAlert onRetry={() => void query.reload()}>{t('monthError')}</LoadErrorAlert>
       ) : query.loading || !query.data ? (
@@ -122,6 +122,7 @@ export function MonthRows({ month, today, onSelectDate }: { month: OnlinePayment
   const locale = useLocale();
   const { range, count, total, firstDate } = month;
   const since = firstDate !== null && firstDate > range.from ? t('before', { date: formatDateOnly(firstDate, locale) }) : null;
+  const hasQr = month.days.some(({ qr }) => qr !== undefined);
   const none = (text: string) => <span className="text-gray-500">{text}</span>;
 
   return (
@@ -161,14 +162,30 @@ export function MonthRows({ month, today, onSelectDate }: { month: OnlinePayment
               </>
             )),
           },
-          { key: 'terminal', header: td('terminal'), align: 'right', render: (day) => (day.terminal === null ? none(t('noEntry')) : <Money amount={day.terminal} />) },
+          // From the QR field on, the entry's QR amount stands where Terminal did: that is what the payments are.
+          {
+            key: 'terminal',
+            header: hasQr ? t('savedColumn') : td('terminal'),
+            align: 'right',
+            render: (day) => (day.terminal === null ? none(t('noEntry')) : day.qr === undefined ? (
+              <>
+                <Money amount={day.terminal} />
+                {hasQr && <span className="block text-xs text-gray-500">{td('terminal')}</span>}
+              </>
+            ) : (
+              <>
+                {day.qr === null ? none(t('notCounted')) : <Money amount={day.qr} />}
+                <span className="block text-xs text-gray-500">{tc('paymentMethods.qr')}</span>
+              </>
+            )),
+          },
           {
             key: 'difference',
-            header: t('difference'),
+            header: t(hasQr ? 'savedDifference' : 'difference'),
             align: 'right',
             mobile: 'full',
             render: (day) => {
-              const difference = terminalDifference(day.terminal, day);
+              const difference = savedDifference(day.qr === undefined ? day.terminal : day.qr, day);
               return difference === null ? null : <Money amount={difference} showPlus />;
             },
           },

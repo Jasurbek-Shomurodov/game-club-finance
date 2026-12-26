@@ -36,6 +36,24 @@ describe('the count of the online payments', () => {
     expect(bodies[1]).not.toHaveProperty('paymentCountId');
   });
 
+  it('is beside the QR amount, which is sent only when it was typed, 0 too', async () => {
+    mutate.mockImplementation(async () => new Response(null, { status: 200 }));
+    await requestDailyCashUpdate('club-1', 'entry-1', { ...update, qrIncome: 0 });
+    await requestDailyCashUpdate('club-1', 'entry-1', { ...update, qrIncome: undefined });
+    const bodies = mutate.mock.calls.slice(-2).map(([, init]) => JSON.parse((init as { body: string }).body) as Record<string, unknown>);
+    expect(bodies[0].qrIncome).toBe(0);
+    expect(bodies[1]).not.toHaveProperty('qrIncome');
+  });
+
+  it('answers when the day\'s QR payments could not be counted by that save', async () => {
+    for (const [answer, expected] of [
+      [{ updated: true, qrUncounted: true }, { status: 200, code: null, qrUncounted: true }], [{ updated: true }, { status: 200, code: null }],
+    ]) {
+      mutate.mockResolvedValue(Response.json(answer));
+      await expect(requestDailyCashUpdate('club-1', 'entry-1', update)).resolves.toEqual(expected);
+    }
+  });
+
   it('is asked for the club and date, and says why it could not be taken', async () => {
     const answer = { status: 'no_payments', flags: 0, unapproved: [] };
     const fetchMock = vi.fn<typeof fetch>(async () => Response.json(answer));
@@ -46,6 +64,8 @@ describe('the count of the online payments', () => {
       fetchMock.mockResolvedValueOnce(Response.json({ failure, date: '2026-12-24' }, { status: 409 }));
       await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual({ status: failure, date: '2026-12-24' });
     }
+    fetchMock.mockResolvedValueOnce(Response.json({ failure: 'qr_field' }, { status: 409 }));
+    await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual({ status: 'qr_field' });
     for (const [status, said] of [[500, 'failed'], [403, 'failed'], [401, 'signed_out'], [409, 'locked']] as const) {
       fetchMock.mockResolvedValueOnce(Response.json({ failure: 'x' }, { status }));
       await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual({ status: said });

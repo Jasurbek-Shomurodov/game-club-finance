@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { QR_MONEY_METHOD } from '../../calculations/qrMoney';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked, redeemOwnerBotLinkCode } from './accounts';
-import { OwnerBotActionError, answerOwnerBotAmount, openOwnerBotDay } from './actions';
+import { OwnerBotActionError, answerOwnerBotAmount, openOwnerBotDay, type OwnerBotAmountAnswer } from './actions';
 import { parseOwnerBotAmount } from './amount';
 import { ownerBotConfirmEdit, ownerBotViewOf } from './callbacks';
 import { parseOwnerBotCommand } from './commands';
-import { fetchOwnerBotDay } from './day';
+import { fetchOwnerBotDay, fetchOwnerBotDayOn } from './day';
 import { buildOwnerBotDayView } from './dayView';
 import { dayKeyboard, type OwnerBotKeyboard } from './keyboard';
 import { ownerBotPaymentsReplies } from './payments';
@@ -140,7 +141,7 @@ async function answerAmount(
 
   if (answer.status !== 'chosen') {
     return [{
-      text: amountPromptText({ clubName: answer.clubName, ...answer.prompt }, answer.status),
+      text: amountPromptText({ clubName: answer.clubName, ...answer.prompt, hasQr: await promptHasQr(supabase, answer) }, answer.status),
       keyboard: null,
       promptId: answer.prompt.id,
     }];
@@ -155,4 +156,16 @@ async function answerAmount(
       ? { retire: { chatId: dayChatId, messageId: dayMessageId, text: dayText(view) } }
       : {}),
   }];
+}
+
+/** Whether the day the repeated question is about names its method with QR, as the first question did. The question is asked without it when the day cannot be read. */
+async function promptHasQr(supabase: SupabaseClient, { clubId, clubName, businessDate, prompt }: Exclude<OwnerBotAmountAnswer, { status: 'chosen' }>): Promise<boolean> {
+  if (prompt.method !== QR_MONEY_METHOD) return false;
+  try {
+    const day = await fetchOwnerBotDayOn(supabase, { id: clubId, name: clubName }, businessDate);
+    return day.methods.some(({ method, qr }) => method === prompt.method && qr !== undefined);
+  } catch (error) {
+    console.error('[telegram/owner-bot] day not read for a repeated question:', error instanceof Error ? error.message : String(error));
+    return false;
+  }
 }

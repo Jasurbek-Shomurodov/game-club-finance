@@ -12,11 +12,11 @@ const payment = (clubId: string, source: string, paidAt: string, amount: number)
 );
 const tables = {
   payment_groups: [
-    { club_id: CLUB, source: 'Click', service_id: 700 },
-    { club_id: CLUB, source: 'Payme', service_id: 701 },
+    { club_id: CLUB, source: 'Click', service_id: 700, linked_at: '2026-12-01T10:00:00Z' },
+    { club_id: CLUB, source: 'Payme', service_id: 701, linked_at: '2026-12-02T10:00:00Z' },
     // Its bot has not posted yet.
     { club_id: CLUB, source: 'Beepul', service_id: null },
-    { club_id: OTHER, source: 'Uzum', service_id: 702 },
+    { club_id: OTHER, source: 'Uzum', service_id: 702, linked_at: '2026-11-01T10:00:00Z' },
   ],
   monitored_payments: [
     payment(CLUB, 'Click', '2026-11-30T20:00:00.000Z', 5),
@@ -39,6 +39,8 @@ const rpc = {
     error: null,
   }),
 };
+/** Only this club's rows: its own, or the club itself (for its QR start date). */
+const isOwnClub = ({ table, filters }: { table: string; filters: Record<string, unknown> }) => (table === 'clubs' ? filters.id : filters.club_id) === CLUB;
 const day = (date: string) => ({ from: date, to: date });
 const options = { ranges: [day('2026-12-25'), day('2026-12-24'), { from: '2026-12-01', to: '2026-12-25' }], startHour: 6, now: new Date('2026-12-25T18:40:00Z') };
 /** Long after every day here. */
@@ -67,7 +69,7 @@ describe('loadOnlinePayments', () => {
       closes: ['2026-12-26', '2026-12-25', '2026-12-26'].map((date) => ({ at: new Date(`${date}T01:00:00.000Z`), kind: 'open' })),
     });
     // Never another club's rows, nor an unlinked group's.
-    expect(reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+    expect(reads.every(isOwnClub)).toBe(true);
     expect(rpcCalls.map(({ args }) => args)).toEqual([
       { p_club_id: CLUB, p_from: '2026-12-25T01:00:00.000Z', p_to: '2026-12-26T01:00:00.000Z' },
       { p_club_id: CLUB, p_from: '2026-12-24T01:00:00.000Z', p_to: '2026-12-25T01:00:00.000Z' },
@@ -92,7 +94,7 @@ describe('loadRecentOnlinePayments', () => {
       const { ranges, since, payments } = await loadRecentOnlinePayments(fake.supabase, CLUB, { startHour: 6, now: new Date(now) });
       // One read for all three, and one around the first payment ever, which is before them.
       expect(fake.reads.filter(({ table }) => table === 'daily_cash_entries').map(({ bounds }) => bounds.date)).toEqual([{ gte: '2026-11-29', lte: '2026-12-28' }, { gte: '2026-11-27', lte: '2026-12-02' }]);
-      expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+      expect(fake.reads.every(isOwnClub)).toBe(true);
       expect(await loadCurrentPaymentDay(fake.supabase, CLUB, { startHour: 6, now: new Date(now) })).toEqual({ date: ranges[0].from, since });
       return { today: ranges[0].from, month: ranges[2], since, totals: ranges.map((_, place) => payments.services.reduce((sum, { totals }) => sum + totals[place].total, 0)) };
     };
@@ -189,7 +191,7 @@ describe('a day that was closed with a count', () => {
     for (const asked of ['2026-12-25', '2026-12-26', '2026-12-28', '2027-01-20', '2026-10-05']) {
       const fake = fakeSupabase({ tables: late, rpc });
       expect((await loadOnlinePayments(fake.supabase, CLUB, { ranges: [day(asked)], startHour: 6, now: LATER })).services[0].firstDate, asked).toBe('2026-12-26');
-      expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+      expect(fake.reads.every(isOwnClub)).toBe(true);
     }
   });
 
@@ -226,7 +228,7 @@ describe('a day that was closed with a count', () => {
     // The 26th waits for it, and no payment is read for that answer.
     const fake = fakeSupabase({ tables: days, rpc });
     expect(await countOnlinePayments(fake.supabase, CLUB, { date: '2026-12-26', startHour: 6, now: morning })).toEqual({ dayBefore: '2026-12-25', why: 'open' });
-    expect([fake.reads.map(({ table }) => table).sort(), fake.rpcCalls]).toEqual([['daily_cash_entries', 'payment_day_counts'], []]);
+    expect([fake.reads.map(({ table }) => table).sort(), fake.rpcCalls]).toEqual([['clubs', 'daily_cash_entries', 'payment_day_counts'], []]);
     expect(await loadOnlinePaymentsUntil(database([]), CLUB, { date: '2026-12-26', startHour: 6, now: morning })).toBeNull();
   });
 });
@@ -365,7 +367,7 @@ describe('what Daily Cash shows', () => {
       const [{ totals }, other] = (await loadOnlinePayments(fakeSupabase({ tables: shown, rpc }).supabase, CLUB, { ranges: [day(date)], startHour: 6, now })).services;
       expect(totals[0].total + other.totals[0].total).toBe(total);
     }
-    expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+    expect(fake.reads.every(isOwnClub)).toBe(true);
   });
 
   it('throws when a part cannot be read, so that no figure is short', async () => {
@@ -374,5 +376,111 @@ describe('what Daily Cash shows', () => {
       await expect(loadOnlinePaymentsDay(db(), CLUB, { date: '2026-12-25', startHour: 6, now })).rejects.toMatchObject({ message: `${table} unavailable` });
       await expect(loadOnlinePaymentsMonth(db(), CLUB, { range: day('2026-12-25'), startHour: 6, now })).rejects.toMatchObject({ message: `${table} unavailable` });
     }
+  });
+});
+
+describe('the QR field of a day (243)', () => {
+  const START = '2026-12-25';
+  const at = { startHour: 6, now: new Date('2026-12-25T18:40:00Z') };
+  const club = (over: Record<string, Array<Record<string, unknown>>> = {}) => fakeSupabase({ rpc, tables: { ...tables, clubs: [{ id: CLUB, qr_income_from: START }], ...over } }).supabase;
+  const see = (date: string, over = {}, now = at.now) => loadOnlinePaymentsDay(club(over), CLUB, { ...at, date, now });
+  const entry = (date: string, createdAt: string, over = {}) => ({ club_id: CLUB, date, created_at: createdAt, terminal_income: 9, ...over });
+  const fixed = { qr_kind: 'auto', qr_income: '200.00', qr_counted_from: '2026-12-25T01:00:00Z', qr_counted_until: '2026-12-25T10:30:00Z', qr_services: [{ name: 'Click', count: 1, total: 200 }] };
+
+  it('is there from the club\'s start on, and before it everything is as without one', async () => {
+    expect((await see('2026-12-24')).qr).toBeNull();
+    const [before, without] = [await see('2026-12-24'), await loadOnlinePaymentsDay(fakeSupabase({ tables, rpc }).supabase, CLUB, { ...at, date: '2026-12-24' })];
+    // The answer of a club without a start date is as before the field: it does not name it.
+    expect(before).toEqual({ ...without, qr: null });
+    expect('qr' in without).toBe(false);
+    expect(await see(START)).toMatchObject({ total: 240, count: 2, qr: { kind: 'auto', late: null } });
+  });
+
+  it('shows what a save now would count, also while the day before is not saved yet', async () => {
+    // At 07:00 the 24th is still open, so the card would keep the night's payment for it. The 25th begins at the start hour.
+    const morning = new Date('2026-12-25T02:00:00Z');
+    const old = await loadOnlinePaymentsDay(fakeSupabase({ tables, rpc }).supabase, CLUB, { ...at, date: START, now: morning });
+    expect(old).toMatchObject({ range: null, total: 0, waitingFor: '2026-12-24' });
+    expect(await see(START, {}, morning)).toMatchObject({ range: { from: '2026-12-25T01:00:00.000Z', until: '2026-12-25T02:00:00.000Z' }, total: 200, waitingFor: '2026-12-24', qr: { kind: 'auto' } });
+  });
+
+  it('is typed without a group, and with one whose bot nobody knows yet', async () => {
+    expect(await see(START, { payment_groups: [], monitored_payments: [] })).toMatchObject({ use: 'none', range: null, qr: { kind: 'manual', late: null } });
+    expect((await see(START, { payment_groups: [{ club_id: CLUB, source: 'Beepul', service_id: null }], monitored_payments: [] })).qr).toEqual({ kind: 'manual', late: null });
+    // Another club's group is not its own.
+    expect((await see(START, { payment_groups: [{ club_id: OTHER, source: 'Click', service_id: 700 }] })).qr).toEqual({ kind: 'manual', late: null });
+  });
+
+  it('is typed until every group was linked by the day\'s own start, whatever older payments were saved', async () => {
+    const now = new Date('2026-12-27T10:00:00Z');
+    const linked = (date: string, payme: string, over = {}) => see(date, { payment_groups: [
+      { club_id: CLUB, source: 'Beepul', service_id: null, linked_at: '2026-12-26T10:00:00Z' }, { club_id: OTHER, source: 'Click', service_id: 702, linked_at: '2026-12-26T10:00:00Z' },
+      { club_id: CLUB, source: 'Click', service_id: 700, linked_at: '2026-12-01T10:00:00Z' }, { club_id: CLUB, source: 'Payme', service_id: 701, linked_at: payme },
+    ], monitored_payments: [payment(CLUB, 'Click', '2026-12-25T09:00:00.000Z', 500)], ...over }, now);
+    expect(await linked(START, '2026-12-25T01:00:00Z')).toMatchObject({ total: 500, qr: { kind: 'auto' } });
+    // Linked during the day, or after it was closed: the card still has what was heard.
+    for (const payme of ['2026-12-25T01:00:00.001Z', '2026-12-25T10:00:00Z', '2026-12-25T18:30:00Z']) {
+      expect(await linked(START, payme), payme).toMatchObject({ use: 'linked', total: 500, qr: { kind: 'manual', late: null } });
+      expect((await linked('2026-12-26', payme)).qr, payme).toEqual({ kind: 'auto', late: null });
+    }
+    // The start hour of the date, not the close of the day before.
+    const closed = { daily_cash_entries: [entry('2026-12-24', '2026-12-24T18:00:00Z')] };
+    expect((await linked(START, '2026-12-24T18:30:00Z', closed)).qr).toEqual({ kind: 'auto', late: null });
+  });
+
+  it('tells the bot\'s answers which of the days are typed, and is not read for a club without the field', async () => {
+    const typedQr = async (over: Record<string, Array<Record<string, unknown>>>, range: { from: string; to: string }) => {
+      const now = new Date('2026-12-27T10:00:00Z');
+      const [{ payments }, all] = await Promise.all([
+        loadOnlinePaymentsPeriod(club(over), CLUB, { range, startHour: 6, now, listDays: false }), loadOnlinePayments(club(over), CLUB, { ranges: [range], startHour: 6, now }),
+      ]);
+      expect(all.typedQr).toBe(payments.typedQr);
+      return payments.typedQr;
+    };
+    const late = { payment_groups: [{ club_id: CLUB, source: 'Click', service_id: 700, linked_at: '2026-12-25T10:00:00Z' }] };
+    expect(await typedQr({}, { from: '2026-12-01', to: '2026-12-27' })).toBeUndefined();
+    expect(await typedQr(late, { from: '2026-12-01', to: '2026-12-25' })).toBe('all');
+    expect(await typedQr(late, { from: START, to: '2026-12-27' })).toBe('some');
+    expect(await typedQr(late, day('2026-12-26'))).toBeUndefined();
+    // Before the start no day has the field, and a saved day is what its entry says.
+    expect(await typedQr(late, day('2026-12-24'))).toBeUndefined();
+    expect(await typedQr({ daily_cash_entries: [entry(START, '2026-12-25T10:30:00Z', { qr_kind: 'manual', qr_income: 70 })] }, day(START))).toBe('all');
+    const { supabase, reads } = fakeSupabase({ tables, rpc });
+    await loadOnlinePayments(supabase, CLUB, options);
+    expect(reads.filter(({ table }) => table === 'payment_groups')).toHaveLength(1);
+  });
+
+  it('stays what the saved entry says when a group is linked or unlinked later', async () => {
+    expect((await see(START, { daily_cash_entries: [entry(START, '2026-12-25T10:30:00Z', { qr_kind: 'manual', qr_income: 70 })] })).qr).toEqual({ kind: 'manual', late: null });
+    expect((await see(START, { payment_groups: [], monitored_payments: [], daily_cash_entries: [entry(START, '2026-12-25T10:30:00Z', fixed)] })).qr).toEqual({ kind: 'auto', late: null });
+    expect((await see(START, { daily_cash_entries: [entry(START, '2026-12-25T10:30:00Z')] })).qr).toBeNull();
+  });
+
+  it('covers the counted time once it is saved, and says what came for it later', async () => {
+    const saved = await see(START, { daily_cash_entries: [entry(START, '2026-12-25T10:30:00Z', fixed)] });
+    expect(saved).toMatchObject({ range: { from: '2026-12-25T01:00:00.000Z', until: '2026-12-25T10:30:00.000Z' }, total: 240, qr: { kind: 'auto', late: { count: 1, total: 40 } } });
+    expect((await see('2026-12-26', { daily_cash_entries: [entry(START, '2026-12-25T10:30:00Z', fixed)] }, new Date('2026-12-26T10:00:00Z'))).range?.from).toBe('2026-12-25T10:30:00.000Z');
+  });
+
+  it('is in the month beside Terminal: an amount, null while it is not counted, absent on a day without it', async () => {
+    const { days } = await loadOnlinePaymentsMonth(club({ daily_cash_entries: [
+      entry('2026-12-23', '2026-12-23T18:00:00Z'), entry('2026-12-24', '2026-12-24T18:00:00Z', { qr_kind: 'auto', qr_income: null }), entry(START, '2026-12-25T10:30:00Z', fixed),
+    ] }), CLUB, { range: { from: '2026-12-01', to: '2026-12-31' }, ...at });
+    const shown = days.filter(({ date }) => date >= '2026-12-22' && date <= START).map(({ terminal, ...rest }) => [terminal, 'qr' in rest ? rest.qr : 'none']);
+    expect(shown).toEqual([[null, 'none'], [9, 'none'], [9, null], [9, 200]]);
+  });
+
+  it('gives every reader the start date, so none calls income "for checking"', async () => {
+    const [recent, period] = [
+      await loadRecentOnlinePayments(club(), CLUB, at),
+      await loadOnlinePaymentsPeriod(club(), CLUB, { ...at, range: { from: START, to: START }, listDays: false }),
+    ];
+    expect([recent.payments.qrIncomeFrom, period.payments.qrIncomeFrom]).toEqual([START, START]);
+    expect((await loadRecentOnlinePayments(fakeSupabase({ tables, rpc }).supabase, CLUB, at)).payments).not.toHaveProperty('qrIncomeFrom');
+  });
+
+  it('throws when the start date cannot be read, so the form never takes a counted day for a typed one', async () => {
+    await expect(loadOnlinePaymentsDay(fakeSupabase({ tables, rpc, failTables: ['clubs'] }).supabase, CLUB, { ...at, date: START })).rejects.toMatchObject({ message: 'clubs unavailable' });
+    await expect(loadOnlinePaymentsDay(fakeSupabase({ tables: { ...tables, clubs: [{ id: CLUB, qr_income_from: START }] }, rpc, failTables: ['payment_groups'] }).supabase, CLUB, { ...at, date: START })).rejects.toMatchObject({ message: 'payment_groups unavailable' });
   });
 });

@@ -9,6 +9,7 @@ import { relatedClub } from '@/lib/supabase/memberships';
 import { fetchAllRows } from '@/lib/supabase/pagination';
 import { Badge, ButtonLink, Card, EmptyState, InlineAlert, PageHeader } from '@/components/PresentationFoundation';
 import { calculateFinancialReportTotals, calculateManualIncome, type DailyCashEntry } from '@/lib/calculations/dailyReport';
+import { isQrUncounted, qrIncomeOf } from '@/lib/calculations/qrMoney';
 import { debtsWithInvalidBalance } from '@/lib/calculations/debt';
 import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
@@ -62,7 +63,7 @@ export default async function TestChecklistPage() {
   const [cashRes, stockRes, purchaseRes, expenseRes, todayDebtRes, debtRes, reportRes] = await Promise.all([
     supabase
       .from('daily_cash_entries')
-      .select('cash_income,terminal_income,card_income,playstation_income')
+      .select('cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind')
       .eq('club_id', clubId)
       .eq('date', today)
       .maybeSingle(),
@@ -134,14 +135,17 @@ export default async function TestChecklistPage() {
 
   if (cashEntry) {
     const total = calculateManualIncome(cashEntry);
+    const qr = qrIncomeOf(cashEntry);
     checks.push({
       name: t('cashFields'),
       pass:
         cashEntry.cash_income >= 0 &&
         cashEntry.terminal_income >= 0 &&
         (cashEntry.card_income ?? 0) >= 0 &&
-        (cashEntry.playstation_income ?? 0) >= 0,
-      explanation: t('cashFieldsDetail', {
+        (cashEntry.playstation_income ?? 0) >= 0 &&
+        !isQrUncounted(cashEntry),
+      explanation: t(isQrUncounted(cashEntry) ? 'cashFieldsNoQr' : qr === null ? 'cashFieldsDetail' : 'cashFieldsDetailQr', {
+        qr: n(qr ?? 0),
         cash: n(cashEntry.cash_income),
         terminal: n(cashEntry.terminal_income),
         card: n(cashEntry.card_income ?? 0),

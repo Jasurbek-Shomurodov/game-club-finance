@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { requestOnlinePaymentsDay } from '@/lib/dailyCashApi';
 import { useClubQuery } from '@/lib/useClubQuery';
 import type { OnlinePaymentsDay } from '@/lib/usecases/onlinePayments';
@@ -25,16 +25,25 @@ interface Answer {
  * reads nothing.
  */
 export function useOnlinePaymentsDay(clubId: string | null, date: string) {
+  const key = `${clubId}:${date}`;
+  /** The club's day whose last finished read failed; a read that is running does not clear it. */
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const load = useCallback(async (isCurrent: () => boolean): Promise<Answer> => {
     try {
       const day = await requestOnlinePaymentsDay(clubId!, date);
-      if (isCurrent()) lastUse.set(clubId!, day.use);
+      if (isCurrent()) {
+        lastUse.set(clubId!, day.use);
+        setFailedKey(null);
+      }
       return { clubId: clubId!, day };
     } catch (failure) {
-      if (isCurrent() && !lastUse.has(clubId!)) lastUse.set(clubId!, 'failed');
+      if (isCurrent()) {
+        if (!lastUse.has(clubId!)) lastUse.set(clubId!, 'failed');
+        setFailedKey(key);
+      }
       throw failure;
     }
-  }, [clubId, date]);
+  }, [clubId, date, key]);
   const { data, error, refreshing, reload } = useClubQuery<Answer | null>(clubId ? load : null, null);
   const refresh = useCallback(() => reload({ silent: true }), [reload]);
 
@@ -50,6 +59,8 @@ export function useOnlinePaymentsDay(clubId: string | null, date: string) {
     /** Null until this club's and this date's answer is there: another one's is never shown in its place. */
     day: data && data.clubId === clubId && data.day.date === date ? data.day : null,
     error,
+    /** The day could not be read, and has not been since: unlike `error` it stays through every new try, until one succeeds. */
+    unread: failedKey === key,
     refreshing,
     refresh,
   };

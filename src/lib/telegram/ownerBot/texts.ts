@@ -1,5 +1,5 @@
 import { formatDateOnly } from '../../formatters';
-import { DAY_METHOD_LABELS, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey } from '../dailyFinanceReport';
+import { DAY_METHOD_LABELS, methodLabelWithQr, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey } from '../dailyFinanceReport';
 import { lines, sum } from '../messageParts';
 import type { OwnerBotClub, OwnerBotLinkStatus } from './accounts';
 import type { OwnerBotActionResult, OwnerBotHandoverAction, OwnerBotRefusal } from './actions';
@@ -81,7 +81,12 @@ export const DAY_METHOD_EMOJI: Record<DailyFinanceDayMethodKey, string> = {
   playstation: '🎮',
 };
 
-const methodName = (method: DailyFinanceDayMethodKey) => `${DAY_METHOD_EMOJI[method]} ${DAY_METHOD_LABELS[method]}`;
+/** A method with its emoji, and with QR where its money that day includes the QR payments, as the 08:00 report names it. */
+const methodName = (method: DailyFinanceDayMethodKey, hasQr = false) => `${DAY_METHOD_EMOJI[method]} ${methodLabelWithQr(DAY_METHOD_LABELS[method], hasQr)}`;
+const lineName = (line: Pick<OwnerBotLine, 'method' | 'hasQr'>) => methodName(line.method, line.hasQr);
+const nameIn = (view: OwnerBotDayView, method: DailyFinanceDayMethodKey) => methodName(method, hasQrIn(view, method));
+/** Whether the day's messages name this method with QR. */
+export const hasQrIn = (view: OwnerBotDayView, method: DailyFinanceDayMethodKey | null) => view.lines.some((line) => line.method === method && line.hasQr);
 
 /** One club's Game Club money per method and its bar sales on one business day. */
 export interface OwnerBotDay {
@@ -106,8 +111,8 @@ export const BUTTON_TEXT = {
 } as const;
 
 /** A method's button on the day message. */
-export function methodButtonText(method: DailyFinanceDayMethodKey): string {
-  return methodName(method);
+export function methodButtonText(line: Pick<OwnerBotLine, 'method' | 'hasQr'>): string {
+  return lineName(line);
 }
 
 /** Method names inside a sentence, as its object ("Отменить: наличные в резерв", "забрал карту"). */
@@ -130,7 +135,7 @@ const LINE_STATUS: Record<OwnerBotLineStatus, string> = {
 function lineText(line: OwnerBotLine): string {
   // The day's own figure when the till (or what was marked) differs from it.
   const dayFigure = line.amount === line.dayNet ? '' : ` (за день ${sum(line.dayNet)})`;
-  return `${methodName(line.method)}: ${sum(line.amount)}${dayFigure} · ${LINE_STATUS[line.status]}`;
+  return `${lineName(line)}: ${sum(line.amount)}${dayFigure} · ${LINE_STATUS[line.status]}`;
 }
 
 const BAR_NAME = '🍺 Бар';
@@ -160,7 +165,7 @@ function withQuestion(view: OwnerBotDayView, ...question: Array<string | null>):
 
 /** After a method's button: what happened to that money. */
 export function methodMenuText(view: OwnerBotDayView, line: OwnerBotLine): string {
-  return withQuestion(view, `👉 ${methodName(line.method)}: ${sum(line.amount)}. Что сделали с этими деньгами?`);
+  return withQuestion(view, `👉 ${lineName(line)}: ${sum(line.amount)}. Что сделали с этими деньгами?`);
 }
 
 /** After the bar's button: what happened to the day's bar money. */
@@ -170,7 +175,7 @@ export function barMenuText(view: OwnerBotDayView): string {
 
 /** After ✏️ Другая сумма on a method: what the part is for, before the bot asks how much. */
 export function amountMenuText(view: OwnerBotDayView, line: OwnerBotLine): string {
-  return withQuestion(view, `✏️ ${methodName(line.method)}: часть от ${sum(line.amount)}. Что сделали с этой частью?`);
+  return withQuestion(view, `✏️ ${lineName(line)}: часть от ${sum(line.amount)}. Что сделали с этой частью?`);
 }
 
 /** A choice waiting for ✅ Да, with the amount fixed when it was made. */
@@ -186,7 +191,7 @@ export function confirmText(view: OwnerBotDayView, choice: OwnerBotConfirmChoice
     return withQuestion(
       view,
       choice.action === 'reserve' ? `🏦 Переместить всё в резерв · ${view.clubName}?` : `✅ Отметить, что вы забрали всё · ${view.clubName}?`,
-      ...choice.items.map((item) => `${methodName(item.method)}: ${sum(item.amount)}`),
+      ...choice.items.map((item) => `${nameIn(view, item.method)}: ${sum(item.amount)}`),
       `💰 Всего: ${sum(total)}`,
     );
   }
@@ -199,7 +204,7 @@ export function confirmText(view: OwnerBotDayView, choice: OwnerBotConfirmChoice
       choice.capped ? `ℹ️ Не больше прибыли бара за месяц, поэтому меньше продаж дня (${sum(view.bar.sales)}).` : null,
     );
   }
-  const what = `${sum(choice.amount)} · ${methodName(choice.method)} · ${view.clubName}`;
+  const what = `${sum(choice.amount)} · ${nameIn(view, choice.method)} · ${view.clubName}`;
   return withQuestion(view, choice.action === 'reserve'
     ? `🏦 Переместить в резерв ${what}?`
     : `✅ Отметить, что вы забрали ${what}?`);
@@ -211,23 +216,24 @@ export function undoButtonText(undo: {
   method: DailyFinanceDayMethodKey | null;
   action: OwnerBotHandoverAction;
   group: boolean;
+  hasQr?: boolean;
 }): string {
   if (undo.group) return undo.action === 'reserve' ? '↩️ Отменить: всё в резерв' : '↩️ Отменить: всё забрал';
   if (undo.side === 'bar' || !undo.method) {
     return undo.action === 'left' ? '↩️ Отменить: оставил в баре' : '↩️ Отменить: бар в резерв';
   }
-  const method = METHOD_IN_SENTENCE[undo.method];
+  const method = methodLabelWithQr(METHOD_IN_SENTENCE[undo.method], Boolean(undo.hasQr));
   if (undo.action === 'reserve') return `↩️ Отменить: ${method} в резерв`;
   if (undo.action === 'withdrawn') return `↩️ Отменить: ${method} себе`;
   return `↩️ Отменить: забрал ${method}`;
 }
 
-/** The toast after a saved or undone press (a repeat of the same press says the same). */
-export function resultToastText(result: OwnerBotActionResult): string {
+/** The toast after a saved or undone press (a repeat of the same press says the same). `hasQr`: the day names the method with QR. */
+export function resultToastText(result: OwnerBotActionResult, hasQr = false): string {
   const amount = sum(result.amount);
   const what = result.group
     ? `всё ${amount}`
-    : result.side === 'bar' || !result.method ? `Бар ${amount}` : `${DAY_METHOD_LABELS[result.method]} ${amount}`;
+    : result.side === 'bar' || !result.method ? `Бар ${amount}` : `${methodLabelWithQr(DAY_METHOD_LABELS[result.method], hasQr)} ${amount}`;
   if (result.status === 'undone') return `↩️ Отменено: ${what}`;
   // A repeated press (a resent ✅ Да or ↩️) after the mark was undone.
   if (result.status === 'already_undone') return `↩️ Уже отменено: ${what}`;
@@ -244,6 +250,8 @@ export interface OwnerBotAmountQuestion {
   method: DailyFinanceDayMethodKey | null;
   action: 'collected' | 'reserve';
   maxAmount: number;
+  /** The day names the method with QR. */
+  hasQr?: boolean;
 }
 
 /**
@@ -251,7 +259,7 @@ export interface OwnerBotAmountQuestion {
  * after an answer that is not a sum or is more than may be taken.
  */
 export function amountPromptText(question: OwnerBotAmountQuestion, problem: 'invalid' | 'too_large' | null = null): string {
-  const what = question.side === 'bar' || !question.method ? BAR_NAME : methodName(question.method);
+  const what = question.side === 'bar' || !question.method ? BAR_NAME : methodName(question.method, question.hasQr);
   const ask = question.action === 'reserve' ? 'сколько переместить в резерв?' : 'сколько забрали?';
   return lines(
     problem === 'invalid' ? '❌ Не понял сумму. Напишите целое число сум, например 500 000.' : null,

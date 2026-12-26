@@ -62,6 +62,7 @@ export const assistant = createAssistantHandler<AssistantContext>({
     businessToday: ctx.businessToday,
     locale: ctx.locale,
     datasets: ctx.datasets,
+    hasQr: ctx.hasQr,
   }),
   tools: (ctx) => assistantTools({
     datasets: ctx.datasets,
@@ -74,6 +75,7 @@ export const assistant = createAssistantHandler<AssistantContext>({
     }),
     translate: createTranslator(ctx.locale),
     locale: ctx.locale,
+    hasQr: ctx.hasQr,
   }),
   quotaStore: quotaStore(),
 });

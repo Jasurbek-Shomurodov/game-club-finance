@@ -105,6 +105,29 @@ describe('entry change notices', () => {
     ]);
   });
 
+  it('counts the QR amount in the total, and one not counted yet is not 0 (243)', () => {
+    const entry = { date: '2026-12-27', cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0, qr_income: 616_000, qr_kind: 'auto' as const };
+    expect(buildIncomeDeletedNotice(entry, 'Owner').split('\n').slice(0, 2)).toEqual(['🗑 Удалена выручка: 766 000 UZS', 'Наличные 100 000 · Терминал 50 000 · QR 616 000 · 27 декабря']);
+    // The deleted total was without them, and says so; a day without the field says nothing.
+    expect(buildIncomeDeletedNotice({ ...entry, qr_income: null }, 'Owner').split('\n').slice(0, 2)).toEqual(['🗑 Удалена выручка: 150 000 UZS', 'Наличные 100 000 · Терминал 50 000 · QR не посчитано · 27 декабря']);
+    expect(buildIncomeDeletedNotice({ ...entry, qr_income: null, qr_kind: null }, 'Owner')).not.toContain('QR');
+    const changed = (before: number | null, after: number | null) => buildIncomeChangedNotice({ ...entry, qr_income: before }, { ...entry, qr_income: after }, 'Admin').split('\n').filter((line) => line.startsWith('QR:'));
+    expect([changed(null, 616_000), changed(null, 0), changed(500, 0), changed(5, 5), changed(null, null)]).toEqual([
+      ['QR: не посчитано → 616 000'], ['QR: не посчитано → 0'], ['QR: 500 → 0'], [], [],
+    ]);
+    // An entry from before the field says nothing of it.
+    expect(buildIncomeChangedNotice({ ...entry, qr_income: null, qr_kind: null }, { ...entry, qr_income: null, qr_kind: null, cash_income: 1 }, 'Admin')).not.toContain('QR');
+  });
+
+  it('names QR beside the method that holds it when the day is collected', () => {
+    const money = {
+      received: 700_000, gameClubExpenses: 0, debtsWritten: 0, total: 700_000, methods: [{ method: 'terminal' as const, amount: 700_000 }],
+      barSales: 0, barPurchases: 0, barExpenses: 0, barLeft: 0, debtPaymentsTotal: 0, debtPayments: [],
+    };
+    expect(buildDayCollectedNotice('2026-12-27', 'Owner', { ...money, qr: 616_000 })).toContain('🏧 Терминал и QR: 700 000 UZS');
+    expect(buildDayCollectedNotice('2026-12-27', 'Owner', money)).toContain('🏧 Терминал: 700 000 UZS');
+  });
+
   it('describes a deleted exchange in both currencies', () => {
     expect(buildExchangeDeletedNotice({
       date: '2026-10-24', from_method: 'cash', to_method: 'usd', from_amount: '1280000', to_amount: '100', comment: 'сейф',

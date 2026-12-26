@@ -27,7 +27,7 @@ Does today's data for this club add up: seven quick consistency checks an owner 
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| TCHK-R05 | Cash fields: today's daily cash entry exists and cash, terminal, card and PlayStation are all ≥ 0; explanation lists each and the total from `calculateManualIncome`. Missing entry fails with "cashMissingDetail". Link `/daily-cash`. | `TestChecklistPage.tsx`, `dailyReport.ts` | `e2e: SYS-001`, `src/lib/calculations/dailyReport.test.ts` |
+| TCHK-R05 | Cash fields: today's daily cash entry exists and cash, terminal, card and PlayStation are all ≥ 0; explanation lists each, QR too on a day with the QR field (CASH-R71), and the total from `calculateManualIncome`. A day whose QR payments are not counted yet (CASH-R75) fails and says so. Missing entry fails with "cashMissingDetail". Link `/daily-cash`. | `TestChecklistPage.tsx`, `dailyReport.ts` | `e2e: SYS-001`, `src/lib/calculations/dailyReport.test.ts` |
 | TCHK-R06 | Negative sold: no stock count row today has `sold_quantity < 0`; explanation gives the row count or the failing count. Link `/closing-stock`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |
 | TCHK-R07 | Bar income: each row's `bar_income` equals `sold_quantity × sale_price` within 1 UZS. Link `/closing-stock`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |
 | TCHK-R08 | Bar profit: each row's `bar_profit` equals `bar_income − bar_cost` within 1 UZS. Link `/closing-stock`. | `TestChecklistPage.tsx` | `e2e: SYS-001` |

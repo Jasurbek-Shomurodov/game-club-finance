@@ -64,7 +64,7 @@ export const extendedCategoricalColors = [...categoricalColors, token('viz-6'), 
 /**
  * Each payment method's own colour, the same on every chart and swatch that
  * names methods: cash teal (`viz-1`), terminal magenta (`viz-2`), card lime
- * (`viz-3`) and PlayStation money pink, as the PlayStation business is. They
+ * (`viz-3`), QR payments cerulean (`viz-4`) and PlayStation money pink, as the PlayStation business is. They
  * are fixed rather than ranked, so a method keeps its colour from month to
  * month whatever its share.
  */
@@ -72,6 +72,7 @@ export const paymentMethodColors = {
   cash: token('viz-1'),
   terminal: token('viz-2'),
   card: token('viz-3'),
+  qr: token('viz-4'),
   playstation: chartColors.playstation,
 } as const;
 

@@ -243,7 +243,7 @@ export async function fetchOwnerMoney(
   const [cashRes, stockRes, purchaseRes, expenseRes, debtPaymentRes, withdrawalRes] = await Promise.all([
     fetchAllRows<DailyCashRow>(() => supabase
       .from('daily_cash_entries')
-      .select('date,cash_income,terminal_income,card_income,playstation_income')
+      .select('date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind')
       .eq('club_id', clubId)
       .lte('date', businessToday)
       .order('id')),

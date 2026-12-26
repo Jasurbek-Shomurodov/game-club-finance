@@ -28,12 +28,35 @@ Use the implementations under `src/lib/calculations`; these definitions explain
 their intent but are not a second implementation.
 
 ```text
-gameClubIncome = cash + terminal + card + playstation + debtIncome
+gameClubIncome = cash + terminal + qr + card + playstation + debtIncome
 barSales       = sum(daily_stock_counts.bar_income)          -- sold units only
 barCost        = sum(daily_stock_counts.bar_cost)            -- sold + promo giveaways, at cost
 gameClubProfit = gameClubIncome - gameClubExpenses           -- expenses paid from game_club
 barProfit      = barSales - barCost - barExpenses            -- expenses paid from bar
 ```
+
+`qr` is `daily_cash_entries.qr_income`: Click, Payme and Beepul payments, apart
+from Terminal from the club's start date `clubs.qr_income_from` on (migrations
+243 and 244, `docs/plans/daily-cash-qr-field.md`; null, as for every club until it is
+set, is off). On those days Terminal is typed without them.
+
+- `qr_income` null is never a 0. `qr_kind` null: the day has no QR field. `qr_kind`
+  `auto` without an amount: the payments could not be counted yet
+  (`isQrUncounted`), and the day's income is without them until a later save counts
+  them; surfaces say so.
+- `auto` (every payment group of the club was linked by the day's own start, CASH-R71)
+  is set by the database alone at the first save; `manual` is typed. Every total treats
+  the two the same.
+- **Whose "money left" QR is: Terminal's.** That is our default, because the owner did
+  not answer the bank account question; it is not their final decision. It is one choice in one place on each side: `QR_MONEY_METHOD` in
+  `src/lib/calculations/qrMoney.ts` and `qr_money_method()` (244). Change both, in one
+  change; `qrMoney.test.ts` fails while they differ, and `qrIncomeTotals.test.ts` proves
+  that nothing else decides it. Moving QR to cash, card or PlayStation needs no more. A
+  "QR left" of its own is a larger change: QR would have to become a payment method that
+  an expense, exchange, collection or withdrawal can name, with its own `collections`
+  and `reserve_moves` rows.
+- Anything that adds the methods of a cash entry reads `qr_income` too: two tests fail
+  when a function of the database or a module reads `terminal_income` without it.
 
 The game club and the bar are separate businesses. **Never add their money
 together**: there is no combined income, combined spending, combined profit, or
@@ -795,7 +818,7 @@ Each salary rate carries a KPI basis (migration 070) and the pools it draws from
 - `owner_profit`: only money the owner actually withdrew from the ticked pools
   in the month; KPI is the percentage of that amount, with no extra deduction.
 - `game_club_income` (migration 134): the percentage of each active day's Game
-  Club income (cash + terminal + card + PlayStation in `daily_cash_entries`),
+  Club income (cash + terminal + QR + card + PlayStation in `daily_cash_entries`),
   credited on that day with no expense, salary or bar deduction. It always uses
   the Game Club pool alone (a check constraint enforces it), forms no group and
   does not change other employees' KPI. `save_salary_employee` and

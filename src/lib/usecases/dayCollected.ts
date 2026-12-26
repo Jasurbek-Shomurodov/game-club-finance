@@ -34,6 +34,8 @@ export interface CollectedDayMoney {
   total: number;
   /** Each method's money left for the day, as Reports' day header shows it, cash, terminal, card, PlayStation; 0 left out. */
   methods: DayMoneyLine[];
+  /** The day's QR payments, already in the method that holds them; absent on a day without the QR field. */
+  qr?: number;
   /** Bar sales of the day's closing stock: a separate business, never added to the club. */
   barSales: number;
   /** Stock bought for the bar that day at cost. */
@@ -70,6 +72,7 @@ export function summarizeCollectedDay(day: ReportDay | undefined, debtPaymentRow
     debtsWritten: day?.debtsWritten ?? 0,
     total: day?.total ?? 0,
     methods,
+    ...(day?.qr === undefined ? {} : { qr: day.qr }),
     barSales: day?.barSales ?? 0,
     barPurchases: day?.barPurchases ?? 0,
     barExpenses: day?.barExpenses ?? 0,

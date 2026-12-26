@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { addPaymentTotals } from '@/lib/calculations/onlinePayments';
 import { fetchClubBusinessDayStartHour } from '@/lib/repositories/clubs';
 import { lookupDailyCashEntryCount } from '@/lib/repositories/entryLookups';
-import { fetchHasPaymentGroups, fetchRecordedPaymentCounts } from '@/lib/repositories/onlinePayments';
+import { fetchHasPaymentGroups, fetchQrIncomeFrom, fetchRecordedPaymentCounts } from '@/lib/repositories/onlinePayments';
 import { canSeeDailyCashMonth, canSeeDailyOnlinePayments } from '@/lib/permissions';
 import { onlinePartInEntry, type CountAnswer } from '@/lib/onlinePaymentsCount';
 import { fetchIsDateCollected } from '@/lib/supabase/dailyCashCollections';
@@ -106,7 +106,8 @@ export async function GET(request: Request) {
  * service and no payment. A day nobody may save any more is not counted (409): one
  * whose money was collected, and an admin's entry past its edit window. Neither
  * is one while the day before it has to be closed or counted first (409, with
- * that date): it would begin elsewhere than the day the card shows.
+ * that date): it would begin elsewhere than the day the card shows. Nor is a day
+ * with the QR field (409): its payments are counted there, never into Terminal.
  *
  * The count is kept (`record_payment_day_count`, 239), and the club's group is
  * told after the answer; it ends the day only when an entry is saved with it.
@@ -121,16 +122,18 @@ export async function POST(request: Request) {
   try {
     const { service, now, startHour, today } = await clubClock(clubId);
     if (date > today) return answer({ failure: 'invalid' }, 400);
-    const [hasGroups, { data: entry, error: entryError }, collected] = await Promise.all([
+    const [hasGroups, { data: entry, error: entryError }, collected, qrIncomeFrom] = await Promise.all([
       fetchHasPaymentGroups(service, clubId),
       lookupDailyCashEntryCount(service, clubId, date),
       fetchIsDateCollected(service, clubId, date),
+      fetchQrIncomeFrom(service, clubId),
     ]);
     if (!hasGroups) return answer({ status: 'no_group', flags: 0, unapproved: [] } satisfies CountAnswer);
     if (entryError) throw entryError;
     if (collected || (entry && !canEditEntryForRole(role, entry.created_at as string, now))) {
       return answer({ failure: 'locked' }, 409);
     }
+    if (entry ? entry.qr_kind : qrIncomeFrom && date >= qrIncomeFrom) return answer({ failure: 'qr_field' }, 409);
     const inEntry = onlinePartInEntry(
       entry && { terminal: Number(entry.terminal_income ?? 0), countId: entry.payment_count_id as string | null, savedAt: (entry.updated_at ?? entry.created_at) as string },
       entry ? await fetchRecordedPaymentCounts(service, clubId, date) : [],

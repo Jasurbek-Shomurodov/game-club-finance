@@ -85,7 +85,7 @@ export async function fetchAnalysisLedgers(
   const [cashRes, stockRes, expenseRes, debtRes, debtPaymentRes] = await Promise.all([
     fetchAllRows<DailyCashRow>(() => supabase
       .from('daily_cash_entries')
-      .select('date,cash_income,terminal_income,card_income,playstation_income')
+      .select('date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind')
       .eq('club_id', clubId)
       .gte('date', range.from)
       .lte('date', range.to)
