@@ -49,9 +49,12 @@ export function paymentDaySteps(seed: number): PaymentDayStep[] {
   return steps;
 }
 
-/** What is wrong with these days, nothing when every payment is in exactly one of them and a saved count has exactly its day's payments. */
-export function paymentDayProblems(closes: PaymentDayCloses): string[] {
-  const calendar = paymentCalendar(START_HOUR, closes);
+/** Long after every week here: no day waits to be closed any more. */
+export const AFTERWARDS = new Date('2027-06-01T00:00:00Z');
+
+/** What is wrong with these days as they are at `now`, nothing when every payment is in exactly one of them and a saved count has exactly its day's payments. */
+export function paymentDayProblems(closes: PaymentDayCloses, now = AFTERWARDS): string[] {
+  const calendar = paymentCalendar(START_HOUR, closes, now);
   const days = DATES.map((date) => {
     const { start, end } = calendar.range({ from: date, to: date });
     return { date, start: start.getTime(), end: end.getTime() };
@@ -68,3 +71,32 @@ export function paymentDayProblems(closes: PaymentDayCloses): string[] {
     }),
   ].filter((problem) => problem !== false);
 }
+
+/** Moments of the business day after `date` at which something can change: its start, the last one `date` can be closed at, and those around them. */
+export const edgesAfter = (date: string): Date[] => {
+  const cutoff = Date.parse(`${shiftPaymentDate(date, 1)}T01:00:00.000Z`);
+  return [-1, 0, 1, 3 * 3_600_000, 12 * 3_600_000, 12 * 3_600_000 + 1].map((off) => new Date(cutoff + off));
+};
+
+/** Every count the app would make at `now`, and what the app shows of that day then. */
+export function possibleCounts(closes: PaymentDayCloses, now: Date) {
+  const calendar = paymentCalendar(START_HOUR, closes, now);
+  return DATES.flatMap((date) => {
+    const range = calendar.newCount(date);
+    if (range === null || 'why' in range) return [];
+    const { start, end } = calendar.range({ from: date, to: date });
+    const { at, kind } = calendar.close(date);
+    const cutoff = Date.parse(`${shiftPaymentDate(date, 1)}T01:00:00.000Z`);
+    return [{
+      date, range,
+      shown: { start, end: end < now ? end : now },
+      /** Closed before its cutoff, which has not passed: counting it again closes it now instead. */
+      closesAgain: kind === 'closed' && at < now && now.getTime() <= cutoff,
+    }];
+  });
+}
+
+/** The counts that would begin or end elsewhere than the day the app shows at that moment. There is none. */
+export const countProblems = (closes: PaymentDayCloses, now: Date): string[] => possibleCounts(closes, now)
+  .filter(({ range, shown, closesAgain }) => range.start.getTime() !== shown.start.getTime() || range.end.getTime() !== (closesAgain ? now : shown.end).getTime())
+  .map(({ date, range, shown }) => `at ${now.toISOString()} a count of ${date} has ${range.start.toISOString()} to ${range.end.toISOString()}, the app ${shown.start.toISOString()} to ${shown.end.toISOString()}`);

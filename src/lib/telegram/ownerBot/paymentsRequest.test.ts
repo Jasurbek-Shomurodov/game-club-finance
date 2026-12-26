@@ -56,6 +56,16 @@ describe('a period after /payments', () => {
     expect(read('декабрь-январь', '2027-01-10')).toBe('2026-12-01..2027-01-10');
   });
 
+  it('guesses a year by the furthest club, so that one date is one date for all of them', () => {
+    const range = (text: string, today: string, latest: string) => periodRange(paymentsWords(text)!.period!, today, latest);
+    // One club closed the 31st, the other did not.
+    expect(range('01.01', '2026-12-31', '2027-01-01')).toBe('future');
+    expect(range('декабрь', '2026-12-31', '2027-01-01')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(range('20.12-01.01', '2026-12-31', '2027-01-01')).toEqual({ from: '2026-12-20', to: '2026-12-31' });
+    // What is relative stays the club's own.
+    expect(range('вчера', '2026-12-31', '2027-01-01')).toEqual({ from: '2026-12-30', to: '2026-12-30' });
+  });
+
   it('keeps the names around it', () => {
     expect(read('square 02.12')).toBe('2026-12-02..2026-12-02 square');
     expect(read('Click 1-25 декабря Square')).toBe('2026-12-01..2026-12-25 click square');

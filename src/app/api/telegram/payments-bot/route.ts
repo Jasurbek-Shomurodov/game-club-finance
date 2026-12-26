@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/service';
 import { handleLinkCommand, type LinkAnswer } from '@/lib/telegram/paymentsBot/link';
 import { answerInPrivate, errorCode, reactInGroup, tellAdminAboutNewServices } from '@/lib/telegram/paymentsBot/notices';
-import { answerPrivateMessage } from '@/lib/telegram/paymentsBot/privateChat';
+import { answerGroupPayments, answerPrivateMessage } from '@/lib/telegram/paymentsBot/privateChat';
 import { migrateGroup, saveBotMessage } from '@/lib/telegram/paymentsBot/save';
 import { paymentsAdminUserId } from '@/lib/telegram/paymentsBot/config';
 import { linkFailedText } from '@/lib/telegram/paymentsBot/texts';
@@ -14,8 +14,9 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
  * docs/runbooks/payments-bot.md). In the groups the bot only reads: it saves
  * the payments that payment services' bots announce there, and links a group to
  * a club on `/start <club>`. It writes only to its admin's private chat, where
- * it also answers `/payments` (`paymentsBot/privateChat.ts`), never to a group:
- * there it only puts 👍 or 👎 on the admin's `/start`.
+ * it also answers `/payments` (`paymentsBot/privateChat.ts`), wherever the
+ * admin wrote it, never to a group: there it only puts 👍 or 👎 on the admin's
+ * `/start` and `/payments`.
  *
  * Telegram resends an update until it gets a 2xx, and holds back the ones after
  * it. Only a service's message or a group's new id that the database could not
@@ -73,6 +74,11 @@ export async function POST(request: Request) {
   }
   if (update.kind === 'link') {
     await answerLinkCommand(supabase, update, deadlineAt);
+    return handled();
+  }
+
+  if (update.kind === 'payments') {
+    await answerGroupPayments(supabase, update, deadlineAt);
     return handled();
   }
 

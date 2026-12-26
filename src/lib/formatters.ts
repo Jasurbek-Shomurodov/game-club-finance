@@ -19,6 +19,9 @@ const TIME_LOCALES: Record<FormatterLocale, string> = {
   en: 'en-US',
 };
 
+/** The clubs' own clock. */
+const CLUB_TIME_ZONE = 'Asia/Tashkent';
+
 // Some browsers ship incomplete Uzbek ICU data and return placeholders such as
 // "M07" instead of a month name. Keep Uzbek month names deterministic.
 const UZBEK_MONTHS = [
@@ -196,7 +199,22 @@ export function formatTime(value: string | Date | null | undefined, locale?: str
  * Use for: moments in Telegram messages, which are written on the server.
  */
 export function formatClubTime(value: Date): string {
-  return dateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(value);
+  return dateTimeFormat('en-GB', { timeZone: CLUB_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(value);
+}
+
+/**
+ * `formatDateTime` on the clubs' own clock, whatever time zone the device is in.
+ * Output: "3 June 2026 · 11:05 AM"
+ * Use for: moments that decide which business day something belongs to.
+ */
+export function formatClubDateTime(value: string | Date | null | undefined, locale?: string): string {
+  const date = parseDateValue(value);
+  if (!date) return '-';
+  const appLocale = resolveFormatterLocale(locale);
+  const timeZone = CLUB_TIME_ZONE;
+  const day = dateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  const time = dateTimeFormat(TIME_LOCALES[appLocale], { timeZone, hour: 'numeric', minute: '2-digit', hour12: appLocale === 'en' }).format(date);
+  return `${formatDateOnly(day, appLocale)} · ${time}`;
 }
 
 /**

@@ -42,6 +42,15 @@ describe('parsePaymentsBotUpdate', () => {
     expect(parse({ text: '/start square' })).toMatchObject({ kind: 'bot' });
   });
 
+  it('reads /payments as it was written', () => {
+    expect(parse({ from: person, text: '/payments@Hoggish_Hisobchi_Bot  1-25 декабря' })).toEqual({
+      kind: 'payments', chatId: -100_500, messageId: 5, telegramUserId: 42, botName: 'hoggish_hisobchi_bot', text: '/payments@Hoggish_Hisobchi_Bot  1-25 декабря',
+    });
+    for (const text of ['/payment', '/paymentsx', 'payments', '/help']) expect(parse({ from: person, text }), text).toBeNull();
+    expect(parse({ from: person, text: '/payments', forward_origin: { type: 'user' } })).toBeNull();
+    expect(parse({ from: person, text: '/payments', edit_date: 9 }, 'edited_message')).toBeNull();
+  });
+
   it('follows a group to its new id, told from either side', () => {
     const moved = { kind: 'migration', oldChatId: -77, newChatId: -100_500 };
     expect(parse({ chat: { id: -77, type: 'group' }, migrate_to_chat_id: -100_500 })).toEqual(moved);

@@ -1,4 +1,5 @@
-import type { CountAnswer, CountRefused } from '@/lib/onlinePaymentsCount';
+import { isDayBeforeRefusal, type CountAnswer, type CountRefused } from '@/lib/onlinePaymentsCount';
+import type { OnlinePaymentsDay, OnlinePaymentsMonth } from '@/lib/usecases/onlinePayments';
 import { mutateFinanceRequest } from '@/lib/supabase/client';
 
 export interface DailyCashDeletionResult {
@@ -47,11 +48,27 @@ export async function requestOnlinePaymentsCount(clubId: string, date: string): 
       signal: AbortSignal.timeout(COUNT_TIMEOUT_MS),
     });
     if (response.ok) return await response.json() as CountAnswer;
-    return { status: response.status === 401 ? 'signed_out' : response.status === 409 ? 'locked' : 'failed' };
+    if (response.status !== 409) return { status: response.status === 401 ? 'signed_out' : 'failed' };
+    const { failure = '', date: dayBefore = '' } = await response.json().catch(() => ({})) as { failure?: string; date?: string };
+    const refused = { status: failure, date: dayBefore };
+    return dayBefore && isDayBeforeRefusal(refused) ? refused : { status: 'locked' };
   } catch {
     return { status: 'failed' };
   }
 }
+
+/** Reads only: nothing is counted and nobody is told. Throws when it cannot be read. */
+async function readOnlinePayments<T>(query: Record<string, string>): Promise<T> {
+  const response = await fetch(`/api/daily-cash/online-payments?${new URLSearchParams(query)}`, { cache: 'no-store', signal: AbortSignal.timeout(COUNT_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`The online payments could not be read (${response.status}).`);
+  return await response.json() as T;
+}
+
+/** The day's online payments as they stand, to look at. */
+export const requestOnlinePaymentsDay = (clubId: string, date: string) => readOnlinePayments<OnlinePaymentsDay>({ clubId, date });
+
+/** The days of the date's month, up to today. */
+export const requestOnlinePaymentsMonth = (clubId: string, date: string) => readOnlinePayments<OnlinePaymentsMonth>({ clubId, date, view: 'month' });
 
 /**
  * Browser call that saves a correction to a daily income entry through

@@ -76,9 +76,9 @@ describe('a Telegram Desktop export', () => {
 
   it('puts payments on the days /payments counts by', () => {
     const [{ payments }] = historyOf(sampleMessages()).senders;
-    expect(historyDays(payments, paymentCalendar(6, { counts: [], saves: [] }))).toEqual([{ date: '2026-12-02', count: 3, total: 457_000 }, { date: '2026-12-03', count: 1, total: 400_000 }]);
+    expect(historyDays(payments, paymentCalendar(6, { counts: [], saves: [] }, new Date('2026-12-26T00:00:00Z')))).toEqual([{ date: '2026-12-02', count: 3, total: 457_000 }, { date: '2026-12-03', count: 1, total: 400_000 }]);
     // Closed at 23:00: what came at 23:30 and at night is the next day's.
-    expect(historyDays(payments, paymentCalendar(6, { counts: [], saves: [{ date: '2026-12-02', created_at: '2026-12-02T18:00:00Z' }] })))
+    expect(historyDays(payments, paymentCalendar(6, { counts: [], saves: [{ date: '2026-12-02', created_at: '2026-12-02T18:00:00Z' }] }, new Date('2026-12-26T00:00:00Z'))))
       .toEqual([{ date: '2026-12-02', count: 1, total: 400_000 }, { date: '2026-12-03', count: 3, total: 457_000 }]);
   });
 });

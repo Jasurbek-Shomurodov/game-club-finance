@@ -58,7 +58,7 @@ async function save(files: readonly ReadFile[]) {
     const startHour = await fetchClubBusinessDayStartHour(db, link.clubId);
     const dates = payments.map(({ paid_at: at }) => serverTodayIso(new Date(at), startHour)).sort();
     const closes = await fetchPaymentDayCloses(db, link.clubId, shiftPaymentDate(dates[0], -CLOSE_REACH_DAYS - 1), shiftPaymentDate(dates.at(-1)!, CLOSE_REACH_DAYS + 1));
-    for (const line of describeDays(payments, paymentCalendar(startHour, closes))) console.log(line);
+    for (const line of describeDays(payments, paymentCalendar(startHour, closes, new Date()))) console.log(line);
     const { saved, alreadySaved, conflicting } = await importHistory(db, chatId, link.serviceId, payments);
     console.log(`  Saved ${saved} new payments; ${alreadySaved} were there already${conflicting > 0 ? `; ${conflicting} are there with other facts or for another club and stay as they are` : ''}.`);
   }

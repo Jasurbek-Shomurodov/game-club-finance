@@ -95,3 +95,65 @@ their account in Settings, saw nothing, and could not tell whether it worked.
   remains), a database error (👎 and "try again"), a payment right after.
 - Docs in the same commit: `docs/runbooks/payments-bot.md`,
   `docs/modules/telegram-report.md`.
+
+## Slice 3: `/payments` written in a payment group
+
+On 26 December the owner wrote `/payments` in the Payme group and got nothing.
+
+- When `TELEGRAM_PAYMENTS_ADMIN_USER_ID` writes `/payments` in a linked payment group, in any
+  form, with or without `@hoggish_hisobchi_bot`, the answer goes to their private chat,
+  exactly as if it had been written there (same function, no copy), wrong words included.
+- Reaction on the command: 👍 when the private answer was delivered, 👎 when it
+  could not be. So here the reaction waits for the answer, within the route's deadline.
+- Still no message in the group, and no figure in it. Anyone else, an anonymous
+  admin, a command for another bot, an edited or forwarded message, and a group
+  that is not linked: silence, as today.
+- Never in the way of saving payments; every failure is logged without text and
+  answered 200.
+- `/help` and other commands in a group stay ignored.
+- Docs: `docs/runbooks/payments-bot.md`, `docs/modules/telegram-report.md`.
+
+## Slice 4 (after slice 3, pushed only after the owner's own yes): the group's admins may ask
+
+The owner, 26 December: "Can admins ask the bot via /payments in that group to see
+how much was it if needed too?"
+
+- In a linked payment group, `/payments` with or without the bot's name, also with a
+  day or period, from a Telegram administrator or the creator of that group
+  (`getChatMember`, asked each time; when it fails, silence), gets a reply in the group.
+- The reply has ONLY that group's own source in that group's own club: number, total, and
+  the period with its moments. Never another source, a sum over sources, a Terminal amount,
+  another club, held payments or flags: people from outside the club, such as a
+  provider's staff, are in these groups. A named club or source other than the group's
+  own gets the short help with periods only. The group decides club and source, never
+  the message.
+- Ordinary members, bots, forwarded and edited messages: silence. An anonymous admin
+  (`sender_chat` is the group itself) is an admin.
+- Different questions are answered right away, one after another. Per group: the same
+  question once in 30 seconds and at most 6 replies a minute, kept so that it also holds
+  between server instances. Beyond that: no reply.
+- The owner's own `/payments` in a group gets the same group reply, and the full answer
+  in the private chat (slice 3).
+- This reply is the only text the bot ever writes in a group.
+- Never in the way of saving payments, as in slices 2 and 3.
+
+## Slice 5 (with slice 4; the owner said yes to both on 26 December): the clubs' staff groups
+
+The owner, 26 December: "I want to add this bot to the groups so in pixel gaming groups
+adming can ask how much for current date? Like /payments".
+
+- The group is the club's own report group, `targetChatId` in `clubChat.ts` (one per club:
+  Square, Algoritm), so no linking command is needed. The staff group both clubs share
+  (`staffChatId`) and the owners' group get no answer. If one chat id is set for two
+  clubs, silence and a log line without the id.
+- `/payments` from a Telegram administrator there: that club's current payment day, each
+  source with number and total, and since when it counts; a day or period too. Only that
+  club; no Terminal amount, held payments or flags. A club without linked payment groups:
+  "no payment groups linked", never 0.
+- Everything else in a staff group is dropped at once: never read as a payment, saved,
+  flagged or logged.
+- Same administrator check, limits and failure rules as slice 4. "Admins and managers"
+  (the owner, 26 December) are the people who are administrators of the Telegram group:
+  the bot knows nobody's role in the app, so a manager is made an administrator there.
+- `/payments 01.12-25.12` in the group: number and total of each source and of all of
+  them, for both end days and those between, each by its closing.

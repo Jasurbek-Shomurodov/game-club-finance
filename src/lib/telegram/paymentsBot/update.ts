@@ -18,18 +18,29 @@ export interface BotMessage {
   text: string | null;
 }
 
-/** `/start square` written in a group by a person, in their own name. */
-export interface LinkCommand {
-  kind: 'link';
+/** A command of this bot's written in a group by a person, in their own name. */
+interface GroupCommand {
   chatId: number;
-  chatTitle: string | null;
   /** The command's own message, for the reaction; null when Telegram gave none. */
   messageId: number | null;
   telegramUserId: number;
   /** The bot the command names ("/start@name"), in lower case; null when it names none. */
   botName: string | null;
+}
+
+/** `/start square`. */
+export interface LinkCommand extends GroupCommand {
+  kind: 'link';
+  chatTitle: string | null;
   /** What follows the command; empty when nothing does. */
   words: string;
+}
+
+/** `/payments`, in any form. */
+export interface GroupPaymentsCommand extends GroupCommand {
+  kind: 'payments';
+  /** The whole message, for the reader of the private chat's commands. */
+  text: string;
 }
 
 /** Telegram gave the group a new id. */
@@ -39,7 +50,7 @@ export interface GroupMigration {
   newChatId: number;
 }
 
-export type PaymentsBotUpdate = BotMessage | LinkCommand | GroupMigration;
+export type PaymentsBotUpdate = BotMessage | LinkCommand | GroupPaymentsCommand | GroupMigration;
 
 const MAX_TITLE_LENGTH = 128;
 /** `payment_services.name` (migration 238). */
@@ -130,15 +141,10 @@ export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | nul
 
   if (edited || from.is_bot !== false || typeof message.text !== 'string') return null;
   if (NOT_OWN_WORDS.some((field) => message[field] !== undefined)) return null;
-  const command = /^\/start(?:@([A-Za-z0-9_]+))?(?: (.*))?$/i.exec(plainCommand(message.text));
-  if (!command) return null;
-  return {
-    kind: 'link',
-    chatId,
-    chatTitle,
-    messageId: positiveId(message.message_id),
-    telegramUserId: senderId,
-    botName: command[1]?.toLowerCase() ?? null,
-    words: commandWords(command[2]),
-  };
+  const match = /^\/(start|payments)(?:@([A-Za-z0-9_]+))?(?: (.*))?$/i.exec(plainCommand(message.text));
+  if (!match) return null;
+  const [, name, botName, words] = match;
+  const command = { chatId, messageId: positiveId(message.message_id), telegramUserId: senderId, botName: botName?.toLowerCase() ?? null };
+  if (name.toLowerCase() === 'payments') return { kind: 'payments', ...command, text: message.text };
+  return { kind: 'link', ...command, chatTitle, words: commandWords(words) };
 }

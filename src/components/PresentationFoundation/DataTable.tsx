@@ -53,6 +53,8 @@ export interface DataTableProps<T> {
   minWidth?: number | string;
   rowClassName?: (row: T, index: number) => string | undefined;
   onRowClick?: (row: T) => void;
+  /** False for a row `onRowClick` has nothing to open for: it is then plain. */
+  canOpenRow?: (row: T) => boolean;
   className?: string;
   /** Accessible name for the scroll region (lets keyboard users scroll wide tables). */
   label?: string;
@@ -134,7 +136,8 @@ export function DataTable<T>({
   stickyHeader = false,
   minWidth = 720,
   rowClassName,
-  onRowClick,
+  onRowClick: openRow,
+  canOpenRow,
   className,
   bare = false,
   dense = false,
@@ -160,6 +163,7 @@ export function DataTable<T>({
 
   const renderRow = (row: T, index: number, presence?: Presence) => {
     const rowKey = keyExtractor(row);
+    const onRowClick = canOpenRow?.(row) === false ? undefined : openRow;
     // A row folding away takes its panel with it at once.
     const expanded = presence !== 'exit' && renderExpanded && isExpanded?.(row) ? renderExpanded(row) : null;
     const main = (

@@ -31,7 +31,7 @@ function onlinePaymentTotals(rows: Array<Record<string, unknown>>, { p_from: fro
 
 /**
  * Just enough of supabase-js for the owner bot: from().select().eq()…order()
- * then range(), in() or maybeSingle(), filtered by the eq()/is()/not is null
+ * then range(), in(), maybeSingle() or nothing, filtered by the eq()/is()/not is null
  * columns and the gte()/lte()/lt() bounds, and rpc(). The payments' totals
  * (`get_online_payment_totals`) are added up from the `monitored_payments` rows.
  */
@@ -64,6 +64,8 @@ export function fakeSupabase({
         lt(column: string, value: unknown) { bounds[column] = { ...bounds[column], lt: value }; return builder; },
         gte(column: string, value: unknown) { bounds[column] = { ...bounds[column], gte: value }; return builder; },
         lte(column: string, value: unknown) { bounds[column] = { ...bounds[column], lte: value }; return builder; },
+        /** A query awaited as it is, without range(). */
+        then: (resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) => Promise.resolve(fail ? { data: null, error: fail } : { data: rows(), error: null }).then(resolve, reject),
         /** The last call of its query. */
         in: (column: string, values: unknown[]) => Promise.resolve(fail ? { data: null, error: fail } : { data: rows().filter((row) => values.includes(row[column])), error: null }),
         range: (from: number, to: number) => Promise.resolve(fail ? { data: null, error: fail } : { data: rows().slice(from, to + 1), error: null }),

@@ -101,6 +101,13 @@ export async function fetchPaymentGroupSource(db: OnlinePaymentsDb, chatId: numb
   return group?.service_id ? { clubId: group.club_id, source: group.source, serviceId: Number(group.service_id) } : null;
 }
 
+/** Whether the group is linked to a club, its bot known or still awaited. */
+export async function fetchIsPaymentGroupLinked(db: OnlinePaymentsDb, chatId: number): Promise<boolean> {
+  const { data, error } = await db.from('payment_groups').select('telegram_chat_id').eq('telegram_chat_id', chatId).maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
 /** When the first payment ever counted for the club under this label was made, or null. */
 export async function fetchFirstPaymentAt(db: OnlinePaymentsDb, clubId: string, source: string): Promise<string | null> {
   const { data, error } = await db.from('monitored_payments')
@@ -111,6 +118,30 @@ export async function fetchFirstPaymentAt(db: OnlinePaymentsDb, clubId: string, 
     .range(0, 0);
   if (error) throw error;
   return (data as Array<{ paid_at: string }> | null)?.[0]?.paid_at ?? null;
+}
+
+/** One payment that counts for the club, for showing only. */
+export interface CountedPayment {
+  paid_at: string;
+  source: string;
+  amount: number;
+  payment_id: string;
+}
+
+/**
+ * The payments `fetchOnlinePaymentTotals` adds up in this range, newest first.
+ * With a signed-in user's client, row security gives them to the club's owners
+ * only (`monitored_payments_owner_read`, 238).
+ */
+export async function fetchCountedPayments(db: OnlinePaymentsDb, clubId: string, range: InstantRange): Promise<CountedPayment[]> {
+  const rows = await allRows<Omit<CountedPayment, 'amount'> & { amount: number | string }>(() => db.from('monitored_payments')
+    .select('paid_at,source,amount,payment_id')
+    .eq('club_id', clubId)
+    .gte('paid_at', range.start.toISOString())
+    .lt('paid_at', range.end.toISOString())
+    .order('paid_at', { ascending: false })
+    .order('id'));
+  return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
 }
 
 /** The range's held payments of the groups linked to the club, or, with `clubId` null, of groups linked to none. */

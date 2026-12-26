@@ -313,18 +313,20 @@ async function getInventoryProductRows(supabase: SupabaseClient, clubId: string)
  * The report date's online payments (migration 238), of the club and of the
  * groups no club is linked to; undefined when there are none. For checking
  * only: no figure uses them. A failure, a database before 238 included,
- * leaves the lines out; it never fails or holds the report.
+ * leaves the lines out; it never fails or holds the report. A date not closed
+ * at `now` that can still be has its payments up to that moment.
  */
 export async function getOnlinePaymentsOfDay(
   supabase: SupabaseClient,
   clubId: string,
   businessDate: string,
   startHour: Promise<number | null>,
+  now: Date,
 ): Promise<{ club: OnlinePayments; unlinked: OnlinePayments | null } | undefined> {
   try {
     const hour = await startHour;
     if (hour === null) return undefined;
-    const options = { ranges: [{ from: businessDate, to: businessDate }], startHour: hour };
+    const options = { ranges: [{ from: businessDate, to: businessDate }], startHour: hour, now };
     const [club, unlinked] = await Promise.all([
       loadOnlinePayments(supabase, clubId, options),
       loadUnlinkedOnlinePayments(supabase, [clubId], options),
@@ -433,7 +435,7 @@ export async function loadDailyFinanceReportReads(
     getCollectedDayDates(supabase, clubId, monthStart, businessDate),
     getSalaryMonthPayments(supabase, clubId, businessDate),
     getLiveStockValueProducts(supabase, clubId),
-    getOnlinePaymentsOfDay(supabase, clubId, businessDate, businessDayStartHourPromise),
+    getOnlinePaymentsOfDay(supabase, clubId, businessDate, businessDayStartHourPromise, now),
   ]);
 
   const firstError = [

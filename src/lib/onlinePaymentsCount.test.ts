@@ -243,8 +243,8 @@ describe('a count in the form', () => {
   it('stays in use when it cannot be counted again, and the next Save goes on with it', () => {
     const now = 1_001 + COUNT_MAX_AGE_MS;
     const kept = { ...count, receivedAt: now };
-    expect(checkRecount(650_000, count, null, now)).toEqual({ kind: 'failed', reason: 'failed', count: kept });
-    expect(checkRecount(650_000, count, null, now, 'signed_out')).toMatchObject({ kind: 'failed', reason: 'signed_out' });
+    expect(checkRecount(650_000, count, null, now)).toEqual({ kind: 'failed', refused: { status: 'failed' }, count: kept });
+    expect(checkRecount(650_000, count, null, now, { status: 'signed_out' })).toMatchObject({ kind: 'failed', refused: { status: 'signed_out' } });
     expect(isOldCount(kept, now + 60_000)).toBe(false);
   });
 

@@ -129,7 +129,7 @@ export function useOnlinePaymentsCount({ clubId, date, terminal, fill }: Options
     if (!isOldCount(current, Date.now())) return { kind: 'ready', count: current };
     const { stale, answer } = await take();
     if (stale) return null;
-    const result = checkRecount(terminal, current, toUse(answer), Date.now(), answer.status === 'signed_out' || answer.status === 'locked' ? answer.status : 'failed');
+    const result = checkRecount(terminal, current, toUse(answer), Date.now(), 'flags' in answer ? undefined : answer);
     if (result.kind === 'ready' || result.kind === 'failed') setHeld(result.count);
     if (result.kind === 'typed_over') {
       drop();

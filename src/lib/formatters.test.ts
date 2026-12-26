@@ -18,6 +18,7 @@ import {
   formatDatePickerValue,
   formatDateRange,
   formatDateShort,
+  formatClubDateTime,
   formatDateTime,
   formatDayMonthShort,
   formatDecimalInput,
@@ -35,6 +36,16 @@ import {
 
 beforeEach(() => {
   setFormatterLocale('en');
+});
+
+describe('formatClubDateTime', () => {
+  it('shows the moment on the clubs\' clock in each language, whatever the device\'s time zone', () => {
+    // 01:05 on the 26th in Tashkent.
+    expect(formatClubDateTime('2026-12-25T20:05:00Z', 'en')).toBe('26 December 2026 · 1:05 AM');
+    expect(formatClubDateTime(new Date('2026-12-25T20:05:00Z'), 'ru')).toBe('26 декабря 2026 · 1:05');
+    expect(formatClubDateTime('2026-12-25T20:05:00Z', 'uz')).toBe('26 dekabr 2026 · 1:05');
+    expect(formatClubDateTime(null)).toBe('-');
+  });
 });
 
 describe('formatDateTime', () => {

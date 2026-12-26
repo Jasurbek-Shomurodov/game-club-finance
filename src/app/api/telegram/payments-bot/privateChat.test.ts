@@ -165,7 +165,7 @@ describe('the payments bot in its admin\'s private chat', () => {
     expect([answers(), fake.rpcCalls, fake.reads]).toEqual([[], [], []]);
   });
 
-  it('never writes to a group, whatever its admin writes there', async () => {
+  it('never writes to a group, whatever its admin writes in one that is not linked', async () => {
     const fake = database();
     for (const text of ['/payments', `/payments@${BOT}`, '/help', '/link ABCD2345', 'привет']) expect(await call(direct(text, { chat: GROUP }))).toBe(200);
     expect([answers(), fake.rpcCalls, reactions.taken()]).toEqual([[], [], []]);

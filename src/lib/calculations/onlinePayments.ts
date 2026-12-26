@@ -60,6 +60,29 @@ export function addPaymentTotals(totals: readonly PaymentTotals[]): PaymentTotal
 }
 
 /**
+ * Why a source's day has the payments it has. Without payments a day has no
+ * data, never 0: `never` when the source has none at all, `before` when its
+ * first one was made on a later day, else `none`. `partial`: its first payment
+ * ever is of this day, so earlier ones of the day may be missing.
+ */
+export type PaymentDataState = 'whole' | 'partial' | 'none' | 'before' | 'never';
+
+export function paymentDataState({ count, firstDate }: { count: number; firstDate: string | null }, date: string): PaymentDataState {
+  if (count > 0) return firstDate === date ? 'partial' : 'whole';
+  if (firstDate === null) return 'never';
+  return firstDate > date ? 'before' : 'none';
+}
+
+/**
+ * A day's saved Terminal amount minus its online payments, in whole UZS as the
+ * count fills Terminal. Null when there is nothing to compare: no entry, or no
+ * online data.
+ */
+export function terminalDifference(terminal: number | null, { count, total }: PaymentTotals): number | null {
+  return terminal === null || count === 0 ? null : terminal - Math.round(total);
+}
+
+/**
  * One service's numbers in the groups where it sends more than one, in order;
  * usually none. A second number in a club's group may be another club's, so
  * the total is shown with a warning.

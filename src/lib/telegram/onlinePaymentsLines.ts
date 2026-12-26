@@ -29,7 +29,12 @@ export function momentText(moment: Date, date: string): string {
 /** Where a day that is over ended: "по 23:40", or why it is only its cutoff. */
 export function dayEndText({ at, kind }: DayClose, date: string): string {
   if (kind === 'closed') return `по ${momentText(at, date)}`;
-  return `по ${formatClubTime(at)}, ${kind === 'open' ? 'закрытия нет' : 'закрыто позже'}`;
+  return `по ${formatClubTime(at)}, ${kind === 'later' ? 'закрыто позже' : 'закрытия нет'}`;
+}
+
+/** Since when the current day counts: "с закрытия 25 декабря в 23:40", or the bare moment when nothing tells when the day before it was closed. */
+export function daySinceText({ at, kind }: DayClose, { dayBefore, today }: { dayBefore: string; today: string }): string {
+  return kind === 'closed' ? `с закрытия ${noticeDate(dayBefore)} в ${momentText(at, dayBefore)}` : `с ${momentText(at, today)}`;
 }
 
 /** One service: "🔵 Click: 470 000 UZS (3 платежа)". Without payments it has no data, never 0. */
@@ -72,8 +77,8 @@ function totalLine(club: OnlinePayments): { full: string; short: string } | null
   const all = dayTotal(club.services);
   if (all.count === 0) return null;
   const close = club.closes.at(DAY);
-  // Only when the day has no close to go by: the total is up to its cutoff, and may still change.
-  const until = close && close.kind !== 'closed' ? `по ${formatClubTime(close.at)}, ${close.kind === 'open' ? 'день не закрыт' : 'закрыто позже'}` : 'за день';
+  // Only when the day has no close to go by: the total is up to its cutoff, or to the report's own moment while the day can still be closed, and may change.
+  const until = close && close.kind !== 'closed' ? `по ${formatClubTime(close.at)}, ${close.kind === 'later' ? 'закрыто позже' : 'день не закрыт'}` : 'за день';
   const short = `📲 Онлайн-оплаты ${until}: ${sum(all.total)}`;
   const parts = club.services.map(({ name, totals: [day] }) => (day.count > 0 ? `${name} ${formatCurrency(day.total)}` : `${name}: нет данных`));
   return { full: `${short} (${parts.join(', ')})`, short };

@@ -43,7 +43,7 @@ function totalsLines(services: readonly ServicePayments[], range: BusinessDateRa
 }
 
 function dayLine({ date, close, count, total }: PeriodDay, range: BusinessDateRange, now: Date): string {
-  const end = close.at <= now && close.kind !== 'closed' ? ` (${dayEndText(close, date)})` : '';
+  const end = close.at <= now && (close.kind === 'open' || close.kind === 'later') ? ` (${dayEndText(close, date)})` : '';
   return `📅 ${dayName(date, range)}: ${count > 0 ? `${sum(total)} (${paymentsCount(count)})` : 'нет данных'}${end}`;
 }
 
@@ -54,15 +54,16 @@ function unclosedLine({ unclosed, startTime }: PaymentsPeriod, range: BusinessDa
   return `⏱ До ${startTime}, не по закрытию: ${which}`;
 }
 
-function clubBlock({ club, read }: ClubPeriod, withDays: boolean, now: Date): string {
+/** `ownDates`: the clubs are on different dates, so each says which ones are its own. */
+function clubBlock({ club, read }: ClubPeriod, withDays: boolean, ownDates: boolean, now: Date): string {
   if (!read) return paymentsUnavailableText(club);
   const { range, period } = read;
-  const { payments, start, end, days } = period;
+  const { payments, start, end, days, waitingFor } = period;
   const listed = withDays ? days : [];
   return lines(
-    `🏢 ${club}`,
+    `🏢 ${club}${ownDates ? ` · ${formatPeriodName(range.from, range.to, 'ru')}` : ''}`,
     ...totalsLines(payments.services, range),
-    `🕓 С ${momentName(start, range)}, ${end > now ? 'до этой минуты' : `до ${momentName(end, range)}`}`,
+    start >= now ? `⏳ Этот день здесь ещё не начался${waitingFor ? `: ${dayName(waitingFor, range)} не закрыто` : ''}` : `🕓 С ${momentName(start, range)}, ${end >= now ? 'до этой минуты' : `до ${momentName(end, range)}`}`,
     listed.length === 0 && unclosedLine(period, range),
     ...listed.map((day) => dayLine(day, range, now)),
     ...newServiceLines(payments, 0),
@@ -71,20 +72,25 @@ function clubBlock({ club, read }: ClubPeriod, withDays: boolean, now: Date): st
   );
 }
 
+const readClubs = (clubs: readonly ClubPeriod[]) => clubs.flatMap((item) => (item.read ? [item.read] : []));
+const onDifferentDates = (clubs: readonly ClubPeriod[]) => new Set(readClubs(clubs).map(({ range }) => `${range.from} ${range.to}`)).size > 1;
+
 function togetherBlock(clubs: readonly ClubPeriod[]): string {
-  const read = clubs.flatMap((item) => (item.read ? [item.read] : []));
+  const read = readClubs(clubs);
   if (read.length < clubs.length) return NOT_ALL_CLUBS;
+  if (onDifferentDates(clubs)) return OTHER_DAYS;
   const [{ range }] = read;
-  if (read.some((item) => item.range.from !== range.from || item.range.to !== range.to)) return OTHER_DAYS;
   return lines(`🧮 Все клубы (${clubs.length})`, ...totalsLines(togetherBySource(read.map(({ period }) => period.payments)), range));
 }
 
-/** `range` is the period's name when the clubs' own dates differ. */
-export function periodPaymentsText(clubs: readonly ClubPeriod[], range: BusinessDateRange, now: Date): string {
+/** The clubs' own dates name the period, unless they differ: then each club names its own. `asked` names it when no club could be read. */
+export function periodPaymentsText(clubs: readonly ClubPeriod[], asked: BusinessDateRange, now: Date): string {
+  const ownDates = onDifferentDates(clubs);
+  const range = readClubs(clubs)[0]?.range ?? asked;
   const build = (withDays: boolean) => [
-    `📲 Онлайн-оплаты · ${formatPeriodName(range.from, range.to, 'ru')}`,
+    `📲 Онлайн-оплаты${ownDates ? '' : ` · ${formatPeriodName(range.from, range.to, 'ru')}`}`,
     clubs.length > 1 && togetherBlock(clubs),
-    ...clubs.map((club) => clubBlock(club, withDays, now)),
+    ...clubs.map((club) => clubBlock(club, withDays, ownDates, now)),
     FOR_CHECKING,
   ].filter(Boolean).join('\n\n');
   const full = build(true);

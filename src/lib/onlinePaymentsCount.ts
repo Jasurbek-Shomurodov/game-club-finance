@@ -42,10 +42,16 @@ export interface NothingCounted extends NotCounted {
 
 export type CountAnswer = CountedPayments | NothingCounted;
 
-/** Not counted: the session ended, the entry may not be changed any more, or it went wrong. */
-export interface CountRefused {
-  status: 'signed_out' | 'locked' | 'failed';
-}
+/** Why the day before this one comes first: it is not closed yet, or it was entered after this one and only its own count tells where it ends. */
+export type DayBeforeReason = 'day_before_open' | 'day_before_unclear';
+
+/** Not counted: the session ended, the entry may not be changed any more, it went wrong, or another day (`date`) comes first. */
+export type CountRefused = { status: 'signed_out' | 'locked' | 'failed' } | { status: DayBeforeReason; date: string };
+
+/** Refused because of the day before, which it names. */
+export const isDayBeforeRefusal = (refused: { status: string }): refused is Extract<CountRefused, { date: string }> => (
+  refused.status === 'day_before_open' || refused.status === 'day_before_unclear'
+);
 
 /** A count the form uses, for the club and date it was made for. */
 export interface CountInUse extends CountedPayments {
@@ -142,7 +148,7 @@ export type SaveCheck =
   /** The same, but the amount was typed over and does not hold the earlier total: saved as typed, without a count. */
   | { kind: 'typed_over' }
   /** Too old, and it could not be counted again: the next Save goes on with the count there is. */
-  | { kind: 'failed'; reason: CountRefused['status']; count: CountInUse }
+  | { kind: 'failed'; refused: CountRefused; count: CountInUse }
   /** The database refused the count, and Terminal still holds its money: nothing is saved without a new count or an amount typed by hand. */
   | { kind: 'refused' };
 
@@ -153,8 +159,8 @@ export type SaveCheck =
  * payments to the next day as well. It counts as fresh again, so the person is
  * not held up by a second failure.
  */
-export function checkRecount(terminal: number, before: CountInUse, again: CountInUse | null, now: number, reason: CountRefused['status'] = 'failed'): SaveCheck {
-  if (!again) return { kind: 'failed', reason, count: { ...before, receivedAt: now } };
+export function checkRecount(terminal: number, before: CountInUse, again: CountInUse | null, now: number, refused: CountRefused = { status: 'failed' }): SaveCheck {
+  if (!again) return { kind: 'failed', refused, count: { ...before, receivedAt: now } };
   if (again.total === before.total) return { kind: 'ready', count: again };
   const amount = withOnlinePayments(terminal, onlinePartInTerminal(terminal, before.total, 'none'), again.total);
   return amount === null ? { kind: 'typed_over' } : { kind: 'changed', count: again, amount };

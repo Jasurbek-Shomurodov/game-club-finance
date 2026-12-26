@@ -1,13 +1,14 @@
 import { HeadingSkeleton, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { DailyCashMonthGlanceSkeleton } from './DailyCashMonthGlance';
+import { OnlinePaymentsCardSkeleton } from './OnlinePaymentsCard';
 
 /**
  * Daily cash while the day loads, in one column like the page: the entry form
  * (date line, a row of amount fields with Terminal's button under it, a one-line comment, the total beside
- * the buttons), the day's summary tiles in a row, then the month at a glance.
+ * the buttons), the day's summary tiles in a row, its online payments, then the month at a glance.
  * Keep it in step with DailyCashPage.
  */
-export function DailyCashSkeleton({ showSummary = true, showMonth = true }: { showSummary?: boolean; showMonth?: boolean }) {
+export function DailyCashSkeleton({ showSummary = true, showOnlinePayments = true, showMonth = true }: { showSummary?: boolean; showOnlinePayments?: boolean; showMonth?: boolean }) {
   return (
     <div className="space-y-4" aria-hidden="true">
       <SkeletonCard>
@@ -45,6 +46,7 @@ export function DailyCashSkeleton({ showSummary = true, showMonth = true }: { sh
           </div>
         </SkeletonCard>
       )}
+      {showOnlinePayments && <OnlinePaymentsCardSkeleton />}
       {showMonth && <DailyCashMonthGlanceSkeleton />}
     </div>
   );

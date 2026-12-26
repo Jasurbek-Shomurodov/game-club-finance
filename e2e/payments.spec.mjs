@@ -1,11 +1,12 @@
-// The Count button on Daily Cash (docs/plans/click-payments-bot.md, slice 2), in a browser on the fixed fixture: E2E
+// The Count button and the online payments card on Daily Cash (docs/plans/click-payments-bot.md, slice 2, and
+// docs/plans/daily-cash-online-payments.md), in a browser on the fixed fixture: E2E
 // Arcade has a linked payments group with 616 000 today and 300 000 yesterday, and a daily cash entry for today only.
 // The payments are saved by the database functions the real webhook calls; no Telegram is involved: the test server
 // has no bot token and may connect to this machine only (e2e/no-network.mjs).
 import { test, expect } from '@playwright/test';
 import { resetDatabase, restAs, uzs } from './helpers.mjs';
 import { clubs, dailyCash, paymentArguments, today, yesterday } from './fixture.mjs';
-import { accounts, serviceKey, supabaseUrl } from './settings.mjs';
+import { accounts, serviceKey, storageStatePath, supabaseUrl } from './settings.mjs';
 
 test.beforeEach(async () => { await resetDatabase(); });
 
@@ -372,4 +373,200 @@ test('CASH-R58 after a refused count the person can save a figure of their own',
   await openDay(page, 700_000);
   await countButton(page).click();
   await expect(page.getByText(`Click: ${uzs(700_000)} UZS (3 payments)`)).toBeVisible();
+});
+
+const card = page => page.getByRole('region', { name: 'Online payments', exact: true });
+const shown = async locator => (await locator.innerText()).replace(/\s+/g, ' ');
+/** The card's figure under this label, without the digits still rolling. */
+const tile = (page, label) => card(page).locator('.micro-label', { hasText: new RegExp(`^${label}$`) }).locator('xpath=../following-sibling::p[1]');
+const noCountsAndNoMessages = async () => {
+  expect(await (await service('payment_day_counts?select=id')).json()).toEqual([]);
+  expect(await (await service('payment_day_messages?select=id')).json()).toEqual([]);
+};
+
+test('CASH-R61 CASH-R63 CASH-R65 the day is seen without counting it, and what is typed stays', async ({ page }) => {
+  await openDay(page);
+  await expect(tile(page, 'Total')).toContainText(uzs(616_000));
+  await expect(tile(page, 'Click')).toContainText(uzs(616_000));
+  const difference = dailyCash.arcade.terminal_income - 616_000;
+  await expect(card(page)).toContainText(`Terminal is ${uzs(Math.abs(difference))} UZS ${difference > 0 ? 'more' : 'less'} than the online payments.`);
+
+  // Unsaved input is neither compared nor lost when the payments are read again.
+  await terminal(page).fill('5000');
+  await pay('e2epay0004', 84_000);
+  await card(page).getByRole('button', { name: 'Refresh online payments' }).click();
+  await expect(tile(page, 'Total')).toContainText(uzs(700_000));
+  await expect(terminal(page)).toHaveValue(uzs(5_000));
+  await expect(tile(page, 'Terminal in the saved entry')).toContainText(uzs(dailyCash.arcade.terminal_income));
+  // A failed read says so in the card alone, and the form saves.
+  await page.route('**/api/daily-cash/online-payments?**', route => route.fulfill({ status: 500, json: { failure: 'failed' } }), { times: 1 });
+  await card(page).getByRole('button', { name: 'Refresh online payments' }).click();
+  await expect(card(page)).toContainText('Could not load the online payments. The form works without them.');
+  await expect(terminal(page)).toHaveValue(uzs(5_000));
+  await noCountsAndNoMessages();
+  await save(page);
+  await expect(card(page)).toContainText(`Terminal is ${uzs(695_000)} UZS less than the online payments.`);
+});
+
+test('CASH-R62 CASH-R66 the owner opens the payments behind the total, and a late answer for another day is dropped', async ({ page }) => {
+  // Its entry is moved to an earlier day, so today is still open.
+  await moveTodaysEntry();
+  // Yesterday was closed at its last second: until noon it would otherwise still take today's payments (CASH-R60).
+  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: yesterday, cash_income: 0, terminal_income: 0, card_income: 0, playstation_income: 0, created_at: at(yesterday, '23:59:59') })).ok).toBe(true);
+  await page.goto('/daily-cash');
+  await expect(card(page)).toContainText('Still open');
+  await card(page).getByRole('button', { name: 'Payments', exact: true }).click();
+  const list = page.getByRole('dialog', { name: /^Online payments, / });
+  await expect(list.getByRole('row')).toHaveCount(3);
+  await expect(list).toContainText(uzs(616_000));
+  expect(await shown(list)).toContain('e2epay');
+  expect(await shown(list)).not.toContain('have changed');
+  await list.getByRole('button', { name: 'Close' }).click();
+
+  // Yesterday's answer waits while the form goes back to today.
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route(`**/api/daily-cash/online-payments?*date=${yesterday}*`, async route => { await held; await route.continue(); }, { times: 1 });
+  const late = page.waitForResponse(`**/api/daily-cash/online-payments?*date=${yesterday}*`);
+  await openYesterday(page);
+  await expect(terminal(page)).toHaveValue('');
+  await expect(card(page).getByRole('status')).toBeVisible();
+  await page.getByRole('button', { name: 'Date', exact: true }).click();
+  const calendar = page.getByRole('dialog', { name: 'Select date' });
+  if (yesterday.slice(0, 7) !== today.slice(0, 7)) await calendar.getByRole('button', { name: 'Next month' }).click();
+  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(today)), exact: true }).click();
+  await expect(tile(page, 'Total so far')).toContainText(uzs(616_000));
+  answer();
+  await late.catch(() => null);
+  await page.waitForTimeout(300);
+  await expect(tile(page, 'Total so far')).toContainText(uzs(616_000));
+});
+
+test('CASH-R64 CASH-R67 the month by day opens a day in the form, asking first when something is typed', async ({ page }) => {
+  await openDay(page);
+  await openYesterday(page);
+  // Nobody entered yesterday, and its payment is the first one ever.
+  await expect(tile(page, 'Total')).toContainText(uzs(300_000));
+  await expect(card(page)).toContainText('Nothing tells when this day was closed');
+  await expect(card(page)).toContainText('Click: the first payment ever is of this day');
+  await expect(card(page)).not.toContainText('Terminal in the saved entry');
+  // The day before has no data, which is not 0.
+  const month = page.getByRole('dialog', { name: 'Online payments by day' });
+  await terminal(page).fill('5000');
+  await card(page).getByRole('button', { name: 'By day' }).click();
+  const row = month.getByRole('row').filter({ hasText: uzs(300_000) }).filter({ hasText: 'No entry' });
+  await expect(row).toHaveCount(1);
+  // Today is closed, so the list may begin with tomorrow, which opens nothing.
+  const other = month.getByRole('row').filter({ hasText: 'No data' }).filter({ hasNotText: 'From the closing' }).first();
+  if (Number(yesterday.slice(8, 10)) > 1) {
+    await other.click();
+    const discard = page.getByRole('dialog').filter({ hasText: 'Discard' });
+    await expect(discard).toBeVisible();
+    await expect(month).toBeHidden();
+    await discard.getByRole('button', { name: 'Cancel' }).click();
+    await expect(terminal(page)).toHaveValue(uzs(5_000));
+    await card(page).getByRole('button', { name: 'By day' }).click();
+    await other.click();
+    await discard.getByRole('button', { name: /Discard/ }).click();
+    await expect(tile(page, 'Total')).toContainText('No data');
+    await expect(card(page)).toContainText('Data only from');
+  }
+  await noCountsAndNoMessages();
+});
+
+test('CASH-R68 once today is closed, what is paid next counts for tomorrow, and the card and the month say so', async ({ page }) => {
+  // The fixture's entry closed today when it was saved, a moment ago.
+  await openDay(page);
+  await expect(card(page)).toContainText('No payments since the closing');
+  const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+  const named = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(tomorrow));
+  const now = { ...paymentArguments({ id: 'e2epay0009', date: today, amount: 84_000 }, 9), p_paid_at: new Date().toISOString() };
+  expect(await (await service('rpc/payments_bot_save', { method: 'POST', body: JSON.stringify(now) })).json()).toBe('saved');
+  await card(page).getByRole('button', { name: 'Refresh online payments' }).click();
+  await expect(card(page)).toContainText(`${uzs(84_000)} UZS, 1 payment. They count for ${named}.`);
+  await expect(tile(page, 'Total')).toContainText(uzs(616_000));
+
+  await card(page).getByRole('button', { name: 'By day' }).click();
+  const month = page.getByRole('dialog', { name: 'Online payments by day' });
+  await expect(month.getByRole('row').filter({ hasText: uzs(616_000) })).not.toHaveCount(0);
+  const next = month.getByRole('row').filter({ hasText: 'From the closing of the day before' });
+  if (tomorrow.slice(0, 7) !== today.slice(0, 7)) {
+    await expect(next).toHaveCount(0);
+  } else {
+    await expect(next).toContainText(uzs(84_000));
+    await next.click();
+    await expect(month).toBeVisible();
+  }
+  await noCountsAndNoMessages();
+});
+
+/** The club's day begins at this very hour, so yesterday passed its cutoff less than an hour ago; today's entry is moved to an earlier day. */
+const yesterdayStillOpen = async () => {
+  const hour = new Date(Date.now() + 5 * 3_600_000).getUTCHours();
+  expect((await service(`clubs?id=eq.${clubs.arcade.id}`, { method: 'PATCH', body: JSON.stringify({ business_day_start_hour: hour }) })).ok).toBe(true);
+  await moveTodaysEntry();
+  return hour;
+};
+const moveTodaysEntry = async () => {
+  const earlier = new Date(Date.parse(today) - 5 * 86_400_000).toISOString().slice(0, 10);
+  expect((await restAs(accounts.owner, 'PATCH', `daily_cash_entries?club_id=eq.${clubs.arcade.id}&date=eq.${today}`, { date: earlier })).ok).toBe(true);
+};
+
+test('CASH-R69 today is not counted while yesterday is not closed, and the form opens yesterday, whose payments run up to now', async ({ page }) => {
+  const hour = await yesterdayStillOpen();
+  const now = { ...paymentArguments({ id: 'e2epay0009', date: today, amount: 84_000 }, 9), p_paid_at: new Date(Date.now() - 1_000).toISOString() };
+  expect(await (await service('rpc/payments_bot_save', { method: 'POST', body: JSON.stringify(now) })).json()).toBe('saved');
+  // Both of today's at 00:00 and the last one; yesterday's own at 00:00 too when the day begins at midnight.
+  const total = 616_000 + 84_000 + (hour === 0 ? 300_000 : 0);
+  const named = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(yesterday));
+
+  await page.goto('/daily-cash');
+  await expect(card(page)).toContainText(`${named} is not closed yet, so new payments still count for it.`);
+  await expect(card(page)).not.toContainText('Still open');
+  await terminal(page).fill('5000');
+  await countButton(page).click();
+  await expect(page.getByText(`Close ${named} first: it has no entry yet`)).toBeVisible();
+  await expect(terminal(page)).toHaveValue(uzs(5_000));
+  expect(await (await service('payment_day_counts?select=id')).json()).toEqual([]);
+  // Only the entry that was moved above has one.
+  expect(await (await service('payment_day_messages?select=kind')).json()).toEqual([{ kind: 'edit' }]);
+
+  // The button opens that date, after the calendar's question about what was typed.
+  const discard = page.getByRole('dialog').filter({ hasText: 'Discard' });
+  const openIt = page.getByRole('button', { name: `Open ${named}` });
+  await openIt.first().click();
+  await discard.getByRole('button', { name: 'Cancel' }).click();
+  await expect(terminal(page)).toHaveValue(uzs(5_000));
+  await openIt.first().click();
+  await discard.getByRole('button', { name: /Discard/ }).click();
+  await expect(tile(page, 'Total so far')).toContainText(uzs(total));
+  await expect(terminal(page)).toHaveValue('');
+  await countButton(page).click();
+  await expect(terminal(page)).toHaveValue(uzs(total));
+  await save(page, 'Entry saved.');
+  expect(await savedCounts()).toMatchObject([{ date: yesterday, total }]);
+
+  // Closed: today can be counted, and has nothing yet.
+  await page.goto('/daily-cash');
+  await countButton(page).click();
+  await expect(page.getByText('No online payments for this day. The amount was not changed.')).toBeVisible();
+});
+
+test('CASH-R69 saving by hand is not held up by the day before', async ({ page }) => {
+  await yesterdayStillOpen();
+  await page.goto('/daily-cash');
+  await terminal(page).fill('5000');
+  await save(page, 'Entry saved.');
+  expect(await savedEntry()).toEqual({ terminal_income: 5_000, payment_count_id: null });
+});
+
+test.describe('as an admin', () => {
+  test.use({ storageState: storageStatePath('admin') });
+
+  test('CASH-R62 CASH-R66 the card has totals and no payments, whose rows the database does not give either', async ({ page }) => {
+    await openDay(page);
+    await expect(tile(page, 'Total')).toContainText(uzs(616_000));
+    await expect(card(page).getByRole('button', { name: 'Payments', exact: true })).toHaveCount(0);
+    expect(await (await restAs(accounts.admin, 'GET', `monitored_payments?club_id=eq.${clubs.arcade.id}&select=payment_id`)).json()).toEqual([]);
+  });
 });

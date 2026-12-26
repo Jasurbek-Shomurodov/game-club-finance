@@ -10,6 +10,8 @@ import {
   FEATURE_DEFINITIONS,
   canReadFinancialTotals,
   canReadStockCounts,
+  canSeeDailyCashMonth,
+  canSeeDailyOnlinePayments,
   defaultPathForAccess,
   featureAccessForMembership,
   featureForPath,
@@ -147,6 +149,17 @@ describe('canReadStockCounts', () => {
     }
     expect(canReadStockCounts('owner', null)).toBe(true);
     expect(canReadStockCounts('admin', null)).toBe(true);
+  });
+});
+
+describe('the online payments on Daily Cash', () => {
+  it('are for owners and for admins with the page, never for a viewer', () => {
+    expect([canSeeDailyOnlinePayments('owner', []), canSeeDailyOnlinePayments('admin', null), canSeeDailyOnlinePayments('admin', ['daily_cash'])]).toEqual([true, true, true]);
+    expect([canSeeDailyOnlinePayments('admin', ['reports']), canSeeDailyOnlinePayments('viewer', ['daily_cash'])]).toEqual([false, false]);
+  });
+
+  it('show their month to who may read reports', () => {
+    expect([canSeeDailyCashMonth('owner', []), canSeeDailyCashMonth('admin', ['daily_cash', 'reports']), canSeeDailyCashMonth('admin', ['daily_cash'])]).toEqual([true, true, false]);
   });
 });
 

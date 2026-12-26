@@ -146,6 +146,16 @@ export function canReadFinancialTotals(role: UserRole, explicitAccess: unknown):
   return (['dashboard', 'reports', 'owner_profit'] as const).some((key) => canAccessFeature(role, explicitAccess, key));
 }
 
+/** Who counts a day's online payments and sees them on Daily Cash: only owners and admins write an entry (014), whatever pages a viewer was given. */
+export function canSeeDailyOnlinePayments(role: UserRole, explicitAccess: unknown): boolean {
+  return (role === 'owner' || role === 'admin') && canAccessFeature(role, explicitAccess, 'daily_cash');
+}
+
+/** Month totals on Daily Cash are report figures. */
+export function canSeeDailyCashMonth(role: UserRole, explicitAccess: unknown): boolean {
+  return role === 'owner' || canAccessFeature(role, explicitAccess, 'reports');
+}
+
 /** Mirrors `get_finance_report_snapshot`'s check (migration 156); keep the two in step. */
 export const FINANCE_REPORT_SNAPSHOT_FEATURES = ['dashboard', 'reports'] as const satisfies readonly FeatureKey[];
 

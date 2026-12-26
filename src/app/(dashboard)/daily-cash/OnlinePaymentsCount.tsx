@@ -3,8 +3,8 @@
 import { Calculator } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, Modal } from '@/components/PresentationFoundation';
-import { formatCurrency, formatDateTime } from '@/lib/formatters';
-import type { CountRefused, NotCounted, NothingCounted } from '@/lib/onlinePaymentsCount';
+import { formatCurrency, formatDateOnly, formatDateTime } from '@/lib/formatters';
+import { isDayBeforeRefusal, type CountRefused, type NotCounted, type NothingCounted } from '@/lib/onlinePaymentsCount';
 import type { OnlinePaymentsCountState } from './useOnlinePaymentsCount';
 
 const REASONS: Record<(NothingCounted | CountRefused)['status'], { key: string; failed?: boolean }> = {
@@ -13,6 +13,8 @@ const REASONS: Record<(NothingCounted | CountRefused)['status'], { key: string; 
   signed_out: { key: 'signedOut', failed: true },
   locked: { key: 'locked', failed: true },
   failed: { key: 'failed', failed: true },
+  day_before_open: { key: 'dayBeforeOpen', failed: true },
+  day_before_unclear: { key: 'dayBeforeUnclear', failed: true },
 };
 
 /**
@@ -20,12 +22,18 @@ const REASONS: Record<(NothingCounted | CountRefused)['status'], { key: string; 
  * into it, and what the count was made of. For checking only; nothing here is
  * saved before Save Entry (CASH-R54 to CASH-R59).
  */
-export function OnlinePaymentsCount({ payments, disabled }: { payments: OnlinePaymentsCountState; disabled: boolean }) {
+export function OnlinePaymentsCount({ payments, disabled, onSelectDate }: {
+  payments: OnlinePaymentsCountState;
+  disabled: boolean;
+  /** Opens another date in the form, as the calendar does. */
+  onSelectDate: (date: string) => void;
+}) {
   const t = useTranslations('dailyCash.onlinePayments');
   const tc = useTranslations('common');
   const locale = useLocale();
   const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
   const { current, counting, nothing } = payments;
+  const dayBefore = nothing && isDayBeforeRefusal(nothing) ? formatDateOnly(nothing.date, locale) : '';
   const shown: NotCounted | null = nothing && 'flags' in nothing ? nothing : current;
 
   return (
@@ -45,8 +53,11 @@ export function OnlinePaymentsCount({ payments, disabled }: { payments: OnlinePa
       <div aria-live="polite" className="space-y-0.5 text-xs leading-5 text-gray-500 empty:hidden">
         {nothing && (
           <p className={REASONS[nothing.status].failed ? 'font-medium text-danger-600' : 'text-gray-700'}>
-            {t(REASONS[nothing.status].key)}
+            {t(REASONS[nothing.status].key, { date: dayBefore })}
           </p>
+        )}
+        {nothing && isDayBeforeRefusal(nothing) && (
+          <Button variant="outline" size="sm" onClick={() => onSelectDate(nothing.date)}>{t('openDate', { date: dayBefore })}</Button>
         )}
         {current && (
           <>

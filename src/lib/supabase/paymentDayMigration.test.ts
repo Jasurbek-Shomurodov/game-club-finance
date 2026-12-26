@@ -1,7 +1,7 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DATES, paymentDayProblems, paymentDaySteps, START_HOUR } from '../calculations/__tests__/paymentDaySteps';
+import { AFTERWARDS, countProblems, DATES, edgesAfter, paymentDayProblems, paymentDaySteps, possibleCounts, START_HOUR } from '../calculations/__tests__/paymentDaySteps';
 import { paymentCalendar, shiftPaymentDate, type PaymentDayCloses } from '../calculations/paymentDays';
 import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
 
@@ -42,6 +42,13 @@ const saveAt = (date: string, at: string, countId: string | null = null) => asOw
 ));
 const edit = (set: string, date = DAY) => asOwner(() => db.exec(`update daily_cash_entries set ${set} where club_id = '${club}' and date = '${date}'`));
 const dayEnd = async (date = DAY) => (await db.query<{ until: Date }>('select payment_day_end($1,$2) as until', [club, date])).rows[0].until.toISOString();
+/** Where the database lets a count of the next date begin. */
+const nextStart = async (date = DAY) => (await db.query<{ until: Date }>('select payment_day_end($1,$2,false) as until', [club, date])).rows[0].until.toISOString();
+/** Whether the database accepts these counts, of the days as they are. */
+const fits = async (counts: Array<{ date: string; range: { start: Date; end: Date } }>) => (await db.query<{ fits: boolean }>(
+  `select payment_day_count_fits($1, item.date, item.first, item.last) as fits from unnest($2::date[], $3::timestamptz[], $4::timestamptz[]) with ordinality as item(date, first, last, place) order by place`,
+  [club, counts.map(({ date }) => date), counts.map(({ range }) => range.start.toISOString()), counts.map(({ range }) => range.end.toISOString())],
+)).rows.map((row) => row.fits);
 const savedCounts = async () => (await db.query<{ id: string; date: string }>(
   'select id, date::text from payment_day_counts where saved_at is not null order by date',
 )).rows;
@@ -241,7 +248,7 @@ describe('a day\'s count (239)', () => {
     expect(Date.parse(await first())).toBeGreaterThan(Date.now() - 60_000);
   });
 
-  it('gives every day the same end as the app and no payment to two days, through any week', async () => {
+  it('takes every count the app makes, which begins and ends where the app shows its day, through any week', async () => {
     const closes = async (): Promise<PaymentDayCloses> => {
       const [counts, saves] = [
         await db.query<{ date: string; counted_from: Date; counted_until: Date }>('select date::text, counted_from, counted_until from payment_day_counts where saved_at is not null'),
@@ -252,8 +259,8 @@ describe('a day\'s count (239)', () => {
         saves: saves.rows.map(({ date, created_at: at }) => ({ date, created_at: at.toISOString() })),
       };
     };
-    const seen = { saved: 0, refused: 0, morning: 0 };
-    for (let seed = 1; seed <= 90; seed += 1) {
+    const seen = { saved: 0, refused: 0, morning: 0, waiting: 0, unclear: 0 };
+    for (let seed = 1; seed <= 100; seed += 1) {
       await db.exec('delete from daily_cash_entries; truncate payment_day_counts');
       const taps = new Map<string, string>();
       const trail: string[] = [];
@@ -262,7 +269,8 @@ describe('a day\'s count (239)', () => {
         const context = trail.join('\n');
         const has = async (day: string) => (await db.query('select 1 from daily_cash_entries where date = $1', [day])).rows.length > 0;
         const tap = async () => {
-          const range = paymentCalendar(START_HOUR, await closes()).newCount(date, at)!;
+          const range = paymentCalendar(START_HOUR, await closes(), at).newCount(date)!;
+          if ('why' in range) return null;
           // The database takes every count the app makes of the days as they are.
           return record({ date, from: range.start.toISOString(), until: range.end.toISOString() }).catch((error) => { throw new Error(`${error.message}\n${context}`); });
         };
@@ -270,25 +278,80 @@ describe('a day\'s count (239)', () => {
         if (kind === 'save') { if (!await has(date)) await saveAt(date, at.toISOString()); }
         else if (kind === 'delete') await asOwner(() => db.query('delete from daily_cash_entries where date = $1', [date]));
         else if (kind === 'move') { if (!await has(shiftPaymentDate(date, -1))) await edit(`date = date - 1`, date); }
-        else if (kind === 'tap') taps.set(date, await tap());
-        else if (kind === 'count') await use(await tap()).catch((error) => { throw new Error(`${error.message}\n${context}`); });
+        else if (kind === 'tap') { const id = await tap(); if (id) taps.set(date, id); }
+        else if (kind === 'count') { const id = await tap(); if (id) await use(id).catch((error) => { throw new Error(`${error.message}\n${context}`); }); }
         else if (taps.has(date)) {
           // Tapped earlier; meanwhile the days around it may have changed.
           const outcome = await use(taps.get(date)!).then(() => 'saved' as const, (error) => { expect(error).toMatchObject({ hint: 'payment_count_invalid' }); return 'refused' as const; });
           seen[outcome] += 1;
           taps.delete(date);
         }
-        const now = await closes();
-        const problems = paymentDayProblems(now);
-        expect(problems, context).toEqual([]);
-        const calendar = paymentCalendar(START_HOUR, now);
-        const { rows } = await db.query<{ date: string; until: Date }>('select date::text, payment_day_end($1, date) as until from unnest($2::date[]) as date', [club, DATES]);
-        expect(rows.map(({ until }) => until), context).toEqual(DATES.map((day) => calendar.close(day).at));
+        const state = await closes();
+        const today = shiftPaymentDate(at.toISOString().slice(0, 10), Number(at.toISOString() < cutoff(at.toISOString().slice(0, 10))) * -1);
+        // Now, and at 06:00, at the end of the twelve hours and around them, as long as nothing more is saved.
+        for (const now of [at, ...edgesAfter(shiftPaymentDate(today, -1)).filter((edge) => edge > at)]) {
+          expect([...paymentDayProblems(state, now), ...countProblems(state, now)], context).toEqual([]);
+          const possible = possibleCounts(state, now);
+          expect(await fits(possible), `${context}\n${now.toISOString()}`).toEqual(possible.map(() => true));
+          if (paymentCalendar(START_HOUR, state, now).waiting) seen.waiting += 1;
+        }
+        const calendar = paymentCalendar(START_HOUR, state, AFTERWARDS);
+        const { rows } = await db.query<{ date: string; until: Date }>('select date::text, payment_day_end($1, date, false) as until from unnest($2::date[]) as date', [club, DATES]);
+        for (const { date: day, until } of rows) {
+          const next = calendar.newCount(shiftPaymentDate(day, 1));
+          if (next && 'why' in next) { seen.unclear += 1; expect(calendar.close(day), context).toMatchObject({ kind: 'later' }); }
+          else expect(calendar.close(day).at, `${context}\n${day}`).toEqual(until);
+        }
         if (calendar.close(date).at > new Date(cutoff(shiftPaymentDate(date, 1)))) seen.morning += 1;
       }
     }
-    for (const [what, times] of Object.entries(seen)) expect(times, what).toBeGreaterThan(5);
+    for (const [what, times] of Object.entries(seen)) expect(times, what).toBeGreaterThan(3);
   }, 120_000);
+
+  it('begins the day after a closed one at the moment the app shows, and takes its count from there', async () => {
+    // Closed at 23:30, 01:30, 08:00 and 18:00 by the clubs' clock, by hand and with a count.
+    for (const closed of ['2026-12-20T18:30:00.000Z', '2026-12-20T20:30:00.000Z', '2026-12-21T03:00:00.000Z', '2026-12-21T13:00:00.000Z']) {
+      for (const counted of [false, true]) {
+        await db.exec('delete from daily_cash_entries; truncate payment_day_counts');
+        await saveAt(DAY, closed, counted ? await record({ until: closed }) : null);
+        const now = new Date(Date.parse(closed) + 60_000);
+        const { date, since } = paymentCalendar(START_HOUR, { counts: counted ? [{ date: DAY, counted_from: cutoff(DAY), counted_until: closed }] : [], saves: [{ date: DAY, created_at: closed }] }, now).current();
+        expect([date, since], closed).toEqual([NEXT, { at: new Date(closed), kind: 'closed' }]);
+        expect(await dayEnd()).toBe(closed);
+        // Counted on its own date, some time later.
+        await saveAt(NEXT, '2026-12-21T19:00:00Z', await record({ date: NEXT, from: closed, until: '2026-12-21T18:59:00Z' }));
+        expect(await dayEnd()).toBe(closed);
+      }
+    }
+  });
+
+  it('would begin a count of the next date at the start hour while the day waits to be closed, so the app makes none', async () => {
+    const now = new Date('2026-12-21T05:00:00Z');
+    const until = now.toISOString();
+    const app = (at = now) => paymentCalendar(START_HOUR, { counts: [], saves: [] }, at);
+    await record({ date: NEXT, until });
+    expect(app().range({ from: NEXT, to: NEXT }).start).toEqual(now);
+    expect(app().newCount(NEXT)).toEqual({ dayBefore: DAY, why: 'open' });
+    // The day itself is counted up to now, and closed there once it is saved.
+    expect(app().newCount(DAY)).toEqual({ start: new Date(cutoff(DAY)), end: now });
+    await saveAt(DAY, until, await record({ until }));
+    expect(await nextStart()).toBe(until);
+    // The last moment it can be closed at, and the one after it.
+    expect(app(new Date('2026-12-21T13:00:00Z')).newCount(NEXT)).toMatchObject({ why: 'open' });
+    expect(app(new Date('2026-12-21T13:00:00.001Z')).newCount(NEXT)).toMatchObject({ start: new Date(cutoff(NEXT)) });
+  });
+
+  it('closed by hand at 09:00, with the next date entered at 09:30: both begin that date at 09:00', async () => {
+    const [nine, half, now] = ['2026-12-21T04:00:00.000Z', '2026-12-21T04:30:00.000Z', '2026-12-21T05:00:00.000Z'];
+    await saveAt(DAY, nine);
+    await saveAt(NEXT, half);
+    const state = { counts: [], saves: [{ date: DAY, created_at: nine }, { date: NEXT, created_at: half }] };
+    const calendar = paymentCalendar(START_HOUR, state, new Date(now));
+    expect(calendar.range({ from: NEXT, to: NEXT }).start.toISOString()).toBe(nine);
+    expect(calendar.newCount(NEXT)).toEqual({ start: new Date(nine), end: new Date(now) });
+    await edit(`payment_count_id = '${await record({ date: NEXT, from: nine, until: now })}'`, NEXT);
+    expect(await nextStart()).toBe(nine);
+  });
 
   it('has the same ends as the app for counts and saves that no week would give', async () => {
     const instants = ['2026-12-19T00:30:00Z', '2026-12-20T01:00:00Z', '2026-12-20T03:00:00Z', '2026-12-20T18:40:00Z', '2026-12-21T01:00:00Z', '2026-12-21T12:59:59.999Z', '2026-12-21T13:00:00.001Z', '2026-12-22T09:00:00Z'];
@@ -309,7 +372,11 @@ describe('a day\'s count (239)', () => {
           state.counts.push({ date, counted_from: instants[first], counted_until: instants[second] });
         }
       }
-      for (const date of dates) expect(await dayEnd(date), `${round} ${date}`).toBe(paymentCalendar(START_HOUR, state).close(date).at.toISOString());
+      const calendar = paymentCalendar(START_HOUR, state, AFTERWARDS);
+      for (const date of dates) {
+        const next = calendar.newCount(shiftPaymentDate(date, 1));
+        if (!next || !('why' in next)) expect(await nextStart(date), `${round} ${date}`).toBe(calendar.close(date).at.toISOString());
+      }
     }
   });
 

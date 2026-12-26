@@ -3,11 +3,14 @@ import { fetchClubBusinessDayStartHour } from '@/lib/repositories/clubs';
 import { fetchPaymentSources } from '@/lib/repositories/onlinePayments';
 import {
   hasOnlinePayments,
-  loadOnlinePayments,
+  loadCurrentPaymentDay,
   loadOnlinePaymentsPeriod,
+  loadRecentOnlinePayments,
   loadUnlinkedOnlinePayments,
+  recentRanges,
   type BusinessDateRange,
-  type OnlinePayments,
+  type RecentPayments,
+  type RecentRanges,
 } from '@/lib/usecases/onlinePayments';
 import { serverTodayIso } from '@/lib/utils';
 import { isTelegramReportClub } from '../clubChat';
@@ -22,13 +25,13 @@ import {
   paymentsHelpText,
   paymentsUnavailableText,
   unlinkedPaymentsText,
-  type PaymentsRanges,
 } from './paymentsText';
 
 /**
  * `/payments [club] [source] [period]`: the online payments the payments bot
- * saved, per owned club for its own business days. Without a period: today,
- * yesterday and the month so far (`loadOnlinePayments`), a message per club,
+ * saved, per owned club for its own days. "Today" is each club's current
+ * payment day, the one it has not closed yet. Without a period: today,
+ * yesterday and the month so far (`loadRecentOnlinePayments`), a message per club,
  * then all clubs together when there are two or more. With one
  * (`paymentsRequest.ts`): one message for the whole period
  * (`loadOnlinePaymentsPeriod`). Then the groups no club is linked to, when
@@ -36,19 +39,7 @@ import {
  * never taken from the message; the words only pick among them.
  */
 
-function paymentsRanges(now: Date, startHour: number): PaymentsRanges {
-  const today = serverTodayIso(now, startHour);
-  const yesterday = addDaysIso(today, -1);
-  return [{ from: today, to: today }, { from: yesterday, to: yesterday }, { from: `${today.slice(0, 7)}-01`, to: today }];
-}
-
-interface ClubPayments {
-  club: NamedClub;
-  startHour: number;
-  ranges: PaymentsRanges;
-  payments: OnlinePayments;
-}
-type ClubRead = ClubPayments | { club: NamedClub; payments: null };
+type ClubRead = { club: NamedClub; read: (RecentPayments & { startHour: number }) | null };
 
 /** A PostgREST error is a plain object: its message, not "[object Object]". */
 const describe = (error: unknown) => (error as { message?: unknown } | null)?.message ?? error;
@@ -77,22 +68,22 @@ export async function ownerBotPaymentsReplies(
   if (request.period) return periodReplies(supabase, named, { ...request, period: request.period }, words ?? '', now);
 
   // Each club is read on its own, scoped to its id; one failing club does not hide the others.
-  const read = await Promise.all(request.clubs.map(async (club): Promise<ClubRead> => {
+  const clubReads = await Promise.all(request.clubs.map(async (club): Promise<ClubRead> => {
     try {
       const startHour = await fetchClubBusinessDayStartHour(supabase, club.id);
-      const ranges = paymentsRanges(now, startHour);
-      return { club, startHour, ranges, payments: await loadOnlinePayments(supabase, club.id, { ranges, startHour, source: request.source }) };
+      return { club, read: { startHour, ...await loadRecentOnlinePayments(supabase, club.id, { startHour, now, source: request.source }) } };
     } catch (error) {
       unavailable(club, error);
-      return { club, payments: null };
+      return { club, read: null };
     }
   }));
-  const texts = read.map((item) => (item.payments ? clubPaymentsText(item.club.label, item.payments, item.ranges) : paymentsUnavailableText(item.club.label)));
+  const texts = clubReads.map(({ club, read }) => (read ? clubPaymentsText(club.label, read) : paymentsUnavailableText(club.label)));
   if (request.oneClub) return texts;
-  if (read.length > 1) texts.push(combinedPaymentsText(read.filter((item): item is ClubPayments => item.payments !== null), read.length));
+  if (clubReads.length > 1) texts.push(combinedPaymentsText(clubReads.flatMap(({ read }) => (read ? [read] : [])), clubReads.length));
   if (request.source !== null) return texts;
-  const hours = read.map((item) => ({ club: item.club, startHour: item.payments ? item.startHour : null }));
-  const unlinked = await unlinkedText(supabase, hours, (startHour) => paymentsRanges(now, startHour));
+  const hours = clubReads.map(({ club, read }) => ({ club, startHour: read?.startHour ?? null }));
+  // Nobody closes the days of groups without a club: theirs change at the start hour.
+  const unlinked = await unlinkedText(supabase, hours, (startHour) => recentRanges(serverTodayIso(now, startHour)), now);
   return unlinked ? [...texts, unlinked] : texts;
 }
 
@@ -137,25 +128,29 @@ async function periodReplies(
   words: string,
   now: Date,
 ): Promise<string[]> {
-  const hours = await Promise.all(clubs.map(async (club) => {
+  const days = await Promise.all(clubs.map(async (club) => {
     try {
-      return { club, startHour: await fetchClubBusinessDayStartHour(supabase, club.id) };
+      const startHour = await fetchClubBusinessDayStartHour(supabase, club.id);
+      return { club, startHour, businessDate: serverTodayIso(now, startHour), today: (await loadCurrentPaymentDay(supabase, club.id, { startHour, now })).date };
     } catch (error) {
       unavailable(club, error);
-      return { club, startHour: null };
+      const today = serverTodayIso(now, 0);
+      return { club, startHour: null, businessDate: today, today };
     }
   }));
-  // The date of the club that is furthest: a day that has begun in one of them is not in the future.
-  const latest = periodRange(period, serverTodayIso(now, Math.min(...hours.map(({ startHour }) => startHour ?? 0))));
+  // The day of the club that is furthest: one that has begun in one of them is not in the future, and neither is the
+  // business date, though it has nothing while the day before it is not closed.
+  const furthest = days.flatMap(({ today, businessDate }) => [today, businessDate]).sort().at(-1)!;
+  const latest = periodRange(period, furthest);
   if (typeof latest === 'string') return [paymentsHelpText(words, latest, named)];
-  const rangeOf = (startHour: number): BusinessDateRange => {
-    const range = periodRange(period, serverTodayIso(now, startHour));
+  const rangeOf = (today: string): BusinessDateRange => {
+    const range = periodRange(period, today, furthest);
     return typeof range === 'string' ? latest : range;
   };
 
-  const read = await Promise.all(hours.map(async ({ club, startHour }): Promise<ClubPeriod> => {
+  const read = await Promise.all(days.map(async ({ club, startHour, today }): Promise<ClubPeriod> => {
     if (startHour === null) return { club: club.label, read: null };
-    const range = rangeOf(startHour);
+    const range = rangeOf(today);
     const listDays = range.from !== range.to && range.to < addDaysIso(range.from, MAX_LISTED_DAYS);
     try {
       return { club: club.label, read: { range, period: await loadOnlinePaymentsPeriod(supabase, club.id, { range, startHour, now, listDays, source }) } };
@@ -166,7 +161,7 @@ async function periodReplies(
   }));
   const text = periodPaymentsText(read, latest, now);
   if (oneClub || source !== null) return [text];
-  const unlinked = await unlinkedText(supabase, hours, (startHour) => [rangeOf(startHour)]);
+  const unlinked = await unlinkedText(supabase, days, (startHour) => [rangeOf(serverTodayIso(now, startHour))], now);
   return unlinked ? [text, unlinked] : [text];
 }
 
@@ -178,14 +173,15 @@ async function periodReplies(
 async function unlinkedText(
   supabase: SupabaseClient,
   read: ReadonlyArray<{ club: NamedClub; startHour: number | null }>,
-  rangesOf: (startHour: number) => PaymentsRanges | readonly [BusinessDateRange],
+  rangesOf: (startHour: number) => RecentRanges | readonly [BusinessDateRange],
+  now: Date,
 ): Promise<string | null> {
   const targets = read.filter(({ club }) => isTelegramReportClub(club.id));
   const [startHour, ...others] = new Set(targets.map((item) => item.startHour));
   const shared = others.length === 0 && typeof startHour === 'number' ? startHour : null;
   const ranges = rangesOf(shared ?? 0);
   try {
-    const payments = await loadUnlinkedOnlinePayments(supabase, targets.map(({ club }) => club.id), { ranges, startHour: shared ?? 0 });
+    const payments = await loadUnlinkedOnlinePayments(supabase, targets.map(({ club }) => club.id), { ranges, startHour: shared ?? 0, now });
     return payments && hasOnlinePayments(payments) ? unlinkedPaymentsText(payments, ranges, shared === null) : null;
   } catch (error) {
     console.error('[telegram/owner-bot] online payments of unlinked groups unavailable:', describe(error));

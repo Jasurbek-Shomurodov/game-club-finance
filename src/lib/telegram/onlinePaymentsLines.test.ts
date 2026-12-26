@@ -20,6 +20,7 @@ describe('onlinePaymentsLines', () => {
     const at = new Date('2026-12-26T01:00:00Z');
     const click = [service('Click', 1, 1_000)];
     expect(lines(day(click, { closes: [{ at, kind: 'open' }] }))).toEqual(['📲 Онлайн-оплаты по 06:00, день не закрыт: 1 000 UZS (Click 1 000)']);
+    expect(lines(day(click, { closes: [{ at: new Date('2026-12-26T03:00:00Z'), kind: 'waiting' }] }))).toEqual(['📲 Онлайн-оплаты по 08:00, день не закрыт: 1 000 UZS (Click 1 000)']);
     expect(lines(day(click, { closes: [{ at, kind: 'later' }] }))).toEqual(['📲 Онлайн-оплаты по 06:00, закрыто позже: 1 000 UZS (Click 1 000)']);
     expect(lines(day(click, { closes: [{ at, kind: 'closed' }] }))).toEqual(['📲 Онлайн-оплаты за день: 1 000 UZS (Click 1 000)']);
     // It is no warning of its own.

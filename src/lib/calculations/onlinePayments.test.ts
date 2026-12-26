@@ -5,6 +5,8 @@ import {
   countPaymentFlags,
   coveringRange,
   mixedServiceNumbers,
+  paymentDataState,
+  terminalDifference,
   totalsOfRange,
   type PaymentTotalsRow,
 } from './onlinePayments';
@@ -33,6 +35,21 @@ it('countPaymentFlags uses the message\'s own time, or its arrival when it had n
 it('addPaymentTotals adds to the tiyin', () => {
   expect(addPaymentTotals([{ count: 1, total: 0.1 }, { count: 2, total: 0.2 }])).toEqual({ count: 3, total: 0.3 });
   expect(addPaymentTotals([])).toEqual({ count: 0, total: 0 });
+});
+
+it('terminalDifference is Terminal minus the online payments as the count fills them in, and nothing without both', () => {
+  expect(terminalDifference(700_000, { count: 2, total: 616_000 })).toBe(84_000);
+  expect(terminalDifference(600_000, { count: 2, total: 616_000 })).toBe(-16_000);
+  // The count writes whole UZS, so an amount it filled in is equal.
+  expect(terminalDifference(470_000, { count: 1, total: 470_000.4 })).toBe(0);
+  expect(terminalDifference(0, { count: 1, total: 5_000 })).toBe(-5_000);
+  expect(terminalDifference(null, { count: 1, total: 5_000 })).toBeNull();
+  expect(terminalDifference(5_000, { count: 0, total: 0 })).toBeNull();
+});
+
+it('paymentDataState says why a day has no data, and when it may not be whole', () => {
+  const state = (count: number, firstDate: string | null) => paymentDataState({ count, firstDate }, '2026-12-25');
+  expect([state(0, null), state(0, '2026-12-26'), state(0, '2026-12-01'), state(3, '2026-12-25'), state(3, '2026-12-24')]).toEqual(['never', 'before', 'none', 'partial', 'whole']);
 });
 
 it('mixedServiceNumbers names the numbers only of a group that has more than one', () => {

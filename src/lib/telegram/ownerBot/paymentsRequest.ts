@@ -221,20 +221,22 @@ const lastDayOf = ({ month, day }: WrittenDate, year: number) => {
 const YEARS_BACK = 8;
 
 /**
- * The period's business dates, both included, for a club whose business date is
- * `today`. A day or month without a year is the most recent one that has begun.
+ * The period's dates, both included, for a club whose current payment day is
+ * `today`. A day or month without a year is the most recent one that has begun,
+ * by `latest`: the furthest day among the clubs asked for, so that one date
+ * written is one date for all of them.
  * Two ends without years are in one year when they are written in the year's
  * order; otherwise they either go over New Year or are written the wrong way
  * round, whichever is the shorter period. A period that is still running ends today.
  */
-export function periodRange(period: WrittenPeriod, today: string): { from: string; to: string } | PeriodProblem {
+export function periodRange(period: WrittenPeriod, today: string, latest = today): { from: string; to: string } | PeriodProblem {
   if (period.kind !== 'between') {
     let month = today.slice(0, 7);
     if (period.kind === 'previous_month') return monthRange(previousYearMonth(month));
     for (let back = 1; back < period.count; back += 1) month = previousYearMonth(month);
     return { from: `${month}-01`, to: today };
   }
-  const thisYear = Number(today.slice(0, 4));
+  const thisYear = Number(latest.slice(0, 4));
   const written = (end: WrittenDate | Relative): WrittenDate => {
     if (typeof end !== 'string') return end;
     const [year, month, day] = (end === 'today' ? today : shiftPaymentDate(today, -1)).split('-').map(Number);
@@ -243,7 +245,7 @@ export function periodRange(period: WrittenPeriod, today: string): { from: strin
   const recentYear = (end: WrittenDate): number | null => {
     for (let year = thisYear; year >= thisYear - YEARS_BACK; year -= 1) {
       const first = firstDayOf(end, year);
-      if (first !== null && first <= today) return year;
+      if (first !== null && first <= latest) return year;
     }
     return null;
   };

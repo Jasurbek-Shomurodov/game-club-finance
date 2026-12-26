@@ -215,6 +215,7 @@ describe('/payments', () => {
       },
     }).supabase, message('/payments square'), { now: NOW });
     expect(reply.keyboard).toBeNull();
-    expect(reply.text).toContain('🏢 Square · онлайн-оплаты\n\n📅 Сегодня, 28 ноября\n📭 Нет данных');
+    // The morning of the 28th: nobody closed the 27th yet.
+    expect(reply.text).toContain('🏢 Square · онлайн-оплаты\n\n📅 Сегодня, 27 ноября (с 00:00)\n📭 Нет данных');
   });
 });

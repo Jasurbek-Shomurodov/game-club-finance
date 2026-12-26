@@ -18,7 +18,7 @@ import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import { fetchDailyCashEntry } from '@/lib/repositories/dailyCash';
 import { createClient } from '@/lib/supabase/client';
 import { calculateFinancialReportTotals, calculateManualIncome } from '@/lib/calculations/dailyReport';
-import { canAccessFeature, canAccessPath, canReadFinanceReportSnapshot, canReadFinancialTotals, canReadStockCounts } from '@/lib/permissions';
+import { canAccessFeature, canAccessPath, canReadFinanceReportSnapshot, canReadFinancialTotals, canReadStockCounts, canSeeDailyCashMonth, canSeeDailyOnlinePayments } from '@/lib/permissions';
 import { closingStockHref, dayRange, financialAnalysisHref, rangeThrough, reportsHref, salaryHistoryHref, chargedToStaffHref } from '@/lib/detailLinks';
 import { ChargedToStaffRow, SalaryRepaidShortagesRow } from '@/components/bar/ShortageChargeRows';
 import { ExpenseModal } from '@/components/expenses/ExpenseModal';
@@ -64,10 +64,10 @@ import type { DailyCashEntry } from '@/types';
 import { DailyCashMonthGlance } from './DailyCashMonthGlance';
 import { DailyCashSkeleton } from './DailyCashSkeleton';
 import { OnlinePaymentsCount, OnlinePaymentsQuestion } from './OnlinePaymentsCount';
+import { OnlinePaymentsCard } from './OnlinePaymentsCard';
 import { useOnlinePaymentsCount } from './useOnlinePaymentsCount';
+import { useOnlinePaymentsDay } from './useOnlinePaymentsDay';
 import { scrollBehavior } from '@/lib/scroll';
-
-const isOwnerRole = (role: string | null | undefined) => role === 'owner';
 
 interface CashFormData {
   date: string;
@@ -204,7 +204,8 @@ export default function DailyCashPage() {
   const summaryFromSnapshot = canReadFinanceReportSnapshot(currentRole, featureAccess);
   const canSeeBarSales = canReadStockCounts(currentRole, featureAccess);
   // Month totals are report figures: shown to members who may read reports.
-  const canSeeMonth = isOwnerRole(currentRole) || canAccessFeature(currentRole, featureAccess, 'reports');
+  const canSeeMonth = canSeeDailyCashMonth(currentRole, featureAccess);
+  const canSeeOnlinePayments = canSeeDailyOnlinePayments(currentRole, featureAccess);
   /** Bumped by every load that writes the day summary; only the latest may land. */
   const summarySequence = useRef(0);
   // An expense form filled in for one club must never be saved into another.
@@ -234,6 +235,8 @@ export default function DailyCashPage() {
     fill: (amount) => setField('terminal_income', amountToInput(amount)),
   });
   const { reset: resetCount } = onlinePayments;
+  // The same payments to look at (CASH-R61): it writes nothing, and nothing in the form waits for it.
+  const onlineDay = useOnlinePaymentsDay(canSeeOnlinePayments ? selectedClubId : null, date);
   const loadDay = useCallback(async (isCurrent: () => boolean): Promise<DailyCashData> => {
     summarySequence.current++;
     if (!selectedClubId) {
@@ -369,9 +372,11 @@ export default function DailyCashPage() {
       const counted = await onlinePayments.check();
       if (currentClubId.current !== clubId || !counted) return;
       if (counted.kind === 'failed') {
-        setError(counted.reason === 'failed'
-          ? t('onlinePayments.recountFailed', { time: formatDateTime(counted.count.countedUntil, locale) })
-          : t(`onlinePayments.${counted.reason === 'locked' ? 'locked' : 'signedOut'}`));
+        const { refused, count } = counted;
+        setError(refused.status === 'failed' ? t('onlinePayments.recountFailed', { time: formatDateTime(count.countedUntil, locale) })
+          : refused.status === 'day_before_open' ? t('onlinePayments.dayBeforeOpen', { date: formatDateOnly(refused.date, locale) })
+          : refused.status === 'day_before_unclear' ? t('onlinePayments.dayBeforeUnclear', { date: formatDateOnly(refused.date, locale) })
+          : t(`onlinePayments.${refused.status === 'locked' ? 'locked' : 'signedOut'}`));
         return;
       }
       if (counted.kind === 'refused') {
@@ -470,6 +475,7 @@ export default function DailyCashPage() {
 
       showToast(counted.kind === 'typed_over' ? t('onlinePayments.savedWithoutCount') : entry ? t('entryUpdated') : t('entrySaved'));
       setMonthVersion((version) => version + 1);
+      void onlineDay.refresh();
       await reload({ silent: true });
     } catch {
       if (currentClubId.current === clubId) setError(t('saveError'));
@@ -512,6 +518,7 @@ export default function DailyCashPage() {
 
       showToast(t('entryDeleted'));
       setMonthVersion((version) => version + 1);
+      void onlineDay.refresh();
       setDay((current) => ({ ...current, entry: null }));
       setForm(emptyForm(target.date));
       resetCount();
@@ -597,7 +604,7 @@ export default function DailyCashPage() {
     return (
       <div className="space-y-4">
         {header}
-        <SkeletonStatus><DailyCashSkeleton showSummary={canSeeBarSales} showMonth={canSeeMonth} /></SkeletonStatus>
+        <SkeletonStatus><DailyCashSkeleton showSummary={canSeeBarSales} showOnlinePayments={canSeeOnlinePayments} showMonth={canSeeMonth} /></SkeletonStatus>
       </div>
     );
   }
@@ -639,7 +646,7 @@ export default function DailyCashPage() {
         </LoadErrorAlert>
       )}
 
-      {/* One column at every width: the form, what the day adds up to, then the month. */}
+      {/* One column at every width: the form, what the day adds up to, its online payments, then the month. */}
       <Card as="form" onSubmit={handleSave} aria-busy={saving || undefined}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -707,7 +714,7 @@ export default function DailyCashPage() {
               icon={card.icon}
               currency={tc('currency')}
             >
-              {card.key === 'terminal_income' && <OnlinePaymentsCount payments={onlinePayments} disabled={disabled} />}
+              {card.key === 'terminal_income' && <OnlinePaymentsCount payments={onlinePayments} disabled={disabled} onSelectDate={(next) => void selectDate(next)} />}
             </PaymentField>
           ))}
         </div>
@@ -770,6 +777,20 @@ export default function DailyCashPage() {
             )}
           </div>
         </Card>
+      )}
+
+      {/* The day's online payments, for checking Terminal; a failed form load leaves its Terminal unknown. */}
+      {canSeeOnlinePayments && selectedClubId && (
+        <OnlinePaymentsCard
+          clubId={selectedClubId}
+          date={form.date}
+          today={businessToday}
+          payments={onlineDay}
+          terminal={entry && Number(entry.terminal_income ?? 0)}
+          showPayments={isOwner}
+          showMonth={canSeeMonth}
+          onSelectDate={(next) => void selectDate(next)}
+        />
       )}
 
       {/* The month around the selected day: totals, missing days and a calendar to jump with. */}

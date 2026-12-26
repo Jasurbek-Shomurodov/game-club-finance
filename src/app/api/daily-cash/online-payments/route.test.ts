@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: mocks.createServ
 vi.mock('@/lib/telegram/paymentDayDelivery', () => ({ sendWaitingPaymentDayMessages: mocks.paymentDays }));
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
 
-import { POST } from './route';
+import { GET, POST } from './route';
 
 const CLUB = '290c5c33-9dfa-464a-a072-ef5a231f5308';
 const OTHER = '390c5c33-9dfa-464a-a072-ef5a231f5308';
@@ -47,7 +47,7 @@ function setUp({ user = { id: USER } as object | null, membership = { club_id: C
     },
   });
   mocks.createServiceClient.mockReturnValue(service.supabase);
-  return { recorded: () => service.rpcCalls.filter(({ name }) => name === 'record_payment_day_count').map(({ args }) => args) };
+  return { service, recorded: () => service.rpcCalls.filter(({ name }) => name === 'record_payment_day_count').map(({ args }) => args) };
 }
 async function call(body: unknown = { clubId: CLUB, date: DATE }) {
   const response = await POST(new Request('https://example.test/api/daily-cash/online-payments', {
@@ -90,6 +90,31 @@ describe('POST /api/daily-cash/online-payments', () => {
     vi.setSystemTime(new Date('2026-12-26T14:00:00Z'));
     setUp({ tables });
     expect((await call()).body).toMatchObject({ total: 470_001, countedUntil: '2026-12-26T01:00:00.000Z' });
+  });
+
+  it('counts no day while the one before it can still be closed, and says which', async () => {
+    const next = { clubId: CLUB, date: '2026-12-26' };
+    const refused = { status: 409, body: { failure: 'day_before_open', date: DATE } };
+    for (const now of ['2026-12-26T01:00:00.000Z', '2026-12-26T04:00:00.000Z', '2026-12-26T13:00:00.000Z']) {
+      vi.setSystemTime(new Date(now));
+      const test = setUp();
+      expect(await call(next), now).toEqual(refused);
+      expect(test.recorded()).toEqual([]);
+    }
+    expect(mocks.paymentDays).not.toHaveBeenCalled();
+    // Too late to be closed; or the next day has its entry.
+    const later = [...TABLES.monitored_payments, payment(CLUB, 'Click', '2026-12-26T03:00:00.000Z', 100)];
+    vi.setSystemTime(new Date('2026-12-26T13:00:00.001Z'));
+    setUp({ tables: { ...TABLES, monitored_payments: later } });
+    expect((await call(next)).body).toMatchObject({ status: 'counted', total: 100, countedFrom: '2026-12-26T01:00:00.000Z' });
+    vi.setSystemTime(new Date('2026-12-26T04:00:00Z'));
+    const entered = (date: string, at: string) => ({ club_id: CLUB, date, created_at: at, terminal_income: 0, payment_count_id: null });
+    setUp({ tables: { ...TABLES, monitored_payments: later, daily_cash_entries: [entered('2026-12-26', '2026-12-26T03:58:00Z')] } });
+    expect((await call(next)).body).toMatchObject({ status: 'counted', total: 100, countedFrom: '2026-12-26T01:00:00.000Z' });
+    // The day before was entered after it.
+    const test = setUp({ tables: { ...TABLES, monitored_payments: later, daily_cash_entries: [entered('2026-12-26', '2026-12-26T03:55:00Z'), entered(DATE, '2026-12-26T03:58:00Z')] } });
+    expect(await call(next)).toEqual({ status: 409, body: { failure: 'day_before_unclear', date: DATE } });
+    expect(test.recorded()).toEqual([]);
   });
 
   it('counts a day from the moment the one before it was first saved', async () => {
@@ -177,5 +202,94 @@ describe('POST /api/daily-cash/online-payments', () => {
       expect((await call(body)).status).toBe(400);
     }
     expect(recorded()).toEqual([]);
+  });
+});
+
+describe('GET /api/daily-cash/online-payments', () => {
+  const PAID = [{ payment_id: 'secretpayment1', id: 'row-1', telegram_message_id: 991 }, { payment_id: 'secretpayment2', id: 'row-2' }];
+  const tables = {
+    ...TABLES,
+    monitored_payments: TABLES.monitored_payments.map((row, index) => ({ ...row, ...PAID[index] })),
+    daily_cash_entries: [{ club_id: CLUB, date: '2026-12-24', created_at: '2026-12-24T18:00:00Z', terminal_income: '1200.00' }, { club_id: OTHER, date: DATE, created_at: '2026-12-25T18:00:00Z', terminal_income: 9 }],
+  };
+  const membership = (role: string, features: string[]) => ({ club_id: CLUB, user_id: USER, role, feature_access: features });
+  async function look(query: Record<string, string> = {}) {
+    const response = await GET(new Request(`https://example.test/api/daily-cash/online-payments?${new URLSearchParams({ clubId: CLUB, date: DATE, ...query })}`));
+    await Promise.all(mocks.afterTasks.splice(0));
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    return { status: response.status, body: await response.json() };
+  }
+
+  it('shows the day without counting it, telling anybody or naming a payment', async () => {
+    const { service, recorded } = setUp({ tables, held: [{ service_id: 800, name: 'Uzum', payment_count: 1, total: 5000 }] });
+    const { status, body } = await look();
+    expect([status, body]).toEqual([200, {
+      date: DATE, range: { from: '2026-12-24T18:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 2, total: 470_000.4,
+      services: [{ name: 'Click', firstDate: DATE, count: 2, total: 470_000.4 }, { name: 'Payme', firstDate: null, count: 0, total: 0 }],
+      flags: 1, unapproved: [{ name: 'Uzum', count: 1, total: 5000 }], waitingFor: null, next: null,
+    }]);
+    expect(JSON.stringify(body)).not.toMatch(/secretpayment|row-1|991/);
+    expect(recorded()).toEqual([]);
+    expect(new Set(service.rpcCalls.map(({ name }) => name))).toEqual(new Set(['get_held_online_payments']));
+    expect(mocks.paymentDays).not.toHaveBeenCalled();
+    // Only this club's rows.
+    expect(service.reads.filter(({ table }) => table !== 'clubs').every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+  });
+
+  it('shows a collected day and one an admin may not edit any more', async () => {
+    const locked = { ...tables, daily_cash_entries: [{ club_id: CLUB, date: DATE, created_at: '2026-12-25T15:00:00Z', terminal_income: 1 }], daily_cash_collections: [{ club_id: CLUB, date: DATE }] };
+    setUp({ tables: locked });
+    expect((await call()).status).toBe(409);
+    setUp({ tables: locked });
+    expect(await look()).toMatchObject({ status: 200, body: { end: 'closed', total: 400_000.4 } });
+  });
+
+  it('shows the month\'s days up to today, with Terminal, to who sees the month', async () => {
+    const { service } = setUp({ tables, membership: membership('admin', ['daily_cash', 'reports']) });
+    const { status, body } = await look({ view: 'month', date: '2026-12-03' });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ range: { from: '2026-12-01', to: DATE }, firstDate: DATE, total: 470_001.4 });
+    expect(body.days).toHaveLength(25);
+    expect(body.days.slice(-2)).toEqual([{ date: '2026-12-24', count: 0, total: 0, terminal: 1200 }, { date: DATE, count: 3, total: 470_001.4, terminal: null }]);
+    expect(service.rpcCalls.map(({ name }) => name)).toEqual(['get_held_online_payments']);
+    // Once today is closed, the day after it too; it is still no day to open or count.
+    const closed = { ...tables, daily_cash_entries: [...tables.daily_cash_entries, { club_id: CLUB, date: DATE, created_at: '2026-12-25T18:39:59Z', terminal_income: 5 }] };
+    setUp({ tables: closed, membership: membership('owner', []) });
+    expect((await look({ view: 'month' })).body.range).toEqual({ from: '2026-12-01', to: '2026-12-26' });
+    expect((await look()).body).toMatchObject({ end: 'closed', next: { date: '2026-12-26', from: '2026-12-25T18:39:59.000Z', count: 1, total: 70_000 } });
+    expect([(await look({ date: '2026-12-26' })).status, (await call({ clubId: CLUB, date: '2026-12-26' })).status]).toEqual([400, 400]);
+    setUp({ tables, membership: membership('owner', []) });
+    expect((await look({ view: 'month', date: '2026-11-15' })).body.range).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    setUp({ tables });
+    expect(await look({ view: 'month' })).toEqual({ status: 403, body: { failure: 'forbidden' } });
+    expect(mocks.createServiceClient).toHaveBeenCalledTimes(6);
+  });
+
+  it('refuses whom the button refuses, before anything is read', async () => {
+    setUp({ user: null });
+    expect((await look()).status).toBe(401);
+    setUp();
+    expect((await look({ clubId: OTHER })).status).toBe(403);
+    for (const refused of [membership('admin', ['reports']), membership('viewer', ['daily_cash', 'reports'])]) {
+      setUp({ membership: refused });
+      expect((await look()).status).toBe(403);
+      setUp({ membership: refused });
+      expect((await look({ view: 'month' })).status).toBe(403);
+    }
+    setUp({ membershipFails: true });
+    expect((await look()).status).toBe(500);
+    expect(mocks.createServiceClient).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed request and a day after today, and says when it could not read', async () => {
+    const refused: Array<Record<string, string>> = [{ clubId: 'x' }, { date: '2026-02-31' }, { date: '' }, { view: 'all' }, { date: '2026-12-26' }, { date: '2027-01-01', view: 'month' }];
+    for (const query of refused) {
+      setUp({ membership: membership('owner', []) });
+      expect(await look(query)).toEqual({ status: 400, body: { failure: 'invalid' } });
+    }
+    for (const table of ['payment_groups', 'monitored_payments', 'payment_message_flags', 'payment_day_counts', 'clubs', 'daily_cash_entries']) {
+      setUp({ failTables: [table] });
+      expect(await look()).toEqual({ status: 500, body: { failure: 'failed' } });
+    }
   });
 });

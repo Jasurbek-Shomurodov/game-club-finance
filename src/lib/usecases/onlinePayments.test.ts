@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeSupabase } from '@/lib/telegram/ownerBot/__tests__/fakeSupabase';
-import { countOnlinePayments, hasOnlinePayments, loadOnlinePayments, loadOnlinePaymentsUntil, loadUnlinkedOnlinePayments } from './onlinePayments';
+import {
+  countOnlinePayments, hasOnlinePayments, loadCurrentPaymentDay, loadOnlinePayments, loadOnlinePaymentsDay, loadOnlinePaymentsMonth, loadOnlinePaymentsPeriod, loadOnlinePaymentsUntil,
+  loadRecentOnlinePayments, loadUnlinkedOnlinePayments,
+} from './onlinePayments';
 
 const CLUB = 'club-1';
 const OTHER = 'club-2';
@@ -37,7 +40,9 @@ const rpc = {
   }),
 };
 const day = (date: string) => ({ from: date, to: date });
-const options = { ranges: [day('2026-12-25'), day('2026-12-24'), { from: '2026-12-01', to: '2026-12-25' }], startHour: 6 };
+const options = { ranges: [day('2026-12-25'), day('2026-12-24'), { from: '2026-12-01', to: '2026-12-25' }], startHour: 6, now: new Date('2026-12-25T18:40:00Z') };
+/** Long after every day here. */
+const LATER = new Date('2027-01-31T10:00:00Z');
 const zero = { count: 0, total: 0 };
 
 beforeEach(() => {
@@ -79,6 +84,23 @@ describe('loadOnlinePayments', () => {
   });
 });
 
+describe('loadRecentOnlinePayments', () => {
+  it('has today, yesterday and the month of the club\'s current day, by one read of its closings, and every payment once', async () => {
+    const closed = { ...tables, daily_cash_entries: [{ club_id: CLUB, date: '2026-12-25', created_at: '2026-12-25T10:00:00Z' }, { club_id: OTHER, date: '2026-12-24', created_at: '2026-12-25T09:00:00Z' }] };
+    const read = async (rows: typeof tables, now: string) => {
+      const fake = fakeSupabase({ tables: rows, rpc });
+      const { ranges, since, payments } = await loadRecentOnlinePayments(fake.supabase, CLUB, { startHour: 6, now: new Date(now) });
+      expect(fake.reads.filter(({ table }) => table === 'daily_cash_entries')).toHaveLength(1);
+      expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+      expect(await loadCurrentPaymentDay(fake.supabase, CLUB, { startHour: 6, now: new Date(now) })).toEqual({ date: ranges[0].from, since });
+      return { today: ranges[0].from, month: ranges[2], since, totals: ranges.map((_, place) => payments.services.reduce((sum, { totals }) => sum + totals[place].total, 0)) };
+    };
+    expect(await read(tables, '2026-12-25T13:30:00Z')).toEqual({ today: '2026-12-25', month: { from: '2026-12-01', to: '2026-12-25' }, since: { at: new Date('2026-12-25T01:00:00Z'), kind: 'open' }, totals: [240, 100, 340] });
+    // Closed at the very moment of the payment of 40: it is the next day's.
+    expect(await read(closed, '2026-12-25T13:30:00Z')).toEqual({ today: '2026-12-26', month: { from: '2026-12-01', to: '2026-12-26' }, since: { at: new Date('2026-12-25T10:00:00Z'), kind: 'closed' }, totals: [40, 200, 340] });
+  });
+});
+
 describe('loadUnlinkedOnlinePayments', () => {
   it('reads the groups without a club for a report target only', async () => {
     const { supabase, reads } = fakeSupabase({ tables, rpc });
@@ -110,9 +132,15 @@ describe('a day that was closed with a count', () => {
     ],
   };
   const database = (counts: ReturnType<typeof count>[]) => fakeSupabase({ tables: { ...days, payment_day_counts: counts }, rpc }).supabase;
+  /** A count that was made. */
+  const counted = async (...args: Parameters<typeof countOnlinePayments>) => {
+    const answer = await countOnlinePayments(...args);
+    if (answer && 'why' in answer) throw new Error(`blocked by ${answer.dayBefore}`);
+    return answer;
+  };
   const click = (payments: { services: Array<{ totals: Array<{ total: number }> }> } | undefined) => payments?.services[0].totals.map(({ total }) => total);
   const totals = async (counts: ReturnType<typeof count>[]) => click(await loadOnlinePayments(database(counts), CLUB, {
-    ranges: [day('2026-12-25'), day('2026-12-26'), { from: '2026-12-01', to: '2026-12-25' }, { from: '2026-12-01', to: '2026-12-31' }], startHour: 6,
+    ranges: [day('2026-12-25'), day('2026-12-26'), { from: '2026-12-01', to: '2026-12-25' }, { from: '2026-12-01', to: '2026-12-31' }], startHour: 6, now: LATER,
   }));
 
   it('ends at the count, and its later payments are the next day\'s', async () => {
@@ -128,7 +156,7 @@ describe('a day that was closed with a count', () => {
     // The 25th was closed at 09:00 on the 26th.
     const fake = fakeSupabase({ tables: { ...days, daily_cash_entries: [{ club_id: CLUB, date: '2026-12-25', created_at: '2026-12-26T04:00:00Z' }, { club_id: OTHER, date: '2026-12-24', created_at: '2026-12-25T18:39:59Z' }],
       monitored_payments: [...days.monitored_payments, payment(CLUB, 'Click', '2026-12-26T03:59:59.000Z', 4_000), payment(CLUB, 'Click', '2026-12-26T04:00:00.000Z', 50_000)] }, rpc });
-    const payments = await loadOnlinePayments(fake.supabase, CLUB, { ranges: [day('2026-12-25'), day('2026-12-26'), { from: '2026-01-01', to: '2026-12-25' }], startHour: 6 });
+    const payments = await loadOnlinePayments(fake.supabase, CLUB, { ranges: [day('2026-12-25'), day('2026-12-26'), { from: '2026-01-01', to: '2026-12-25' }], startHour: 6, now: LATER });
     expect(click(payments)).toEqual([4_123, 50_000, 4_123]);
     expect(payments.closes[0]).toEqual({ at: new Date('2026-12-26T04:00:00Z'), kind: 'closed' });
     for (const table of ['daily_cash_entries', 'payment_day_counts', 'monitored_payments']) expect(fake.reads.filter((read) => read.table === table && Object.keys(read.bounds).length > 0), table).toHaveLength(1);
@@ -141,12 +169,12 @@ describe('a day that was closed with a count', () => {
 
   it('is counted again up to now, and read up to its saved count', async () => {
     const now = new Date('2026-12-25T19:30:00Z');
-    const again = await countOnlinePayments(database(closed), CLUB, { date: '2026-12-25', startHour: 6, now });
+    const again = await counted(database(closed), CLUB, { date: '2026-12-25', startHour: 6, now });
     expect([click(again?.payments), again?.until]).toEqual([[120], now]);
     const read = await loadOnlinePaymentsUntil(database(closed), CLUB, { date: '2026-12-25', startHour: 6, now });
     expect([click(read?.payments), read?.until.toISOString()]).toEqual([[100], '2026-12-25T18:40:00.000Z']);
     // The next day has what is left, from the same moment on.
-    const next = await countOnlinePayments(database(closed), CLUB, { date: '2026-12-26', startHour: 6, now: new Date('2026-12-26T10:00:00Z') });
+    const next = await counted(database(closed), CLUB, { date: '2026-12-26', startHour: 6, now: new Date('2026-12-26T10:00:00Z') });
     expect(click(next?.payments)).toEqual([23]);
   });
 
@@ -155,7 +183,7 @@ describe('a day that was closed with a count', () => {
     const later = new Date('2026-12-27T05:00:00Z');
     // Both saved, and the 25th deleted after that.
     for (const counts of [[...closed, next], [next]]) {
-      const again = await countOnlinePayments(database(counts), CLUB, { date: '2026-12-25', startHour: 6, now: later });
+      const again = await counted(database(counts), CLUB, { date: '2026-12-25', startHour: 6, now: later });
       expect([click(again?.payments), again?.from.toISOString(), again?.until.toISOString()]).toEqual([[100], '2026-12-25T01:00:00.000Z', '2026-12-25T18:40:00.000Z']);
       expect(click((await loadOnlinePaymentsUntil(database(counts), CLUB, { date: '2026-12-25', startHour: 6, now: later }))?.payments)).toEqual([100]);
       // /payments and the 08:00 report.
@@ -165,9 +193,150 @@ describe('a day that was closed with a count', () => {
 
   it('counted the next morning, ends at that moment, too late at its cutoff; before it starts there is nothing', async () => {
     const morning = new Date('2026-12-26T05:00:00Z');
-    expect((await countOnlinePayments(database([]), CLUB, { date: '2026-12-25', startHour: 6, now: morning }))?.until.toISOString()).toBe(morning.toISOString());
-    expect((await countOnlinePayments(database([]), CLUB, { date: '2026-12-25', startHour: 6, now: new Date('2026-12-26T14:00:00Z') }))?.until.toISOString()).toBe('2026-12-26T01:00:00.000Z');
-    expect(await countOnlinePayments(database([]), CLUB, { date: '2026-12-27', startHour: 6, now: morning })).toBeNull();
+    expect((await counted(database([]), CLUB, { date: '2026-12-25', startHour: 6, now: morning }))?.until.toISOString()).toBe(morning.toISOString());
+    expect((await counted(database([]), CLUB, { date: '2026-12-25', startHour: 6, now: new Date('2026-12-26T14:00:00Z') }))?.until.toISOString()).toBe('2026-12-26T01:00:00.000Z');
+    expect(await counted(database([]), CLUB, { date: '2026-12-27', startHour: 6, now: morning })).toBeNull();
     expect(await loadOnlinePaymentsUntil(database([]), CLUB, { date: '2026-12-27', startHour: 6, now: morning })).toBeNull();
+    // The 26th waits for it, and no payment is read for that answer.
+    const fake = fakeSupabase({ tables: days, rpc });
+    expect(await countOnlinePayments(fake.supabase, CLUB, { date: '2026-12-26', startHour: 6, now: morning })).toEqual({ dayBefore: '2026-12-25', why: 'open' });
+    expect([fake.reads.map(({ table }) => table).sort(), fake.rpcCalls]).toEqual([['daily_cash_entries', 'payment_day_counts'], []]);
+    expect(await loadOnlinePaymentsUntil(database([]), CLUB, { date: '2026-12-26', startHour: 6, now: morning })).toBeNull();
+  });
+});
+
+describe('what Daily Cash shows', () => {
+  const entry = (date: string, createdAt: string, terminal: number | string, clubId = CLUB) => ({ club_id: clubId, date, created_at: createdAt, terminal_income: terminal });
+  const shown = {
+    ...tables,
+    monitored_payments: [
+      payment(CLUB, 'Click', '2026-12-23T10:00:00.000Z', 1_000.4),
+      payment(CLUB, 'Payme', '2026-12-24T09:00:00.000Z', 500),
+      // At the 24th's close, so the 25th's; then the day after the 25th's start hour.
+      payment(CLUB, 'Click', '2026-12-24T19:00:00.000Z', 40),
+      payment(CLUB, 'Click', '2026-12-25T10:00:00.000Z', 2_000),
+      payment(OTHER, 'Click', '2026-12-25T10:00:00.000Z', 9_000),
+    ],
+    daily_cash_entries: [entry('2026-12-24', '2026-12-24T19:00:00Z', '700.00'), entry('2026-12-25', '2026-12-25T10:00:00Z', 77, OTHER)],
+  };
+  const now = new Date('2026-12-25T18:40:00Z');
+  const see = (date: string, at = now, over = {}) => loadOnlinePaymentsDay(fakeSupabase({ tables: { ...shown, ...over }, rpc }).supabase, CLUB, { date, startHour: 6, now: at });
+
+  it('is the open day since the last close, with each source and what is not counted', async () => {
+    expect(await see('2026-12-25')).toEqual({
+      date: '2026-12-25', range: { from: '2026-12-24T19:00:00.000Z', until: '2026-12-25T18:40:00.000Z' }, end: 'open', count: 2, total: 2_040,
+      services: [{ name: 'Click', firstDate: '2026-12-23', count: 2, total: 2_040 }, { name: 'Payme', firstDate: '2026-12-24', count: 0, total: 0 }],
+      flags: 2, unapproved: [{ name: 'New', count: 1, total: 30 }], waitingFor: null, next: null,
+    });
+  });
+
+  it('ends a day at its close, or at the start hour when nothing tells when it was closed', async () => {
+    expect(await see('2026-12-24')).toMatchObject({ end: 'closed', range: { until: '2026-12-24T19:00:00.000Z' }, total: 500 });
+    expect(await see('2026-12-23')).toMatchObject({ end: 'cutoff', range: { until: '2026-12-24T01:00:00.000Z' }, total: 1_000.4 });
+    // Its entry was made days later, which tells nothing either.
+    expect(await see('2026-12-23', now, { daily_cash_entries: [entry('2026-12-23', '2026-12-25T10:00:00Z', 1)] })).toMatchObject({ end: 'cutoff' });
+    // Today, once it is saved.
+    expect(await see('2026-12-25', now, { daily_cash_entries: [entry('2026-12-25', '2026-12-25T18:00:00Z', 1)] })).toMatchObject({ end: 'closed', range: { until: '2026-12-25T18:00:00.000Z' } });
+  });
+
+  it('has no sources without a group, and no range for a day that has only just begun', async () => {
+    expect(await see('2026-12-25', now, { payment_groups: [], monitored_payments: [] })).toMatchObject({ services: [], count: 0, range: { until: now.toISOString() } });
+    expect(await see('2026-12-25', new Date('2026-12-24T19:00:00Z'))).toEqual({ date: '2026-12-25', range: null, end: 'open', services: [], count: 0, total: 0, flags: 0, unapproved: [], waitingFor: null, next: null });
+  });
+
+  it('gives a closed day\'s next one while it is current: the payments since the closing', async () => {
+    const saved = { daily_cash_entries: [...shown.daily_cash_entries, entry('2026-12-25', '2026-12-25T18:00:00Z', 1)] };
+    const night = { ...saved, monitored_payments: [...shown.monitored_payments, payment(CLUB, 'Click', '2026-12-25T18:00:00.000Z', 60), payment(CLUB, 'Payme', '2026-12-25T18:30:00.000Z', 7), payment(OTHER, 'Click', '2026-12-25T18:30:00.000Z', 9_000)] };
+    const next = { date: '2026-12-26', from: '2026-12-25T18:00:00.000Z', count: 2, total: 67 };
+    expect(await see('2026-12-25', now, night)).toMatchObject({ end: 'closed', total: 2_040, next });
+    expect(await see('2026-12-25', now, saved)).toMatchObject({ next: { ...next, count: 0, total: 0 } });
+    // The 24th is not the last closed day any more, and the 23rd was never closed.
+    expect((await see('2026-12-24', now, night)).next).toBeNull();
+    expect((await see('2026-12-23', now, night)).next).toBeNull();
+    // The 25th is still open, so the 24th's next day is current: the same figure as the 25th's own.
+    expect((await see('2026-12-24')).next).toEqual({ date: '2026-12-25', from: '2026-12-24T19:00:00.000Z', count: 2, total: 2_040 });
+
+    // The month has the new day, and still adds up.
+    const month = (range: { from: string; to: string }, at = now) => loadOnlinePaymentsMonth(fakeSupabase({ tables: { ...shown, ...night }, rpc }).supabase, CLUB, { range, startHour: 6, now: at });
+    const december = await month({ from: '2026-12-01', to: '2026-12-31' });
+    expect(december.range.to).toBe('2026-12-26');
+    expect(december.days.at(-1)).toEqual({ date: '2026-12-26', count: 2, total: 67, terminal: null });
+    expect(december.days.reduce((sum, { total }) => sum + total, 0)).toBeCloseTo(december.total);
+    // An earlier month ends with its own last day.
+    expect((await month({ from: '2026-11-01', to: '2026-11-30' })).range.to).toBe('2026-11-30');
+  });
+
+  it('keeps a day that is not closed current after its cutoff, in the card, the count, the month, the period and the report alike', async () => {
+    // 08:30 and 09:00 on the 26th: a payment since the start hour, and the 25th without an entry.
+    const morning = new Date('2026-12-26T04:00:00Z');
+    const rows = { ...shown, monitored_payments: [...shown.monitored_payments, payment(CLUB, 'Click', '2026-12-26T03:30:00.000Z', 300)] };
+    const db = (over = {}) => fakeSupabase({ tables: { ...rows, ...over }, rpc }).supabase;
+    const at = (date: string, over = {}, now = morning) => loadOnlinePaymentsDay(db(over), CLUB, { date, startHour: 6, now });
+    const range = { from: '2026-12-24T19:00:00.000Z', until: morning.toISOString() };
+    expect(await at('2026-12-25')).toMatchObject({ end: 'open', range, count: 3, total: 2_340, waitingFor: null, next: null });
+    expect(await at('2026-12-26')).toMatchObject({ end: 'open', range: null, services: [], count: 0, waitingFor: '2026-12-25', next: null });
+    const answer = await countOnlinePayments(db(), CLUB, { date: '2026-12-25', startHour: 6, now: morning });
+    expect(answer).toMatchObject({ from: new Date(range.from), until: morning, payments: { services: [{ totals: [{ count: 3, total: 2_340 }] }, { totals: [zero] }] } });
+    expect(await loadCurrentPaymentDay(db(), CLUB, { startHour: 6, now: morning })).toMatchObject({ date: '2026-12-25' });
+    // What the 08:00 report asks for.
+    const report = await loadOnlinePayments(db(), CLUB, { ranges: [day('2026-12-25')], startHour: 6, now: morning });
+    expect([report.services[0].totals, report.closes]).toEqual([[{ count: 3, total: 2_340 }], [{ at: morning, kind: 'waiting' }]]);
+    const month = await loadOnlinePaymentsMonth(db(), CLUB, { range: { from: '2026-12-01', to: '2026-12-31' }, startHour: 6, now: morning });
+    expect([month.range.to, month.days.at(-1)]).toEqual(['2026-12-25', { date: '2026-12-25', count: 3, total: 2_340, terminal: null }]);
+    const period = await loadOnlinePaymentsPeriod(db(), CLUB, { range: { from: '2026-12-25', to: '2026-12-26' }, startHour: 6, now: morning, listDays: true });
+    expect(period.days.map(({ total }) => total)).toEqual([2_340, 0]);
+    expect([period.unclosed, period.waitingFor]).toEqual([[], null]);
+
+    // Closed at 09:00: the 26th is current from there, with nothing yet.
+    const closed = { daily_cash_entries: [...shown.daily_cash_entries, entry('2026-12-25', morning.toISOString(), 1)] };
+    const after = new Date('2026-12-26T04:30:00Z');
+    expect(await at('2026-12-25', closed, after)).toMatchObject({ end: 'closed', range, total: 2_340, next: { date: '2026-12-26', count: 0 } });
+    // The 26th entered first, or nobody closed it in twelve hours: it ended at the start hour, and the payment is the 26th's.
+    const entered = { daily_cash_entries: [...shown.daily_cash_entries, entry('2026-12-26', morning.toISOString(), 1)] };
+    for (const [over, moment] of [[entered, after], [{}, new Date('2026-12-26T13:00:00.001Z')]] as const) {
+      expect(await at('2026-12-25', over, moment)).toMatchObject({ end: 'cutoff', range: { until: '2026-12-26T01:00:00.000Z' }, total: 2_040 });
+      expect(await at('2026-12-26', over, moment)).toMatchObject({ total: 300, waitingFor: null });
+    }
+  });
+
+  it('has only the empty first day of a month whose day before is not closed yet', async () => {
+    const month = (range: { from: string; to: string }) => loadOnlinePaymentsMonth(fakeSupabase({ tables: { ...shown, monitored_payments: [payment(CLUB, 'Click', '2027-01-01T02:00:00.000Z', 8)] }, rpc }).supabase, CLUB, { range, startHour: 6, now: new Date('2027-01-01T04:00:00Z') });
+    expect(await month({ from: '2027-01-01', to: '2027-01-31' })).toMatchObject({ range: { from: '2027-01-01', to: '2027-01-01' }, total: 0, days: [{ date: '2027-01-01', count: 0 }] });
+    const december = await month({ from: '2026-12-01', to: '2026-12-31' });
+    expect([december.total, december.days.at(-1)]).toEqual([8, { date: '2026-12-31', count: 1, total: 8, terminal: null }]);
+  });
+
+  it('stops at the month\'s last day when the current day is the next month\'s', async () => {
+    const tablesAtYearEnd = { ...shown, daily_cash_entries: [entry('2026-12-31', '2026-12-31T18:00:00Z', 5)] };
+    const month = await loadOnlinePaymentsMonth(fakeSupabase({ tables: tablesAtYearEnd, rpc }).supabase, CLUB, { range: { from: '2026-12-01', to: '2026-12-31' }, startHour: 6, now: new Date('2026-12-31T18:40:00Z') });
+    expect([month.range.to, month.days.length]).toEqual(['2026-12-31', 31]);
+  });
+
+  it('has the totals /payments has, for every day and the month', async () => {
+    const range = { from: '2026-12-01', to: '2026-12-25' };
+    const fake = fakeSupabase({ tables: shown, rpc });
+    const month = await loadOnlinePaymentsMonth(fake.supabase, CLUB, { range: { from: '2026-12-01', to: '2026-12-31' }, startHour: 6, now });
+    const period = await loadOnlinePaymentsPeriod(fakeSupabase({ tables: shown, rpc }).supabase, CLUB, { range, startHour: 6, now, listDays: true });
+    expect(month).toMatchObject({ range, firstDate: '2026-12-23', count: 4, total: 3_540.4 });
+    expect(month.total).toBe(period.payments.services.reduce((sum, { totals: [{ total }] }) => sum + total, 0));
+    expect(month.days.map(({ date, count, total }) => ({ date, count, total }))).toEqual(period.days.map(({ date, count, total }) => ({ date, count, total })));
+    // The saved Terminal amount of the club's own entries; a day without one has none.
+    expect(month.days.slice(-3)).toEqual([
+      { date: '2026-12-23', count: 1, total: 1_000.4, terminal: null }, { date: '2026-12-24', count: 1, total: 500, terminal: 700 }, { date: '2026-12-25', count: 2, total: 2_040, terminal: null },
+    ]);
+    for (const { date, count, total } of month.days.slice(-3)) {
+      expect(await see(date)).toMatchObject({ count, total });
+      const [{ totals }, other] = (await loadOnlinePayments(fakeSupabase({ tables: shown, rpc }).supabase, CLUB, { ranges: [day(date)], startHour: 6, now })).services;
+      expect(totals[0].total + other.totals[0].total).toBe(total);
+    }
+    expect(fake.reads.every(({ filters }) => filters.club_id === CLUB)).toBe(true);
+  });
+
+  it('throws when a part cannot be read, so that no figure is short', async () => {
+    for (const table of ['payment_groups', 'monitored_payments', 'payment_message_flags', 'daily_cash_entries', 'payment_day_counts']) {
+      const db = () => fakeSupabase({ tables: shown, rpc, failTables: [table] }).supabase;
+      await expect(loadOnlinePaymentsDay(db(), CLUB, { date: '2026-12-25', startHour: 6, now })).rejects.toMatchObject({ message: `${table} unavailable` });
+      await expect(loadOnlinePaymentsMonth(db(), CLUB, { range: day('2026-12-25'), startHour: 6, now })).rejects.toMatchObject({ message: `${table} unavailable` });
+    }
   });
 });

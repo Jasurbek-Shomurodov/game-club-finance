@@ -19,7 +19,7 @@ function render(state: Partial<OnlinePaymentsCountState> = {}, { locale = 'en' a
   const payments = { current: null, counting: false, nothing: null, question: null, ...state } as OnlinePaymentsCountState;
   const html = renderToStaticMarkup(
     <NextIntlClientProvider locale={locale} messages={MESSAGES[locale]} timeZone="Asia/Tashkent">
-      <OnlinePaymentsCount payments={payments} disabled={disabled} />
+      <OnlinePaymentsCount payments={payments} disabled={disabled} onSelectDate={() => undefined} />
     </NextIntlClientProvider>,
   );
   return { html, text: html.replaceAll(/<[^>]+>/g, '|').replaceAll(/\|+/g, '|').replaceAll('\u00a0', ' ') };
@@ -46,6 +46,15 @@ describe('the count under Terminal', () => {
     expect(render({ nothing: { status: 'failed' } }).text).toContain('Could not count the online payments. The amount was not changed.');
     expect(render({ nothing: { status: 'signed_out' } }).text).toContain('Sign in again.');
     expect(render({ nothing: { status: 'locked' } }).text).toContain('This day can no longer be changed');
+  });
+
+  it('names the day before when that comes first, with a button that opens it', () => {
+    const nothing = { status: 'day_before_open' as const, date: '2026-12-24' };
+    expect(render({ nothing }).text).toContain('|Close 24 December 2026 first: it has no entry yet, so the payments still count for it. Nothing was counted, and you can type the amount yourself.|Open 24 December 2026|');
+    expect(render({ nothing: { ...nothing, status: 'day_before_unclear' } }).text).toMatch(/\|Count 24 December 2026 first and save it: .*\|Open 24 December 2026\|/);
+    expect(render({ nothing }, { locale: 'ru' }).text).toContain('|Сначала закройте 24 декабря 2026: ');
+    expect(render({ nothing }, { locale: 'uz' }).text).toMatch(/\|Avval .*2026.* kunini yoping: .*kunini ochish\|/);
+    expect(render({ nothing: { status: 'locked' } }).text).not.toContain('Open');
   });
 
   it('never submits the form, and cannot be tapped while saving, locked or counting', () => {

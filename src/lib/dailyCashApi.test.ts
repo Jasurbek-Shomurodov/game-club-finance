@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const mutate = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/client', () => ({ mutateFinanceRequest: mutate }));
 
-import { requestDailyCashDeletion, requestDailyCashUpdate, requestOnlinePaymentsCount } from './dailyCashApi';
+import { requestDailyCashDeletion, requestDailyCashUpdate, requestOnlinePaymentsCount, requestOnlinePaymentsDay, requestOnlinePaymentsMonth } from './dailyCashApi';
 
 describe('requestDailyCashDeletion', () => {
   it('deletes through /api/daily-cash and returns the status', async () => {
@@ -42,11 +42,30 @@ describe('the count of the online payments', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual(answer);
     expect(fetchMock.mock.calls[0]).toEqual(['/api/daily-cash/online-payments', expect.objectContaining({ method: 'POST', body: JSON.stringify({ clubId: 'club-1', date: '2026-12-25' }) })]);
+    for (const failure of ['day_before_open', 'day_before_unclear']) {
+      fetchMock.mockResolvedValueOnce(Response.json({ failure, date: '2026-12-24' }, { status: 409 }));
+      await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual({ status: failure, date: '2026-12-24' });
+    }
     for (const [status, said] of [[500, 'failed'], [403, 'failed'], [401, 'signed_out'], [409, 'locked']] as const) {
       fetchMock.mockResolvedValueOnce(Response.json({ failure: 'x' }, { status }));
       await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual({ status: said });
     }
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     await expect(requestOnlinePaymentsCount('club-1', '2026-12-25')).resolves.toEqual({ status: 'failed' });
+  });
+
+  it('is not made by looking at a day or a month, and a failed look is an error', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ date: '2026-12-25' }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(requestOnlinePaymentsDay('club-1', '2026-12-25')).resolves.toEqual({ date: '2026-12-25' });
+    await requestOnlinePaymentsMonth('club-1', '2026-12-25');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/daily-cash/online-payments?clubId=club-1&date=2026-12-25', '/api/daily-cash/online-payments?clubId=club-1&date=2026-12-25&view=month',
+    ]);
+    for (const [, init] of fetchMock.mock.calls) expect(init).toEqual({ cache: 'no-store', signal: expect.any(AbortSignal) });
+    for (const status of [401, 403, 500]) {
+      fetchMock.mockResolvedValueOnce(Response.json({ failure: 'x' }, { status }));
+      await expect(requestOnlinePaymentsDay('club-1', '2026-12-25')).rejects.toThrow(String(status));
+    }
   });
 });

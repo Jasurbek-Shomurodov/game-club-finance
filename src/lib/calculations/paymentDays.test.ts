@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { paymentDayProblems, paymentDaySteps, START_HOUR } from './__tests__/paymentDaySteps';
+import { serverTodayIso } from '../utils';
+import { AFTERWARDS, countProblems, edgesAfter, paymentDayProblems, paymentDaySteps, START_HOUR } from './__tests__/paymentDaySteps';
 import { paymentCalendar, shiftPaymentDate, type FirstSave, type SavedPaymentCount } from './paymentDays';
 
 /** A moment by the clubs' clock. */
@@ -7,7 +8,8 @@ const at = (date: string, time: string) => new Date(`${date}T${time}:00+05:00`);
 const count = (date: string, from: Date, until: Date): SavedPaymentCount => ({ date, counted_from: from.toISOString(), counted_until: until.toISOString() });
 const save = (date: string, when: Date): FirstSave => ({ date, created_at: when.toISOString() });
 const day = (date: string) => ({ from: date, to: date });
-const calendar = ({ counts = [], saves = [] }: { counts?: SavedPaymentCount[]; saves?: FirstSave[] } = {}) => paymentCalendar(START_HOUR, { counts, saves });
+/** The days as they are at `now`; without it, long after them. */
+const calendar = ({ counts = [], saves = [] }: { counts?: SavedPaymentCount[]; saves?: FirstSave[] } = {}, now = AFTERWARDS) => paymentCalendar(START_HOUR, { counts, saves }, now);
 const [D24, D25, D26, D27] = ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27'];
 const EVENING = at(D25, '23:40');
 const CUTOFF = at(D26, '06:00');
@@ -20,7 +22,7 @@ describe('where a day\'s online payments end', () => {
     expect(closeOf(D25, { saves: [save(D25, EVENING)] })).toEqual(['closed', EVENING]);
     expect(closeOf(D25)).toEqual(['open', CUTOFF]);
     // A month and a year end like any day.
-    expect(paymentCalendar(0, { counts: [], saves: [] }).close('2026-12-31').at.toISOString()).toBe('2026-12-31T19:00:00.000Z');
+    expect(paymentCalendar(0, { counts: [], saves: [] }, AFTERWARDS).close('2026-12-31').at.toISOString()).toBe('2026-12-31T19:00:00.000Z');
   });
 
   it('may be the next morning, and the next day starts there', () => {
@@ -39,11 +41,14 @@ describe('where a day\'s online payments end', () => {
     expect(closeOf(D25, { counts: [count(D25, at(D24, '06:00'), at(D25, '06:00'))] })).toEqual(['open', CUTOFF]);
   });
 
-  it('is the cutoff for both of two days that were entered together, in either order', () => {
-    for (const [first, second] of [[D25, D26], [D26, D25]]) {
-      const together = { saves: [save(first, at(D26, '12:00')), save(second, at(D26, '12:05'))] };
-      expect(closeOf(D25, together)).toEqual(['later', CUTOFF]);
-      expect(closeOf(D26, together)).toEqual(['later', at(D27, '06:00')]);
+  it('stays where the day was closed when the next one is entered minutes later, and is the cutoff when that one was there first', () => {
+    const together = { saves: [save(D25, at(D26, '12:00')), save(D26, at(D26, '12:05'))] };
+    expect(closeOf(D25, together)).toEqual(['closed', at(D26, '12:00')]);
+    expect(closeOf(D26, together)).toEqual(['later', at(D27, '06:00')]);
+    for (const time of ['12:00', '12:05', '17:00']) {
+      const after = { saves: [save(D26, at(D26, '12:00')), save(D25, at(D26, time))] };
+      expect(closeOf(D25, after), time).toEqual(['later', CUTOFF]);
+      expect(closeOf(D26, after), time).toEqual(['later', at(D27, '06:00')]);
     }
     const apart = { saves: [save(D25, at(D26, '12:00')), save(D26, at(D26, '13:00'))] };
     expect([closeOf(D25, apart)[1], closeOf(D26, apart)[1]]).toEqual([at(D26, '12:00'), at(D26, '13:00')]);
@@ -72,8 +77,75 @@ describe('where a day\'s online payments end', () => {
   });
 });
 
+describe('the club\'s current day', () => {
+  const current = (now: Date, state?: Parameters<typeof calendar>[0]) => { const { date, since } = calendar(state, now).current(); return [date, since.at, since.kind]; };
+  const later = (moment: Date, ms: number) => new Date(moment.getTime() + ms);
+  const [D28, NIGHT] = ['2026-12-28', at(D27, '06:00')];
+
+  it.each<[string, Date]>([['before midnight', at(D26, '23:30')], ['between midnight and the start hour', at(D27, '01:30')]])('changes the moment the day is closed, %s', (_name, closed) => {
+    for (const state of [{ saves: [save(D26, closed)] }, { counts: [count(D26, CUTOFF, closed)], saves: [save(D26, later(closed, 60_000))] }]) {
+      expect(current(later(closed, -1), state)).toEqual([D26, CUTOFF, 'open']);
+      // A payment of that very moment is the next day's.
+      for (const now of [closed, later(closed, 60_000), at(D27, '05:59'), NIGHT, at(D27, '20:00')]) expect(current(now, state), now.toISOString()).toEqual([D27, closed, 'closed']);
+      // Nobody closed the 27th: it goes on until it is closed, or for twelve hours.
+      for (const now of [at(D28, '06:00'), at(D28, '18:00')]) expect(current(now, state)).toEqual([D27, closed, 'closed']);
+      expect(current(later(at(D28, '18:00'), 1), state)).toEqual([D28, at(D28, '06:00'), 'open']);
+    }
+  });
+
+  it('stays the day that is not closed, for twelve hours after its cutoff', () => {
+    for (const now of [later(NIGHT, -1), NIGHT, at(D27, '08:00'), at(D27, '09:00'), at(D27, '18:00')]) {
+      expect(current(now), now.toISOString()).toEqual([D26, CUTOFF, 'open']);
+      expect(calendar({}, now).waiting).toBe(now < NIGHT ? null : D26);
+    }
+    // It has everything up to now, and the next day nothing yet.
+    const nine = calendar({}, at(D27, '09:00'));
+    expect(nine.close(D26)).toEqual({ at: at(D27, '09:00'), kind: 'waiting' });
+    expect(nine.range(day(D27))).toEqual({ start: at(D27, '09:00'), end: at(D28, '06:00') });
+    expect([at(D27, '05:59'), at(D27, '08:59')].map(nine.dateOf)).toEqual([D26, D26]);
+    // Then nobody closed it.
+    const tooLate = later(at(D27, '18:00'), 1);
+    expect(current(tooLate)).toEqual([D27, NIGHT, 'open']);
+    expect(calendar({}, tooLate).close(D26)).toEqual({ at: NIGHT, kind: 'open' });
+    expect(calendar({}, tooLate).dateOf(at(D27, '08:59'))).toBe(D27);
+  });
+
+  it('closed at 08:00 ends there, and at its cutoff once the next day has an entry', () => {
+    const morning = at(D27, '08:00');
+    for (const now of [morning, at(D27, '09:00')]) expect(current(now, { saves: [save(D26, morning)] })).toEqual([D27, morning, 'closed']);
+    expect(current(at(D27, '09:00'), { saves: [save(D27, morning)] })).toEqual([D28, morning, 'closed']);
+    expect(calendar({ saves: [save(D27, morning)] }, at(D27, '09:00')).close(D26)).toEqual({ at: NIGHT, kind: 'open' });
+    // An entry that tells no moment ends it at the cutoff too, and so does one made more than twelve hours after it.
+    expect(current(at(D27, '09:00'), { saves: [{ date: D26, created_at: null }] })).toEqual([D27, NIGHT, 'later']);
+    expect(current(at(D27, '18:05'), { saves: [save(D26, at(D27, '18:01'))] })).toEqual([D27, NIGHT, 'later']);
+  });
+
+  it('never waits for a group without a club', () => {
+    const nobody = paymentCalendar(START_HOUR, null, at(D27, '09:00'));
+    expect([nobody.waiting, nobody.current(), nobody.close(D26)]).toEqual([null, { date: D27, since: { at: NIGHT, kind: 'open' } }, { at: NIGHT, kind: 'open' }]);
+  });
+
+  it('goes back when the entry is deleted, and on from the new closing when it is saved again', () => {
+    const [first, now, again] = [at(D26, '23:30'), at(D27, '00:10'), at(D27, '00:20')];
+    expect(current(now, { saves: [save(D26, first)] })[0]).toBe(D27);
+    expect(current(now)).toEqual([D26, CUTOFF, 'open']);
+    expect(current(at(D27, '00:30'), { saves: [save(D26, again)] })).toEqual([D27, again, 'closed']);
+  });
+
+  it('goes over the end of a month and of a year', () => {
+    expect(current(at('2026-11-30', '23:30'), { saves: [save('2026-11-30', at('2026-11-30', '23:00'))] })[0]).toBe('2026-12-01');
+    expect(current(at('2026-12-31', '23:30'), { saves: [save('2026-12-31', at('2026-12-31', '23:00'))] })[0]).toBe('2027-01-01');
+  });
+
+  it('is never more than one date ahead, whatever has an entry', () => {
+    const noon = at(D26, '12:00');
+    const saves = [save(D26, noon), save(D27, noon), save(D28, noon)];
+    expect(current(at(D26, '13:00'), { saves })).toEqual([D27, noon, 'closed']);
+  });
+});
+
 describe('what a new count covers', () => {
-  const newCount = (date: string, now: Date, state?: Parameters<typeof calendar>[0]) => { const range = calendar(state).newCount(date, now); return range && [range.start, range.end]; };
+  const newCount = (date: string, now: Date, state?: Parameters<typeof calendar>[0]) => { const range = calendar(state, now).newCount(date); return range && ('why' in range ? range : [range.start, range.end]); };
   const START = at(D25, '06:00');
 
   it('is from the close of the day before up to now, also the next morning', () => {
@@ -102,21 +174,42 @@ describe('what a new count covers', () => {
     for (const saves of [[], [save(D25, at(D26, '09:00'))]]) expect(newCount(D25, at(D27, '10:00'), { counts: [next], saves })).toEqual([START, EVENING]);
   });
 
-  it('begins at the same moment before and after the day is saved with it', () => {
-    // The 25th was closed at 09:00 and the 26th is counted at 09:30: its own save, half an hour away, changes nothing.
+  it('begins where the app shows the day to begin, before and after the day is saved with it', () => {
+    // The 25th was closed at 09:00 and the 26th entered at 09:30, by hand.
     const closed = save(D25, at(D26, '09:00'));
     const now = at(D26, '09:30');
-    for (const saves of [[closed], [closed, save(D26, now)]]) expect(newCount(D26, now, { saves })?.[0]).toEqual(at(D26, '09:00'));
+    for (const saves of [[closed], [closed, save(D26, now)]]) {
+      expect(newCount(D26, now, { saves })).toEqual([at(D26, '09:00'), now]);
+      expect(calendar({ saves }, now).range(day(D26)).start).toEqual(at(D26, '09:00'));
+    }
+  });
+
+  it('waits for the day before while that can still be closed', () => {
+    const open = { dayBefore: D25, why: 'open' };
+    for (const time of ['06:00', '09:00', '18:00']) expect(newCount(D26, at(D26, time)), time).toEqual(open);
+    expect(newCount(D26, new Date(at(D26, '18:00').getTime() + 1))).toEqual([CUTOFF, new Date(at(D26, '18:00').getTime() + 1)]);
+    // The day has an entry, by hand; the entry is deleted.
+    expect(newCount(D26, at(D26, '10:00'), { saves: [save(D26, at(D26, '09:00'))] })).toEqual([CUTOFF, at(D26, '10:00')]);
+    expect(newCount(D26, at(D26, '10:00'))).toEqual(open);
+  });
+
+  it('waits for a count of the day before when that was entered after it: only that tells where it ends', () => {
+    const [counted, now] = [at(D26, '12:30'), at(D26, '13:00')];
+    const saves = [save(D26, at(D26, '10:00')), save(D25, at(D26, '12:00'))];
+    expect(newCount(D26, now, { saves })).toEqual({ dayBefore: D25, why: 'unclear' });
+    expect(newCount(D25, counted, { saves })).toEqual([START, CUTOFF]);
+    expect(newCount(D26, now, { saves, counts: [count(D25, START, CUTOFF)] })).toEqual([CUTOFF, now]);
   });
 
   it('is nothing for a day that has not started', () => {
-    expect(newCount(D26, CUTOFF)).toBeNull();
+    expect(newCount(D26, CUTOFF, { saves: [save(D25, EVENING)] })).toBeNull();
+    expect(newCount(D27, CUTOFF)).toBeNull();
   });
 });
 
 it('puts every payment in exactly one day through any week, and keeps what a saved count has', () => {
-  const seen = { morning: 0, later: 0, open: 0, limited: 0 };
-  for (let seed = 1; seed <= 150; seed += 1) {
+  const seen = { morning: 0, later: 0, open: 0, limited: 0, ahead: 0, behind: 0, blocked: 0 };
+  for (let seed = 1; seed <= 60; seed += 1) {
     const counts = new Map<string, SavedPaymentCount>();
     const saves = new Map<string, FirstSave>();
     const trail: string[] = [];
@@ -130,19 +223,32 @@ it('puts every payment in exactly one day through any week, and keeps what a sav
         if (entry && !saves.has(to)) { saves.delete(date); counts.delete(date); saves.set(to, { ...entry, date: to }); }
       } else {
         if (step.kind !== 'save') {
-          const range = paymentCalendar(START_HOUR, state()).newCount(date, step.at)!;
+          const range = paymentCalendar(START_HOUR, state(), step.at).newCount(date)!;
+          if ('why' in range) { seen.blocked += 1; continue; }
           if (range.end <= range.start) expect(range, trail.join('\n')).toBeNull();
           if (counts.has(shiftPaymentDate(date, 1))) seen.limited += 1;
           counts.set(date, count(date, range.start, range.end));
         }
         if (!saves.has(date)) saves.set(date, save(date, step.at));
       }
-      const problems = paymentDayProblems(state());
+      // Now, and at the moments around it when a day can begin or stop waiting.
+      const yesterday = shiftPaymentDate(serverTodayIso(step.at, START_HOUR), -1);
+      const problems = [step.at, ...edgesAfter(yesterday).filter((now) => now >= step.at)].flatMap((now) => [...paymentDayProblems(state(), now), ...countProblems(state(), now)]);
       if (problems.length > 0) expect(problems, trail.join('\n')).toEqual([]);
-      const { at: end, kind } = paymentCalendar(START_HOUR, state()).close(date);
-      if (kind !== 'closed') seen[kind] += 1;
+      const live = paymentCalendar(START_HOUR, state(), step.at);
+      // Today is the business date or one beside it, has this moment, and begins where the day before it ended.
+      const businessDate = serverTodayIso(step.at, START_HOUR);
+      const { date: today, since } = live.current();
+      expect([yesterday, businessDate, shiftPaymentDate(businessDate, 1)], trail.join('\n')).toContain(today);
+      expect(since.at <= step.at && step.at <= live.close(today).at, trail.join('\n')).toBe(true);
+      expect(since.at).toEqual(live.range({ from: today, to: today }).start);
+      if (today > businessDate) seen.ahead += 1;
+      if (today < businessDate) seen.behind += 1;
+      const shown = paymentCalendar(START_HOUR, state(), AFTERWARDS);
+      const { at: end, kind } = shown.close(date);
+      if (kind === 'open' || kind === 'later') seen[kind] += 1;
       else if (end > at(shiftPaymentDate(date, 1), '06:00')) seen.morning += 1;
     }
   }
-  for (const [kind, times] of Object.entries(seen)) expect(times, kind).toBeGreaterThan(50);
+  for (const [kind, times] of Object.entries(seen)) expect(times, kind).toBeGreaterThan(15);
 }, 20_000);

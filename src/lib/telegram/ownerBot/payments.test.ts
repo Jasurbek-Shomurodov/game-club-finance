@@ -59,7 +59,7 @@ describe('/payments', () => {
     expect(texts[0]).toBe([
       '🏢 Square · онлайн-оплаты',
       '',
-      '📅 Сегодня, 25 декабря',
+      '📅 Сегодня, 25 декабря (с 06:00)',
       '🔵 Click: 400 000 UZS (1 платёж)',
       '🟢 Payme: 146 000 UZS (1 платёж)',
       '💰 Всего: 546 000 UZS (2 платежа)',
@@ -96,14 +96,129 @@ describe('/payments', () => {
     const heading = async (createdAt: Record<string, string>) => (await ownerBotPaymentsReplies(database(tables(createdAt)).supabase, owned, 'square', NOW))[0];
     // The 24th was closed at 09:00 on the 25th.
     const morning = await heading({ '2026-12-24': '2026-12-25T04:00:00Z' });
-    expect(morning).toContain('📅 Сегодня, 25 декабря\n🔵 Click: 20 000 UZS (1 платёж)');
+    expect(morning).toContain('📅 Сегодня, 25 декабря (с закрытия 24 декабря в 09:00, 25 декабря)\n🔵 Click: 20 000 UZS (1 платёж)');
     expect(morning).toContain('📅 Вчера, 24 декабря (по 09:00, 25 декабря)\n🔵 Click: 1 000 UZS (1 платёж)');
     // Entered more than twelve hours after the cutoff.
     for (const at of ['2026-12-25T13:00:00.001Z', '2026-12-25T14:00:00Z']) {
       expect(await heading({ '2026-12-24': at })).toContain('📅 Вчера, 24 декабря (по 06:00, закрыто позже)\n🔵 Click: нет данных');
     }
-    // Today is closed already.
-    expect(await heading({ '2026-12-25': '2026-12-25T14:00:00Z' })).toContain('📅 Сегодня, 25 декабря (по 19:00)');
+  });
+
+  describe('while a day is not closed after its cutoff', () => {
+    // 09:00 on the 26th: a payment at 08:30 in each club.
+    const MORNING = new Date('2026-12-26T04:00:00Z');
+    const open = (...entries: Array<[string, string, string]>) => ({
+      ...base(),
+      daily_cash_entries: entries.map(([club, date, at]) => ({ club_id: club, date, created_at: at })),
+      monitored_payments: [...base().monitored_payments, payment(SQUARE, CLICK, '2026-12-26T03:30:00.000Z', 30_000), payment(ALGORITM, CLICK, '2026-12-26T03:30:00.000Z', 7_000)],
+    });
+    const ask = async (words: string | null, tables: ReturnType<typeof base> = open(), now = MORNING) => ownerBotPaymentsReplies(database(tables).supabase, owned, words, now);
+
+    it('stays at that day, up to now', async () => {
+      const [square, , together] = await ask(null);
+      expect(square).toContain('📅 Сегодня, 25 декабря (с 06:00)\n🔵 Click: 430 000 UZS (2 платежа)');
+      expect(square).toContain('📅 Вчера, 24 декабря (по 06:00, закрытия нет)');
+      expect(together).toContain('📅 Сегодня, 25 декабря\n🔵 Click: 438 000 UZS (4 платежа)');
+      const [today] = await ask('square сегодня');
+      expect(today).toContain('📲 Онлайн-оплаты · 25 декабря 2026\n\n🏢 Square\n💰 Всего: 576 000 UZS (3 платежа)');
+      expect(today).toContain('🕓 С 06:00, 25 декабря, до этой минуты');
+      expect(today).not.toContain('⏱');
+      expect((await ask('square с 24 декабря'))[0]).toContain('📅 25 декабря: 576 000 UZS (3 платежа)\n');
+      // The date on the calendar has nothing yet, and says why.
+      for (const words of ['square 26.12', 'square 26.12.2026']) {
+        const [date] = await ask(words);
+        expect(date, words).toContain('📲 Онлайн-оплаты · 26 декабря 2026\n\n🏢 Square\n📭 Нет данных');
+        expect(date, words).toContain('⏳ Этот день здесь ещё не начался: 25 декабря не закрыто');
+      }
+      expect(await ask('27.12.2026')).toEqual([expect.stringMatching(/^❓ Это ещё не наступило/)]);
+    });
+
+    it('moves on when it is closed at 08:00, when the next day has an entry, and after twelve hours', async () => {
+      const heading = async (tables: ReturnType<typeof base>, now = MORNING) => (await ask('square', tables, now))[0].split('\n').slice(2, 4);
+      expect(await heading(open([SQUARE, '2026-12-25', '2026-12-26T03:00:00Z']))).toEqual(['📅 Сегодня, 26 декабря (с закрытия 25 декабря в 08:00, 26 декабря)', '🔵 Click: 30 000 UZS (1 платёж)']);
+      expect(await heading(open(), new Date('2026-12-26T13:00:00Z'))).toEqual(['📅 Сегодня, 25 декабря (с 06:00)', '🔵 Click: 430 000 UZS (2 платежа)']);
+      expect(await heading(open(), new Date('2026-12-26T13:00:01Z'))).toEqual(['📅 Сегодня, 26 декабря (с 06:00)', '🔵 Click: 30 000 UZS (1 платёж)']);
+      const [, , yesterday] = (await ask('square', open([SQUARE, '2026-12-26', '2026-12-26T03:50:00Z'])))[0].split('\n\n');
+      expect(yesterday).toContain('📅 Вчера, 26 декабря (по 08:50)\n🔵 Click: 30 000 UZS (1 платёж)');
+    });
+
+    it('gives one club closed and one open after 06:00 a day each, and no common total', async () => {
+      const tables = open([SQUARE, '2026-12-25', '2026-12-26T03:00:00Z']);
+      const [square, algoritm, together] = await ask(null, tables);
+      expect(square).toContain('📅 Сегодня, 26 декабря (с закрытия 25 декабря в 08:00, 26 декабря)\n🔵 Click: 30 000 UZS');
+      expect(algoritm).toContain('📅 Сегодня, 25 декабря (с 06:00)\n🔵 Click: 8 000 UZS (2 платежа)');
+      expect(together).toBe('🧮 Общий итог не показан: у клубов сейчас разные рабочие дни.');
+      const [date] = await ask('26.12', tables);
+      expect(date).toMatch(/🏢 Algoritm\n📭 Нет данных\n[^\n]*\n⏳ Этот день здесь ещё не начался: 25 декабря не закрыто/);
+    });
+  });
+
+  describe('once the day is closed', () => {
+    /** Square closed the 25th at 19:00; Algoritm did not. NOW is 20:00. */
+    const closed = () => ({
+      ...base(),
+      daily_cash_entries: [{ club_id: SQUARE, date: '2026-12-25', created_at: '2026-12-25T14:00:00Z' }],
+      monitored_payments: [...base().monitored_payments, payment(SQUARE, CLICK, '2026-12-25T14:00:00.000Z', 30_000)],
+    });
+    const ask = async (words: string | null, tables: ReturnType<typeof base> = closed(), now = NOW) => ownerBotPaymentsReplies(database(tables).supabase, owned, words, now);
+
+    it('is at the next date at once, since the closing', async () => {
+      const [square] = await ask('square');
+      expect(square).toContain([
+        '📅 Сегодня, 26 декабря (с закрытия 25 декабря в 19:00)', '🔵 Click: 30 000 UZS (1 платёж)', '🟢 Payme: нет данных', '💰 Всего: 30 000 UZS (1 платёж)', '',
+        '📅 Вчера, 25 декабря (по 19:00)', '🔵 Click: 400 000 UZS (1 платёж)', '🟢 Payme: 146 000 UZS (1 платёж)', '💰 Всего: 546 000 UZS (2 платежа)',
+      ].join('\n'));
+      // The month has both.
+      expect(square).toContain('🗓 Декабрь 2026\n🔵 Click: 530 000 UZS (3 платежа)');
+    });
+
+    it('means that date in a period too', async () => {
+      for (const words of ['square сегодня', 'square 26.12', 'square 26 декабря']) {
+        const [text] = await ask(words);
+        expect(text, words).toContain('📲 Онлайн-оплаты · 26 декабря 2026');
+        expect(text, words).toContain('💰 Всего: 30 000 UZS (1 платёж)');
+        expect(text, words).toContain('🕓 С 19:00, 25 декабря, до этой минуты');
+      }
+      const [yesterday] = await ask('square вчера');
+      expect(yesterday).toContain('📲 Онлайн-оплаты · 25 декабря 2026\n\n🏢 Square\n💰 Всего: 546 000 UZS (2 платежа)');
+      expect(yesterday).toContain('🕓 С 06:00, 25 декабря, до 19:00, 25 декабря');
+      expect((await ask('square с 25 декабря'))[0]).toContain('📅 25 декабря: 546 000 UZS (2 платежа)\n📅 26 декабря: 30 000 UZS (1 платёж)');
+      expect((await ask('square декабрь'))[0]).toContain('📲 Онлайн-оплаты · 1 – 26 декабря 2026');
+      for (const words of ['square 27.12.2026', '27.12.2026']) expect(await ask(words)).toEqual([expect.stringMatching(/^❓ Это ещё не наступило/)]);
+      // Nobody closed it: tomorrow has not begun.
+      expect(await ask('26.12.2026', base())).toEqual([expect.stringMatching(/^❓ Это ещё не наступило/)]);
+    });
+
+    it('never gives two clubs\' dates as one day', async () => {
+      const [square, algoritm, together] = await ask(null);
+      expect(square).toContain('📅 Сегодня, 26 декабря');
+      expect(algoritm).toContain('📅 Сегодня, 25 декабря (с 06:00)\n🔵 Click: 1 000 UZS');
+      expect(together).toBe('🧮 Общий итог не показан: у клубов сейчас разные рабочие дни.');
+
+      const [today] = await ask('сегодня');
+      expect(today).toMatch(/^📲 Онлайн-оплаты\n\n🧮 Общий итог не показан/);
+      expect(today).toContain('🏢 Square · 26 декабря 2026\n💰 Всего: 30 000 UZS');
+      expect(today).toContain('🏢 Algoritm · 25 декабря 2026\n💰 Всего: 1 000 UZS');
+      // A date is one date for both, though it has begun in one of them only.
+      const [date] = await ask('26.12');
+      expect(date).toContain('📲 Онлайн-оплаты · 26 декабря 2026\n\n🧮 Все клубы (2)\n💰 Всего: 30 000 UZS (1 платёж)');
+      expect(date).toMatch(/🏢 Algoritm\n📭 Нет данных\n🔵 Click: нет данных[^\n]*\n⏳ Этот день здесь ещё не начался\n/);
+      // Both closed: one day again.
+      const both = closed();
+      both.daily_cash_entries.push({ club_id: ALGORITM, date: '2026-12-25', created_at: '2026-12-25T14:30:00Z' });
+      expect((await ask(null, both))[2]).toContain('🧮 Все клубы (2) · онлайн-оплаты\n\n📅 Сегодня, 26 декабря\n🔵 Click: 30 000 UZS (1 платёж)');
+    });
+
+    it('begins the new month and year', async () => {
+      const tables = { ...base(), daily_cash_entries: [{ club_id: SQUARE, date: '2026-12-31', created_at: '2026-12-31T18:00:00Z' }] };
+      tables.monitored_payments.push(payment(SQUARE, CLICK, '2026-12-31T18:30:00.000Z', 5_000));
+      const night = new Date('2026-12-31T18:40:00Z');
+      const [text] = await ask('square', tables, night);
+      expect(text).toContain('📅 Сегодня, 1 января (с закрытия 31 декабря в 23:00)\n🔵 Click: 5 000 UZS');
+      expect(text).toContain('🗓 Январь 2027\n🔵 Click: 5 000 UZS (1 платёж)\n');
+      // The most recent December is the one that has just ended.
+      expect((await ask('square декабрь', tables, night))[0]).toContain('📲 Онлайн-оплаты · декабрь 2026\n\n🏢 Square\n💰 Всего: 646 000 UZS');
+    });
   });
 
   it('shows one club for its word, and lists the words for an unknown one', async () => {
@@ -135,9 +250,9 @@ describe('/payments', () => {
   });
 
   it('does not add up two clubs that are on different business days', async () => {
-    const tables = base();
+    const tables = { ...base(), daily_cash_entries: [{ club_id: ALGORITM, date: '2026-12-25', created_at: '2026-12-25T18:30:00Z' }] };
     tables.clubs[1].business_day_start_hour = 0;
-    // 03:00 on 26 December: Square is still on the 25th.
+    // 03:00 on 26 December: Square is still on the 25th, and Algoritm closed it at 23:30.
     const texts = await ownerBotPaymentsReplies(database(tables).supabase, owned, null, new Date('2026-12-25T22:00:00.000Z'));
     expect(texts[2]).toBe('🧮 Общий итог не показан: у клубов сейчас разные рабочие дни.');
   });
@@ -282,9 +397,9 @@ describe('/payments with a period', () => {
     const [text] = await ask('02.12', missing);
     expect(text).toContain('🧮 Общий итог не показан: прочитаны не все клубы.\n\n🏢 Square');
     expect(text).toContain('⚠️ Algoritm: не удалось прочитать');
-    const other = december();
+    const other = { ...december(), daily_cash_entries: [{ club_id: ALGORITM, date: '2026-12-25', created_at: '2026-12-25T18:30:00Z' }] };
     other.clubs[1].business_day_start_hour = 0;
-    // 03:00 on the 26th: Square is still on the 25th.
+    // 03:00 on the 26th: Square is still on the 25th, and Algoritm closed it at 23:30.
     const [days] = await ownerBotPaymentsReplies(database(other).supabase, owned, 'сегодня', new Date('2026-12-25T22:00:00.000Z'));
     expect(days).toContain('🧮 Общий итог не показан: у клубов сейчас разные рабочие дни.');
   });

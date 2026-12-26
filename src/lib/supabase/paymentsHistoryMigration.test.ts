@@ -2,7 +2,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DATES, FIRST_DATE, paymentDaySteps, random, START_HOUR } from '../calculations/__tests__/paymentDaySteps';
+import { AFTERWARDS, DATES, FIRST_DATE, paymentDaySteps, random, START_HOUR } from '../calculations/__tests__/paymentDaySteps';
 import { addPaymentTotals, totalsOfRange, type InstantRange } from '../calculations/onlinePayments';
 import { paymentCalendar } from '../calculations/paymentDays';
 import { fetchOnlinePaymentTotals, type PaymentsRange } from '../repositories/onlinePayments';
@@ -124,7 +124,7 @@ describe('the totals of any period', () => {
     for (let seed = 1; seed <= 25; seed += 1) {
       await db.exec('delete from monitored_payments');
       const saves = new Map(paymentDaySteps(seed).map(({ date, at }) => [date, { date, created_at: at.toISOString() }]));
-      const calendar = paymentCalendar(START_HOUR, { counts: [], saves: [...saves.values()] });
+      const calendar = paymentCalendar(START_HOUR, { counts: [], saves: [...saves.values()] }, AFTERWARDS);
       // Around every close too, to the second.
       const instants = [
         ...Array.from({ length: 150 }, () => Date.parse(`${FIRST_DATE}T00:00:00Z`) + next(10 * 86_400) * 1_000),

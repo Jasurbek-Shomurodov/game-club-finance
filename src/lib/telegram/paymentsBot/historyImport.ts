@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { paymentCalendar, type PaymentCalendar, type PaymentDayCloses } from '../../calculations/paymentDays';
+import { paymentCalendar, type DayClose, type PaymentCalendar, type PaymentDayCloses } from '../../calculations/paymentDays';
 import { formatClubTime, formatCurrency } from '../../formatters';
 import { isoDateParam, serverTodayIso } from '../../utils';
 import { historyDays, totalOf, type GroupExport, type HistoryPayment, type HistoryReading } from './historyExport';
@@ -77,17 +77,19 @@ const totalText = (payments: readonly HistoryPayment[]) => {
 const moment = (at: Date) => `${serverTodayIso(at, 0)} ${formatClubTime(at)}`;
 const MAX_SHAPES = 10;
 
+const CLOSE_WORDS: Partial<Record<DayClose['kind'], string>> = { closed: 'closed', waiting: 'not closed yet' };
+
 /** One line per day: "2026-12-02  12 payments, 546 000 UZS  (until 2026-12-03 02:10, closed)". */
 export function describeDays(payments: readonly HistoryPayment[], calendar: PaymentCalendar): string[] {
   return historyDays(payments, calendar).map(({ date, count, total }) => {
     const { at, kind } = calendar.close(date);
-    return `    ${date}  ${count} payments, ${money(total)}  (until ${moment(at)}, ${kind === 'closed' ? 'closed' : 'no closing known: normal business day'})`;
+    return `    ${date}  ${count} payments, ${money(total)}  (until ${moment(at)}, ${CLOSE_WORDS[kind] ?? 'no closing known: normal business day'})`;
   });
 }
 
 /** What a dry run prints about one file. */
-export function describeHistory({ chatId, title, messages }: GroupExport, { senders, unread }: HistoryReading, closes: PaymentDayCloses, startHour: number): string[] {
-  const calendar = paymentCalendar(startHour, closes);
+export function describeHistory({ chatId, title, messages }: GroupExport, { senders, unread }: HistoryReading, closes: PaymentDayCloses, startHour: number, now = new Date()): string[] {
+  const calendar = paymentCalendar(startHour, closes, now);
   const sent = messages.flatMap(({ sentAt }) => (sentAt === null ? [] : [sentAt])).sort((a, b) => a - b);
   const lines = [
     `Group "${title}" (${chatId}): ${messages.length} messages${sent.length > 0 ? `, ${moment(new Date(sent[0] * 1000))} to ${moment(new Date(sent.at(-1)! * 1000))}` : ''}`,

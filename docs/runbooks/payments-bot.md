@@ -8,9 +8,9 @@ online payments with what the club recorded. The totals are for checking only:
 they are never income, profit or a till.
 
 The bot never sends a message to a group; there it only puts 👍 or 👎 on its
-admin's `/start`. It writes only to its admin, in their
+admin's `/start` and `/payments`. It writes only to its admin, in their
 private chat with it: the answers to their commands there, the result of `/start`
-in a group and the notices about new services. The owner money bot
+and the answer to `/payments` in a group, and the notices about new services. The owner money bot
 (`docs/runbooks/owner-money-bot.md`) is another bot, which is off, and is not
 needed for any of this.
 
@@ -19,8 +19,8 @@ needed for any of this.
 | Piece | Where |
 |---|---|
 | Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
-| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
-| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`) and the 08:00 report (`onlinePaymentsLines.ts`) |
+| Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands, and `/payments` from a group), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
+| Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R67) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
 | Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at` |
 | Scripts | `scripts/payments-bot-webhook.ts`, `scripts/payments-bot-import.ts` |
@@ -87,6 +87,14 @@ Each may carry the bot's name (`/payments@hoggish_hisobchi_bot`); one with anoth
 bot's name is ignored, and so are photos, stickers, edited messages and button
 presses. `/start square click` belongs in the group: in private, more than
 one word after `/start` gets the short help, and one word is read as a code.
+
+### `/payments` in a payment group
+
+Written by the admin in a linked group, in any form, it is answered in the private
+chat, exactly as if written there. The command gets 👍 once the whole answer was
+delivered, 👎 when it was not (the chat was never opened, Telegram did not
+answer). Nobody else, no anonymous admin, no edited or forwarded command and no
+group without a link gets anything; `/help` and other commands there are ignored.
 
 ## Linking a group
 
@@ -158,17 +166,36 @@ after the club's start hour the next morning. The close is the first of these:
 1. the count the entry was saved with (`Посчитать` on Daily Cash), up to its tap;
    once the next day is saved with a count, exactly where that one began;
 2. the moment the entry was first saved, when that can be a close: at most 12
-   hours after the day's cutoff, and an hour or more from the closes of the days
-   beside it. Edits never move it; deleting and saving again does;
+   hours after the day's cutoff, an hour or more after the close of the day before
+   it, and before the next day has an entry. Edits never move it; deleting and
+   saving again does;
 3. the cutoff, the club's start hour on the next day.
 
-`/payments` says which it was: `(по 09:00, 25 декабря)`, `(по 06:00, закрытия
+**Today** is the business date until its day is closed in Daily Cash; closing it makes
+the next date current at once, also before the start hour. Closed on the 26th at 23:30:
+from then on `/payments` shows "Сегодня, 27 декабря (с закрытия 26 декабря в 23:30)",
+`/payments 27.12` works, and Daily Cash on the 26th says what has come since and that
+it counts for the 27th. Deleting the entry takes the date back. Two clubs can be in
+different days; `/payments` then gives each its own date and no common total.
+
+A day without an entry stays today after its cutoff, until it is closed: at 08:00 on
+the 27th the 26th has the payments up to 08:00, in `/payments`, on Daily Cash and in the
+08:00 report ("по 08:00, день не закрыт"), and the 27th has none yet. Closed at 08:00, it
+ends there and the 27th begins. This lasts at most 12 hours (until 18:00) and only while
+the 27th has no entry; then the 26th ends at 06:00 and is marked so.
+
+In that time `Посчитать` on the 27th is refused and offers to open the 26th: the database
+would begin the count at 06:00 (`payment_day_end`, 239), with payments that are still the
+26th's. The amount can always be typed by hand and saved. A day the club did not work
+needs an entry with zeros, or the 27th cannot be counted before 18:00. When the 26th was
+entered after the 27th, the 27th is refused too until the 26th was counted and saved.
+
+For a day that is over `/payments` says which close it was: `(по 09:00, 25 декабря)`, `(по 06:00, закрытия
 нет)` when the day has no entry, `(по 06:00, закрыто позже)` when it was entered
-afterwards or together with another day. No payment is in two days. `/payments`,
-the 08:00 report, `Посчитать` and the group's message all follow this, so after an
-early close (a draft saved at noon is one too) `/payments` shows later payments
-only once the next day has begun; counting the day again before its cutoff takes
-them back.
+afterwards or after the next day. No payment is in two days. `/payments`,
+the Daily Cash card, the 08:00 report, `Посчитать` and the group's message all follow
+this. A draft saved at noon is a close too: what comes after it counts for the next
+date; saving the day with a new count before its cutoff takes it back.
 
 When a club's start hour is changed, check the night around the change by hand:
 closes that no longer lie inside their day are ignored, so a saved count and the
@@ -270,11 +297,15 @@ are deleted afterwards.
   in the group's settings, or go by the private answer. The link does not depend on it.
 - **👎 and nothing in private**: the admin has not pressed Start in the chat with
   the bot, or blocked it (below). Open the chat and write `/start` in the group again.
+- **`/payments` in a group got no reaction**: as for `/start` above, or the group is not
+  linked (`command not handled` in the log: the link could not be read).
 - **The bot is silent in private**: the writer is not
   `TELEGRAM_PAYMENTS_ADMIN_USER_ID`, or the log has `private message not answered`
   (no `TELEGRAM_PAYMENTS_BOT_TOKEN`) or `answer not sent` with Telegram's reason
   (`403` or `chat not found`: they have not pressed Start in the chat, or blocked the
   bot). Groups are linked and payments saved all the same.
+- **`Посчитать` says to close another day first**: that day has no entry, see "Which day a
+  payment belongs to". Close it, or type the amount by hand.
 - **No payments at all**: `-- info` shows the address and Telegram's last error.
   Then check that the bot is an admin and Bot-to-Bot mode is on.
 - **"Сообщений на проверку"**: the log line `[telegram/payments-bot] message to
