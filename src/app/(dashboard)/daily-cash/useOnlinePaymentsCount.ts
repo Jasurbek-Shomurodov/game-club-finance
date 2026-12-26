@@ -44,7 +44,8 @@ export interface CountQuestion {
  * While Terminal holds a count's money, the save names that count, or the next
  * day would have the same payments: a count that could not be taken again stays
  * in use, and one the database refused (`refuse`) blocks Save until there is
- * another, or the person types an amount of their own. The rules are in
+ * another, or the person types an amount of their own. The same when a count taken
+ * again at Save says that the day has the QR field. The rules are in
  * `lib/onlinePaymentsCount.ts`.
  */
 export function useOnlinePaymentsCount({ clubId, date, terminal, fill }: Options) {
@@ -130,7 +131,9 @@ export function useOnlinePaymentsCount({ clubId, date, terminal, fill }: Options
     const { stale, answer } = await take();
     if (stale) return null;
     const result = checkRecount(terminal, current, toUse(answer), Date.now(), 'flags' in answer ? undefined : answer);
-    if (result.kind === 'ready' || result.kind === 'failed') setHeld(result.count);
+    // The day has the QR field now and takes no count: let go of it, so that a Terminal amount typed anew is saved as it is.
+    if (result.kind === 'failed' && result.refused.status === 'qr_field') refuse();
+    else if (result.kind === 'ready' || result.kind === 'failed') setHeld(result.count);
     if (result.kind === 'typed_over') {
       drop();
       inForm.current = 'unknown';

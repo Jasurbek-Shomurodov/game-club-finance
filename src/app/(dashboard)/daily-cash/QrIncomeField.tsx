@@ -5,6 +5,7 @@ import { Button, CurrencyInput, Field, InlineAlert } from '@/components/Presenta
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { cn } from '@/lib/utils';
 import { addPaymentTotals } from '@/lib/calculations/onlinePayments';
+import { isSilenceSuspicious } from '@/lib/calculations/paymentDays';
 import { formatClubDateTime, formatCurrency, formatCurrencyInput, formatDateOnly } from '@/lib/formatters';
 import type { QrField } from '@/lib/qrField';
 import type { OnlinePaymentsDay } from '@/lib/usecases/onlinePayments';
@@ -16,12 +17,14 @@ import type { DailyCashEntry } from '@/types';
  * a payment group, typed like Terminal in one without. Under it, what a counted
  * amount was made of, and what happens to it at the save.
  */
-export function QrIncomeField({ field, value, entry, day, disabled, retrying, onChange, onRetry, onSelectDate }: {
+export function QrIncomeField({ field, value, entry, day, today, disabled, retrying, onChange, onRetry, onSelectDate }: {
   field: QrField;
   /** What is typed, while the field is typed. */
   value: string;
   entry: DailyCashEntry | null;
   day: OnlinePaymentsDay | null;
+  /** The club's current business date. */
+  today: string;
   disabled: boolean;
   retrying: boolean;
   onChange: (value: string) => void;
@@ -44,7 +47,9 @@ export function QrIncomeField({ field, value, entry, day, disabled, retrying, on
     : field.status === 'preview' && day?.range ? { services: day.services, ...day.range } : null;
   const late = field.status === 'counted' ? day?.qr?.late ?? null : null;
   // Nothing from any source: the bot most likely heard nothing. A single empty source is only shown as such.
-  const isNoneHeard = made !== null && late === null && addPaymentTotals(made.services).count === 0;
+  // Before the save that is worth a word only once the day has lasted; a saved 0 stays what the day has.
+  const isNoneHeard = made !== null && late === null && addPaymentTotals(made.services).count === 0
+    && (field.status === 'counted' || isSilenceSuspicious({ start: new Date(made.from), end: new Date(made.until) }, day !== null && day.date < today));
   const dayBefore = field.status === 'preview' && day?.waitingFor ? formatDateOnly(day.waitingFor, locale) : null;
   const money = (sum: number) => `${formatCurrency(sum)} ${tc('currency')}`;
 

@@ -30,8 +30,8 @@ function render(node: ReactNode, locale: Locale = 'en') {
     readOnly: /disabled=""/.test(input),
   };
 }
-const field = (state: QrField, { value = '', entry = null as DailyCashEntry | null, day = DAY as OnlinePaymentsDay | null, disabled = false, canRetry = true, locale = 'en' as Locale } = {}) => render(
-  <QrIncomeField field={state} value={value} entry={entry} day={day} disabled={disabled} retrying={false} onChange={() => undefined} onRetry={canRetry ? () => undefined : undefined} onSelectDate={() => undefined} />,
+const field = (state: QrField, { value = '', entry = null as DailyCashEntry | null, day = DAY as OnlinePaymentsDay | null, disabled = false, today = '2026-12-25', canRetry = true, locale = 'en' as Locale } = {}) => render(
+  <QrIncomeField field={state} value={value} entry={entry} day={day} today={today} disabled={disabled} retrying={false} onChange={() => undefined} onRetry={canRetry ? () => undefined : undefined} onSelectDate={() => undefined} />,
   locale,
 );
 
@@ -64,6 +64,21 @@ describe('the QR field', () => {
     for (const other of [field({ status: 'preview', amount: 616_000 }), field({ status: 'counted', amount: 470_000 }, { entry: SAVED }), field({ status: 'typed' }, { value: '0', day: { ...DAY, services: none } })]) {
       expect(other.text).not.toContain(warning);
     }
+  });
+
+  it('says nothing of it on a day that has only just begun, until it has lasted twelve hours or is over', () => {
+    const services = DAY.services.map((service) => ({ ...service, count: 0, total: 0 }));
+    const empty = (from: string, until: string) => ({ ...DAY, count: 0, total: 0, services, range: { from, until } });
+    const says = (day: OnlinePaymentsDay, today = '2026-12-25') => /check the payments bot/.test(field({ status: 'preview', amount: 0 }, { day, today }).text);
+    const start = '2026-12-25T01:00:00.000Z';
+    expect(says(empty(start, '2026-12-25T04:00:00.000Z'))).toBe(false);
+    expect(says(empty(start, '2026-12-25T12:59:59.000Z'))).toBe(false);
+    expect(says(empty(start, '2026-12-25T13:00:00.000Z'))).toBe(true);
+    // A short day whose cutoff has passed, as when the one before it was closed late.
+    expect(says(empty('2026-12-25T15:00:00.000Z', '2026-12-26T01:00:00.000Z'), '2026-12-26')).toBe(true);
+    // Once it is saved, a 0 is what the day has, however early that was.
+    const saved = { ...SAVED, qr_income: 0, qr_counted_from: start, qr_counted_until: '2026-12-25T04:00:00Z', qr_services: [{ name: 'Click', count: 0, total: 0 }] } as DailyCashEntry;
+    expect(field({ status: 'counted', amount: 0 }, { entry: saved }).text).toContain('check the payments bot');
   });
 
   it('typed is a plain amount that asks for 0, and is closed with the rest of the form', () => {

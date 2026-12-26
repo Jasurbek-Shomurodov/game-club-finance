@@ -200,6 +200,10 @@ export default function DailyCashPage() {
   const [monthVersion, setMonthVersion] = useState(0);
   /** The database's answer about who fills the QR field, from a save it refused. */
   const [qrRefused, setQrRefused] = useState<{ clubId: string; date: string; refusal: QrRefusal } | null>(null);
+  /** The entry the last finished load of the form had, for a save that has just reloaded it. */
+  const loadedEntry = useRef<DailyCashEntry | null>(null);
+  /** The day whose first save brought a QR field that the form had not shown. */
+  const [qrAppeared, setQrAppeared] = useState<{ clubId: string; date: string } | null>(null);
   const canSeeNetProfit = canReadFinancialTotals(currentRole, featureAccess);
   // The snapshot function takes dashboard or reports; Owner Profit alone reads the ledgers (CASH-R09).
   const summaryFromSnapshot = canReadFinanceReportSnapshot(currentRole, featureAccess);
@@ -277,6 +281,7 @@ export default function DailyCashPage() {
     // The loaded entry replaces the form, and the count that filled it; a superseded load leaves it alone.
     if (isCurrent()) {
       setForm(cashEntry ? entryToForm(cashEntry) : emptyForm(date));
+      loadedEntry.current = cashEntry;
       resetCount();
     }
     return {
@@ -397,6 +402,7 @@ export default function DailyCashPage() {
     mutationPending.current = true;
     setSaving(true);
     setError('');
+    setQrAppeared(null);
 
     try {
       let { terminalIncome } = values;
@@ -524,11 +530,17 @@ export default function DailyCashPage() {
       }
 
       setQrRefused(null);
+      // The page was opened before the club had the field, or could not read of it: only the saved row tells.
+      const mayAppear = !entry && qr.status === 'off';
       if (isStillUncounted) showToast(t('qr.stillUncounted'), 'error');
       else showToast(counted.kind === 'typed_over' ? t('onlinePayments.savedWithoutCount') : entry ? t('entryUpdated') : t('entrySaved'));
       setMonthVersion((version) => version + 1);
       void onlineDay.refresh();
+      loadedEntry.current = null;
       await reload({ silent: true });
+      if (!mayAppear || currentClubId.current !== clubId) return;
+      const saved = loadedEntry.current as DailyCashEntry | null;
+      if (saved?.club_id === clubId && saved.date === date && saved.qr_kind) setQrAppeared({ clubId, date });
     } catch {
       if (currentClubId.current === clubId) setError(t('saveError'));
     } finally {
@@ -765,6 +777,7 @@ export default function DailyCashPage() {
               value={form.qr_income}
               entry={entry}
               day={onlineDay.day}
+              today={businessToday}
               disabled={disabled}
               retrying={onlineDay.refreshing}
               onChange={(value) => setField('qr_income', value)}
@@ -806,6 +819,7 @@ export default function DailyCashPage() {
         </Field>
 
         {shownError && <InlineAlert variant="danger" className="mt-4">{shownError}</InlineAlert>}
+        {qrAppeared?.clubId === selectedClubId && qrAppeared.date === date && entry && <InlineAlert variant="warning" className="mt-4">{t('qr.appeared')}</InlineAlert>}
 
         <div className="mt-5 flex flex-col gap-4 border-t border-gray-200 pt-5 sm:flex-row sm:items-end sm:justify-between">
           {/* After a failed load the figures are unknown, not zero: the alert above is all that shows. */}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { serverTodayIso } from '../utils';
 import { AFTERWARDS, countProblems, edgesAfter, paymentDayProblems, paymentDaySteps, START_HOUR } from './__tests__/paymentDaySteps';
-import { arePaymentsKnown, fixedQrRanges, paymentCalendar, qrDay, shiftPaymentDate, type FirstSave, type SavedDay, type SavedPaymentCount } from './paymentDays';
+import { arePaymentsKnown, fixedQrRanges, isSilenceSuspicious, paymentCalendar, qrDay, shiftPaymentDate, type FirstSave, type SavedDay, type SavedPaymentCount } from './paymentDays';
 
 /** A moment by the clubs' clock. */
 const at = (date: string, time: string) => new Date(`${date}T${time}:00+05:00`);
@@ -321,6 +321,13 @@ describe('who fills the QR field of a day', () => {
     // A second source linked later: the first one alone does not tell the day.
     expect(arePaymentsKnown([at(D24, '12:00'), at(D25, '15:00')], dayStart)).toBe(false);
     expect(arePaymentsKnown([at(D24, '12:00'), at(D25, '15:00')], at(D26, '06:00'))).toBe(true);
+  });
+
+  it('without any payment is suspicious after twelve hours, or once the day is over', () => {
+    const counted = (ms: number) => ({ start: at(D25, '06:00'), end: new Date(at(D25, '18:00').getTime() + ms) });
+    expect([counted(-1), counted(0), counted(3_600_000)].map((range) => isSilenceSuspicious(range, false))).toEqual([false, true, true]);
+    // Closed at 03:00 of the next date, the day after it has less than that before its cutoff is reached.
+    expect(isSilenceSuspicious({ start: at(D25, '19:00'), end: at(D26, '06:00') }, true)).toBe(true);
   });
 
   it('is what the saved entry says, whatever the club has now', () => {

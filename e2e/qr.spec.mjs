@@ -279,6 +279,71 @@ test('CASH-R78 a day that got the field after it was counted under Terminal: the
   expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 50_000, qr_income: 300_000, qr_kind: 'auto' });
 });
 
+test('CASH-R78 an old count of a day that got the field is let go at Save: a Terminal amount typed anew saves the first time', async ({ page }) => {
+  await page.clock.setFixedTime(Date.now());
+  await startOn(clubs.arcade, null);
+  await openYesterday(page, clubs.arcade);
+  await countButton(page).click();
+  await expect(terminal(page)).toHaveValue(uzs(300_000));
+  await startOn(clubs.arcade, yesterday);
+  // Old enough to be taken again at Save, which the server then refuses.
+  await page.clock.setFixedTime(Date.now() + 16 * 60_000);
+  const saveEntry = page.getByRole('button', { name: 'Save Entry' });
+  await saveEntry.click();
+  const asked = page.getByText('the online payments of this day now have their own QR field');
+  await expect(asked).toBeVisible();
+  await expect(qr(page)).toHaveValue(uzs(300_000));
+  // Terminal still holds the counted money: it is not saved a second time beside QR.
+  await saveEntry.click();
+  await expect(asked).toBeVisible();
+  expect(await entryOf(clubs.arcade)).toBeUndefined();
+  await terminal(page).fill('50000');
+  await save(page, 'Entry saved.');
+  expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 50_000, qr_income: 300_000, qr_kind: 'auto' });
+});
+
+test('CASH-R78 a page from before the start date: the first save says that the day has a QR field now, and shows it', async ({ page }) => {
+  await startOn(clubs.arcade, null);
+  await openYesterday(page, clubs.arcade);
+  await expect(countButton(page)).toBeVisible();
+  await expect(qr(page)).toHaveCount(0);
+  await startOn(clubs.arcade, yesterday);
+  await terminal(page).fill('350000');
+  await save(page, 'Entry saved.');
+  const appeared = page.getByText('This day has its own field for the QR payments now.');
+  await expect(appeared).toBeVisible();
+  await expect(qr(page)).toHaveValue(uzs(300_000));
+  await expect(qr(page)).toBeDisabled();
+  expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 350_000, qr_income: 300_000, qr_kind: 'auto' });
+  await terminal(page).fill('50000');
+  await save(page, 'Entry updated.');
+  await expect(appeared).toHaveCount(0);
+  expect(await entryOf(clubs.arcade)).toMatchObject({ terminal_income: 50_000, qr_income: 300_000 });
+});
+
+test('CASH-R72 a day that has only just begun says nothing of the bot before the save', async ({ page }) => {
+  // Three hours without a payment, then twelve: as the server answers for an open day.
+  let hours = 3;
+  await page.route('**/api/daily-cash/online-payments?**', async route => {
+    const answer = await (await route.fetch()).json();
+    const from = Date.now() - hours * 3_600_000;
+    await route.fulfill({ json: answer.date !== today ? answer : { ...answer, use: 'linked', count: 0, total: 0, services: [{ name: 'Click', firstDate: null, count: 0, total: 0 }], range: { from: new Date(from).toISOString(), until: new Date(from + hours * 3_600_000).toISOString() }, qr: { kind: 'auto', late: null } } });
+  });
+  // Of the club whose money of today nobody has spent yet, so its entry can go.
+  const { id } = await entryOf(clubs.arena, today);
+  expect((await restAs(accounts.owner, 'DELETE', `daily_cash_entries?id=eq.${id}`)).ok).toBe(true);
+  await page.goto('/daily-cash');
+  await expect(cash(page)).toHaveValue(uzs(dailyCash.arcade.cash_income));
+  await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.arena.name });
+  await expect(qr(page)).toHaveValue('0');
+  await expect(note(page)).toContainText('Click: no payments');
+  const warning = page.getByText('No online payment reached the app this day');
+  await expect(warning).toHaveCount(0);
+  hours = 12;
+  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(warning).toBeVisible();
+});
+
 test('CASH-R78 a typed amount stays when the day turns automatic on a return to the tab, until Save names it', async ({ page }) => {
   const reads = '**/api/daily-cash/online-payments?**';
   await page.route(reads, async route => { const answer = await (await route.fetch()).json(); await route.fulfill({ json: { ...answer, use: 'none', qr: answer.qr && { kind: 'manual', late: null } } }); });

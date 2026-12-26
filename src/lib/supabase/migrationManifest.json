@@ -2278,6 +2278,11 @@
     "file": "066_owner_withdrawal_payment_methods.sql",
     "probes": [
       {
+        "kind": "column",
+        "table": "public.owner_withdrawals",
+        "column": "payment_method"
+      },
+      {
         "kind": "trigger",
         "table": "public.owner_withdrawals",
         "name": "trg_owner_withdrawal_payment_method_balance"
@@ -7676,6 +7681,11 @@
     "probes": [
       {
         "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "qr_income"
+      },
+      {
+        "kind": "column",
         "table": "public.clubs",
         "column": "qr_income_from"
       },
@@ -7783,10 +7793,6 @@
       {
         "kind": "function",
         "signature": "public.qr_payments_known(uuid,date)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.set_qr_income()"
       }
     ]
   },
@@ -7858,5 +7864,19 @@
         "signature": "public.qr_money_method()"
       }
     ]
+  },
+  {
+    "file": "245_qr_income_moved_entries.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.set_qr_income()",
+        "md5": "b59dcef070cd97f6993d5e3cca73ea10"
+      }
+    ]
+  },
+  {
+    "file": "246_switch_on_qr_income.sql",
+    "probes": []
   }
 ]

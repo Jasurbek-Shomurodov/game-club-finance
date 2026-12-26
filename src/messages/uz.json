@@ -1015,6 +1015,7 @@
       "uncountedLocked": "Bu kunning QR to‘lovlarini saqlashda hisoblab bo‘lmadi, daromad ularsiz ko‘rsatilgan. Siz bu kunni endi o‘zgartira olmaysiz: egasidan uni ochib, qayta hisoblashni so‘rang.",
       "uncountedCollected": "Bu kunning QR to‘lovlarini saqlashda hisoblab bo‘lmadi, daromad ularsiz ko‘rsatilgan. Kun yopilgan: avval egasi uni qayta ochishi, keyin hisoblashi kerak.",
       "countAgain": "Qayta hisoblash",
+      "appeared": "Yozuv saqlandi. Endi bu kunda QR to‘lovlar uchun alohida maydon bor. Terminal summasida Click, Payme yoki Beepul to‘lovlari bo‘lsa, terminalni ularsiz kiriting va yana saqlang.",
       "stillUncounted": "Yozuv saqlandi, lekin QR to‘lovlarni bu safar ham hisoblab bo‘lmadi. Birozdan keyin yana urinib ko‘ring."
     }
   },

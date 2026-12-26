@@ -1,7 +1,7 @@
 # QR code: its own field on Daily Cash
 
-Status: built locally, all three steps, by the owner's decision at the end; nothing is committed,
-pushed or switched on. How to switch it on: `docs/runbooks/payments-bot.md`, "The QR field".
+Status: live since 26 December 2026 (migrations 243 to 245). Both clubs start on business date
+28 December 2026 (migration 246), confirmed by the owner.
 
 The owner, 26 December 2026: "Let's create a separate qr code field for game clubs it will
 be different than terminal. That qr core will be taken right away from the bot non editable
@@ -188,9 +188,10 @@ Terminal of the entries without their QR amount. "Money left" = the method of
 - So is every day that began before the last of the club's groups was linked, the day of the link
   included, whatever older payments were imported (CASH-R71). Another club or source for a group is a new
   link: `payments_bot_link_group` sets `linked_at` anew.
-- Changing an entry's club decides afresh who fills the field, and so does moving an automatic entry to
-  another date. A typed amount that moves to another date stays typed.
-- An automatic day with no payment at all is saved as 0, and the form and the group say to check the bot.
+- Changing an entry's club or date decides afresh who fills the field. A typed amount stays typed on another
+  by-hand date and is refused on one the app counts (migration 245, which replaces `set_qr_income`).
+- An automatic day with no payment at all is saved as 0, and the form and the group say to check the bot; before the
+  save only after 12 hours or once the day is over.
 - Saving never waits for the page to know who fills the field: the database decides and the form follows.
 - The start date is changed by maintenance only, and each change is in Edit history.
 - `get_dashboard_bootstrap` is replaced too, so that the form knows of the field when the payments

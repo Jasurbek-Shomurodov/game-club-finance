@@ -154,7 +154,11 @@ function signature(name: string, args: string): string {
 
 const md5 = (text: string) => createHash('md5').update(text).digest('hex');
 
-type ObjectEvent = { key: string; probe: Probe; table?: string; migration: number; op: 'create' | 'drop' };
+type ObjectEvent = {
+  key: string; probe: Probe; table?: string; migration: number; op: 'create' | 'drop';
+  /** In a DO block: it may not have happened. */
+  conditional?: boolean;
+};
 type FunctionEvent = { signature: string; name: string; migration: number; op: 'create' | 'drop'; body?: string };
 
 class Recorder {
@@ -167,7 +171,7 @@ class Recorder {
   object(op: 'create' | 'drop', probe: Probe) {
     if (this.dropsOnly && op === 'create') return;
     const table = 'table' in probe ? probe.table : undefined;
-    this.objects.push({ key: JSON.stringify(probe), probe, table, migration: this.migration, op });
+    this.objects.push({ key: JSON.stringify(probe), probe, table, migration: this.migration, op, conditional: this.dropsOnly });
   }
   relation(op: 'create' | 'drop', name: string) { this.object(op, { kind: 'relation', name }); }
 }
@@ -262,7 +266,7 @@ function recordStatement(r: Recorder, statement: string) {
     for (const target of splitTopLevel(m[2])) {
       const name = qualify(target);
       if (kind === 'type') r.object('drop', { kind: 'type', name });
-      else if (kind === 'index') r.objects.push({ key: indexKey(name), probe: { kind: 'relation', name }, migration: r.migration, op: 'drop' });
+      else if (kind === 'index') r.objects.push({ key: indexKey(name), probe: { kind: 'relation', name }, migration: r.migration, op: 'drop', conditional: r.dropsOnly });
       else r.relation('drop', name);
     }
     return;
@@ -371,7 +375,9 @@ export function buildMigrationManifest(sources: readonly { file: string; sql: st
   for (const event of objects) byKey.set(event.key, [...(byKey.get(event.key) ?? []), event]);
   for (const events of byKey.values()) {
     const last = events[events.length - 1];
-    const creators = new Set(events.filter((e) => e.op === 'create').map((e) => e.migration));
+    // What an earlier migration removed for certain and this one made again is this one's alone.
+    const gone = events.findLastIndex((e) => e.op === 'drop' && !e.conditional && e.migration < last.migration);
+    const creators = new Set(events.slice(gone + 1).filter((e) => e.op === 'create').map((e) => e.migration));
     if (last.op !== 'create' || creators.size !== 1) continue;
     if (last.table && (tableDrops.get(last.table) ?? []).some((m) => m >= last.migration)) continue;
     probes[last.migration].push(last.probe);

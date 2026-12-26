@@ -4,7 +4,7 @@ import { AFTERWARDS, DATES, paymentDayProblems, paymentDaySteps, random, START_H
 import { arePaymentsKnown, paymentCalendar, shiftPaymentDate, type PaymentDayCloses } from '../calculations/paymentDays';
 import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
 
-/** Migration 243 on the full replayed schema: the database decides who fills a day's QR amount at its first save, and counts an automatic one itself. */
+/** Migrations 243 and 245 on the full replayed schema: the database decides who fills a day's QR amount at its first save, and counts an automatic one itself. */
 
 const owner = '00000000-0000-0000-0000-000000000001';
 const admin = '00000000-0000-0000-0000-000000000002';
@@ -206,6 +206,20 @@ describe('after it was fixed', () => {
     expect(await qrOf(D19)).toMatchObject({ amount: null, kind: null });
   });
 
+  it('a move by maintenance counts up to the moment it names, and up to now when it names none (245)', async () => {
+    // Its updated_at is of an earlier save, on the date it is moved to.
+    await db.query('update daily_cash_entries set updated_at = $2 where date = $1', [D20, at(D21, '08:00')]);
+    await pay(at(D21, '07:00'), 300);
+    await pay(at(D21, '12:00'), 40);
+    const move = (from: string, to: string, more = '') => db.exec(`update daily_cash_entries set date = '${to}'${more} where date = '${from}'`);
+    await move(D20, D21);
+    // Now is long after the day, so it has all of it.
+    expect((await qrOf(D21)).amount).toBe(340);
+    await move(D21, D20, `, updated_at = '${at(D20, '23:00')}'`);
+    await move(D20, D21, `, updated_at = '${at(D21, '09:00')}'`);
+    expect(await qrOf(D21)).toEqual({ amount: 300, kind: 'auto', from: at(D21, '06:00'), until: at(D21, '09:00') });
+  });
+
   it('cannot be changed on a collected day', async () => {
     await unreadable(() => saveAt(D21, at(D21, '23:00')));
     await db.query('insert into daily_cash_collections (club_id, date, collected_by) values ($1,$2,$3), ($1,$4,$3)', [club, D20, owner, D21]);
@@ -379,12 +393,38 @@ describe('a club without a payment group types it', () => {
     expect(await qrOf(D20)).toEqual(byHand(300));
   });
 
-  it('a typed amount that is moved stays typed, and never disappears before the start', async () => {
+  it('a typed amount moves only to a day that is typed too, never to one the app counts or before the start (245)', async () => {
     await typed(D20, 300);
-    await link(at(D19, '12:00'));
     await edit(`date = '${D21}'`);
     expect(await qrOf(D21)).toEqual(byHand(300));
     await expect(edit(`date = '${D19}'`, D21)).rejects.toMatchObject({ hint: 'qr_income_off' });
+    await link(at(D21, '12:00'));
+    await edit(`date = '${D20}', qr_income = 310`, D21);
+    expect(await qrOf(D20)).toEqual(byHand(310));
+    await expect(edit(`date = '${D22}'`)).rejects.toMatchObject(automatic);
+    await expect(edit(`date = '${D22}', qr_income = 5`)).rejects.toMatchObject(automatic);
+  });
+
+  it('no direct write types an amount for a day the app counts by way of a free typed date (245)', async () => {
+    await link(at(D21, '15:00'));
+    await pay(at(D22, '12:00'), 1000);
+    await typed(D21, 0);
+    for (const change of [`date = '${D22}'`, `date = '${D22}', qr_income = 1`, `date = '${D22}', updated_at = now()`]) {
+      await expect(edit(change, D21, admin), change).rejects.toMatchObject(automatic);
+    }
+    // Maintenance neither, and what was typed is still there.
+    await expect(db.query('update daily_cash_entries set date = $1', [D22])).rejects.toMatchObject(automatic);
+    expect(await qrOf(D21)).toEqual(byHand(0));
+    // Without an amount the day is the app's to count.
+    await edit(`date = '${D22}', qr_income = null`, D21, admin);
+    expect(await qrOf(D22)).toMatchObject({ amount: 1000, kind: 'auto' });
+  });
+
+  it('a typed amount that is moved is not kept while the links cannot be read', async () => {
+    await typed(D20, 300);
+    await db.exec('alter table payment_groups rename column linked_at to linked_at_gone');
+    try { await expect(edit(`date = '${D21}'`)).rejects.toMatchObject(automatic); } finally { await db.exec('alter table payment_groups rename column linked_at_gone to linked_at'); }
+    expect(await qrOf(D20)).toEqual(byHand(300));
   });
 
   it('sends no message about online payments', async () => {

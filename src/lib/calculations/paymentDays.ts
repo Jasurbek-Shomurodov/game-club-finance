@@ -38,6 +38,16 @@ const DAY_MS = 24 * HOUR_MS;
 export const LATEST_CLOSE_HOURS = 12;
 /** First saves of two days in a row nearer than this are not two closes: the days were entered together. Also in `payment_day_end` (239). */
 export const SHORTEST_DAY_HOURS = 1;
+/** From this long without a payment from any source, an open day's silence is worth a warning. */
+export const SILENT_DAY_HOURS = 12;
+
+/**
+ * Whether no payment at all most likely means that the bot hears nothing: a day
+ * that has only just begun is empty every morning. `isOver`: past its cutoff.
+ */
+export function isSilenceSuspicious(counted: InstantRange, isOver: boolean): boolean {
+  return isOver || counted.end.getTime() - counted.start.getTime() >= SILENT_DAY_HOURS * HOUR_MS;
+}
 
 /** A day's saved count: the payments it has, from one moment up to, not including, the other. */
 export interface SavedPaymentCount {

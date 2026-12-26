@@ -24,7 +24,7 @@ needed for any of this.
 | Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands), `groupPayments.ts` (`/payments` in a group), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
 | Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R69; which clubs have it: CASH-R70) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
-| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered. 243: the QR amount of a day, counted from `monitored_payments`; 244: that amount in every total |
+| Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered. 243: the QR amount of a day, counted from `monitored_payments`; 244: that amount in every total; 245: an entry moved to another date |
 | Scripts | `scripts/payments-bot-webhook.ts`, `scripts/payments-bot-import.ts` |
 
 ## Configuration
@@ -240,7 +240,7 @@ totals shown can differ by the payments of that night.
 
 ## The QR field
 
-`docs/plans/daily-cash-qr-field.md`, migrations 243 and 244, `docs/modules/daily-cash.md` CASH-R71 to R78.
+`docs/plans/daily-cash-qr-field.md`, migrations 243 to 245, `docs/modules/daily-cash.md` CASH-R71 to R78.
 From a club's start date (`clubs.qr_income_from`) Daily Cash has a QR code amount beside Terminal, and
 it is income. The app counts a day when the club has a linked payment group whose bot is known and every such
 group was linked by the day's own start: then the database fixes the amount at the day's first save and nobody
@@ -248,18 +248,23 @@ can type it. Any other day is typed by the admins, 0 when there was none ("The d
 
 ### Switching it on for a club
 
+Both clubs start on 28 December 2026 (migration 246).
+
 Before the date, tell the club's admins: **from that day on Terminal is typed without Click, Payme
 and Beepul**. An admin who keeps typing the slip's whole sum counts the QR money twice.
 
-1. Both migrations are applied and the app of the same commit is live. Not before: an older app would
-   leave the QR money out of its totals.
+1. Migrations 243 to 245 are applied and the app of the same commit is live. Not before: an older app would
+   leave the QR money out of its totals. Then reload Daily Cash on **every device that has it open**, phones and
+   the club's computer: an open tab keeps the old app until it is reloaded.
 2. In a club with payment groups, `/payments` shows yesterday's payments of every source.
 3. Choose a business date that has no Daily Cash entry yet, best the next one, so that nobody has the
    form of that day open. A saved day never gets the field by itself.
 4. The owner says yes to the club and the date. A new migration of one statement then sets it, reviewed
    and shipped like any other (it changes a row, so it needs that yes):
    `update public.clubs set qr_income_from = date '2027-01-01' where id = '<club id>' and qr_income_from is null;`
-5. Reload Daily Cash on the first day: the field is there. After the first save compare QR with
+5. Reload **every device that has Daily Cash open** again, once the date is set: an open tab does not know of it, and
+   an admin would type Terminal with the QR payments in it. If a day is saved from such a tab all the same, the form says
+   that it has a QR field now: type Terminal without those payments and save again. On the first day the field is there. After the first save compare QR with
    `/payments` for that day, and Terminal with the slip.
 
 Moving the start to a later date, or taking it away, is possible until the first day with the field is
@@ -281,6 +286,17 @@ everything afresh: who fills the field, and the payments of the day up to that m
 that came late, but only while the next day has no entry; once it has one, the day still ends where the next
 day began and the amount is the same again. Write down cash, Terminal, card and PlayStation first: they have
 to be typed again. A collected day has to be reopened before.
+
+**Deleting is refused because the money was already spent** ("This income was already spent or exchanged":
+later expenses, withdrawals or exchanges use that day's money). Do not delete those to get past it. The owner edits the
+saved day instead (a collected one is reopened first):
+
+- payments that came late, or a day that stays "not counted": add the missing sum to **Terminal** and write in the comment
+  that it is QR ("+ 146 000 QR"). QR is part of what Terminal holds, so income, profit and money left are right;
+  only the split between Terminal and QR is not. Every save of a "not counted" day tries to count it again, this one
+  too: **look at QR after saving**, and if it has an amount now, take the sum out of Terminal again;
+- a typed QR amount that is wrong: type the right one, no delete is needed. Lowering it below what was spent is refused
+  as well: correct the expense or withdrawal first, if that is what was wrong.
 
 **The day of a link.** A day is automatic only if every group of the club was linked at or before the day's own
 start, the start hour on its date; not the close of the day before. Every earlier day, the day of the link
