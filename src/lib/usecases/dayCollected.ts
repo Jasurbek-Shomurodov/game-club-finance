@@ -1,5 +1,6 @@
 import { gameClubExpensePaymentBucket } from '@/lib/calculations/dashboardMetrics';
 import type { MoneyReport } from '@/lib/calculations/moneyReport';
+import { SHOWN_METHODS, shownMethodMoney, type ShownMethod } from '@/lib/calculations/qrMoney';
 import { fetchMoneyReportRows, type MoneyReportRows, type PeriodLedgerDb } from '@/lib/repositories/periodLedgers';
 import { buildPeriodMoneyReport } from '@/lib/calculations/moneyReportView';
 
@@ -18,8 +19,8 @@ export type DayMoneyMethod = 'cash' | 'terminal' | 'card' | 'playstation';
 
 const METHOD_ORDER: readonly DayMoneyMethod[] = ['cash', 'terminal', 'card', 'playstation'];
 
-export interface DayMoneyLine {
-  method: DayMoneyMethod;
+export interface DayMoneyLine<Method extends ShownMethod = DayMoneyMethod> {
+  method: Method;
   amount: number;
 }
 
@@ -32,10 +33,8 @@ export interface CollectedDayMoney {
   debtsWritten: number;
   /** The day total ("Итог дня"): what came in less what the till paid. */
   total: number;
-  /** Each method's money left for the day, as Reports' day header shows it, cash, terminal, card, PlayStation; 0 left out. */
-  methods: DayMoneyLine[];
-  /** The day's QR payments, already in the method that holds them; absent on a day without the QR field. */
-  qr?: number;
+  /** Each method's money left for the day, as Reports' day header shows it: QR apart from the method that holds its money (`SHOWN_METHODS`); 0 left out. */
+  methods: DayMoneyLine<ShownMethod>[];
   /** Bar sales of the day's closing stock: a separate business, never added to the club. */
   barSales: number;
   /** Stock bought for the bar that day at cost. */
@@ -54,13 +53,9 @@ type ReportDay = MoneyReport['days'][number];
 
 /** The day's figures from Reports' day and that day's debt payments. */
 export function summarizeCollectedDay(day: ReportDay | undefined, debtPaymentRows: MoneyReportRows['debtPayments']): CollectedDayMoney {
-  const left: Record<DayMoneyMethod, number> = {
-    cash: day?.cash ?? 0,
-    terminal: day?.terminal ?? 0,
-    card: day?.card ?? 0,
-    playstation: day?.playstation ?? 0,
-  };
-  const methods = METHOD_ORDER.filter((method) => left[method] !== 0).map((method) => ({ method, amount: left[method] }));
+  const methods = day
+    ? SHOWN_METHODS.map((method) => ({ method, amount: shownMethodMoney(day, method) })).filter(({ amount }) => amount !== 0)
+    : [];
 
   const paid: Record<DayMoneyMethod, number> = { cash: 0, terminal: 0, card: 0, playstation: 0 };
   for (const row of debtPaymentRows) paid[gameClubExpensePaymentBucket(row.payment_method)] += Number(row.amount ?? 0);
@@ -72,7 +67,6 @@ export function summarizeCollectedDay(day: ReportDay | undefined, debtPaymentRow
     debtsWritten: day?.debtsWritten ?? 0,
     total: day?.total ?? 0,
     methods,
-    ...(day?.qr === undefined ? {} : { qr: day.qr }),
     barSales: day?.barSales ?? 0,
     barPurchases: day?.barPurchases ?? 0,
     barExpenses: day?.barExpenses ?? 0,

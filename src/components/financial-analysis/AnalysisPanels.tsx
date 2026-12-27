@@ -7,6 +7,7 @@ import { ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { DonutBreakdown, type DonutSlice } from '@/components/charts/DonutBreakdown';
 import { formatCurrency, formatDateShort } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
+import { moneyInParts } from '@/lib/calculations/financialAnalysis';
 import type {
   CategoryAmount,
   CategoryComparisonRow,
@@ -129,7 +130,7 @@ export function CategoryComparison({
   );
 }
 
-/** Game Club money in, out and exchanged per payment method, with what is left. */
+/** Game Club money in, out and exchanged per payment method, with what is left; QR payments have their own "in" bar. */
 export function PaymentMethodFlow({
   rows,
   methodLabel,
@@ -143,7 +144,7 @@ export function PaymentMethodFlow({
   const tc = useTranslations('common');
   const visible = rows.filter((row) => row.income > 0 || row.expenses > 0 || row.exchanged !== 0 || (row.reserved ?? 0) !== 0);
   if (!visible.length) return <ChartEmpty title={t('empty')} className="mt-4" />;
-  const max = Math.max(...visible.map((row) => Math.max(row.income, row.expenses)), 1);
+  const max = Math.max(...visible.flatMap((row) => [...moneyInParts(row).map(({ amount }) => amount), row.expenses]), 1);
 
   return (
     <div className="mt-4 space-y-3">
@@ -156,7 +157,12 @@ export function PaymentMethodFlow({
             </span>
           </div>
           {([
-            [t('moneyIn'), row.income, chartColors.success],
+            // QR payments came in beside the method that holds them; what was spent and is left is one money.
+            ...moneyInParts(row).map(({ method, amount }, _, parts) => [
+              parts.length === 1 ? t('moneyIn') : `${t('moneyIn')} · ${method === 'qr' ? tc('paymentMethods.qr') : methodLabel(method)}`,
+              amount,
+              chartColors.success,
+            ] as const),
             [t('spent'), row.expenses, chartColors.danger],
           ] as const).map(([label, amount, color]) => (
             <div key={label} className="mb-1.5" aria-label={`${label}: ${formatCurrency(amount)} ${currency}`}>

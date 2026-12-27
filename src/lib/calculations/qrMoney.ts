@@ -4,6 +4,8 @@
  * docs/plans/daily-cash-qr-field.md).
  */
 
+import { roundMoney } from './roundMoney';
+
 /** A daily cash row as far as QR money goes; both are absent or null on a day without the QR field. */
 export interface QrIncomeRow {
   qr_income?: number | string | null;
@@ -33,6 +35,40 @@ export function qrMoneyOf(method: string, qrIncome: number | null | undefined): 
 /** A method's name where its money may include QR: "Terminal + QR code" once a QR amount is among it, else the name itself. */
 export function methodNameWithQr(method: string, name: string, qrName: string, qrIncome: number | null | undefined): string {
   return method === QR_MONEY_METHOD && qrIncome !== null && qrIncome !== undefined ? `${name} + ${qrName}` : name;
+}
+
+/** A method as a day's or a period's money is listed: QR has a line of its own beside the method that holds it. */
+export type ShownMethod = QrMoneyMethod | 'qr';
+
+/** The order of those lines: QR right after the method that holds its money. */
+export const SHOWN_METHODS: readonly ShownMethod[] = (['cash', 'terminal', 'card', 'playstation'] as const)
+  .flatMap((method): ShownMethod[] => (method === QR_MONEY_METHOD ? [method, 'qr'] : [method]));
+
+/**
+ * One line's part of money kept by method with the QR income in the method that
+ * holds it (`MoneyReportDay`): QR's own, the holding method without it, or the
+ * method as it is. What went out is the method's alone, so it may be below 0.
+ */
+export function shownMethodMoney(money: Readonly<Record<QrMoneyMethod, number>> & { qr?: number }, method: ShownMethod): number {
+  if (method === 'qr') return money.qr ?? 0;
+  const qrMoney = qrMoneyOf(method, money.qr);
+  return qrMoney === 0 ? money[method] : roundMoney(money[method] - qrMoney);
+}
+
+/** What came in and went out by one method, as `PaymentMethodDayFlow`. */
+interface MethodFlow {
+  moneyIn: number;
+  moneyOut: number;
+  exchanged?: number;
+  net: number;
+}
+
+/** The flow of the method that holds QR money in two, which add up to it: expenses and exchanges are the method's own, QR only came in. */
+export function splitQrFlow(flow: MethodFlow, qrIncome: number): { own: MethodFlow; qr: MethodFlow } {
+  return {
+    own: { ...flow, moneyIn: roundMoney(flow.moneyIn - qrIncome), net: roundMoney(flow.net - qrIncome) },
+    qr: { moneyIn: qrIncome, moneyOut: 0, ...(flow.exchanged === undefined ? {} : { exchanged: 0 }), net: qrIncome },
+  };
 }
 
 /** The entry's QR amount; null on a day without the QR field and on one whose payments are not counted yet. */

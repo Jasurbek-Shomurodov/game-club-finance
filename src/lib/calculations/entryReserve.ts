@@ -6,39 +6,47 @@
  * by the day's reserve moves still show as "In the reserve", read-only. Pure,
  * so the sheet only renders the answer.
  */
-import { QR_MONEY_METHOD, qrMoneyOf } from './qrMoney';
+import { qrMoneyOf, type ShownMethod } from './qrMoney';
 import type { MoneyReportActivity } from './moneyReport';
 import type { ReserveDepositAmounts } from './ownerReserve';
 import type { CollectedMoneyMove } from './collectedMoney';
 import { reservedNetBy, type ReserveMove } from './reserveMoves';
 import { OWNER_WITHDRAWAL_PAYMENT_METHODS, type OwnerWithdrawalPaymentMethod } from '@/types';
 
-/** One payment method of a split entry, as the sheet lists it. */
+/** One payment method of a split entry, as the sheet lists it: QR apart from the method that holds its money. */
 export interface EntryMethodRow {
-  method: OwnerWithdrawalPaymentMethod;
-  /** What came in by it, QR money included in the method that holds it, as a collect takes it. */
+  method: ShownMethod;
   amount: number;
-  /** The QR part of `amount`, on that method's row only; absent on an entry without the QR field. */
-  qr?: number;
   /** Share of the entry's positive money, 0..1; 0 for a negative part (it gets no bar). */
   share: number;
 }
 
-/** The methods of a split entry that moved money, in the app's method order, with their share of what came in. */
-export function entryMethodRows(breakdown: MoneyReportActivity['paymentBreakdown']): EntryMethodRow[] {
+/** One method's money of a split entry, as a collect takes it, and the rows it is listed on. */
+export interface EntryMethodGroup {
+  method: OwnerWithdrawalPaymentMethod;
+  /** What came in by the method, QR money included in the one that holds it: the rows together. */
+  amount: number;
+  /** QR money is among `amount`: what is done with it covers both, so its words name both. */
+  withQr: boolean;
+  /** The method's row, then QR's; a row that moved nothing is left out. */
+  rows: EntryMethodRow[];
+}
+
+/** The methods of a split entry that moved money, in the app's method order, each row with its share of what came in. */
+export function entryMethodGroups(breakdown: MoneyReportActivity['paymentBreakdown']): EntryMethodGroup[] {
   if (!breakdown) return [];
-  const amounts = OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => {
-    const amount = Number(breakdown[method] ?? 0) + qrMoneyOf(method, breakdown.qr);
-    return {
-      method,
-      amount: Number.isFinite(amount) ? amount : 0,
-      ...(breakdown.qr !== undefined && method === QR_MONEY_METHOD ? { qr: breakdown.qr } : {}),
-    };
-  });
-  const positive = amounts.reduce((sum, part) => sum + Math.max(part.amount, 0), 0);
-  return amounts
-    .filter((part) => part.amount !== 0)
-    .map((part) => ({ ...part, share: part.amount > 0 && positive > 0 ? part.amount / positive : 0 }));
+  const whole = (value: number | undefined) => (Number.isFinite(Number(value ?? 0)) ? Number(value ?? 0) : 0);
+  const groups = OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => {
+    const own = whole(breakdown[method]);
+    const qr = whole(qrMoneyOf(method, breakdown.qr));
+    const parts: { method: ShownMethod; amount: number }[] = [{ method, amount: own }, { method: 'qr', amount: qr }];
+    return { method, amount: own + qr, withQr: qr !== 0, parts: parts.filter((part) => part.amount !== 0) };
+  }).filter((group) => group.parts.length > 0);
+  const positive = groups.flatMap((group) => group.parts).reduce((sum, part) => sum + Math.max(part.amount, 0), 0);
+  return groups.map(({ parts, ...group }) => ({
+    ...group,
+    rows: parts.map((part) => ({ ...part, share: part.amount > 0 ? part.amount / positive : 0 })),
+  }));
 }
 
 /**
@@ -68,9 +76,9 @@ export function isGameClubIncomeEntry(activity: MoneyReportActivity): boolean {
  */
 export function entryIncomeParts(activity: MoneyReportActivity): { method: OwnerWithdrawalPaymentMethod; amount: number }[] {
   if (!isGameClubIncomeEntry(activity)) return [];
-  return entryMethodRows(activity.paymentBreakdown)
-    .filter((row) => row.amount > 0)
-    .map((row) => ({ method: row.method, amount: Math.floor(row.amount) }))
+  return entryMethodGroups(activity.paymentBreakdown)
+    .filter((group) => group.amount > 0)
+    .map((group) => ({ method: group.method, amount: Math.floor(group.amount) }))
     .filter((part) => part.amount > 0);
 }
 

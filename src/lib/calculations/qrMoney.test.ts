@@ -5,12 +5,12 @@ import { calculateAvailableMoneyByMonth } from './availableMoney';
 import { buildDashboardDaySummary } from './dashboardDay';
 import { calculateDashboardTotals, calculateGameClubDayByPaymentMethod, calculateGameClubMoneyLeftByPaymentMethod, type DailyCashRow, type ExpenseRow } from './dashboardMetrics';
 import { dayWithout } from './dayExclusion';
-import { entryMethodRows, entryIncomeParts } from './entryReserve';
+import { entryIncomeParts, entryMethodGroups } from './entryReserve';
 import { buildDailyAnalysis, buildMonthlyAnalysis, buildPaymentMethodFlow, type AnalysisLedgers } from './financialAnalysis';
 import { buildGameClubMoneyDetailRows } from './moneyDetails';
 import { buildMoneyReport } from './moneyReport';
 import { dailyCashMonthGlance } from './pageGlance';
-import { isQrUncounted, methodNameWithQr, QR_MONEY_METHOD, qrIncomeOf, qrMoneyOf, sumQrIncome } from './qrMoney';
+import { isQrUncounted, methodNameWithQr, QR_MONEY_METHOD, qrIncomeOf, qrMoneyOf, SHOWN_METHODS, shownMethodMoney, splitQrFlow, sumQrIncome } from './qrMoney';
 import { activityForPaymentMethods, activityUsesPaymentMethod, paymentMethodDayFigures, rowsForPaymentMethods } from './reportPaymentMethodFilter';
 
 describe('whose money left QR money is', () => {
@@ -31,6 +31,29 @@ describe('whose money left QR money is', () => {
     expect(methodNameWithQr('terminal', 'Terminal', 'QR code', undefined)).toBe('Terminal');
     expect(methodNameWithQr('terminal', 'Terminal', 'QR code', null)).toBe('Terminal');
     expect(methodNameWithQr('cash', 'Cash', 'QR code', 500)).toBe('Cash');
+  });
+});
+
+describe('money listed by method', () => {
+  const day = { cash: 1_368_000, terminal: 898_500, card: 0, playstation: 5_000 };
+
+  it('has QR right after the method that holds it, which is without it; together they are what it was', () => {
+    expect(SHOWN_METHODS).toEqual(['cash', 'terminal', 'qr', 'card', 'playstation']);
+    // Square, 26 December 2026.
+    expect(SHOWN_METHODS.map((method) => shownMethodMoney({ ...day, qr: 778_500 }, method))).toEqual([1_368_000, 120_000, 778_500, 0, 5_000]);
+  });
+
+  it('is as it was without a QR amount, and with one of 0', () => {
+    for (const money of [day, { ...day, qr: 0 }]) expect(SHOWN_METHODS.map((method) => shownMethodMoney(money, method))).toEqual([1_368_000, 898_500, 0, 0, 5_000]);
+  });
+
+  it('leaves what the method paid on the method, below 0 when it paid more than its own', () => {
+    expect(shownMethodMoney({ ...day, terminal: 500_000, qr: 778_500 }, 'terminal')).toBe(-278_500);
+    expect(splitQrFlow({ moneyIn: 898_500, moneyOut: 300_000, exchanged: -50_000, net: 548_500 }, 778_500)).toEqual({
+      own: { moneyIn: 120_000, moneyOut: 300_000, exchanged: -50_000, net: -230_000 },
+      qr: { moneyIn: 778_500, moneyOut: 0, exchanged: 0, net: 778_500 },
+    });
+    expect(splitQrFlow({ moneyIn: 100, moneyOut: 0, net: 100 }, 0)).toEqual({ own: { moneyIn: 100, moneyOut: 0, net: 100 }, qr: { moneyIn: 0, moneyOut: 0, net: 0 } });
   });
 });
 
@@ -133,7 +156,11 @@ describe.each([1, 2, 3, 4, 5, 6, 7, 8])('every total of ledger %i is the one wit
     // What a collect takes of an entry, and the Terminal filter.
     const entries = (from: typeof shown) => from.days.flatMap((day) => day.activities.filter((activity) => activity.paymentBreakdown));
     expect(entries(shown).map(entryIncomeParts)).toEqual(entries(before).map(entryIncomeParts));
-    expect(plain(entries(shown).map(({ paymentBreakdown }) => entryMethodRows(paymentBreakdown)))).toEqual(entries(before).map(({ paymentBreakdown }) => entryMethodRows(paymentBreakdown)));
+    // The sheet's rows of a method add up to what it was, with QR on a row of its own.
+    const sheet = (from: typeof shown) => entries(from).map(({ paymentBreakdown }) => entryMethodGroups(paymentBreakdown));
+    const sums = (from: typeof shown) => sheet(from).map((groups) => groups.map(({ method, rows }) => [method, rows.reduce((sum, row) => sum + row.amount, 0)]));
+    expect(sums(shown)).toEqual(sums(before));
+    expect(sheet(shown).flat(2).flatMap(({ rows }) => rows).filter(({ method }) => method === 'qr').reduce((sum, { amount }) => sum + amount, 0)).toBe(qr);
     for (const methods of [['terminal'], ['cash'], ['terminal', 'playstation']] as const) {
       expect(entries(shown).map((activity) => activityUsesPaymentMethod(activity, methods))).toEqual(entries(before).map((activity) => activityUsesPaymentMethod(activity, methods)));
       expect(entries(shown).map((activity) => activityForPaymentMethods(activity, methods).amount)).toEqual(entries(before).map((activity) => activityForPaymentMethods(activity, methods).amount));

@@ -14,7 +14,7 @@ import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN, stockW
 import type { AnalysisLedgers } from '../calculations/financialAnalysis';
 import type { MoneyExchangeRow } from '../calculations/moneyExchanges';
 import type { MoneyLeftByPaymentMethod, PaymentMethodDayFlow } from '../calculations/dashboardMetrics';
-import { QR_MONEY_METHOD, sumQrIncome } from '../calculations/qrMoney';
+import { QR_MONEY_METHOD, splitQrFlow, sumQrIncome, type ShownMethod } from '../calculations/qrMoney';
 import type { EntryPaymentMethod } from '@/types';
 import type { DrillSankey } from '../calculations/sankeyDrill';
 import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../calculations/analysisSeries';
@@ -127,9 +127,10 @@ export interface DailyFinanceReportInput {
   /**
    * The report date's Game Club money per payment method (bar sales carry no
    * method): the club's enabled methods plus any other with money that day,
-   * PlayStation only when it had money. Absent or empty means no section.
+   * PlayStation only when it had money, and QR apart from the method that holds
+   * its money (`selectReportDayMethods`). Absent or empty means no section.
    */
-  dayByMethod?: DailyFinanceDayMethod[];
+  dayByMethod?: DailyFinanceDayLine[];
   /**
    * Where the money is at the end of the report date, as Reports' "Where the
    * money is" cards: the admin's till, collected money and the reserve. Absent
@@ -183,25 +184,57 @@ export const DAY_METHOD_LABELS: Record<DailyFinanceDayMethodKey, string> = {
   playstation: 'PlayStation',
 };
 
+/** A line of the report's "Оплаты за день": a method, or the QR payments beside the one that holds them. */
+export interface DailyFinanceDayLine extends PaymentMethodDayFlow {
+  method: ShownMethod;
+}
+
+const DAY_LINE_LABELS: Record<ShownMethod, string> = { ...DAY_METHOD_LABELS, qr: 'QR-код' };
+
 /** A method's name, with QR beside it where its money includes the QR payments. */
 export const methodLabelWithQr = (label: string, hasQr: boolean) => (hasQr ? `${label} и QR` : label);
 
+const movedMoney = (flow: PaymentMethodDayFlow) => flow.moneyIn !== 0 || flow.moneyOut !== 0 || (flow.exchanged ?? 0) !== 0;
+
+/** Enabled methods (PlayStation is never a setting, so only when it moved money) and any other with money that day, so nothing is hidden. */
+const isDayMethodShown = (method: DailyFinanceDayMethodKey, flow: PaymentMethodDayFlow, enabled: readonly EntryPaymentMethod[]) => (
+  movedMoney(flow) || (method !== 'playstation' && enabled.includes(method))
+);
+
 /**
- * The methods the day section shows: enabled ones (PlayStation is never a
- * setting, so only when it moved money) and any other method with money that
- * day, so nothing is hidden. Empty when no method moved money.
+ * The methods of a day with QR money in the one that holds it, as the owner
+ * bot collects and moves it. Empty when no method moved money.
  */
 export function selectDayPaymentMethods(
   flows: Record<DailyFinanceDayMethodKey, PaymentMethodDayFlow>,
   enabled: readonly EntryPaymentMethod[],
   qrIncome?: number,
 ): DailyFinanceDayMethod[] {
-  const moved = (method: DailyFinanceDayMethodKey) => flows[method].moneyIn !== 0 || flows[method].moneyOut !== 0
-    || (flows[method].exchanged ?? 0) !== 0;
-  if (!DAY_METHOD_ORDER.some(moved)) return [];
+  if (!DAY_METHOD_ORDER.some((method) => movedMoney(flows[method]))) return [];
   return DAY_METHOD_ORDER
-    .filter((method) => moved(method) || (method !== 'playstation' && enabled.includes(method)))
+    .filter((method) => isDayMethodShown(method, flows[method], enabled))
     .map((method) => ({ method, ...flows[method], ...(method === QR_MONEY_METHOD && qrIncome !== undefined ? { qr: qrIncome } : {}) }));
+}
+
+/**
+ * The same day as the report's day section lists it: on a day with a QR amount,
+ * 0 too, QR has its own line right after the method that holds its money, which
+ * is without it (and is left out when the club does not use it and it had nothing else).
+ */
+export function selectReportDayMethods(
+  flows: Record<DailyFinanceDayMethodKey, PaymentMethodDayFlow>,
+  enabled: readonly EntryPaymentMethod[],
+  qrIncome?: number,
+): DailyFinanceDayLine[] {
+  if (!DAY_METHOD_ORDER.some((method) => movedMoney(flows[method]))) return [];
+  return DAY_METHOD_ORDER.flatMap((method): DailyFinanceDayLine[] => {
+    const split = method === QR_MONEY_METHOD && qrIncome !== undefined ? splitQrFlow(flows[method], qrIncome) : null;
+    const own = split?.own ?? flows[method];
+    return [
+      ...(isDayMethodShown(method, own, enabled) ? [{ method, ...own }] : []),
+      ...(split ? [{ method: 'qr' as const, ...split.qr }] : []),
+    ];
+  });
 }
 
 export interface DailyFinanceMonthForecast {
@@ -521,12 +554,12 @@ export function summarizeMonthMoney(input: {
   };
 }
 
-function dayMethodLines(methods: DailyFinanceDayMethod[] | undefined): string[] {
+function dayMethodLines(methods: DailyFinanceDayLine[] | undefined): string[] {
   if (!methods?.length) return [];
   return [
     '',
     '💳 Оплаты за день (клуб, без бара):',
-    ...methods.map((item) => `  • ${methodLabelWithQr(DAY_METHOD_LABELS[item.method], item.qr !== undefined)}: ${money(item.net)} (приход ${money(item.moneyIn)}${item.qr === undefined ? '' : `, из них QR ${money(item.qr)}`}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
+    ...methods.map((item) => `  • ${DAY_LINE_LABELS[item.method]}: ${money(item.net)} (приход ${money(item.moneyIn)}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
   ];
 }
 

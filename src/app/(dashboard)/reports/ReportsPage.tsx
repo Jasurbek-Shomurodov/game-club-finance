@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { SIDE_ICONS } from '@/components/sideIcons';
-import { methodNameWithQr } from '@/lib/calculations/qrMoney';
+import { methodNameWithQr, SHOWN_METHODS } from '@/lib/calculations/qrMoney';
 import { moneyTilesGridClassName } from './ReportsSkeleton';
 import {
   Banknote,
@@ -152,7 +152,7 @@ import { DayBreakdownModal } from './DayBreakdownModal';
 import { MethodDaysModal, type PaymentMethodFigure } from './MethodDaysModal';
 import { BarMoneyNowCard } from './BarMoneyNowCard';
 import { BarTillBreakdownModal } from './BarTillBreakdownModal';
-import type { DayFigure } from '@/lib/calculations/dayExclusion';
+import { dayFigure, dayFigureOfMethod, type DayFigure } from '@/lib/calculations/dayExclusion';
 import {
   activityForPaymentMethods,
   activityUsesPaymentMethod,
@@ -796,7 +796,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const parts = reserveDepositParts(amounts, OWNER_WITHDRAWAL_PAYMENT_METHODS);
     if (parts.length === 0) return;
     const partLabel = (part: { method: OwnerWithdrawalPaymentMethod; amount: number }) => (
-      `${paymentLabel(part.method)} ${formatCurrency(part.amount)} ${tc('currency')}`
+      `${moneyName(part.method, activity.paymentBreakdown?.qr)} ${formatCurrency(part.amount)} ${tc('currency')}`
     );
     const errorOf = (code: MoneyCollectionErrorCode) => (code === 'INSUFFICIENT_BALANCE'
       ? t('entryCollect.tooMuch')
@@ -1054,10 +1054,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     [reportRows.collections],
   );
 
-  /** "Cash 1 128 000 UZS, Terminal 180 000 UZS": sums by method (or the bar's cash) as one label. */
-  function methodSumsLabel(sums: MethodSums): string {
+  /** A method's money as it is collected: with QR payments among it, both are named. */
+  function moneyName(method: string, qr: number | undefined): string {
+    return methodNameWithQr(method, paymentLabel(method), paymentLabel('qr'), qr || undefined);
+  }
+
+  /** "Cash 1 128 000 UZS, Terminal 180 000 UZS": a day's sums by method (or the bar's cash) as one label. */
+  function methodSumsLabel(sums: MethodSums, date: string): string {
+    const qr = report.days.find((day) => day.date === date)?.qr;
     return Object.entries(sums)
-      .map(([method, amount]) => `${method === 'bar' ? t('bar') : paymentLabel(method)} ${formatCurrency(amount)} ${tc('currency')}`)
+      .map(([method, amount]) => `${method === 'bar' ? t('bar') : moneyName(method, qr)} ${formatCurrency(amount)} ${tc('currency')}`)
       .join(', ');
   }
 
@@ -1102,11 +1108,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         // Each collection given back has its own Telegram notice ("Сбор денег отменён", 183): send them now.
         if (hasMethodSums(returned)) announceActivity(clubId);
         showToast(hasMethodSums(returned)
-          ? t('collectionReturnedToast', { parts: methodSumsLabel(returned) })
+          ? t('collectionReturnedToast', { parts: methodSumsLabel(returned, date) })
           : t('collectionUndone'));
-        if (hasMethodSums(kept)) setActionError(t('collectionKept', { parts: methodSumsLabel(kept) }));
+        if (hasMethodSums(kept)) setActionError(t('collectionKept', { parts: methodSumsLabel(kept, date) }));
         if (lookupFailed || hasMethodSums(failed)) {
-          setReopenFailure({ date, parts: hasMethodSums(failed) ? methodSumsLabel(failed) : null });
+          setReopenFailure({ date, parts: hasMethodSums(failed) ? methodSumsLabel(failed, date) : null });
         }
         await reloadReport({ silent: true });
         if (hasMethodSums(returned) && currentClubId.current === clubId) {
@@ -1123,7 +1129,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         return;
       }
       showToast(hasMethodSums(taken)
-        ? t('collectionClosedCollectedToast', { parts: methodSumsLabel(taken) })
+        ? t('collectionClosedCollectedToast', { parts: methodSumsLabel(taken, date) })
         : t('collectionSaved'));
       if (collectFailed || barCollectFailed) {
         setCloseCollectFailure({ date, side: !barCollectFailed ? 'gameClub' : collectFailed ? 'both' : 'bar' });
@@ -1443,16 +1449,6 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     };
   }
 
-  /** Each method as a day names it: the one holding that day's QR money (QR_MONEY_METHOD) says so. */
-  const dayMethodNames = (qr: number | undefined): Record<PaymentMethodFigure, string> => {
-    const named = (method: PaymentMethodFigure, name: string) => methodNameWithQr(method, name, tc('paymentMethods.qr'), qr);
-    return {
-      cash: named('cash', t('cash')),
-      terminal: named('terminal', t('terminal')),
-      card: named('card', t('card')),
-      playstation: named('playstation', t('playstation')),
-    };
-  };
   const brokenDownDay = dayBreakdown
     ? filteredReport.days.find((day) => day.date === dayBreakdown.date) ?? report.days.find((day) => day.date === dayBreakdown.date) ?? null
     : null;
@@ -1460,26 +1456,30 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // Owners delete entries and undo ticks; collectors tick dates.
   const showActions = isOwner || canCollect;
 
-  /** The names of a day's figures; the method holding the day's QR money names it too. */
-  const dayFigureLabels = (qr: number | undefined): Record<DayFigure, string> => ({
+  /** The names of a day's figures. */
+  const dayFigureLabels: Record<DayFigure, string> = {
     received: t('received'),
     expenses: t('expenses'),
     barExpenses: `${t('bar')} · ${t('expenses')}`,
-    ...dayMethodNames(qr),
-  });
+    cash: t('cash'),
+    terminal: t('terminal'),
+    qr: tc('paymentMethods.qr'),
+    card: t('card'),
+    playstation: t('playstation'),
+  };
 
   /** The whole report's days by date: the bar figures of a day header (REP-R86, R87, R89). */
   const reportDayByDate = new Map(report.days.map((day) => [day.date, day]));
 
   /** A day header figure that opens its entries; the header row itself stays inert. */
-  function dayFigureButton(date: string, figure: DayFigure, children: ReactNode, name = dayFigureLabels(undefined)[figure]) {
+  function dayFigureButton(date: string, figure: DayFigure, children: ReactNode) {
     return (
       <Button
         key={figure}
         variant="ghost"
         size="sm"
         className="min-h-7 gap-1.5 px-2 text-xs font-medium text-gray-600"
-        title={t('showDayFigure', { figure: name })}
+        title={t('showDayFigure', { figure: dayFigureLabels[figure] })}
         onClick={(event) => {
           event.stopPropagation();
           setDayBreakdown({ date, figure });
@@ -1508,9 +1508,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const onDebt = !methodFigures && categoryFilters.length === 0 && sourceFilter !== 'bar'
       ? reportDayByDate.get(day.date)?.debtsWritten ?? 0
       : 0;
+    // QR payments beside the method that holds their money, each opening its own entries.
     const left = methodFigures
-      ? { cash: 0, terminal: 0, card: 0, playstation: 0 }
-      : { cash: day.cash, terminal: day.terminal, card: day.card, playstation: day.playstation };
+      ? []
+      : SHOWN_METHODS.map((method) => ({ method, amount: dayFigure(day, method) })).filter(({ amount }) => amount !== 0);
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex items-center gap-2 whitespace-nowrap">
@@ -1601,15 +1602,16 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
               {tb('tillForDay')} <Money amount={bar.barLeft} currency={null} className={amountToneClassName(bar.barLeft)} />
             </ButtonLink>
           )}
-          {paymentCards.filter((card) => left[card.method] !== 0).map(({ method, icon: Icon }) => (
-            dayFigureButton(day.date, method, (
+          {left.map(({ method, amount }) => {
+            const Icon = paymentCards.find((card) => card.method === method)?.icon ?? PAYMENT_METHOD_ICONS.qr;
+            return dayFigureButton(day.date, method, (
               <>
                 <Icon size={13} className="shrink-0 text-gray-500" aria-hidden="true" />
-                <span className="sr-only">{t('left')} · </span>{dayMethodNames(day.qr)[method]}
-                <Money amount={left[method]} currency={null} className={amountToneClassName(left[method])} />
+                <span className="sr-only">{t('left')} · </span>{dayFigureLabels[method]}
+                <Money amount={amount} currency={null} className={amountToneClassName(amount)} />
               </>
-            ), dayMethodNames(day.qr)[method])
-          ))}
+            ));
+          })}
         </span>
         {/* A debt-only day has no money to collect: no tick, so it is never closed and locked (REP-R93). */}
         {showActions && moneyDay && <span className="ml-auto shrink-0">{collectionCell(day.date)}</span>}
@@ -2131,7 +2133,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         day={brokenDownDay}
         figure={dayBreakdown?.figure ?? 'received'}
         rows={reportRows}
-        figureLabels={dayFigureLabels(brokenDownDay?.qr)}
+        figureLabels={dayFigureLabels}
         activityTypeLabel={activityTypeLabel}
         categoryLabel={categoryLabel}
         onClose={() => setDayBreakdown(null)}
@@ -2159,7 +2161,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         ownerTaken={methodDays ? collectedByMethod[methodDays] - collectedHeldByMethod[methodDays] : 0}
         paidFromCollected={methodDays ? collectedPaidByMethod[methodDays] : 0}
         paidFromCollectedLabel={t('collectMoney.paidFromCollected')}
-        onSelectDay={(date) => methodDays && setDayBreakdown({ date, figure: methodDays })}
+        onSelectDay={(date) => {
+          const day = report.days.find((item) => item.date === date);
+          if (methodDays && day) setDayBreakdown({ date, figure: dayFigureOfMethod(day, methodDays) });
+        }}
         onClose={() => setMethodDays(null)}
       />
 

@@ -42,12 +42,16 @@ describe('loadCollectedDayMoney', () => {
     });
   });
 
-  it('has the QR payments in the method that holds them, and says how much they are (243)', async () => {
+  it('has the QR payments apart from the method that holds them, as Reports\' day header (243)', async () => {
     const row = { id: 'c1', date: DATE, cash_income: 10_000, terminal_income: 50_000, card_income: 0, playstation_income: 0 };
     mocks.fetchMoneyReportRows.mockResolvedValue(ledgers({ cash: [{ ...row, qr_income: 616_000, qr_kind: 'auto' }] as never }));
-    expect(await loadCollectedDayMoney({} as never, CLUB, DATE)).toMatchObject({ received: 676_000, methods: [{ method: 'cash', amount: 10_000 }, { method: 'terminal', amount: 666_000 }], qr: 616_000 });
+    expect(await loadCollectedDayMoney({} as never, CLUB, DATE)).toMatchObject({ received: 676_000, methods: [{ method: 'cash', amount: 10_000 }, { method: 'terminal', amount: 50_000 }, { method: 'qr', amount: 616_000 }] });
+    // Spent more by Terminal than it took in: below 0, although the two together are not.
+    const paid = { id: 'e1', date: DATE, amount: 80_000, category: 'supplies', payment_method: 'terminal', payment_source: 'game_club' };
+    mocks.fetchMoneyReportRows.mockResolvedValue(ledgers({ cash: [{ ...row, qr_income: 80_000, qr_kind: 'auto', terminal_income: 0 }] as never, expenses: [paid] as never }));
+    expect((await loadCollectedDayMoney({} as never, CLUB, DATE)).methods).toEqual([{ method: 'cash', amount: 10_000 }, { method: 'terminal', amount: -80_000 }, { method: 'qr', amount: 80_000 }]);
     mocks.fetchMoneyReportRows.mockResolvedValue(ledgers({ cash: [row] as never }));
-    expect(await loadCollectedDayMoney({} as never, CLUB, DATE)).not.toHaveProperty('qr');
+    expect(await loadCollectedDayMoney({} as never, CLUB, DATE)).toMatchObject({ methods: [{ method: 'cash', amount: 10_000 }, { method: 'terminal', amount: 50_000 }] });
   });
 
   it('counts the debts paid that day by method inside what came in', async () => {

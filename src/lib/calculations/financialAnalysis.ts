@@ -17,7 +17,8 @@ import {
   type StockPurchaseCostRow,
 } from './dashboardMetrics';
 import { exchangeFlowByMethod, type MoneyExchangeRow } from './moneyExchanges';
-import { QR_MONEY_METHOD, qrMoneyOf } from './qrMoney';
+import { QR_MONEY_METHOD, qrMoneyOf, type ShownMethod } from './qrMoney';
+import { roundMoney } from './roundMoney';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import type { ShortageSalaryRow } from './shortageCharges';
 
@@ -122,6 +123,12 @@ export interface PaymentMethodFlowRow {
   /** Net money put into the owner reserve from this method (156); already taken out of `left`. */
   reserved?: number;
   left: number;
+}
+
+/** What came in by a method as the panel draws it: one bar, or the method's own and QR's where it holds QR money. */
+export function moneyInParts(row: PaymentMethodFlowRow): { method: ShownMethod; amount: number }[] {
+  if (row.qr === undefined) return [{ method: row.method, amount: row.income }];
+  return [{ method: row.method, amount: roundMoney(row.income - row.qr) }, { method: 'qr', amount: row.qr }];
 }
 
 /**

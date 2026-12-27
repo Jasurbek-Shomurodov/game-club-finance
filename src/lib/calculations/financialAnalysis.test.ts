@@ -9,6 +9,7 @@ import {
   buildMonthlyAnalysis,
   buildOverallSummary,
   buildPaymentMethodFlow,
+  moneyInParts,
   buildSideComparisons,
   firstLedgerDate,
   ledgersInRange,
@@ -376,6 +377,9 @@ describe('buildPaymentMethodFlow', () => {
     expect(flow.map(({ method, qr }) => [method, qr])).toEqual([['cash', undefined], ['terminal', 616_000], ['card', undefined], ['playstation', undefined]]);
     expect(flow.find((row) => row.method === 'terminal')?.income).toBe(1_000_000 + 40_000 + 616_000);
     for (const row of buildPaymentMethodFlow(rows)) expect(row).not.toHaveProperty('qr');
+    // What came in is drawn apart, and only there.
+    expect(flow.map(moneyInParts).flat().filter(({ amount }) => amount === 1_040_000 || amount === 616_000)).toEqual([{ method: 'terminal', amount: 1_040_000 }, { method: 'qr', amount: 616_000 }]);
+    for (const row of buildPaymentMethodFlow(rows)) expect(moneyInParts(row)).toEqual([{ method: row.method, amount: row.income }]);
   });
 
   it('reaches the analysis through its options', () => {

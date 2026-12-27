@@ -13,6 +13,7 @@ import {
   type DayFigure,
   type DayRows,
 } from '@/lib/calculations/dayExclusion';
+import { SHOWN_METHODS } from '@/lib/calculations/qrMoney';
 import type { MoneyReportActivity, MoneyReportDay } from '@/lib/calculations/moneyReport';
 import { formatDateOnly, formatTime } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
@@ -69,7 +70,7 @@ function DayBreakdown({
   );
 
   // Methods appear when the day touched them; the rest would only be zeros.
-  const figures = (['received', 'expenses', 'barExpenses', 'cash', 'terminal', 'card', 'playstation'] as const)
+  const figures = (['received', 'expenses', 'barExpenses', ...SHOWN_METHODS] as const)
     .filter((key) => key === 'received' || key === 'expenses' || key === figure || dayFigure(day, key) !== 0);
 
   const entries = day.activities.filter((activity) => {

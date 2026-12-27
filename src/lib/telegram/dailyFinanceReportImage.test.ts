@@ -493,11 +493,18 @@ describe('payments of the day section', () => {
     { method: 'playstation' as const, moneyIn: 100_000, moneyOut: 300_000, net: -200_000 },
   ];
 
-  it('names QR on the tile of the method that holds it, with its part of what came in (243)', () => {
-    const [cash, terminal] = dayByMethod;
-    const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: [cash, { ...terminal, qr: 400_000 }] });
-    expect(svg).toContain('ТЕРМИНАЛ И QR');
-    expect(svg).toMatch(/приход, QR 400/);
+  it('draws QR on a tile of its own after Terminal, and the percents add up to 100 (243)', () => {
+    // Square, 26 December 2026.
+    const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: [
+      { method: 'cash', moneyIn: 1_848_000, moneyOut: 480_000, net: 1_368_000 },
+      { method: 'terminal', moneyIn: 120_000, moneyOut: 0, net: 120_000 },
+      { method: 'qr', moneyIn: 778_500, moneyOut: 0, net: 778_500 },
+    ] });
+    const section = svg.slice(svg.indexOf('ОПЛАТЫ ЗА ДЕНЬ'));
+    expect(section.match(/>(?:НАЛИЧНЫЕ|ТЕРМИНАЛ|QR-КОД)</g)).toEqual(['>НАЛИЧНЫЕ<', '>ТЕРМИНАЛ<', '>QR-КОД<']);
+    expect(section).toContain('778 500<tspan');
+    expect(section.match(/>\d+%</g)).toEqual(['>67%<', '>5%<', '>28%<']);
+    expect(svg).not.toMatch(/И QR|приход, QR/);
     expect(buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod })).not.toContain('QR');
   });
 

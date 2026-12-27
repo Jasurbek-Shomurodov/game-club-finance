@@ -17,6 +17,7 @@ import {
   reportMoneyCheckText,
   runningDailyAverage,
   selectDayPaymentMethods,
+  selectReportDayMethods,
   summarizeMonthMoney,
   summarizeStockCorrectionsForReport,
   summarizeStockWriteOffsForReport,
@@ -1201,7 +1202,7 @@ describe('payments of the day', () => {
     expect(lines).toContain('  • Терминал: 300 000 UZS (приход 300 000 UZS, расход 0 UZS)');
   });
 
-  it('has the QR payments in every income, beside the method that holds them, and says when they are not counted (243)', () => {
+  it('has the QR payments in every income, on their own line beside Terminal, and says when they are not counted (243)', () => {
     const report = (row: object) => buildDailyFinanceReportInput({
       clubName: 'Pixel', businessDate: '2026-12-27', businessDateLabel: '27 декабря 2026',
       cashRows: [{ date: '2026-12-27', cash_income: 100_000, terminal_income: 50_000, card_income: 0, playstation_income: 0, ...row }],
@@ -1211,7 +1212,9 @@ describe('payments of the day', () => {
     expect(counted).toMatchObject({ gameClubIncome: 766_000, computerIncome: 766_000, qrIncome: 616_000, monthToDateRevenue: 766_000 });
     const lines = formatRussianDailyFinanceReport(counted).split('\n');
     expect(lines).toContain('  • из них QR-оплаты: 616 000 UZS');
-    expect(lines).toContain('  • Терминал и QR: 666 000 UZS (приход 666 000 UZS, из них QR 616 000 UZS, расход 0 UZS)');
+    const at = lines.indexOf('  • Терминал: 50 000 UZS (приход 50 000 UZS, расход 0 UZS)');
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toBe('  • QR-код: 616 000 UZS (приход 616 000 UZS, расход 0 UZS)');
     const uncounted = report({ qr_income: null, qr_kind: 'auto' });
     expect(uncounted).toMatchObject({ gameClubIncome: 150_000, qrUncounted: true });
     for (const text of [formatRussianDailyFinanceReport(uncounted), formatRussianDailyFinanceReportCaption(uncounted)]) expect(text).toContain('⚠️ QR-оплаты за день не посчитаны, доход без них.');
@@ -1220,6 +1223,24 @@ describe('payments of the day', () => {
     const before = formatRussianDailyFinanceReport(report({}));
     expect(before).toBe(formatRussianDailyFinanceReport(report({ qr_income: null, qr_kind: null })));
     expect(before).not.toContain('QR');
+  });
+
+  it('lists QR right after Terminal, which keeps what it paid and exchanged, on a day with a QR amount', () => {
+    const lines = (terminal: Partial<ReturnType<typeof flow>> & { exchanged?: number }, enabled: ('cash' | 'terminal' | 'card')[], qr?: number) => selectReportDayMethods(
+      { cash: flow(1_848_000, 480_000), terminal: { ...zero, ...terminal }, card: zero, playstation: zero }, enabled, qr,
+    ).map(({ method, moneyIn, moneyOut, exchanged, net }) => [method, moneyIn, moneyOut, exchanged ?? 0, net]);
+    const cash = ['cash', 1_848_000, 480_000, 0, 1_368_000];
+    expect(lines(flow(898_500), ['cash', 'terminal', 'card'], 778_500)).toEqual([cash, ['terminal', 120_000, 0, 0, 120_000], ['qr', 778_500, 0, 0, 778_500], ['card', 0, 0, 0, 0]]);
+    expect(lines({ moneyIn: 898_500, moneyOut: 200_000, exchanged: -50_000, net: 648_500 }, ['cash', 'terminal'], 778_500))
+      .toEqual([cash, ['terminal', 120_000, 200_000, -50_000, -130_000], ['qr', 778_500, 0, 0, 778_500]]);
+    // 0 is an amount; none is a day without the field or not counted yet.
+    expect(lines(flow(120_000), ['cash', 'terminal'], 0)).toEqual([cash, ['terminal', 120_000, 0, 0, 120_000], ['qr', 0, 0, 0, 0]]);
+    expect(lines(flow(120_000), ['cash', 'terminal'])).toEqual([cash, ['terminal', 120_000, 0, 0, 120_000]]);
+    // A Terminal the club does not use is there only for money of its own.
+    expect(lines(flow(778_500), ['cash'], 778_500)).toEqual([cash, ['qr', 778_500, 0, 0, 778_500]]);
+    expect(lines(zero, ['cash'], 0)).toEqual([cash, ['qr', 0, 0, 0, 0]]);
+    expect(lines(flow(778_500, 1), ['cash'], 778_500).map(([method]) => method)).toEqual(['cash', 'terminal', 'qr']);
+    expect(selectReportDayMethods({ cash: zero, terminal: zero, card: zero, playstation: zero }, ['cash', 'terminal'], 0)).toEqual([]);
   });
 
   it('lists a method an exchange alone moved that day', () => {

@@ -24,7 +24,7 @@ import {
   monthStartIso,
   previousComparableMonthRangeIso,
   reportDayMoneyChecks,
-  selectDayPaymentMethods,
+  selectReportDayMethods,
   summarizeExpenseCategories,
   summarizeMonthMoney,
   summarizePromoGiveaways,
@@ -272,7 +272,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
       ? undefined
       : reportDayMoneyChecks(rows.moneyChecks, rows.businessDate),
     // Reports' day (D2): the day's exchanges counted, so cash sent into dollars is not in the till.
-    dayByMethod: selectDayPaymentMethods(
+    dayByMethod: selectReportDayMethods(
       calculateGameClubDayByPaymentMethod(rows.businessDate, rows.cashRows, rows.expenseRows, rows.debtPaymentRows ?? [], rows.monthExchangeRows ?? []),
       rows.enabledPaymentMethods ?? normalizePaymentMethods(undefined),
       dailyTotals.qrIncome,

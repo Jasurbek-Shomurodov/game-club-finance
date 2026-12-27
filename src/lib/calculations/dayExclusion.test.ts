@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExpenseRow } from './dashboardMetrics';
 import { buildMoneyReport } from './moneyReport';
-import { activityKey, contributionsTo, dayFigure, dayWithout, rowsOfDay, type DayRows } from './dayExclusion';
+import { activityKey, contributionsTo, dayFigure, dayFigureOfMethod, dayWithout, rowsOfDay, type DayRows } from './dayExclusion';
 
 const DATE = '2026-11-18';
 
@@ -79,6 +79,22 @@ describe('day exclusion', () => {
       'expense:cups': 0,
       'expense:ps5': -6_720_000,
     });
+  });
+
+  it('has QR apart from the method that holds its money, each with its own entries', () => {
+    const withQr: DayRows = { ...rows, cash: [{ ...rows.cash[0], qr_income: 616_000, qr_kind: 'auto' }] };
+    const qrDay = buildMoneyReport(withQr.cash, withQr.expenses).days[0];
+    expect([dayFigure(qrDay, 'terminal'), dayFigure(qrDay, 'qr')]).toEqual([-4_901_000, 616_000]);
+    expect([dayFigure(day, 'terminal'), dayFigure(day, 'qr')]).toEqual([-4_901_000, 0]);
+    expect(contributionsTo(withQr, qrDay, 'terminal')).toEqual(contributionsTo(rows, day, 'terminal'));
+    expect([...contributionsTo(withQr, qrDay, 'qr')].filter(([, amount]) => amount !== 0)).toEqual([['daily_cash:income', 616_000]]);
+    expect(dayFigure(dayWithout(withQr, DATE, new Set(['daily_cash:income'])), 'qr')).toBe(0);
+  });
+
+  it('opens a method\'s day on QR only when that is all its money', () => {
+    const only = (terminal_income: number, qr_income?: number) => buildMoneyReport([{ id: 'income', date: DATE, cash_income: 1, terminal_income, card_income: 0, ...(qr_income === undefined ? {} : { qr_income, qr_kind: 'manual' as const }) }], []).days[0];
+    expect([only(0, 5), only(5, 5), only(5, 0), only(5)].map((item) => dayFigureOfMethod(item, 'terminal'))).toEqual(['qr', 'terminal', 'terminal', 'terminal']);
+    expect(dayFigureOfMethod(only(0, 5), 'cash')).toBe('cash');
   });
 
   it('keeps a reserve-paid expense out of Game Club expenses', () => {

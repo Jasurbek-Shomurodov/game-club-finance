@@ -10,8 +10,9 @@ import { layoutSankey } from '../sankeyLayout';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import type { MoneyCheck } from '../calculations/moneyChecks';
 import type { MoneyWhereabouts } from '../calculations/collectedMoney';
-import { QR_MONEY_METHOD } from '../calculations/qrMoney';
-import { chargeDeductionNote, hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayMethod, type DailyFinanceDayMethodKey, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
+import { QR_MONEY_METHOD, type ShownMethod } from '../calculations/qrMoney';
+import { wholePercents } from '../calculations/wholePercents';
+import { chargeDeductionNote, hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayLine, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
 import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
 const WIDTH = 1600;
@@ -132,16 +133,20 @@ const GLYPH_ALERT = '<circle cx="0" cy="0" r="14"/><line x1="0" y1="-7" x2="0" y
 
 const PINK = '#D9578F';
 const TEAL = '#30AABE';
+/** The QR colour of the app's charts (`paymentMethodColors.qr`, dark theme). */
+const SKY = '#18B7FA';
 const GLYPH_TERMINAL = '<rect x="-11" y="-16" width="22" height="32" rx="4"/><rect x="-6" y="-11" width="12" height="8" rx="1"/><line x1="-5" y1="4" x2="-3" y2="4"/><line x1="3" y1="4" x2="5" y2="4"/><line x1="-5" y1="10" x2="-3" y2="10"/><line x1="3" y1="10" x2="5" y2="10"/>';
+const GLYPH_QR = '<rect x="-15" y="-15" width="11" height="11" rx="2"/><rect x="4" y="-15" width="11" height="11" rx="2"/><rect x="-15" y="4" width="11" height="11" rx="2"/><polyline points="4,9 4,4 9,4"/><line x1="15" y1="4" x2="15" y2="8"/><polyline points="15,15 9,15 9,11"/>';
 const GLYPH_CARD = '<rect x="-16" y="-11" width="32" height="22" rx="4"/><line x1="-16" y1="-4" x2="16" y2="-4"/><line x1="-10" y1="5" x2="-2" y2="5"/>';
 const GLYPH_SAFE = '<rect x="-15" y="-14" width="30" height="28" rx="4"/><circle cx="0" cy="0" r="6"/><line x1="0" y1="-6" x2="0" y2="-3"/><line x1="-10" y1="14" x2="-10" y2="17"/><line x1="10" y1="14" x2="10" y2="17"/>';
 const GLYPH_USER = '<circle cx="0" cy="-7" r="7"/><path d="M-13,15 C-13,5 -7,1 0,1 C7,1 13,5 13,15"/>';
 const GLYPH_PEOPLE = '<circle cx="-6" cy="-6" r="6"/><path d="M-17,14 C-17,5 -12,1 -6,1 C0,1 5,5 5,14"/><circle cx="9" cy="-8" r="5"/><path d="M8,0 C14,0 18,4 18,12"/>';
 
 /** Each Game Club payment method's colour, tile fill, glyph and label, on the day and month images alike. */
-const METHOD_STYLES: Record<DailyFinanceDayMethodKey, { label: string; color: string; fill: string; glyph: string }> = {
+const METHOD_STYLES: Record<ShownMethod, { label: string; color: string; fill: string; glyph: string }> = {
   cash: { label: 'НАЛИЧНЫЕ', color: GREEN, fill: '#142A20', glyph: GLYPH_WALLET },
   terminal: { label: 'ТЕРМИНАЛ', color: BLUE, fill: '#19302C', glyph: GLYPH_TERMINAL },
+  qr: { label: 'QR-КОД', color: SKY, fill: '#10293A', glyph: GLYPH_QR },
   card: { label: 'КАРТА', color: PINK, fill: '#2E1A24', glyph: GLYPH_CARD },
   playstation: { label: 'PLAYSTATION', color: PURPLE, fill: '#241F3A', glyph: GLYPH_GAMEPAD },
 };
@@ -371,50 +376,49 @@ const DAY_METHOD_EXCHANGE_ROW = 26;
 
 /**
  * One method's day: the net as the big figure, what came in and went out (and
- * what exchanges moved, on a day with one), and its share of the takings. The
- * method that holds QR money says how much of what came in that is: the rest is
- * what its own slip shows.
+ * what exchanges moved, on a day with one), and its share of the takings in
+ * whole percents (null on a day with none).
  */
-function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDayMethod, totalIn: number, exchangeRow: boolean): string {
+function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDayLine, percent: number | null, exchangeRow: boolean): string {
   const style = METHOD_STYLES[item.method];
   const left = x + 20;
   const right = x + width - 20;
-  const share = totalIn > 0 && item.moneyIn > 0 ? item.moneyIn / totalIn : 0;
-  const shareLabel = totalIn > 0 ? `${Math.round(share * 100)}%` : '—';
+  const shareLabel = percent === null ? '—' : `${percent}%`;
   const barWidth = width - 40 - 64;
   const exchanged = item.exchanged ?? 0;
   const barY = y + 184 + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0);
   const height = DAY_METHOD_TILE_HEIGHT + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0);
   return `${card(x, y, width, height, style.fill, `${style.color}55`)}
     ${iconTile(x + 18, y + 18, 44, style.color, style.glyph)}
-    <text x="${x + 74}" y="${y + 47}" font-size="16" font-weight="800" fill="${style.color}">${escapeXml(item.qr === undefined ? style.label : `${style.label} И QR`)}</text>
+    <text x="${x + 74}" y="${y + 47}" font-size="16" font-weight="800" fill="${style.color}">${escapeXml(style.label)}</text>
     ${moneyText(left, y + 106, item.net, 30, item.net < 0 ? RED : style.color)}
-    <text x="${left}" y="${y + 140}" font-size="15" fill="${MUTED}">${item.qr === undefined ? 'приход' : escapeXml(`приход, QR ${compactMoney(item.qr)}`)}</text>
+    <text x="${left}" y="${y + 140}" font-size="15" fill="${MUTED}">приход</text>
     <text x="${right}" y="${y + 140}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyIn))}</text>
     <text x="${left}" y="${y + 166}" font-size="15" fill="${MUTED}">расход</text>
     <text x="${right}" y="${y + 166}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyOut))}</text>${exchangeRow ? `
     <text x="${left}" y="${y + 192}" font-size="15" fill="${MUTED}">обмен</text>
     <text x="${right}" y="${y + 192}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(`${exchanged > 0 ? '+' : ''}${money(exchanged)}`)}</text>` : ''}
     <rect x="${left}" y="${barY}" width="${barWidth}" height="8" rx="4" fill="${BORDER}"/>
-    ${share > 0 ? `<rect x="${left}" y="${barY}" width="${(barWidth * share).toFixed(1)}" height="8" rx="4" fill="${style.color}"/>` : ''}
+    ${percent ? `<rect x="${left}" y="${barY}" width="${((barWidth * percent) / 100).toFixed(1)}" height="8" rx="4" fill="${style.color}"/>` : ''}
     <text x="${right}" y="${barY + 9}" text-anchor="end" font-size="15" font-weight="700" fill="${MUTED}">${shareLabel}</text>`;
 }
 
 /**
  * "Payments of the day": the report date's Game Club money per payment method,
- * so the till and the terminal slip can be checked against it. Bar sales carry
+ * so the till, the terminal slip and the QR payments can be checked against it. Bar sales carry
  * no method, so the bar is not in it.
  */
-function dayMethodSection(methods: DailyFinanceDayMethod[], y: number): { svg: string; height: number } {
+function dayMethodSection(methods: DailyFinanceDayLine[], y: number): { svg: string; height: number } {
   const innerX = PAGE_X + 28;
   const innerWidth = PAGE_WIDTH - 56;
   const gap = 20;
-  const totalIn = methods.reduce((sum, item) => sum + Math.max(0, item.moneyIn), 0);
+  const hasIncome = methods.some((item) => item.moneyIn > 0);
+  const percents = wholePercents(methods.map((item) => item.moneyIn));
   const tileWidth = (innerWidth - gap * (methods.length - 1)) / methods.length;
   // Exchanges that day (D2): every tile gets the "обмен" row, so the tiles stay one height.
   const exchangeRow = methods.some((item) => (item.exchanged ?? 0) !== 0);
   const tiles = methods.map((item, index) => dayMethodTile(
-    innerX + index * (tileWidth + gap), y + 72, tileWidth, item, totalIn, exchangeRow,
+    innerX + index * (tileWidth + gap), y + 72, tileWidth, item, hasIncome ? percents[index] : null, exchangeRow,
   )).join('\n    ');
   const height = 72 + DAY_METHOD_TILE_HEIGHT + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0) + 28;
   const formula = exchangeRow ? 'итог = приход - расход ± обмен' : 'итог = приход - расход';

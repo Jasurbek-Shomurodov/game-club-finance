@@ -119,12 +119,13 @@ describe('entry change notices', () => {
     expect(buildIncomeChangedNotice({ ...entry, qr_income: null, qr_kind: null }, { ...entry, qr_income: null, qr_kind: null, cash_income: 1 }, 'Admin')).not.toContain('QR');
   });
 
-  it('names QR beside the method that holds it when the day is collected', () => {
+  it('gives QR its own line beside Terminal when the day is collected', () => {
     const money = {
       received: 700_000, gameClubExpenses: 0, debtsWritten: 0, total: 700_000, methods: [{ method: 'terminal' as const, amount: 700_000 }],
       barSales: 0, barPurchases: 0, barExpenses: 0, barLeft: 0, debtPaymentsTotal: 0, debtPayments: [],
     };
-    expect(buildDayCollectedNotice('2026-12-27', 'Owner', { ...money, qr: 616_000 })).toContain('🏧 Терминал и QR: 700 000 UZS');
+    const split = { ...money, methods: [{ method: 'terminal' as const, amount: 84_000 }, { method: 'qr' as const, amount: 616_000 }] };
+    expect(buildDayCollectedNotice('2026-12-27', 'Owner', split, { terminal: 700_000 }).split('\n').slice(1)).toEqual(['🏧 Терминал: 84 000 UZS', '📱 QR-код: 616 000 UZS', '💼 Собрано: 700 000 UZS']);
     expect(buildDayCollectedNotice('2026-12-27', 'Owner', money)).toContain('🏧 Терминал: 700 000 UZS');
   });
 

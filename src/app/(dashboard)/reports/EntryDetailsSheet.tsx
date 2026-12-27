@@ -1,5 +1,6 @@
 'use client';
 
+import { Fragment } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, HandCoins, PiggyBank } from 'lucide-react';
 import {
@@ -23,7 +24,7 @@ import {
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { paymentMethodColor } from '@/components/dashboard/ChartCard';
-import { entryMethodRows, isGameClubIncomeEntry } from '@/lib/calculations/entryReserve';
+import { entryMethodGroups, isGameClubIncomeEntry } from '@/lib/calculations/entryReserve';
 import { methodNameWithQr } from '@/lib/calculations/qrMoney';
 import {
   entryCollectActions,
@@ -225,8 +226,68 @@ export function EntryDetailsBody({
   const { activity } = entry;
   const isSalaryPayment = activity.source === 'expense' && activity.category === 'salary';
   const actions = collectActionsOf(entry, { canCollect, collectedMethods, reservedMethods, collectedAmounts, till, day });
-  const methodRows = entryMethodRows(activity.paymentBreakdown);
+  const methodGroups = entryMethodGroups(activity.paymentBreakdown);
   const showCollected = canCollect && isGameClubIncomeEntry(activity) && collectedThatDay > 0;
+
+  /** What can be done with a method's money, or what already was: its badge or its collect button; null when neither. */
+  function methodAction(method: OwnerWithdrawalPaymentMethod, label: string) {
+    if (actions.kind !== 'open') return null;
+    // Moved into the reserve (an earlier one-tap move, or the day's reserve moves): read-only.
+    if (actions.reserved.includes(method)) {
+      return (
+        <Badge
+          size="sm"
+          variant="success"
+          role="img"
+          aria-label={t('entryReserve.methodMoved', { method: label })}
+          title={t('entryReserve.methodMoved', { method: label })}
+          icon={<PiggyBank size={12} aria-hidden="true" />}
+        >
+          {t('entryReserve.methodMovedShort')}
+        </Badge>
+      );
+    }
+    if (actions.collected.includes(method)) {
+      return (
+        <Badge
+          size="sm"
+          variant="success"
+          role="img"
+          aria-label={t('entryCollect.methodCollected', { method: label })}
+          title={t('entryCollect.methodCollected', { method: label })}
+          icon={<Check size={12} aria-hidden="true" />}
+        >
+          {t('entryCollect.methodCollectedShort')}
+        </Badge>
+      );
+    }
+    // The till can give nothing more of it from that day on (collected or spent since): no action.
+    if (actions.notInTill.includes(method)) {
+      return (
+        <Badge
+          size="sm"
+          variant="neutral"
+          role="img"
+          aria-label={t('entryCollect.methodNotInTill', { method: label })}
+          title={t('entryCollect.methodNotInTill', { method: label })}
+        >
+          {t('entryCollect.notInTill')}
+        </Badge>
+      );
+    }
+    const amounts = entryMethodCollectAmounts(actions, method);
+    return amounts && (
+      <IconButton
+        size="sm"
+        variant="ghost"
+        label={t('entryCollect.collectMethod', { method: label })}
+        icon={<HandCoins size={16} className={toneClasses.success.text} aria-hidden="true" />}
+        loading={collecting === method}
+        disabled={collecting !== null || tillLoading}
+        onClick={() => onCollect(amounts, method)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -273,101 +334,58 @@ export function EntryDetailsBody({
         }) : undefined}
       />
 
-      {activity.paymentBreakdown && methodRows.length > 0 && (
+      {activity.paymentBreakdown && methodGroups.length > 0 && (
         <section>
           <SectionHeading as="h3" size="sm" title={t('entryReserve.methodsTitle')} />
           <ul className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-100">
-            {methodRows.map((row) => {
-              const Icon = PAYMENT_METHOD_ICONS[row.method];
-              const amounts = entryMethodCollectAmounts(actions, row.method);
-              // What the collect takes when the day's net, the till or earlier collects cap the row's part.
-              const offer = entryMethodOffer(actions, row.method, row.amount);
-              const reserved = actions.kind === 'open' && actions.reserved.includes(row.method);
-              const collected = actions.kind === 'open' && actions.collected.includes(row.method);
-              const notInTill = actions.kind === 'open' && actions.notInTill.includes(row.method);
-              // The QR payments are kept with this method's money, so its line says so and splits them out.
-              const label = methodNameWithQr(row.method, paymentLabel(row.method), paymentLabel('qr'), row.qr);
+            {methodGroups.map((group) => {
+              // What is done with money that holds QR payments covers both, so its words name both.
+              const label = methodNameWithQr(group.method, paymentLabel(group.method), paymentLabel('qr'), group.withQr ? group.amount : null);
+              // What the collect takes: beside a single row only when the day's net, the till or earlier collects cap the row's part.
+              const offer = group.withQr
+                ? entryMethodCollectAmounts(actions, group.method)?.[group.method] ?? null
+                : entryMethodOffer(actions, group.method, group.amount);
+              const offerLine = offer !== null && t('entryCollect.toCollect', { amount: `${formatCurrency(offer)} ${tc('currency')}` });
+              const action = methodAction(group.method, label);
               return (
-                <li key={row.method} className="flex items-center gap-3 px-4 py-2.5">
-                  <IconChip icon={Icon} tone="primary" size="sm" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="min-w-0 truncate text-gray-700">{label}</span>
-                      <Money
-                        amount={row.amount}
-                        className={cn('font-semibold', row.amount < 0 ? toneClasses.danger.text : 'text-gray-900')}
-                        currencyClassName="text-xs text-gray-500"
-                      />
-                    </div>
-                    {row.qr !== undefined && (
-                      <p className="mt-0.5 text-xs text-gray-500 tabular-nums">
-                        {`${paymentLabel(row.method)} ${formatCurrency(row.amount - row.qr)} · ${paymentLabel('qr')} ${formatCurrency(row.qr)}`}
-                      </p>
-                    )}
-                    {offer !== null && (
-                      <p className="mt-0.5 text-right text-xs text-gray-500 tabular-nums">
-                        {t('entryCollect.toCollect', { amount: `${formatCurrency(offer)} ${tc('currency')}` })}
-                      </p>
-                    )}
-                    {row.share > 0 && (
-                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                        {/* The method's own colour, as on every chart that names payment methods. */}
-                        <span
-                          className={cn('grow-x block h-full rounded-full', !paymentMethodColor(row.method) && toneClasses.primary.solid)}
-                          style={{ width: `${row.share * 100}%`, backgroundColor: paymentMethodColor(row.method) }}
-                        />
+                <Fragment key={group.method}>
+                  {group.rows.map((row) => (
+                    <li key={row.method} className="flex items-center gap-3 px-4 py-2.5">
+                      <IconChip icon={PAYMENT_METHOD_ICONS[row.method]} tone="primary" size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="min-w-0 truncate text-gray-700">{paymentLabel(row.method)}</span>
+                          <Money
+                            amount={row.amount}
+                            className={cn('font-semibold', row.amount < 0 ? toneClasses.danger.text : 'text-gray-900')}
+                            currencyClassName="text-xs text-gray-500"
+                          />
+                        </div>
+                        {!group.withQr && offerLine && <p className="mt-0.5 text-right text-xs text-gray-500 tabular-nums">{offerLine}</p>}
+                        {row.share > 0 && (
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+                            {/* The method's own colour, as on every chart that names payment methods. */}
+                            <span
+                              className={cn('grow-x block h-full rounded-full', !paymentMethodColor(row.method) && toneClasses.primary.solid)}
+                              style={{ width: `${row.share * 100}%`, backgroundColor: paymentMethodColor(row.method) }}
+                            />
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  {/* Moved into the reserve (an earlier one-tap move, or the day's reserve moves): read-only. */}
-                  {reserved && (
-                    <Badge
-                      size="sm"
-                      variant="success"
-                      role="img"
-                      aria-label={t('entryReserve.methodMoved', { method: label })}
-                      title={t('entryReserve.methodMoved', { method: label })}
-                      icon={<PiggyBank size={12} aria-hidden="true" />}
-                    >
-                      {t('entryReserve.methodMovedShort')}
-                    </Badge>
+                      {!group.withQr && action}
+                    </li>
+                  ))}
+                  {/* Terminal and QR are listed apart but collected together, on a line of their own. */}
+                  {group.withQr && action && (
+                    <li className="flex items-center gap-3 px-4 py-2.5">
+                      <div className="min-w-0 flex-1 text-xs text-gray-500">
+                        <p>{label}</p>
+                        {offerLine && <p className="mt-0.5 tabular-nums">{offerLine}</p>}
+                      </div>
+                      {action}
+                    </li>
                   )}
-                  {collected && (
-                    <Badge
-                      size="sm"
-                      variant="success"
-                      role="img"
-                      aria-label={t('entryCollect.methodCollected', { method: label })}
-                      title={t('entryCollect.methodCollected', { method: label })}
-                      icon={<Check size={12} aria-hidden="true" />}
-                    >
-                      {t('entryCollect.methodCollectedShort')}
-                    </Badge>
-                  )}
-                  {/* The till can give nothing more of it from that day on (collected or spent since): no action. */}
-                  {notInTill && (
-                    <Badge
-                      size="sm"
-                      variant="neutral"
-                      role="img"
-                      aria-label={t('entryCollect.methodNotInTill', { method: label })}
-                      title={t('entryCollect.methodNotInTill', { method: label })}
-                    >
-                      {t('entryCollect.notInTill')}
-                    </Badge>
-                  )}
-                  {amounts && (
-                    <IconButton
-                      size="sm"
-                      variant="ghost"
-                      label={t('entryCollect.collectMethod', { method: label })}
-                      icon={<HandCoins size={16} className={toneClasses.success.text} aria-hidden="true" />}
-                      loading={collecting === row.method}
-                      disabled={collecting !== null || tillLoading}
-                      onClick={() => onCollect(amounts, row.method)}
-                    />
-                  )}
-                </li>
+                </Fragment>
               );
             })}
           </ul>
@@ -430,7 +448,7 @@ export function EntryDetailsBody({
             value: <>{formatDollars(1)} = {formatUnitCurrency(activity.exchange.rate)} {tc('currency')}</>,
           },
           // A split entry lists its methods above; an entry with no money moved by any method says so here.
-          !activity.exchange && !(activity.paymentBreakdown && methodRows.length > 0) && {
+          !activity.exchange && !(activity.paymentBreakdown && methodGroups.length > 0) && {
             label: t('paymentMethod'),
             value: activity.paymentBreakdown ? (
               t('noDescription')

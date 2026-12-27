@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MoneyReportActivity } from './moneyReport';
 import {
-  entryMethodRows,
+  entryMethodGroups,
   entryReserveActions,
   entryIncomeParts,
   entryReserveDoneByEntry,
@@ -31,9 +31,11 @@ const expense: MoneyReportActivity = {
   paymentMethod: 'cash', paymentSource: 'game_club', comment: null, createdAt: null,
 };
 
-describe('entryMethodRows', () => {
+describe('entryMethodGroups', () => {
+  const rows = (breakdown: Parameters<typeof entryMethodGroups>[0]) => entryMethodGroups(breakdown).flatMap((group) => group.rows);
+
   it('lists the methods that moved money in method order, with their share of what came in', () => {
-    expect(entryMethodRows({ cash: 600_000, terminal: 0, card: 400_000, playstation: -50_000 })).toEqual([
+    expect(rows({ cash: 600_000, terminal: 0, card: 400_000, playstation: -50_000 })).toEqual([
       { method: 'cash', amount: 600_000, share: 0.6 },
       { method: 'card', amount: 400_000, share: 0.4 },
       { method: 'playstation', amount: -50_000, share: 0 },
@@ -41,16 +43,32 @@ describe('entryMethodRows', () => {
   });
 
   it('is empty without a split', () => {
-    expect(entryMethodRows(undefined)).toEqual([]);
-    expect(entryMethodRows({ cash: 0, terminal: 0, card: 0, playstation: 0 })).toEqual([]);
+    expect(entryMethodGroups(undefined)).toEqual([]);
+    expect(entryMethodGroups({ cash: 0, terminal: 0, card: 0, playstation: 0 })).toEqual([]);
+    expect(entryMethodGroups({ cash: 0, terminal: 0, card: 0, playstation: 0, qr: 0 })).toEqual([]);
   });
 
   it('gives no share when nothing came in', () => {
-    expect(entryMethodRows({ cash: -10, terminal: 0, card: 0, playstation: 0 })).toEqual([{ method: 'cash', amount: -10, share: 0 }]);
+    expect(rows({ cash: -10, terminal: 0, card: 0, playstation: 0 })).toEqual([{ method: 'cash', amount: -10, share: 0 }]);
   });
 
   it('treats a non-number part as nothing', () => {
-    expect(entryMethodRows({ cash: Number.NaN, terminal: 5, card: 0, playstation: 0 })).toEqual([{ method: 'terminal', amount: 5, share: 1 }]);
+    expect(rows({ cash: Number.NaN, terminal: 5, card: 0, playstation: 0 })).toEqual([{ method: 'terminal', amount: 5, share: 1 }]);
+  });
+
+  it('lists QR apart from the method that holds its money, which is collected as one', () => {
+    const [cash, terminal] = entryMethodGroups({ cash: 1_000_000, terminal: 200_000, card: 0, playstation: 0, qr: 800_000 });
+    expect(cash).toMatchObject({ method: 'cash', amount: 1_000_000, withQr: false });
+    expect(terminal).toEqual({
+      method: 'terminal', amount: 1_000_000, withQr: true,
+      rows: [{ method: 'terminal', amount: 200_000, share: 0.1 }, { method: 'qr', amount: 800_000, share: 0.4 }],
+    });
+    expect(entryIncomeParts(income({ terminal: 200_000, qr: 800_000 }))).toEqual([{ method: 'terminal', amount: 1_000_000 }]);
+  });
+
+  it('has only the QR row when Terminal itself had nothing, and only Terminal\'s when there was no QR money', () => {
+    expect(entryMethodGroups({ cash: 0, terminal: 0, card: 0, playstation: 0, qr: 5 })).toEqual([{ method: 'terminal', amount: 5, withQr: true, rows: [{ method: 'qr', amount: 5, share: 1 }] }]);
+    expect(entryMethodGroups({ cash: 0, terminal: 5, card: 0, playstation: 0, qr: 0 })).toEqual([{ method: 'terminal', amount: 5, withQr: false, rows: [{ method: 'terminal', amount: 5, share: 1 }] }]);
   });
 });
 

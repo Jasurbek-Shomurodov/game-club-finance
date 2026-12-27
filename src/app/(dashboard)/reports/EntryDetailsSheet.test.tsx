@@ -25,7 +25,7 @@ const expense: MoneyReportActivity = {
   paymentMethod: 'cash', paymentSource: 'game_club', comment: 'Mops', createdAt: '2026-11-20T11:00:00Z',
 };
 
-const METHOD_LABELS: Record<string, string> = { cash: 'Cash', terminal: 'Terminal', card: 'Card', playstation: 'PlayStation', usd: 'US dollars' };
+const METHOD_LABELS: Record<string, string> = { cash: 'Cash', terminal: 'Terminal', card: 'Card', qr: 'QR Code', playstation: 'PlayStation', usd: 'US dollars' };
 
 function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & { activity?: MoneyReportActivity } = {}) {
   const { activity = income, ...rest } = props;
@@ -190,6 +190,45 @@ describe('EntryDetailsBody', () => {
     // What the day's collections already took comes off.
     expect(render({ day: { left: day.left, collected: { cash: 18_000 } } })).toContain('To collect: 500 000 UZS');
     expect(render()).not.toContain('To collect:');
+  });
+
+  describe('on a day with a QR amount', () => {
+    // Square, 26 December 2026.
+    const qrEntry = (terminal: number, qr: number): MoneyReportActivity => ({ ...income, amount: 1_848_000 + terminal + qr, paymentBreakdown: { cash: 1_848_000, terminal, card: 0, playstation: 0, qr } });
+    const labels = (html: string) => [...html.matchAll(/truncate text-gray-700">([^<]+)</g)].map(([, name]) => name);
+
+    it('lists Terminal and QR apart with their own amounts, and collects them together under both names', () => {
+      const day = { left: { cash: 1_368_000, terminal: 898_500 }, collected: {} };
+      const html = render({ activity: qrEntry(120_000, 778_500), day });
+      expect(labels(html)).toEqual(['Cash', 'Terminal', 'QR Code']);
+      for (const amount of ['120 000', '778 500']) expect(html).toContain(amount);
+      expect(html).toContain('<p>Terminal + QR Code</p>');
+      expect(html).toContain('To collect: 898 500 UZS');
+      expect(html.match(/aria-label="Collect [^"]+"/g)).toEqual(['aria-label="Collect Cash"', 'aria-label="Collect Terminal + QR Code"']);
+      const actions = entryCollectActions({ canCollect: true, activity: qrEntry(120_000, 778_500), day });
+      expect(actions).toMatchObject({ kind: 'open', all: { cash: 1_368_000, terminal: 898_500 } });
+    });
+
+    it('says both when Terminal itself had nothing, and what its expenses left', () => {
+      const html = render({ activity: qrEntry(0, 778_500), day: { left: { cash: 1_848_000, terminal: 678_500 }, collected: {} } });
+      expect(labels(html)).toEqual(['Cash', 'QR Code']);
+      expect(html).toContain('<p>Terminal + QR Code</p>');
+      expect(html).toContain('To collect: 678 500 UZS');
+    });
+
+    it('has one badge for both once collected or in the reserve, and no such line for who may not collect', () => {
+      expect(render({ activity: qrEntry(120_000, 778_500), collectedMethods: ['terminal'] })).toContain('aria-label="Terminal + QR Code collected"');
+      expect(render({ activity: qrEntry(120_000, 778_500), reservedMethods: ['terminal'] })).toContain('aria-label="Terminal + QR Code moved to reserve"');
+      expect(render({ activity: qrEntry(120_000, 778_500), canCollect: false })).not.toContain('Terminal + QR Code');
+    });
+
+    it('is as before when no QR money came in', () => {
+      const html = render({ activity: qrEntry(120_000, 0) });
+      expect(labels(html)).toEqual(['Cash', 'Terminal']);
+      expect(html).toContain('aria-label="Collect Terminal"');
+      expect(html).not.toContain('QR');
+      expect(html).not.toContain('To collect:');
+    });
   });
 
   it('gives a method whose day\'s net is zero or less no action and no badge', () => {

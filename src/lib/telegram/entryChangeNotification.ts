@@ -1,7 +1,7 @@
 import { formatCurrency } from '../formatters';
 import type { ExchangeMethod } from '../calculations/moneyExchanges';
-import { isQrUncounted, QR_MONEY_METHOD, qrIncomeOf, type QrIncomeRow } from '../calculations/qrMoney';
-import type { CollectedDayMoney, DayMoneyMethod } from '../usecases/dayCollected';
+import { isQrUncounted, qrIncomeOf, type QrIncomeRow, type ShownMethod } from '../calculations/qrMoney';
+import type { CollectedDayMoney } from '../usecases/dayCollected';
 import { targetChatId } from './clubChat';
 import { exchangeAmounts, exchangeMethods, exchangeReserveNote } from './exchangeNotification';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
@@ -151,9 +151,10 @@ export function buildIncomeChangedNotice(
   );
 }
 
-const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
+const DAY_METHOD_LINES: Record<ShownMethod, string> = {
   cash: '💵 Наличные',
   terminal: '🏧 Терминал',
+  qr: '📱 QR-код',
   card: '💳 Карта',
   playstation: '🕹 PlayStation',
 };
@@ -164,8 +165,8 @@ const DAY_METHOD_LINES: Record<DayMoneyMethod, string> = {
  * Reports' day header shows it (what is left after the till paid the day's
  * expenses, `loadCollectedDayMoney`), the bar's money for the day ("В кассу
  * бара за день"), then the total collected. A line whose amount is 0 is left
- * out. On a day with the QR field the method that holds QR money says so. Without the day's money (the read failed) the total line names its
- * methods. The total line is the Game Club money closing the day collected
+ * out. QR payments have their own line beside Terminal, as in the header.
+ * Without the day's money (the read failed) the total line names its methods. The total line is the Game Club money closing the day collected
  * (`taken`, `collectClosedDay`), and "Собрано из бара" the bar cash it
  * collected, never added in. Both are that day's own money only (owner, 26 Dec
  * 2026), less when part of it was collected or spent before. So a close sends
@@ -182,7 +183,7 @@ export function buildDayCollectedNotice(
   const takenLines = taken ? collectedLines(taken, false) : [];
   return lines(
     title,
-    ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}${line.method === QR_MONEY_METHOD && money.qr !== undefined ? ' и QR' : ''}: ${sum(line.amount)}`),
+    ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
     money.barLeft !== 0 && `🍺 Бар: ${sum(money.barLeft)}`,
     ...takenLines,
   );

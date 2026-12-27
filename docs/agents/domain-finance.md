@@ -55,6 +55,12 @@ set, is off). On those days Terminal is typed without them.
   "QR left" of its own is a larger change: QR would have to become a payment method that
   an expense, exchange, collection or withdrawal can name, with its own `collections`
   and `reserve_moves` rows.
+- Where a day's or a period's income is listed by method, QR has its own line beside
+  Terminal, which is without it (`shownMethodMoney`, `splitQrFlow`; Reports' day header
+  and entry sheet, the 08:00 report's day, the day collected notice, Financial Analysis'
+  money in). Expenses and exchanges stay on Terminal, so its line may be below 0 and
+  QR's never pays anything. Money left that is spent, collected or moved stays one
+  figure, "Terminal + QR code".
 - Anything that adds the methods of a cash entry reads `qr_income` too: two tests fail
   when a function of the database or a module reads `terminal_income` without it.
 

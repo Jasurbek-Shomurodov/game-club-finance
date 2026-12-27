@@ -7,6 +7,7 @@ import {
   type MoneyReportDay,
   type MoneyReportDebtPaymentRow,
 } from './moneyReport';
+import { shownMethodMoney, type QrMoneyMethod, type ShownMethod } from './qrMoney';
 
 /**
  * A what-if view of one closeout day: the owner leaves some entries out (a
@@ -16,7 +17,7 @@ import {
  */
 
 /** The figures a closeout day header shows, each one tappable. */
-export type DayFigure = 'received' | 'expenses' | 'barExpenses' | 'cash' | 'terminal' | 'card' | 'playstation';
+export type DayFigure = 'received' | 'expenses' | 'barExpenses' | ShownMethod;
 
 /** The rows a day was built from. */
 export interface DayRows {
@@ -94,10 +95,16 @@ export function dayWithout(rows: DayRows, date: string, excluded: ReadonlySet<st
   return report.days.find((day) => day.date === date) ?? emptyDay(date);
 }
 
-/** A day figure as the header shows it: expenses there are the ones Game Club money paid. */
+/** A day figure as the header shows it: expenses there are the ones Game Club money paid, and QR is apart from the method that holds its money. */
 export function dayFigure(day: MoneyReportDay, figure: DayFigure): number {
   if (figure === 'expenses') return day.gameClubExpenses;
-  return day[figure];
+  if (figure === 'received' || figure === 'barExpenses') return day[figure];
+  return shownMethodMoney(day, figure);
+}
+
+/** The figure that opens a method's money of a day, QR with it: the method's own, or QR when that is all there is. */
+export function dayFigureOfMethod(day: MoneyReportDay, method: QrMoneyMethod): DayFigure {
+  return day[method] !== 0 && dayFigure(day, method) === 0 ? 'qr' : method;
 }
 
 /**
