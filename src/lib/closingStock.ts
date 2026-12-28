@@ -1017,3 +1017,10 @@ export function usesSoldQuantityEntry(
   if (club?.stock_entry_mode === 'closing') return false;
   return club?.name?.toLowerCase().includes('pixel') ?? false;
 }
+
+/** Nothing left on the shelf by the sheet's own count. Not for made to order (no stock) or before a count is typed. */
+export function isSoldOutRow(row: ClosingStockRowData): boolean {
+  return row.product.tracks_inventory !== false
+    && row.closingStock.trim() !== ''
+    && normalizeStockCount(row.closingStock) <= 0;
+}

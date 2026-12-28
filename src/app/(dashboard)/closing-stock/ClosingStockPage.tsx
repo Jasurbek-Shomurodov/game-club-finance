@@ -51,7 +51,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { BulkStockUpdateModal } from './BulkStockUpdateModal';
-import { ClosingStockGallery, ClosingStockGallerySkeleton, preventNonSignedIntegerNumberInput, type ClosingStockGallerySection } from './ClosingStockGallery';
+import { ClosingStockGallery, ClosingStockGallerySkeleton, SOLD_OUT_PICTURE, preventNonSignedIntegerNumberInput, type ClosingStockGallerySection } from './ClosingStockGallery';
 import { ProductDetailsModal } from './ProductDetailsModal';
 import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
 import { groupByCategory } from '@/lib/productSections';
@@ -78,6 +78,7 @@ import {
   closingStockRowsToSave,
   closingStockRowTotalsInput,
   isReadOnlyClosingStockProduct,
+  isSoldOutRow,
   isWholeNumberInput,
   hasUnsavedSheetCounts,
   normalizeStockCount,
@@ -1271,6 +1272,7 @@ export default function ClosingStockPage() {
                       const summary = rowSummary(row);
                       const tracksInventory = row.product.tracks_inventory !== false;
                       const rowFlagged = invalidProductId === productId;
+                      const soldOut = isSoldOutRow(row);
                       const rowPromotions = promotionsForProduct(promotions, productId, date);
                       const giveawayQuantity = parseNum(row.giveawayQuantity);
                       const writeOff = isOwner ? rowStockAdjustment(row) : null;
@@ -1282,9 +1284,9 @@ export default function ClosingStockPage() {
                           <td data-stack="hidden" className={`${stickyIndexCellClass} text-gray-500 tabular-nums`}>{rowNumberById.get(productId)}</td>
                           <td data-stack="title" className={stickyProductCellClass}>
                             <div className="flex items-center gap-3 sm:gap-4">
-                              <ProductImage name={row.product.name} category={row.product.category} className="max-sm:hidden" />
+                              <ProductImage name={row.product.name} category={row.product.category} className={cn('max-sm:hidden', soldOut && SOLD_OUT_PICTURE)} />
                               <div className="min-w-0">
-                                <p className="font-semibold text-gray-900">{productNameById.get(productId)}</p>
+                                <p className={cn('font-semibold', soldOut ? 'text-gray-500' : 'text-gray-900')}>{productNameById.get(productId)}</p>
                                 <ProductAlsoNamed product={row.product} query={query} />
                                 {!tracksInventory && (
                                   <Badge variant="purple" size="sm" className="mt-1">{t('madeToOrder')}</Badge>

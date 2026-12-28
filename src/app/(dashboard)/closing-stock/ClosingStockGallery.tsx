@@ -16,7 +16,7 @@ import {
   type BadgeVariant,
 } from '@/components/PresentationFoundation';
 import { stockLevel, type StockRowSummary, type StockTotals } from '@/lib/calculations/stock';
-import { isReadOnlyClosingStockProduct, normalizeStockCount, type ClosingStockRowData } from '@/lib/closingStock';
+import { isReadOnlyClosingStockProduct, isSoldOutRow, normalizeStockCount, type ClosingStockRowData } from '@/lib/closingStock';
 import { formatCurrency, formatNumber, formatUnitCurrency } from '@/lib/formatters';
 import { productDisplayName } from '@/lib/productNames';
 import { promotionsForProduct } from '@/lib/promotions';
@@ -90,6 +90,8 @@ export function preventNonSignedIntegerNumberInput(event: { key: string; prevent
 /** Two cards to a line on a phone (one below about 350px), then 3, 4, 5 and 6 as the page widens. */
 const GALLERY_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 p-3 sm:grid-cols-3 sm:gap-3 sm:p-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6';
 const CARD_BOX = 'flex min-w-0 flex-col rounded-xl border bg-surface p-2 sm:p-2.5';
+/** The picture of a product with nothing left, in both views: gray and faded, so what is in stock stands out (CLS-R64). */
+export const SOLD_OUT_PICTURE = 'opacity-40 grayscale';
 /** The stock glance's line for "running low": 1 to 3 left (CLS-R19). */
 const LOW_STOCK_LINE = 3;
 /** Under the top bar: 56px, plus the notch on a phone. */
@@ -193,17 +195,19 @@ export function ClosingStockGallery({
     const showsGiveaway = rowPromotions.length > 0 || giveawayQuantity > 0 || promotionsFailed;
     // Nothing is left to show until a count is typed.
     const level = tracksInventory && row.closingStock.trim() !== '' ? stockLevel(closing, LOW_STOCK_LINE) : null;
+    const soldOut = isSoldOutRow(row);
     const levelVariant: BadgeVariant = level === 'out' ? 'danger' : level === 'low' ? 'warning' : 'outline';
 
     return (
       <li
         key={productId}
         ref={flagged ? flaggedCard : undefined}
-        className={cn(CARD_BOX, flagged ? 'border-danger-400 ring-2 ring-danger-500/15' : 'border-gray-200')}
+        data-sold-out={soldOut || undefined}
+        className={cn(CARD_BOX, soldOut && 'bg-gray-50', flagged ? 'border-danger-400 ring-2 ring-danger-500/15' : 'border-gray-200')}
       >
         <TappableSurface chevron={false} className="rounded-xl" label={t('openProduct', { name })} onClick={() => onOpenProduct(productId)}>
           <span className="relative block">
-            <ProductImage name={row.product.name} category={row.product.category} size="fill" />
+            <ProductImage name={row.product.name} category={row.product.category} size="fill" className={cn('transition motion-reduce:transition-none', soldOut && SOLD_OUT_PICTURE)} />
             {level && (
               <Badge variant={levelVariant} size="sm" className="absolute right-1.5 top-1.5 tabular-nums">
                 {tg('left', { count: formatNumber(closing) })}
@@ -213,10 +217,10 @@ export function ClosingStockGallery({
               {rowNumberById.get(productId)}
             </Badge>
           </span>
-          <span className="mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug text-gray-900" title={name}>{name}</span>
+          <span className={cn('mt-2 line-clamp-2 break-words text-sm font-semibold leading-snug', soldOut ? 'text-gray-500' : 'text-gray-900')} title={name}>{name}</span>
           <ProductAlsoNamed product={row.product} query={query} />
         </TappableSurface>
-        <p className="mt-0.5 text-sm font-bold tabular-nums text-gray-950">
+        <p className={cn('mt-0.5 text-sm font-bold tabular-nums', soldOut ? 'text-gray-500' : 'text-gray-950')}>
           <span className="whitespace-nowrap">{formatCurrency(row.product.sale_price)}</span>{' '}
           <span className="text-xs font-medium text-gray-500">{tc('currency')}</span>
         </p>

@@ -184,6 +184,21 @@ describe('ClosingStockGallery', () => {
     expect(text(card)).not.toContain('Opening');
   });
 
+  it('grays out a product with none left, its controls untouched, and nothing else', () => {
+    const html = render(all);
+    const soldOut = cardOf(html, 'Fanta 0.5');
+    expect(soldOut).toContain('data-sold-out="true"');
+    expect(soldOut).toContain('grayscale');
+    expect(soldOut).toContain('aria-label="Closing Stock · Fanta 0.5"');
+    expect(soldOut).not.toMatch(/<input[^>]*disabled=""/);
+    // Still in stock, made to order, and not counted yet.
+    const uncounted = render([row({ closingStock: '' })]);
+    for (const card of [cardOf(html, 'Coca-Cola 0,5'), cardOf(html, 'Hydrolife 0.5'), cardOf(html, 'Хот-дог'), cardOf(uncounted, 'Coca-Cola 0,5')]) {
+      expect(card).not.toContain('data-sold-out');
+      expect(card).not.toContain('grayscale');
+    }
+  });
+
   it('marks what is left on the picture: danger at none, warning at 1 to 3, plain above', () => {
     const html = render(all);
     expect(cardOf(html, 'Fanta 0.5')).toMatch(/bg-danger-50[^>]*>0 left</);
