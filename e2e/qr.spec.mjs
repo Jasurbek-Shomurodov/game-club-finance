@@ -34,9 +34,10 @@ const save = async (page, message) => {
 };
 const openDate = async (page, date) => {
   await page.getByRole('button', { name: 'Date', exact: true }).click();
+  // Two months side by side: a day near a month's edge stands in both, so the first is taken.
   const calendar = page.getByRole('dialog', { name: 'Select date' });
   if (date.slice(0, 7) !== today.slice(0, 7)) await calendar.getByRole('button', { name: 'Previous month' }).click();
-  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(date)), exact: true }).click();
+  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(date)), exact: true }).first().click();
 };
 /** Yesterday's empty form of a club. */
 const openYesterday = (page, club) => openEmpty(page, club, yesterday);

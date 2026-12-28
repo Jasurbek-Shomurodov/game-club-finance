@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHost, normalizeHost, publicSiteOrigin, readPublicSiteConfig, routePublicSite } from './publicSite';
+import { searchWithoutStrayLang, isPublicHost, normalizeHost, publicSiteOrigin, readPublicSiteConfig, routePublicSite } from './publicSite';
 
 const config = readPublicSiteConfig({
   PUBLIC_SITE_HOSTS: 'pixelgaming.uz, WWW.pixelgaming.uz',
@@ -56,5 +56,33 @@ describe('public site routing', () => {
     expect(routePublicSite('game-club-finance.vercel.app', '/', '', config)).toBeNull();
     expect(routePublicSite('game-club-finance.vercel.app', '/reports', '', config)).toBeNull();
     expect(routePublicSite('pixelgaming.uz', '/', '', readPublicSiteConfig({}))).toBeNull();
+  });
+});
+
+describe('stray ?lang= addresses on the public site', () => {
+  const site = readPublicSiteConfig({ PUBLIC_SITE_HOSTS: 'www.pixelgaming.uz', PUBLIC_SITE_BRAND_SLUG: 'pixel-gaming', ADMIN_SITE_URL: 'https://admin.pixelgaming.uz' });
+
+  it('keeps real language addresses, Russian included, and drops junk', () => {
+    expect(searchWithoutStrayLang('')).toBeNull();
+    expect(searchWithoutStrayLang('?utm_source=x')).toBeNull();
+    expect(searchWithoutStrayLang('?lang=uz')).toBeNull();
+    expect(searchWithoutStrayLang('?lang=ru')).toBeNull();
+    expect(searchWithoutStrayLang('?lang=en&utm_source=x')).toBeNull();
+    expect(searchWithoutStrayLang('?lang=en-Home')).toBe('');
+    expect(searchWithoutStrayLang('?lang=')).toBe('');
+    expect(searchWithoutStrayLang('?lang=en-Chilanzar&utm_source=x')).toBe('?utm_source=x');
+    expect(searchWithoutStrayLang('?lang=en&lang=uz')).toBe('?lang=en');
+    expect(searchWithoutStrayLang('?lang=junk&lang=uz')).toBe('?lang=uz');
+  });
+
+  it('sends a junk language address of a public page permanently to the clean page (PUB-R46)', () => {
+    expect(routePublicSite('www.pixelgaming.uz', '/club/algoritm', '?lang=en-Chilanzar', site)).toEqual({ kind: 'redirect', url: '/club/algoritm', permanent: true });
+    expect(routePublicSite('www.pixelgaming.uz', '/', '?lang=en-Home', site)).toEqual({ kind: 'redirect', url: '/', permanent: true });
+    expect(routePublicSite('www.pixelgaming.uz', '/', '?lang=en', site)).toEqual({ kind: 'rewrite', pathname: '/brand/pixel-gaming' });
+    expect(routePublicSite('www.pixelgaming.uz', '/club/algoritm', '?lang=ru', site)).toEqual({ kind: 'pass' });
+  });
+
+  it('leaves admin paths on the public host to the one admin redirect, query and all', () => {
+    expect(routePublicSite('www.pixelgaming.uz', '/login', '?lang=xx', site)).toEqual({ kind: 'redirect', url: 'https://admin.pixelgaming.uz/login?lang=xx' });
   });
 });

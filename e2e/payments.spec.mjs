@@ -39,9 +39,10 @@ const openYesterday = page => openDate(page, yesterday);
 /** From today's form to an earlier day, at most a month back. */
 const openDate = async (page, date) => {
   await page.getByRole('button', { name: 'Date', exact: true }).click();
+  // Two months side by side: a day near a month's edge stands in both, so the first is taken.
   const calendar = page.getByRole('dialog', { name: 'Select date' });
   if (date.slice(0, 7) !== today.slice(0, 7)) await calendar.getByRole('button', { name: 'Previous month' }).click();
-  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(date)), exact: true }).click();
+  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(date)), exact: true }).first().click();
 };
 const at = (date, time) => `${date}T${time}+05:00`;
 /** A count made earlier, as the app's route keeps it; the server's own clock cannot be moved. */
@@ -434,7 +435,7 @@ test('CASH-R62 CASH-R66 the owner opens the payments behind the total, and a lat
   await page.getByRole('button', { name: 'Date', exact: true }).click();
   const calendar = page.getByRole('dialog', { name: 'Select date' });
   if (yesterday.slice(0, 7) !== today.slice(0, 7)) await calendar.getByRole('button', { name: 'Next month' }).click();
-  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(today)), exact: true }).click();
+  await calendar.getByRole('button', { name: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(today)), exact: true }).first().click();
   await expect(tile(page, 'Total so far')).toContainText(uzs(616_000));
   answer();
   await late.catch(() => null);

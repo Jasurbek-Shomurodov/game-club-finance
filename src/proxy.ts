@@ -45,7 +45,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(url, { request: { headers: publicRequestHeaders(request) } });
   }
   if (publicRoute?.kind === 'pass') return NextResponse.next({ request: { headers: publicRequestHeaders(request) } });
-  if (publicRoute?.kind === 'redirect') return NextResponse.redirect(new URL(publicRoute.url, request.url));
+  if (publicRoute?.kind === 'redirect') return NextResponse.redirect(new URL(publicRoute.url, request.url), publicRoute.permanent ? 301 : undefined);
 
   // The landing page (/), published club and brand pages and the privacy
   // policy are public; they read only get_public_showcase / get_public_brand.

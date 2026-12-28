@@ -37,6 +37,7 @@ Telegram, get directions or call in one tap.
 | PUB-R10 | Language: `?lang=` (copied by the proxy into `x-app-locale`, client copies dropped) wins over the `locale` cookie and Accept-Language; Russian lives at the plain path, Uzbek and English at `?lang=uz` / `?lang=en` | `src/proxy.ts`, `src/i18n.ts`, `lib/seo.ts` (`localizedPath`) | `src/lib/locale.test.ts`, `src/lib/seo.test.ts` |
 | PUB-R11 | Headline, tagline, branch, landmark, address, zone names and offers show in the visitor's language, falling back to Russian then the plain value (`pickLocalized`, `parsePublicShowcase`, `parsePublicBrand`) | `lib/showcase.ts` | `src/lib/showcasePublic.test.ts`, `src/lib/showcase.test.ts` |
 | PUB-R12 | A dark `LanguageSwitcher` (RU, UZ, EN) sits in the top bar and on `/privacy`; internal links keep only the address language (`localizedHref`); the server re-renders on language change (`LocaleServerRefresh`) | `ShowcaseNav.tsx`, `privacy/page.tsx`, `lib/seoServer.ts` | `src/lib/seoServer.test.ts` |
+| PUB-R46 | On a `PUBLIC_SITE_HOSTS` host, a public page (`/`, `/club/*`, `/brand/*`, `PUBLIC_PAGES`) whose `?lang=` is no language (junk such as `en-Home`, or empty) gets a 301 to the same path on the same host without it, other parameters kept; a repeated `lang` keeps its first real language; `?lang=ru`, admin paths and the admin host are untouched | `lib/publicSite.ts` (`searchWithoutStrayLang`), `src/proxy.ts` | `src/lib/publicSite.test.ts`, `src/proxyPublicSite.test.ts` |
 
 ### Brand page (`/` and `/brand/<slug>`)
 

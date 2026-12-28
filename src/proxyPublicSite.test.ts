@@ -23,6 +23,13 @@ describe('public site host in the proxy', () => {
     expect(response.headers.get('location')).toBeNull();
   });
 
+  it('sends a junk language address with a 301 to the clean page on the same host, other parameters kept (PUB-R46)', async () => {
+    const proxy = await loadProxy();
+    const response = await proxy(request('https://pixelgaming.uz/club/x?lang=en-Home&utm_source=a'));
+    expect(response.status).toBe(301);
+    expect(response.headers.get('location')).toBe('https://pixelgaming.uz/club/x?utm_source=a');
+  });
+
   it('serves the prices page on the public host and to signed-out visitors of the admin host', async () => {
     const proxy = await loadProxy();
     const response = await proxy(request('https://pixelgaming.uz/prices?lang=uz'));

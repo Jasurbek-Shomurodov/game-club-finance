@@ -66,7 +66,9 @@ Apply it before detaching that address, or the 08:00 report stops.
   English at `?lang=uz` / `?lang=en`. The proxy copies `lang` into the
   `x-app-locale` header that `src/i18n.ts` reads before the cookie; pages and
   the sitemap link the three versions with hreflang. Switching language on a
-  `?lang=` page moves to the new language's address.
+  `?lang=` page moves to the new language's address. A `?lang=` that is no
+  language (for example `?lang=en-Home` from a pasted link) gets a 301 to the
+  page without it, so Search Console stops listing such addresses (PUB-R46).
 - Public pages ship only the `common`, `publicShowcase` and `privacy`
   translations (`PUBLIC_MESSAGE_NAMESPACES`); the proxy marks them with the
   `x-site-section` header the root layout reads. A public client component

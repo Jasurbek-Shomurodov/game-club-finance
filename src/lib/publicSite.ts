@@ -9,6 +9,7 @@
  *   ADMIN_SITE_URL          where admin paths on a public host are sent, e.g. "https://admin.pixelgaming.uz"
  */
 import { DASHBOARD_PATH } from '@/lib/routes';
+import { LOCALE_PARAM, isSupportedLocale } from '@/lib/locale';
 
 /** Brand shown at the site root when PUBLIC_SITE_BRAND_SLUG is not set. */
 export const DEFAULT_LANDING_BRAND_SLUG = 'pixel-gaming';
@@ -27,7 +28,7 @@ export interface PublicSiteConfig {
 export type PublicSiteRoute =
   | { kind: 'rewrite'; pathname: string }
   | { kind: 'pass' }
-  | { kind: 'redirect'; url: string };
+  | { kind: 'redirect'; url: string; permanent?: boolean };
 
 export function readPublicSiteConfig(env: Record<string, string | undefined>): PublicSiteConfig {
   const hosts = (env.PUBLIC_SITE_HOSTS ?? '')
@@ -69,6 +70,25 @@ export function publicSiteOrigin(config: PublicSiteConfig): string | null {
 }
 
 /**
+ * A public page's address with a ?lang= that is no language (junk such as
+ * "en-Home", or empty) removed, or null when the address needs no change. A
+ * repeated lang keeps its first real language. The proxy sends such addresses
+ * permanently to the clean one, so Google drops them instead of listing them
+ * as alternates. `?lang=ru` stays: it is a real language, canonical to the
+ * plain path.
+ */
+export function searchWithoutStrayLang(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const langs = params.getAll(LOCALE_PARAM);
+  if (langs.length === 0 || (langs.length === 1 && isSupportedLocale(langs[0]))) return null;
+  const lang = langs.find((value) => isSupportedLocale(value));
+  params.delete(LOCALE_PARAM);
+  if (lang) params.set(LOCALE_PARAM, lang);
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
+}
+
+/**
  * What a public host does with a path: the root shows the brand page, club and
  * brand pages pass through, and every admin path goes to the admin host (or
  * the public root when no admin host is configured). The admin host's root
@@ -80,8 +100,11 @@ export function routePublicSite(host: string, pathname: string, search: string, 
     const isAdminHost = config.adminUrl !== null && normalizeHost(host) === normalizeHost(new URL(config.adminUrl).host);
     return isAdminHost && pathname === '/' ? { kind: 'redirect', url: DASHBOARD_PATH } : null;
   }
+  const isPublicPage = pathname === '/' || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || PUBLIC_PAGES.includes(pathname);
+  const cleanSearch = isPublicPage ? searchWithoutStrayLang(search) : null;
+  // Defence only: a public page's path has one leading slash, so the target stays on this host.
+  if (cleanSearch !== null) return { kind: 'redirect', url: `${pathname.replace(/^[/\\]+/, '/')}${cleanSearch}`, permanent: true };
   if (pathname === '/' && config.brandSlug) return { kind: 'rewrite', pathname: `/brand/${config.brandSlug}` };
-  if (PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || PUBLIC_PAGES.includes(pathname)) return { kind: 'pass' };
-  if (pathname === '/') return { kind: 'pass' };
+  if (isPublicPage) return { kind: 'pass' };
   return { kind: 'redirect', url: config.adminUrl ? `${config.adminUrl}${pathname}${search}` : '/' };
 }

@@ -279,9 +279,10 @@ test('EXP-009 an owner moves an expense to another date from Entry details', asy
   await page.getByText(cleaning.comment).click();
   const details = page.getByRole('dialog', { name: 'Entry details' });
   await details.getByRole('button', { name: 'Date', exact: true }).click();
+  // Two months side by side: a day near a month's edge stands in both, so the first is taken.
   const calendar = page.getByRole('dialog', { name: 'Select date' });
   if (day === 1) await calendar.getByRole('button', { name: 'Previous month' }).click();
-  await calendar.getByRole('button', { name: targetLabel, exact: true }).click();
+  await calendar.getByRole('button', { name: targetLabel, exact: true }).first().click();
   // The fixture's cash arrives today: on the target date there is none yet, and a
   // method never goes negative on any day (146), so the move is refused.
   await expect(details.getByRole('alert')).toHaveText('This payment method does not hold enough money for this expense.');
@@ -294,7 +295,7 @@ test('EXP-009 an owner moves an expense to another date from Entry details', asy
   })).ok).toBe(true);
   await details.getByRole('button', { name: 'Date', exact: true }).click();
   if (day === 1) await calendar.getByRole('button', { name: 'Previous month' }).click();
-  await calendar.getByRole('button', { name: targetLabel, exact: true }).click();
+  await calendar.getByRole('button', { name: targetLabel, exact: true }).first().click();
   await expect(page.getByText('Date changed')).toBeVisible();
   [row] = await (await restAs(accounts.owner, 'GET', `expenses?select=date&id=eq.${cleaning.id}`)).json();
   expect(row.date).toBe(target);
