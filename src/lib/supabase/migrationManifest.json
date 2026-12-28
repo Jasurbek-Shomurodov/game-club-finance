@@ -7915,5 +7915,9 @@
         "md5": "cae536aac0792b8b134af38802e9564d"
       }
     ]
+  },
+  {
+    "file": "252_same_bar_names_in_both_clubs.sql",
+    "probes": []
   }
 ]
