@@ -7963,5 +7963,27 @@
         "signature": "public.is_agent_token()"
       }
     ]
+  },
+  {
+    "file": "254_end_agent_access_with_membership.sql",
+    "probes": [
+      {
+        "kind": "trigger",
+        "table": "public.club_memberships",
+        "name": "end_agent_access_with_membership"
+      },
+      {
+        "kind": "function",
+        "signature": "public.end_agent_access(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.disconnect_my_agents()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.end_agent_access_with_membership()"
+      }
+    ]
   }
 ]

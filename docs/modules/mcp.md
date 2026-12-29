@@ -5,7 +5,7 @@
 | Routes | `/api/mcp` (POST; the MCP server), `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/api/mcp` (rewritten to `/api/mcp/metadata`), `/oauth/consent?authorization_id=` (the page that allows an app) |
 | Area and nav | None: no menu item. Settings → Connected apps gives the address and lists the connected apps (SET-R33) |
 | Who | A member with the `assistant` feature, in each club where they have it (owners always). What an agent reads in a club follows that member's role and features in that club |
-| Code | `src/lib/mcp/` (`server.ts` the endpoint and who may ask, `tools.ts` the tools, `clubs.ts` which clubs, `salaries.ts` what is left out of the datasets, `limits.ts`, `agentAddress.ts` known callbacks, `consent.ts` what the consent page does), `src/app/api/mcp/route.ts`, `src/app/api/mcp/metadata/route.ts`, `src/app/(auth)/oauth/consent/`, `src/lib/supabase/agent.ts` (the agent's client and the gateway secret), `src/lib/supabase/agentToken.ts` and `server.ts` (agent tokens are signed out everywhere else), `src/lib/usecases/moneyNow.ts`, `migrations/253_agent_tokens_read_only.sql`; `src/lib/assistant/` for the datasets and definitions. Setup, checks and rollback: `docs/runbooks/mcp-server.md` |
+| Code | `src/lib/mcp/` (`server.ts` the endpoint and who may ask, `tools.ts` the tools, `clubs.ts` which clubs, `salaries.ts` what is left out of the datasets, `limits.ts`, `agentAddress.ts` known callbacks, `consent.ts` what the consent page does), `src/app/api/mcp/route.ts`, `src/app/api/mcp/metadata/route.ts`, `src/app/(auth)/oauth/consent/`, `src/lib/supabase/agent.ts` (the agent's client and the gateway secret), `src/lib/supabase/agentToken.ts` and `server.ts` (agent tokens are signed out everywhere else), `src/lib/usecases/moneyNow.ts`, `migrations/253_agent_tokens_read_only.sql`, `migrations/254_end_agent_access_with_membership.sql` (the connection ends with the person's access); `src/lib/assistant/` for the datasets and definitions. Setup, checks and rollback: `docs/runbooks/mcp-server.md` |
 | Verified against | The change that added it, `2026-12-29` |
 
 ## Purpose
@@ -24,7 +24,7 @@ the app's own figures. It only reads.
 | MCP-R03 | The database refuses an agent's token (42501) unless the MCP server sends it, proven by the `x-agent-gateway` secret, derived from the service role key; the database holds only its hash. Only the production deployment sets it, or a server whose database is on the same computer: a preview or a dev server never replaces production's, and works only when its secret is the stored one. | `supabase/agent.ts`, migration 253 | `src/lib/supabase/agent.test.ts`, `src/lib/supabase/agentTokensReadOnlyMigration.test.ts`, `src/lib/mcp/server.test.ts`, `e2e: MCP-003` |
 | MCP-R04 | Requests of the app itself (anon, app sessions, the service role) read and write as before; the guard costs them one settings lookup. | migration 253 | `src/lib/supabase/agentTokensReadOnlyMigration.test.ts`, every `e2e` test (the stand-in runs the guard before each request) |
 | MCP-R05 | Every page and other API route counts an agent's token in the session cookie as signed out, since some routes write with the service client, which 253 does not limit. A new route takes its client from `supabase/server.ts` and never reads a bearer header itself. | `supabase/agentToken.ts`, `supabase/server.ts` | `src/lib/supabase/server.test.ts`, `e2e: MCP-003` |
-| MCP-R27 | Supabase Auth's own endpoints are outside 253 and refuse an agent's token themselves: only `GET /user` and `GET /oauth/userinfo` accept one, so it cannot change the email or password, sign out, connect or disconnect apps. Read from supabase/auth's source (master, `internal/api/auth.go` and `api.go`, 29 Dec 2026), not yet tested on our project (`docs/runbooks/mcp-server.md`). | Supabase Auth | gap |
+| MCP-R27 | Supabase Auth's own endpoints are outside 253 and refuse an agent's token themselves: only `GET /user` and `GET /oauth/userinfo` accept one, so it cannot change the email or password, sign out, connect or disconnect apps. Read from supabase/auth's source (master, `internal/api/auth.go` and `api.go`, 29 Dec 2026), not yet tested on our project. Still open too: that an ended app's refresh token gets no new access token, after Disconnect, signing out and a removal (`docs/runbooks/mcp-server.md`). | Supabase Auth | gap |
 
 ### Signing in and who may ask
 
@@ -45,6 +45,19 @@ in each club what the member may see there.
 | MCP-R10 | Clubs: each active club where the member has `assistant`. In both clubs with it: both are offered. A member of one, or of both with it in only one: only that one. Any other club's id is refused. | `clubs.ts` (`agentClubs`), `tools.ts` | `src/lib/mcp/server.test.ts` |
 | MCP-R11 | Datasets and `get_money_now` follow the member's role and features in the club asked about, never what they have in another: with Reports in club A only, `get_money_now` for B is refused with a message that says why. Where the clubs differ, the tool's description says what may be read in each. RLS and the RPCs' own checks decide each row under that. | `tools.ts` | `src/lib/mcp/server.test.ts` |
 | MCP-R12 | Memberships are read fresh on every request and never kept between requests or people: a removed membership or a feature taken away counts from the next question. | `server.ts` (`authorize`) | `src/lib/mcp/server.test.ts` |
+
+### The connection ends with the person's access
+
+The owner's ask, 29 December 2026. Ending it means: the apps' sessions in
+Supabase Auth are deleted, the person's consents withdrawn and unfinished
+requests dropped, so connecting again needs a new Allow. The app's own sessions
+and other people's apps are never touched.
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| MCP-R28 | A person who loses the assistant in their last club that gave it (removed from the club, the assistant taken away, or an owner made an admin or viewer without it) has all their apps ended by the database in the same change, so being added back does not bring them back. With it left in another club they stay connected and lose only this one (MCP-R12); an inactive club still counts, so deactivating a club disconnects nobody. | migration 254 (trigger `end_agent_access_with_membership`) | `src/lib/supabase/endAgentAccessMigration.test.ts` |
+| MCP-R29 | Removing a member or changing their access never fails because Supabase Auth does: the failure is a warning in the database log, nothing in Auth is half changed, and MCP-R12 refuses the app anyway. | migration 254 | `src/lib/supabase/endAgentAccessMigration.test.ts` |
+| MCP-R30 | "Sign out" ends all the person's apps (`disconnect_my_agents`, for the signed-in person only; an agent's token cannot run it), best effort (SHELL-R12). "Use another account" on `/oauth/consent` signs out this browser only and ends no app. | `useSignOut.ts`, `connectedApps.ts` (`disconnectAllApps`), migration 254 | `src/components/layout/useSignOut.test.ts`, `src/lib/supabase/endAgentAccessMigration.test.ts` |
 
 ### Tools and figures
 
@@ -78,9 +91,10 @@ in each club what the member may see there.
 ## Links into this page
 
 - Settings → Connected apps shows the address of `/api/mcp`.
+- Signing out (SHELL-R12) and Team (TEAM-R15 to TEAM-R17) end connections (MCP-R28, MCP-R30).
 - Supabase's OAuth server opens `/oauth/consent`.
 
 ## Test coverage gaps
 
-1. MCP-R27: after the OAuth server is on, check with a real agent token that Supabase Auth refuses it everywhere but `GET /user` and `GET /oauth/userinfo`.
+1. MCP-R27: after the OAuth server is on, check with a real agent token that Supabase Auth refuses it everywhere but `GET /user` and `GET /oauth/userinfo`, and that an ended app's refresh token is refused.
 2. The connector in Claude and ChatGPT themselves: checked by hand after setup (`docs/runbooks/mcp-server.md`).

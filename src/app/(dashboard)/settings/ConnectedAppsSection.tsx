@@ -21,10 +21,14 @@ function ConnectedApps() {
   const { confirm, confirmDialog } = useConfirm();
   const { showToast, toastElement } = useToast();
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
+  /** Apps disconnected here. They stay off the list even when it cannot be read again or still names them. */
+  const [ended, setEnded] = useState<ConnectedApp[]>([]);
   const [error, setError] = useState('');
 
   const load = useCallback(() => fetchConnectedApps(createClient()), []);
   const query = useClubQuery<ConnectedAppsResult | null>(load, null);
+  // Connected again since, an app has a new date and is listed.
+  const apps = (query.data?.apps ?? []).filter((app) => !ended.some(({ id, connectedAt }) => id === app.id && connectedAt === app.connectedAt));
   const status = query.data ? (query.data.available ? 'ready' : 'unavailable') : query.error ? 'error' : 'loading';
   // The server renders only the skeleton, so the address is always this browser's.
   const address = typeof window === 'undefined' ? '' : `${window.location.origin}/api/mcp`;
@@ -50,14 +54,16 @@ function ConnectedApps() {
     setError('');
     try {
       await disconnectApp(createClient(), app.id);
-      showToast(t('disconnected'));
-      await query.reload({ silent: true });
     } catch (disconnectError) {
       console.error('Failed to disconnect an app', disconnectError);
       setError(t('saveError'));
+      return;
     } finally {
       setDisconnecting(null);
     }
+    setEnded((current) => [...current, app]);
+    showToast(t('disconnected'));
+    void query.reload({ silent: true });
   }
 
   return (
@@ -65,7 +71,7 @@ function ConnectedApps() {
       <ConnectedAppsCard
         address={address}
         status={status}
-        apps={query.data?.apps ?? []}
+        apps={apps}
         disconnecting={disconnecting}
         error={error}
         onCopy={(text) => void copy(text)}

@@ -58,9 +58,22 @@ Migration 253 must be applied first; until then agents get "not set up yet".
   then `/mcp` to sign in.
 - Each person connects with their own account and gets their own clubs and pages.
 - Disconnect: Settings → Connected apps → Disconnect. The app is refused from
-  its next question. Taking the assistant away on Team does the same for a club.
-- "Sign out" in the app ends every session of the account, the connected apps'
-  included: they then ask to sign in again.
+  its next question and leaves the list.
+- Losing access (Team): removed from a club, or without its assistant, a person's
+  apps no longer read that club from the next question. When no club gives them
+  the assistant any more, migration 254 also ends the apps themselves: added
+  back, the person connects them again. Deactivating a club ends none.
+- "Sign out" in the app ends every session of the account and disconnects its
+  AI apps (`disconnect_my_agents`, migration 254). They have to be allowed again.
+- If ending the apps fails while a member is removed, the member is removed all
+  the same and the database log has a warning, "Could not disconnect the AI apps
+  of user …". The app is refused anyway, but would work again if the person were
+  added back: they can press Disconnect or sign out then.
+- Not tested on our project yet: that an ended app's refresh token gets no new
+  access token. Supabase deletes refresh tokens with their session. Check it
+  once with a real app after each of the three: Disconnect, "Sign out" and a
+  removal on Team; the app must ask to sign in again, also an hour later, when
+  its access token has expired.
 
 ## What an agent's token can do at Supabase Auth
 

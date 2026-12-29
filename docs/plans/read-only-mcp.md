@@ -160,6 +160,22 @@ check it), a line in `AGENTS.md`'s table and in `docs/agents/database.md`
 1. Migration 253, agent-token refusal, endpoint, tools, metadata, consent page, tests, docs.
 2. Settings "Connected apps".
 
+## Slice 2: the connection ends with the person's access (29 December 2026)
+
+Asked by the owner: fix the Disconnect list, and end the MCP connection when the person is disconnected, signs out, or an owner removes their access.
+
+What already holds: a removed membership counts from the next question (MCP-R12), and "Sign out" ends every session of the account, the connected apps' included. What does not: the app's consent stays, so Settings lists an app that is signed out, and an app of a person who lost access keeps its session and works again by itself if they are added back.
+
+1. **Migration 254** (additive: functions and one trigger; it changes no row when applied):
+   - `public.end_agent_access(p_user_id uuid)`: security definer, `search_path = ''`, executable by no API role. Deletes the user's `auth.sessions` with an `oauth_client_id` (refresh tokens cascade), sets `revoked_at` on their active `auth.oauth_consents`, deletes their `auth.oauth_authorizations` (an approved code not exchanged yet). Never touches the app's own sessions (`oauth_client_id is null`) or another user.
+   - `public.disconnect_my_agents()`: security definer, for `authenticated` only, the same for `auth.uid()`. An agent's token cannot run it (253: read-only transaction).
+   - Trigger on `club_memberships`, after delete, or update of `role` or `feature_access`: when the person had the assistant in that row before and now has it in no club (`role = 'owner'` or `'assistant' = any(feature_access)`; null `feature_access` gives it to owners only, as `canAccessFeature`), run `end_agent_access`. A person who keeps it in another club stays connected and loses only this club. An inactive club is not a loss of access: it does not disconnect.
+   - The trigger never blocks removing a member: a failure in the `auth` schema is caught and raised as a warning, since MCP-R12 refuses the app anyway. Where those `auth` tables do not exist (local test databases) nothing happens.
+2. **Sign out** (`useSignOut`): `disconnect_my_agents` first, best effort (an error, a missing function before 254 or a slow answer never keeps the person in the app: wait at most about 2 s), then `auth.signOut()` as today. The sign-out on `/oauth/consent` ("use another account") is `scope: 'local'` and stays without it.
+3. **Disconnect list** (`ConnectedAppsSection`): after a successful revoke the app leaves the list at once, whatever the reload does; a failed reload after it is not shown as a failed disconnect. A failed revoke still keeps the app and shows the error.
+4. **Tests:** the migration on the full-schema database (last club removed, one of two removed, assistant taken away, role changed from owner, unrelated update, other user untouched, app sessions untouched, grants, a failure inside does not block the delete, an agent token cannot run it), `useSignOut`, the section.
+5. **Docs:** `docs/modules/mcp.md` (new requirements, MCP-R12 kept), `settings.md` (SET-R35 and its neighbours), `team.md` and `shell.md` where sign-out and removal are described, the runbook's "Connecting and disconnecting" (also add there and in MCP-R27 that the refresh-token check is still open).
+
 ## After the push
 
 1. Check the live app still reads (public page and REST) right after the migration.

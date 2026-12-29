@@ -63,7 +63,7 @@ an owner ticks it on Team.
 | SHELL-R09 | Exactly one sidebar item is lit per page (`isSidebarItemActive`): a section item on all its tabs; Reports on `reports` and `expenses` pages; Dashboard not on Financial analysis; Reserve lights only Reserve; `/test-checklist` lights Team | `navigation.ts` | `src/lib/navigation.test.ts` |
 | SHELL-R10 | Team item shows the open access-request count badge (owners only, `usePendingTeamCount`: `count_pending_access_requests` RPC with legacy fallback); re-counted on club change, on `TEAM_CHANGED_EVENT`, and on focus at most once a minute | `usePendingTeamCount.ts` | `qa: AUTH-006` |
 | SHELL-R11 | Sidebar footer: language switcher, profile row (avatar, full name, role label) that opens `/settings` when the member has `settings` (plain row otherwise), and a Sign out button | `Sidebar.tsx` | gap |
-| SHELL-R12 | Sign out calls `auth.signOut()` and hard-navigates (`location.replace('/login')`) even on network failure, dropping the router cache | `useSignOut.ts` | gap |
+| SHELL-R12 | Sign out first disconnects the person's AI apps (MCP-R30), waiting 2 s at most and going on after any failure, then calls `auth.signOut()` (every session of the account) and hard-navigates (`location.replace('/login')`) even on network failure, dropping the router cache | `useSignOut.ts` | `src/components/layout/useSignOut.test.ts` |
 | SHELL-R13 | Phone bottom bar (below 1024 px, once a club is loaded): up to 4 screens from `primaryNavItems` (dashboard, daily cash, bar, reports, owner profit, debts, salaries in that priority), or 3 plus a centred "+" quick-add when the member has quick actions, then a More button that opens the drawer and carries the access-request badge | `BottomNav.tsx`, `navigation.ts` | `e2e: NAV-002`, `src/lib/navigation.test.ts` |
 | SHELL-R14 | The bottom bar hides while a text field has focus (`useTypingInField`) and while the drawer is open; pages reserve room for it through `--bottom-nav` | `BottomNav.tsx`, `DashboardShell.tsx` | `e2e: NAV-002` |
 | SHELL-R15 | Section tab rows (`SectionTabs`, `SECTION_TABS`): bar (closing stock, write-offs, stock purchase, products, promotions), ownerMoney (owner profit, history), team (team, history), reports (closeout, collected, write-offs owner-only, day, month), salaries (employees, daily operations, history), showcase (page, games, Google, brand owner-only). Only tabs the member can open; the row is hidden when fewer than 2 | `navigation.ts`, `SectionTabs.tsx` | `src/lib/navigation.test.ts`, `e2e: NAV-001` |
@@ -158,7 +158,7 @@ an owner ticks it on Team.
 1. SHELL-R49 auth callback: a route test for code exchange success, provider error, failed exchange and the `next` cookie.
 2. SHELL-R30 redirect-only routes: an e2e that opens `/expenses` and `/income` signed in and lands on `/reports` and `/daily-cash`.
 3. SHELL-R26 role fallback and SHELL-R28 access-denied card without fallback: a DashboardShell component test.
-4. SHELL-R12 sign out: an e2e that signs out and checks Back does not show cached totals.
+4. SHELL-R12 sign out: an e2e that signs out and checks Back does not show cached totals (the order and the failures have a unit test).
 5. SHELL-R50, SHELL-R51 password reset flow: component tests for validation (8 characters, mismatch) and the cookie.
 6. SHELL-R57, SHELL-R55 error states: component tests for the membership-load alert and the route error boundary.
 7. SHELL-R03, SHELL-R05 sidebar collapse and top-bar crowding: an e2e at 1280 px pressing Ctrl+B.

@@ -63,6 +63,7 @@ waiting to be let in.
 |---|---|---|---|
 | TEAM-R22 | Add, role change, page access change and removal call `announceActivity(clubId)`, which asks `/api/activity` to send the club's pending activity notices (migration 183), coalesced per club within a second. Reject does not. | `useTeamMembers.ts`, `src/lib/activityNotices.ts` | `src/lib/activityNotices.test.ts` |
 | TEAM-R23 | Add, removal and reject fire `notifyTeamChanged()`, which makes the sidebar badge recount. | `useTeamMembers.ts`, `src/lib/team.ts` | gap |
+| TEAM-R35 | Removing access, taking the AI assistant away or changing the role ends the person's connected AI apps when no club gives them the assistant any more (MCP-R28). The database does it with the membership's change; the page does nothing for it and does not show it, and it never makes the change fail (MCP-R29). | `migrations/254_end_agent_access_with_membership.sql` | `src/lib/supabase/endAgentAccessMigration.test.ts` |
 
 ### Pending count badge
 

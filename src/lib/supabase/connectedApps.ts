@@ -39,3 +39,13 @@ export async function disconnectApp(supabase: SupabaseClient, clientId: string):
   const { error } = await supabase.auth.oauth.revokeGrant({ clientId });
   if (error) throw error;
 }
+
+/**
+ * Ends every app this person connected and withdraws what they allowed
+ * (migration 254), for signing out. Before 254 the function is missing, which
+ * is thrown like any other failure.
+ */
+export async function disconnectAllApps(supabase: SupabaseClient): Promise<void> {
+  const { error } = await supabase.rpc('disconnect_my_agents');
+  if (error) throw error;
+}

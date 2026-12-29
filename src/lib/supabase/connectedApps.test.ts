@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { disconnectApp, fetchConnectedApps } from './connectedApps';
+import { disconnectAllApps, disconnectApp, fetchConnectedApps } from './connectedApps';
 
 const oauth = { listGrants: vi.fn(), revokeGrant: vi.fn() };
-const supabase = { auth: { oauth } } as unknown as SupabaseClient;
+const rpc = vi.fn();
+const supabase = { auth: { oauth }, rpc } as unknown as SupabaseClient;
 const grant = (id: string, name: string | null, at: string) => ({ client: { id, name, uri: '', logo_uri: '' }, scopes: ['email'], granted_at: at });
 
 describe('fetchConnectedApps', () => {
@@ -33,5 +34,15 @@ describe('disconnectApp', () => {
     expect(oauth.revokeGrant).toHaveBeenCalledWith({ clientId: 'a' });
     oauth.revokeGrant.mockResolvedValueOnce({ data: null, error: { status: 500 } });
     await expect(disconnectApp(supabase, 'a')).rejects.toEqual({ status: 500 });
+  });
+});
+
+describe('disconnectAllApps', () => {
+  it('asks the database to end every app of this person and reports a failure', async () => {
+    rpc.mockResolvedValueOnce({ error: null });
+    await disconnectAllApps(supabase);
+    expect(rpc).toHaveBeenCalledWith('disconnect_my_agents');
+    rpc.mockResolvedValueOnce({ error: { code: 'PGRST202' } });
+    await expect(disconnectAllApps(supabase)).rejects.toEqual({ code: 'PGRST202' });
   });
 });

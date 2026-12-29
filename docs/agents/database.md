@@ -111,6 +111,15 @@ PostgREST: `storage.objects` has restrictive policies on `is_agent_token()`, and
 a table published to Realtime would need one. The test databases run the guard
 too (`e2e/fake-supabase.mjs`). Rollback: `docs/runbooks/mcp-server.md`.
 
+Migration 254 ends an agent's connection with the person's access. It writes in
+Supabase Auth's own tables (`auth.sessions` with an `oauth_client_id`,
+`auth.oauth_consents`, `auth.oauth_authorizations`) through `end_agent_access`,
+which no API role may run: a trigger on `club_memberships` calls it when the
+person's last club with the assistant is gone, and `disconnect_my_agents()` (for
+`authenticated`) when they sign out. The trigger turns any failure into a
+warning, so it never blocks a membership change. Its rule for who has the
+assistant is `canAccessFeature`'s; change the two together.
+
 ## Client selection
 
 - Browser: `src/lib/supabase/client.ts`; respects the user's RLS.
