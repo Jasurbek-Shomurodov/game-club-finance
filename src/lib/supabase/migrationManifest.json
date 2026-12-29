@@ -8004,5 +8004,9 @@
         "signature": "public.assert_collected_covered(uuid,text,date,boolean)"
       }
     ]
+  },
+  {
+    "file": "256_square_google_maps_url.sql",
+    "probes": []
   }
 ]
