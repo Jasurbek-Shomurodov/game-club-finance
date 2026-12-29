@@ -8008,5 +8008,9 @@
   {
     "file": "256_square_google_maps_url.sql",
     "probes": []
+  },
+  {
+    "file": "257_algoritm_google_maps_url.sql",
+    "probes": []
   }
 ]

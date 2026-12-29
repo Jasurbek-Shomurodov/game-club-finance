@@ -142,7 +142,7 @@ export async function BrandView({ brand, pricesHref = null }: {
           ...brand.clubs.flatMap((club) => (club.telegram_url ? [{ href: club.telegram_url, label: t('bookTelegramClub', { club: clubLabel(club) }), external: true }] : [])),
         ]}
         locations={brand.clubs.flatMap((club) => (club.address
-          ? [{ label: clubLabel(club), clubName: club.club_name, address: club.address, yandexMapsUrl: club.yandex_maps_url, phone: club.phone, hours: club.opening_hours }]
+          ? [{ label: clubLabel(club), clubName: club.club_name, address: club.address, yandexMapsUrl: club.yandex_maps_url, googleMapsUrl: club.google_maps_url, phone: club.phone, hours: club.opening_hours }]
           : []))}
       />
     </div>
