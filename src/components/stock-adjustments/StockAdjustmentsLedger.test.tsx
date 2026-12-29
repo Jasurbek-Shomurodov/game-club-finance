@@ -26,6 +26,15 @@ const rows: StockWriteOffCountRow[] = [
   { date: '2026-11-13', product_id: 'tea', adjustment_quantity: 5, adjustment_reason: 'correction: recount', cost_price: 3_000, products: { name: 'Tea' } },
 ];
 
+/** The ledger table's column headers and its rows' cell texts, in order. */
+function table(html: string) {
+  const text = (cell: string) => cell.replace(/<span class="mb-0\.5 block[^>]*>[^<]*<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const headers = [...html.matchAll(/<th [^>]*>(.*?)<\/th>/g)].map((match) => text(match[1]));
+  const body = html.slice(html.indexOf('<tbody'));
+  const cells = [...body.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((row) => [...row[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((match) => text(match[1])));
+  return { headers, cells };
+}
+
 function render(showCost: boolean, chargeToday: string | null = null, chargeReadOnly = false, locale: 'en' | 'ru' = 'en') {
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale, setLocale: () => undefined }}>
@@ -93,6 +102,37 @@ describe('StockAdjustmentsLedger', () => {
     expect(html).toContain('+5 pcs');
   });
 
+  it('has a Note column only when the period has a note, and an empty cell for a row without one (WO-R07)', () => {
+    let { headers, cells } = table(render(false));
+    expect(headers).toEqual(['Product', 'Date', 'Reason', 'Quantity', 'Note']);
+    expect(cells.find((cell) => cell[0] === 'Milk')?.at(-1)).toBe('sour');
+    expect(cells.find((cell) => cell[0] === 'Coke')?.at(-1)).toBe('');
+    query.data = rows.slice(0, 2);
+    ({ headers, cells } = table(render(true)));
+    expect(headers).toEqual(['Product', 'Date', 'Reason', 'Quantity', 'Value at cost']);
+    expect(cells).toHaveLength(2);
+  });
+
+  it('says under a product adjusted most its units for the owner, and its days only when more than one (WO-R06)', () => {
+    query.data = [
+      ...rows,
+      { ...rows[0], date: '2026-11-14', adjustment_quantity: -1 },
+      { ...rows[0], date: '2026-11-15', adjustment_quantity: 4, adjustment_reason: 'correction' },
+    ];
+    const details = (html: string) => [...html.matchAll(/<span class="mt-1 block text-xs tabular-nums text-gray-500">([^<]*)<\/span>/g)].map((match) => match[1]);
+    // Coke: 3 lost and 4 found on three days; tea, milk and chips once each.
+    expect(details(render(true))).toEqual(['−3 pcs · +4 pcs · on 3 days', '+5 pcs', '−3 pcs', '−4 pcs']);
+    // Everyone else already reads the units as the figure.
+    expect(details(render(false))).toEqual(['on 3 days']);
+    expect(render(true)).not.toContain('on 1 day');
+  });
+
+  it('counts the rows behind each reason chip, not their units (WO-R16)', () => {
+    const html = render(true);
+    for (const chip of ['All · 4', 'Shortage · 2', 'Expired · 1', 'Correction · 1']) expect(html).toContain(`>${chip}<`);
+    expect(html).not.toContain('Other ·');
+  });
+
   it('says so when the period has no adjustments', () => {
     query.data = [];
     const html = render(true);
@@ -148,8 +188,14 @@ describe('StockAdjustmentsLedger', () => {
     };
     const html = render(true, '2026-11-20', true);
     // Coke is charged to two people; chips is not charged yet.
-    expect(html).toContain('Charged to Izzat, Bobur');
-    expect(html).toMatch(/>Charged<\/span>/);
+    const { headers, cells } = table(html);
+    expect(headers).toEqual(['Product', 'Date', 'Reason', 'Charged to staff', 'Quantity', 'Value at cost', 'Note']);
+    const row = (product: string) => cells.find((cell) => cell[0] === product);
+    // The reason stands alone; the status and the names share the next column, empty for what is not a shortage.
+    expect(row('Coke')?.slice(2, 4)).toEqual(['Shortage', 'Charged Izzat, Bobur']);
+    expect(row('Chips')?.slice(2, 4)).toEqual(['Shortage', 'Not charged']);
+    expect(row('Milk')?.slice(2, 4)).toEqual(['Expired', '']);
+    expect(row('Tea')?.slice(2, 4)).toEqual(['Correction', '']);
     expect(html).toContain('Not charged · 1');
     expect(html).toContain('Charged to staff');
     expect(html).toContain('Recovered 9 000');

@@ -2,13 +2,13 @@ import { ProductImageSkeleton, Skeleton } from '@/components/PresentationFoundat
 
 /**
  * "Products adjusted most" of StockAdjustmentsLedger while it loads: a picture
- * beside the name and amount, the split bar and the days line. Used by the
+ * beside the name and amount, the split bar and the units and days line. Used by the
  * ledger and by the route skeletons that draw it (Write-offs, Reports).
  */
 export function TopProductsSkeleton() {
   return (
     <div className="mt-3 space-y-1" aria-hidden="true">
-      {Array.from({ length: 5 }, (_, index) => (
+      {Array.from({ length: 6 }, (_, index) => (
         <div key={index} className="flex items-center gap-2.5 px-2.5 py-2">
           <ProductImageSkeleton size="sm" />
           <div className="min-w-0 flex-1">

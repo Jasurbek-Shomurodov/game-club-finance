@@ -1262,7 +1262,6 @@
       "chargedTotal": "На сотрудников",
       "recovered": "Возвращено {amount}",
       "chargedTo": "Кто отвечает",
-      "chargedToNames": "Списано на: {names}",
       "partValue": "{amount} · {units} {basis}",
       "foundLater": "{units} этого товара позже нашлись ({dates}). Если недостача была ошибкой счёта, удалите начисление на странице сотрудника.",
       "errors": {

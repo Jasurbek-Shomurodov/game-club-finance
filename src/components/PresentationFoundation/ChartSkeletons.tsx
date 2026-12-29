@@ -333,6 +333,8 @@ function BarSlot({ index, columns, width, maxBarSize }: {
 export interface PlotSkeletonProps {
   /** Plot box height in pixels; leave out and size it with `className` (`h-64 sm:h-72`). */
   height?: number;
+  /** `height` is the least height and the plot grows in its flex column (`DailyInOutChart fill`). */
+  fill?: boolean;
   kind?: PlotSkeletonKind;
   /** Category slots (days, months, weekdays). */
   columns?: number;
@@ -379,6 +381,7 @@ export interface PlotSkeletonProps {
  */
 export function PlotSkeleton({
   height,
+  fill = false,
   kind = 'bars',
   columns = 12,
   yTicks = 4,
@@ -406,7 +409,7 @@ export function PlotSkeleton({
   const right = endLabels && lineCount > 0 ? END_LABELS_PX : rightAxis;
   const bottom = xAxis ? X_AXIS_PX : 0;
   return (
-    <div aria-hidden="true" data-skeleton="plot" className={cn('relative w-full', className)} style={height === undefined ? undefined : { height }}>
+    <div aria-hidden="true" data-skeleton="plot" className={cn('relative w-full', fill && 'flex-1', className)} style={height === undefined ? undefined : fill ? { minHeight: height } : { height }}>
       <div className="absolute inset-x-0 flex" style={{ top, bottom }}>
         <YAxisLabels ticks={yTicks} />
         <div className="relative min-w-0 flex-1" style={{ marginRight: right ? 0 : PLOT_RIGHT_PX }}>
@@ -486,12 +489,12 @@ export function DonutSkeleton({ rows = 4, size = 'sm', stacked = false, rowFrom,
   );
 }
 
-/** `DailyInOutChart`: the two legend pills with their totals and the full-screen button over paired bars of the given plot height. */
-export function InOutChartSkeleton({ height = 220, bars = 12, className }: { height?: number; bars?: number; className?: string }) {
+/** `DailyInOutChart`: the two legend pills with their totals and the full-screen button over paired bars of the given plot height (the least height with `fill`, in a card that is a flex column). */
+export function InOutChartSkeleton({ height = 220, fill = false, bars = 12, className }: { height?: number; fill?: boolean; bars?: number; className?: string }) {
   return (
-    <div aria-hidden="true" className={cn('flex flex-col gap-3', className)}>
+    <div aria-hidden="true" className={cn('flex flex-col gap-3', fill && 'flex-1', className)}>
       <LegendPillsSkeleton count={2} fullscreen />
-      <PlotSkeleton height={height} kind="pairedBars" columns={bars} />
+      <PlotSkeleton height={height} fill={fill} kind="pairedBars" columns={bars} />
     </div>
   );
 }

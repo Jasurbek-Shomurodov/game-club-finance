@@ -45,6 +45,9 @@ describe('ReportsSkeleton', () => {
     const html = render('writeOffs');
     expect(html).toContain('lg:grid-cols-5');
     expect(html).toContain('xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]');
+    // The chart grows with its card; the table has the owner's six columns.
+    expect(html).toContain('min-height:280px');
+    expect(html).toContain('grid-template-columns:repeat(6,');
   });
 
   it('draws the reserve tile and the Write-offs ledger only for an owner, and the owner\'s shape before a club is known (REP-R66)', () => {

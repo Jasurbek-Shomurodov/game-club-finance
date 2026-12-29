@@ -1262,7 +1262,6 @@
       "chargedTotal": "Xodimlarga yozilgan",
       "recovered": "Qaytgan {amount}",
       "chargedTo": "Kim javob beradi",
-      "chargedToNames": "Javobgar: {names}",
       "partValue": "{amount} · {units} {basis}",
       "foundLater": "Bu mahsulotdan {units} keyinroq topildi ({dates}). Agar kamomad sanoq xatosi bo‘lsa, yozuvni xodim sahifasida o‘chiring.",
       "errors": {

@@ -69,6 +69,9 @@ type GroupFilter = StockAdjustmentGroup | 'all' | 'not_charged';
 /** Charge statuses in the shared status colours: open grey, partly yellow, settled green. */
 const CHARGE_STATUS_BADGE: Record<ShortageChargeStatus, BadgeVariant> = { not_charged: 'neutral', partly_charged: 'warning', charged: 'success' };
 const TOP_PRODUCTS = 6;
+/** A month with this many days of adjustments or fewer draws wider bars. */
+const FEW_DAYS = 8;
+const FEW_DAYS_BAR_SIZE = 40;
 
 /** An adjustment's units in a table cell: added stock reads green with a plus, removed stock plain with a minus. */
 export function AdjustmentQuantity({ sign, children }: { sign: 1 | -1; children: ReactNode }) {
@@ -102,7 +105,7 @@ const entryKey = (entry: StockAdjustmentEntry) => writeOffEntryKey(entry);
  * `refreshKey` reloads the period after the caller saves an adjustment.
  *
  * `chargeToday` (the owner only, migration 215) adds who answers for each
- * shortage: a status and the names charged per shortage row, a "Not charged"
+ * shortage: a column with the status and the names charged per shortage row, a "Not charged"
  * filter, a "Charged to staff" figure and, unless `chargeReadOnly`, "Charge to
  * employee" actions. It is the club's business date: the latest day a charge
  * can be dated, and the day recoveries are counted through. Write-offs
@@ -246,22 +249,29 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     {
       key: 'kind',
       header: t('reason'),
-      className: 'w-36',
-      render: (row) => {
+      className: 'w-32',
+      render: (row) => (
+        <Badge variant={writeOffKindVariant(row.kind === 'other' && row.sign === 1 ? 'correction' : row.kind)} size="sm">{groupLabel(row.group)}</Badge>
+      ),
+    },
+    // Who answers for a shortage (215), for the owner; it holds its place while charges load, as the figure does.
+    ...(showChargedFigure ? [{
+      key: 'charged',
+      header: t('charge.statusLabel'),
+      className: 'min-w-[180px]',
+      mobile: 'full' as const,
+      render: (row: StockAdjustmentEntry) => {
         const status = statusOf(row);
+        if (!status) return null;
         const names = chargedNames(row);
         return (
-          <span className="flex flex-wrap items-center gap-1">
-            <Badge variant={writeOffKindVariant(row.kind === 'other' && row.sign === 1 ? 'correction' : row.kind)} size="sm">{groupLabel(row.group)}</Badge>
-            {/* Who answers for a shortage (215), for the owner. */}
-            {status && <Badge variant={CHARGE_STATUS_BADGE[status]} size="sm">{t(`charge.status.${status}`)}</Badge>}
-            {names.length > 0 && (
-              <span className="basis-full text-xs text-gray-500">{t('charge.chargedToNames', { names: names.join(', ') })}</span>
-            )}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge variant={CHARGE_STATUS_BADGE[status]} size="sm">{t(`charge.status.${status}`)}</Badge>
+            {names.length > 0 && <span className="min-w-0 break-words text-xs text-gray-500">{names.join(', ')}</span>}
           </span>
         );
       },
-    },
+    }] : []),
     {
       key: 'quantity',
       header: t('quantity'),
@@ -273,16 +283,17 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       key: 'cost',
       header: t('valueAtCost'),
       align: 'right' as const,
-      className: 'w-40 whitespace-nowrap',
+      className: 'w-36 whitespace-nowrap',
       render: (row: StockAdjustmentEntry) => <AdjustmentCost sign={row.sign} amount={row.cost} />,
     }] : []),
-    {
+    // Only in a period with a note, whatever the filter, so the columns hold still while filtering.
+    ...(summary.entries.some((entry) => entry.note) ? [{
       key: 'note',
       header: t('note'),
-      className: 'min-w-[160px]',
-      mobile: 'full',
-      render: (row) => <span className="text-gray-500">{row.note || '—'}</span>,
-    },
+      className: showChargedFigure ? 'w-48' : 'min-w-[160px]',
+      mobile: 'full' as const,
+      render: (row: StockAdjustmentEntry) => (row.note ? <span className="text-gray-500">{row.note}</span> : null),
+    }] : []),
   ];
 
   if (query.error) {
@@ -297,7 +308,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     { value: 'all', label: `${t('filterAll')} · ${formatNumber(summary.entries.length)}` },
     ...STOCK_ADJUSTMENT_GROUPS
       .filter((value) => summary.byGroup[value].quantity > 0)
-      .map((value) => ({ value, label: groupLabel(value) })),
+      .map((value) => ({ value, label: `${groupLabel(value)} · ${formatNumber(summary.entries.filter((entry) => entry.group === value).length)}` })),
     ...(notChargedCount > 0 ? [{ value: 'not_charged' as const, label: `${t('charge.filterNotCharged')} · ${formatNumber(notChargedCount)}` }] : []),
   ];
 
@@ -364,11 +375,11 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <ChartCard title={t('chartTitle')} description={showCost ? t('chartDescription') : t('chartDescriptionUnits')}>
           {query.loading ? (
-            <InOutChartSkeleton height={280} className="mt-3" />
+            <InOutChartSkeleton fill height={280} className="mt-3" />
           ) : chartRows.length === 0 ? (
             <ChartEmpty title={t('ledgerEmpty')} className="mt-3" />
           ) : (
-            <div className="mt-3">
+            <div className="mt-3 flex flex-1 flex-col">
               <DailyInOutChart
                 data={chartRows}
                 incomeLabel={t('chartCorrections')}
@@ -378,7 +389,9 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                 locale={locale}
                 incomeColor={chartColors.success}
                 expensesColor={chartColors.danger}
+                fill
                 height={280}
+                maxBarSize={chartRows.length <= FEW_DAYS ? FEW_DAYS_BAR_SIZE : undefined}
               />
             </div>
           )}
@@ -395,6 +408,12 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                 const lost = figure({ quantity: product.lossQuantity, cost: product.lossCost });
                 const added = figure({ quantity: product.addedQuantity, cost: product.addedCost });
                 const active = productId === product.productId;
+                // Units under the owner's money (everyone else reads units as the figure), then the days when it kept happening.
+                const details = [
+                  showCost && product.lossQuantity > 0 && `−${units(product.lossQuantity)}`,
+                  showCost && product.addedQuantity > 0 && `+${units(product.addedQuantity)}`,
+                  product.days > 1 && t('productDays', { count: product.days }),
+                ].filter(Boolean).join(' · ');
                 return (
                   <li key={product.productId}>
                     <button
@@ -425,7 +444,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                           {lost > 0 && <span className="grow-x h-full rounded-full bg-danger-500" style={{ width: `${(lost / topScale) * 100}%` }} />}
                           {added > 0 && <span className="grow-x h-full rounded-full bg-success-500" style={{ width: `${(added / topScale) * 100}%` }} />}
                         </span>
-                        <span className="mt-1 block text-xs text-gray-500">{t('productDays', { count: product.days })}</span>
+                        {details && <span className="mt-1 block text-xs tabular-nums text-gray-500">{details}</span>}
                       </span>
                     </button>
                   </li>
@@ -479,7 +498,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
             mobileCards
             bare
             label={t('ledgerTitle')}
-            minWidth={760}
+            minWidth={600}
             columns={columns}
             data={entries}
             keyExtractor={entryKey}

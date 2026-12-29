@@ -55,8 +55,12 @@ const isMonth = (date: string) => /^\d{4}-\d{2}$/.test(date);
  * host passes `onSelectDay`); on a desktop the tooltip shows them and a click
  * opens the day. The full-screen button lays the chart over the page, where
  * it pans and zooms through the bars.
+ *
+ * A series that is zero in every row, beside one that is not, shares the
+ * other's slot, so the bars stand over their labels; its legend pill and
+ * tooltip line stay.
  */
-export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel, currency, locale, incomeColor = chartColors.success, expensesColor = chartColors.danger, height = 220, onSelectDay }: {
+export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel, currency, locale, incomeColor = chartColors.success, expensesColor = chartColors.danger, height = 220, fill = false, maxBarSize = 18, onSelectDay }: {
   data: readonly DailyInOutRow[];
   incomeLabel: string;
   expensesLabel: string;
@@ -67,6 +71,13 @@ export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel,
   /** Second series colour; red (money out) unless the pair is not in/out. */
   expensesColor?: string;
   height?: number;
+  /**
+   * `height` is then the least height, and the plot grows with its card (one stretched to its
+   * neighbour in a row). The parents up to the card are flex columns that grow (`flex flex-1 flex-col`).
+   */
+  fill?: boolean;
+  /** Widest bar in pixels; raise it for a chart of a few days. */
+  maxBarSize?: number;
   /** Tapping a day's bars opens that day (its `date`); never called for a chart of months. */
   onSelectDay?: (date: string) => void;
 }) {
@@ -89,6 +100,8 @@ export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel,
     { key: 'expenses', label: expensesLabel, color: expensesColor },
   ] as const;
   const shown = series.filter((row) => !hidden.has(row.key));
+  // Every row counts, not only the zoomed ones, so the bars do not jump while the full-screen chart pans.
+  const oneSided = series.filter((item) => data.some((row) => row[item.key] !== 0)).length === 1;
   const income = seriesTotal(drawn, (row) => row.income);
   const expenses = seriesTotal(drawn, (row) => row.expenses);
   // The value axis fits the bars drawn, from zero.
@@ -106,7 +119,7 @@ export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel,
   return (
     // In full screen this block, not the host card, fills the window: the chart is what is enlarged.
     <div
-      className={cn('flex flex-col gap-3', filling && cn('bg-surface p-4 sm:p-5', fullscreenCardClassName))}
+      className={cn('flex flex-col gap-3', fill && !filling && 'flex-1', filling && cn('bg-surface p-4 sm:p-5', fullscreenCardClassName))}
       data-fullscreen={filling || undefined}
       role={filling ? 'region' : undefined}
       aria-labelledby={filling ? headingId : undefined}
@@ -132,10 +145,15 @@ export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel,
           <ChartViewportTools className="ml-auto" whole={chart.whole} canZoomIn={chart.canZoomIn} onZoom={chart.zoom} onReset={chart.reset} />
         </div>
       )}
-      <div ref={chartRef} className={cn(filling && fullscreenChartClassName)} style={filling ? undefined : { height }}>
+      <div
+        ref={chartRef}
+        className={cn(filling ? fullscreenChartClassName : fill && 'relative flex-1')}
+        style={filling ? undefined : fill ? { minHeight: height } : { height }}
+      >
         <div
           ref={viewportRef}
-          className={cn('h-full', filling ? navigableChartClassName : chart.clickable && 'cursor-pointer')}
+          // Out of the flow while it fills the card: the drawn chart never holds the card open, so it shrinks back too.
+          className={cn(fill && !filling ? 'absolute inset-0' : 'h-full', filling ? navigableChartClassName : chart.clickable && 'cursor-pointer')}
           role="img"
           aria-label={`${legendLabel}: ${incomeLabel} ${formatCurrency(income)} ${currency}, ${expensesLabel} ${formatCurrency(expenses)} ${currency}`}
         >
@@ -155,11 +173,12 @@ export function DailyInOutChart({ data, incomeLabel, expensesLabel, legendLabel,
                 <Bar
                   key={item.key}
                   dataKey={item.key}
+                  stackId={oneSided ? 'slot' : undefined}
                   hide={hidden.has(item.key)}
                   fill={item.color}
                   fillOpacity={seriesOpacity(item.key, focused)}
                   {...chartBar}
-                  maxBarSize={18}
+                  maxBarSize={maxBarSize}
                   {...chartAnimation(chart.reducedMotion || filling)}
                 />
               ))}

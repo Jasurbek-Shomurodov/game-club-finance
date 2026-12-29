@@ -1,4 +1,4 @@
-import { DonutCardSkeleton, HeadingSkeleton, InOutChartCardSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
+import { ChartCardHeadingSkeleton, DonutCardSkeleton, HeadingSkeleton, InOutChartCardSkeleton, InOutChartSkeleton, MetricGridSkeleton, Skeleton, SkeletonCard, TableSkeleton, metricGridClassName } from '@/components/PresentationFoundation';
 import { TopProductsSkeleton } from '@/components/stock-adjustments/TopProductsSkeleton';
 import { cn } from '@/lib/utils';
 import type { ReportsView } from './ReportsTabs';
@@ -98,18 +98,27 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
 }) {
   if (view === 'writeOffs') {
     // The owner's ledger: losses, shortage, expired, corrections and "Charged to staff" (215),
-    // the day chart beside the products it keeps happening to, then the table.
+    // the day chart (filling its card) beside the products it keeps happening to, then the table
+    // under its heading: product, date, reason, charged to staff, quantity, value at cost.
     return (
       <div className="space-y-5">
         <MetricGridSkeleton count={5} className={cn(metricGridClassName, 'lg:grid-cols-5')} />
         <div className="grid gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-          <InOutChartCardSkeleton />
+          <SkeletonCard className="flex flex-col">
+            <ChartCardHeadingSkeleton descriptionLines={1} />
+            <InOutChartSkeleton fill height={280} className="mt-3" />
+          </SkeletonCard>
           <SkeletonCard>
-            <HeadingSkeleton />
+            <ChartCardHeadingSkeleton descriptionLines={1} />
             <TopProductsSkeleton />
           </SkeletonCard>
         </div>
-        <TableSkeleton rows={8} columns={6} />
+        <SkeletonCard padded={false} className="overflow-hidden">
+          <div className="border-b border-gray-100 px-4 py-4 sm:px-5">
+            <HeadingSkeleton />
+          </div>
+          <TableSkeleton bare rows={8} columns={6} />
+        </SkeletonCard>
       </div>
     );
   }

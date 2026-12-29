@@ -212,12 +212,13 @@ export default function WriteOffsPage() {
         <AdjustmentCost sign={-1} amount={writeOff.quantity * Number(row.product.cost_price ?? 0)} />
       )),
     }] : []),
-    {
+    // Only on a day with a note, as in the month's table below.
+    ...(recorded.some(({ writeOff }) => writeOff.note) ? [{
       key: 'note',
       header: t('note'),
       className: 'min-w-[160px]',
-      render: ({ writeOff }) => <span className="text-gray-500">{writeOff.note || '—'}</span>,
-    },
+      render: ({ writeOff }: RecordedWriteOff) => (writeOff.note ? <span className="text-gray-500">{writeOff.note}</span> : null),
+    }] : []),
   ];
 
   return (
