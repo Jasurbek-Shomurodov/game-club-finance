@@ -17,7 +17,7 @@ const base64url = buffer => Buffer.from(buffer).toString('base64url');
 // migrations schedule jobs and read secrets, nothing here runs them). Tables are granted the way Supabase's default
 // privileges grant them; the migrations' own GRANT and REVOKE statements still apply on top.
 const shim = `
-CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE authenticator NOINHERIT;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb DEFAULT '{}'::jsonb, created_at timestamptz DEFAULT now());
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
@@ -279,9 +279,9 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid, alg: 'ES256', use: 'sig' };
   const users = new Map();
   const refresh = new Map();
-  const sign = user => {
+  const sign = (user, extra = {}) => {
     const head = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid }));
-    const body = base64url(JSON.stringify({ iss: origin + '/auth/v1', aud: 'authenticated', role: 'authenticated', sub: user.id, email: user.email, exp: Math.floor(Date.now() / 1000) + 3600 }));
+    const body = base64url(JSON.stringify({ iss: origin + '/auth/v1', aud: 'authenticated', role: 'authenticated', sub: user.id, email: user.email, exp: Math.floor(Date.now() / 1000) + 3600, ...extra }));
     return `${head}.${body}.${base64url(crypto.sign('sha256', Buffer.from(`${head}.${body}`), { key: privateKey, dsaEncoding: 'ieee-p1363' }))}`;
   };
   const verify = token => {
@@ -292,11 +292,33 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
       return claims.exp > Date.now() / 1000 ? claims : null;
     } catch { return null; }
   };
+  // Outside agents: requests waiting on /oauth/consent, by id, and the clients each person allowed.
+  const authorizations = new Map();
+  let grants = [];
+  const allow = (user, client) => { if (!grants.some(item => item.user === user.id && item.client.id === client.id)) grants.push({ user: user.id, client, granted_at: new Date().toISOString() }); };
+  /** Whose request this is, by its access token; an agent's token stops with its grant, as Auth ends its session. */
+  const signedInUser = headers => {
+    const claims = verify(headers.authorization?.replace(/^Bearer /i, '') ?? '');
+    if (claims?.client_id && !grants.some(item => item.user === claims.sub && item.client.id === claims.client_id)) return null;
+    return claims && [...users.values()].find(item => item.id === claims.sub);
+  };
   const publicUser = user => ({ id: user.id, email: user.email, aud: 'authenticated', role: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: { full_name: user.name }, created_at: '2026-01-01T00:00:00Z' });
   const session = user => { const token = crypto.randomUUID(); refresh.set(token, user); return { access_token: sign(user), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: token, user: publicUser(user) }; };
   // One request at a time: PGlite is a single connection, and each request is its own transaction.
   let queue = Promise.resolve();
   const serial = work => { const run = queue.then(work, work); queue = run.catch(() => {}); return run; };
+
+  // PostgREST's db-pre-request: the function the migrations name for the role authenticator (253) runs first in every
+  // request's transaction, as the caller's role, so a missing grant or a mistake in it fails every request here too.
+  let preRequest;
+  async function runPreRequest(tx) {
+    if (preRequest === undefined) {
+      const { rows } = await tx.query(`SELECT split_part(s.setting,'=',2) AS name FROM pg_db_role_setting d JOIN pg_roles r ON r.oid=d.setrole, unnest(d.setconfig) AS s(setting)
+        WHERE r.rolname='authenticator' AND s.setting LIKE 'pgrst.db_pre_request=%'`);
+      preRequest = rows[0]?.name ?? null;
+    }
+    if (preRequest) await tx.query(`SELECT ${preRequest.split('.').map(identifier).join('.')}()`);
+  }
 
   /** Runs `work` in a transaction as the caller the JWT claims describe, the way PostgREST does. */
   async function asClaims(claims, headers, work) {
@@ -305,6 +327,7 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
       await tx.query(`SELECT set_config('request.jwt.claims',$1,true), set_config('request.jwt.claim.sub',$2,true), set_config('request.headers',$3,true)`,
         [JSON.stringify(claims ?? { role: 'anon' }), claims?.sub ?? '', JSON.stringify(Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), String(value)])))]);
       await tx.exec(`SET LOCAL ROLE ${role}`);
+      await runPreRequest(tx);
       return work(tx, role);
     }));
   }
@@ -331,11 +354,28 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
       }
     }
     if (path === '/auth/v1/user') {
-      const claims = verify(headers.authorization?.replace(/^Bearer /i, '') ?? '');
-      const user = claims && [...users.values()].find(item => item.id === claims.sub);
+      const user = signedInUser(headers);
       return user ? { status: 200, body: publicUser(user) } : { status: 401, body: { message: 'Invalid token', code: 'bad_jwt' } };
     }
     if (path === '/auth/v1/logout') return { status: 204, body: null };
+    // The OAuth server outside agents sign in through: a request waiting for the person's answer, and what they allowed.
+    const authorization = path.match(/^\/auth\/v1\/oauth\/authorizations\/([^/]+)(\/consent)?$/);
+    if (authorization) {
+      const user = signedInUser(headers), asked = authorizations.get(authorization[1]);
+      if (!user || !asked) return { status: user ? 404 : 401, body: { message: 'No such authorization', code: 'oauth_authorization_not_found' } };
+      const back = result => ({ status: 200, body: { redirect_url: `${asked.redirect_uri}?${new URLSearchParams(result)}` } });
+      if (method === 'GET') return grants.some(item => item.user === user.id && item.client.id === asked.client.id) ? back({ code: 'e2e-code' })
+        : { status: 200, body: { authorization_id: authorization[1], redirect_uri: asked.redirect_uri, client: asked.client, user: { id: user.id, email: user.email }, scope: 'email' } };
+      if (body?.action !== 'approve') return back({ error: 'access_denied' });
+      allow(user, asked.client);
+      return back({ code: 'e2e-code' });
+    }
+    if (path === '/auth/v1/user/oauth/grants') {
+      const user = signedInUser(headers);
+      if (!user) return { status: 401, body: { message: 'Invalid token', code: 'bad_jwt' } };
+      if (method === 'GET') return { status: 200, body: grants.filter(item => item.user === user.id).map(({ client, granted_at }) => ({ client, scopes: ['email'], granted_at })) };
+      if (method === 'DELETE') { grants = grants.filter(item => item.user !== user.id || item.client.id !== search.get('client_id')); return { status: 204, body: null }; }
+    }
     return { status: 404, body: { message: `The test server does not offer ${method} ${path}` } };
   }
 
@@ -362,8 +402,12 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
       else if (url.pathname === '/__reset' && req.method === 'POST') {
         if (!snapshot) throw httpError(409, 'E2E', 'No snapshot was taken.');
         await serial(async () => { await database.close(); database = new PGlite({ loadDataDir: snapshot }); await database.waitReady; schema = catalog(); });
+        authorizations.clear(); grants = [];
         reply = { status: 204, body: null };
       }
+      // An agent starting to connect ({ client, redirect_uri } gives the request's id), and the token it holds afterwards.
+      else if (url.pathname === '/__authorization' && req.method === 'POST') { const id = crypto.randomUUID(); authorizations.set(id, body); reply = { status: 200, body: { id } }; }
+      else if (url.pathname === '/__agent_token' && req.method === 'POST') reply = { status: 200, body: { token: sign(users.get(body.email), { client_id: body.clientId }) } };
       else if (url.pathname.startsWith('/auth/v1/')) reply = await auth(url.pathname, url.searchParams, req.method, headers, body);
       else if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const name = url.pathname.slice('/rest/v1/rpc/'.length);
@@ -393,6 +437,8 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
     query: (sql, params) => serial(() => database.query(sql, params)),
     /** `work(tx)` as a signed-in member, through the app's own RLS and functions: for seeding through the real RPCs. */
     asUser: (user, work) => asClaims({ role: 'authenticated', sub: user.id, email: user.email, aud: 'authenticated' }, {}, work),
+    /** An access token of an outside agent that `user` allowed (Supabase's OAuth server adds the client_id claim). */
+    agentToken: (user, clientId = 'e2e-agent') => { allow(user, { id: clientId, name: clientId }); return sign(user, { client_id: clientId }); },
     /** Stops the server and closes the database. */
     close: async () => { await new Promise(resolve => server.close(resolve)); await database.close(); },
   };

@@ -1884,7 +1884,24 @@
     "clubLogoTypeInvalid": "Logotip uchun rasm faylini tanlang.",
     "clubLogoTooLarge": "Logotip 2 MB dan katta.",
     "clubLogoUploadFailed": "Logotipni yuklab bo‘lmadi. Qayta urinib ko‘ring.",
-    "clubDetailsError_logo_invalid": "Logotip http(s) rasm havolasi bo‘lishi kerak."
+    "clubDetailsError_logo_invalid": "Logotip http(s) rasm havolasi bo‘lishi kerak.",
+    "connectedApps": {
+      "title": "Ulangan ilovalar",
+      "addressTitle": "AI ilovalar uchun manzil",
+      "addressHelp": "Klublaringiz haqida Claude yoki ChatGPTda so‘rash uchun shu manzilni qo‘shing. Ilova faqat o‘qiydi va har bir klubda faqat sizga ochiq narsalarni ko‘radi. Unga maoshlarning umumiy summasi boradi, alohida yozuvlari emas.",
+      "copy": "Manzilni nusxalash",
+      "copied": "Manzil nusxalandi",
+      "empty": "Hali hech qanday ilova ulanmagan.",
+      "connectedOn": "Ulangan sana: {date}",
+      "unnamed": "Nomsiz ilova",
+      "disconnect": "Uzish",
+      "disconnectTitle": "{name} uzilsinmi?",
+      "disconnectDescription": "U klublaringiz ma’lumotlarini o‘qishni darhol to‘xtatadi. Istalgan vaqtda qayta ulashingiz mumkin.",
+      "disconnected": "Ilova uzildi",
+      "unavailable": "Ilovalarni ulash hali yoqilmagan.",
+      "loadError": "Ulangan ilovalarni yuklab bo‘lmadi.",
+      "saveError": "Ilovani uzib bo‘lmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring."
+    }
   },
   "team": {
     "emptyTitle": "Hozircha boshqa hech kimda ruxsat yo‘q",
@@ -4093,5 +4110,26 @@
       "datedAfterToday": "Bugundan keyingi kunlarga yozilgan",
       "other": "Boshqa: noldan past emas, keyingi kunlar hisobga olingan"
     }
+  },
+  "agentAccess": {
+    "title": "AI ilovani ulash",
+    "asks": "{name} klublaringiz ma’lumotlarini o‘qimoqchi.",
+    "unnamed": "Nomsiz ilova",
+    "canSee": "Quyidagi klublarda siz ko‘radigan narsalarni ko‘radi: daromad, xarajat, foyda, pul qayerdaligi, qoldiqlar va qarzlar. Qarzlardagi mijozlar ismi hamda qarzlar va boshqa xarajatlarga yozilgan izohlar qanday yozilgan bo‘lsa, shunday yuboriladi.",
+    "cannotChange": "Hech narsani o‘zgartira olmaydi.",
+    "salaries": "Maoshlarning umumiy summasi yuboriladi, bir kunlik summa bitta to‘lov bo‘lishi mumkin. Alohida maosh yozuvlari va kassa kamomadi izohlari yuborilmaydi: ularga ilova xodimlar ismini yozadi.",
+    "goesTo": "U o‘qigan hamma narsa ilova kompaniyasiga boradi. Faqat hozir o‘zingiz ulayotgan ilovaga ruxsat bering.",
+    "account": "Akkaunt",
+    "clubs": "Klublar",
+    "returnsTo": "Javob boradigan manzil",
+    "allow": "Ruxsat berish",
+    "deny": "Rad etish",
+    "unknownAddress": "Bu manzil Claude, ChatGPT yoki o‘z kompyuteringizga tegishli emas, shuning uchun ruxsat berib bo‘lmaydi.",
+    "missing": "Havola to‘liq emas. Ulanishni ilovadan qaytadan boshlang.",
+    "failed": "So‘rovni ochib bo‘lmadi yoki muddati tugagan. Qayta urinib ko‘ring yoki ulanishni ilovadan qaytadan boshlang.",
+    "denied": "Ruxsat berilmadi. Bu sahifani yopishingiz mumkin.",
+    "noAccessTitle": "Bu akkaunt ilova ulay olmaydi",
+    "noAccess": "Akkauntda kamida bitta klubda AI yordamchiga ruxsat bo‘lishi kerak. Klub egasidan so‘rang yoki boshqa akkaunt bilan kiring.",
+    "otherAccount": "Boshqa akkaunt bilan kirish"
   }
 }

@@ -86,7 +86,7 @@ export const migrationNames = () => readdirSync(migrationsDir).filter((file) => 
 
 /** The Supabase pieces the migrations expect: roles, auth.uid()/auth.role(), and pg_cron/pg_net stand-ins. */
 export const supabaseStandIns = `
-    create role authenticated nologin; create role anon nologin; create role service_role nologin;
+    create role authenticated nologin; create role anon nologin; create role service_role nologin; create role authenticator noinherit;
     create schema auth; create schema extensions; create schema cron; create schema net;
     create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

@@ -1884,7 +1884,24 @@
     "clubLogoTypeInvalid": "Choose an image file for the logo.",
     "clubLogoTooLarge": "The logo is larger than 2 MB.",
     "clubLogoUploadFailed": "Could not upload the logo. Try again.",
-    "clubDetailsError_logo_invalid": "The logo must be an http(s) image link."
+    "clubDetailsError_logo_invalid": "The logo must be an http(s) image link.",
+    "connectedApps": {
+      "title": "Connected apps",
+      "addressTitle": "Address for AI apps",
+      "addressHelp": "Add this address in Claude or ChatGPT to ask about your clubs there. The app only reads, and sees only what you can see in each club. It gets salary totals, not separate salary records.",
+      "copy": "Copy the address",
+      "copied": "Address copied",
+      "empty": "No app is connected yet.",
+      "connectedOn": "Connected on {date}",
+      "unnamed": "App without a name",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {name}?",
+      "disconnectDescription": "It stops reading your clubs’ data at once. You can connect it again at any time.",
+      "disconnected": "App disconnected",
+      "unavailable": "Connecting apps is not turned on yet.",
+      "loadError": "Could not load the connected apps.",
+      "saveError": "Could not disconnect the app. Check the connection and try again."
+    }
   },
   "team": {
     "emptyTitle": "No one else has access yet",
@@ -4093,5 +4110,26 @@
       "datedAfterToday": "Entered for days after today",
       "other": "Other: never below zero, capped by later days"
     }
+  },
+  "agentAccess": {
+    "title": "Connect an AI app",
+    "asks": "{name} wants to read your clubs’ data.",
+    "unnamed": "An app without a name",
+    "canSee": "It can see what you can see in the clubs below: income, expenses, profit, where the money is, stock and debts. Customers’ names on debts, and the comments on debts and other expenses, are sent as typed.",
+    "cannotChange": "It cannot change anything.",
+    "salaries": "Salary totals are sent, and for one day a total can be a single payment. Separate salary records and the comments on cash shortages, where the app writes employees’ names, are not sent.",
+    "goesTo": "Whatever it reads goes to the company behind the app. Allow only an app you are connecting yourself right now.",
+    "account": "Account",
+    "clubs": "Clubs",
+    "returnsTo": "Answer goes to",
+    "allow": "Allow",
+    "deny": "Deny",
+    "unknownAddress": "This address does not belong to Claude, ChatGPT or your own computer, so access cannot be allowed.",
+    "missing": "The link is incomplete. Start connecting again from the app.",
+    "failed": "The request could not be opened, or it has expired. Try again, or start connecting again from the app.",
+    "denied": "Access denied. You can close this page.",
+    "noAccessTitle": "This account cannot connect an app",
+    "noAccess": "The account needs access to the AI assistant in at least one club. Ask the owner for it, or use another account.",
+    "otherAccount": "Use another account"
   }
 }

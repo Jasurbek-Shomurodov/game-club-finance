@@ -3,7 +3,6 @@
   "branches": 43,
   "functions": 44,
   "untested": [
-    "src/lib/supabase/server.ts",
     "src/lib/supabase/showcase.ts",
     "src/lib/useBusinessPeriod.ts",
     "src/lib/useBusinessToday.ts",

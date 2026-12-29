@@ -33,6 +33,7 @@
     "payments-bot:import": "tsx --tsconfig scripts/tsconfig.server-script.json scripts/payments-bot-import.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
     "@opentelemetry/api": "^1.9.1",
     "@supabase/ssr": "^0.12.4",
     "@supabase/supabase-js": "^2.112.3",

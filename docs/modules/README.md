@@ -53,6 +53,7 @@ these files say what each page already promises.
 | Manage | [showcase-admin.md](showcase-admin.md) | `/showcase`, `/showcase/games`, `/showcase/google`, `/showcase/brand` | `SHOW` |
 | Manage | [test-checklist.md](test-checklist.md) | `/test-checklist` | `TCHK` |
 | Public | [public-site.md](public-site.md) | `pixelgaming.uz`: `/`, `/club/*`, `/brand`, `/prices`, `/privacy` | `PUB` |
+| Agents | [mcp.md](mcp.md) | `/api/mcp`, `/oauth/consent` | `MCP` |
 | Bot | [telegram-report.md](telegram-report.md) | daily PNG report, cron, delivery | `TG` |
 
 Redirect-only routes (`/expense`, `/expenses`, `/balance`, `/income`) are

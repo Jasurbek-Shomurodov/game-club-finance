@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { cn } from '@/lib/utils';
+import { ConnectedAppsCardSkeleton } from './ConnectedAppsCard';
 import { OwnerTelegramCardSkeleton } from './OwnerTelegramCard';
 
 /** A `SettingsSection`: its small heading above its card. */
@@ -34,7 +35,7 @@ function SettingRowsSkeleton({ rows, stacked = [] }: { rows: number; stacked?: n
 
 /**
  * Settings while the route loads: the account card, the Telegram link, the
- * selected club's settings, the club cards and the expense presets. Keep it in step with SettingsPageClient.
+ * connected apps, the selected club's settings, the club cards and the expense presets. Keep it in step with SettingsPageClient.
  */
 export function SettingsSkeleton() {
   return (
@@ -50,6 +51,7 @@ export function SettingsSkeleton() {
         <Skeleton className="h-10 w-28 rounded-lg bg-gray-100" />
       </SkeletonCard>
       <OwnerTelegramCardSkeleton />
+      <ConnectedAppsCardSkeleton />
       {/* Club details and payment methods put their control under the label. */}
       <SectionSkeleton><SettingRowsSkeleton rows={4} stacked={[0, 2]} /></SectionSkeleton>
       <SectionSkeleton>

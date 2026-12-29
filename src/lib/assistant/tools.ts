@@ -25,12 +25,13 @@ export const DATASET_HELP: Record<AssistantDataset, string> = {
 };
 
 /** What the datasets have besides that in a club with the QR field (243). */
-const QR_DATASET_HELP: Partial<Record<AssistantDataset, string>> = {
+export const QR_DATASET_HELP: Partial<Record<AssistantDataset, string>> = {
   summary: 'qrPayments is the part of computers paid by QR',
   money: 'QR payments are inside the terminal row, and its qrCollected says how much',
 };
 
-const queryShape = {
+/** The query fields of `get_data`, here and in the MCP server for outside agents (src/lib/mcp/tools.ts). */
+export const queryShape = {
   from: z.string().optional()
     .describe('Period start, YYYY-MM-DD. Defaults to the first day of the current business month. For checks and upcoming, any day of the month wanted.'),
   to: z.string().optional()
@@ -45,7 +46,7 @@ const queryShape = {
 
 type QueryInput = z.infer<z.ZodObject<typeof queryShape>>;
 
-function toQuery(dataset: AssistantDataset, input: QueryInput): DatasetQuery {
+export function toQuery(dataset: AssistantDataset, input: QueryInput): DatasetQuery {
   return {
     dataset,
     from: input.from,

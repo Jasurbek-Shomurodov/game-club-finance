@@ -7919,5 +7919,49 @@
   {
     "file": "252_same_bar_names_in_both_clubs.sql",
     "probes": []
+  },
+  {
+    "file": "253_agent_tokens_read_only.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.agent_gateway"
+      },
+      {
+        "kind": "column",
+        "table": "public.agent_gateway",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.agent_gateway",
+        "column": "secret_hash"
+      },
+      {
+        "kind": "column",
+        "table": "public.agent_gateway",
+        "column": "updated_at"
+      },
+      {
+        "kind": "function",
+        "signature": "public.register_agent_gateway(text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.agent_gateway_accepts(text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.restrict_agent_tokens()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.agent_token_is_read_only()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.is_agent_token()"
+      }
+    ]
   }
 ]

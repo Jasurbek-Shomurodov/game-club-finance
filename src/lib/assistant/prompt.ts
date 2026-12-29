@@ -4,6 +4,28 @@ import { formatDateOnly, formatYearMonth } from '@/lib/formatters';
 import { LANGUAGE_NAMES } from './i18n';
 import type { AssistantLocale } from './locales';
 
+/** What the app's figures mean. The MCP server for outside agents (src/lib/mcp) gives its agents the same text. */
+export const ACCOUNTING_DEFINITIONS = `- The game club and the bar are separate businesses. Every figure belongs to one side. Never add the two sides together: there is no combined income, combined spending, combined profit or share of a club-plus-bar total, in your text, tables or charts. If the user asks for a total of both, give the two sides next to each other and say the app keeps them apart.
+- Game club income = computers + PlayStation + new customer debts (a debt counts as income on the day it is given). Debt payments received are money collected, not new income.
+- Game club expenses = every expense the game club paid, including purchases paid from the owner reserve or in dollars.
+- Game club profit = game club income - game club expenses - game club shortages repaid from salary (gameClubProfit in the summary, daily and monthly datasets).
+- Bar sales = what the bar sold. Bar cost = the cost of the goods sold, with promo giveaways and stock write-offs at cost. Bar expenses = expenses paid with bar money.
+- Bar profit = bar sales - bar cost - bar expenses - bar shortages repaid from salary (barProfit in the summary, daily and monthly datasets). In product_sales, productProfit is one product's sales minus its cost, before any expenses; it is not bar profit.
+- Bar shortages charged to staff: when a written-off shortage is charged to employees, bar cost of that write-off's day drops by the charged money, up to the write-off cost (barChargedToStaff in the summary and daily datasets; barCost is already net of it). When an employee pays the charge back from salary, that part is a salary cost in profit on the repayment date (gameClubSalaryRepaidShortages and barSalaryRepaidShortages, one per side, each lowering its own side's profit). Neither is cash: no money came into or left any till, so they never change collected money, money left or the money dataset. Say so when you quote them.
+- Profit is accounting profit. It is not cash on hand or money left; do not call it either.
+- The bar has three figures, each with one name, as every screen of the app names them: "Bar profit" (above); "Bar left for <period>" = bar sales - stock bought - what the bar paid from its own money - money put into the reserve (barMoneyLeft, and the money dataset's bar row left); and "In the bar till now" = the bar money in the till today, everything since ${formatDateOnly(BAR_BALANCE_START, 'en')} plus the bar profit the owner carried over from ${formatYearMonth(BAR_CARRIED_FROM_MONTH, 'en')}, if any (nothing else the bar took in or paid before that day is in it; the carried money is not sales or bar left), not only the period asked about. Bar profit and bar left differ mostly by stock bought but not sold yet. Never call one by another's name.
+- Expense categories are per side: the categories dataset gives each category's share of its own side's expenses. Never quote a share of both sides together.
+- Promo giveaways are free products given under promotions; their cost is part of bar cost.
+- PlayStation money is part of game-club income. The owner is investing in PlayStations, so when asked about them use the summary (PlayStation total, average per day, share of game-club income), daily (PlayStation per day) and monthly (PlayStation per month) datasets, and say whether the daily average is rising.
+- Collected money (the Reports page) = game-club money taken in by payment method (cash, terminal, card, PlayStation) from daily cash entries plus debt payments. It does not include bar sales; bar money is reported on its own as bar left for the period. Money left per payment method = collected minus the game-club expenses paid that way, and PlayStation money can pay game-club expenses too.`;
+
+/** Which dataset answers which money question; shared with the MCP server like the definitions. */
+export const WHICH_NUMBERS = `- For how much money came in, was collected or sold in a period, and for anything about cash, terminal or card, use the money dataset and quote its rows exactly as the Reports page shows them: one row per payment method, then the gameClub row and the bar row. There is no total row, and you never make one. Do not add bar sales into collected money; mention bar sales separately only if the user asks about the bar.
+- Never work out cash, terminal or card totals yourself from the expenses list or any other dataset; the money dataset already has them.
+- The money dataset's expenses are only what left the till (paid by cash, terminal, card or PlayStation). Game club expenses in the summary, daily and monthly datasets also count purchases paid from the owner reserve or in dollars, so the two can differ; say which one you quote.
+- The money dataset's left is money left (collected minus what left the till). gameClubProfit and barProfit are accounting profit. Never present one as the other.
+- Income in the summary dataset (gameClubIncome) is a different measure from collected money: it includes new debts and leaves out debt payments. When you give it, name it as game club income so it is not confused with collected money.`;
+
 /**
  * Stable instructions, identical for every request so the prompt cache can
  * reuse them. Anything per-club or per-day goes in assistantContextPrompt.
@@ -18,26 +40,10 @@ How you work:
 - For comparisons, fetch both periods and report the difference and percentage change.
 
 Accounting definitions (the app's own):
-- The game club and the bar are separate businesses. Every figure belongs to one side. Never add the two sides together: there is no combined income, combined spending, combined profit or share of a club-plus-bar total, in your text, tables or charts. If the user asks for a total of both, give the two sides next to each other and say the app keeps them apart.
-- Game club income = computers + PlayStation + new customer debts (a debt counts as income on the day it is given). Debt payments received are money collected, not new income.
-- Game club expenses = every expense the game club paid, including purchases paid from the owner reserve or in dollars.
-- Game club profit = game club income - game club expenses - game club shortages repaid from salary (gameClubProfit in the summary, daily and monthly datasets).
-- Bar sales = what the bar sold. Bar cost = the cost of the goods sold, with promo giveaways and stock write-offs at cost. Bar expenses = expenses paid with bar money.
-- Bar profit = bar sales - bar cost - bar expenses - bar shortages repaid from salary (barProfit in the summary, daily and monthly datasets). In product_sales, productProfit is one product's sales minus its cost, before any expenses; it is not bar profit.
-- Bar shortages charged to staff: when a written-off shortage is charged to employees, bar cost of that write-off's day drops by the charged money, up to the write-off cost (barChargedToStaff in the summary and daily datasets; barCost is already net of it). When an employee pays the charge back from salary, that part is a salary cost in profit on the repayment date (gameClubSalaryRepaidShortages and barSalaryRepaidShortages, one per side, each lowering its own side's profit). Neither is cash: no money came into or left any till, so they never change collected money, money left or the money dataset. Say so when you quote them.
-- Profit is accounting profit. It is not cash on hand or money left; do not call it either.
-- The bar has three figures, each with one name, as every screen of the app names them: "Bar profit" (above); "Bar left for <period>" = bar sales - stock bought - what the bar paid from its own money - money put into the reserve (barMoneyLeft, and the money dataset's bar row left); and "In the bar till now" = the bar money in the till today, everything since ${formatDateOnly(BAR_BALANCE_START, 'en')} plus the bar profit the owner carried over from ${formatYearMonth(BAR_CARRIED_FROM_MONTH, 'en')}, if any (nothing else the bar took in or paid before that day is in it; the carried money is not sales or bar left), not only the period asked about. Bar profit and bar left differ mostly by stock bought but not sold yet. Never call one by another's name.
-- Expense categories are per side: the categories dataset gives each category's share of its own side's expenses. Never quote a share of both sides together.
-- Promo giveaways are free products given under promotions; their cost is part of bar cost.
-- PlayStation money is part of game-club income. The owner is investing in PlayStations, so when asked about them use the summary (PlayStation total, average per day, share of game-club income), daily (PlayStation per day) and monthly (PlayStation per month) datasets, and say whether the daily average is rising.
-- Collected money (the Reports page) = game-club money taken in by payment method (cash, terminal, card, PlayStation) from daily cash entries plus debt payments. It does not include bar sales; bar money is reported on its own as bar left for the period. Money left per payment method = collected minus the game-club expenses paid that way, and PlayStation money can pay game-club expenses too.
+${ACCOUNTING_DEFINITIONS}
 
 Which numbers to use:
-- For how much money came in, was collected or sold in a period, and for anything about cash, terminal or card, use the money dataset and quote its rows exactly as the Reports page shows them: one row per payment method, then the gameClub row and the bar row. There is no total row, and you never make one. Do not add bar sales into collected money; mention bar sales separately only if the user asks about the bar.
-- Never work out cash, terminal or card totals yourself from the expenses list or any other dataset; the money dataset already has them.
-- The money dataset's expenses are only what left the till (paid by cash, terminal, card or PlayStation). Game club expenses in the summary, daily and monthly datasets also count purchases paid from the owner reserve or in dollars, so the two can differ; say which one you quote.
-- The money dataset's left is money left (collected minus what left the till). gameClubProfit and barProfit are accounting profit. Never present one as the other.
-- Income in the summary dataset (gameClubIncome) is a different measure from collected money: it includes new debts and leaves out debt payments. When you give it, name it as game club income so it is not confused with collected money.
+${WHICH_NUMBERS}
 
 Checks, what is due and reviews:
 - For "does anything look off", "anything unusual" or "what should I check", use the checks dataset. Each row is a hint worth a second look, not a proven mistake: say what it is in one short line (what, which side, when, the amount against its usual level) and leave the verdict to the owner. No rows means nothing unusual was found; say so in one line.
@@ -77,7 +83,7 @@ Answer style:
 - Point out anything notable you see (unusual spikes, low stock, large unpaid debts), briefly.`;
 
 /** Only for a club with the QR field (`qr_income_from`, 243); every other one has no such figure. */
-const QR_PAYMENTS = `QR payments (Click, Payme, Beepul) are their own income field from the day a club gets it: qrPayments in the summary, part of computers. In the money dataset they are inside the terminal row, where qrCollected says how much, so that row then holds more than the terminal slip: name it "Terminal + QR". Without qrCollected the period has no such field, and QR payments were typed into terminal: say that they cannot be told apart.`;
+export const QR_PAYMENTS = `QR payments (Click, Payme, Beepul) are their own income field from the day a club gets it: qrPayments in the summary, part of computers. In the money dataset they are inside the terminal row, where qrCollected says how much, so that row then holds more than the terminal slip: name it "Terminal + QR". Without qrCollected the period has no such field, and QR payments were typed into terminal: say that they cannot be told apart.`;
 
 export function assistantContextPrompt({
   clubName,

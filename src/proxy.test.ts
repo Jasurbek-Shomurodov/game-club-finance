@@ -93,4 +93,24 @@ describe('auth routing latency', () => {
     const response = await proxy(request('/login?next=%2F%2Fevil.example', true));
     expect(response.headers.get('location')).toBe('http://localhost:3000/dashboard');
   });
+
+  it('lets machines read /.well-known addresses without a session', async () => {
+    for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/api/mcp', '/.well-known/oauth-authorization-server']) {
+      const response = await proxy(request(path));
+      expect(response.headers.get('location'), path).toBeNull();
+      expect(response.headers.get('x-middleware-next'), path).toBe('1');
+    }
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("sends a signed-out person allowing an agent to login and back to the same request", async () => {
+    const response = await proxy(request('/oauth/consent?authorization_id=abc-123'));
+    const login = new URL(response.headers.get('location') ?? '');
+    expect(login.pathname).toBe('/login');
+    expect(login.searchParams.get('next')).toBe('/oauth/consent?authorization_id=abc-123');
+    // Signed in, the login page goes on to it.
+    mocks.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } } });
+    const back = await proxy(request(`${login.pathname}${login.search}`, true));
+    expect(back.headers.get('location')).toBe('http://localhost:3000/oauth/consent?authorization_id=abc-123');
+  });
 });

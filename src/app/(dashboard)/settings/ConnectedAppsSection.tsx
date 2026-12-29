@@ -1,0 +1,79 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { useConfirm, useToast } from '@/components/PresentationFoundation';
+import { useClub } from '@/components/layout/DashboardShell';
+import { canAccessFeature } from '@/lib/permissions';
+import { createClient } from '@/lib/supabase/client';
+import { disconnectApp, fetchConnectedApps, type ConnectedApp, type ConnectedAppsResult } from '@/lib/supabase/connectedApps';
+import { useClubQuery } from '@/lib/useClubQuery';
+import { ConnectedAppsCard } from './ConnectedAppsCard';
+
+/** Settings → Connected apps, for whoever may connect one: a member with the AI assistant in any club, as /oauth/consent asks. */
+export function ConnectedAppsSection() {
+  const { memberships } = useClub();
+  return memberships.some(({ role, featureAccess }) => canAccessFeature(role, featureAccess, 'assistant')) ? <ConnectedApps /> : null;
+}
+
+function ConnectedApps() {
+  const t = useTranslations('settings.connectedApps');
+  const { confirm, confirmDialog } = useConfirm();
+  const { showToast, toastElement } = useToast();
+  const [disconnecting, setDisconnecting] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => fetchConnectedApps(createClient()), []);
+  const query = useClubQuery<ConnectedAppsResult | null>(load, null);
+  const status = query.data ? (query.data.available ? 'ready' : 'unavailable') : query.error ? 'error' : 'loading';
+  // The server renders only the skeleton, so the address is always this browser's.
+  const address = typeof window === 'undefined' ? '' : `${window.location.origin}/api/mcp`;
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(t('copied'));
+    } catch {
+      // Clipboard blocked: the address stays on screen to select by hand.
+    }
+  }
+
+  async function disconnect(app: ConnectedApp) {
+    const confirmed = await confirm({
+      title: t('disconnectTitle', { name: app.name || t('unnamed') }),
+      description: t('disconnectDescription'),
+      confirmLabel: t('disconnect'),
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setDisconnecting(app.id);
+    setError('');
+    try {
+      await disconnectApp(createClient(), app.id);
+      showToast(t('disconnected'));
+      await query.reload({ silent: true });
+    } catch (disconnectError) {
+      console.error('Failed to disconnect an app', disconnectError);
+      setError(t('saveError'));
+    } finally {
+      setDisconnecting(null);
+    }
+  }
+
+  return (
+    <>
+      <ConnectedAppsCard
+        address={address}
+        status={status}
+        apps={query.data?.apps ?? []}
+        disconnecting={disconnecting}
+        error={error}
+        onCopy={(text) => void copy(text)}
+        onDisconnect={(app) => void disconnect(app)}
+        onRetry={() => void query.reload()}
+      />
+      {confirmDialog}
+      {toastElement}
+    </>
+  );
+}

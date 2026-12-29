@@ -49,6 +49,7 @@ migrations.
 | `payment_day_counts` | Counts of a day's online payments (239): club, `date`, `counted_from`, `counted_until`, the totals per service, who, when, and `saved_at` once an entry was saved with it (at most one saved per club and date). `daily_cash_entries.payment_count_id` (nullable, no foreign key) names the count a save used | Owners select. Added by `record_payment_day_count` (service role) and made final by the `use_payment_day_count` triggers on `daily_cash_entries`, which run only for a save that names a count, a change of the entry's date or club, and a delete. Making a count and saving with one take one advisory lock per club (other saves, deletes and moves take none) and check that the count begins at the end of the date before (`payment_day_end`: a saved count, else the entry's `created_at` when it is a believable close, else the cutoff), ends at most 12 hours after its own cutoff, exactly where the next date's saved count began, and shares no moment with another date's (`payment_day_count_fits`). A save that changes `terminal_income` without a count sets `payment_count_id` to null (`forget_payment_count`); the saved count still ends the day. A count that is not the entry's to use refuses the save with hint `payment_count_invalid`. |
 | `payment_day_messages` | Outbox of the club group's messages about a day's online payments, what the group was told and the time it covers (`counted_from`, `counted_until`) (240) | Service role only: rows come from the `queue_payment_day_message` triggers, which never fail the write they follow; claimed, settled, released, expired and asked for (`queue_late_payment_day`) through functions. |
 | `payments_bot_group_replies` | How often the payments bot answered `/payments` in a Telegram group (242): one row per group with at most 6 answers of the last minute, a four-digit mark of each question, no person or text | No role reads or writes it; only `payments_bot_claim_group_reply` (service role), true when the bot may answer now. |
+| `agent_gateway` | One row (253): the hash of the secret the MCP server sends with an outside agent's database requests. No role reads or writes it; `register_agent_gateway` (service role) sets it and `agent_gateway_accepts` compares. See "Outside agents' tokens" below. |
 
 Retired read-only ledgers: `income_transactions`, `expense_transactions`, and
 `cash_movements`. `balances` is legacy and no longer seeded; the monthly average
@@ -95,11 +96,28 @@ deletes the auth user only after it returns `rejected`. Open requests are still
 visible to every club owner until requests are targeted at a club.
 `clubScopedTeamAccess.test.ts` runs 014/031/072/074 in local PostgreSQL.
 
+## Outside agents' tokens (migration 253)
+
+An AI app connected to the MCP server (`docs/modules/mcp.md`) holds an access
+token of the member with a `client_id` claim. PostgREST runs
+`public.restrict_agent_tokens()` before every REST request of the app
+(`pgrst.db_pre_request` of the role `authenticator`): for such a token it makes
+the transaction read-only and refuses it (42501) without the MCP server's
+secret; every other request pays one settings lookup. Only one pre-request
+function can exist: extend this one in a new migration, keep it fast, and keep
+its `execute` grants for `anon`, `authenticated` and `service_role`, or every
+request of a role without it fails. Storage and Realtime do not go through
+PostgREST: `storage.objects` has restrictive policies on `is_agent_token()`, and
+a table published to Realtime would need one. The test databases run the guard
+too (`e2e/fake-supabase.mjs`). Rollback: `docs/runbooks/mcp-server.md`.
+
 ## Client selection
 
 - Browser: `src/lib/supabase/client.ts`; respects the user's RLS.
 - Authenticated server: `src/lib/supabase/server.ts`; validate using
-  `auth.getUser()`.
+  `auth.getUser()`. An outside agent's token counts as signed out here.
+- An outside agent: `src/lib/supabase/agent.ts`, only in the MCP server; reads
+  as the member and can write nothing.
 - Service role: `src/lib/supabase/service.ts`; trusted server-only tasks. Because
   it bypasses RLS, explicitly scope every query and validate external inputs.
 

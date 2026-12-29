@@ -1,0 +1,125 @@
+# MCP server runbook
+
+Read this before changing or operating the read-only MCP server that outside
+AI agents (Claude, ChatGPT, Claude Code) connect to. What it must keep doing:
+`docs/modules/mcp.md`. The plan: `docs/plans/read-only-mcp.md`.
+
+Address: `https://admin.pixelgaming.uz/api/mcp`
+
+## How it works
+
+1. The agent asks `/api/mcp` without a token and gets 401 with the address of
+   `/.well-known/oauth-protected-resource/api/mcp`, which names Supabase Auth as
+   the sign-in server.
+2. It registers itself there and opens `/oauth/consent`. The person presses
+   Allow; the agent gets an access token of that person with a `client_id` claim.
+3. Every question comes with that token. The server validates it, reads the
+   person's memberships again and answers with reads made as that person.
+4. PostgREST runs `public.restrict_agent_tokens()` (migration 253) before every
+   request. For an agent's token it makes the transaction read-only and refuses
+   it unless it carries the MCP server's secret.
+
+An account may send 120 requests a minute, 30 of them tool calls, to one server
+instance; over the first it gets 429 with `Retry-After`, over the second a
+message in the answer.
+
+Salaries: separate salary records, with employee names and comments, are not
+sent. Salary totals are, because expense totals include them as on the admin
+pages; for one day a total can be a single payment. The number of payments is
+not told.
+
+Names: the app writes an employee's name into salary records and into a cash
+shortage's comment, and both are removed (the shortage keeps its date and
+amount). Free text staff typed is sent as it is: comments on other expenses and
+on debts, and customers' names on debts. If the app ever builds another text
+from an employee's name, remove it in `src/lib/mcp/salaries.ts` too.
+
+There is no new environment variable. The secret is derived from
+`SUPABASE_SERVICE_ROLE_KEY`; the production deployment registers its hash by
+itself, and again after the key is rotated. No other server replaces it, unless
+its database is on the same computer: a preview, or a dev server on the
+production database, works only while its service role key is production's, and
+otherwise gets 403 ("may not read the database"). `ADMIN_SITE_URL` must be set (it already is).
+
+## Turning it on (the owner, once)
+
+Migration 253 must be applied first; until then agents get "not set up yet".
+
+1. Supabase dashboard → Authentication → URL Configuration: the Site URL is
+   `https://admin.pixelgaming.uz`.
+2. Authentication → OAuth Server: enable it, authorization path
+   `/oauth/consent`, allow dynamic client registration.
+
+## Connecting and disconnecting
+
+- Claude: Settings → Connectors → Add custom connector, paste the address,
+  Connect, then Allow on the page that opens. ChatGPT: the same under Connectors.
+  Claude Code: `claude mcp add --transport http pixel https://admin.pixelgaming.uz/api/mcp`,
+  then `/mcp` to sign in.
+- Each person connects with their own account and gets their own clubs and pages.
+- Disconnect: Settings → Connected apps → Disconnect. The app is refused from
+  its next question. Taking the assistant away on Team does the same for a club.
+- "Sign out" in the app ends every session of the account, the connected apps'
+  included: they then ask to sign in again.
+
+## What an agent's token can do at Supabase Auth
+
+Migration 253 covers the database, not Supabase Auth's own endpoints. Those
+refuse an agent's token themselves. Read from supabase/auth's source (master,
+`internal/api/auth.go` and `api.go`, 29 December 2026), not yet tested on our
+project: `requireAuthentication` refuses the tokens of OAuth clients, and only
+`GET /user` and `GET /oauth/userinfo` accept them. So these refuse one:
+
+- `PUT /user` (email, password), `/logout`
+- `/user/oauth/grants` and the authorization consent endpoints (connected apps)
+- `/factors`, `/passkeys`
+
+After the OAuth server is turned on, confirm it on our project, for example that
+`PUT /auth/v1/user` with an agent's token is refused.
+
+## Checking it
+
+After the push that applies 253, right away:
+
+1. The live admin app opens and a page shows figures; the public site opens.
+2. `curl -i https://admin.pixelgaming.uz/api/mcp -X POST` answers 401 with
+   `resource_metadata`, and that address answers JSON.
+3. Once an app is connected, compare its figures with Reports and the Dashboard
+   for both clubs.
+
+Refusals are in the Vercel logs as `[mcp] …`. "Agent access is not set up yet"
+means the guard is missing: check 253 in Settings → Database health.
+
+## Rollback
+
+The guard runs before every request of the whole app. If the app cannot read or
+write right after 253, turn the guard off in the Supabase SQL editor; it takes
+effect at once:
+
+```sql
+alter role authenticator reset pgrst.db_pre_request;
+notify pgrst, 'reload config';
+```
+
+Agents then get 403 from `/api/mcp`, which serves nothing without the guard.
+But their tokens are no longer limited in the database, so also turn off the
+OAuth server in Supabase (Authentication → OAuth Server) and disconnect the
+connected apps. To turn the guard on again:
+
+```sql
+alter role authenticator set pgrst.db_pre_request = 'public.restrict_agent_tokens';
+notify pgrst, 'reload config';
+```
+
+## Changing it
+
+- Only one pre-request function can exist. Extend `restrict_agent_tokens()` in a
+  new migration, keep it fast, and keep `execute` for `anon`, `authenticated`
+  and `service_role`: a role without it gets an error on every request.
+- Realtime does not go through PostgREST. No table is published to it today; one
+  that is published later needs a restrictive select policy with
+  `not public.is_agent_token()`.
+- A new API route takes its client from `src/lib/supabase/server.ts`, which
+  counts an agent's token as signed out. Never read a bearer header elsewhere.
+- A new read RPC runs read-only for agents: it may not write, create a temporary
+  table or lock rows.

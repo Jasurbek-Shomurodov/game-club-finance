@@ -47,6 +47,10 @@ export async function proxy(request: NextRequest) {
   if (publicRoute?.kind === 'pass') return NextResponse.next({ request: { headers: publicRequestHeaders(request) } });
   if (publicRoute?.kind === 'redirect') return NextResponse.redirect(new URL(publicRoute.url, request.url), publicRoute.permanent ? 301 : undefined);
 
+  // Machines ask these addresses without a session, such as an agent looking for the sign-in server of /api/mcp
+  // (next.config.mjs): never the login page.
+  if (request.nextUrl.pathname.startsWith('/.well-known/')) return NextResponse.next({ request });
+
   // The landing page (/), published club and brand pages and the privacy
   // policy are public; they read only get_public_showcase / get_public_brand.
   if (

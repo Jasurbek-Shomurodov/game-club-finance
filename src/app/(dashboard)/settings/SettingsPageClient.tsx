@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, LogOut, Plus } from 'lucide-react';
+import { ConnectedAppsSection } from './ConnectedAppsSection';
 import { ExpensePresetsSection } from './ExpensePresetsSection';
 import { MigrationHealthPanel } from './MigrationHealthPanel';
 import { OwnerTelegramSection } from './OwnerTelegramSection';
@@ -399,6 +400,9 @@ export function SettingsPageClient() {
 
       {/* The owner bot is linked per person, not per club. */}
       <OwnerTelegramSection />
+
+      {/* AI apps are connected per person too, and reach each club as far as the person does. */}
+      <ConnectedAppsSection />
 
       <SettingsSection title={selectedClub?.name ?? t('tabClub')}>
         <Card padding="none" className="divide-y divide-gray-100 overflow-hidden">
