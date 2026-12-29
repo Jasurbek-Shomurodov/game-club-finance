@@ -5283,10 +5283,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.claim_activity_notices(uuid,integer)"
-      },
-      {
-        "kind": "function",
         "signature": "public.release_activity_notices(uuid,bigint[])"
       },
       {
@@ -7903,10 +7899,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.restrict_agent_tokens()"
-      },
-      {
-        "kind": "function",
         "signature": "public.agent_token_is_read_only()"
       },
       {
@@ -8012,5 +8004,28 @@
   {
     "file": "257_algoritm_google_maps_url.sql",
     "probes": []
+  },
+  {
+    "file": "258_agent_bar_purchases.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.claim_activity_notices(uuid,integer)",
+        "md5": "af32b4e4cc611f0fea60fc32ceffeedc"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.restrict_agent_tokens()",
+        "md5": "d95f253e482748fd2af72908a8b62045"
+      },
+      {
+        "kind": "function",
+        "signature": "public.prepare_stock_purchases(uuid,uuid[],uuid[])"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_stock_purchases(uuid,uuid,date,jsonb,text,text,boolean)"
+      }
+    ]
   }
 ]

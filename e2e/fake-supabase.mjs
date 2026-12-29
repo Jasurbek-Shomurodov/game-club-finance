@@ -320,24 +320,25 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
     if (preRequest) await tx.query(`SELECT ${preRequest.split('.').map(identifier).join('.')}()`);
   }
 
-  /** Runs `work` in a transaction as the caller the JWT claims describe, the way PostgREST does. */
-  async function asClaims(claims, headers, work) {
+  /** Runs `work` in a transaction as the caller the JWT claims describe, the way PostgREST does. `at` is the request's
+   * method and path as PostgREST sees them, behind the gateway that takes /rest/v1 off; seeding has neither. */
+  async function asClaims(claims, headers, work, at = {}) {
     const role = claims?.role ?? 'anon';
     return serial(() => database.transaction(async tx => {
-      await tx.query(`SELECT set_config('request.jwt.claims',$1,true), set_config('request.jwt.claim.sub',$2,true), set_config('request.headers',$3,true)`,
-        [JSON.stringify(claims ?? { role: 'anon' }), claims?.sub ?? '', JSON.stringify(Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), String(value)])))]);
+      await tx.query(`SELECT set_config('request.jwt.claims',$1,true), set_config('request.jwt.claim.sub',$2,true), set_config('request.headers',$3,true), set_config('request.method',$4,true), set_config('request.path',$5,true)`,
+        [JSON.stringify(claims ?? { role: 'anon' }), claims?.sub ?? '', JSON.stringify(Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), String(value)]))), at.method ?? '', at.path ?? '']);
       await tx.exec(`SET LOCAL ROLE ${role}`);
       await runPreRequest(tx);
       return work(tx, role);
     }));
   }
 
-  async function asCaller(headers, work) {
+  async function asCaller(headers, work, at) {
     const bearer = headers.authorization?.replace(/^Bearer /i, '');
     // supabase-js sends the anon key as the bearer while signed out.
     const claims = bearer === serviceKey || headers.apikey === serviceKey ? { role: 'service_role' } : bearer && bearer !== anonKey ? verify(bearer) : null;
     if (bearer && bearer !== anonKey && !claims) throw httpError(401, 'PGRST301', 'JWT expired or invalid');
-    return asClaims(claims, headers, work);
+    return asClaims(claims, headers, work, at);
   }
 
   async function auth(path, search, method, headers, body) {
@@ -398,6 +399,7 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
     try {
       const body = text ? JSON.parse(text) : null;
       const headers = Object.fromEntries(Object.entries(req.headers).map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : value]));
+      const at = { method: req.method, path: url.pathname.replace(/^\/rest\/v1(?=\/)/, '') };
       if (url.pathname === '/__snapshot' && req.method === 'POST') { snapshot = await serial(() => database.dumpDataDir('none')); reply = { status: 204, body: null }; }
       else if (url.pathname === '/__reset' && req.method === 'POST') {
         if (!snapshot) throw httpError(409, 'E2E', 'No snapshot was taken.');
@@ -412,10 +414,10 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
       else if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const name = url.pathname.slice('/rest/v1/rpc/'.length);
         const args = req.method === 'GET' ? Object.fromEntries(url.searchParams) : (body ?? {});
-        reply = await asCaller(headers, tx => rpc(tx, schema, name, args)).catch(error => failure(error, headers.authorization && !headers.authorization.endsWith(anonKey) ? 'authenticated' : 'anon'));
+        reply = await asCaller(headers, tx => rpc(tx, schema, name, args), at).catch(error => failure(error, headers.authorization && !headers.authorization.endsWith(anonKey) ? 'authenticated' : 'anon'));
       } else if (url.pathname.startsWith('/rest/v1/')) {
         const table = url.pathname.slice('/rest/v1/'.length);
-        reply = await asCaller(headers, tx => rest(tx, schema, { method: req.method, table, search: url.searchParams, body, prefer: headers.prefer ?? '', headers }))
+        reply = await asCaller(headers, tx => rest(tx, schema, { method: req.method, table, search: url.searchParams, body, prefer: headers.prefer ?? '', headers }), at)
           .catch(error => failure(error, headers.authorization && !headers.authorization.endsWith(anonKey) ? 'authenticated' : 'anon'));
       } else reply = { status: 404, body: { message: `The test server does not offer ${req.method} ${url.pathname}` } };
     } catch (error) { reply = failure(error, 'anon'); }

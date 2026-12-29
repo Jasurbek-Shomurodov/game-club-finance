@@ -7,6 +7,8 @@ import {
   fetchActiveCatalogProducts,
   fetchCountsBefore,
   fetchInactiveStockProducts,
+  fetchDayPurchaseLines,
+  fetchProductsClosedOn,
   fetchPurchaseFilterProducts,
   fetchPurchasePage,
   fetchPurchaseSpendingRows,
@@ -108,6 +110,16 @@ export function loadPurchaseFilterProducts(db: InventoryDb, clubId: string) {
 /** Every purchase in the scope with what its cost needs (Stock Purchase's spending summary). Gives `{ data, error }`. */
 export function loadPurchaseSpendingRows(db: InventoryDb, clubId: string, scope: PurchaseScope) {
   return fetchPurchaseSpendingRows(db, clubId, scope);
+}
+
+/** What was bought of these products on a day: how the MCP server's purchase preview notices one recorded twice. */
+export function loadDayPurchaseLines(db: InventoryDb, clubId: string, date: string, productIds: readonly string[]) {
+  return fetchDayPurchaseLines(db, clubId, date, productIds);
+}
+
+/** The products a saved stock count closes a day to (the MCP server's purchase preview). */
+export function loadProductsClosedOn(db: InventoryDb, clubId: string, date: string, businessDate: string, productIds: readonly string[]) {
+  return fetchProductsClosedOn(db, clubId, date, businessDate, productIds);
 }
 
 /** One page of Stock Purchase's history in the scope, newest recorded first, with the scope's count. Gives `{ data, error, count }`. */

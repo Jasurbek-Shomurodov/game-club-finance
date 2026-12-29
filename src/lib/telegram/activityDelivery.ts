@@ -5,15 +5,19 @@ import {
   buildActivityNotices,
   type ActivityAuditRow,
   type ActivityLookups,
+  type ActivityNotice,
   type ShortageLookup,
 } from './activityNotification';
+import { renderBarDeliveryPng } from './barDeliveryImage';
+import { branchLabel } from './branchLabel';
 import { ownerChatId, targetChatId } from './clubChat';
-import { sendTelegramMessage, TelegramSendError } from './sendDailyFinanceReport';
+import { isTelegramImageRejection, sendTelegramMessage, sendTelegramPhoto, TelegramSendError } from './sendDailyFinanceReport';
 
 /**
  * Sends a club's pending activity notices (migration 183): claims the rows
  * through the service-only `claim_activity_notices`, reads the names they
- * mention, and posts one message per change, oldest first. Best effort: a
+ * mention, and posts one message per change, oldest first; a bar delivery of
+ * several products (258) is one image. Best effort: a
  * failure is logged and never thrown, so the save, the request or the report
  * that triggered the delivery never fails because of Telegram.
  *
@@ -113,6 +117,39 @@ export async function loadActivityLookups(supabase: Reader, clubId: string, rows
   };
 }
 
+/**
+ * Sends one notice: its text, or a bar delivery's image with the text as its
+ * caption. An image that cannot be drawn, or that Telegram refuses as an image
+ * (nothing was posted then), becomes one text with every product. Any other
+ * failure is thrown, so an image Telegram may have taken is never followed by
+ * the text.
+ */
+async function sendNotice(
+  { text, image, logIds }: ActivityNotice,
+  { clubId, ...options }: { clubId: string; botToken: string; chatId: string; deadlineAt?: number; now?: () => number },
+): Promise<void> {
+  if (!image) {
+    await sendTelegramMessage({ ...options, text });
+    return;
+  }
+  const png = await branchLabel(clubId, '[telegram/activity]')
+    .then((clubLabel) => renderBarDeliveryPng({ ...image.delivery, clubLabel }))
+    .catch((error: unknown) => {
+      console.error('[telegram/activity] delivery image unavailable; using text', { clubId, logIds, error: errorMessage(error) });
+      return null;
+    });
+  if (png) {
+    try {
+      await sendTelegramPhoto({ ...options, imagePng: png, imageFileName: `bar-purchase-${image.delivery.date}.png`, caption: text });
+      return;
+    } catch (error) {
+      if (!isTelegramImageRejection(error)) throw error;
+      console.error('[telegram/activity] delivery image refused; using text', { clubId, logIds, error: errorMessage(error) });
+    }
+  }
+  await sendTelegramMessage({ ...options, text: image.text });
+}
+
 /** Telegram certainly did not post the message, so sending it again cannot duplicate it. */
 const notDelivered = (error: unknown) => error instanceof TelegramSendError && error.retryable && !error.requiresManualReview;
 
@@ -167,7 +204,7 @@ export async function deliverActivityNotices(
             continue;
           }
           try {
-            await sendTelegramMessage({ botToken, chatId, text: notice.text, deadlineAt, now });
+            await sendNotice(notice, { clubId, botToken, chatId, deadlineAt, now });
             result.sent += 1;
             settle(notice.logIds);
           } catch (sendError) {

@@ -5,7 +5,7 @@ import { refuseAgentSessions } from './agentToken';
 /**
  * The signed-in member's client, the one place every page and API route gets
  * it from. An outside agent's token in the session cookie counts as signed
- * out (`refuseAgentSessions`): agents only read, through /api/mcp.
+ * out (`refuseAgentSessions`): agents only go through /api/mcp.
  */
 export async function createClient() {
   const cookieStore = await cookies();

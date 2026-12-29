@@ -4,7 +4,7 @@ export const MAX_RANGE_DAYS = 366;
 export const MAX_TREND_MONTHS = 24;
 
 /** A real `YYYY-MM-DD` calendar date (the shared rule, `isoDateParam`). */
-function isRealIsoDate(value: string): boolean {
+export function isRealIsoDate(value: string): boolean {
   return isoDateParam(value) !== null;
 }
 

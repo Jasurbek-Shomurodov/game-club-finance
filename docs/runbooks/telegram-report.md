@@ -365,10 +365,11 @@ shortage) are announced one message per change:
 ```text
 database trigger -> entry_audit_logs row, notice_pending = true (183)
   -> announceActivity(clubId) after the page's save -> POST /api/activity (any member)
-     or deliverActivityNotices() in a server route's after()
+     or deliverActivityNotices() in a server route's after() (/api/mcp after a purchase)
   -> claim_activity_notices (service role; each row once, oldest first)
   -> names (profiles, products, employees, debts, shortages)
   -> src/lib/telegram/activityNotification.ts -> sendTelegramMessage
+     (a bar delivery of several products: barDeliveryImage.ts -> sendTelegramPhoto)
 ```
 
 - Capture is in the database, so the message reports what was saved, whichever
@@ -393,6 +394,15 @@ database trigger -> entry_audit_logs row, notice_pending = true (183)
   one when Telegram certainly did not take it (rate limit, server error, no time
   left), go back to pending (`release_activity_notices`). A message whose fate
   is unknown is logged (`[telegram/activity] notice failed`) and never resent.
+- A bar delivery saved as one (`record_stock_purchases`, 258: purchases with the
+  same time, author, day and source) is one image in the daily report's style with
+  every product, up to 40, and a caption; one purchase alone keeps its text. The
+  claim hands its rows out together, past the round's limit, along with the count
+  changes they made on an already counted open day, which have no notice. When the image cannot
+  be drawn, or Telegram refuses it as an image, one text lists every product
+  instead; after any other failure the rules above hold, so it is never told twice.
+  The routes that send it, `/api/activity` and `/api/mcp`, carry the fonts and
+  libvips in `vercel.json` as the report's routes do.
 - A page call sends one round of up to 10 notices, every send finished within
   45 s of the request (the route's `maxDuration` is 60 s); the rest waits. One
   "withdraw all" (142) of several methods and the bar is one message.

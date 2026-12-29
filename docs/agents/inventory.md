@@ -90,6 +90,7 @@ Browser code must use these RPCs:
 | Operation | RPC |
 |---|---|
 | Record a purchase and update stock/cost | `record_stock_purchase` |
+| Record a delivery of several products, all or nothing | `record_stock_purchases` |
 | Delete a purchase and repair affected state | `delete_stock_purchase` |
 | Save closing counts and validate/cascade history | `save_closing_stock_counts` |
 
@@ -117,6 +118,12 @@ never overspent" in `domain-finance.md`), so the day's closing stock is saved fi
 when its sales are to pay for the delivery. The 120 signature now
 calls it with `false`. `recordStockPurchase` sends the new argument only for such
 a purchase and never retries it through an older signature.
+
+`record_stock_purchases` (migration 258) records up to 40 purchases of one day and
+source in one transaction by calling the 10-argument overload for each line, so its
+rules are the same. The MCP server uses it (`recordStockPurchases`,
+`docs/modules/mcp.md`); the page still records one product at a time. The rows share
+`created_at`, by which Telegram tells them as one delivery.
 
 Do not split an RPC into separate inserts/updates. The functions lock and
 validate related rows so concurrent writes cannot leave partial ledger state.

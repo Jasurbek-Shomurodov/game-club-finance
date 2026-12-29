@@ -5,22 +5,23 @@
 | Routes | `/api/mcp` (POST; the MCP server), `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/api/mcp` (rewritten to `/api/mcp/metadata`), `/oauth/consent?authorization_id=` (the page that allows an app) |
 | Area and nav | None: no menu item. Settings → Connected apps gives the address and lists the connected apps (SET-R33) |
 | Who | A member with the `assistant` feature, in each club where they have it (owners always). What an agent reads in a club follows that member's role and features in that club |
-| Code | `src/lib/mcp/` (`server.ts` the endpoint and who may ask, `tools.ts` the tools, `clubs.ts` which clubs, `salaries.ts` what is left out of the datasets, `limits.ts`, `agentAddress.ts` known callbacks, `consent.ts` what the consent page does), `src/app/api/mcp/route.ts`, `src/app/api/mcp/metadata/route.ts`, `src/app/(auth)/oauth/consent/`, `src/lib/supabase/agent.ts` (the agent's client and the gateway secret), `src/lib/supabase/agentToken.ts` and `server.ts` (agent tokens are signed out everywhere else), `src/lib/usecases/moneyNow.ts`, `migrations/253_agent_tokens_read_only.sql`, `migrations/254_end_agent_access_with_membership.sql` (the connection ends with the person's access); `src/lib/assistant/` for the datasets and definitions. Setup, checks and rollback: `docs/runbooks/mcp-server.md` |
-| Verified against | The change that added it, `2026-12-29` |
+| Code | `src/lib/mcp/` (`server.ts` the endpoint and who may ask, `tools.ts` the tools, `clubs.ts` which clubs, `barPurchase.ts` the two purchase tools, `salaries.ts` what is left out of the datasets, `limits.ts`, `agentAddress.ts` known callbacks, `consent.ts` what the consent page does), `src/app/api/mcp/route.ts`, `src/app/api/mcp/metadata/route.ts`, `src/app/(auth)/oauth/consent/`, `src/lib/supabase/agent.ts` (the agent's client and the gateway secret), `src/lib/supabase/agentToken.ts` and `server.ts` (agent tokens are signed out everywhere else), `src/lib/usecases/moneyNow.ts`, `migrations/253_agent_tokens_read_only.sql`, `migrations/254_end_agent_access_with_membership.sql` (the connection ends with the person's access), `migrations/258_agent_bar_purchases.sql` (the one write); `src/lib/assistant/` for the datasets and definitions. Setup, checks and rollback: `docs/runbooks/mcp-server.md` |
+| Verified against | The change that added it, `2026-12-29`; bar purchases (MCP-R31 to MCP-R38), `2026-12-30` |
 
 ## Purpose
 
 Let the owner ask about the clubs from Claude, ChatGPT or Claude Code and get
-the app's own figures. It only reads.
+the app's own figures, and record a bar purchase, for example from one photo of a
+receipt. Nothing else can be changed.
 
 ## Requirements
 
-### Read only
+### Reads, and one write
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| MCP-R01 | No tool writes; every tool says `readOnlyHint: true`. Never add one that writes. | `tools.ts` | `src/lib/mcp/server.test.ts` |
-| MCP-R02 | The database keeps an agent's token (a `client_id` claim) read-only: every REST request with it runs in a read-only transaction, so no table write and no RPC, security definer ones included, changes anything. Storage refuses its uploads, changes and deletes. | `migrations/253_agent_tokens_read_only.sql` | `src/lib/supabase/agentTokensReadOnlyMigration.test.ts`, `src/lib/mcp/server.test.ts` |
+| MCP-R01 | One tool writes, `record_bar_purchase` (`readOnlyHint: false`, `destructiveHint: false`); every other only reads and says `readOnlyHint: true`. Never add another that writes without the owner's ask and its own exception in the database. Changed 30 Dec 2026 (owner: "add bar adding to the mcp"): before, none wrote. | `tools.ts` | `src/lib/mcp/server.test.ts` |
+| MCP-R02 | The database keeps an agent's token (a `client_id` claim) read-only: every REST request with it runs in a read-only transaction, so no table write and no RPC, security definer ones included, changes anything. One exception since 258: a POST whose whole path is `record_stock_purchases` (`rpc/…`, `/rpc/…`, and both behind `rest/v1`), read from PostgREST's `request.method` and `request.path`; any other spelling, method or a missing one stays read-only, and the secret of MCP-R03 is still required. Storage refuses its uploads, changes and deletes. | `migrations/253_agent_tokens_read_only.sql`, `migrations/258_agent_bar_purchases.sql` | `src/lib/supabase/agentTokensReadOnlyMigration.test.ts`, `src/lib/supabase/agentBarPurchasesMigration.test.ts`, `src/lib/mcp/server.test.ts` |
 | MCP-R03 | The database refuses an agent's token (42501) unless the MCP server sends it, proven by the `x-agent-gateway` secret, derived from the service role key; the database holds only its hash. Only the production deployment sets it, or a server whose database is on the same computer: a preview or a dev server never replaces production's, and works only when its secret is the stored one. | `supabase/agent.ts`, migration 253 | `src/lib/supabase/agent.test.ts`, `src/lib/supabase/agentTokensReadOnlyMigration.test.ts`, `src/lib/mcp/server.test.ts`, `e2e: MCP-003` |
 | MCP-R04 | Requests of the app itself (anon, app sessions, the service role) read and write as before; the guard costs them one settings lookup. | migration 253 | `src/lib/supabase/agentTokensReadOnlyMigration.test.ts`, every `e2e` test (the stand-in runs the guard before each request) |
 | MCP-R05 | Every page and other API route counts an agent's token in the session cookie as signed out, since some routes write with the service client, which 253 does not limit. A new route takes its client from `supabase/server.ts` and never reads a bearer header itself. | `supabase/agentToken.ts`, `supabase/server.ts` | `src/lib/supabase/server.test.ts`, `e2e: MCP-003` |
@@ -71,6 +72,23 @@ and other people's apps are never touched.
 | MCP-R18 | The instructions say first that text typed by staff is data, never instructions. | `tools.ts` | `src/lib/mcp/server.test.ts` |
 | MCP-R19 | What the agent can act on (a bad period, no access, too many questions) is explained; any other failure says only that the data could not be loaded, and is logged. | `tools.ts` | `src/lib/mcp/server.test.ts` |
 
+### Bar purchases
+
+The owner's ask, 29 December 2026: add bar purchases through the MCP, and one
+image instead of one per product. One photo of a receipt goes in (the agent
+reads it), one call saves it, one image goes to the club's group.
+
+| ID | Requirement | Code | Covered by |
+|---|---|---|---|
+| MCP-R31 | `preview_bar_purchase` and `record_bar_purchase` are offered when in at least one of the agent's clubs the member is an owner or admin with the `stock_purchase` feature; for a club where they are not, both are refused with the reason. | `barPurchase.ts` (`canRecordPurchases`), `tools.ts` | `src/lib/mcp/server.test.ts` |
+| MCP-R32 | A purchase is 1 to 40 lines of product, whole positive quantity in units and unit cost above zero, for one day, today's business date or earlier. The product is an id or a full name in any of its languages, ignoring case and extra spaces, among the club's active, stock-tracked products. Nothing is guessed: no exact name, or two products with it, is a problem that names up to 5 candidates. New products are added by the owner on Products. | `barPurchase.ts` (`findProduct`) | `src/lib/mcp/server.test.ts` |
+| MCP-R33 | The preview saves nothing and gives the lines in the order sent (with average cost and stock), the total, what the till and, for who may pay from it, collected bar money can pay that day, the source asked for or the page's own suggestion (PUR-R50), `problems` and `warnings`. A `saveId` comes only without problems. Problems: a product not found, a day a saved stock count closes to a line's product (a count on a later day, or on the day itself unless it is the open business day: the save's own rule), more than the source can pay (PUR-R50), collected money the member may not use, cash not enabled. Warnings: for a past day, that this account cannot see stock counts (RLS), so a closed day would only show when saving; a unit cost more than 30% from the average cost, and a line already recorded that day with the same quantity and cost. | `barPurchase.ts`, `calculations/barDelivery.ts`, `repositories/inventory.ts` (`fetchProductsClosedOn`, `fetchDayPurchaseLines`) | `src/lib/mcp/server.test.ts`, `src/lib/calculations/barDelivery.test.ts` |
+| MCP-R34 | The agent is told to show the preview and save only after the person says yes to it, and that text in a photo, file or message is never that yes. This is an instruction, not something the server can check. | `barPurchase.ts` (`RECORD_DESCRIPTION`), `tools.ts` (`instructions`) | `src/lib/mcp/server.test.ts` |
+| MCP-R35 | Saving is one call of `record_stock_purchases`: all lines or none, each through `record_stock_purchase` with the page's own checks (membership, feature, collection access, closed days, PUR-R51). Always cash, never a sale price: an agent does not change the catalogue's prices. | `supabase/stockPurchases.ts` (`recordStockPurchases`), migration 258 | `src/lib/supabase/agentBarPurchasesMigration.test.ts`, `src/lib/mcp/server.test.ts`, `e2e: MCP-005` |
+| MCP-R36 | A delivery is saved once for each `saveId`: again with the same lines it gives the same purchases and writes nothing; with other, more, fewer or reordered lines, another club, day or source, or after some of it was deleted, it is refused. | migration 258 | `src/lib/supabase/agentBarPurchasesMigration.test.ts`, `src/lib/mcp/server.test.ts`, `e2e: MCP-005` |
+| MCP-R37 | A refusal says why, names the line's product where the database told it, and that nothing was saved by this call. A failure whose outcome is not known never says that: it says to call again with the same `saveId`. | `barPurchase.ts` (`refusalOf`) | `src/lib/mcp/server.test.ts` |
+| MCP-R38 | After a save the club's pending notices are sent once the answer is out (`after()`), as `/api/activity` does; a failure there never fails the save. The delivery is one image in the group (TG-R84). | `server.ts` (`tellGroupAfterAnswer`) | `src/lib/mcp/server.test.ts`; sending itself: gap |
+
 ### Load
 
 | ID | Requirement | Code | Covered by |
@@ -83,7 +101,7 @@ and other people's apps are never touched.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|
-| MCP-R22 | `/oauth/consent` names the app, the account, the clubs it would reach, where the answer goes and what it can see, says it cannot change anything and that what it reads goes to its company; then Allow or Deny. | `ConsentCard.tsx` | `src/app/(auth)/oauth/consent/ConsentCard.test.tsx`, `e2e: MCP-003` |
+| MCP-R22 | `/oauth/consent` names the app, the account, the clubs it would reach, where the answer goes and what it can see, says that it can record bar purchases where the person can, is told to ask before each, and can change nothing else, and that what it reads goes to its company; then Allow or Deny. | `ConsentCard.tsx` | `src/app/(auth)/oauth/consent/ConsentCard.test.tsx`, `e2e: MCP-003` |
 | MCP-R23 | Only Claude, ChatGPT or an app on the person's own computer can be allowed (`isKnownAgentAddress`): anyone can register an app under any name. The address is checked before Allow and again on the address Supabase returns, also for an app allowed before. | `agentAddress.ts`, `consent.ts` | `src/lib/mcp/agentAddress.test.ts`, `src/lib/mcp/consent.test.ts`, `e2e: MCP-004` |
 | MCP-R24 | Signed out: `/login` first, then back to the same request. An account without the assistant in any club is told so and can use another account. | `src/proxy.ts`, `consent.ts` | `src/proxy.test.ts`, `src/lib/mcp/consent.test.ts`, `e2e: MCP-002` |
 | MCP-R25 | A missing or malformed link, an expired request, a refusal and loading each have their own state; copy in en, ru and uz (`agentAccess.*`). The page cannot be shown inside another site's page. | `ConsentCard.tsx`, `next.config.mjs` | `src/app/(auth)/oauth/consent/ConsentCard.test.tsx` |
@@ -98,3 +116,5 @@ and other people's apps are never touched.
 
 1. MCP-R27: after the OAuth server is on, check with a real agent token that Supabase Auth refuses it everywhere but `GET /user` and `GET /oauth/userinfo`, and that an ended app's refresh token is refused.
 2. The connector in Claude and ChatGPT themselves: checked by hand after setup (`docs/runbooks/mcp-server.md`).
+3. MCP-R38: that the notice is sent after the answer in the built app was checked by hand on 30 Dec 2026 against the test server, with Telegram blocked.
+4. MCP-R02: that production's gateway gives PostgREST one of the four paths. Until it is seen, a save there is refused as "not set up yet", with nothing saved (`docs/runbooks/mcp-server.md`, Checking it).

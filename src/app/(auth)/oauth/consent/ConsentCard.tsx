@@ -71,7 +71,7 @@ export function ConsentCard({ state, busy, onDecide, onRetry, onOtherAccount }: 
       <p className="mt-3 break-words text-sm font-medium text-gray-950">{t('asks', { name: agentName || t('unnamed') })}</p>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-6 text-gray-600">
         <li>{t('canSee')}</li>
-        <li>{t('cannotChange')}</li>
+        <li>{t('canChange')}</li>
         <li>{t('salaries')}</li>
         <li>{t('goesTo')}</li>
       </ul>

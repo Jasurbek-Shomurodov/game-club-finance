@@ -78,7 +78,8 @@ import { oldBuildDailyFinanceReportInput } from './__tests__/oldDailyFinanceRepo
  */
 
 const rendered: DailyFinanceReportInput[] = [];
-vi.mock('@/lib/telegram/dailyFinanceReportImage', () => ({
+vi.mock('@/lib/telegram/dailyFinanceReportImage', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/telegram/dailyFinanceReportImage')>(),
   renderDailyFinanceReportPng: vi.fn(async (input: DailyFinanceReportInput) => {
     rendered.push(input);
     return null;

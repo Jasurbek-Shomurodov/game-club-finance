@@ -420,6 +420,70 @@ describe('owner money', () => {
   });
 });
 
+describe('a bar delivery saved as one (258)', () => {
+  const at = '2026-12-29T10:00:00.123456+00:00';
+  const bought = (id: string, productId: string, quantity: number, cost: number, more: Record<string, unknown> = {}) => ({
+    id, product_id: productId, quantity, cost_price: cost, payment_method: 'cash', date: '2026-12-29', comment: 'Поставка', created_at: at, paid_from_collected: false, ...more,
+  });
+  const insert = (row: Record<string, unknown>, options: Parameters<typeof log>[4] = {}) => log('stock_purchases', 'insert', null, row, options);
+
+  it('tells its purchases as one image with a caption, and a text that lists every product', () => {
+    const rows = [insert(bought('b1', 'prod-2', 12, 7000)), insert(bought('b2', 'prod-1', 24, 8500.5)), insert(bought('b3', 'prod-1', 1, 8000))];
+    const notice = one(...rows);
+    expect(notice.logIds).toEqual(rows.map((row) => row.id));
+    expect(notice.chat).toBe('club');
+    const facts = '🧾 2 товара · 37 шт.\n💵 Наличные · Касса бара\n📅 29 декабря\n👤 Jasur: Поставка';
+    expect(notice.text).toBe(`📦 Закупка бара: 296 012 UZS\n${facts}`);
+    expect(notice.image?.text).toBe([
+      '📦 Закупка бара: 296 012 UZS',
+      '🔹 Cola: 24 шт. × 8 500,5 UZS = 204 012 UZS',
+      '🔹 Cola: 1 шт. × 8 000 UZS = 8 000 UZS',
+      '🔹 Pepsi: 12 шт. × 7 000 UZS = 84 000 UZS',
+      facts,
+    ].join('\n'));
+    expect(notice.image?.delivery).toMatchObject({ date: '2026-12-29', paymentMethod: 'cash', fromCollected: false });
+    expect(notice.image?.delivery.lines.map((line) => line.name)).toEqual(['Cola', 'Cola', 'Pepsi']);
+  });
+
+  it('names collected bar money, and lists 40 long names within one Telegram message', () => {
+    const long = 'Очень длинное название товара бара, которое не помещается '.repeat(2);
+    const many = buildActivityNotices(
+      Array.from({ length: 40 }, (_, n) => insert(bought(`m${n}`, 'prod-long', 1000 + n, 123_456, { paid_from_collected: true, comment: 'Я'.repeat(250) }))),
+      { ...lookups, products: new Map([['prod-long', long]]) },
+    );
+    expect(many).toHaveLength(1);
+    expect(many[0].text).toContain('💵 Наличные · Собранные деньги бара');
+    expect(many[0].text.length).toBeLessThan(1024);
+    expect(many[0].image!.text.match(/🔹/g)).toHaveLength(40);
+    expect(many[0].image!.text.length).toBeLessThan(4096);
+  });
+
+  it('keeps one purchase as it was, and purchases of another moment, person, day or source apart', () => {
+    expect(one(insert(bought('b1', 'prod-1', 2, 8000)))).toMatchObject({ text: '📦 Закупка бара: 16 000 UZS\nCola · 2 шт. × 8 000 UZS · Наличные · 29 декабря\nJasur: Поставка' });
+    expect(one(insert(bought('b1', 'prod-1', 2, 8000))).image).toBeUndefined();
+    const other = [
+      insert(bought('b2', 'prod-2', 1, 1, { created_at: '2026-12-29T10:00:01+00:00' })),
+      insert(bought('b3', 'prod-2', 1, 1), { by: ADMIN }),
+      insert(bought('b4', 'prod-2', 1, 1, { date: '2026-12-28' })),
+      insert(bought('b5', 'prod-2', 1, 1, { paid_from_collected: true })),
+    ];
+    const notices = buildActivityNotices([insert(bought('b1', 'prod-1', 2, 8000)), ...other], lookups);
+    expect(notices).toHaveLength(5);
+    expect(notices.every((notice) => notice.image === undefined)).toBe(true);
+  });
+
+  it('tells a later correction or removal of one of its products by itself, and joins a correction to a purchase alone as before', () => {
+    const [first, second] = [bought('b1', 'prod-1', 2, 8000), bought('b2', 'prod-2', 3, 7000)];
+    const notices = buildActivityNotices([
+      insert(first), insert(second),
+      log('stock_purchases', 'update', first, { ...first, quantity: 1 }),
+      log('stock_purchases', 'delete', second, null),
+    ], lookups);
+    expect(notices.map((notice) => notice.text.split('\n')[0])).toEqual(['📦 Закупка бара: 37 000 UZS', '✏️ Изменена закупка бара: 8 000 UZS', '🗑 Удалена закупка бара: 21 000 UZS']);
+    expect(text(insert(first), log('stock_purchases', 'update', first, { ...first, quantity: 1 }))).toEqual([expect.stringMatching(/^📦 Закупка бара: 8 000 UZS/)]);
+  });
+});
+
 describe('purchases, debts, collected money', () => {
   const purchase = { id: 'pu1', product_id: 'prod-1', quantity: 24, cost_price: 8500.5, payment_method: 'cash', date: '2026-11-24', comment: null };
 

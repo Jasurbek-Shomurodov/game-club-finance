@@ -2,23 +2,27 @@ import 'server-only';
 
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { after } from 'next/server';
 import { normalizeHost, readPublicSiteConfig } from '@/lib/publicSite';
 import { agentTokenIsReadOnly, createAgentClient, registerAgentGateway } from '@/lib/supabase/agent';
 import { agentClientId } from '@/lib/supabase/agentToken';
 import { loadUserMemberships } from '@/lib/supabase/memberships';
+import { createServiceClient } from '@/lib/supabase/service';
+import { deliverActivityNotices } from '@/lib/telegram/activityDelivery';
 import { agentClubs } from './clubs';
 import { createAgentLimits, createRequestLimit, type AgentLimits, type MinuteCounter } from './limits';
 import { buildMcpServer, type AgentContext } from './tools';
 
 /**
- * The read-only MCP server outside AI agents connect to at /api/mcp
- * (docs/modules/mcp.md). An agent signs in through Supabase's OAuth server and
- * /oauth/consent; every read then runs with that member's own token, so RLS and
- * the RPCs' checks apply. Three things keep it read-only:
- *   1. no tool writes;
+ * The MCP server outside AI agents connect to at /api/mcp (docs/modules/mcp.md).
+ * An agent signs in through Supabase's OAuth server and /oauth/consent; every
+ * request then runs with that member's own token, so RLS and the RPCs' checks
+ * apply. It reads, and records bar purchases. Three things keep it to that:
+ *   1. one tool writes, `record_bar_purchase` (barPurchase.ts);
  *   2. every other route counts an agent's token as signed out (`refuseAgentSessions`);
- *   3. migration 253 makes every database request with such a token read-only and
- *      refuses it unless this server sends it; nothing is served without that guard.
+ *   3. the database (253, 258) makes every request with such a token read-only except
+ *      the one RPC that records a delivery, and refuses it unless this server sends
+ *      it; nothing is served without that guard.
  */
 
 const MAX_BODY_BYTES = 65_536;
@@ -53,7 +57,7 @@ export function protectedResourceMetadata(request: Request): Response {
   if (!origin) return notConfigured();
   return json(200, {
     resource: `${origin}/api/mcp`,
-    resource_name: 'Game Club Finance (read only)',
+    resource_name: 'Game Club Finance',
     authorization_servers: [`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1`],
     scopes_supported: ['email'],
     bearer_methods_supported: ['header'],
@@ -97,8 +101,24 @@ async function readMessage(request: Request): Promise<{ message: unknown } | Res
 const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? error));
 
+// As /api/activity: one small round, done well before the route's maxDuration of 60 s, the save included.
+const NOTICE_BATCH = 10;
+const NOTICE_BUDGET_MS = 40_000;
+
+/** Has the club's pending notices, the purchase just saved among them, sent after the answer; a failure is only logged. */
+function tellGroupAfterAnswer(clubId: string): void {
+  const deadlineAt = Date.now() + NOTICE_BUDGET_MS;
+  after(async () => {
+    try {
+      await deliverActivityNotices(createServiceClient(), clubId, { batchSize: NOTICE_BATCH, maxBatches: 1, deadlineAt });
+    } catch (error) {
+      console.error('[mcp] purchase notice failed', { clubId, message: messageOf(error) });
+    }
+  });
+}
+
 export interface McpDependencies {
-  /** The client that reads with the agent's token (`createAgentClient`). */
+  /** The client that asks with the agent's token (`createAgentClient`). */
   clientFor?: (token: string) => SupabaseClient;
   /** Tells the database this server's secret (`registerAgentGateway`). */
   register?: () => Promise<void>;
@@ -106,6 +126,8 @@ export interface McpDependencies {
   limits?: AgentLimits;
   /** Every request, whatever it asks. */
   requests?: MinuteCounter;
+  /** Has a club's Telegram notices sent after the answer, once a purchase was saved. */
+  tellGroup?: (clubId: string) => void;
 }
 
 /** Dependencies are replaceable for tests. */
@@ -114,6 +136,7 @@ export function createMcpEndpoint({
   register = registerAgentGateway,
   limits = createAgentLimits(),
   requests = createRequestLimit(),
+  tellGroup = tellGroupAfterAnswer,
 }: McpDependencies = {}) {
   // Once per server instance; a failure is tried again on the next request.
   let registered: Promise<void> | null = null;
@@ -139,7 +162,7 @@ export function createMcpEndpoint({
   }
 
   /**
-   * Who is asking and what they may read, asked again on every request and
+   * Who is asking and what they may do, asked again on every request and
    * never kept: a disconnected agent, a removed membership or a page taken
    * away stops at once. Null: not signed in.
    */
@@ -179,7 +202,7 @@ export function createMcpEndpoint({
       if (body instanceof Response) return body;
       const context = await authorize(token);
       if (!context) return unauthorized(origin);
-      const handler = createMcpHandler(() => buildMcpServer(context, limits), { maxSubscriptions: 0 });
+      const handler = createMcpHandler(() => buildMcpServer(context, limits, tellGroup), { maxSubscriptions: 0 });
       const response = await handler.fetch(request, { parsedBody: body.message });
       const headers = new Headers(response.headers);
       headers.set('Cache-Control', NO_STORE['Cache-Control']);

@@ -1,6 +1,7 @@
 /**
  * Classifies errors raised by the inventory RPCs (`save_closing_stock_counts`,
- * `record_stock_write_off`, `record_stock_purchase`, `delete_stock_purchase`)
+ * `record_stock_write_off`, `record_stock_purchase`, `record_stock_purchases`,
+ * `delete_stock_purchase`)
  * so pages can show a translated message instead of a raw database string.
  */
 export type StockWriteErrorKind =

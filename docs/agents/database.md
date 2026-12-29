@@ -96,14 +96,16 @@ deletes the auth user only after it returns `rejected`. Open requests are still
 visible to every club owner until requests are targeted at a club.
 `clubScopedTeamAccess.test.ts` runs 014/031/072/074 in local PostgreSQL.
 
-## Outside agents' tokens (migration 253)
+## Outside agents' tokens (migrations 253, 258)
 
 An AI app connected to the MCP server (`docs/modules/mcp.md`) holds an access
 token of the member with a `client_id` claim. PostgREST runs
 `public.restrict_agent_tokens()` before every REST request of the app
 (`pgrst.db_pre_request` of the role `authenticator`): for such a token it makes
 the transaction read-only and refuses it (42501) without the MCP server's
-secret; every other request pays one settings lookup. Only one pre-request
+secret; every other request pays one settings lookup. Since 258 one request of an
+agent is not made read-only: a POST whose whole `request.path` is
+`record_stock_purchases` (four exact spellings). Only one pre-request
 function can exist: extend this one in a new migration, keep it fast, and keep
 its `execute` grants for `anon`, `authenticated` and `service_role`, or every
 request of a role without it fails. Storage and Realtime do not go through
@@ -126,7 +128,7 @@ assistant is `canAccessFeature`'s; change the two together.
 - Authenticated server: `src/lib/supabase/server.ts`; validate using
   `auth.getUser()`. An outside agent's token counts as signed out here.
 - An outside agent: `src/lib/supabase/agent.ts`, only in the MCP server; reads
-  as the member and can write nothing.
+  as the member and can write only a bar delivery (`record_stock_purchases`).
 - Service role: `src/lib/supabase/service.ts`; trusted server-only tasks. Because
   it bypasses RLS, explicitly scope every query and validate external inputs.
 
@@ -136,6 +138,7 @@ assistant is `canAccessFeature`'s; change the two together.
 |---|---|
 | `create_club_with_owner` | Atomically create a club and its owner membership. |
 | `record_stock_purchase` | Insert purchase and update stock/cost safely; the `p_request_id` overload (119) records a retried submit once and (120) adds to the open day's saved closing; the 203 overload adds `p_paid_from_collected boolean` (no default) to pay in cash from collected bar money, and the 120 signature now calls it with `false`. Since 220 every signature also needs the `stock_purchase` feature (owners always have it; a non-member never). |
+| `record_stock_purchases` | A whole bar delivery (258): 1 to 40 lines, each through `record_stock_purchase`'s 10-argument overload, all or nothing, once per request id (the row ids come from it and the line's position; another list under the same id is `23505`). The error of a refused line keeps its code and hint and has `{"line": n}` in its detail. The MCP server's only write. Its helper `prepare_stock_purchases` takes the club's stock lock (the one `save_closing_stock_counts` and `record_stock_write_off` take first), then the products by id, and tells which of the ids exist. Lock order for every stock write: stock lock, products, then the balance lock (146). |
 | `delete_stock_purchase` | Remove a purchase and repair inventory safely, including the open day's saved closing (120). Needs the `stock_purchase` feature (220). |
 | `save_closing_stock_counts` | Save/validate daily counts and historical chain. |
 | `record_stock_write_off` | One product's write-off or correction for a day (188): applies it to the saved count (keeping its sold quantity) and saves that row through `save_closing_stock_counts`. |

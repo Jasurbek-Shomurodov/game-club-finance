@@ -7,7 +7,7 @@ import { createServiceClient } from './service';
 
 /**
  * The database side of the MCP server (/api/mcp, migration 253): the client
- * that reads with an agent's own token, and the secret that proves to the
+ * that asks with an agent's own token, and the secret that proves to the
  * database that the request comes from this server.
  */
 
@@ -21,7 +21,7 @@ export function agentGatewaySecret(env: Record<string, string | undefined> = pro
   return key ? createHmac('sha256', key).update('game-club-agent-gateway').digest('hex') : '';
 }
 
-/** A client that reads as the agent's member: RLS and every RPC's own checks decide each row. */
+/** A client that asks as the agent's member: RLS and every RPC's own checks decide each row. */
 export function createAgentClient(token: string): SupabaseClient {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -61,7 +61,7 @@ export async function registerAgentGateway(): Promise<void> {
   if (error && !isMissingDatabaseFunction(error, 'register_agent_gateway')) throw error;
 }
 
-/** Whether the database keeps this client's requests read-only (253); false before 253. A failed read, a refused secret (42501) included, is thrown. */
+/** Whether the database keeps this client's requests read-only (253; all but the one that records a delivery, 258); false before 253. A failed read, a refused secret (42501) included, is thrown. */
 export async function agentTokenIsReadOnly(db: SupabaseClient): Promise<boolean> {
   const { data, error } = await db.rpc('agent_token_is_read_only');
   if (error && !isMissingDatabaseFunction(error, 'agent_token_is_read_only')) throw error;

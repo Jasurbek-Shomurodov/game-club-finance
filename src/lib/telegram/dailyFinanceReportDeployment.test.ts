@@ -24,12 +24,15 @@ describe('daily finance image deployment configuration', () => {
     expect(senderSource).not.toMatch(/await import\('\.\/dailyFinanceReportImage'\)/);
   });
 
+  // The last two send a bar delivery's image (258).
   it.each([
-    'daily-finance-report',
-    'daily-finance-report-retry-1',
-    'daily-finance-report-retry-2',
+    'cron/daily-finance-report',
+    'cron/daily-finance-report-retry-1',
+    'cron/daily-finance-report-retry-2',
+    'activity',
+    'mcp',
   ])('bundles Linux libvips and application-owned Noto Sans files with the %s route', (route) => {
-    expect(vercelConfig.functions[`src/app/api/cron/${route}/route.ts`].includeFiles)
+    expect(vercelConfig.functions[`src/app/api/${route}/route.ts`].includeFiles)
       .toBe('{node_modules/@img/sharp-libvips-linux-x64/**,src/assets/fonts/*.ttf}');
   });
 });

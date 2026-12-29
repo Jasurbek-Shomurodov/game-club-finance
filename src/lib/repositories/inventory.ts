@@ -5,6 +5,7 @@ import { isMissingSortOrder, withProductNameColumns } from '@/lib/supabase/produ
 import type { InventorySnapshotRow, ProductValueRow } from '@/lib/calculations/dashboardMetrics';
 import type { InventoryCatalogRow } from '@/lib/calculations/inventoryView';
 import type { LowStockProductInput } from '@/lib/calculations/stock';
+import type { DeliveryLine } from '@/lib/calculations/barDelivery';
 import type { PurchaseFilterProduct, PurchaseSpendingRow } from '@/lib/calculations/purchaseHistory';
 import type { StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import type { Product, StockPurchase } from '@/types';
@@ -351,6 +352,34 @@ export function fetchPurchaseSpendingRows(db: InventoryDb, clubId: string, scope
     db.from('stock_purchases').select('date, quantity, cost_price').eq('club_id', clubId) as unknown as PurchaseRequest,
     scope,
   ).order('date', { ascending: false }).order('id', { ascending: false }) as never);
+}
+
+/** What was bought of these products on one day, as the lines of a delivery. Throws the error of a failed read. */
+export async function fetchDayPurchaseLines(db: InventoryDb, clubId: string, date: string, productIds: readonly string[]): Promise<DeliveryLine[]> {
+  const { data, error } = await fetchAllRows<{ product_id: string; quantity: number; cost_price: number }>(() => db
+    .from('stock_purchases')
+    .select('product_id, quantity, cost_price')
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .in('product_id', [...new Set(productIds)])
+    .order('id') as never);
+  if (error) throw error;
+  return (data ?? []).map((row) => ({ productId: row.product_id, quantity: Number(row.quantity), unitCost: Number(row.cost_price) }));
+}
+
+/**
+ * Which of these products have a saved stock count that closes `date` to a
+ * purchase, by `record_stock_purchase`'s rule: a count on a later day, or on the
+ * day itself unless it is the open business day. A member who may not read
+ * stock counts gets none. Throws the error of a failed read.
+ */
+export async function fetchProductsClosedOn(db: InventoryDb, clubId: string, date: string, businessDate: string, productIds: readonly string[]): Promise<Set<string>> {
+  const { data, error } = await fetchAllRows<{ product_id: string }>(() => {
+    const counts = db.from('daily_stock_counts').select('product_id').eq('club_id', clubId).in('product_id', [...new Set(productIds)]);
+    return (date === businessDate ? counts.gt('date', date) : counts.gte('date', date)).order('id') as never;
+  });
+  if (error) throw error;
+  return new Set((data ?? []).map((row) => row.product_id));
 }
 
 /** A purchase as the history lists it, with its product's names and sale price. */

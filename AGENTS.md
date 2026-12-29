@@ -36,7 +36,7 @@ guide relevant to the task; do not load every document or migration by default.
 | Telegram reports, cron, retries, or deployment | `docs/runbooks/telegram-report.md` |
 | The owner money bot (private Telegram bot, webhook, linking) | `docs/runbooks/owner-money-bot.md` |
 | The payments bot (Click, Payme, Beepul groups, `/payments`, linking a group) | `docs/runbooks/payments-bot.md` |
-| The read-only MCP server for outside AI agents (`/api/mcp`, consent page, agent tokens) | `docs/runbooks/mcp-server.md` |
+| The MCP server for outside AI agents: reads, and records bar purchases (`/api/mcp`, consent page, agent tokens) | `docs/runbooks/mcp-server.md` |
 | Database backups or restore | `docs/runbooks/database-backup.md` |
 | Public site domain and admin subdomain | `docs/runbooks/public-domain.md` |
 | Google Maps (Business Profile) posting | `docs/runbooks/google-business-profile.md` |

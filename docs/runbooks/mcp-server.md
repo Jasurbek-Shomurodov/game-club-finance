@@ -1,8 +1,9 @@
 # MCP server runbook
 
-Read this before changing or operating the read-only MCP server that outside
-AI agents (Claude, ChatGPT, Claude Code) connect to. What it must keep doing:
-`docs/modules/mcp.md`. The plan: `docs/plans/read-only-mcp.md`.
+Read this before changing or operating the MCP server that outside AI agents
+(Claude, ChatGPT, Claude Code) connect to. They read, and can record a bar purchase. What it must keep doing:
+`docs/modules/mcp.md`. The plans: `docs/plans/read-only-mcp.md`,
+`docs/plans/mcp-bar-purchases.md`.
 
 Address: `https://admin.pixelgaming.uz/api/mcp`
 
@@ -18,6 +19,17 @@ Address: `https://admin.pixelgaming.uz/api/mcp`
 4. PostgREST runs `public.restrict_agent_tokens()` (migration 253) before every
    request. For an agent's token it makes the transaction read-only and refuses
    it unless it carries the MCP server's secret.
+5. One request is not made read-only (migration 258): the POST to
+   `record_stock_purchases`, which records a bar delivery as that person, with the
+   checks of the Stock Purchase page. After it the club's Telegram group gets one
+   image (`docs/runbooks/telegram-report.md`, Activity notices).
+
+A purchase: the agent calls `preview_bar_purchase`, shows the person the lines,
+and after their yes calls `record_bar_purchase` with the preview's `saveId`. The
+same `saveId` is saved once, so a lost answer is simply tried again. Asking first
+is an instruction to the agent; what the server enforces is the person's own access,
+the money there is, and the closed days. A wrong delivery is deleted line by line on
+Stock Purchase. Who recorded it is the person who allowed the app.
 
 An account may send 120 requests a minute, 30 of them tool calls, to one server
 instance; over the first it gets 429 with `Retry-After`, over the second a
@@ -100,6 +112,13 @@ After the push that applies 253, right away:
 3. Once an app is connected, compare its figures with Reports and the Dashboard
    for both clubs.
 
+After the push that applies 258: the app opens and saves as before (the guard was
+replaced), then record one small real purchase through a connected app and look at it
+on Stock Purchase and in the group. "Saving purchases is not set up yet" with
+`code: '25006'` in the logs means the guard did not recognise the request's path:
+nothing was saved, and the path PostgREST reports has to be added to
+`restrict_agent_tokens()` in a new migration.
+
 Refusals are in the Vercel logs as `[mcp] …`. "Agent access is not set up yet"
 means the guard is missing: check 253 in Settings → Database health.
 
@@ -124,6 +143,10 @@ alter role authenticator set pgrst.db_pre_request = 'public.restrict_agent_token
 notify pgrst, 'reload config';
 ```
 
+To stop only the purchases, run 253's `create or replace function
+public.restrict_agent_tokens()` again: agents then read and `record_bar_purchase`
+is refused.
+
 ## Changing it
 
 - Only one pre-request function can exist. Extend `restrict_agent_tokens()` in a
@@ -134,5 +157,8 @@ notify pgrst, 'reload config';
   `not public.is_agent_token()`.
 - A new API route takes its client from `src/lib/supabase/server.ts`, which
   counts an agent's token as signed out. Never read a bearer header elsewhere.
+- Another write for agents needs the owner's ask, an exception of its own in
+  `restrict_agent_tokens()` that compares the whole path, and a test of every other
+  spelling (`agentBarPurchasesMigration.test.ts`).
 - A new read RPC runs read-only for agents: it may not write, create a temporary
   table or lock rows.

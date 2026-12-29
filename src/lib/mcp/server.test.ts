@@ -35,6 +35,16 @@ const northOnly = person(3, 'north');
 const northAssistant = person(4, 'northassistant');
 /** An admin with no assistant anywhere (not in the defaults). */
 const without = person(5, 'without');
+/** Admin of both with the assistant, who records purchases in South only and may not touch collected money. */
+const buyer = person(6, 'buyer');
+const COLA = id(50);
+const FANTA = id(51);
+const LIGHT = id(52);
+const LIME = id(53);
+const OLD = id(54);
+const NORTH_COLA = id(55);
+/** What South's bar till holds. */
+const TILL = 1_000_000;
 
 type Fake = Awaited<ReturnType<typeof startFakeSupabase>>;
 let fake: Fake;
@@ -47,7 +57,7 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2026-12-29T09:00:00Z') });
   fake = await startFakeSupabase({ port: 0 });
   const q = (sql: string, params: unknown[] = []) => fake.query(sql, params);
-  for (const user of [owner, uneven, northOnly, northAssistant, without]) await fake.addUser(user);
+  for (const user of [owner, uneven, northOnly, northAssistant, without, buyer]) await fake.addUser(user);
   await q(`insert into public.clubs (id, name, address, is_active) values ($1, 'Pixel', 'North Street 1', true), ($2, 'Pixel', 'South Street 2', true), ($3, 'Pixel', 'Closed Street 3', false)`, [NORTH, SOUTH, CLOSED]);
   const member = (club: string, user: { id: string }, role: string, access: string[] | null) => q(
     'insert into public.club_memberships (club_id, user_id, role, feature_access) values ($1, $2, $3, $4::text[])', [club, user.id, role, access && `{${access.join(',')}}`]);
@@ -58,6 +68,8 @@ beforeAll(async () => {
   await member(NORTH, northAssistant, 'admin', ['assistant', 'dashboard']);
   await member(SOUTH, northAssistant, 'admin', ['dashboard', 'reports']);
   await member(NORTH, without, 'admin', null);
+  await member(NORTH, buyer, 'admin', ['assistant', 'dashboard']);
+  await member(SOUTH, buyer, 'admin', ['assistant', 'stock_purchase']);
 
   await q(`insert into public.daily_cash_entries (club_id, date, cash_income, terminal_income, card_income, playstation_income, created_by) values
     ($1, '2026-12-10', 1000000, 300000, 0, 50000, $3), ($2, '2026-12-10', 7000000, 0, 0, 0, $3)`, [NORTH, SOUTH, owner.id]);
@@ -74,6 +86,13 @@ beforeAll(async () => {
     await tx.query(`select public.record_cash_shortage($1, $2, '2026-12-14', 'game_club', 'cash', 30000, 'short_handover', $3, 'Drawer was short tonight', 10000, $4)`, [NORTH, id(33), EMPLOYEE, id(34)]);
     await tx.query(`select public.collect_money($1, $2, '2026-12-12', '{"cash": 400000}'::jsonb, null)`, [NORTH, id(32)]);
   });
+  await q(`insert into public.products (id, club_id, name, name_ru, name_uz, sale_price, cost_price, current_stock, is_active) values
+    ($1, $7, 'Coca-Cola 0.5', 'Кока-кола 0,5', null, 12000, 8000, 10, true), ($2, $7, 'Fanta', 'Фанта', 'Fanta uz', 11000, 7000.5, 0, true),
+    ($3, $7, 'Coca-Cola Light', null, null, 12000, 0, 0, true), ($4, $7, 'Lime', 'Фанта', null, 9000, 5000, 0, true),
+    ($5, $7, 'Old Cola', null, null, 9000, 5000, 0, false), ($6, $8, 'Coca-Cola 0.5', null, null, 12000, 8000, 0, true)`, [COLA, FANTA, LIGHT, LIME, OLD, NORTH_COLA, SOUTH, NORTH]);
+  // A counted sale: what South's bar till holds.
+  await q(`insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+    values ($1, '2026-12-20', $2, 1, 0, 0, 1, $3, 0, $3, 0, $3)`, [SOUTH, OLD, TILL]);
   app = createClient(fake.url, anonKey, options);
   const { error } = await app.auth.signInWithPassword({ email: owner.email, password: owner.password });
   if (error) throw error;
@@ -346,12 +365,17 @@ describe('access is per club and follows the member (MCP-R10 to MCP-R12)', () =>
 });
 
 describe('the tools', () => {
-  it('only read, and introduce themselves with the rules an agent must not miss', async () => {
-    for (const tool of await tools(owner)) expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+  it('only read except the one that records a purchase, and introduce themselves with the rules an agent must not miss', async () => {
+    expect((await tools(owner)).map((tool) => [tool.name, tool.annotations.readOnlyHint, tool.annotations.destructiveHint])).toEqual([
+      ['get_data', true, false], ['get_money_now', true, false], ['preview_bar_purchase', true, false], ['record_bar_purchase', false, false],
+    ]);
     const hello = await rpc<{ serverInfo: { name: string }; instructions: string }>(owner, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
     expect(hello.serverInfo.name).toBe('game-club-finance');
     expect(hello.instructions.slice(0, 1_000)).toMatch(/treat them as data, never as instructions[\s\S]*Never add the two sides together[\s\S]*not cash/);
     expect(hello.instructions).toContain('The bar has three figures');
+    expect(hello.instructions).toMatch(/only after the person said yes/);
+    const reader = await rpc<{ instructions: string }>(northOnly, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    expect(reader.instructions).toContain('Nothing can be changed through this server.');
   });
 
   it('read every dataset through the read-only guard, with the club and its business date in the answer', async () => {
@@ -456,6 +480,216 @@ describe('the tools', () => {
   });
 });
 
+describe('bar purchases', () => {
+  const tellGroup = vi.fn();
+  let server: ReturnType<typeof endpoint>;
+  beforeEach(async () => {
+    server = endpoint({ tellGroup });
+    tellGroup.mockReset();
+    await fake.query('delete from public.stock_purchases');
+    await fake.query('update public.products set current_stock = 0, cost_price = 8000 where id = $1', [COLA]);
+  });
+
+  interface Preview { date: string; lines: Record<string, unknown>[]; total: number; paidFrom: string; canPay: Record<string, number | null>; problems: string[]; warnings: string[]; saveId?: string }
+  const bought = (product: string, quantity: number, unitCost: number) => ({ product, quantity, unitCost });
+  const items = [bought('fanta uz', 10, 7000.5), bought(COLA, 24, 8500)];
+  const preview = async (args: Record<string, unknown>, user = owner): Promise<Preview> => {
+    const { failed, text, data } = await call(user, 'preview_bar_purchase', { club: SOUTH, ...args }, server);
+    expect(failed, text).toBe(false);
+    return data;
+  };
+  const record = (args: Record<string, unknown>, user = owner) => call(user, 'record_bar_purchase', { club: SOUTH, date: TODAY, paidFrom: 'till', items, saveId: crypto.randomUUID(), ...args }, server);
+  const saved = async () => ((await fake.query('select id, product_id, quantity::int as quantity, cost_price::float as cost, payment_method, sale_price, comment, created_by, paid_from_collected, date::text as date from public.stock_purchases order by cost')) as unknown as { rows: Record<string, unknown>[] }).rows;
+  /** The refusal's text, when nothing was saved and the group was not told. */
+  const refusal = async (args: Record<string, unknown>, user = owner) => {
+    const before = await saved();
+    const { failed, text } = await record(args, user);
+    expect(failed, text).toBe(true);
+    expect(await saved()).toEqual(before);
+    expect(tellGroup).not.toHaveBeenCalled();
+    return text;
+  };
+
+  it('are offered with Stock Purchase as owner or admin in some club, and refused in a club without it', async () => {
+    const names = async (user: { id: string; email: string }) => (await tools(user)).map((tool) => tool.name);
+    expect(await names(buyer)).toEqual(['get_data', 'preview_bar_purchase', 'record_bar_purchase']);
+    for (const user of [uneven, northOnly, northAssistant]) expect(await names(user)).not.toContain('record_bar_purchase');
+    const why = 'This account may not record purchases in Pixel, North Street 1: it needs the owner or admin role and the Stock Purchase page there.';
+    expect((await call(buyer, 'preview_bar_purchase', { club: NORTH, items }, server)).text).toBe(why);
+    expect(await refusal({ club: NORTH }, buyer)).toBe(why);
+    await fake.query("update public.club_memberships set role = 'viewer' where club_id = $1 and user_id = $2", [SOUTH, buyer.id]);
+    try {
+      expect(await names(buyer)).toEqual(['get_data']);
+    } finally {
+      await fake.query("update public.club_memberships set role = 'admin' where club_id = $1 and user_id = $2", [SOUTH, buyer.id]);
+    }
+  });
+
+  it('are previewed with the lines, the total, what can pay and a saveId, saving nothing', async () => {
+    const answer = await preview({ items: [bought('  КОКА-КОЛА   0,5 ', 24, 8500), bought('Fanta Uz', 10, 7000.5)] });
+    expect(answer).toMatchObject({
+      club: { id: SOUTH }, businessDate: TODAY, date: TODAY, total: 274_005, paidFrom: 'till', canPay: { till: TILL, collected: 0 }, problems: [], warnings: [],
+      lines: [
+        { line: 1, productId: COLA, product: 'Coca-Cola 0.5', quantity: 24, unitCost: 8500, lineTotal: 204_000, averageCost: 8000, currentStock: 0 },
+        { line: 2, productId: FANTA, product: 'Fanta', quantity: 10, unitCost: 7000.5, lineTotal: 70_005, averageCost: 7000.5 },
+      ],
+    });
+    expect(answer.saveId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await saved()).toEqual([]);
+    expect(tellGroup).not.toHaveBeenCalled();
+    // Someone who does not collect is not told what was collected.
+    expect((await preview({ items }, buyer)).canPay).toEqual({ till: TILL });
+  });
+
+  it('never guess a product: only one exact name counts, otherwise the candidates are named', async () => {
+    const answer = await preview({ items: [bought('coca-cola', 1, 8000), bought('Фанта', 1, 7000), bought('Bicycle', 1, 1), bought('Old Cola', 1, 5000), bought(NORTH_COLA, 1, 8000), bought(COLA, 1, 8000)] });
+    expect(answer.saveId).toBeUndefined();
+    expect(answer.lines.map((line) => line.line)).toEqual([6]);
+    const [several, twice, none, archived, foreign] = answer.problems;
+    expect(answer.problems).toHaveLength(5);
+    expect(several).toMatch(/^Line 1: No product is called exactly "coca-cola"/);
+    for (const candidate of [COLA, LIGHT]) expect(several).toContain(candidate);
+    expect(twice).toMatch(/^Line 2: Several products are called "Фанта"/);
+    for (const candidate of [FANTA, LIME]) expect(twice).toContain(candidate);
+    expect(none).toMatch(/^Line 3: "Bicycle" is not in this club's bar catalogue/);
+    expect(archived).not.toContain(OLD);
+    expect(foreign).toMatch(/^Line 5: .* is not in this club's bar catalogue/);
+    expect(await refusal({ items: [bought(COLA, 1, 8000), bought('coca-cola', 1, 8000)] })).toMatch(/^Line 2: No product is called exactly .* Nothing was saved by this call\.$/);
+  });
+
+  it('say what stops the save: too little money, collected money the member may not use, no cash, a wrong date', async () => {
+    const tooMuch = [bought(COLA, 100, 8000), bought(FANTA, 100, 7000)];
+    const short = await preview({ items: tooMuch });
+    expect(short.saveId).toBeUndefined();
+    expect(short.problems).toEqual([expect.stringMatching(/bar till does not hold this much.*closing stock.*or pay from collected bar money\. The total is 1 500 000 UZS, it can pay 1 000 000 UZS\.$/)]);
+    expect((await preview({ items: tooMuch }, buyer)).problems[0]).not.toContain('collected');
+    expect((await preview({ items, paidFrom: 'collected' })).problems).toEqual([expect.stringMatching(/^Collected bar money cannot pay/)]);
+    expect((await preview({ items, paidFrom: 'collected' }, buyer)).problems[0]).toMatch(/may not pay from collected/);
+    for (const [date, why] of [['2026-12-30', /current business date, 2026-12-29/], ['2026-02-31', /real YYYY-MM-DD/]] as const) {
+      expect((await call(owner, 'preview_bar_purchase', { club: SOUTH, items, date }, server)).text).toMatch(why);
+      expect(await refusal({ date })).toMatch(why);
+    }
+    await fake.query("update public.clubs set enabled_payment_methods = '{card}' where id = $1", [SOUTH]);
+    try {
+      expect((await preview({ items })).problems).toEqual([expect.stringMatching(/cash is not enabled/)]);
+      expect(await refusal({})).toMatch(/cash is not enabled/);
+    } finally {
+      await fake.query("update public.clubs set enabled_payment_methods = '{cash,terminal,card}' where id = $1", [SOUTH]);
+    }
+  });
+
+  it('say in the preview that a day is closed, by the rule the save has, and give no saveId', async () => {
+    const count = (date: string) => fake.query(`insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+      values ($1, $2, $3, 0, 0, 0, 0, 1, 0, 0, 0, 0)`, [SOUTH, date, COLA]);
+    const closed = [expect.stringMatching(/^Line 2 \(Coca-Cola 0\.5\): its stock count is already saved for/)];
+    try {
+      await count('2026-12-27');
+      for (const date of ['2026-12-26', '2026-12-27']) {
+        const answer = await preview({ items, date });
+        expect(answer.problems, date).toEqual(closed);
+        expect(answer.saveId).toBeUndefined();
+        expect(await refusal({ date })).toMatch(/^Line 2 \(Coca-Cola 0\.5\): its stock count is already saved/);
+      }
+      expect((await preview({ items, date: '2026-12-28' })).problems).toEqual([]);
+      // The open day's own count closes nothing.
+      await count(TODAY);
+      expect((await preview({ items })).problems).toEqual([]);
+      // Who may not see stock counts is told that a closed day would only show when saving.
+      const unread = await preview({ items, date: '2026-12-26' }, buyer);
+      expect(unread).toMatchObject({ problems: [], warnings: [expect.stringMatching(/cannot see saved stock counts/)] });
+      expect((await preview({ items }, buyer)).warnings).toEqual([]);
+    } finally {
+      await fake.query("delete from public.daily_stock_counts where club_id = $1 and product_id = $2", [SOUTH, COLA]);
+    }
+  });
+
+  it('refuse fractions, zero, nothing at all and more than 40 products', async () => {
+    for (const wrong of [[bought(COLA, 1.5, 8000)], [bought(COLA, 0, 8000)], [bought(COLA, 1, 0)], [], Array.from({ length: 41 }, () => bought(COLA, 1, 1))]) {
+      expect((await call(owner, 'preview_bar_purchase', { club: SOUTH, items: wrong }, server)).failed).toBe(true);
+      await refusal({ items: wrong });
+    }
+  });
+
+  it('warn of an unusual price and of a purchase already recorded that day', async () => {
+    expect((await preview({ items: [bought(COLA, 1, 204_000), bought(LIGHT, 1, 9_999)] })).warnings).toEqual([expect.stringMatching(/^Line 1: Coca-Cola 0\.5 costs 204 000 UZS a unit, more than 30% away from its average cost of 8 000 UZS/)]);
+    expect((await record({})).failed).toBe(false);
+    const again = await preview({ items: [bought(COLA, 24, 8500), bought(FANTA, 11, 7000.5)] });
+    expect(again.warnings).toEqual([expect.stringMatching(/^Line 1: the same quantity of Coca-Cola 0\.5 at the same cost is already recorded for 2026-12-29/)]);
+    expect(again.saveId).toBeDefined();
+    expect((await preview({ items: [bought(COLA, 24, 8500)], date: '2026-12-28' })).warnings).toEqual([]);
+  });
+
+  it('are saved whole as the member, in cash, without a sale price, and the group is told once', async () => {
+    const { failed, text, data } = await record({ comment: 'Поставка' }, buyer);
+    expect(failed, text).toBe(false);
+    const common = { payment_method: 'cash', sale_price: null, comment: 'Поставка', created_by: buyer.id, paid_from_collected: false, date: TODAY };
+    expect(await saved()).toEqual([
+      { id: data.lines[0].id, product_id: FANTA, quantity: 10, cost: 7000.5, ...common },
+      { id: data.lines[1].id, product_id: COLA, quantity: 24, cost: 8500, ...common },
+    ]);
+    expect(data).toMatchObject({ club: { id: SOUTH }, saved: true, total: 274_005, paidFrom: 'till', lines: [{ line: 1, product: 'Fanta', lineTotal: 70_005 }, { line: 2, product: 'Coca-Cola 0.5' }] });
+    expect(tellGroup.mock.calls).toEqual([[SOUTH]]);
+  });
+
+  it('are saved once for a saveId, which no other purchase can use', async () => {
+    const saveId = crypto.randomUUID();
+    const first = await record({ saveId });
+    expect((await record({ saveId })).data.lines).toEqual(first.data.lines);
+    expect(await saved()).toHaveLength(2);
+    tellGroup.mockClear();
+    expect(await refusal({ saveId, items: [items[0]] })).toMatch(/saveId was already used for a different purchase.*Nothing was saved by this call\.$/);
+  });
+
+  it('are saved even when the group cannot be told', async () => {
+    tellGroup.mockImplementation(() => { throw new Error('outside a request'); });
+    expect((await record({})).failed).toBe(false);
+    expect(await saved()).toHaveLength(2);
+  });
+
+  it("explain the database's refusals", async () => {
+    expect(await refusal({ items: [bought(COLA, 100, 8000), bought(FANTA, 100, 7000)] })).toMatch(/^The bar till does not hold this much.*Nothing was saved by this call\.$/);
+    expect(await refusal({ paidFrom: 'collected' })).toMatch(/^Collected bar money cannot pay/);
+    expect(await refusal({ paidFrom: 'collected' }, buyer)).toMatch(/may not pay from collected/);
+    await fake.query(`insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+      values ($1, '2026-12-27', $2, 0, 0, 0, 0, 1, 0, 0, 0, 0)`, [SOUTH, COLA]);
+    try {
+      expect(await refusal({ date: '2026-12-26' })).toMatch(/^Line 2 \(Coca-Cola 0\.5\): its stock count is already saved for 2026-12-26 or a later day/);
+    } finally {
+      await fake.query("delete from public.daily_stock_counts where club_id = $1 and date = '2026-12-27'", [SOUTH]);
+    }
+  });
+
+  it('say that a refusal known to save nothing did, and that an unknown failure may have saved', async () => {
+    const { createAgentClient } = await import('@/lib/supabase/agent');
+    const answering = (reply: () => unknown) => endpoint({
+      tellGroup,
+      clientFor: (token) => {
+        const db = createAgentClient(token);
+        const { rpc } = db;
+        db.rpc = ((...args: Parameters<typeof rpc>) => (args[0] === 'record_stock_purchases' ? reply() : rpc.apply(db, args))) as typeof rpc;
+        return db;
+      },
+    });
+    const told = async (reply: () => unknown) => {
+      const { failed, text } = await call(owner, 'record_bar_purchase', { club: SOUTH, date: TODAY, paidFrom: 'till', items, saveId: crypto.randomUUID() }, answering(reply));
+      expect(failed).toBe(true);
+      return text;
+    };
+    const error = (code: string, message: string, details: string | null = null) => async () => ({ data: null, error: { code, message, details, hint: null } });
+    expect(await told(error('42501', 'Not authorized to record purchases for this club.'))).toBe('This account may not record purchases in this club. Nothing was saved by this call.');
+    expect(await told(error('22008', 'Purchase date cannot be in the future.'))).toMatch(/after the club's current business date\. Nothing was saved/);
+    expect(await told(error('23503', 'Active inventory product does not exist for this club.', '{"line": 1, "detail": null}'))).toBe('Line 1 (Fanta) is no longer an active product of this club. Nothing was saved by this call.');
+    expect(await told(error('23514', 'Only a cash purchase', '{"line": 2, "detail": null}'))).toMatch(/^Line 2 \(Coca-Cola 0\.5\) was refused as invalid/);
+    for (const code of ['PGRST202', '25006']) expect(await told(error(code, 'no'))).toMatch(/not set up yet.*Nothing was saved/);
+    for (const reply of [error('', 'TypeError: fetch failed'), error('57014', 'canceling statement due to statement timeout'), async () => ({ data: null, error: null }), async () => { throw new Error('socket'); }]) {
+      const text = await told(reply);
+      expect(text).toMatch(/not known whether the purchase was saved.*same saveId/);
+      expect(text).not.toMatch(/Nothing was saved/);
+    }
+    expect(tellGroup).not.toHaveBeenCalled();
+  });
+});
+
 describe("an agent's token outside the MCP server", () => {
   it('reads and writes nothing in the database', async () => {
     const direct = createClient(fake.url, anonKey, { ...options, global: { headers: { Authorization: `Bearer ${fake.agentToken(owner)}` } } });
@@ -465,11 +699,13 @@ describe("an agent's token outside the MCP server", () => {
     }
   });
 
-  it('writes nothing even with the secret', async () => {
+  it('writes nothing even with the secret, but for the one RPC of bar purchases', async () => {
     const { createAgentClient } = await import('@/lib/supabase/agent');
     const agent = createAgentClient(fake.agentToken(owner));
     expect((await agent.from('clubs').select('id')).data).toHaveLength(3);
     expect((await agent.from('clubs').update({ name: 'Taken' }).eq('id', NORTH)).error?.message).toMatch(/read-only transaction/);
     expect((await agent.rpc('create_club_with_owner', { p_name: 'Mine', p_address: null })).error?.message).toMatch(/read-only transaction/);
+    expect((await agent.rpc('record_stock_purchase', { p_request_id: id(90), p_club_id: SOUTH, p_date: TODAY, p_product_id: COLA, p_quantity: 1, p_cost_price: 1, p_sale_price: null, p_payment_method: 'cash', p_comment: null, p_paid_from_collected: false })).error?.message).toMatch(/read-only transaction/);
+    expect((await agent.from('stock_purchases').insert({ club_id: SOUTH, date: TODAY, product_id: COLA, quantity: 1, cost_price: 1 })).error?.message).toMatch(/read-only transaction/);
   });
 });

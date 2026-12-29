@@ -1,8 +1,8 @@
-// The read-only MCP server for outside AI agents (docs/modules/mcp.md): finding the sign-in server, allowing an app on
-// /oauth/consent, asking it for figures, and disconnecting it in Settings, against the test Supabase's OAuth server.
+// The MCP server for outside AI agents (docs/modules/mcp.md): finding the sign-in server, allowing an app on
+// /oauth/consent, asking it for figures, recording a bar purchase, and disconnecting it in Settings, against the test Supabase's OAuth server.
 import { test, expect } from '@playwright/test';
 import { accessToken, englishCookie, resetDatabase, restAs } from './helpers.mjs';
-import { clubs, expected } from './fixture.mjs';
+import { clubs, expected, products, today } from './fixture.mjs';
 import { accounts, anonKey, appUrl, supabaseUrl } from './settings.mjs';
 
 test.beforeEach(async () => { await resetDatabase(); });
@@ -48,12 +48,12 @@ test.describe('signed out', () => {
     await page.locator('#login-email').fill(accounts.owner.email);
     await page.locator('#login-password').fill(accounts.owner.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
-    await expect(page.getByText('E2E Claude wants to read your clubs’ data.')).toBeVisible();
+    await expect(page.getByText('E2E Claude wants to read your clubs’ data and record bar purchases.')).toBeVisible();
     await expect(page.getByText(accounts.owner.email)).toBeVisible();
   });
 });
 
-test('MCP-003 SET-012 an allowed app reads the club\'s figures, writes nothing, and stops when it is disconnected', async ({ page, playwright }) => {
+test('MCP-003 SET-012 an allowed app reads the club\'s figures, writes nothing itself, and stops when it is disconnected', async ({ page, playwright }) => {
   await page.route(`${callback}**`, route => route.fulfill({ contentType: 'text/html', body: '<h1>Back in the app</h1>' }));
   await page.goto(await startConnecting());
   await expect(page.getByText('localhost:59999')).toBeVisible();
@@ -64,7 +64,7 @@ test('MCP-003 SET-012 an allowed app reads the club\'s figures, writes nothing, 
   const agent = await playwright.request.newContext({ baseURL: appUrl });
   const token = await agentToken(accounts.owner);
   const { tools } = await result(await ask(agent, token, 'tools/list'));
-  expect(tools.map(tool => tool.name)).toEqual(['get_data', 'get_money_now']);
+  expect(tools.map(tool => tool.name)).toEqual(['get_data', 'get_money_now', 'preview_bar_purchase', 'record_bar_purchase']);
   const answer = await result(await ask(agent, token, 'tools/call', { name: 'get_data', arguments: { club: clubs.arcade.id, dataset: 'summary' } }));
   const { rows } = JSON.parse(answer.content[0].text);
   expect(rows).toContainEqual({ metric: 'gameClubIncome', value: expected.gameClubIncome, unit: 'UZS' });
@@ -90,6 +90,37 @@ test('MCP-003 SET-012 an allowed app reads the club\'s figures, writes nothing, 
   await agent.dispose();
   // The person's own session still reads and writes as before.
   expect((await restAs(accounts.owner, 'GET', 'clubs?select=id')).status).toBe(200);
+});
+
+test('MCP-005 an allowed app checks a bar delivery and saves it once, whole', async ({ playwright }) => {
+  // The app itself is allowed by the person on /oauth/consent (MCP-003); here straight through the test server.
+  const agent = await playwright.request.newContext({ baseURL: appUrl });
+  const { id: authorization } = await post('/__authorization', { client: claude, redirect_uri: callback });
+  await fetch(`${supabaseUrl}/auth/v1/oauth/authorizations/${authorization}/consent`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await accessToken(accounts.owner)}` }, body: JSON.stringify({ action: 'approve' }),
+  });
+  const token = await agentToken(accounts.owner);
+  const use = async (name, args) => {
+    const answer = await result(await ask(agent, token, 'tools/call', { name, arguments: { club: clubs.arcade.id, ...args } }));
+    expect(answer.isError, answer.content[0].text).toBeFalsy();
+    return JSON.parse(answer.content[0].text);
+  };
+  const purchases = async () => (await (await restAs(accounts.owner, 'GET', `stock_purchases?select=id,product_id,quantity,cost_price,comment&club_id=eq.${clubs.arcade.id}&comment=eq.E2E%20agent`)).json());
+
+  // 24 000 of the 48 000 the bar till holds after the fixture's own purchase.
+  const items = [{ product: 'e2e  cola 0.5l', quantity: 4, unitCost: 4500 }, { product: products.snickers.id, quantity: 2, unitCost: 3000 }];
+  const preview = await use('preview_bar_purchase', { items });
+  expect(preview).toMatchObject({ date: today, total: 24_000, paidFrom: 'till', problems: [], lines: [{ productId: products.cola.id }, { product: products.snickers.name }] });
+  expect(await purchases()).toEqual([]);
+
+  const save = { saveId: preview.saveId, date: preview.date, items, paidFrom: preview.paidFrom, comment: 'E2E agent' };
+  const saved = await use('record_bar_purchase', save);
+  expect((await use('record_bar_purchase', save)).lines).toEqual(saved.lines);
+  const rows = await purchases();
+  expect(rows).toHaveLength(2);
+  expect(rows).toContainEqual({ id: saved.lines[0].id, product_id: products.cola.id, quantity: 4, cost_price: 4500, comment: 'E2E agent' });
+  expect(rows).toContainEqual({ id: saved.lines[1].id, product_id: products.snickers.id, quantity: 2, cost_price: 3000, comment: 'E2E agent' });
+  await agent.dispose();
 });
 
 test('MCP-004 an app with an unknown address cannot be allowed', async ({ page }) => {

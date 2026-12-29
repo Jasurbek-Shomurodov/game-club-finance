@@ -15,31 +15,31 @@ import { wholePercents } from '../calculations/wholePercents';
 import { chargeDeductionNote, hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayLine, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
 import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
-const WIDTH = 1600;
-const PAGE_X = 40;
-const PAGE_WIDTH = WIDTH - PAGE_X * 2;
+export const WIDTH = 1600;
+export const PAGE_X = 40;
+export const PAGE_WIDTH = WIDTH - PAGE_X * 2;
 // The admin app's dark theme (src/app/globals.css, DESIGN.md): green-tinted
 // near-black neutrals, one teal accent for the game club, green money in,
 // salmon money out. Accent fills are light, so glyphs on them use ON_ACCENT.
 const PAGE = '#101412';
 const SURFACE = '#181E1B';
 const INSET = '#222A25';
-const INK = '#F7FAF8';
-const TEXT = '#C1CDC4';
-const MUTED = '#8C9B91';
+export const INK = '#F7FAF8';
+export const TEXT = '#C1CDC4';
+export const MUTED = '#8C9B91';
 const FAINT = '#68776D';
-const BORDER = '#303B33';
+export const BORDER = '#303B33';
 const ON_ACCENT = '#052E2A';
 const HUB = FAINT;
 const BLUE = '#5CC8B9';
 const RED = '#F0A096';
 const GREEN = '#4CC38A';
-const ORANGE = '#F2A878';
+export const ORANGE = '#F2A878';
 const PURPLE = '#B09FFA';
 const SLATE = '#C1CDC4';
 const AMBER = '#DFB883';
 
-function escapeXml(value: string): string {
+export function escapeXml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     '&': '&amp;',
     '<': '&lt;',
@@ -63,12 +63,12 @@ function amount(value: number): string {
   return formatCurrency(Math.round(value));
 }
 
-function money(value: number): string {
+export function money(value: number): string {
   return `${amount(value)} UZS`;
 }
 
 /** Large number followed by a smaller "UZS" suffix, as in the dashboard mockup. */
-function moneyText(
+export function moneyText(
   x: number,
   y: number,
   value: number,
@@ -106,7 +106,7 @@ function changeBadgeWidth(change: number | null | undefined, size: number): numb
   return size * 0.72 + 6 + `${Math.abs(change)}%`.length * size * 0.62;
 }
 
-function card(x: number, y: number, width: number, height: number, fill = SURFACE, stroke = BORDER): string {
+export function card(x: number, y: number, width: number, height: number, fill = SURFACE, stroke = BORDER): string {
   return `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="24" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
 }
 
@@ -125,7 +125,7 @@ const GLYPH_TREND_UP = '<polyline points="-13,9 -4,0 3,6 13,-6"/><polyline point
 const GLYPH_GAMEPAD = '<path d="M-10,-9 H10 C17,-9 20,-2 20,6 C20,13 15,15 11,11 L6,6 H-6 L-11,11 C-15,15 -20,13 -20,6 C-20,-2 -17,-9 -10,-9 Z"/><line x1="-11" y1="-2" x2="-11" y2="4"/><line x1="-14" y1="1" x2="-8" y2="1"/><circle cx="9" cy="-1" r="1.5" fill="' + ON_ACCENT + '"/><circle cx="13" cy="3" r="1.5" fill="' + ON_ACCENT + '"/>';
 // The same pictures as the app (src/components/sideIcons.ts): the club is a PC, PlayStation the gamepad, the bar a bag.
 const GLYPH_MONITOR = '<rect x="-16" y="-14" width="32" height="22" rx="3"/><line x1="0" y1="8" x2="0" y2="15"/><line x1="-8" y1="15" x2="8" y2="15"/>';
-const GLYPH_BAG = '<path d="M-12,-6 H12 L10,15 H-10 Z"/><path d="M-6,-6 V-9 A6,6 0 0 1 6,-9 V-6"/>';
+export const GLYPH_BAG = '<path d="M-12,-6 H12 L10,15 H-10 Z"/><path d="M-6,-6 V-9 A6,6 0 0 1 6,-9 V-6"/>';
 const GLYPH_WALLET = '<rect x="-14" y="-10" width="28" height="22" rx="4"/><path d="M4,-3 H14 V6 H4 Z"/><path d="M-10,-10 L6,-16 L8,-10"/>';
 const GLYPH_BARS = '<line x1="-10" y1="12" x2="-10" y2="2"/><line x1="0" y1="12" x2="0" y2="-5"/><line x1="10" y1="12" x2="10" y2="-12"/>';
 const GLYPH_BOX = '<path d="M0,-15 L14,-7 V9 L0,17 L-14,9 V-7 Z"/><polyline points="-14,-7 0,1 14,-7"/><line x1="0" y1="1" x2="0" y2="17"/>';
@@ -1001,7 +1001,7 @@ function sankeySection(
   };
 }
 
-function svgDocument(height: number, body: string): string {
+export function svgDocument(height: number, body: string): string {
   return drawableReportSvg(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}">
   <defs>
@@ -1019,15 +1019,15 @@ function svgDocument(height: number, body: string): string {
 
 const HEADER_Y = 40;
 /** Where the first section starts under the header. */
-const CONTENT_Y = 176;
+export const CONTENT_Y = 176;
 
-function reportHeader(title: string, subtitle: string, glyph: string): string {
+export function reportHeader(title: string, subtitle: string, glyph: string): string {
   return `${iconTile(PAGE_X, HEADER_Y, 96, BLUE, glyph)}
     <text x="${PAGE_X + 124}" y="${HEADER_Y + 50}" font-size="46" font-weight="800" fill="${INK}">${escapeXml(title)}</text>
     <text x="${PAGE_X + 124}" y="${HEADER_Y + 88}" font-size="22" fill="${TEXT}">${escapeXml(subtitle)}</text>`;
 }
 
-function reportFooter(y: number, text: string): string {
+export function reportFooter(y: number, text: string): string {
   return `<circle cx="${PAGE_X + 18}" cy="${y + 18}" r="11" fill="${MUTED}"/>
     <text x="${PAGE_X + 18}" y="${y + 24}" text-anchor="middle" font-size="16" font-weight="800" fill="${ON_ACCENT}">i</text>
     <text x="${PAGE_X + 40}" y="${y + 24}" font-size="17" fill="${MUTED}">${escapeXml(text)}</text>`;
@@ -1446,31 +1446,29 @@ function playstationSection(input: DailyFinanceReportInput, y: number, height: n
     ${playstationChart(input.monthDailyPlaystationIncome ?? [], chartLeft, y + 96, chartWidth, height - 160)}`;
 }
 
-/** The write-offs image as PNG, or null when the report date had no write-offs or corrections. */
-export async function renderStockAdjustmentsReportPng(input: DailyFinanceReportInput): Promise<Buffer | null> {
-  if (!hasStockAdjustments(input)) return null;
+/** An image of this style as PNG, with the bundled fonts. */
+export async function renderReportPng(svg: string): Promise<Buffer> {
   assertReportFontsAvailable();
-  const svg = buildStockAdjustmentsReportSvg(input);
   return sharp(Buffer.from(svg)).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
 }
 
+/** The write-offs image as PNG, or null when the report date had no write-offs or corrections. */
+export async function renderStockAdjustmentsReportPng(input: DailyFinanceReportInput): Promise<Buffer | null> {
+  if (!hasStockAdjustments(input)) return null;
+  return renderReportPng(buildStockAdjustmentsReportSvg(input));
+}
+
 export async function renderDailyFinanceReportPng(input: DailyFinanceReportInput): Promise<Buffer> {
-  assertReportFontsAvailable();
-  const svg = buildDailyFinanceReportSvg(input);
-  return sharp(Buffer.from(svg)).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  return renderReportPng(buildDailyFinanceReportSvg(input));
 }
 
 /** The forecast image, or null when the report has no forecast. */
 export async function renderForecastReportPng(input: DailyFinanceReportInput): Promise<Buffer | null> {
   const svg = buildForecastReportSvg(input);
-  if (!svg) return null;
-  assertReportFontsAvailable();
-  return sharp(Buffer.from(svg)).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  return svg === null ? null : renderReportPng(svg);
 }
 
 /** The month image: sent beside the day image in the same album. */
 export async function renderMonthlyFinanceReportPng(input: DailyFinanceReportInput): Promise<Buffer> {
-  assertReportFontsAvailable();
-  const svg = buildMonthlyFinanceReportSvg(input);
-  return sharp(Buffer.from(svg)).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+  return renderReportPng(buildMonthlyFinanceReportSvg(input));
 }

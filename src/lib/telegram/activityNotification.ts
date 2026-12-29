@@ -3,6 +3,7 @@ import { canAccessFeature, TEAM_FEATURES, type FeatureKey } from '../permissions
 import { rowStockAdjustment, type RowStockAdjustment } from '../stockWriteOffs';
 import type { UserRole } from '@/types';
 import { WRITE_OFF_KIND_LABELS } from './dailyFinanceReport';
+import { barDeliveryTexts, type BarDelivery } from './barDeliveryNotice';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
 import { authorLine, commentLine, details, lines, method, noticeDate, source, sum, unitSum, units } from './messageParts';
 
@@ -71,6 +72,12 @@ export interface ActivityNotice {
   text: string;
   /** The entry_audit_logs ids the message reports. */
   logIds: number[];
+  /**
+   * A bar delivery of several products (258) is one image with `text` as its
+   * caption; `text` here is the message that replaces both when the image
+   * cannot be sent.
+   */
+  image?: { delivery: BarDelivery; text: string };
 }
 
 const SYSTEM_AUTHOR = 'Система';
@@ -118,7 +125,10 @@ const changeLines = (...items: Array<string | null>) => {
   return changed.length > 0 ? changed : null;
 };
 
-/** Merge key of a log row: its record, except one collect of several methods (169), which is one request. */
+/** Merge key of a log row's own record. */
+const ownKey = (row: ActivityAuditRow) => `${row.table_name}:${row.row_id ?? `log:${row.id}`}`;
+
+/** Merge key of a log row: its record, except the rows one save wrote together, which are told as one. */
 function recordKey(row: ActivityAuditRow): string {
   if (row.table_name === 'money_collections') {
     const request = str((row.old_row ?? row.new_row)?.request_id);
@@ -130,7 +140,12 @@ function recordKey(row: ActivityAuditRow): string {
     const withdrawal = row.new_row;
     return `${row.table_name}:insert:${str(withdrawal.created_at) || row.changed_at}:${str(withdrawal.period_month)}:${str(withdrawal.comment)}`;
   }
-  return `${row.table_name}:${row.row_id ?? `log:${row.id}`}`;
+  // A bar delivery (258) writes one purchase per product in one transaction.
+  if (row.table_name === 'stock_purchases' && row.action === 'insert' && str(row.new_row?.created_at)) {
+    const purchase = row.new_row!;
+    return `${row.table_name}:insert:${str(purchase.created_at)}:${row.changed_by}:${str(purchase.date)}:${str(purchase.payment_method)}:${purchase.paid_from_collected === true}`;
+  }
+  return ownKey(row);
 }
 
 const PRODUCT_FIELDS = ['name', 'category', 'sale_price', 'cost_price', 'low_stock_threshold', 'is_active', 'is_deleted'] as const;
@@ -160,11 +175,15 @@ function toldElsewhere(row: ActivityAuditRow): boolean {
   return false;
 }
 
+/** Several purchases saved as one delivery. */
+const isBarDelivery = (change: ActivityChange) => change.table === 'stock_purchases'
+  && change.action === 'insert' && change.rows.filter((row) => row.action === 'insert').length > 1;
+
 /**
  * Oldest first, one change per record: later edits of a record by the same
  * person join its earlier insert or edit (several fields, page-access
- * toggles), and the rows of one removed collection join each other. A delete
- * after an insert or edit stays its own message.
+ * toggles), and the rows of one removed collection or one bar delivery join
+ * each other. A delete after an insert or edit stays its own message.
  */
 export function mergeActivityRows(rows: readonly ActivityAuditRow[]): ActivityChange[] {
   const changes: ActivityChange[] = [];
@@ -175,13 +194,15 @@ export function mergeActivityRows(rows: readonly ActivityAuditRow[]): ActivityCh
     const key = recordKey(row);
     const current = open.get(key);
     const samePerson = current !== undefined && current.changedBy === row.changed_by;
-    if (current && samePerson && row.action === 'update' && current.action !== 'delete') {
+    // A change of one product of a delivery is told by itself.
+    const wasDelivery = current !== undefined && isBarDelivery(current);
+    if (current && samePerson && row.action === 'update' && current.action !== 'delete' && !wasDelivery) {
       current.after = row.new_row;
       current.rows.push(row);
       continue;
     }
     const sameRequest = (row.table_name === 'money_collections' && row.action === 'delete' && current?.action === 'delete')
-      || (row.table_name === 'owner_withdrawals' && row.action === 'insert' && current?.action === 'insert');
+      || (['owner_withdrawals', 'stock_purchases'].includes(row.table_name) && row.action === 'insert' && current?.action === 'insert');
     if (current && samePerson && sameRequest) {
       current.rows.push(row);
       continue;
@@ -196,6 +217,8 @@ export function mergeActivityRows(rows: readonly ActivityAuditRow[]): ActivityCh
     };
     changes.push(next);
     open.set(key, next);
+    // A purchase alone keeps its own key too, so a correction of it joins it as before.
+    if (row.table_name === 'stock_purchases') open.set(ownKey(row), next);
   }
   return changes;
 }
@@ -548,6 +571,22 @@ function purchaseNotice(change: ActivityChange, lookups: ActivityLookups, by: st
   return changed && lines(`✏️ Изменена закупка бара: ${total(row)}`, purchaseDetails(row), ...changed, `Изменил(а) ${by}`);
 }
 
+/** Every purchase of a delivery by product name: they were saved in the order of their product ids. */
+function barDelivery(change: ActivityChange, lookups: ActivityLookups): BarDelivery {
+  const first = change.after!;
+  return {
+    date: str(first.date),
+    paymentMethod: str(first.payment_method),
+    fromCollected: first.paid_from_collected === true,
+    lines: change.rows.map(({ new_row: row }) => ({
+      productId: str(row?.product_id),
+      name: lookups.products.get(str(row?.product_id)) || 'Товар',
+      quantity: num(row?.quantity),
+      unitCost: num(row?.cost_price),
+    })).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+  };
+}
+
 function debtNotice(change: ActivityChange, _lookups: ActivityLookups, by: string): string | null {
   if (change.action !== 'insert') return null;
   const row = change.after!;
@@ -650,8 +689,15 @@ export function activityAuthor(changedBy: string | null, people: ActivityLookups
 export function buildActivityNotice(change: ActivityChange, lookups: ActivityLookups): ActivityNotice | null {
   const builder = BUILDERS[change.table];
   if (!builder) return null;
-  const text = builder.build(change, lookups, activityAuthor(change.changedBy, lookups.people));
-  return text ? { chat: builder.chat, text, logIds: change.rows.map((row) => row.id) } : null;
+  const by = activityAuthor(change.changedBy, lookups.people);
+  const logIds = change.rows.map((row) => row.id);
+  if (isBarDelivery(change)) {
+    const delivery = barDelivery(change, lookups);
+    const { caption, text } = barDeliveryTexts(delivery, by, str(change.after!.comment) || null);
+    return { chat: builder.chat, text: caption, logIds, image: { delivery, text } };
+  }
+  const text = builder.build(change, lookups, by);
+  return text ? { chat: builder.chat, text, logIds } : null;
 }
 
 /** The messages for claimed log rows, oldest first. */

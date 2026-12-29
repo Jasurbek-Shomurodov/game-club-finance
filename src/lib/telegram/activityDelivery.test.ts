@@ -2,11 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityAuditRow } from './activityNotification';
 
-const mocks = vi.hoisted(() => ({ sendTelegramMessage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ sendTelegramMessage: vi.fn(), sendTelegramPhoto: vi.fn(), renderBarDeliveryPng: vi.fn(), branchLabel: vi.fn() }));
 vi.mock('./sendDailyFinanceReport', async () => {
   const actual = await vi.importActual<typeof import('./sendDailyFinanceReport')>('./sendDailyFinanceReport');
-  return { TelegramSendError: actual.TelegramSendError, sendTelegramMessage: mocks.sendTelegramMessage };
+  return { ...actual, sendTelegramMessage: mocks.sendTelegramMessage, sendTelegramPhoto: mocks.sendTelegramPhoto };
 });
+vi.mock('./barDeliveryImage', () => ({ renderBarDeliveryPng: mocks.renderBarDeliveryPng }));
+vi.mock('./branchLabel', () => ({ branchLabel: mocks.branchLabel }));
 
 import { deliverActivityNotices, expireActivityNotices, loadActivityLookups } from './activityDelivery';
 import { TelegramSendError } from './sendDailyFinanceReport';
@@ -172,6 +174,67 @@ describe('deliverActivityNotices', () => {
     const late = fakeClient([]);
     await deliverActivityNotices(late.client, CLUB, { deadlineAt: 0, now: () => 1 });
     expect(late.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('a bar delivery of several products', () => {
+  const png = Buffer.from('png');
+  const bought = (id: string, quantity: number) => log('stock_purchases', 'insert', null, {
+    id, product_id: 'prod-1', quantity, cost_price: 8000, payment_method: 'cash', date: '2026-12-29', created_at: '2026-12-29T10:00:00Z', paid_from_collected: false,
+  }, id);
+  const attempt = (outcome: string, description: string) => ({ outcome, description }) as unknown as TelegramSendError['attempts'][number];
+  const deliver = async () => {
+    const rows = [bought('b1', 1), bought('b2', 2), log('products', 'insert', null, product, 'prod-9')];
+    const { client, rpc } = fakeClient([{ data: rows, error: null }], { products: { data: [{ id: 'prod-1', name: 'Cola' }], error: null } });
+    return { result: await deliverActivityNotices(client, CLUB), rows, rpc };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'token');
+    vi.stubEnv('TELEGRAM_PIXEL_CLUB_ID', CLUB);
+    vi.stubEnv('TELEGRAM_PIXEL_CHAT_ID', '-1001');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    mocks.sendTelegramMessage.mockResolvedValue({});
+    mocks.sendTelegramPhoto.mockResolvedValue({});
+    mocks.renderBarDeliveryPng.mockResolvedValue(png);
+    mocks.branchLabel.mockResolvedValue('Square');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it('is one image with the branch on it, and the other notices follow as text', async () => {
+    const { result } = await deliver();
+    expect(result).toEqual({ claimed: 3, sent: 2, failed: 0, unrouted: 0, released: 0 });
+    expect(mocks.renderBarDeliveryPng).toHaveBeenCalledWith(expect.objectContaining({ clubLabel: 'Square', date: '2026-12-29', lines: [expect.objectContaining({ name: 'Cola', quantity: 1 }), expect.objectContaining({ quantity: 2 })] }));
+    expect(mocks.sendTelegramPhoto).toHaveBeenCalledTimes(1);
+    expect(mocks.sendTelegramPhoto).toHaveBeenCalledWith(expect.objectContaining({ chatId: '-1001', imagePng: png, caption: expect.stringMatching(/^📦 Закупка бара: 24 000 UZS\n🧾 1 товар · 3 шт\./) }));
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('is one text with every product when the image cannot be drawn or Telegram refuses it', async () => {
+    mocks.renderBarDeliveryPng.mockRejectedValueOnce(new Error('no fonts'));
+    expect((await deliver()).result).toMatchObject({ sent: 2, failed: 0, released: 0 });
+    expect(mocks.sendTelegramPhoto).not.toHaveBeenCalled();
+    mocks.sendTelegramPhoto.mockRejectedValueOnce(new TelegramSendError('refused', [attempt('client_error', 'Bad Request: IMAGE_PROCESS_FAILED')], false));
+    expect((await deliver()).result).toMatchObject({ sent: 2, failed: 0, released: 0 });
+    const texts = mocks.sendTelegramMessage.mock.calls.map(([options]) => options.text as string).filter((sent) => sent.startsWith('📦'));
+    expect(texts).toHaveLength(2);
+    for (const sent of texts) expect(sent.match(/🔹 Cola/g)).toHaveLength(2);
+  });
+
+  it('is never sent again, as text or later, when Telegram may have taken the image', async () => {
+    mocks.sendTelegramPhoto.mockRejectedValueOnce(new TelegramSendError('outcome is unknown', [attempt('timeout', 'timed out')], false, true));
+    const { result, rows, rpc } = await deliver();
+    expect(result).toEqual({ claimed: 3, sent: 0, failed: 1, unrouted: 0, released: 1 });
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith('release_activity_notices', { p_club_id: CLUB, p_ids: [rows[2].id] });
+  });
+
+  it('goes back to pending whole when Telegram certainly did not take it', async () => {
+    mocks.sendTelegramPhoto.mockRejectedValueOnce(new TelegramSendError('Too Many Requests', [attempt('rate_limited', 'Too Many Requests')], true));
+    const { result, rows, rpc } = await deliver();
+    expect(result).toMatchObject({ sent: 0, failed: 0, released: 3 });
+    expect(rpc).toHaveBeenCalledWith('release_activity_notices', { p_club_id: CLUB, p_ids: rows.map((row) => row.id) });
   });
 });
 

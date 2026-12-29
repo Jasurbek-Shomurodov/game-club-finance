@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { recordStockPurchase } from './stockPurchases';
+import { recordStockPurchase, recordStockPurchases } from './stockPurchases';
 
 const input = {
   requestId: 'request', clubId: 'club', date: '2026-11-02', productId: 'cola', quantity: 3,
@@ -50,5 +50,19 @@ describe('recordStockPurchase', () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error });
     await expect(recordStockPurchase(client(rpc), input)).resolves.toMatchObject({ error });
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('recordStockPurchases', () => {
+  it('sends the whole delivery to the one RPC, once, with no fallback', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+    await recordStockPurchases(client(rpc), {
+      requestId: 'request', clubId: 'club', date: '2026-12-29', paymentMethod: 'cash', comment: 'Поставка', paidFromCollected: true,
+      lines: [{ productId: 'cola', quantity: 24, unitCost: 8500.5 }, { productId: 'fanta', quantity: 1, unitCost: 7000 }],
+    });
+    expect(rpc.mock.calls).toEqual([['record_stock_purchases', {
+      p_request_id: 'request', p_club_id: 'club', p_date: '2026-12-29', p_payment_method: 'cash', p_comment: 'Поставка', p_paid_from_collected: true,
+      p_items: [{ product_id: 'cola', quantity: 24, cost_price: 8500.5 }, { product_id: 'fanta', quantity: 1, cost_price: 7000 }],
+    }]]);
   });
 });
