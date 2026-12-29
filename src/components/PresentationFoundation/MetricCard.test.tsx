@@ -22,6 +22,15 @@ describe('tappable cards', () => {
     expect(html).toMatch(/^<button type="button"/);
   });
 
+  it('starts a metric card at the top when its row stretches it, link or button', () => {
+    for (const target of [{ href: '/reports' }, { onClick: () => undefined }]) {
+      const html = render(<MetricCard label="Collected" value="1" {...target} />);
+      const classes = html.match(/^<(?:a|button) [^>]*class="([^"]*)"/)?.[1].split(' ');
+      expect(classes).toEqual(expect.arrayContaining(['flex', 'flex-col', 'justify-start']));
+      expect(classes).not.toContain('block');
+    }
+  });
+
   it('draws muted detail lines under a tile\'s value', () => {
     const html = render(<StatTile label="With the admin" value="328 000" detail={<span>Game Club 280 000</span>} onClick={() => undefined} />);
     expect(html).toContain('Game Club 280 000');

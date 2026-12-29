@@ -112,7 +112,8 @@ export function MetricCard({
       onClick={onClick}
       selected={selected}
       className={cn(
-        'min-w-0 rounded-2xl',
+        // Content starts at the top even when a grid stretches the card (a button centres it otherwise).
+        'flex min-w-0 flex-col justify-start rounded-2xl',
         withRows ? 'px-3.5 pb-2 pt-3.5 sm:px-5 sm:pt-4' : 'border border-gray-200 bg-surface px-3.5 py-3.5 shadow-card sm:px-5 sm:py-4',
         tappable && 'pr-8',
         !withRows && className,
