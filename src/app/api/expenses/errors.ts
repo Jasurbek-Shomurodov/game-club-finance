@@ -42,7 +42,7 @@ const ERRORS: Record<ExpenseErrorCode, { status: number; text: string }> = {
   SHORTAGE_IMMUTABLE: { status: 409, text: 'Cash shortages can only be removed from Owner Profit' },
   PRESET_UNAVAILABLE: { status: 409, text: 'The planned expense is archived or no longer matches this expense' },
   DAY_COLLECTED: { status: 409, text: 'The money for this day was collected; the day is closed' },
-  INSUFFICIENT_BALANCE: { status: 409, text: 'The payment method does not hold enough money for this expense' },
+  INSUFFICIENT_BALANCE: { status: 409, text: 'The payment method or the bar till does not hold enough money for this expense' },
   RESERVE_INSUFFICIENT: { status: 409, text: 'The owner reserve holds less than this expense' },
   COLLECTED_INSUFFICIENT: { status: 409, text: 'Collected money holds less than this expense' },
   DOLLAR_COST_UNKNOWN: { status: 409, text: 'The dollars held have no purchase cost left to price this expense' },
@@ -61,13 +61,13 @@ export function expenseErrorCode(error: { code?: string | null; message?: string
   if (error.hint === 'shortage_expense') return 'SHORTAGE_IMMUTABLE';
   // The 091 trigger: an archived, foreign or mismatched planned expense.
   if (/expense preset is not available|does not match its preset/i.test(message)) return 'PRESET_UNAVAILABLE';
-  // The 125 trigger: the payment method does not hold that much money.
   // The 136 trigger: the owner reserve holds less than this purchase.
   if (error.hint === 'reserve_insufficient') return 'RESERVE_INSUFFICIENT';
   // The 169 trigger: collected money holds less than this expense.
   if (error.hint === 'COLLECTED_INSUFFICIENT' || /insufficient collected money/i.test(message)) return 'COLLECTED_INSUFFICIENT';
   // The 184 trigger: the dollars held have no sums cost left (sold for more than they cost).
   if (error.hint === 'dollar_cost_unknown') return 'DOLLAR_COST_UNKNOWN';
+  // The 146 trigger: the payment method or, for bar money, the bar till (255) does not hold that much money.
   if (error.hint === 'INSUFFICIENT_BALANCE' || /insufficient payment method balance/i.test(message)) return 'INSUFFICIENT_BALANCE';
   if (error.code === '42501') return 'FORBIDDEN';
   if (error.code === '23514') return 'CHECK_FAILED';

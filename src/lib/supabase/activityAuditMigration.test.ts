@@ -88,6 +88,10 @@ beforeAll(async () => {
       values ('${club}','2024-08-02',1000000,0,0,0,'${owner}');
     insert into public.salary_employees (id, club_id, name, joined_on, created_by)
       values ('${employee}','${club}','Izzat','2024-01-01','${owner}');
+    -- Bar sales the purchases below are paid from: the bar till is never overspent (255).
+    with sold as (insert into public.products (club_id, name, sale_price, cost_price, current_stock) values ('${club}','Water',5000,1000,0) returning id)
+    insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+      select '${club}','2026-12-01',id,200,0,0,200,5000,1000,1000000,200000,800000 from sold;
   `);
   await db.exec(readMigration(MIGRATION));
   await db.exec(readMigration(MIGRATION));

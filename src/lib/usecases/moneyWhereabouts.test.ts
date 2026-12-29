@@ -48,7 +48,7 @@ const balances = (barTill: number, barCollected: number, monthSales = 0): Collec
   terminal: { till: 0, collected: 0 },
   card: { till: 0, collected: 0 },
   playstation: { till: 0, collected: 0 },
-  bar: { till: barTill, shownTill: barTill, collected: barCollected, monthSales },
+  bar: { till: barTill, shownTill: barTill, collected: barCollected, collectedSpendable: barCollected, monthSales },
 });
 
 const move = (values: Partial<CollectedMoneyMove>): CollectedMoneyMove => ({

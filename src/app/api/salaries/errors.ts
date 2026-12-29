@@ -53,7 +53,7 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   LAST_RATE: 'The last salary rate cannot be deleted',
   EMPLOYEE_ACTIVE: 'Deactivate the employee first',
   DAY_COLLECTED: 'The money for this day was collected; the day is closed',
-  INSUFFICIENT_BALANCE: 'The payment method does not hold enough money for this payment',
+  INSUFFICIENT_BALANCE: 'The payment method or the bar till does not hold enough money for this payment',
   ALREADY_ABSENT: 'The employee is already marked absent on this day',
   ADVANCE_UNAVAILABLE: 'Salary advances need a database update first',
   LOAN_UNAVAILABLE: 'Employee loans need a database update first',
@@ -109,7 +109,7 @@ export function salaryErrorCode(error: { code?: string | null; message?: string 
   const message = error.message ?? '';
   // The 097 trigger: the payment's day was collected, so the day is closed.
   if (isDayCollectedError(error)) return 'DAY_COLLECTED';
-  // The 146 trigger: the payment would leave its method negative on some day.
+  // The 146 trigger: the payment would leave its method, or the bar till (255), negative on some day.
   if (isInsufficientBalanceError(error)) return 'INSUFFICIENT_BALANCE';
   // Migration 209: a repayment above the loan left, and a loan whose repayments would outlive it.
   if (error.hint === 'loan_repayment_too_large') return 'LOAN_REPAYMENT_TOO_LARGE';

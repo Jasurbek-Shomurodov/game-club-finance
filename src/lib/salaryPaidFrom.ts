@@ -32,7 +32,7 @@ export interface SalaryPaymentSourceOptions {
   isOwner: boolean;
   /** Owners, and members with the `collection` feature (169). */
   canPayFromCollected: boolean;
-  /** What collected bar money holds on the payment's day (201); null while unknown. */
+  /** What collected bar money can pay on the payment's day (201, 255); null while unknown. */
   collectedBarHeld: number | null;
   /** The source chosen now, kept offered so the select never loses it. */
   current: SalaryPaymentSource;
@@ -112,11 +112,10 @@ export function salaryPaymentRequest(source: SalaryPaymentSource, method: EntryP
 /**
  * What the chosen source holds in the method the payment is sent with
  * (`salaryPaymentRequest`: the reserve's sums, collected bar money's cash),
- * as the expense form reads it (`moneySourceHeld`), plus the bar till's cash
- * for Bar money. Null when unknown or not limited.
+ * as the expense form reads it (`moneySourceHeld`). Null when unknown.
  */
 export function salaryPaymentHeld(source: SalaryPaymentSource, method: EntryPaymentMethod, holdings: MoneySourceHoldings): number | null {
-  return moneySourceHeld(source, salaryPaymentRequest(source, method).paymentMethod, holdings, { barTill: true });
+  return moneySourceHeld(source, salaryPaymentRequest(source, method).paymentMethod, holdings);
 }
 
 /**
@@ -140,25 +139,18 @@ export function salaryPaymentSuggestion({ sources, source, method, enabledMethod
   });
 }
 
-/**
- * Whether the database refuses a payment above what its source holds, so the
- * form does not send it, as the expense form does: the Game Club till (146,
- * 169), collected money (169, 201) and the reserve (155). A Bar money payment
- * never checks the bar till in the database; the form caps the amount at it
- * anyway (SAL-R76, `capSalaryPaymentAmount`).
- */
-export const salaryOverdrawRefused = (source: SalaryPaymentSource): boolean => source !== 'bar';
-
 export interface SalaryPaymentLimit {
-  /** What the chosen source and method hold; null when unknown or not limited. */
+  /** What the chosen source and method hold; null when unknown. */
   available: number | null;
-  /** The amount is above `available`. */
+  /** The amount is above `available`, so the form does not send it. */
   over: boolean;
-  /** Over, and the database would refuse it (`salaryOverdrawRefused`). */
-  blocked: boolean;
 }
 
-/** The record form's check of a typed amount against what its source and method hold. */
+/**
+ * The record form's check of a typed amount against what its source and method
+ * hold. The database refuses more from every source: the Game Club till (146,
+ * 169), the bar till (255), collected money (169, 201) and the reserve (155).
+ */
 export function salaryPaymentLimit(
   source: SalaryPaymentSource,
   method: EntryPaymentMethod,
@@ -166,8 +158,7 @@ export function salaryPaymentLimit(
   holdings: MoneySourceHoldings,
 ): SalaryPaymentLimit {
   const available = salaryPaymentHeld(source, method, holdings);
-  const over = available !== null && amount > 0 && amount > available;
-  return { available, over, blocked: over && salaryOverdrawRefused(source) };
+  return { available, over: available !== null && amount > 0 && amount > available };
 }
 
 /**

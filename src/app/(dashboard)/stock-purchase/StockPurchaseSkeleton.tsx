@@ -1,8 +1,8 @@
 import { Skeleton, SkeletonCard, TableSkeleton } from '@/components/PresentationFoundation';
 
 /**
- * Stock purchase while the route loads: the purchase form with its totals
- * strip, then the purchases card with search, the period chips and three
+ * Stock purchase while the route loads: the purchase form with what the bar
+ * till holds and its totals strip, then the purchases card with search, the period chips and three
  * filters, the spending tiles, the table and its paging footer. Keep it in
  * step with StockPurchasePage.
  */
@@ -18,6 +18,7 @@ export function StockPurchaseSkeleton() {
               <Skeleton className="h-11 w-full" />
             </div>
           ))}
+          <Skeleton className="h-4 w-56 bg-gray-100 md:col-span-2" />
           <div className="space-y-2 md:col-span-2">
             <Skeleton className="h-3 w-24 bg-gray-100" />
             <Skeleton className="h-11 w-full" />

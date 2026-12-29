@@ -201,7 +201,7 @@ export function confirmText(view: OwnerBotDayView, choice: OwnerBotConfirmChoice
     return withQuestion(
       view,
       `🏦 Переместить в резерв ${what}?`,
-      choice.capped ? `ℹ️ Не больше прибыли бара за месяц, поэтому меньше продаж дня (${sum(view.bar.sales)}).` : null,
+      choice.capped ? `ℹ️ Не больше прибыли бара за месяц и денег бара (в кассе и собранных), поэтому меньше продаж дня (${sum(view.bar.sales)}).` : null,
     );
   }
   const what = `${sum(choice.amount)} · ${nameIn(view, choice.method)} · ${view.clubName}`;

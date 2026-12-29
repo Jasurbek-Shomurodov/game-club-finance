@@ -13,7 +13,6 @@ import {
   collectedOutOfTillOn,
   collectedSpendingByCategory,
   collectedMovesFetchStart,
-  exceedsCollectedBar,
   gameClubCollectedMoves,
   isBarMove,
   collectedMovesHeldOn,
@@ -23,7 +22,7 @@ import {
   whereaboutsDay,
   moneyStillHeld,
   moneyStillHeldByMethod,
-  offersCollectedBarPurchase,
+  collectedMovable,
   parseCollectedMoneyMoves,
   parseCollectionBalances,
   summarizeCollectedMoney,
@@ -151,22 +150,30 @@ describe('parseCollectionBalances', () => {
       terminal: { till: 0, collected: 0 },
       card: { till: 0, collected: 0 },
       playstation: { till: 0, collected: 0 },
-      bar: { till: 0, shownTill: 0, collected: 0, monthSales: 0 },
+      bar: { till: 0, shownTill: 0, collected: 0, collectedSpendable: 0, monthSales: 0 },
     });
     expect(parseCollectionBalances(null)).toBeNull();
   });
 
   it('offers whole sums: a bar till with a fraction (a fractional stock cost) is rounded down (201)', () => {
     const balances = parseCollectionBalances({ bar: { till: '1234567.5', collected: 99.9, month_sales: 2_000_000 } });
-    expect(balances?.bar).toEqual({ till: 1_234_567, shownTill: 1_234_567, collected: 99, monthSales: 2_000_000 });
+    expect(balances?.bar).toEqual({ till: 1_234_567, shownTill: 1_234_567, collected: 99, collectedSpendable: 99, monthSales: 2_000_000 });
   });
 
-  it('reads the bar till as shown apart from what a collection may take (225), and the collect cap before 225', () => {
-    // 2 063 490 of stock bought after the last counted day: a collection may still take it (205), the till shows it gone.
+  it('reads the bar till as shown apart from what a collection may take (225 to 255), and the collect cap before 225', () => {
+    // 2 063 490 of stock bought after the last counted day: a collection could still take it (205), the till shows it gone.
     const square = parseCollectionBalances({ bar: { till: 3_653_353, shown_till: '1589863.4', collected: 0, month_sales: 8_196_500 } });
-    expect(square?.bar).toEqual({ till: 3_653_353, shownTill: 1_589_863, collected: 0, monthSales: 8_196_500 });
+    expect(square?.bar).toEqual({ till: 3_653_353, shownTill: 1_589_863, collected: 0, collectedSpendable: 0, monthSales: 8_196_500 });
     expect(parseCollectionBalances({ bar: { till: 500, shown_till: -20 } })?.bar.shownTill).toBe(0);
     expect(parseCollectionBalances({ bar: { till: 500, shown_till: null } })?.bar.shownTill).toBe(500);
+  });
+
+  it('reads what collected bar money can still pay apart from what it holds (255), and all of it before 255', () => {
+    // The till is 1 579 320 short: that much of the 5 000 000 is not there any more.
+    expect(parseCollectionBalances({ bar: { till: 0, collected: 5_000_000, collected_spendable: '3420680.9' } })?.bar)
+      .toMatchObject({ collected: 5_000_000, collectedSpendable: 3_420_680 });
+    expect(parseCollectionBalances({ bar: { till: 0, collected: 5_000_000, collected_spendable: 0 } })?.bar.collectedSpendable).toBe(0);
+    expect(parseCollectionBalances({ bar: { till: 0, collected: 5_000_000, collected_spendable: null } })?.bar.collectedSpendable).toBe(5_000_000);
   });
 });
 
@@ -182,7 +189,7 @@ describe('adminHolds', () => {
 
 describe('collectBarTill', () => {
   it('heads with the till as shown and collects up to what a collection may take (225)', () => {
-    expect(collectBarTill({ bar: { till: 936_501, shownTill: 436_501, collected: 0, monthSales: 0 } }))
+    expect(collectBarTill({ bar: { till: 936_501, shownTill: 436_501, collected: 0, collectedSpendable: 0, monthSales: 0 } }))
       .toEqual({ header: 436_501, canCollect: 936_501 });
   });
 
@@ -388,24 +395,12 @@ describe('the bar\'s line (201)', () => {
     expect(barCollectable(balances({ till: 0, collected: 0, month_sales: 7 }))).toBe(true);
   });
 
-  it('offers paying a stock purchase from collected bar money to collectors while it holds money (203)', () => {
-    const holding = parseCollectionBalances({ bar: { till: 0, collected: 100_000 } });
-    const empty = parseCollectionBalances({ bar: { till: 50_000, collected: 0 } });
-    expect(offersCollectedBarPurchase(true, holding, false)).toBe(true);
-    expect(offersCollectedBarPurchase(false, holding, false)).toBe(false);
-    expect(offersCollectedBarPurchase(true, empty, false)).toBe(false);
-    expect(offersCollectedBarPurchase(true, null, false)).toBe(false);
-    // Once chosen it stays on screen, even on a day collected bar money holds nothing.
-    expect(offersCollectedBarPurchase(true, empty, true)).toBe(true);
-    expect(offersCollectedBarPurchase(false, empty, true)).toBe(false);
-  });
-
-  it('flags a purchase that costs more than collected bar money holds, never when unknown (203)', () => {
-    // A fractional balance is offered in whole sums, like the form shows it.
-    const holding = parseCollectionBalances({ bar: { till: 0, collected: 100_000.6 } });
-    expect(exceedsCollectedBar(100_000, holding)).toBe(false);
-    expect(exceedsCollectedBar(100_000.5, holding)).toBe(true);
-    expect(exceedsCollectedBar(10_000_000, null)).toBe(false);
+  it('moves on all the collector holds but what the bar till is short by (255), and caps nothing when unknown', () => {
+    const held = { cash: 400_000, terminal: 0, card: 0, playstation: 0, bar: 500_000, total: 400_000 };
+    expect(collectedMovable(held, parseCollectionBalances({ bar: { till: 0, collected: 500_000, collected_spendable: 300_000 } })))
+      .toEqual({ ...held, bar: 300_000 });
+    expect(collectedMovable(held, parseCollectionBalances({ bar: { till: 0, collected: 500_000 } }))).toEqual(held);
+    expect(collectedMovable(held, null)).toBe(held);
   });
 });
 

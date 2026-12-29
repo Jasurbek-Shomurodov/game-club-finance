@@ -92,10 +92,10 @@ describe('get_bar_till_breakdown (217)', () => {
       expect(lines.find((line) => line.key === 'other')?.amount ?? 0, date).toBe(other);
       expect(lines.reduce((sum, line) => sum + line.amount, 0)).toBe(await till(date));
     }
-    // The 7 000 bought on 10 Dec, after the last counted day, is off the till as shown;
-    // what a bar collection may take still adds it back (205).
+    // The 7 000 bought on 10 Dec, after the last counted day, is off the till and off what a
+    // bar collection may take (255; 205 added it back there).
     expect(await till('2026-12-12')).toBe(423_000);
-    expect(Number((await balances('2026-12-12')).till)).toBe(430_000);
+    expect(Number((await balances('2026-12-12')).till)).toBe(423_000);
   });
 
   it('stops at the day asked for', async () => {

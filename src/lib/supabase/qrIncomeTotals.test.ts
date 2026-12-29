@@ -13,13 +13,14 @@ import { LEDGER_CLUB, LEDGER_FROM, LEDGER_OWNER, LEDGER_TO, ledgerClub, ledgerEn
  * without a QR amount every figure is the same, and with one it is what the old
  * figure would be with that money in Terminal, which is where it was before the
  * field. So nothing that adds the methods misses QR, and nothing counts it twice.
+ * 255 (the bar's spending limit, no QR in it) is on both sides, so only QR differs.
  */
 let before: PGlite;
 let after: PGlite;
 const SEEDS = [1, 2, 3, 4, 5, 6];
 
 beforeAll(async () => {
-  [before, after] = await Promise.all([fullSchemaDatabase((name) => name < '243'), fullSchemaDatabase()]);
+  [before, after] = await Promise.all([fullSchemaDatabase((name) => name < '243' || name === '255_bar_spending_limit.sql'), fullSchemaDatabase()]);
   await Promise.all([ledgerClub(before), ledgerClub(after)]);
 }, 180_000);
 afterAll(async () => { await Promise.all([before?.close(), after?.close()]); });

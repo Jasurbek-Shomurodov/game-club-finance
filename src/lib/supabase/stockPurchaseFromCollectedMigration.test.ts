@@ -35,8 +35,9 @@ beforeAll(async () => {
     insert into public.products (id, club_id, name, sale_price, cost_price, current_stock) values
       ('${cola}','${club}','Cola',10000,5000,0),
       ('${chips}','${club}','Chips',8000,4000,0);
-    -- Bar sales: 450 000 on the 5th (Cola's count; Chips has none, so it can be bought on any day).
+    -- Bar sales: 2 000 on the 2nd and 450 000 on the 5th (Cola's counts; Chips has none, so it can be bought on any day).
     insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit) values
+      ('${club}','2026-12-02','${cola}',46,0,45,1,2000,1000,2000,1000,1000),
       ('${club}','2026-12-05','${cola}',45,0,0,45,10000,5000,450000,225000,225000);
   `);
 }, 120_000);
@@ -81,29 +82,29 @@ describe('stock purchases paid from collected bar money (203)', () => {
       'select id, paid_from_collected from stock_purchases where id = any($1::uuid[]) order by id', [[old, explicit]],
     );
     expect(rows.rows.map((row) => row.paid_from_collected)).toEqual([false, false]);
-    // Bar sales 450 000 less those two purchases.
-    expect(await balances('2026-12-05')).toMatchObject({ till: 448_000, collected: 0 });
+    // Bar sales 452 000 less those two purchases.
+    expect(await balances('2026-12-05')).toMatchObject({ till: 450_000, collected: 0 });
   });
 
   it('takes a purchase paid from collected out of collected bar money, not the bar till', async () => {
     await collect('2026-12-05', 300_000);
-    expect(await balances('2026-12-06')).toMatchObject({ till: 148_000, collected: 300_000 });
+    expect(await balances('2026-12-06')).toMatchObject({ till: 150_000, collected: 300_000 });
     paid = newId();
     expect(await buy(owner, { fromCollected: true, id: paid })).toBe(paid);
-    expect(await balances('2026-12-06')).toMatchObject({ till: 148_000, collected: 100_000 });
+    expect(await balances('2026-12-06')).toMatchObject({ till: 150_000, collected: 100_000 });
     // Live stock and the average cost move as for any purchase.
     const chipsRow = await db.query<{ current_stock: string }>('select current_stock from products where id = $1', [chips]);
     expect(Number(chipsRow.rows[0].current_stock)).toBe(12);
   });
 
   it('keeps the bar till and collected bar money adding up to bar money left', async () => {
-    // Sales 450 000 - purchases 2 000 - 200 000 = 248 000.
+    // Sales 452 000 - purchases 2 000 - 200 000 = 250 000.
     const left = await db.query<{ left: string }>(
       `select (select balance from method_daily_balances($1, 'bar', '2026-12-06', 'till') where day <= '2026-12-06' order by day desc limit 1)
         + (select balance from method_daily_balances($1, 'bar', '2026-12-06', 'collected') where day <= '2026-12-06' order by day desc limit 1) as left`,
       [club],
     );
-    expect(Number(left.rows[0].left)).toBe(248_000);
+    expect(Number(left.rows[0].left)).toBe(250_000);
   });
 
   it('returns the first result for a retry and refuses the request id for another source', async () => {
@@ -116,7 +117,7 @@ describe('stock purchases paid from collected bar money (203)', () => {
   it('never pays more than collected bar money holds', async () => {
     await expect(buy(owner, { fromCollected: true, quantity: 1, cost: 100_001 })).rejects.toMatchObject(collectedShort);
     expect(await fromCollectedRows()).toBe(1);
-    expect(await balances('2026-12-06')).toMatchObject({ till: 148_000, collected: 100_000 });
+    expect(await balances('2026-12-06')).toMatchObject({ till: 150_000, collected: 100_000 });
   });
 
   it('pays from collected bar money only in cash, and only for whoever collects or owns', async () => {
@@ -126,9 +127,8 @@ describe('stock purchases paid from collected bar money (203)', () => {
     await buy(admin, { quantity: 1, cost: 1000 });
     await buy(collector, { fromCollected: true, quantity: 1, cost: 1000 });
     expect(await fromCollectedRows()).toBe(2);
-    // The admin's 1 000 is bought on 6 Dec, which has no stock count yet: it waits for that day's sales
-    // before it caps a bar collection (205).
-    expect(await balances('2026-12-06')).toMatchObject({ till: 148_000, collected: 99_000 });
+    // The admin's 1 000 is bought on 6 Dec, which has no stock count yet: it is off the till at once (255).
+    expect(await balances('2026-12-06')).toMatchObject({ till: 149_000, collected: 99_000 });
   });
 
   it('never switches a saved purchase between the till and collected money', async () => {
@@ -152,12 +152,13 @@ describe('stock purchases paid from collected bar money (203)', () => {
 
   it('gives the money back to collected bar money when the purchase is deleted', async () => {
     await as(owner, () => db.query('select delete_stock_purchase($1, $2)', [club, paid]));
-    expect(await balances('2026-12-06')).toMatchObject({ till: 148_000, collected: 299_000 });
+    expect(await balances('2026-12-06')).toMatchObject({ till: 149_000, collected: 299_000 });
   });
 
-  it('still lets an ordinary purchase take the bar till below zero', async () => {
-    // Bought on 5 Oct, a counted day, so it counts against the bar till at once (205).
-    await buy(owner, { date: '2026-12-05', quantity: 10, cost: 50_000 });
+  it('refuses an ordinary purchase above what the bar till holds (255), and takes one of all of it', async () => {
+    await expect(buy(owner, { date: '2026-12-05', quantity: 1, cost: 149_001 }))
+      .rejects.toMatchObject({ message: expect.stringMatching(/insufficient payment method balance/i), code: 'P0001', hint: 'INSUFFICIENT_BALANCE' });
+    await buy(owner, { date: '2026-12-05', quantity: 1, cost: 149_000 });
     expect(await balances('2026-12-06')).toMatchObject({ till: 0, collected: 299_000 });
   });
 });

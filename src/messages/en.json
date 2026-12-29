@@ -1370,7 +1370,7 @@
     "paidFrom": "Paid from",
     "paidFromTill": "Bar till",
     "paidFromCollected": "Collected bar money",
-    "paidFromTillHint": "Paid from the bar till, as usual.",
+    "paidFromTillHint": "In the bar till: {amount} {currency} on this day.",
     "paidFromCollectedHint": "Paid in cash from the bar money the collector took: {amount} {currency} on this day. The bar till stays as it is.",
     "paidFromCollectedLoading": "Checking how much collected bar money holds on this day…",
     "paidFromCollectedBadge": "Paid from collected bar money",
@@ -1635,6 +1635,9 @@
     },
     "collectedHint": "Paid from money the collector took from the admin. The admin’s kassa stays as it is.",
     "collectedBalancesHelp": "Under each method: how much collected money it holds.",
+    "barTillHint": "Under each method: what the bar till holds on this date. It is one till for every method, and the amount cannot go above it.",
+    "barTillInsufficient": "The bar till holds less than this on that day. A sale reaches the till once the day’s closing stock is saved: save it first (an open day can be counted again).",
+    "barTillInsufficientCollected": "The bar till holds less than this on that day. A sale reaches the till once the day’s closing stock is saved: save it first (an open day can be counted again), or pay from collected bar money.",
     "collectedBarHint": "Paid in cash from the bar money the collector took. The bar till stays as it is."
   },
   "debts": {
@@ -2451,7 +2454,6 @@
     "balanceAfter": "Balance after: {label} {amount}",
     "paidFromReserveHint": "Paid from the reserve's sums (owners only). Game Club and Bar money stay as they are.",
     "tillBalancesHint": "Under each method: the Game Club money it can still pay on this date.",
-    "barTillHint": "Cash shows what the bar till holds on this date. The amount cannot go above it.",
     "advancesPaidMonth": "Of which advances",
     "absenceNoPay": "No pay for the day",
     "selectRole": "Select a role",
@@ -3809,7 +3811,7 @@
     "errors": {
       "exceeds_available": "That is more than is left of this month's profit.",
       "insufficient": "The reserve holds less than that.",
-      "day_balance": "On that day this payment method had less money than that. Choose a later date.",
+      "day_balance": "On that day the till and collected money held less than that. Choose a later date or a smaller amount.",
       "already_used": "This money has already been spent, returned or withdrawn. Undo that first.",
       "request_reused": "This entry's money is already in the reserve. Use the reserve page to move more.",
       "migration_required": "The reserve needs database migration 136. Apply it first.",

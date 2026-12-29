@@ -123,7 +123,7 @@ describe('owner bot texts', () => {
     const capped = confirmText(day, { kind: 'bar', action: 'reserve', amount: 300_000, capped: true }).split('\n').slice(-2);
     expect(capped).toEqual([
       '🏦 Переместить в резерв 300 000 UZS · 🍺 Бар · Square?',
-      'ℹ️ Не больше прибыли бара за месяц, поэтому меньше продаж дня (450 000 UZS).',
+      'ℹ️ Не больше прибыли бара за месяц и денег бара (в кассе и собранных), поэтому меньше продаж дня (450 000 UZS).',
     ]);
     expect(confirmText(day, { kind: 'bar', action: 'left', amount: 450_000, capped: false }).split('\n').at(-1))
       .toBe('👌 Отметить, что 450 000 UZS · 🍺 Бар · Square остались в баре?');

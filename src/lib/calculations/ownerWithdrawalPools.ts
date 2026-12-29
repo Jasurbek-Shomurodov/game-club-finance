@@ -57,7 +57,7 @@ export function collectedWithdrawalLines(
 /**
  * What one collected line can give the owner: what collected money holds on
  * the day and every later one (get_collection_balances, already the database's
- * own limit), never more than the month still lets the owner take from that
+ * own limit; the bar's less what the bar till is short by, 255), never more than the month still lets the owner take from that
  * method or the bar, in whole sums: exactly what migration 218 enforces. The
  * bar is not capped by the month's share of collected bar money
  * (`barCollectedShareForMonth`): that share only decides what Month profit
@@ -72,7 +72,7 @@ export function collectedWithdrawalLimit(
   monthLeft: { methods: Readonly<Record<OwnerWithdrawalPaymentMethod, number>>; bar: number },
 ): number {
   if (!line || !balances) return 0;
-  const held = line === BAR_LINE ? balances.bar.collected : balances[line].collected;
+  const held = line === BAR_LINE ? balances.bar.collectedSpendable : balances[line].collected;
   const month = line === BAR_LINE ? monthLeft.bar : monthLeft.methods[line] ?? 0;
   return wholeSumLimit(Math.max(0, Math.min(held, month)));
 }

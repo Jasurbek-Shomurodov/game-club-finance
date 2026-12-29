@@ -175,7 +175,8 @@ Accounting profit and available cash answer different questions:
   "left" for the expense's month: collections plus debt payments, minus Game
   Club expenses paid that way, plus or minus exchanges. Dollars hold every
   dollar still held. The database trigger enforces it for application users,
-  including method or date corrections; payroll and Bar expenses are not limited.
+  including method or date corrections, and for payroll too (146). A bar expense is
+  limited by the bar till instead (255, below).
 
 ```text
 barCashLeft = barSales - qualifyingStockPurchaseCost - barExpenses
@@ -729,46 +730,60 @@ fetches moves from `collectedMovesFetchStart` (one request).
 deposit: `source = 'bar'`, no method); `get_collection_balances` returns a
 `bar` key. A stock purchase paid from collected bar money
 (`stock_purchases.paid_from_collected`, migration 203) may not leave bar
-collected below zero. Ordinary bar expenses and stock purchases may still take
-the bar till below zero; only a
-bar collection is refused while any later day reads below zero (204: not only
-the days of its month), except that stock purchases dated after the last
-counted day are left out of that cap (205, 230: `bar_till_cap_balances`; the last
-counted day, `bar_counted_through`, is the latest stock count that sold
-something, so a write-off does not count). Every other flow of an open day
-stays in, so cash collected on it cannot be collected again earlier.
+collected below zero.
 
-The bar therefore has two till figures (225, owner 14 Dec 2026: "It should
-take too ... correct it everywhere we show"):
+Bar money is never overspent (migration 255, the owner, 29 Dec 2026: "do not
+allow anyone to spend more than what is actually have"), owners included:
+
+- A stock purchase and a bar expense (salary payments included) not paid from
+  collected money, the reserve or dollars are refused when they would leave the
+  bar till below zero on their date or any later day, by the refusal and lock
+  Game Club money has (`INSUFFICIENT_BALANCE`). A sale is in the till once its
+  stock count is saved. Not checked: a cash shortage's expense, a write with no
+  user, a date before 2026-12-01, a purchase that cost nothing, and a change
+  that spends no more, from the same source, no earlier. Lowering a saved count
+  is a correction, never refused, so the till can still be short.
+- While the till is short, spending collected bar money leaves what it is short
+  by there: at most `collected + least(0, till now)`, "Bar money now"
+  (`bar.collected_spendable`). "Collected" as shown does not change, and giving
+  a collection back is not checked against the shortage.
+- A bar collection is refused while any later day would read below zero (204: not
+  only the days of its month), stock bought on a day not counted yet included
+  (from 205 to 255 such stock was added back).
+- Bar money put into the reserve from the till, and a bar return deleted again,
+  are refused the same way as a purchase (`owner_reserve_never_negative`). The
+  month's bar profit still limits a deposit first.
+
+What the bar till holds (225, owner 14 Dec 2026: "It should take too ... correct
+it everywhere we show"), and since 255 also what a collection may take:
 
 ```text
 shown till   = get_collection_balances(...).bar.shown_till   (bar_till_shown_from)
              = bar till(day) floored at zero, capped by every later day, whole sums;
                every stock purchase off on its own day, counted day or not
-collect cap  = get_collection_balances(...).bar.till          (method_spendable_from, 205)
-             = the same with stock bought after the last counted day added back
+collect cap  = get_collection_balances(...).bar.till          (method_spendable_from)
+             = the same figure since 255
 ```
 
 Every surface that shows the bar till reads the shown till through
 `loadBarTillNow`, or `loadBarMoneyNow` over the same balance read (Reports'
 "Bar money now" and "With the admin"; the bar till dialog and both bridges, the bar money details, the Dashboard, the
-Collect form's "The admin holds now", the salary form's Bar money). Only
+Collect form's "The admin holds now", Bar money in the expense, salary and
+stock purchase forms). Only
 collecting reads the cap: the Collect form's Bar row offer, its "Can be
 collected" and "Take all", `collect_money` (`assert_method_never_negative`
 through `method_daily_lowest_balance`) and the till's part of
 `deposit_bar_profit_to_reserve`. Closing a day is capped by the shown till, in
-`get_day_close_ledger`'s balances. While a day's count is open the cap is higher
-by that day's purchases (Square, 14 Dec 2026: 3 653 353 could be collected
-while 2 063 490 of that day's cash purchases had already left the till); once
-the day is counted they agree. Before 225 the
+`get_day_close_ledger`'s balances. Before 225 the
 reply has no `shown_till` and the app shows the cap, as it did.
 The Collect form prefills the Bar row with the picked day's bar money not yet
 collected that day (`barDayMoney`, `barDayOffer` in
 `src/lib/calculations/barDayMoney.ts`, flows from `get_bar_day_money`, 205),
 at most the bar till; "Take all" fills the whole till.
 A bar deposit from Owner Profit goes through `deposit_bar_profit_to_reserve`
-(198's split for the bar): the bar till's part first, the rest from collected
-bar money.
+(198's split for the bar): what the bar till holds, then collected bar money up
+to what it can still pay; more than both hold is refused (255). The owner bot's
+bar reserve goes the same way.
 Bar money is never added into a Game Club total: `ByCollectedMethod.total` is
 Game Club only and the bar sits in `.bar`.
 

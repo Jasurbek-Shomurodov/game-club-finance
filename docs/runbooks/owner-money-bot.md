@@ -118,15 +118,19 @@ own last mark while its 10 minutes last. 👤 Себе is not offered yet (decis
 The bar (`v1:menu:<day id>`): `[🏦 В резерв] [👌 Оставил в баре] / [✏️ Другая
 сумма] [⬅️ Назад]`. Bar money has no till, so nothing is "collected".
 
-- 🏦 В резерв is `move_owner_profit_to_reserve` with source `bar`, the month
+- 🏦 В резерв is `deposit_bar_profit_to_reserve` (255; before,
+  `move_owner_profit_to_reserve` from the bar till alone): what the bar till holds,
+  then collected bar money, so it works after the day was closed too. The month
   of the business date and that date as the entry's day (comment `Telegram`).
   The amount is the day's bar sales, but never more than the month's bar
   profit allows (`owner_profit_bucket_available`: the month's bar sales less
-  stock purchases, bar expenses, withdrawals and earlier deposits); the
+  stock purchases, bar expenses, withdrawals and earlier deposits) nor than the
+  bar till and collected bar money hold (255); the
   confirmation says when it was capped. When nothing is allowed, the alert says
   so and nothing is chosen.
 - 👌 Оставил в баре only marks the day's sales as left in the bar (no ledger row).
-- ↩️ Отменить: the bar reserve entry is deleted (`delete_owner_reserve_entry`,
+- ↩️ Отменить: the bar reserve entry, or both when the deposit took from the till
+  and from collected bar money, is deleted (`delete_owner_reserve_entry`,
   refused once the reserve money was used); "left" just gets `undone_at`.
 
 ✏️ Другая сумма:
@@ -198,7 +202,7 @@ Refusals are alerts, and the message is redrawn where it helps:
 | 👌 В кассе по этому способу оплаты уже ничего нет. | The till holds none of it, or nothing at all for "Всё…" (`owner_bot_nothing_in_till`) |
 | 👌 В баре за этот день продаж нет. | `owner_bot_nothing_in_bar` |
 | ⚠️ В резерв нельзя: прибыль бара за месяц уже выведена или в резерве. | `owner_bot_bar_reserve_unavailable` |
-| ⚠️ В кассе уже меньше денег… | The till fell after the choice (`INSUFFICIENT_BALANCE`, 146/169) |
+| ⚠️ В кассе уже меньше денег… | The till fell after the choice, or the bar holds nothing to reserve (`INSUFFICIENT_BALANCE`, 146/169/255) |
 | ⚠️ В резерв нельзя: прибыли за месяц… меньше этой суммы. | `reserve_exceeds_available` (162, 169); nothing is collected either |
 | 🔒 Этот день закрыт… | `day_collected` (097) |
 | ⚠️ Нельзя отменить: эти деньги уже потрачены, выведены или в резерве. | Undo after collected money paid for something (`COLLECTED_INSUFFICIENT`) or reserve money was used (`reserve_already_used`) |

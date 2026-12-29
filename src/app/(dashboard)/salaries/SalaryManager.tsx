@@ -36,6 +36,7 @@ import { salaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
 import { defaultPaymentMethod } from '@/lib/paymentMethods';
+import { barTillShortKey } from '@/lib/calculations/moneySourceHeld';
 import { salaryPaymentRequest } from '@/lib/salaryPaidFrom';
 import { canAccessFeature } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -79,6 +80,7 @@ export default function SalariesPage({ view = 'employees', employeeId }: { view?
 function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: string; view: SalaryView; employeeId?: string }) {
   const t = useTranslations('salaries');
   const tc = useTranslations('common');
+  const te = useTranslations('expenses');
   const { locale } = useAppLocale();
   // The route decides the initial view; the segmented control switches views
   // in place so the loaded data is reused instead of refetched.
@@ -280,6 +282,9 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       if (dialog === 'entry' && error instanceof SalaryRequestError && error.code === 'PAYMENT_ABOVE_BALANCE' && error.max !== null) {
         setError(balanceCapMessage(null, error.max));
         void reload({ silent: true });
+      } else if (dialog === 'entry' && entryForm.payment_source === 'bar' && error instanceof SalaryRequestError && error.code === 'INSUFFICIENT_BALANCE') {
+        // The bar till (255): say how its sales get into it.
+        setError(te(barTillShortKey(isOwner || canAccessFeature(role, featureAccess, 'collection'))));
       } else setError(writeErrorMessage(error));
     }
     finally { mutating.current = false; setSavingTarget(null); }

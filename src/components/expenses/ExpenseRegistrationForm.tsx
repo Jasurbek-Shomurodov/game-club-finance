@@ -34,7 +34,7 @@ import { useCollectedDay } from '@/lib/useCollectedDay';
 import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
-import { autoMoneySourceMove, moneySourceHeld, suggestedMoneySource } from '@/lib/calculations/moneySourceHeld';
+import { autoMoneySourceMove, barTillShortKey, moneySourceHeld, suggestedMoneySource } from '@/lib/calculations/moneySourceHeld';
 import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import type { ExpensePaymentMethod } from '@/types';
 
@@ -161,13 +161,12 @@ export default function ExpenseRegistrationForm({
   // Collected bar money (201) is offered while it holds something on the day, or once chosen.
   const sources = PAYMENT_SOURCES.filter((source) => {
     if (isCollectedSource(source) && !canPayFromCollected) return false;
-    if (source === 'collected_bar') return form.payment_source === source || (collectedQuery.data?.bar.collected ?? 0) > 0;
+    if (source === 'collected_bar') return form.payment_source === source || (collectedQuery.data?.bar.collectedSpendable ?? 0) > 0;
     return true;
   });
   // Dollars are shown wherever the club has them, but always as the reserve's.
   const dollarsHeld = balanceQuery.data?.balances.usd ?? null;
 
-  /** What the source offers: the reserve holds sums (owners) and dollars; PlayStation money is Game Club's. */
   /** What the source offers: the reserve holds sums (owners) and dollars; collected bar money is cash (201). */
   const methodsFor = useCallback((source: PaymentSource): ExpensePaymentMethod[] => (source === 'reserve'
     ? [...(isOwner ? [RESERVE_SUMS] : []), 'usd']
@@ -178,10 +177,11 @@ export default function ExpenseRegistrationForm({
   const paymentMethods = methodsFor(form.payment_source);
 
   /**
-   * What each offered method still holds, or null when it is not limited (Bar
-   * money, or before migration 125). Game Club money is what is left for the
-   * month and still in the till on the expense's day: the database refuses an
-   * expense that would leave the till negative on any day (169).
+   * What each offered method still holds, or null when it is not known (before
+   * migration 125). Game Club money is what is left for the month and still in
+   * the till on the expense's day, Bar money the whole bar till whatever the
+   * method: the database refuses an expense that would leave either till
+   * negative on any day (169, 255).
    */
   function heldBy(method: ExpensePaymentMethod): number | null {
     return moneySourceHeld(form.payment_source, method, sourceHoldings.holdings);
@@ -259,6 +259,8 @@ export default function ExpenseRegistrationForm({
 
   // Stable API error codes → translated text; anything unknown is a generic save error.
   function expenseErrorMessage(code: string | null): string {
+    // The bar till: say how its sales get into it (255).
+    if (code === 'INSUFFICIENT_BALANCE' && form.payment_source === 'bar') return t(barTillShortKey(canPayFromCollected));
     const key = code ? EXPENSE_ERROR_KEYS[code] : undefined;
     return key ? t(`errors.${key}`) : t('saveError');
   }
@@ -383,7 +385,7 @@ export default function ExpenseRegistrationForm({
       return;
     }
     if (overBalance) {
-      setError(t('errors.insufficientBalance'));
+      setError(expenseErrorMessage('INSUFFICIENT_BALANCE'));
       return;
     }
     if (dollarCostUnknown) {
@@ -504,9 +506,9 @@ export default function ExpenseRegistrationForm({
       {t('availableAmount', { amount: methodMoney(form.payment_method, available) })}
     </span>
   );
-  const overBalanceError = overBalance && available !== null
-    ? t('overBalance', { amount: methodMoney(form.payment_method, available) })
-    : undefined;
+  const overBalanceError = !overBalance || available === null ? undefined
+    : form.payment_source === 'bar' ? t(barTillShortKey(canPayFromCollected))
+    : t('overBalance', { amount: methodMoney(form.payment_method, available) });
 
   const submitDisabled = enabledPaymentMethods.length === 0 || dayClosed || overBalance || dollarCostUnknown || !form.category;
   useReportFormState(onFormState, saving, submitDisabled);
@@ -580,7 +582,11 @@ export default function ExpenseRegistrationForm({
       </Field>
 
       {/* The reserve holds two accounts, a UZS one and a USD one, rather than payment methods. */}
-      <Field label={onReserve ? t('reserveAccount') : t('paymentMethod')} hint={form.payment_source === 'game_club' && showsBalances ? t('balancesHelp') : onCollected ? t('collectedBalancesHelp') : undefined}>
+      <Field label={onReserve ? t('reserveAccount') : t('paymentMethod')} hint={onCollected ? t('collectedBalancesHelp')
+        : !showsBalances ? undefined
+        : form.payment_source === 'game_club' ? t('balancesHelp')
+        : form.payment_source === 'bar' ? t('barTillHint') : undefined}
+      >
         {balanceQuery.error && categorySource(form.payment_source) !== 'bar' && (
           <LoadErrorAlert className="mb-2" retrying={balanceQuery.loading} onRetry={() => void balanceQuery.reload()}>
             {t('balancesLoadError')}

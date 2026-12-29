@@ -28,6 +28,7 @@ import { fetchAnalysisLedgers } from '@/lib/supabase/analysisLedgers';
 import { fetchBarTillBreakdown } from '@/lib/supabase/barTillBreakdown';
 import { fetchCommandSearchData } from '@/lib/supabase/commandSearch';
 import { fetchDashboardSnapshot } from '@/lib/supabase/dashboardSnapshot';
+import { purchaseHeld } from '@/lib/calculations/purchaseMoneySource';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { salaryPaymentHeld } from '@/lib/salaryPaidFrom';
 import { salaryPaymentCap } from '@/lib/calculations/salaries';
@@ -835,9 +836,11 @@ describe('one club, every surface (level 2)', () => {
         reportsBarTillNow: s.reportsBarTill!,
         barMoneyDetailsTillNow: s.barMoneyDetailsTillNow!,
         reportsWithTheAdmin: s.reportsWhereabouts.till.bar!,
-        // The Collect form's "The admin holds now" Bar till line (225); what it can collect is B2.
+        // The Collect form's "The admin holds now" Bar till line (225), and what it can collect (255).
         collectFormHolds: s.balances.bar.shownTill,
-        salaryForm: moneySourceHeld('bar', 'cash', s.expenseForm, { barTill: true })!,
+        collectFormCanCollect: s.balances.bar.till,
+        expenseAndSalaryForms: moneySourceHeld('bar', 'cash', s.expenseForm)!,
+        stockPurchaseForm: purchaseHeld('till', { date: BUSINESS_DATE, balances: s.balances })!,
         barSummary: s.bar.tillNow!,
         collectedPage: s.collectedBar.tillNow!,
       },
@@ -1182,12 +1185,6 @@ const BY_DESIGN_DIFFERENCES: PinnedDifference[] = [
     read: () => ({ a: ['reports', s.reportsWhereaboutsEarlierDay.collectedByMethod.cash], b: ['balances', s.balancesEarlierDay.cash.collected] }),
     difference: 70_000,
   },
-  {
-    id: 'B2',
-    figure: 'The bar today: what the Collect form can collect (205) less "In the bar till now" (225): the 50 000 Cola restock bought after the last count, which a collection may still take while that day\'s count is open',
-    read: () => ({ a: ['collectForm', s.balances.bar.till], b: ['reportsBarTillNow', s.reportsBarTill!] }),
-    difference: 50_000,
-  },
 ];
 
 describe('by-design differences on the same club (each is the figure\'s definition)', () => {
@@ -1381,14 +1378,14 @@ describe('bar profit carried over from November is in the bar till on every surf
       reportsWithTheAdmin: whereabouts.till.bar,
       barMoneyDetailsAndDashboard: barTillNow,
       collectFormHolds: balances!.bar.shownTill,
-      salaryForm: moneySourceHeld('bar', 'cash', sources.holdings, { barTill: true }),
+      salaryForm: moneySourceHeld('bar', 'cash', sources.holdings),
       barSummaryAndCollectedPage: bar.tillNow,
       januaryTill: january.tillNow,
     }).toEqual({
       reportsBarMoneyNow: till, reportsWithTheAdmin: till, barMoneyDetailsAndDashboard: till, collectFormHolds: till, salaryForm: till,
       barSummaryAndCollectedPage: till, januaryTill: till,
     });
-    // What can be collected moves by the same sum (B2 stays the only difference).
+    // What can be collected moves by the same sum.
     expect(balances!.bar.till).toBe(s.balances.bar.till + CARRIED);
 
     expect(barTillBreakdown(barFlows!, till)).toEqual([{ key: 'carriedOver', amount: CARRIED }, ...s.barTillLines]);

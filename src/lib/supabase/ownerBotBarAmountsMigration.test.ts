@@ -222,6 +222,74 @@ describe('the bar line (193)', () => {
   });
 });
 
+describe('the bar\'s reserve once its cash was collected (255)', () => {
+  const day = '2026-12-10';
+  const barEntries = () => rows("select amount::int8 as amount, from_collected from owner_reserve_entries where source = 'bar' and entry_date >= '2026-12-01' order by from_collected");
+  const bar = async () => {
+    const payload = await asUser(owner, () => db.query<{ b: { bar: Record<string, number> } }>('select get_collection_balances($1, $2) as b', [club, day]));
+    const { till, collected } = payload.rows[0].b.bar;
+    return { till: Number(till), collected: Number(collected) };
+  };
+  const collectBar = (id: string, amount: number) => asUser(owner, () => db.query('select collect_day_money($1, $2, $3, $4::jsonb, null)', [club, id, day, JSON.stringify({ bar: amount })]));
+  const collection = '30000000-0000-0000-0000-000000000001';
+
+  it('takes the till\'s part and collected bar money\'s as one mark, saved once and undone whole', async () => {
+    await income(day, { cash: 10_000 });
+    await seed(`insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+      values ('${club}','${day}','${cola}',40,0,10,30,10000,6000,300000,180000,120000)`);
+    await collectBar(collection, 200_000);
+    // The day is closed.
+    await db.query('insert into daily_cash_collections (club_id, date, collected_by) values ($1, $2, $3)', [club, day, owner]);
+    const { day_id: dayId } = await today(ownerTelegram, day);
+    const chosen = await pick(ownerTelegram, dayId, 'reserve');
+    expect(chosen.pending).toMatchObject({ amount: 300_000, capped: false });
+    const saved = await confirm(ownerTelegram, chosen.pending!.id);
+    expect(saved.result).toMatchObject({ status: 'saved', side: 'bar', action: 'reserve', amount: 300_000 });
+    expect(await barEntries()).toEqual([{ amount: 100_000, from_collected: false }, { amount: 200_000, from_collected: true }]);
+    expect(saved.handovers.filter((row) => row.side === 'bar')).toEqual([expect.objectContaining({ action: 'reserve', amount: 300_000 })]);
+    expect(await bar()).toEqual({ till: 0, collected: 0 });
+
+    expect((await confirm(ownerTelegram, chosen.pending!.id)).result).toMatchObject({ status: 'already_saved' });
+    expect(await barEntries()).toHaveLength(2);
+
+    const undone = await undo(ownerTelegram, saved.result!.handover_id);
+    expect(undone.result).toMatchObject({ status: 'undone', amount: 300_000 });
+    expect(await barEntries()).toEqual([]);
+    expect(await bar()).toEqual({ till: 100_000, collected: 200_000 });
+    expect((await confirm(ownerTelegram, chosen.pending!.id)).result).toMatchObject({ status: 'already_undone' });
+  });
+
+  it('takes it all from collected bar money under the request id when the till is empty, and undoes it', async () => {
+    await collectBar('30000000-0000-0000-0000-000000000002', 100_000);
+    const { day_id: dayId } = await today(ownerTelegram, day);
+    const saved = await confirm(ownerTelegram, (await pick(ownerTelegram, dayId, 'reserve')).pending!.id);
+    expect(await barEntries()).toEqual([{ amount: 300_000, from_collected: true }]);
+    await undo(ownerTelegram, saved.result!.handover_id);
+    expect(await barEntries()).toEqual([]);
+    expect(await bar()).toEqual({ till: 0, collected: 300_000 });
+  });
+
+  it('offers no more than the bar holds, and refuses with a known hint and nothing saved when it is spent meanwhile', async () => {
+    const pay = (amount: number) => seed(`
+      insert into expenses (club_id, date, category, amount, payment_method, payment_source, paid_from_collected, comment, created_by)
+      values ('${club}','2026-12-11','cleaning',${amount},'cash','bar',true,'Paid from collected bar money','${owner}')`);
+    // More profit in the month than cash on the day: the 12th's sales.
+    await seed(`insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+      values ('${club}','2026-12-12','${cola}',40,0,10,30,10000,6000,300000,180000,120000)`);
+    await pay(120_000);
+    const { day_id: dayId } = await today(ownerTelegram, day);
+    const chosen = await pick(ownerTelegram, dayId, 'reserve');
+    expect(chosen.pending).toMatchObject({ amount: 180_000, capped: true });
+    expect((await ask(ownerTelegram, dayId, 'reserve')).prompt).toMatchObject({ max_amount: 180_000 });
+    await pay(1);
+    await expect(confirm(ownerTelegram, chosen.pending!.id)).rejects.toMatchObject(refused('INSUFFICIENT_BALANCE'));
+    expect(await barEntries()).toEqual([]);
+    expect(await rows("select 1 from owner_money_handovers where business_date = '2026-12-10' and undone_at is null")).toEqual([]);
+    await pay(179_999);
+    await expect(pick(ownerTelegram, dayId, 'reserve')).rejects.toMatchObject(refused('INSUFFICIENT_BALANCE'));
+  });
+});
+
 describe('another amount (193)', () => {
   it('asks, matches the reply by its message and account, and collects exactly that sum', async () => {
     const { lines } = await today(ownerTelegram, '2026-10-05');

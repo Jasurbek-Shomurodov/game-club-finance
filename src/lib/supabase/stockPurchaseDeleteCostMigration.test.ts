@@ -58,7 +58,10 @@ beforeAll(async () => {
       ('${club}','${owner}','owner',null), ('${club}','${counter}','admin',array['closing_stock']);
     insert into public.products (id, club_id, name, sale_price, cost_price, current_stock) values
       ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15].map((n) => `('${product(n)}','${club}','Item ${n}',5000,1000,10)`).join(',')},
-      ('${product(10)}','${club}','Item 10',5000,1000,0);
+      ('${product(10)}','${club}','Item 10',5000,1000,0), ('${product(99)}','${club}','Sold before',5000,1000,0);
+    -- Bar sales every purchase below is paid from: the bar till is never overspent (255).
+    insert into public.daily_stock_counts (club_id, date, product_id, previous_stock, added_today, closing_stock, sold_quantity, sale_price, cost_price, bar_income, bar_cost, bar_profit)
+      values ('${club}','2026-12-01','${product(99)}',2000,0,0,2000,5000,1000,10000000,2000000,8000000);
   `);
   today = (await db.query<{ d: string }>(`select to_char(club_business_date($1), 'YYYY-MM-DD') as d`, [club])).rows[0].d;
 }, 120_000);

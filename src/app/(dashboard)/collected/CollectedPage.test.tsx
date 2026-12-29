@@ -27,13 +27,15 @@ vi.mock('@/lib/usecases/bar', async (importOriginal) => ({
 }));
 
 type Query<T> = { data: T; loading: boolean; error: boolean };
-const queries = vi.hoisted(() => ({ page: null as unknown, bar: null as unknown, loadBar: null as null | (() => Promise<unknown>) }));
-// The page's two club queries: collected money's rows, and the bar's summary (null until it lands).
+const queries = vi.hoisted(() => ({ page: null as unknown, bar: null as unknown, loadBar: null as null | (() => Promise<unknown>), nulls: 0 }));
+// The page's club queries, in order: collected money's rows, the bar's summary and what can still be moved (null until they land).
 vi.mock('@/lib/useClubQuery', () => ({
   useClubQuery: (load: (() => Promise<unknown>) | null, initial: unknown) => {
-    const isBar = initial === null;
+    if (initial === null) queries.nulls += 1;
+    const isBar = initial === null && queries.nulls === 1;
     if (isBar) queries.loadBar = load;
-    return { ...(isBar ? queries.bar : queries.page) as object, refreshing: false, reload: async () => undefined, setData: () => undefined };
+    const movable = { data: null, loading: false, error: false };
+    return { ...(initial !== null ? queries.page : isBar ? queries.bar : movable) as object, refreshing: false, reload: async () => undefined, setData: () => undefined };
   },
 }));
 
@@ -62,6 +64,7 @@ describe('CollectedPage', () => {
     Object.assign(club, { role: 'owner', featureAccess: null });
     useCase.loadBarSummary.mockClear();
     queries.loadBar = null;
+    queries.nulls = 0;
     queries.page = { data: rows, loading: false, error: false } satisfies Query<CollectedMoneyRows>;
     queries.bar = { data: bar, loading: false, error: false } satisfies Query<ClubBarSummary | null>;
   });

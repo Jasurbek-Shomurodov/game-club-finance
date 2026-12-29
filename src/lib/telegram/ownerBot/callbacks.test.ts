@@ -115,7 +115,7 @@ describe('handleOwnerBotCallback', () => {
     const reserve = await handleOwnerBotCallback(supabase, press('reserve', DAY), { now: NOW });
     expect(reserve.edit?.text.split('\n').slice(-2)).toEqual([
       '🏦 Переместить в резерв 300 000 UZS · 🍺 Бар · Square?',
-      'ℹ️ Не больше прибыли бара за месяц, поэтому меньше продаж дня (450 000 UZS).',
+      'ℹ️ Не больше прибыли бара за месяц и денег бара (в кассе и собранных), поэтому меньше продаж дня (450 000 UZS).',
     ]);
     const left = await handleOwnerBotCallback(supabase, press('left', DAY), { now: NOW });
     expect(left.edit?.text.split('\n').at(-1)).toBe('👌 Отметить, что 450 000 UZS · 🍺 Бар · Square остались в баре?');

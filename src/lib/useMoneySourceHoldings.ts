@@ -55,11 +55,11 @@ export function useMoneySourceHoldings({ clubId, date, isOwner, enabled = true }
   ), [clubId, isOwner]);
   const reserve = useClubQuery<ReserveHoldings | null>(enabled ? loadReserve : null, null);
 
-  const holdings = useMemo<MoneySourceHoldings>(() => moneySourceHoldingsOf({
+  const holdings = useMemo<MoneySourceHoldings>(() => moneySourceHoldingsOf(date, {
     methodBalances: methodBalances.data,
     collected: collected.data,
     reserve: reserve.data,
-  }), [collected.data, methodBalances.data, reserve.data]);
+  }), [collected.data, date, methodBalances.data, reserve.data]);
 
   const reloadBalances = methodBalances.reload;
   const reloadCollected = collected.reload;

@@ -68,9 +68,9 @@ const fill = (amount: number) => {
  * bar money holds something or the bar sold something this month. It starts
  * with the chosen day's bar money not yet collected that day, at most what the
  * bar till can give from that day on (slice 5, `barDayOffer`); "Take all"
- * fills all that can be collected ("Can be collected", `bar.till`: 205 adds
- * back stock bought after the last counted day, so older leftovers can still
- * be taken while a count is open). Under the row
+ * fills all that can be collected ("Can be collected", `bar.till`), older
+ * leftovers included: all the bar till holds, an open day's stock purchases
+ * taken off (255). Under the row
  * the day is a sum: what the bar sold, what bar cash paid for (stock, bar
  * expenses, the reserve, the owner), and the bar money left or, when more was
  * paid than sold, what the day was short by, with a link to that day's bar

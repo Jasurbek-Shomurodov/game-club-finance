@@ -120,10 +120,12 @@ describe('bar money in collected money (201)', () => {
       .rejects.toMatchObject(collectedShort);
   });
 
-  it('still lets ordinary bar expenses take the bar till below zero', async () => {
-    await barExpense('2026-12-13', 500_000);
+  it('refuses an ordinary bar expense above what the bar till holds (255), and a collection a later day already spent', async () => {
+    const { till } = (await balances('2026-12-13')).bar;
+    expect(Number(till)).toBeGreaterThan(0);
+    await expect(barExpense('2026-12-13', Number(till) + 1)).rejects.toMatchObject(tillShort);
+    await barExpense('2026-12-13', Number(till));
     expect((await balances('2026-12-13')).bar).toMatchObject({ till: 0 });
-    // A new bar collection is refused while a later day reads below zero.
     await expect(collect('2026-12-12', { bar: 1 })).rejects.toMatchObject(tillShort);
   });
 

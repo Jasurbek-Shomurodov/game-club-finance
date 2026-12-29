@@ -13,14 +13,15 @@ import {
 } from './moneySourceHeld';
 
 const holdings: MoneySourceHoldings = {
+  date: '2026-12-14',
   methodLeft: { cash: 1_000_000, terminal: 300_000, card: 0, playstation: 80_000, usd: 250.5 },
   collected: parseCollectionBalances({
     cash: { till: 400_000, collected: 600_000 },
     terminal: { till: 900_000, collected: 120_000 },
     card: { till: 0, collected: 0 },
     playstation: { till: 50_000, collected: 0 },
-    // What a bar collection may take adds back stock bought after the last count (205); Bar money shows the till (225).
-    bar: { till: 95_500.6, shown_till: 75_500.6, collected: 40_000.9, month_sales: 900_000 },
+    // Bar money reads the till as shown (225); collected bar money what it can still pay (255).
+    bar: { till: 95_500.6, shown_till: 75_500.6, collected: 60_000, collected_spendable: 40_000.9, month_sales: 900_000 },
   }),
   reserveSums: 2_500_000.7,
 };
@@ -65,24 +66,35 @@ describe('moneySourceHeld', () => {
     expect(moneySourceHeld('reserve', 'cash', NO_MONEY_SOURCE_HOLDINGS)).toBeNull();
   });
 
-  it('leaves Bar money unlimited unless the bar till is asked for, and then shows its cash', () => {
-    expect(moneySourceHeld('bar', 'cash', holdings)).toBeNull();
-    expect(moneySourceHeld('bar', 'cash', holdings, { barTill: true })).toBe(75_500);
-    expect(moneySourceHeld('bar', 'terminal', holdings, { barTill: true })).toBeNull();
-    expect(moneySourceHeld('bar', 'cash', NO_MONEY_SOURCE_HOLDINGS, { barTill: true })).toBeNull();
+  it('reads Bar money as the whole bar till whatever the method: it is one pot (255)', () => {
+    expect(moneySourceHeld('bar', 'cash', holdings)).toBe(75_500);
+    expect(moneySourceHeld('bar', 'terminal', holdings)).toBe(75_500);
+    expect(moneySourceHeld('bar', 'usd', holdings)).toBeNull();
+    expect(moneySourceHeld('bar', 'cash', NO_MONEY_SOURCE_HOLDINGS)).toBeNull();
+  });
+
+  it('leaves Bar money unlimited on a day the bar till does not count (230), as the database does, with no collected bar money to pay it', () => {
+    // What the balances read answers for a day before 1 December 2026: the bar holds nothing.
+    const november = { ...holdings, date: '2026-11-30', collected: parseCollectionBalances({ cash: { till: 400_000, collected: 0 }, bar: { till: 0, shown_till: 0, collected: 0, collected_spendable: 0 } }) };
+    expect(moneySourceHeld('bar', 'cash', november)).toBeNull();
+    expect(moneySourceHeld('bar', 'terminal', november)).toBeNull();
+    expect(moneySourceHeld('collected_bar', 'cash', november)).toBe(0);
+    expect(moneySourceHeld('game_club', 'cash', november)).toBe(400_000);
+    expect(moneySourceHeld('bar', 'cash', { ...november, date: '2026-12-01' })).toBe(0);
   });
 });
 
 describe('moneySourceHoldingsOf', () => {
   it('takes the month balances, collected money and the reserve\'s sums from the three reads', () => {
-    expect(moneySourceHoldingsOf({ methodBalances: { balances: holdings.methodLeft! }, collected: holdings.collected, reserve: { sums: 2_500_000.7 } })).toEqual(holdings);
-    expect(moneySourceHoldingsOf({ methodBalances: null, collected: null, reserve: null })).toEqual(NO_MONEY_SOURCE_HOLDINGS);
+    expect(moneySourceHoldingsOf('2026-12-14', { methodBalances: { balances: holdings.methodLeft! }, collected: holdings.collected, reserve: { sums: 2_500_000.7 } })).toEqual(holdings);
+    expect(moneySourceHoldingsOf('2026-12-14', { methodBalances: null, collected: null, reserve: null })).toEqual({ ...NO_MONEY_SOURCE_HOLDINGS, date: '2026-12-14' });
   });
 });
 
 describe('suggestedMoneySource (SAL-R79, REP-R91)', () => {
   // A closed day: closing it collected every method, so the till holds nothing and collected money holds it all.
   const closedDay: MoneySourceHoldings = {
+    date: '2026-12-14',
     methodLeft: { cash: 4_538_000, terminal: 14_514_000, card: 0, playstation: 1_755_000, usd: 0 },
     collected: parseCollectionBalances({
       cash: { till: 0, collected: 4_538_000 },
@@ -97,8 +109,8 @@ describe('suggestedMoneySource (SAL-R79, REP-R91)', () => {
   const methods = (source: ExpenseMoneySource): ExpensePaymentMethod[] => (
     source === 'reserve' ? [] : source === 'collected_bar' ? ['cash'] : ['cash', 'terminal', 'card']
   );
-  const suggest = (current: { source: ExpenseMoneySource; method: ExpensePaymentMethod }, of: MoneySourceHoldings = closedDay, offered = ALL, barTill = true) => suggestedMoneySource({
-    offered, current, methodsOf: methods, heldOf: (source, method) => moneySourceHeld(source, method, of, { barTill }),
+  const suggest = (current: { source: ExpenseMoneySource; method: ExpensePaymentMethod }, of: MoneySourceHoldings = closedDay, offered = ALL) => suggestedMoneySource({
+    offered, current, methodsOf: methods, heldOf: (source, method) => moneySourceHeld(source, method, of),
   });
 
   it('moves an empty till to its collected money in the same method', () => {
@@ -120,6 +132,8 @@ describe('suggestedMoneySource (SAL-R79, REP-R91)', () => {
 
   it('moves empty bar money to collected bar money, in whole sums', () => {
     expect(suggest({ source: 'bar', method: 'cash' })).toEqual({ source: 'collected_bar', method: 'cash', held: 300_000, offered: true });
+    // From another bar method too: the empty till is the same till.
+    expect(suggest({ source: 'bar', method: 'terminal' })).toEqual({ source: 'collected_bar', method: 'cash', held: 300_000, offered: true });
   });
 
   it('keeps the choice while it holds something, while nothing is known, and when nothing holds anything', () => {
@@ -127,8 +141,6 @@ describe('suggestedMoneySource (SAL-R79, REP-R91)', () => {
     expect(suggest({ source: 'game_club', method: 'cash' }, NO_MONEY_SOURCE_HOLDINGS)).toBeNull();
     const empty = { ...closedDay, collected: parseCollectionBalances({ cash: { till: 0, collected: 0 }, terminal: { till: 0, collected: 0 }, bar: { till: 0, collected: 0 } }) };
     expect(suggest({ source: 'game_club', method: 'cash' }, empty)).toBeNull();
-    // Bar money the expense form leaves unlimited: nothing to say.
-    expect(suggest({ source: 'bar', method: 'cash' }, closedDay, ALL, false)).toBeNull();
   });
 
   it('never suggests the reserve or the other side\'s till, and never moves off the reserve', () => {

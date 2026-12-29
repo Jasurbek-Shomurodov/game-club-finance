@@ -21,7 +21,9 @@ import { getDashboardRange } from '@/lib/calculations/dashboardMetrics';
 import {
   BAR_LINE,
   COLLECTED_METHODS,
+  collectedMovable,
   type CollectedLine,
+  type CollectionBalances,
   type CollectionGroup,
 } from '@/lib/calculations/collectedMoney';
 import { buildCollectedView } from '@/lib/calculations/moneyWhereaboutsView';
@@ -39,6 +41,7 @@ import { useBusinessPeriod } from '@/lib/useBusinessPeriod';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { loadBarSummary, type ClubBarSummary } from '@/lib/usecases/bar';
+import { loadMoneySourceCollected } from '@/lib/usecases/moneySources';
 import { EMPTY_COLLECTED_MONEY, loadCollectedMoney, type CollectedMoneyRows } from '@/lib/usecases/moneyWhereabouts';
 import { ReportsTabs } from '../reports/ReportsTabs';
 import { ReportsActions, ReportsHeader, reportsPeriodClassName } from '../reports/ReportsHeader';
@@ -118,10 +121,19 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
   );
   const barQuery = useClubQuery<ClubBarSummary | null>(selectedClubId && hasReportsAccess ? loadBar : null, null);
   const { reload: reloadBar } = barQuery;
-  /** After a save: both reads again, the screen kept as it is. */
+  // What of it can still be moved on: a bar till that is short holds some of the bar's back (255). Only
+  // the owner's move to the reserve asks; a failed read caps nothing, the database decides.
+  const loadMovable = useCallback(
+    async (): Promise<CollectionBalances | null> => loadMoneySourceCollected(createClient(), selectedClubId, businessToday).catch(() => null),
+    [businessToday, selectedClubId],
+  );
+  const { data: movableBalances, reload: reloadMovable } = useClubQuery<CollectionBalances | null>(
+    selectedClubId && hasReportsAccess && isOwner ? loadMovable : null, null,
+  );
+  /** After a save: every read again, the screen kept as it is. */
   const refresh = useCallback(async () => {
-    await Promise.all([reload({ silent: true }), reloadBar({ silent: true })]);
-  }, [reload, reloadBar]);
+    await Promise.all([reload({ silent: true }), reloadBar({ silent: true }), reloadMovable({ silent: true })]);
+  }, [reload, reloadBar, reloadMovable]);
   const loadFailed = query.error;
   // A failed load shows no figures, even after a silent reload.
   const rows = loadFailed ? EMPTY_COLLECTED_MONEY : query.data;
@@ -132,6 +144,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     () => buildCollectedView(rows.moves, { range: { from: range.from, to: range.to }, businessToday }),
     [businessToday, range.from, range.to, rows.moves],
   );
+  const movable = collectedMovable(heldNow, movableBalances);
   // A method the club turned off still shows while the collector holds its money.
   const nowMethods = COLLECTED_METHODS.filter((method) => (method !== 'playstation' && enabledPaymentMethods.includes(method))
     || heldNow[method] !== 0);
@@ -217,7 +230,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
     if (error) {
       if (isCollectedInsufficientError(error)) {
         void refresh();
-        return { message: tm('toReserveTooMuch', { amount: `${formatCurrency(heldNow[input.method])} ${tc('currency')}` }), refused: true };
+        return { message: tm('toReserveTooMuch', { amount: `${formatCurrency(movable[input.method])} ${tc('currency')}` }), refused: true };
       }
       if ((error as { hint?: string }).hint === 'reserve_exceeds_available') return { message: tm('toReserveNoProfit'), refused: true };
       if (isReserveRequestReusedError(error)) {
@@ -350,7 +363,7 @@ export default function CollectedPage({ requestedFrom, requestedTo }: { requeste
 
       {isOwner && moveOpen && (
         <MoveToReserveModal
-          held={heldNow}
+          held={movable}
           methods={[...nowMethods, BAR_LINE]}
           methodLabel={methodLabel}
           businessToday={businessToday}

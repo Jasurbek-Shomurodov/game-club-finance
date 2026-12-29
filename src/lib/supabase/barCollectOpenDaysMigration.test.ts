@@ -3,11 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
 
 /**
- * Migration 205 on the full replayed schema: a bar collection is capped only
- * by the days up to the last counted day (a day still open, its purchases in
- * but its stock count not, no longer caps every earlier day at zero), the
- * Game Club methods keep every later day, and get_bar_day_money reads one
- * day's bar flows for the Collect form.
+ * Migration 205 on the full replayed schema, as 255 left it: a bar collection
+ * is capped by every later day, an open day's stock purchases included (205
+ * added them back; since 255 they are paid from counted money, so nothing is),
+ * as the Game Club methods are, and get_bar_day_money reads one day's bar
+ * flows for the Collect form.
  */
 
 const owner = '00000000-0000-0000-0000-000000000001';
@@ -40,10 +40,10 @@ beforeAll(async () => {
     insert into public.club_memberships (club_id, user_id, role) values ('${club}','${owner}','owner'), ('${flowsClub}','${owner}','owner');
     insert into public.products (id, club_id, name, sale_price, cost_price, current_stock) values
       ('${cola}','${club}','Cola',10000,5000,0), ('${chips}','${flowsClub}','Chips',10000,5000,0);
-    -- Bar till: 1 Dec 268 001, 2 Dec 936 501, 3 Dec -8 498 (bought, not counted yet).
+    -- Bar till: 1 Dec 268 001, 2 Dec 936 501, 3 Dec 36 501 (900 000 bought, not counted yet).
     ${count(club, cola, '2026-12-01', 268_001)}
     ${count(club, cola, '2026-12-02', 668_500)}
-    insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values ('${club}','2026-12-03','${cola}',1,944999);
+    insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values ('${club}','2026-12-03','${cola}',1,900000);
     -- Game Club cash: 100 000 on 1 Dec, 60 000 spent on 3 Dec.
     insert into public.daily_cash_entries (club_id, date, cash_income, terminal_income, card_income, playstation_income, created_by)
       values ('${club}','2026-12-01',100000,0,0,0,'${owner}');
@@ -78,7 +78,7 @@ const dayMoney = (date: string, clubId = flowsClub, user = owner) => signedIn(()
 ), user).then((result) => result.rows[0].m);
 const tillShort = { message: expect.stringMatching(/insufficient payment method balance/i), code: 'P0001' };
 
-describe('an open day\'s stock purchases do not cap a bar collection (205)', () => {
+describe('an open day\'s stock purchases cap a bar collection (255)', () => {
   const countedThrough = () => db.query<{ d: string | null }>(
     `select to_char(bar_counted_through($1), 'YYYY-MM-DD') as d`, [club],
   ).then((result) => result.rows[0].d);
@@ -87,11 +87,10 @@ describe('an open day\'s stock purchases do not cap a bar collection (205)', () 
     expect(await countedThrough()).toBe('2026-12-02');
   });
 
-  it('offers each day its till without the open day\'s purchases', async () => {
-    expect((await balances('2026-12-01')).bar).toMatchObject({ till: 268_001 });
-    expect((await balances('2026-12-02')).bar).toMatchObject({ till: 936_501 });
-    // The open day: its purchase waits for its sales.
-    expect((await balances('2026-12-03')).bar).toMatchObject({ till: 936_501 });
+  it('offers no day more than the open day\'s purchases left in the till', async () => {
+    for (const date of ['2026-12-01', '2026-12-02', '2026-12-03']) {
+      expect((await balances(date)).bar, date).toMatchObject({ till: 36_501, shown_till: 36_501 });
+    }
   });
 
   it('keeps every later day for Game Club methods', async () => {
@@ -109,30 +108,28 @@ describe('an open day\'s stock purchases do not cap a bar collection (205)', () 
       `select count(*)::int as n from daily_stock_counts where club_id = $1 and date = '2026-12-03'`, [club],
     )).rows[0].n).toBe(1);
     expect(await countedThrough()).toBe('2026-12-02');
-    expect((await balances('2026-12-01')).bar).toMatchObject({ till: 268_001 });
-    expect((await balances('2026-12-02')).bar).toMatchObject({ till: 936_501 });
-    expect(await dayMoney('2026-12-03', club)).toMatchObject({ counted: false, sales: 0, purchases: 944_999 });
+    expect((await balances('2026-12-02')).bar).toMatchObject({ till: 36_501 });
+    expect(await dayMoney('2026-12-03', club)).toMatchObject({ counted: false, sales: 0, purchases: 900_000 });
   });
 
   it('never lets cash collected on the open day be collected again through an earlier day', async () => {
-    await expect(collect('2026-12-03', { bar: 936_502 })).rejects.toMatchObject(tillShort);
+    await expect(collect('2026-12-03', { bar: 36_502 })).rejects.toMatchObject(tillShort);
     // "Take all" on the open day.
-    await collect('2026-12-03', { bar: 936_501 });
-    expect((await balances('2026-12-03')).bar).toMatchObject({ till: 0, collected: 936_501 });
+    await collect('2026-12-03', { bar: 36_501 });
+    expect((await balances('2026-12-03')).bar).toMatchObject({ till: 0, collected: 36_501 });
     expect((await balances('2026-12-02')).bar).toMatchObject({ till: 0 });
     expect((await balances('2026-12-01')).bar).toMatchObject({ till: 0 });
     await expect(collect('2026-12-02', { bar: 1 })).rejects.toMatchObject(tillShort);
     await expect(collect('2026-12-01', { bar: 1 })).rejects.toMatchObject(tillShort);
   });
 
-  it('counts the purchase again once the open day is counted', async () => {
+  it('offers the open day\'s sales once they are counted', async () => {
     // The day's count replaces the write-off's row.
     await db.exec(`delete from daily_stock_counts where club_id = '${club}' and date = '2026-12-03'`);
     await db.exec(count(club, cola, '2026-12-03', 20_000));
     expect(await countedThrough()).toBe('2026-12-03');
-    // 3 Dec: 936 501 - 944 999 bought + 20 000 sold - 936 501 collected = -924 999, so nothing more on any day.
-    expect((await balances('2026-12-03')).bar).toMatchObject({ till: 0 });
-    expect((await balances('2026-12-02')).bar).toMatchObject({ till: 0 });
+    // 3 Dec: 936 501 - 900 000 bought - 36 501 collected + 20 000 sold = 20 000.
+    expect((await balances('2026-12-03')).bar).toMatchObject({ till: 20_000 });
   });
 });
 
@@ -141,20 +138,21 @@ describe('a bar collection with an open day that also spent bar cash (205)', () 
   const cake = '40000000-0000-0000-0000-000000002052';
   const collectC = (date: string, amount: number) => collect(date, { bar: amount }, clubC);
 
-  it('keeps an open day\'s bar expense in the cap; only its purchases wait', async () => {
+  it('takes both the open day\'s purchase and its bar expense off the cap', async () => {
     await db.exec(`
       insert into public.clubs (id, name, business_day_start_hour) values ('${clubC}', 'Open day', 6);
       insert into public.club_memberships (club_id, user_id, role) values ('${clubC}','${owner}','owner');
       insert into public.products (id, club_id, name, sale_price, cost_price, current_stock) values ('${cake}','${clubC}','Cake',10000,5000,0);
       ${count(clubC, cake, '2026-12-01', 300_000)}
-      insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values ('${clubC}','2026-12-02','${cake}',1,500000);
+      insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values ('${clubC}','2026-12-02','${cake}',1,150000);
       insert into public.expenses (id, club_id, date, amount, category, payment_method, payment_source, comment, created_by)
         values ('${newId()}','${clubC}','2026-12-02',100000,'cleaning','cash','bar','${note}','${owner}');
     `);
-    expect((await balances('2026-12-01', clubC)).bar).toMatchObject({ till: 200_000 });
-    expect((await balances('2026-12-02', clubC)).bar).toMatchObject({ till: 200_000 });
-    await expect(collectC('2026-12-01', 200_001)).rejects.toMatchObject(tillShort);
-    await collectC('2026-12-01', 200_000);
+    // 300 000 sold - 150 000 bought - 100 000 paid.
+    expect((await balances('2026-12-01', clubC)).bar).toMatchObject({ till: 50_000 });
+    expect((await balances('2026-12-02', clubC)).bar).toMatchObject({ till: 50_000 });
+    await expect(collectC('2026-12-01', 50_001)).rejects.toMatchObject(tillShort);
+    await collectC('2026-12-01', 50_000);
     expect((await balances('2026-12-02', clubC)).bar).toMatchObject({ till: 0 });
   });
 });
@@ -167,8 +165,8 @@ describe('get_bar_day_money (205)', () => {
   });
 
   it('counts bar collections dated that day', async () => {
-    // Till on 20 Nov: 500 000 - 100 000 - 30 000 - 30 000 - 20 000 = 320 000.
-    expect((await balances('2026-12-01', flowsClub)).bar).toMatchObject({ till: 320_000 });
+    // Till on 1 Dec: 500 000 - 100 000 - 30 000 - 30 000 - 20 000 = 320 000, less the 7 000 bought on 5 Dec.
+    expect((await balances('2026-12-01', flowsClub)).bar).toMatchObject({ till: 313_000 });
     await collect('2026-12-01', { bar: 100_000 }, flowsClub);
     expect(await dayMoney('2026-12-01')).toMatchObject({ collected: 100_000 });
   });

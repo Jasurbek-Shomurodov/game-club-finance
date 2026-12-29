@@ -366,7 +366,7 @@ test('HIST-001 a deleted expense stays readable in the owner\'s edit history', a
   await expect(entry).toHaveCount(0);
   // The history is append-only: not even the owner can erase it through the API.
   await restAs(accounts.owner, 'DELETE', `entry_audit_logs?club_id=eq.${clubs.arcade.id}`);
-  expect(await (await restAs(accounts.owner, 'GET', `entry_audit_logs?select=id&club_id=eq.${clubs.arcade.id}&action=neq.insert`)).json()).toHaveLength(1);
+  expect(await (await restAs(accounts.owner, 'GET', `entry_audit_logs?select=id&club_id=eq.${clubs.arcade.id}&table_name=eq.expenses&action=neq.insert`)).json()).toHaveLength(1);
 });
 
 test('DASH-009 a payment in a money-flow category opens its details, from the list and from the chart', async ({ page }) => {
@@ -386,8 +386,7 @@ test('DASH-009 a payment in a money-flow category opens its details, from the li
   await expect(dialog.getByText('Date and time')).toBeVisible();
 });
 
-test('STOCK-001 STOCK-002 STOCK-003 a purchase and a closing count go through the atomic RPCs and agree with the stock math', async ({ page }) => {
-  // E2E Arena's product has no closing yet today, so a purchase dated today is allowed.
+test('STOCK-001 STOCK-002 STOCK-003 STOCK-017 a closing count and a purchase go through the atomic RPCs and agree with the stock math, and an empty bar till buys nothing', async ({ page }) => {
   await page.goto('/stock-purchase');
   await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.arena.name });
   await expect(page.getByRole('heading', { name: 'Stock Purchase', level: 1 })).toBeVisible();
@@ -396,21 +395,35 @@ test('STOCK-001 STOCK-002 STOCK-003 a purchase and a closing count go through th
   await page.locator('#purchase-cost').fill(String(products.water.cost_price));
   const rpcs = [];
   page.on('request', request => { if (request.method() === 'POST' && /\/rest\/v1\/rpc\/(record_stock_purchase|save_closing_stock_counts)$/.test(request.url())) rpcs.push(request.url().split('/').pop()); });
-  await page.getByRole('button', { name: 'Record Purchase' }).click();
-  await expect(page.getByText('Purchase recorded')).toBeVisible();
-  const [product] = await (await restAs(accounts.owner, 'GET', `products?select=current_stock,cost_price&id=eq.${products.water.id}`)).json();
-  expect(Number(product.current_stock)).toBe(products.water.current_stock + 10);
-  expect(Number(product.cost_price)).toBe(products.water.cost_price);
+  // Nothing is sold yet, so the bar till is empty: the form says why and stops, and the database refuses it too (PUR-R50).
+  await expect(page.getByText('In the bar till: 0 UZS on this day.')).toBeVisible();
+  await expect(page.getByText(/^The bar till holds less than this on that day\./)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record Purchase' })).toBeDisabled();
+  const refused = await restAs(accounts.owner, 'POST', 'rpc/record_stock_purchase', { p_club_id: clubs.arena.id, p_date: today, p_product_id: products.water.id, p_quantity: 10, p_cost_price: products.water.cost_price });
+  expect((await refused.json()).hint).toBe('INSUFFICIENT_BALANCE');
 
   // Purchases and the closing count are two tabs of the Bar section.
   await openTab(page, 'Closing Stock');
   const closingInput = page.getByRole('textbox', { name: `Closing Stock · ${products.water.name}` });
   await expect(closingInput).toBeVisible();
-  // 60 on hand + 10 bought, 65 counted: 5 sold.
-  await closingInput.fill('65');
+  // 60 on hand, 55 counted: 5 sold for 20 000, now in the till.
+  await closingInput.fill('55');
   await page.getByRole('button', { name: 'Save Stock Counts' }).click();
   await expect(page.getByText('Stock counts saved')).toBeVisible();
-  expect(rpcs).toEqual(['record_stock_purchase', 'save_closing_stock_counts']);
+
+  // The day is still open: 10 bought for 18 000 join the saved count.
+  await openTab(page, 'Stock Purchase');
+  await page.locator('#purchase-product').selectOption({ label: products.water.name });
+  await page.locator('#purchase-quantity').fill('10');
+  await page.locator('#purchase-cost').fill(String(products.water.cost_price));
+  await expect(page.getByText(`In the bar till: ${uzs(5 * products.water.sale_price)} UZS on this day.`)).toBeVisible();
+  await page.getByRole('button', { name: 'Record Purchase' }).click();
+  await expect(page.getByText('Purchase recorded')).toBeVisible();
+  await expect(page.getByText(`In the bar till: ${uzs(5 * products.water.sale_price - 10 * products.water.cost_price)} UZS on this day.`)).toBeVisible();
+  const [product] = await (await restAs(accounts.owner, 'GET', `products?select=current_stock,cost_price&id=eq.${products.water.id}`)).json();
+  expect(Number(product.current_stock)).toBe(products.water.current_stock - 5 + 10);
+  expect(Number(product.cost_price)).toBe(products.water.cost_price);
+  expect(rpcs).toEqual(['save_closing_stock_counts', 'record_stock_purchase']);
   const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=previous_stock,added_today,closing_stock,sold_quantity,sale_price,cost_price,bar_income,bar_cost&club_id=eq.${clubs.arena.id}&product_id=eq.${products.water.id}&date=eq.${today}`)).json();
   expect(Object.fromEntries(Object.entries(count).map(([key, value]) => [key, Number(value)]))).toEqual({
     previous_stock: 60, added_today: 10, closing_stock: 65, sold_quantity: 5, sale_price: products.water.sale_price, cost_price: products.water.cost_price,
@@ -1743,15 +1756,22 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   await expect(whereabouts).toContainText(uzs(1_470_000));
   await expect(whereabouts).not.toContainText(uzs(1_470_000 + barTill));
 
-  // "Bar money now" is the same collected bar money and the empty till. A bar bill paid from that till then takes
-  // it below zero: the card says how much is short, never a bare 0, and what it opens ends in the same sum.
+  // "Bar money now" is the same collected bar money and the empty till. No bar bill can be paid from that till (255).
+  // One already in the books (written with nobody signed in) leaves it below zero: the card says how much is short,
+  // never a bare 0, what it opens ends in the same sum, and collected bar money can pay only what is not short.
   const barMoneyNow = page.getByRole('button', { name: /^Bar money now/ });
   await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill)} UZSCollected: ${uzs(barTill)} UZSIn the till: 0 UZS`);
-  const barBill = await page.request.post('/api/expenses', { data: {
-    id: crypto.randomUUID(), clubId: clubs.arcade.id, date: today, amount: 20_000, category: 'cleaning',
-    paymentMethod: 'cash', paymentSource: 'bar', comment: 'Cleaning supplies for the bar counter',
+  const barBill = (amount, fromCollected = false) => page.request.post('/api/expenses', { data: {
+    id: crypto.randomUUID(), clubId: clubs.arcade.id, date: today, amount, category: 'cleaning',
+    paymentMethod: 'cash', paymentSource: 'bar', comment: 'Cleaning supplies for the bar counter', fromCollected,
   } });
-  expect(barBill.status()).toBe(201);
+  expect((await (await barBill(20_000)).json()).code).toBe('INSUFFICIENT_BALANCE');
+  const booked = await fetch(`${supabaseUrl}/rest/v1/expenses`, {
+    method: 'POST', headers: { 'content-type': 'application/json', apikey: serviceKey, authorization: `Bearer ${serviceKey}` },
+    body: JSON.stringify({ club_id: clubs.arcade.id, date: today, amount: 20_000, category: 'cleaning', payment_method: 'cash', payment_source: 'bar', comment: 'Cleaning supplies for the bar counter', created_by: accounts.owner.id }),
+  });
+  expect(booked.status).toBe(201);
+  expect((await (await barBill(barTill - 20_000 + 1, true)).json()).code).toBe('COLLECTED_INSUFFICIENT');
   await page.reload();
   await expect(barMoneyNow).toContainText(`Bar money now${uzs(barTill - 20_000)} UZSCollected: ${uzs(barTill)} UZSIn the till: short by ${uzs(20_000)} UZS`);
   await barMoneyNow.click();

@@ -5097,14 +5097,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.assert_collected_never_negative(uuid,text,date)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.money_collections_never_negative()"
-      },
-      {
-        "kind": "function",
         "signature": "public.delete_money_collection(uuid,uuid)"
       }
     ]
@@ -5987,10 +5979,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.owner_bot_amount_limit(uuid,date,text,text,text)"
-      },
-      {
-        "kind": "function",
         "signature": "public.owner_bot_day_extras(bigint,uuid,uuid,date)"
       },
       {
@@ -6024,14 +6012,6 @@
       {
         "kind": "function",
         "signature": "public.owner_bot_answer_amount(bigint,bigint,numeric)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.owner_bot_confirm_any(bigint,uuid,bigint,bigint)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.owner_bot_undo_any(bigint,uuid)"
       },
       {
         "kind": "function",
@@ -6138,22 +6118,8 @@
     "probes": [
       {
         "kind": "functionBody",
-        "signature": "public.expenses_never_negative()",
-        "md5": "e94e401e0c744dbe123bb55e8e87d3ff"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.owner_reserve_never_negative()",
-        "md5": "5ad5220b9882fbff8aa84a4bcd77a194"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.move_collected_to_reserve(uuid,uuid,date,text,numeric,text)",
         "md5": "1d9286dad81a6fc1b58943caac8cee6a"
-      },
-      {
-        "kind": "function",
-        "signature": "public.deposit_bar_profit_to_reserve(uuid,uuid,date,numeric,text,date)"
       }
     ]
   },
@@ -6197,10 +6163,6 @@
       {
         "kind": "function",
         "signature": "public.stock_purchases_collected_guard()"
-      },
-      {
-        "kind": "function",
-        "signature": "public.stock_purchases_never_negative()"
       }
     ]
   },
@@ -6794,11 +6756,6 @@
     "file": "225_bar_till_shown_takes_purchases_on_their_day.sql",
     "probes": [
       {
-        "kind": "functionBody",
-        "signature": "public.get_collection_balances(uuid,date)",
-        "md5": "66121f24cfc804906cc406d6666c97c6"
-      },
-      {
         "kind": "function",
         "signature": "public.bar_till_shown_from(uuid,date)"
       }
@@ -6880,13 +6837,7 @@
   },
   {
     "file": "230_bar_money_from_december.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.bar_till_cap_balances(uuid,date)",
-        "md5": "7167e05c2901e75bc6f029bfe8c030b6"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "231_collect_december_bar_money_on_closed_days.sql",
@@ -7983,6 +7934,74 @@
       {
         "kind": "function",
         "signature": "public.end_agent_access_with_membership()"
+      }
+    ]
+  },
+  {
+    "file": "255_bar_spending_limit.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.expenses_never_negative()",
+        "md5": "f636fc4fbcbc971d4bc1096a9aff8372"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_reserve_never_negative()",
+        "md5": "3a710e0704e30c6e6209b7b36294bab2"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.assert_collected_never_negative(uuid,text,date)",
+        "md5": "de6aa1cd0c77cbeb2e556d0acd5b6c3d"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.money_collections_never_negative()",
+        "md5": "7e3e4e9fa5eb16c66cf1d1f867fd0a08"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_collection_balances(uuid,date)",
+        "md5": "8e3d159e1312f58417c856529336b051"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_bot_amount_limit(uuid,date,text,text,text)",
+        "md5": "31e2c37638188d0d443e28d4d538c445"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_bot_confirm_any(bigint,uuid,bigint,bigint)",
+        "md5": "6d271e386e54160fa42a11f739387ee5"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.owner_bot_undo_any(bigint,uuid)",
+        "md5": "93c8662d25a41b0fc64bf1d636015ed0"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.deposit_bar_profit_to_reserve(uuid,uuid,date,numeric,text,date)",
+        "md5": "7dfd15080286dd29952c570882a2453c"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.stock_purchases_never_negative()",
+        "md5": "dd14cb598dcd5ed9cca888e8c32e39d6"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.bar_till_cap_balances(uuid,date)",
+        "md5": "7b7a9a8077fe14e3984572b90ebe9b91"
+      },
+      {
+        "kind": "function",
+        "signature": "public.bar_till_shortage(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.assert_collected_covered(uuid,text,date,boolean)"
       }
     ]
   }

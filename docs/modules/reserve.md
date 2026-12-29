@@ -86,7 +86,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 |---|---|---|---|
 | RES-R34 | A deposit or return request posts one club-group notice after the response (`buildReserveMoveNotice`) naming the month, side and every newly recorded part; refused parts stay unsaved and parts saved beside them are still announced. A delete posts `buildReserveEntryDeletedNotice`. Telegram never fails a save. | `src/app/api/reserve/route.ts` | `src/app/api/reserve/route.test.ts` |
 | RES-R35 | An exchange inside the reserve is announced like any exchange (`notifyExchange`, marked as staying in the reserve); deleting it or a reserve purchase replies to its original message through `/api/exchanges` or `/api/expenses`. | `src/app/api/reserve/exchange/route.ts`, `ownerReserveRequests.ts` | `src/app/api/reserve/exchange/route.test.ts` |
-| RES-R36 | Reserve deposits made by the owner money bot (collected money or bar profit) appear in this history like app deposits; the page has no bot controls. | `docs/runbooks/owner-money-bot.md` | gap |
+| RES-R36 | Reserve deposits made by the owner money bot (collected money or bar profit; a bar deposit is two entries when it takes from both the till and collected bar money) appear in this history like app deposits; the page has no bot controls. | `docs/runbooks/owner-money-bot.md` | gap |
 
 ### States (loading, empty, error) and formatting
 
@@ -97,6 +97,7 @@ returning it to a month, paying from it and exchanging sums and dollars.
 | RES-R39 | Empty states: no reserve activity (with a hint), nothing matching the filter or the date range, chart empty, donut empty for the period vs never spent. | `ReservePage.tsx` | gap |
 | RES-R40 | Sums use `formatCurrency` + UZS, signed (+ in, − out); dollars `formatDollars`; rates `formatUnitCurrency`; dates `formatDateOnly` / `formatDateRange` / `formatDateShort` in the app language; the year appears in the narrowing chip only when not this year. | `ReservePage.tsx`, `ReserveHistoryList.tsx` | gap |
 | RES-R41 | A reserve expense (sums or USD account) may be dated on a collected (closed) day: the expense form does not show or enforce the closed-day lock while the source is the reserve, and the database lets a reserve expense be added, edited or deleted there (199). Reports still shows such a row as locked (REP-R69). Till, Bar and collected-money expenses stay locked on a closed day. | `ExpenseRegistrationForm.tsx`, `migrations/199_reserve_expenses_skip_day_lock.sql` | `src/lib/supabase/reserveExpenseDayLockMigration.test.ts` |
+| RES-R43 | Bar money moved into the reserve from the bar till, and a bar return to profit that is deleted again, never take the till below zero on their date or any later day (migration 255, 29 Dec 2026, `owner_reserve_never_negative`): refused as `day_balance`, owners included. Not checked: a write with no user and a date before 1 December 2026. | `migrations/255_bar_spending_limit.sql`, `src/lib/supabase/ownerReserve.ts` (`reserveErrorCode`) | `src/lib/supabase/barSpendingLimitMigration.test.ts`, `src/lib/supabase/ownerReserve.test.ts` |
 
 ## Links into this page
 

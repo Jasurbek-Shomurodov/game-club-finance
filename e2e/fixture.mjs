@@ -24,7 +24,7 @@ export const dailyCash = {
   arcade: { cash_income: 1_200_000, terminal_income: 850_000, card_income: 350_000, playstation_income: 250_000 },
   arena: { cash_income: 500_000, terminal_income: 0, card_income: 0, playstation_income: 0 },
 };
-// Cola: 50 on hand + 24 bought = 74, 62 counted → 12 sold. Snickers: 30, 18 counted → 12 sold.
+// Cola: 50 on hand, 38 counted → 12 sold, then 24 bought → 62. Snickers: 30, 18 counted → 12 sold.
 export const purchase = { product: 'cola', quantity: 24, cost_price: 4500, payment_method: 'cash' };
 export const closing = { cola: { closing_stock: 62, sold_quantity: 12 }, snickers: { closing_stock: 18, sold_quantity: 12 } };
 export const expenses = [
@@ -119,11 +119,13 @@ export async function seed(fake) {
     const args = paymentArguments(payment, index + 1);
     await q(`select public.payments_bot_save(${Object.keys(args).map((name, position) => `${name} => $${position + 1}`).join(', ')})`, Object.values(args));
   }
-  // Through the atomic RPCs as the owner, exactly as the Stock Purchase and Closing Stock pages save.
+  // Through the atomic RPCs as the owner, exactly as the Closing Stock and Stock Purchase pages save. The day is counted
+  // first: the bar till holds a sale once it is counted, and the stock is paid from it (migration 255). Buying on the
+  // counted day moves its added units and closing stock (120), so the count ends as `closing` says.
   await fake.asUser(owner, async tx => {
-    await tx.query(`select public.record_stock_purchase(p_club_id => $1, p_date => $2, p_product_id => $3, p_quantity => $4, p_cost_price => $5, p_sale_price => $6, p_payment_method => $7, p_comment => 'E2E fixture')`,
-      [clubs.arcade.id, today, products[purchase.product].id, purchase.quantity, purchase.cost_price, products[purchase.product].sale_price, purchase.payment_method]);
-    const counts = Object.entries(closing).map(([key, count]) => ({ product_id: products[key].id, closing_stock: count.closing_stock, sold_quantity: count.sold_quantity, adjustment_quantity: 0, giveaway_quantity: 0 }));
+    const counts = Object.entries(closing).map(([key, count]) => ({ product_id: products[key].id, closing_stock: count.closing_stock - (key === purchase.product ? purchase.quantity : 0), sold_quantity: count.sold_quantity, adjustment_quantity: 0, giveaway_quantity: 0 }));
     await tx.query(`select public.save_closing_stock_counts(p_club_id => $1, p_date => $2, p_counts => $3::jsonb)`, [clubs.arcade.id, today, JSON.stringify(counts)]);
+    await tx.query(`select public.record_stock_purchase(p_request_id => $1, p_club_id => $2, p_date => $3, p_product_id => $4, p_quantity => $5, p_cost_price => $6, p_sale_price => $7, p_payment_method => $8, p_comment => 'E2E fixture')`,
+      [id(40), clubs.arcade.id, today, products[purchase.product].id, purchase.quantity, purchase.cost_price, products[purchase.product].sale_price, purchase.payment_method]);
   });
 }

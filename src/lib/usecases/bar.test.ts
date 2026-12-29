@@ -33,15 +33,15 @@ const RANGE = { from: '2027-01-01', to: '2027-01-31' };
 
 /**
  * The balances RPC with the bar till as shown (`shownTill`, 225) at `barTill`;
- * what a collection may take (`till`, 205) adds back 1 000 000 of stock bought
- * after the last counted day, which no surface shows as the till.
+ * what a collection may take (`till`) is 1 000 000 more, as from 205 to 255
+ * with stock bought after the last counted day, so no surface can take it for the till.
  */
 const balances = (barTill: number): CollectionBalances => ({
   cash: { till: 0, collected: 0 },
   terminal: { till: 0, collected: 0 },
   card: { till: 0, collected: 0 },
   playstation: { till: 0, collected: 0 },
-  bar: { till: barTill + 1_000_000, shownTill: barTill, collected: 0, monthSales: 1 },
+  bar: { till: barTill + 1_000_000, shownTill: barTill, collected: 0, collectedSpendable: 0, monthSales: 1 },
 });
 
 const ROWS = {
@@ -410,7 +410,6 @@ describe('loadBarTillNow', () => {
   });
 
   it('is the till as shown, every stock purchase off on its own day, not what a collection may take (225)', async () => {
-    // What can be collected still adds back the 1 000 000 bought after the last count (205).
     expect(balances(2_553_353).bar.till).toBe(3_553_353);
     expect(await loadBarTillNow(db, CLUB, TODAY)).toBe(2_553_353);
   });

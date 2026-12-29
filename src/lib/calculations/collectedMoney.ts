@@ -348,18 +348,20 @@ export function parseCollectedMoneyMoves(value: unknown): CollectedMoneyMove[] {
 export type CollectionBalances = Record<CollectedMethod, { till: number; collected: number }> & {
   /**
    * The bar (201), zeros before 201: `till` is what a bar collection may take
-   * from the day on (205: stock bought after the last counted day is added
-   * back, so earlier counted days can be collected while a count is open);
-   * `shownTill` what the bar till holds, every stock purchase taken off on
-   * its own day ("In the bar till now", 225; `till` before 225); collected
-   * bar money; and the month's bar sales through the day.
+   * from the day on; `shownTill` what the bar till holds, every stock purchase
+   * taken off on its own day ("In the bar till now", 225; `till` before 225),
+   * the same figure since 255 (from 205 to 255 `till` added back stock bought
+   * after the last counted day); `collected` the bar money the collector
+   * holds; `collectedSpendable` what of it can still pay for something, less
+   * what the bar till is short by (255; `collected` before 255); and the
+   * month's bar sales through the day.
    */
-  bar: { till: number; shownTill: number; collected: number; monthSales: number };
+  bar: { till: number; shownTill: number; collected: number; collectedSpendable: number; monthSales: number };
 };
 
 export function parseCollectionBalances(value: unknown): CollectionBalances | null {
   if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, { till?: unknown; shown_till?: unknown; collected?: unknown; month_sales?: unknown } | undefined>;
+  const row = value as Record<string, { till?: unknown; shown_till?: unknown; collected?: unknown; collected_spendable?: unknown; month_sales?: unknown } | undefined>;
   const read = (entry: { till?: unknown; collected?: unknown } | undefined) => ({
     till: Math.max(0, Number(entry?.till) || 0),
     collected: Math.max(0, Number(entry?.collected) || 0),
@@ -368,11 +370,15 @@ export function parseCollectionBalances(value: unknown): CollectionBalances | nu
   const bar = read(row.bar);
   // Before migration 225 the reply has no shown till: the till then shows what a collection may take, as it did.
   const shownTill = row.bar?.shown_till === undefined || row.bar.shown_till === null ? bar.till : Math.max(0, Number(row.bar.shown_till) || 0);
+  // Before migration 255 all of collected bar money could be spent, whatever the till was short by.
+  const collectedSpendable = row.bar?.collected_spendable === undefined || row.bar.collected_spendable === null
+    ? bar.collected : Math.max(0, Number(row.bar.collected_spendable) || 0);
   const result = {
     bar: {
       till: wholeSumLimit(bar.till),
       shownTill: wholeSumLimit(shownTill),
       collected: wholeSumLimit(bar.collected),
+      collectedSpendable: wholeSumLimit(collectedSpendable),
       monthSales: Math.max(0, Number(row.bar?.month_sales) || 0),
     },
   } as CollectionBalances;
@@ -417,37 +423,21 @@ export interface CollectBarTill {
 
 /**
  * Which bar till the Collect form shows where: the header shows `shownTill`
- * (225: every stock purchase taken off on its own day), while what can be
- * collected stays `till` (205: stock bought after the last counted day is
- * added back, so older leftovers can be taken while a count is open). Before
- * 225 `parseCollectionBalances` sets `shownTill` to `till`, so both agree.
+ * (225: every stock purchase taken off on its own day), what can be collected
+ * is `till`. They are the same figure since 255; before it `till` added back
+ * stock bought after the last counted day (205).
  */
 export function collectBarTill(balances: Pick<CollectionBalances, 'bar'>): CollectBarTill {
   return { header: balances.bar.shownTill, canCollect: balances.bar.till };
 }
 
 /**
- * Whether the stock purchase form offers paying from collected bar money
- * (203): only to whoever may pay from collected money (the `collection`
- * feature or the owner), while it holds something on the purchase's day, or
- * once chosen, so a date change never hides the choice that is in force.
+ * What of the money the collector holds can still be moved on: all of a Game
+ * Club method, and of the bar's what the bar till is not short by (255).
+ * Unknown balances cap nothing: the database decides.
  */
-export function offersCollectedBarPurchase(
-  canPayFromCollected: boolean,
-  balances: CollectionBalances | null,
-  chosen: boolean,
-): boolean {
-  if (!canPayFromCollected) return false;
-  return chosen || (balances?.bar.collected ?? 0) > 0;
-}
-
-/**
- * Whether a purchase costs more than collected bar money holds on its day
- * (the database refuses it, 203). Unknown balances (before 201) never block:
- * the database decides.
- */
-export function exceedsCollectedBar(cost: number, balances: CollectionBalances | null): boolean {
-  return balances !== null && cost > balances.bar.collected;
+export function collectedMovable(held: ByCollectedMethod, balances: CollectionBalances | null): ByCollectedMethod {
+  return balances ? { ...held, bar: Math.min(held.bar, balances.bar.collectedSpendable) } : held;
 }
 
 /**

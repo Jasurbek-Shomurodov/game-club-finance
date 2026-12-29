@@ -1370,7 +1370,7 @@
     "paidFrom": "Qayerdan to‘landi",
     "paidFromTill": "Bar kassasi",
     "paidFromCollected": "Yig‘ilgan bar puli",
-    "paidFromTillHint": "Odatdagidek bar kassasidan to‘lanadi.",
+    "paidFromTillHint": "Bar kassasida: shu kunda {amount} {currency}.",
     "paidFromCollectedHint": "Yig‘uvchi olgan bar pulidan naqd to‘lanadi: shu kunda {amount} {currency}. Bar kassasi o‘zgarmaydi.",
     "paidFromCollectedLoading": "Shu kunda yig‘ilgan bar pulida qancha borligi tekshirilmoqda…",
     "paidFromCollectedBadge": "Yig‘ilgan bar pulidan to‘langan",
@@ -1635,6 +1635,9 @@
     },
     "collectedHint": "Yig‘uvchi admindan olgan puldan to‘lanadi. Admin kassasi o‘zgarmaydi.",
     "collectedBalancesHelp": "Har bir usul ostida: unda qancha yig‘ilgan pul bor.",
+    "barTillHint": "Har bir usul ostida: shu sanada bar kassasida qancha pul bor. Kassa barcha usullar uchun bitta, summa undan oshmaydi.",
+    "barTillInsufficient": "Shu kunda bar kassasida bundan kamroq pul bor. Sotuv kun ombor yopilishi saqlangandan keyin kassaga tushadi: avval uni saqlang (ochiq kunni qayta sanash mumkin).",
+    "barTillInsufficientCollected": "Shu kunda bar kassasida bundan kamroq pul bor. Sotuv kun ombor yopilishi saqlangandan keyin kassaga tushadi: avval uni saqlang (ochiq kunni qayta sanash mumkin) yoki yig‘ilgan bar pulidan to‘lang.",
     "collectedBarHint": "Yig‘uvchi olgan bar pulidan naqd to‘lanadi. Bar kassasi o‘zgarmaydi."
   },
   "debts": {
@@ -2451,7 +2454,6 @@
     "balanceAfter": "Kiritilgandan keyin: {label} {amount}",
     "paidFromReserveHint": "Jamg‘arma so‘midan to‘lanadi (faqat egasi). Klub va bar puli o‘zgarmaydi.",
     "tillBalancesHint": "Har bir usul ostida: shu sanada klub pulidan yana qancha to‘lash mumkin.",
-    "barTillHint": "Naqd yonida shu sanada bar kassasida qancha pul borligi ko‘rsatilgan. Summa undan oshmaydi.",
     "advancesPaidMonth": "Shundan avanslar",
     "absenceNoPay": "Kun uchun to‘lov yo‘q",
     "selectRole": "Lavozimni tanlang",
@@ -3809,7 +3811,7 @@
     "errors": {
       "exceeds_available": "Bu shu oy foydasidan qolganidan ko'p.",
       "insufficient": "Jamg'armada bundan kam pul bor.",
-      "day_balance": "O'sha kuni bu to'lov turida bundan kam pul bo'lgan. Keyinroq sanani tanlang.",
+      "day_balance": "O'sha kuni kassada va yig'ilgan pulda bundan kam pul bo'lgan. Keyinroq sanani yoki kamroq summani tanlang.",
       "already_used": "Bu pul allaqachon sarflangan, qaytarilgan yoki yechib olingan. Avval uni bekor qiling.",
       "request_reused": "Bu yozuv puli allaqachon jamg‘armada. Yana qo‘yish uchun jamg‘arma sahifasidan foydalaning.",
       "migration_required": "Jamg'arma uchun 136-ma'lumotlar bazasi migratsiyasi kerak. Avval uni qo'llang.",

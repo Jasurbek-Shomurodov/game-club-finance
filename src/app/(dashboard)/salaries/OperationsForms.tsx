@@ -23,7 +23,7 @@ import {
   Textarea,
 } from '@/components/PresentationFoundation';
 import { KPI_BASES, salaryBalanceAfterPayment, salaryPaymentCap, settledSalaryBalance, type KpiBasis, type SalaryEmployee } from '@/lib/calculations/salaries';
-import { autoMoneySourceMove } from '@/lib/calculations/moneySourceHeld';
+import { autoMoneySourceMove, barTillShortKey } from '@/lib/calculations/moneySourceHeld';
 import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, formatYearMonth, parseCurrencyInput } from '@/lib/formatters';
 import { canAccessFeature } from '@/lib/permissions';
@@ -127,7 +127,7 @@ function OperationForm({
   // What each source holds on the entry's date, read as the expense form reads it (SAL-R75).
   const sourceHoldings = useMoneySourceHoldings({ clubId: selectedClubId, date: entryForm.date, isOwner, enabled: dialog === 'entry' && paysOut });
   const paymentSources = salaryPaymentSources({
-    isOwner, canPayFromCollected, collectedBarHeld: sourceHoldings.collected.data?.bar.collected ?? null, current: entryForm.payment_source,
+    isOwner, canPayFromCollected, collectedBarHeld: sourceHoldings.collected.data?.bar.collectedSpendable ?? null, current: entryForm.payment_source,
     enabledMethods: enabledPaymentMethods,
   });
   const paymentMethods = salaryPaymentMethods(entryForm.payment_source, enabledPaymentMethods);
@@ -136,7 +136,7 @@ function OperationForm({
   const heldIn = (method: EntryPaymentMethod) => (holdingsKnown ? salaryPaymentHeld(entryForm.payment_source, method, sourceHoldings.holdings) : null);
   const limit = holdingsKnown
     ? salaryPaymentLimit(entryForm.payment_source, entryForm.payment_method, parseCurrencyInput(entryForm.amount), sourceHoldings.holdings)
-    : { available: null, over: false, blocked: false };
+    : { available: null, over: false };
   // Where the money is when the chosen source and method hold nothing (SAL-R79): usually a closed day,
   // whose till money went into collected money. Never the reserve, never collected money for a member
   // who may not pay from it (`offered: false`: the alert then only says it was collected). Nothing is
@@ -376,11 +376,11 @@ function OperationForm({
     return undefined;
   }
 
-  /** What the figures under the methods are: the till's, collected money's, or the bar till's cash. */
+  /** What the figures under the methods are: the till's, collected money's, or the bar till's. */
   function methodHint(source: SalaryPaymentSource) {
     if (!paymentMethods.some((method) => heldIn(method) !== null)) return undefined;
     if (source === 'game_club') return t('tillBalancesHint');
-    if (source === 'bar') return t('barTillHint');
+    if (source === 'bar') return tp('barTillHint');
     return tp('collectedBalancesHelp');
   }
 
@@ -393,7 +393,7 @@ function OperationForm({
 
   /** Blocked like the expense form: the database would refuse it, so it is not sent. */
   function submit(event: FormEvent) {
-    if (dialog === 'entry' && paysOut && limit.blocked) {
+    if (dialog === 'entry' && paysOut && limit.over) {
       event.preventDefault();
       return;
     }
@@ -450,7 +450,9 @@ function OperationForm({
               </span>
             ) : undefined}
             // The amount is capped at what the source holds (SAL-R76); this shows only before the cap applies.
-            error={paysOut && limit.over && limit.available !== null ? tp('overBalance', { amount: currency(limit.available) }) : undefined}
+            error={paysOut && limit.over && limit.available !== null
+              ? entryForm.payment_source === 'bar' ? tp(barTillShortKey(canPayFromCollected)) : tp('overBalance', { amount: currency(limit.available) })
+              : undefined}
             hint={after === null ? undefined : t('balanceAfter', { label: t(after < 0 ? 'advanceKind' : 'balance'), amount: currency(Math.abs(after)) })}
           >
             <CurrencyInput id="salary-entry-amount" required value={entryForm.amount} onValueChange={changeAmount} />
@@ -585,7 +587,7 @@ function OperationForm({
           fullWidth
           loading={savingTarget === dialog}
           loadingLabel={tc('saving')}
-          disabled={loading || loadError || (saving && savingTarget !== dialog) || ((dialog === 'entry' || setupMode !== 'new') && !selected) || (dialog === 'entry' && paysOut && limit.blocked)}
+          disabled={loading || loadError || (saving && savingTarget !== dialog) || ((dialog === 'entry' || setupMode !== 'new') && !selected) || (dialog === 'entry' && paysOut && limit.over)}
         >
           {dialog === 'entry' ? t(`record_${entryForm.kind}`) : tc('save')}
         </Button>

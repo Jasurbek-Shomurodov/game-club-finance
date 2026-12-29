@@ -35,7 +35,6 @@ import {
   ProductImage,
   SearchInput,
   SectionHeading,
-  SegmentedControl,
   Select,
   StatTile,
   TableSkeleton,
@@ -64,12 +63,18 @@ import {
 } from '@/lib/calculations/productSales';
 import { fetchActiveProductsOrdered, fetchProductIdsByName } from '@/lib/supabase/products';
 import { recordStockPurchase } from '@/lib/supabase/stockPurchases';
-import { fetchCollectionBalances, isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import { isInsufficientBalanceError } from '@/lib/supabase/errors';
+import { isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
+import type { CollectionBalances } from '@/lib/calculations/collectedMoney';
+import { autoMoneySourceMove, barTillShortKey } from '@/lib/calculations/moneySourceHeld';
 import {
-  exceedsCollectedBar,
   offersCollectedBarPurchase,
-  type CollectionBalances,
-} from '@/lib/calculations/collectedMoney';
+  purchaseHeld,
+  purchaseOverHeld,
+  suggestedCollectedPurchase,
+  type PurchasePaidFrom as PaidFrom,
+} from '@/lib/calculations/purchaseMoneySource';
+import { loadMoneySourceCollected } from '@/lib/usecases/moneySources';
 import {
   isInvalidPurchaseSalePrice,
   isPrefilledAmountEdited,
@@ -124,7 +129,7 @@ import { PurchaseHistoryFilterBar } from '@/components/stock-purchase/PurchaseHi
 import { PurchaseSpendingSummary } from '@/components/stock-purchase/PurchaseSpendingSummary';
 import { PAYMENT_METHODS, type EntryPaymentMethod, type Product } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
-import { SIDE_ICONS } from '@/components/sideIcons';
+import { PurchasePaidFrom } from './PurchasePaidFrom';
 
 const PURCHASES_PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -164,9 +169,6 @@ interface SpendingRows {
 }
 const EMPTY_SPENDING: SpendingRows = { clubId: null, rows: [] };
 
-/** Where a purchase's money came from: the bar till, or collected bar money (203). */
-type PurchasePaidFrom = 'till' | 'collected';
-
 interface PurchaseForm {
   date: string;
   product_id: string;
@@ -174,7 +176,7 @@ interface PurchaseForm {
   cost_price: string;
   sale_price: string;
   payment_method: EntryPaymentMethod;
-  paid_from: PurchasePaidFrom;
+  paid_from: PaidFrom;
   comment: string;
   /** Catalog prices copied in on product selection; untouched means "keep". */
   cost_prefill: PrefilledAmount | null;
@@ -191,14 +193,24 @@ const emptyItemFields = {
   sale_prefill: null,
 } satisfies Partial<PurchaseForm>;
 
+/** The form paid from another source: collected bar money is the bar's cash, so paying from it pays in cash. */
+function withPaidFrom(form: PurchaseForm, paidFrom: PaidFrom): PurchaseForm {
+  return { ...form, paid_from: paidFrom, ...(paidFrom === 'collected' ? { payment_method: 'cash' as const } : {}) };
+}
+
+/** The form on another day: unless the user picked "Paid from", it starts on the till again and that day's balances decide. */
+function onDate(form: PurchaseForm, date: string, sourceTouched: boolean): PurchaseForm {
+  return { ...form, date, ...(sourceTouched ? {} : { paid_from: 'till' as const }) };
+}
+
 /** Suggestions are sized from the sales of this many days ending today, to cover the next week. */
 const SUGGESTION_SALES_DAYS = 30;
 const NO_SALES: ProductSalesRow[] = [];
-const BarIcon = SIDE_ICONS.bar;
 
 export default function StockPurchasePage() {
   const sectionTabs = useSectionTabs('bar');
   const t = useTranslations('stockPurchase');
+  const te = useTranslations('expenses');
   const tc = useTranslations('common');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role, featureAccess } = useClub();
   const canWrite = role === 'owner' || role === 'admin';
@@ -217,6 +229,9 @@ export default function StockPurchasePage() {
   // Client id reused across retries of one submit, so a save whose response was
   // lost is recorded once. Cleared on edit and on success.
   const purchaseRequestId = useRef<string | null>(null);
+  // The user picked "Paid from" themselves (or the alert's switch): the form no longer moves to where the
+  // money is on its own (PUR-R50) until a save succeeds, a reset or a club switch.
+  const sourceTouched = useRef(false);
 
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -393,6 +408,7 @@ export default function StockPurchasePage() {
     setPurchasePage(1);
     setFormError('');
     dateTouched.current = false;
+    sourceTouched.current = false;
     setForm((prev) => ({ ...prev, ...emptyItemFields, paid_from: 'till' }));
     if (filtersClubId.current !== selectedClubId) {
       if (filtersClubId.current) setHistoryFilters((prev) => ({ ...prev, category: '', product: '' }));
@@ -402,7 +418,7 @@ export default function StockPurchasePage() {
 
   useEffect(() => {
     if (dateTouched.current) return;
-    setForm((prev) => (prev.date === businessToday ? prev : { ...prev, date: businessToday }));
+    setForm((prev) => (prev.date === businessToday ? prev : onDate(prev, businessToday, sourceTouched.current)));
   }, [businessToday, selectedClubId]);
 
   useEffect(() => {
@@ -424,18 +440,36 @@ export default function StockPurchasePage() {
   );
   const suggestions = useMemo(() => buildPurchaseSuggestions(products, salesSummary), [products, salesSummary]);
 
-  // Collected bar money (203): whoever collects money (or the owner) may pay a
-  // purchase with it. The choice is offered while it holds money on the day.
+  // What the bar till and collected bar money can pay on the purchase's day, for everyone who records one:
+  // the database refuses more from either (203, 255). Whoever collects money (or the owner) may pay from
+  // collected bar money (203); the choice is offered while it can pay something on the day.
   const canPayFromCollected = canWrite && (role === 'owner' || canAccessFeature(role, featureAccess, 'collection'));
-  const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
-    selectedClubId ? fetchCollectionBalances(createClient(), selectedClubId, form.date) : null
+  const loadBalances = useCallback(async (): Promise<CollectionBalances | null> => (
+    selectedClubId ? loadMoneySourceCollected(createClient(), selectedClubId, form.date) : null
   ), [form.date, selectedClubId]);
-  const collectedQuery = useClubQuery<CollectionBalances | null>(canPayFromCollected ? loadCollected : null, null);
+  const balancesQuery = useClubQuery<CollectionBalances | null>(canWrite ? loadBalances : null, null);
   const fromCollected = form.paid_from === 'collected';
-  const showPaidFrom = offersCollectedBarPurchase(canPayFromCollected, collectedQuery.data, fromCollected);
-  const collectedBar = collectedQuery.data?.bar.collected ?? 0;
-  // While the day's balance loads, the figure on hand is the previous date's: neither show nor check it.
-  const collectedLoading = collectedQuery.loading;
+  // While the day's balances load, the figures on hand are the previous date's: neither show nor check
+  // them. Unknown balances never block: the database decides.
+  const balancesLoading = balancesQuery.loading;
+  const balances = balancesLoading || balancesQuery.error ? null : balancesQuery.data;
+  // The choice stays on screen while another day's balances load.
+  const showPaidFrom = offersCollectedBarPurchase(canPayFromCollected, { date: form.date, balances: balancesQuery.data }, fromCollected);
+  // The till holds nothing and collected bar money does (PUR-R50). Not while the balances are re-read
+  // after a save, so it never acts on old ones.
+  const suggestedCollected = balancesQuery.refreshing ? null : suggestedCollectedPurchase({
+    paidFrom: form.paid_from, paymentMethod: form.payment_method, canPayFromCollected, date: form.date, balances,
+  });
+  const moveToCollected = suggestedCollected !== null;
+  useEffect(() => {
+    if (!moveToCollected) return;
+    const move = autoMoneySourceMove(
+      { source: 'collected_bar', method: 'cash', offered: true },
+      // A request id exists only once an attempt was sent with it (`handleSubmit`): its retry stays that purchase.
+      { touched: sourceTouched.current, busy: saving, requestSent: purchaseRequestId.current !== null },
+    );
+    if (move) setForm((prev) => withPaidFrom(prev, 'collected'));
+  }, [moveToCollected, saving]);
 
   const selectedProduct = products.find((product) => product.id === form.product_id) ?? null;
   // A history row carries its product's name only; the catalogue names the category its picture is drawn from.
@@ -456,6 +490,7 @@ export default function StockPurchasePage() {
     ? parseCurrencyInput(form.sale_price)
     : null;
   const totalCost = quantity * costPrice;
+  const overHeld = purchaseOverHeld(totalCost, form.paid_from, { date: form.date, balances });
   const totalSaleValue = quantity * salePrice;
   const estimatedProfit = quantity * (salePrice - costPrice);
   const savedSalePrice = selectedProduct?.sale_price ?? 0;
@@ -482,15 +517,18 @@ export default function StockPurchasePage() {
 
   function set<K extends keyof PurchaseForm>(field: K, value: PurchaseForm[K]) {
     if (field === 'date') dateTouched.current = true;
-    setForm((prev) => ({ ...prev, [field]: value }));
+    setForm((prev) => (field === 'date' ? onDate(prev, value as string, sourceTouched.current) : { ...prev, [field]: value }));
     setFormError('');
   }
 
-  /** Collected bar money is the bar's cash, so paying from it pays in cash. */
-  function choosePaidFrom(paidFrom: PurchasePaidFrom) {
-    setForm((prev) => ({ ...prev, paid_from: paidFrom, ...(paidFrom === 'collected' ? { payment_method: 'cash' as const } : {}) }));
+  function choosePaidFrom(paidFrom: PaidFrom) {
+    sourceTouched.current = true;
+    setForm((prev) => withPaidFrom(prev, paidFrom));
     setFormError('');
   }
+
+  /** Why the chosen source cannot pay: the till's says how its sales get into it, and names collected bar money only to whoever may pay from it. */
+  const shortText = () => (fromCollected ? t('collectedBarInsufficient') : te(barTillShortKey(canPayFromCollected)));
 
   function writeErrorMessage(writeError: StockWriteErrorLike, fallback: string) {
     switch (classifyStockWriteError(writeError)) {
@@ -517,6 +555,7 @@ export default function StockPurchasePage() {
 
   function resetForm() {
     dateTouched.current = false;
+    sourceTouched.current = false;
     setForm({
       date: businessToday,
       ...emptyItemFields,
@@ -569,8 +608,8 @@ export default function StockPurchasePage() {
   async function reloadAfterMutation(nextPage: number) {
     // Independent reads: run them together instead of one after the other.
     const spendingReload = spendingQuery.reload({ silent: true });
-    // A purchase paid from collected bar money, or its deletion, moves what it holds.
-    if (canPayFromCollected) void collectedQuery.reload({ silent: true });
+    // A purchase, or its deletion, moves what the till or collected bar money holds.
+    void balancesQuery.reload({ silent: true });
     if (nextPage === purchasePage) {
       await Promise.all([loadProducts({ silent: true }), loadPurchases(), spendingReload]);
     } else {
@@ -597,9 +636,9 @@ export default function StockPurchasePage() {
       return;
     }
 
-    // The database refuses an over-limit purchase too; the client check waits for the day's balance.
-    if (fromCollected && !collectedLoading && exceedsCollectedBar(totalCost, collectedQuery.data)) {
-      setFormError(t('collectedBarInsufficient'));
+    // The database refuses an over-limit purchase too; the client check waits for the day's balances.
+    if (overHeld) {
+      setFormError(shortText());
       return;
     }
 
@@ -629,9 +668,10 @@ export default function StockPurchasePage() {
     setSaving(false);
 
     if (err) {
-      if (isCollectedInsufficientError(err)) {
-        setFormError(t('collectedBarInsufficient'));
-        void collectedQuery.reload({ silent: true });
+      // Money was spent meanwhile: say so and show what is left now.
+      if (isCollectedInsufficientError(err) || isInsufficientBalanceError(err)) {
+        setFormError(shortText());
+        void balancesQuery.reload({ silent: true });
         return;
       }
       setFormError(err.code === '55000' ? t('purchaseBlockedByClosing') : writeErrorMessage(err, t('saveFailed')));
@@ -641,6 +681,7 @@ export default function StockPurchasePage() {
 
     announceActivity(selectedClubId);
     purchaseRequestId.current = null;
+    sourceTouched.current = false;
     clearItemFields();
     showToast(t('success'));
     await reloadAfterMutation(1);
@@ -794,29 +835,15 @@ export default function StockPurchasePage() {
               </Select>
             </Field>
 
-            {showPaidFrom && (
-              <Field
-                label={t('paidFrom')}
-                className="md:col-span-2"
-                hint={!fromCollected
-                  ? t('paidFromTillHint')
-                  : collectedLoading
-                    ? t('paidFromCollectedLoading')
-                    : t('paidFromCollectedHint', { amount: formatCurrency(collectedBar), currency })}
-              >
-                <SegmentedControl
-                  variant="soft"
-                  label={t('paidFrom')}
-                  value={form.paid_from}
-                  onChange={choosePaidFrom}
-                  disabled={formDisabled}
-                  options={[
-                    { value: 'till', label: t('paidFromTill'), icon: <BarIcon size={16} aria-hidden="true" /> },
-                    { value: 'collected', label: t('paidFromCollected'), icon: <HandCoins size={16} aria-hidden="true" /> },
-                  ]}
-                />
-              </Field>
-            )}
+            <PurchasePaidFrom
+              paidFrom={form.paid_from}
+              onChange={choosePaidFrom}
+              choice={showPaidFrom}
+              held={purchaseHeld(form.paid_from, { date: form.date, balances })}
+              loading={balancesLoading}
+              disabled={formDisabled}
+              suggested={suggestedCollected}
+            />
 
             <Field label={t('comment')} htmlFor="purchase-comment" className="md:col-span-2">
               <Textarea
@@ -845,13 +872,13 @@ export default function StockPurchasePage() {
             )}
           </Card>
 
-          {formError && <InlineAlert variant="danger" className="mt-3">{formError}</InlineAlert>}
+          {(formError || overHeld) && <InlineAlert variant="danger" className="mt-3">{formError || shortText()}</InlineAlert>}
 
           <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
             <Button type="button" variant="ghost" onClick={resetForm} disabled={saving || formDisabled}>
               {t('reset')}
             </Button>
-            <Button type="submit" loading={saving} loadingLabel={tc('saving')} disabled={formDisabled} icon={<Check size={17} aria-hidden="true" />}>
+            <Button type="submit" loading={saving} loadingLabel={tc('saving')} disabled={formDisabled || overHeld} icon={<Check size={17} aria-hidden="true" />}>
               {t('submit')}
             </Button>
           </div>

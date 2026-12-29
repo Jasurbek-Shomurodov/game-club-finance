@@ -180,9 +180,9 @@ describe('two closes and the bar\'s request id (full schema)', () => {
     expect(second).toEqual(barTaken(436_501));
     expect(first).toEqual(nothing);
     expect(await barCollected(twice)).toBe(436_501);
-    // The database's own cap would have let a second id through: 500 000 may still be collected.
+    // Nothing is left to collect: the 500 000 bought later is off the cap too (255).
     const { data } = await supabase.rpc('get_collection_balances', { p_club_id: twice, p_date: '2026-12-02' });
-    expect(data).toMatchObject({ bar: { till: 500_000, shown_till: 0 } });
+    expect(data).toMatchObject({ bar: { till: 0, shown_till: 0 } });
   });
 
   it('collects again after a reopen, under the same id', async () => {

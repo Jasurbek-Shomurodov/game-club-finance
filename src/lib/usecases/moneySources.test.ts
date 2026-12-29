@@ -35,7 +35,7 @@ describe('loadMoneySourceHoldings', () => {
       methodBalances: BALANCES,
       collected: COLLECTED,
       reserve: RESERVE,
-      holdings: { methodLeft: BALANCES.balances, collected: COLLECTED, reserveSums: 2_000_000 },
+      holdings: { date: '2026-12-14', methodLeft: BALANCES.balances, collected: COLLECTED, reserveSums: 2_000_000 },
     });
   });
 
@@ -52,7 +52,7 @@ describe('loadMoneySourceHoldings', () => {
     reads.methodBalances.mockResolvedValue(null);
     reads.collected.mockResolvedValue(null);
     const result = await loadMoneySourceHoldings(db, 'club-1', '2026-12-14', { isOwner: true });
-    expect(result.holdings).toEqual({ methodLeft: null, collected: null, reserveSums: 2_000_000 });
+    expect(result.holdings).toEqual({ date: '2026-12-14', methodLeft: null, collected: null, reserveSums: 2_000_000 });
   });
 
   it('rejects what a read rejects', async () => {

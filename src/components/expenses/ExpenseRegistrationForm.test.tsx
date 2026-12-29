@@ -46,6 +46,7 @@ vi.mock('@/lib/useMoneySourceHoldings', () => ({
 const uzs = (amount: number) => `${formatCurrency(amount)} UZS`;
 // A closed day: closing it collected the till into collected money.
 const CLOSED_DAY: MoneySourceHoldings = {
+  date: '2026-12-14',
   methodLeft: { cash: 4_538_000, terminal: 14_514_000, card: 0, playstation: 0, usd: 0 },
   collected: parseCollectionBalances({
     cash: { till: 0, collected: 4_538_000 },

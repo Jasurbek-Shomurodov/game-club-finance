@@ -1027,7 +1027,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           : result?.code === 'DAY_COLLECTED'
             ? tc('dayClosed')
             : result?.code === 'INSUFFICIENT_BALANCE'
-            ? tex('errors.insufficientBalance')
+            ? tex(activity.paymentSource === 'bar' ? 'barTillInsufficient' : 'errors.insufficientBalance')
             : response.status === 401 || response.status === 403
             ? tc('accessDeniedDescription')
             : errorText);

@@ -27,7 +27,7 @@ const balances = (collected: Partial<Record<'cash' | 'terminal' | 'card' | 'play
   terminal: { till: 0, collected: collected.terminal ?? 0 },
   card: { till: 0, collected: collected.card ?? 0 },
   playstation: { till: 0, collected: collected.playstation ?? 0 },
-  bar: { till: 0, shownTill: 0, collected: collected.bar ?? 0, monthSales: 0 },
+  bar: { till: 0, shownTill: 0, collected: collected.bar ?? 0, collectedSpendable: collected.bar ?? 0, monthSales: 0 },
 });
 const monthLeft = { methods: { cash: 800_000, terminal: 50_000.6, card: 0, playstation: 0 }, bar: 120_000 };
 
@@ -66,6 +66,11 @@ describe('collectedWithdrawalLimit', () => {
     expect(collectedWithdrawalLimit('terminal', held, monthLeft)).toBe(50_000);
     expect(collectedWithdrawalLimit('bar', held, monthLeft)).toBe(70_000);
     expect(collectedWithdrawalLimit('card', held, monthLeft)).toBe(0);
+  });
+
+  it('leaves in collected bar money what the bar till is short by (255)', () => {
+    const held = balances({ bar: 70_000 });
+    expect(collectedWithdrawalLimit('bar', { ...held, bar: { ...held.bar, collectedSpendable: 30_000 } }, monthLeft)).toBe(30_000);
   });
 
   it('gives nothing without a line, without balances, or for a month already overdrawn', () => {

@@ -111,7 +111,10 @@ the request-id overload has this rule; the 034 signature still refuses.
 Migration 203 adds `stock_purchases.paid_from_collected` and a 10-argument
 overload `record_stock_purchase(..., p_paid_from_collected boolean)`: a cash
 purchase paid from collected bar money (201) leaves the bar till alone and comes
-out of collected bar money, which may not go below zero. The 120 signature now
+out of collected bar money, which may not go below zero. Since migration 255 an
+ordinary purchase may not take the bar till below zero either (see "Bar money is
+never overspent" in `domain-finance.md`), so the day's closing stock is saved first
+when its sales are to pay for the delivery. The 120 signature now
 calls it with `false`. `recordStockPurchase` sends the new argument only for such
 a purchase and never retries it through an older signature.
 

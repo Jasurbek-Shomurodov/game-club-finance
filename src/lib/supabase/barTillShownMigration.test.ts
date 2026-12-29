@@ -8,9 +8,9 @@ import { fullSchemaDatabase } from './__tests__/snapshotDatabase';
  * Migration 225 on the full replayed schema (docs/plans/one-bar-use-case.md,
  * slice 4): get_collection_balances' bar gains `shown_till`, the bar till as
  * every surface shows it, which takes each stock purchase off on its own day,
- * counted or not; `till`, what a bar collection may take, keeps 205's rule
- * (stock bought after the last counted day added back), so collect_money
- * takes exactly as much as before.
+ * counted or not. `till`, what a bar collection may take, kept 205's rule
+ * (stock bought after the last counted day added back) until 255: since then
+ * the two are the same figure and collect_money takes no more than it.
  */
 
 const owner = '00000000-0000-0000-0000-000000000001';
@@ -65,17 +65,17 @@ const collect = (date: string, amounts: Record<string, number>) => signedIn(() =
 const tillShort = { message: expect.stringMatching(/insufficient payment method balance/i), code: 'P0001' };
 
 describe('the bar till as shown takes stock purchases off on their own day (225)', () => {
-  it('takes the open day\'s purchase off the till as shown, while the collect offer keeps 205\'s rule', async () => {
-    // The open day: 936 501 - 500 000 bought = 436 501 in the till; a collection may still take 936 501.
-    expect(await bar('2026-12-03')).toEqual({ till: 936_501, shownTill: 436_501 });
-    // An earlier counted day: the collect offer is unchanged; the till as shown is capped by the open day.
-    expect(await bar('2026-12-02')).toEqual({ till: 936_501, shownTill: 436_501 });
+  it('takes the open day\'s purchase off the till as shown and off the collect offer (255)', async () => {
+    // The open day: 936 501 - 500 000 bought = 436 501 in the till.
+    expect(await bar('2026-12-03')).toEqual({ till: 436_501, shownTill: 436_501 });
+    // An earlier counted day is capped by the open day.
+    expect(await bar('2026-12-02')).toEqual({ till: 436_501, shownTill: 436_501 });
     expect(await bar('2026-12-01')).toEqual({ till: 268_001, shownTill: 268_001 });
   });
 
   it('is what the app reads as "In the bar till now", and the till\'s flows add up to it with nothing added back', async () => {
     const parsed = parseCollectionBalances(await balances('2026-12-03'));
-    expect(parsed?.bar).toMatchObject({ till: 936_501, shownTill: 436_501 });
+    expect(parsed?.bar).toMatchObject({ till: 436_501, shownTill: 436_501 });
     const flows = parseBarTillFlows((await signedIn(() => db.query<{ b: unknown }>(
       'select get_bar_till_breakdown($1, $2) as b', [club, '2026-12-03'],
     ))).rows[0].b);
@@ -91,19 +91,19 @@ describe('the bar till as shown takes stock purchases off on their own day (225)
     expect((await balances('2026-12-01')).cash).toEqual({ till: 40_000, collected: 0 });
   });
 
-  it('collects an earlier counted day exactly as before: up to the collect offer, not the till as shown', async () => {
-    await expect(collect('2026-12-02', { bar: 936_502 })).rejects.toMatchObject(tillShort);
-    await collect('2026-12-02', { bar: 936_501 });
-    // All of it is collected: nothing more to take, and the open day's purchase leaves the till as shown at zero.
+  it('collects an earlier counted day up to the till as shown (255)', async () => {
+    await expect(collect('2026-12-02', { bar: 436_502 })).rejects.toMatchObject(tillShort);
+    await collect('2026-12-02', { bar: 436_501 });
+    // All of it is collected: nothing more to take.
     expect(await bar('2026-12-02')).toEqual({ till: 0, shownTill: 0 });
     expect(await bar('2026-12-03')).toEqual({ till: 0, shownTill: 0 });
     await expect(collect('2026-12-03', { bar: 1 })).rejects.toMatchObject(tillShort);
   });
 
-  it('counts the purchase in both once its day is counted', async () => {
+  it('adds the open day\'s sales to both once it is counted', async () => {
     await db.exec(count('2026-12-03', 600_000));
-    // 3 Dec: 0 left after the collection, - 500 000 bought + 600 000 sold = 100 000.
-    expect(await bar('2026-12-03')).toEqual({ till: 100_000, shownTill: 100_000 });
+    // 3 Dec: 0 left after the collection + 600 000 sold.
+    expect(await bar('2026-12-03')).toEqual({ till: 600_000, shownTill: 600_000 });
   });
 
   it('keeps the shown till internal and get_collection_balances callable by signed-in users only', async () => {

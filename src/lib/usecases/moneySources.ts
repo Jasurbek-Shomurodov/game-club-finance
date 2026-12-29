@@ -53,5 +53,5 @@ export async function loadMoneySourceHoldings(
     loadMoneySourceCollected(db, clubId, date),
     loadMoneySourceReserve(db, clubId, access),
   ]);
-  return { methodBalances, collected, reserve, holdings: moneySourceHoldingsOf({ methodBalances, collected, reserve }) };
+  return { methodBalances, collected, reserve, holdings: moneySourceHoldingsOf(date, { methodBalances, collected, reserve }) };
 }

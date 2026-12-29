@@ -1,6 +1,6 @@
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 import type { ExpensePaymentMethod } from '@/types';
-import { tillSpendableAmount, type CollectionBalances } from './collectedMoney';
+import { BAR_BALANCE_START, tillSpendableAmount, type CollectionBalances } from './collectedMoney';
 import type { ExpenseMoneySource } from './expenseMoneySource';
 
 /**
@@ -9,6 +9,8 @@ import type { ExpenseMoneySource } from './expenseMoneySource';
  * before the migration that adds it, and then nothing is limited.
  */
 export interface MoneySourceHoldings {
+  /** The payment's day the figures are for; null when none was read. */
+  date: string | null;
   /** Game Club money left per method for the month, and every dollar held (get_expense_method_balances, 125). */
   methodLeft: Readonly<Record<ExpensePaymentMethod, number>> | null;
   /** What the till and collected money hold per line on the day, the bar's included (get_collection_balances, 169, 201). */
@@ -17,7 +19,7 @@ export interface MoneySourceHoldings {
   reserveSums: number | null;
 }
 
-export const NO_MONEY_SOURCE_HOLDINGS: MoneySourceHoldings = { methodLeft: null, collected: null, reserveSums: null };
+export const NO_MONEY_SOURCE_HOLDINGS: MoneySourceHoldings = { date: null, methodLeft: null, collected: null, reserveSums: null };
 
 /**
  * The three reads behind `MoneySourceHoldings` as they come back
@@ -30,18 +32,9 @@ export interface MoneySourceReads {
   reserve: { sums: number } | null;
 }
 
-/** What each source can pay, from the three reads. */
-export function moneySourceHoldingsOf({ methodBalances, collected, reserve }: MoneySourceReads): MoneySourceHoldings {
-  return { methodLeft: methodBalances?.balances ?? null, collected, reserveSums: reserve?.sums ?? null };
-}
-
-export interface MoneySourceHeldOptions {
-  /**
-   * Show what the bar till holds in cash for Bar money. The expense form
-   * leaves Bar money unlimited (a bar expense never checks the till); the
-   * salary form shows it and only warns.
-   */
-  barTill?: boolean;
+/** What each source can pay on `date`, from the three reads. */
+export function moneySourceHoldingsOf(date: string, { methodBalances, collected, reserve }: MoneySourceReads): MoneySourceHoldings {
+  return { date, methodLeft: methodBalances?.balances ?? null, collected, reserveSums: reserve?.sums ?? null };
 }
 
 /**
@@ -56,10 +49,12 @@ export function wholeSums(value: number | null): number | null {
 /**
  * What a source still holds in a method, or null when it is not limited:
  * - the reserve: its sums for any method but dollars, and every dollar held for `usd`;
- * - collected bar money: its cash (201);
+ * - collected bar money: its cash (201), less what the bar till is short by (255);
  * - collected money: the method's collected money (169), never dollars;
- * - Bar money: the bar till's cash as shown ("In the bar till now", every
- *   stock purchase taken off on its own day, 225), only with `barTill`;
+ * - Bar money: the bar till as shown ("In the bar till now", every stock
+ *   purchase taken off on its own day, 225), whatever the method: the till is
+ *   one pot (255). Not limited before `BAR_BALANCE_START`: the till does not
+ *   count that day (230), and the database checks nothing on it;
  * - Game Club money: the month's money left, capped by what the till holds on
  *   that day and every later one (`tillSpendableAmount`).
  */
@@ -67,14 +62,22 @@ export function moneySourceHeld(
   source: ExpenseMoneySource,
   method: ExpensePaymentMethod,
   holdings: MoneySourceHoldings,
-  { barTill = false }: MoneySourceHeldOptions = {},
 ): number | null {
   if (source === 'reserve') return method === 'usd' ? holdings.methodLeft?.usd ?? null : wholeSums(holdings.reserveSums);
-  if (source === 'collected_bar') return method === 'cash' ? wholeSums(holdings.collected?.bar.collected ?? null) : null;
+  if (source === 'collected_bar') return method === 'cash' ? wholeSums(holdings.collected?.bar.collectedSpendable ?? null) : null;
   if (source === 'collected') return method === 'usd' ? null : wholeSums(holdings.collected?.[method].collected ?? null);
-  if (source === 'bar') return barTill && method === 'cash' ? wholeSums(holdings.collected?.bar.shownTill ?? null) : null;
+  if (source === 'bar') return method === 'usd' || (holdings.date !== null && holdings.date < BAR_BALANCE_START) ? null : wholeSums(holdings.collected?.bar.shownTill ?? null);
   return wholeSums(tillSpendableAmount(holdings.methodLeft?.[method] ?? null, holdings.collected, method));
 }
+
+/**
+ * The `expenses` message for a payment the bar till cannot make (255): the
+ * day's closing stock first, since a sale is in the till once it is counted,
+ * or, only for a member who may pay from it, collected bar money.
+ */
+export const barTillShortKey = (canPayFromCollected: boolean) => (
+  canPayFromCollected ? 'barTillInsufficientCollected' as const : 'barTillInsufficient' as const
+);
 
 /**
  * The money a till's money becomes once it is collected (169, 201): closing a

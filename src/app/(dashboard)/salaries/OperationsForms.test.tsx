@@ -36,6 +36,7 @@ vi.mock('@/lib/useMoneySourceHoldings', () => ({
 }));
 
 const HOLDINGS: MoneySourceHoldings = {
+  date: '2026-12-14',
   methodLeft: { cash: 900_000, terminal: 200_000, card: 0, playstation: 0, usd: 0 },
   collected: parseCollectionBalances({
     cash: { till: 500_000, collected: 300_000 },
@@ -103,14 +104,21 @@ describe('the salary record form shows what "Paid from" holds (SAL-R75)', () => 
     expect(submitDisabled(html)).toBe(true);
   });
 
-  it('does not block above the bar till, which the database never checks (the form caps the amount first, SAL-R76)', () => {
+  it('refuses an amount above the bar till, the same till under every method, and says how sales get into it (SAL-R84)', () => {
     const html = render({ payment_source: 'bar', amount: '70 000' });
     expect(html).toContain(`Available: ${uzs(60_000)}`);
-    expect(html).toContain(`Only ${uzs(60_000)} is left in this payment method.`);
-    expect(html).toContain(messages.salaries.barTillHint);
-    // The bar's terminal is not read: no figure under it.
-    expect(html).toContain('>Terminal<');
-    expect(submitDisabled(html)).toBe(false);
+    expect(html).toContain(messages.expenses.barTillInsufficientCollected);
+    expect(html).toContain(messages.expenses.barTillHint);
+    expect(html).toContain(`Cash · ${uzs(60_000)}`);
+    expect(html).toContain(`Terminal · ${uzs(60_000)}`);
+    expect(submitDisabled(html)).toBe(true);
+    expect(submitDisabled(render({ payment_source: 'bar', amount: '60 000' }))).toBe(false);
+  });
+
+  it('names collected bar money only to a member who may pay from it', () => {
+    const html = render({ payment_source: 'bar', amount: '70 000' }, {}, { role: 'admin', featureAccess: ['salaries'] });
+    expect(html).toContain(messages.expenses.barTillInsufficient);
+    expect(html).not.toContain('collected bar money');
   });
 
   it('shows the reserve\'s sums next to the amount, with no method field', () => {
@@ -136,6 +144,7 @@ describe('the salary record form shows what "Paid from" holds (SAL-R75)', () => 
 describe('the record form says where the money is when the till is empty (SAL-R79)', () => {
   // A closed day: closing it collected the till into collected money.
   const CLOSED_DAY: MoneySourceHoldings = {
+    date: '2026-12-14',
     methodLeft: { cash: 4_538_000, terminal: 14_514_000, card: 0, playstation: 0, usd: 0 },
     collected: parseCollectionBalances({
       cash: { till: 0, collected: 4_538_000 },
