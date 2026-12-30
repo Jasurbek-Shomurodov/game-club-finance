@@ -987,7 +987,8 @@ test('SAL-009 the card\'s pencil edits role, salary and KPI in one dialog', asyn
 
   const card = page.locator('article').filter({ hasText: 'E2E Nodir' });
   await expect(card.getByText('Manager')).toBeVisible();
-  await expect(card.getByText(`${uzs(150_000)} UZS`)).toBeVisible();
+  // Exact: on some days of the month the earned figure beside it ends in the same digits (3 150 000 on the 31st).
+  await expect(card.getByText(`${uzs(150_000)} UZS`, { exact: true })).toBeVisible();
   await expect(card.getByText('5%')).toBeVisible();
 });
 
