@@ -7914,18 +7914,6 @@
         "kind": "trigger",
         "table": "public.club_memberships",
         "name": "end_agent_access_with_membership"
-      },
-      {
-        "kind": "function",
-        "signature": "public.end_agent_access(uuid)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.disconnect_my_agents()"
-      },
-      {
-        "kind": "function",
-        "signature": "public.end_agent_access_with_membership()"
       }
     ]
   },
@@ -8021,10 +8009,63 @@
       {
         "kind": "function",
         "signature": "public.prepare_stock_purchases(uuid,uuid[],uuid[])"
+      }
+    ]
+  },
+  {
+    "file": "259_agent_purchase_access.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.agent_purchase_access"
+      },
+      {
+        "kind": "column",
+        "table": "public.agent_purchase_access",
+        "column": "user_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.agent_purchase_access",
+        "column": "client_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.agent_purchase_access",
+        "column": "allowed_at"
+      },
+      {
+        "kind": "policy",
+        "table": "public.agent_purchase_access",
+        "name": "people_read_own_agent_purchase_access"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.end_agent_access(uuid)",
+        "md5": "f00727228518127e46ea4c94990b2f4d"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.disconnect_my_agents()",
+        "md5": "c3b0f212394417722b39e0af03a0e80a"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.end_agent_access_with_membership()",
+        "md5": "dc5bc5bc48523f2537083540a11221ff"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.record_stock_purchases(uuid,uuid,date,jsonb,text,text,boolean)",
+        "md5": "ace3daec8bce7d84b975a118e07fa673"
       },
       {
         "kind": "function",
-        "signature": "public.record_stock_purchases(uuid,uuid,date,jsonb,text,text,boolean)"
+        "signature": "public.set_agent_purchase_access(text,boolean)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.agent_may_record_purchases()"
       }
     ]
   }

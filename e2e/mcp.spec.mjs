@@ -1,5 +1,5 @@
 // The MCP server for outside AI agents (docs/modules/mcp.md): finding the sign-in server, allowing an app on
-// /oauth/consent, asking it for figures, recording a bar purchase, and disconnecting it in Settings, against the test Supabase's OAuth server.
+// /oauth/consent, asking it for figures, recording a bar purchase once that is turned on for it, and disconnecting it in Settings, against the test Supabase's OAuth server.
 import { test, expect } from '@playwright/test';
 import { accessToken, englishCookie, resetDatabase, restAs } from './helpers.mjs';
 import { clubs, expected, products, today } from './fixture.mjs';
@@ -48,7 +48,7 @@ test.describe('signed out', () => {
     await page.locator('#login-email').fill(accounts.owner.email);
     await page.locator('#login-password').fill(accounts.owner.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
-    await expect(page.getByText('E2E Claude wants to read your clubs’ data and record bar purchases.')).toBeVisible();
+    await expect(page.getByText('E2E Claude wants to read your clubs’ data.')).toBeVisible();
     await expect(page.getByText(accounts.owner.email)).toBeVisible();
   });
 });
@@ -92,7 +92,7 @@ test('MCP-003 SET-012 an allowed app reads the club\'s figures, writes nothing i
   expect((await restAs(accounts.owner, 'GET', 'clubs?select=id')).status).toBe(200);
 });
 
-test('MCP-005 an allowed app checks a bar delivery and saves it once, whole', async ({ playwright }) => {
+test('MCP-005 SET-013 an allowed app checks a bar delivery and saves it once, whole, only while the person has that turned on', async ({ page, playwright }) => {
   // The app itself is allowed by the person on /oauth/consent (MCP-003); here straight through the test server.
   const agent = await playwright.request.newContext({ baseURL: appUrl });
   const { id: authorization } = await post('/__authorization', { client: claude, redirect_uri: callback });
@@ -100,8 +100,9 @@ test('MCP-005 an allowed app checks a bar delivery and saves it once, whole', as
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await accessToken(accounts.owner)}` }, body: JSON.stringify({ action: 'approve' }),
   });
   const token = await agentToken(accounts.owner);
+  const call = async (name, args) => result(await ask(agent, token, 'tools/call', { name, arguments: { club: clubs.arcade.id, ...args } }));
   const use = async (name, args) => {
-    const answer = await result(await ask(agent, token, 'tools/call', { name, arguments: { club: clubs.arcade.id, ...args } }));
+    const answer = await call(name, args);
     expect(answer.isError, answer.content[0].text).toBeFalsy();
     return JSON.parse(answer.content[0].text);
   };
@@ -109,6 +110,19 @@ test('MCP-005 an allowed app checks a bar delivery and saves it once, whole', as
 
   // 24 000 of the 48 000 the bar till holds after the fixture's own purchase.
   const items = [{ product: 'e2e  cola 0.5l', quantity: 4, unitCost: 4500 }, { product: products.snickers.id, quantity: 2, unitCost: 3000 }];
+  // Off until the person turns it on: the check works and says so, and nothing can be saved.
+  const off = await use('preview_bar_purchase', { items });
+  expect(off).toMatchObject({ total: 24_000, problems: [expect.stringContaining('turned off for this app')] });
+  expect(off.saveId).toBeUndefined();
+
+  await page.goto('/settings');
+  const allowed = page.getByRole('checkbox', { name: 'Can record bar purchases: E2E Claude' });
+  await expect(allowed).not.toBeChecked();
+  await allowed.click();
+  await page.getByRole('dialog', { name: 'Let E2E Claude record bar purchases?' }).getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText('The app can record bar purchases now')).toBeVisible();
+  await expect(allowed).toBeChecked();
+
   const preview = await use('preview_bar_purchase', { items });
   expect(preview).toMatchObject({ date: today, total: 24_000, paidFrom: 'till', problems: [], lines: [{ productId: products.cola.id }, { product: products.snickers.name }] });
   expect(await purchases()).toEqual([]);
@@ -120,6 +134,20 @@ test('MCP-005 an allowed app checks a bar delivery and saves it once, whole', as
   expect(rows).toHaveLength(2);
   expect(rows).toContainEqual({ id: saved.lines[0].id, product_id: products.cola.id, quantity: 4, cost_price: 4500, comment: 'E2E agent' });
   expect(rows).toContainEqual({ id: saved.lines[1].id, product_id: products.snickers.id, quantity: 2, cost_price: 3000, comment: 'E2E agent' });
+
+  // Only what the preview showed: one more bottle needs a new one.
+  const next = await use('preview_bar_purchase', { items: [items[1]] });
+  const changed = await call('record_bar_purchase', { ...save, saveId: next.saveId, items: [{ ...items[1], quantity: 3 }] });
+  expect(changed).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('make a new preview') }] });
+
+  // Turned off again, also after a reload: a preview made while it was on saves nothing.
+  await allowed.click();
+  await expect(page.getByText('The app can no longer record bar purchases')).toBeVisible();
+  await page.reload();
+  await expect(allowed).not.toBeChecked();
+  const refused = await call('record_bar_purchase', { ...save, saveId: next.saveId, items: [items[1]] });
+  expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('turned off for this app') }] });
+  expect(await purchases()).toHaveLength(2);
   await agent.dispose();
 });
 

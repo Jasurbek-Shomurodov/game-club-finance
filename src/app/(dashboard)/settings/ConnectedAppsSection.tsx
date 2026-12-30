@@ -4,23 +4,27 @@ import { useCallback, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useConfirm, useToast } from '@/components/PresentationFoundation';
 import { useClub } from '@/components/layout/DashboardShell';
+import { canRecordPurchases } from '@/lib/mcp/clubs';
 import { canAccessFeature } from '@/lib/permissions';
 import { createClient } from '@/lib/supabase/client';
-import { disconnectApp, fetchConnectedApps, type ConnectedApp, type ConnectedAppsResult } from '@/lib/supabase/connectedApps';
+import { disconnectApp, fetchConnectedApps, setAppPurchases, type ConnectedApp, type ConnectedAppsResult } from '@/lib/supabase/connectedApps';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { ConnectedAppsCard } from './ConnectedAppsCard';
 
 /** Settings → Connected apps, for whoever may connect one: a member with the AI assistant in any club, as /oauth/consent asks. */
 export function ConnectedAppsSection() {
   const { memberships } = useClub();
-  return memberships.some(({ role, featureAccess }) => canAccessFeature(role, featureAccess, 'assistant')) ? <ConnectedApps /> : null;
+  // An app reaches only the clubs with the assistant, so it can record only where the person has both.
+  const reached = memberships.filter(({ role, featureAccess }) => canAccessFeature(role, featureAccess, 'assistant'));
+  return reached.length > 0 ? <ConnectedApps canAllowPurchases={reached.some(canRecordPurchases)} /> : null;
 }
 
-function ConnectedApps() {
+function ConnectedApps({ canAllowPurchases }: { canAllowPurchases: boolean }) {
   const t = useTranslations('settings.connectedApps');
   const { confirm, confirmDialog } = useConfirm();
   const { showToast, toastElement } = useToast();
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
   /** Apps disconnected here. They stay off the list even when it cannot be read again or still names them. */
   const [ended, setEnded] = useState<ConnectedApp[]>([]);
   const [error, setError] = useState('');
@@ -66,6 +70,29 @@ function ConnectedApps() {
     void query.reload({ silent: true });
   }
 
+  async function switchPurchases(app: ConnectedApp, allowed: boolean) {
+    if (allowed && !await confirm({
+      title: t('purchasesTitle', { name: app.name || t('unnamed') }),
+      description: t('purchasesDescription'),
+      confirmLabel: t('purchasesConfirm'),
+      tone: 'primary',
+    })) return;
+    setSwitching(app.id);
+    setError('');
+    try {
+      await setAppPurchases(createClient(), app.id, allowed);
+    } catch (switchError) {
+      console.error('Failed to change what an app can record', switchError);
+      setError(t('purchasesSaveError'));
+      return;
+    } finally {
+      setSwitching(null);
+    }
+    // The saved state is known: reading the list again could only fail to say it.
+    query.setData((current) => current && { ...current, apps: current.apps.map((item) => (item.id === app.id ? { ...item, purchases: allowed } : item)) });
+    showToast(t(allowed ? 'purchasesOn' : 'purchasesOff'));
+  }
+
   return (
     <>
       <ConnectedAppsCard
@@ -73,9 +100,12 @@ function ConnectedApps() {
         status={status}
         apps={apps}
         disconnecting={disconnecting}
+        canAllowPurchases={canAllowPurchases}
+        switching={switching}
         error={error}
         onCopy={(text) => void copy(text)}
         onDisconnect={(app) => void disconnect(app)}
+        onSwitchPurchases={(app, allowed) => void switchPurchases(app, allowed)}
         onRetry={() => void query.reload()}
       />
       {confirmDialog}

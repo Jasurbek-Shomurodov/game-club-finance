@@ -21,7 +21,7 @@ const button = (html: string, label: string) => html.match(/<button[^>]*>(?:(?!<
 describe('ConsentCard', () => {
   it('names the app, the account, the clubs and where the answer goes, and what the app can see', () => {
     const html = render({ kind: 'ask', request });
-    for (const text of ['Claude wants to read your clubs’ data and record bar purchases.', 'owner@example.test', 'Pixel, North 1', 'Pixel, South 2', 'claude.ai', t.canSee, t.canChange, t.salaries, t.goesTo]) expect(html).toContain(text);
+    for (const text of ['Claude wants to read your clubs’ data.', 'owner@example.test', 'Pixel, North 1', 'Pixel, South 2', 'claude.ai', t.canSee, t.canChange, t.salaries, t.goesTo]) expect(html).toContain(text);
     expect(button(html, t.allow)).not.toMatch(/ disabled=/);
     expect(html).not.toContain(t.unknownAddress);
   });

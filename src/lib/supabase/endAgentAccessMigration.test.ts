@@ -1,5 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { authTables } from './__tests__/authTables';
 import { fullSchemaDatabase, readMigration } from './__tests__/snapshotDatabase';
 
 /**
@@ -17,17 +18,6 @@ const MEMBER = '00000000-0000-0000-0000-000000000002';
 const OTHER = '00000000-0000-0000-0000-000000000003';
 const CLAUDE = 'c0000000-0000-0000-0000-000000000001';
 const CHATGPT = 'c0000000-0000-0000-0000-000000000002';
-
-/** The parts of Supabase Auth's tables 254 touches, with their constraints; as there, no API role may read them. */
-const AUTH_TABLES = `
-  create table auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, oauth_client_id uuid);
-  create table auth.refresh_tokens (id bigserial primary key, session_id uuid references auth.sessions(id) on delete cascade);
-  create table auth.oauth_consents (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, client_id uuid not null,
-    granted_at timestamptz not null default now(), revoked_at timestamptz, check (revoked_at is null or revoked_at >= granted_at), unique (user_id, client_id));
-  create table auth.oauth_authorizations (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade, client_id uuid not null);
-  alter table auth.sessions enable row level security;
-  alter table auth.oauth_consents enable row level security;
-  alter table auth.oauth_authorizations enable row level security;`;
 
 /** Each person: one session of the app, two connected apps (one consented a moment ahead of the clock) and a request not finished yet. */
 const connect = (user: string) => `
@@ -83,7 +73,7 @@ const PEOPLE = `
 
 beforeEach(async () => {
   db = await fullSchemaDatabase();
-  await db.exec(AUTH_TABLES + PEOPLE + [OWNER, MEMBER, OTHER].map(connect).join('')
+  await db.exec(authTables + PEOPLE + [OWNER, MEMBER, OTHER].map(connect).join('')
     + `select public.register_agent_gateway(encode(sha256('secret'), 'hex'));`);
 }, 120_000);
 afterEach(() => db.close());

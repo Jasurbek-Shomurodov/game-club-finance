@@ -1890,7 +1890,7 @@
     "connectedApps": {
       "title": "Connected apps",
       "addressTitle": "Address for AI apps",
-      "addressHelp": "Add this address in Claude or ChatGPT to ask about your clubs there. The app sees only what you can see in each club. It can also record a bar purchase, where you can record one yourself; it cannot change anything else. It gets salary totals, not separate salary records.",
+      "addressHelp": "Add this address in Claude or ChatGPT to ask about your clubs there. The app sees only what you can see in each club. It only reads until you turn on recording bar purchases for it here; it cannot change anything else. It gets salary totals, not separate salary records.",
       "copy": "Copy the address",
       "copied": "Address copied",
       "empty": "No app is connected yet.",
@@ -1902,7 +1902,15 @@
       "disconnected": "App disconnected",
       "unavailable": "Connecting apps is not turned on yet.",
       "loadError": "Could not load the connected apps.",
-      "saveError": "Could not disconnect the app. Check the connection and try again."
+      "saveError": "Could not disconnect the app. Check the connection and try again.",
+      "purchases": "Can record bar purchases",
+      "purchasesHelp": "In the clubs where you can record them yourself. Off until you turn it on.",
+      "purchasesTitle": "Let {name} record bar purchases?",
+      "purchasesDescription": "It will be able to add bar purchases in your name, paid from the bar till or collected bar money, in the clubs where you can record them yourself. It is told to ask you before each one, but the club cannot check that it did. The club’s Telegram group gets a message about each purchase. You can turn this off at any time.",
+      "purchasesConfirm": "Turn on",
+      "purchasesOn": "The app can record bar purchases now",
+      "purchasesOff": "The app can no longer record bar purchases",
+      "purchasesSaveError": "Could not save the change. Check the connection and try again."
     }
   },
   "team": {
@@ -4114,10 +4122,10 @@
   },
   "agentAccess": {
     "title": "Connect an AI app",
-    "asks": "{name} wants to read your clubs’ data and record bar purchases.",
+    "asks": "{name} wants to read your clubs’ data.",
     "unnamed": "An app without a name",
     "canSee": "It can see what you can see in the clubs below: income, expenses, profit, where the money is, stock and debts. Customers’ names on debts, and the comments on debts and other expenses, are sent as typed.",
-    "canChange": "It can record bar purchases in the clubs where you can record them yourself, and is told to ask you before each one. It cannot change anything else.",
+    "canChange": "It only reads. It can record bar purchases only if you turn that on for it later in Settings → Connected apps, and only in the clubs where you can record them yourself. It can never change anything else.",
     "salaries": "Salary totals are sent, and for one day a total can be a single payment. Separate salary records and the comments on cash shortages, where the app writes employees’ names, are not sent.",
     "goesTo": "Whatever it reads goes to the company behind the app. Allow only an app you are connecting yourself right now.",
     "account": "Account",

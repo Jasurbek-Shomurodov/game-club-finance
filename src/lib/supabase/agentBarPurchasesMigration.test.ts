@@ -89,6 +89,8 @@ beforeAll(async () => {
       select ('40000000-0000-0000-0000-' || lpad((100 + n)::text, 12, '0'))::uuid, '${club}', 'P' || n, 100, 10, 0 from generate_series(1, 41) n;
     grant select, insert, update, delete on public.stock_purchases, public.products, public.new_debts to authenticated;
   `);
+  // Every person here has turned recording on for the agent (259): what is tested is what it may do then.
+  await db.query('insert into public.agent_purchase_access (user_id, client_id) select id, $1 from auth.users', ['claude']);
   const secretHash = createHash('sha256').update(SECRET).digest('hex');
   await db.query('select public.register_agent_gateway($1)', [secretHash]);
   day = (await db.query<{ d: string }>('select public.club_business_date($1)::text as d', [club])).rows[0].d;

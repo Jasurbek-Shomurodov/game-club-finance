@@ -1,9 +1,10 @@
 # MCP server runbook
 
 Read this before changing or operating the MCP server that outside AI agents
-(Claude, ChatGPT, Claude Code) connect to. They read, and can record a bar purchase. What it must keep doing:
+(Claude, ChatGPT, Claude Code) connect to. They read, and can record a bar purchase
+once the person turned that on for the app. What it must keep doing:
 `docs/modules/mcp.md`. The plans: `docs/plans/read-only-mcp.md`,
-`docs/plans/mcp-bar-purchases.md`.
+`docs/plans/mcp-bar-purchases.md`, `docs/plans/mcp-purchase-security.md`.
 
 Address: `https://admin.pixelgaming.uz/api/mcp`
 
@@ -21,14 +22,21 @@ Address: `https://admin.pixelgaming.uz/api/mcp`
    it unless it carries the MCP server's secret.
 5. One request is not made read-only (migration 258): the POST to
    `record_stock_purchases`, which records a bar delivery as that person, with the
-   checks of the Stock Purchase page. After it the club's Telegram group gets one
+   checks of the Stock Purchase page. The function refuses an app that is not turned on
+   for it (migration 259). After it the club's Telegram group gets one
    image (`docs/runbooks/telegram-report.md`, Activity notices).
 
 A purchase: the agent calls `preview_bar_purchase`, shows the person the lines,
 and after their yes calls `record_bar_purchase` with the preview's `saveId`. The
-same `saveId` is saved once, so a lost answer is simply tried again. Asking first
-is an instruction to the agent; what the server enforces is the person's own access,
-the money there is, and the closed days. A wrong delivery is deleted line by line on
+same `saveId` is saved once, so a lost answer is simply tried again. It is signed
+for exactly that preview (person, app, club, date, source, every line) and good for
+one hour; anything else needs a new preview.
+
+What the server cannot know is whether a person really said yes: asking first is an
+instruction to the agent, and an app could preview and save by itself. What is enforced
+is that the person turned recording on for that app, that only what a preview
+answered is saved, the person's own access, the money there is, and the closed days. So
+turn it on only for an app you trust, and watch the club's group. A wrong delivery is deleted line by line on
 Stock Purchase. Who recorded it is the person who allowed the app.
 
 An account may send 120 requests a minute, 30 of them tool calls, to one server
@@ -46,9 +54,9 @@ amount). Free text staff typed is sent as it is: comments on other expenses and
 on debts, and customers' names on debts. If the app ever builds another text
 from an employee's name, remove it in `src/lib/mcp/salaries.ts` too.
 
-There is no new environment variable. The secret is derived from
+There is no new environment variable. The secret, and the key that signs a `saveId`, are derived from
 `SUPABASE_SERVICE_ROLE_KEY`; the production deployment registers its hash by
-itself, and again after the key is rotated. No other server replaces it, unless
+itself, and again after the key is rotated (previews made before that cannot be saved any more). No other server replaces it, unless
 its database is on the same computer: a preview, or a dev server on the
 production database, works only while its service role key is production's, and
 otherwise gets 403 ("may not read the database"). `ADMIN_SITE_URL` must be set (it already is).
@@ -71,16 +79,22 @@ Migration 253 must be applied first; until then agents get "not set up yet".
 - Each person connects with their own account and gets their own clubs and pages.
 - Disconnect: Settings → Connected apps → Disconnect. The app is refused from
   its next question and leaves the list.
+- Recording bar purchases: Settings → Connected apps → "Can record bar purchases" for that
+  app. Off for every app until its person turns it on, and off again after Disconnect,
+  "Sign out", losing the last club with the assistant, or connecting the app again.
+  Turning it off works from the next save. For everyone at once: "Stopping purchases" below.
 - Losing access (Team): removed from a club, or without its assistant, a person's
   apps no longer read that club from the next question. When no club gives them
   the assistant any more, migration 254 also ends the apps themselves: added
   back, the person connects them again. Deactivating a club ends none.
 - "Sign out" in the app ends every session of the account and disconnects its
   AI apps (`disconnect_my_agents`, migration 254). They have to be allowed again.
-- If ending the apps fails while a member is removed, the member is removed all
+- If ending the apps fails while a member is removed or signs out, that goes on all
   the same and the database log has a warning, "Could not disconnect the AI apps
-  of user …". The app is refused anyway, but would work again if the person were
-  added back: they can press Disconnect or sign out then.
+  of user …". A removed member's app is refused anyway, but would work again if the
+  person were added back; after a sign-out the app can sign in again without a new
+  Allow. They can press Disconnect or sign out again then. Recording bar purchases is
+  off in either case (migration 259).
 - Not tested on our project yet: that an ended app's refresh token gets no new
   access token. Supabase deletes refresh tokens with their session. Check it
   once with a real app after each of the three: Disconnect, "Sign out" and a
@@ -113,7 +127,7 @@ After the push that applies 253, right away:
    for both clubs.
 
 After the push that applies 258: the app opens and saves as before (the guard was
-replaced), then record one small real purchase through a connected app and look at it
+replaced), then turn recording on for one connected app and record one small real purchase through a connected app and look at it
 on Stock Purchase and in the group. "Saving purchases is not set up yet" with
 `code: '25006'` in the logs means the guard did not recognise the request's path:
 nothing was saved, and the path PostgREST reports has to be added to
@@ -143,9 +157,27 @@ alter role authenticator set pgrst.db_pre_request = 'public.restrict_agent_token
 notify pgrst, 'reload config';
 ```
 
-To stop only the purchases, run 253's `create or replace function
-public.restrict_agent_tokens()` again: agents then read and `record_bar_purchase`
-is refused.
+## Stopping purchases
+
+One app: its switch in Settings → Connected apps, by the person who connected it.
+
+Every app of everyone at once, in the Supabase SQL editor; it takes effect at once, reading
+goes on, the app's own Stock Purchase is not touched, and nobody's switch is changed (Settings
+still shows them as they were):
+
+```sql
+create or replace function public.agent_may_record_purchases()
+returns boolean language sql stable security definer set search_path = ''
+as $$ select not public.is_agent_token() $$;
+```
+
+To allow them again, run `create or replace function public.agent_may_record_purchases()`
+from migration 259 again. To see what is turned on:
+
+```sql
+select u.email, a.client_id, a.allowed_at
+from public.agent_purchase_access a join auth.users u on u.id = a.user_id;
+```
 
 ## Changing it
 

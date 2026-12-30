@@ -1890,7 +1890,7 @@
     "connectedApps": {
       "title": "Ulangan ilovalar",
       "addressTitle": "AI ilovalar uchun manzil",
-      "addressHelp": "Klublaringiz haqida Claude yoki ChatGPTda so‘rash uchun shu manzilni qo‘shing. Ilova har bir klubda faqat sizga ochiq narsalarni ko‘radi. O‘zingiz yoza oladigan klubda bar xaridini ham yoza oladi, boshqa hech narsani o‘zgartira olmaydi. Unga maoshlarning umumiy summasi boradi, alohida yozuvlari emas.",
+      "addressHelp": "Klublaringiz haqida Claude yoki ChatGPTda so‘rash uchun shu manzilni qo‘shing. Ilova har bir klubda faqat sizga ochiq narsalarni ko‘radi. Shu yerda bar xaridlarini yozishni yoqmaguningizcha u faqat o‘qiydi; boshqa hech narsani o‘zgartira olmaydi. Unga maoshlarning umumiy summasi boradi, alohida yozuvlari emas.",
       "copy": "Manzilni nusxalash",
       "copied": "Manzil nusxalandi",
       "empty": "Hali hech qanday ilova ulanmagan.",
@@ -1902,7 +1902,15 @@
       "disconnected": "Ilova uzildi",
       "unavailable": "Ilovalarni ulash hali yoqilmagan.",
       "loadError": "Ulangan ilovalarni yuklab bo‘lmadi.",
-      "saveError": "Ilovani uzib bo‘lmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring."
+      "saveError": "Ilovani uzib bo‘lmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring.",
+      "purchases": "Bar xaridlarini yoza oladi",
+      "purchasesHelp": "O‘zingiz yoza oladigan klublarda. Siz yoqmaguningizcha o‘chiq turadi.",
+      "purchasesTitle": "{name} bar xaridlarini yozishiga ruxsat berilsinmi?",
+      "purchasesDescription": "Ilova o‘zingiz yoza oladigan klublarda sizning nomingizdan bar xaridlarini qo‘sha oladi, puli bar kassasidan yoki yig‘ilgan bar pulidan to‘lanadi. Har biridan oldin u sizdan so‘rashi kerak, lekin klub buni tekshira olmaydi. Har bir xarid haqida klubning Telegram guruhiga xabar boradi. Buni istalgan vaqtda o‘chirishingiz mumkin.",
+      "purchasesConfirm": "Yoqish",
+      "purchasesOn": "Endi ilova bar xaridlarini yoza oladi",
+      "purchasesOff": "Ilova endi bar xaridlarini yoza olmaydi",
+      "purchasesSaveError": "O‘zgarishni saqlab bo‘lmadi. Internet aloqasini tekshirib, qayta urinib ko‘ring."
     }
   },
   "team": {
@@ -4114,10 +4122,10 @@
   },
   "agentAccess": {
     "title": "AI ilovani ulash",
-    "asks": "{name} klublaringiz ma’lumotlarini o‘qimoqchi va bar xaridlarini yozmoqchi.",
+    "asks": "{name} klublaringiz ma’lumotlarini o‘qimoqchi.",
     "unnamed": "Nomsiz ilova",
     "canSee": "Quyidagi klublarda siz ko‘radigan narsalarni ko‘radi: daromad, xarajat, foyda, pul qayerdaligi, qoldiqlar va qarzlar. Qarzlardagi mijozlar ismi hamda qarzlar va boshqa xarajatlarga yozilgan izohlar qanday yozilgan bo‘lsa, shunday yuboriladi.",
-    "canChange": "O‘zingiz bar xaridini yoza oladigan klublarda bar xaridlarini yoza oladi, har biridan oldin sizdan so‘rashi kerak. Boshqa hech narsani o‘zgartira olmaydi.",
+    "canChange": "U faqat o‘qiydi. Bar xaridlarini faqat keyinroq «Sozlamalar → Ulangan ilovalar» bo‘limida unga ruxsat bersangiz va faqat o‘zingiz yoza oladigan klublarda yoza oladi. Boshqa hech narsani o‘zgartira olmaydi.",
     "salaries": "Maoshlarning umumiy summasi yuboriladi, bir kunlik summa bitta to‘lov bo‘lishi mumkin. Alohida maosh yozuvlari va kassa kamomadi izohlari yuborilmaydi: ularga ilova xodimlar ismini yozadi.",
     "goesTo": "U o‘qigan hamma narsa ilova kompaniyasiga boradi. Faqat hozir o‘zingiz ulayotgan ilovaga ruxsat bering.",
     "account": "Akkaunt",

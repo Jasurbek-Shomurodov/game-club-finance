@@ -22,7 +22,8 @@ import { buildMcpServer, type AgentContext } from './tools';
  *   2. every other route counts an agent's token as signed out (`refuseAgentSessions`);
  *   3. the database (253, 258) makes every request with such a token read-only except
  *      the one RPC that records a delivery, and refuses it unless this server sends
- *      it; nothing is served without that guard.
+ *      it; nothing is served without that guard. That RPC refuses an app the person
+ *      did not turn it on for in Settings (259).
  */
 
 const MAX_BODY_BYTES = 65_536;
@@ -178,11 +179,12 @@ export function createMcpEndpoint({
     // Before the first database read, so a refused request costs the database nothing.
     const retryAfter = requests(data.user.id);
     if (retryAfter > 0) throw new TooManyRequestsError(retryAfter);
-    if (!agentClientId(token)) throw new AgentAccessError('Connect through the sign-in page of Game Club Finance, not with an app session.');
+    const clientId = agentClientId(token);
+    if (!clientId) throw new AgentAccessError('Connect through the sign-in page of Game Club Finance, not with an app session.');
     if (!await isGuarded(db)) throw new AgentAccessError('Agent access is not set up yet (migration 253).');
     const clubs = agentClubs(await loadUserMemberships(db, data.user.id));
     if (clubs.length === 0) throw new AgentAccessError('This account has no club with the AI assistant. Ask the owner for access to it.');
-    return { userId: data.user.id, db, clubs };
+    return { userId: data.user.id, clientId, db, clubs };
   }
 
   async function handle(request: Request): Promise<Response> {

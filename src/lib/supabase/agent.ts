@@ -67,3 +67,13 @@ export async function agentTokenIsReadOnly(db: SupabaseClient): Promise<boolean>
   if (error && !isMissingDatabaseFunction(error, 'agent_token_is_read_only')) throw error;
   return !error && data === true;
 }
+
+/**
+ * Whether the person lets this agent record bar purchases (migration 259): off until they turn it on for
+ * the app in Settings. Only for a better message: the database asks the same itself before it saves.
+ */
+export async function agentMayRecordPurchases(db: SupabaseClient): Promise<boolean> {
+  const { data, error } = await db.rpc('agent_may_record_purchases');
+  if (error && !isMissingDatabaseFunction(error, 'agent_may_record_purchases')) throw error;
+  return !error && data === true;
+}

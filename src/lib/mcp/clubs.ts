@@ -23,6 +23,11 @@ export function agentClubs(memberships: readonly ClubMembership[]): AgentClub[] 
   });
 }
 
+/** Who records purchases in a club: the Stock Purchase page's rule and the RPC's (220). */
+export const canRecordPurchases = ({ role, featureAccess }: Pick<AgentClub, 'role' | 'featureAccess'>): boolean => (
+  (role === 'owner' || role === 'admin') && canAccessFeature(role, featureAccess, 'stock_purchase')
+);
+
 /** "Name, address": both clubs have the same name, so the address tells them apart. */
 export function agentClubLabel({ name, address }: Pick<Club, 'name' | 'address'>): string {
   return [name, address].filter(Boolean).join(', ');

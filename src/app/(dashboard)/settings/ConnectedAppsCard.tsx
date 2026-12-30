@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Bot, Copy, Unplug } from 'lucide-react';
-import { Button, Card, EmptyState, IconButton, IconChip, InlineAlert, LoadErrorAlert, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
+import { Button, Card, Checkbox, EmptyState, IconButton, IconChip, InlineAlert, LoadErrorAlert, Skeleton, SkeletonCard, Spinner } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatDateOnly } from '@/lib/formatters';
 import type { ConnectedApp } from '@/lib/supabase/connectedApps';
@@ -16,13 +16,18 @@ export interface ConnectedAppsCardProps {
   apps: readonly ConnectedApp[];
   /** The app being disconnected. */
   disconnecting: string | null;
+  /** Whether this person may record bar purchases anywhere: only then can an app, and only then is its switch shown. */
+  canAllowPurchases: boolean;
+  /** The app whose switch is being saved. */
+  switching: string | null;
   error?: string;
   onCopy: (address: string) => void;
   onDisconnect: (app: ConnectedApp) => void;
+  onSwitchPurchases: (app: ConnectedApp, allowed: boolean) => void;
   onRetry: () => void;
 }
 
-/** The skeleton of this card: the section heading, the address row and one app. */
+/** The skeleton of this card: the section heading, the address row and one app with its switch. */
 export function ConnectedAppsCardSkeleton() {
   return (
     <div className="space-y-2.5" aria-hidden="true">
@@ -37,23 +42,35 @@ export function ConnectedAppsCardSkeleton() {
           </div>
           <Skeleton className="h-11 w-full rounded-lg bg-gray-100" />
         </div>
-        <div className="flex items-center gap-3 px-5 py-3">
-          <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
-          <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-4 w-28 max-w-full" />
-            <Skeleton className="h-3 w-40 max-w-full bg-gray-100" />
+        <div className="space-y-3 px-5 py-3">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-9 shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-28 max-w-full" />
+              <Skeleton className="h-3 w-40 max-w-full bg-gray-100" />
+            </div>
+            <Skeleton className="h-9 w-24 rounded-lg bg-gray-100" />
           </div>
-          <Skeleton className="h-9 w-24 rounded-lg bg-gray-100" />
+          <div className="flex items-start gap-2.5 sm:pl-12">
+            <Skeleton className="h-4 w-4 shrink-0 rounded" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-44 max-w-full" />
+              <Skeleton className="h-3 w-72 max-w-full bg-gray-100" />
+            </div>
+          </div>
         </div>
       </SkeletonCard>
     </div>
   );
 }
 
-/** Settings → Connected apps: the address an AI app connects to, and the apps this person connected, each with a way to end it. */
-export function ConnectedAppsCard({ address, status, apps, disconnecting, error, onCopy, onDisconnect, onRetry }: ConnectedAppsCardProps) {
+/** Settings → Connected apps: the address an AI app connects to, and the apps this person connected, each with a way to end it and, for who records bar purchases, a switch that lets it record them. */
+export function ConnectedAppsCard({
+  address, status, apps, disconnecting, canAllowPurchases, switching, error, onCopy, onDisconnect, onSwitchPurchases, onRetry,
+}: ConnectedAppsCardProps) {
   const t = useTranslations('settings.connectedApps');
   const { locale } = useAppLocale();
+  const busy = disconnecting !== null || switching !== null;
 
   if (status === 'loading') return <ConnectedAppsCardSkeleton />;
 
@@ -84,23 +101,37 @@ export function ConnectedAppsCard({ address, status, apps, disconnecting, error,
             {apps.map((app) => {
               const name = app.name || t('unnamed');
               return (
-                <li key={app.id} className="flex items-center gap-3 px-5 py-3">
-                  <IconChip icon={Bot} tone="neutral" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-gray-950">{name}</p>
-                    <p className="mt-0.5 text-xs text-gray-500">{t('connectedOn', { date: formatDateOnly(app.connectedAt, locale) })}</p>
+                <li key={app.id} className="space-y-3 px-5 py-3">
+                  <div className="flex items-center gap-3">
+                    <IconChip icon={Bot} tone="neutral" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-gray-950">{name}</p>
+                      <p className="mt-0.5 text-xs text-gray-500">{t('connectedOn', { date: formatDateOnly(app.connectedAt, locale) })}</p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      icon={<Unplug size={15} aria-hidden="true" />}
+                      aria-label={`${t('disconnect')}: ${name}`}
+                      loading={disconnecting === app.id}
+                      disabled={busy}
+                      onClick={() => onDisconnect(app)}
+                    >
+                      {t('disconnect')}
+                    </Button>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    icon={<Unplug size={15} aria-hidden="true" />}
-                    aria-label={`${t('disconnect')}: ${name}`}
-                    loading={disconnecting === app.id}
-                    disabled={disconnecting !== null}
-                    onClick={() => onDisconnect(app)}
-                  >
-                    {t('disconnect')}
-                  </Button>
+                  {canAllowPurchases && app.purchases !== null && (
+                    <Checkbox
+                      className="sm:pl-12"
+                      label={<span className="inline-flex items-center gap-2">{t('purchases')}{switching === app.id && <Spinner size={14} />}</span>}
+                      description={t('purchasesHelp')}
+                      aria-label={`${t('purchases')}: ${name}`}
+                      aria-busy={switching === app.id}
+                      checked={app.purchases}
+                      disabled={busy}
+                      onChange={(event) => onSwitchPurchases(app, event.target.checked)}
+                    />
+                  )}
                 </li>
               );
             })}

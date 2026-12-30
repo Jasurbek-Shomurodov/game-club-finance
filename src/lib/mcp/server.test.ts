@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { startFakeSupabase } from '../../../e2e/fake-supabase.mjs';
+import { defaultAgent, startFakeSupabase } from '../../../e2e/fake-supabase.mjs';
 import { anonKey, serviceKey } from '../../../e2e/settings.mjs';
 import { buildPeriodMoneyWhereabouts } from '@/lib/calculations/moneyWhereaboutsView';
 import { ASSISTANT_DATASETS } from '@/lib/assistant/datasets';
@@ -8,6 +8,7 @@ import { barMoneyNowFigures } from '@/lib/calculations/barTillBreakdown';
 import { loadMoneyReport } from '@/lib/usecases/moneyReport';
 import { readMoneyWhereabouts } from '@/lib/usecases/moneyWhereabouts';
 import { createAgentLimits, createRequestLimit } from './limits';
+import { signPreview, type PreviewedPurchase } from './previewToken';
 import { createMcpEndpoint, protectedResourceMetadata, type McpDependencies } from './server';
 
 /**
@@ -134,8 +135,11 @@ beforeEach(() => { shared ??= endpoint(); });
 
 interface Tool { name: string; description: string; annotations: Record<string, boolean>; inputSchema: { properties: Record<string, { enum?: string[]; description?: string }> } }
 
-async function rpc<T>(user: { id: string; email: string }, method: string, params: unknown = {}, server = shared): Promise<T> {
-  const response = await server.handle(ask(fake.agentToken(user), message(method, params)));
+/** Who asks, and through which app when it is not the usual one. */
+interface Person { id: string; email: string; agent?: string }
+
+async function rpc<T>(user: Person, method: string, params: unknown = {}, server = shared): Promise<T> {
+  const response = await server.handle(ask(fake.agentToken(user, user.agent), message(method, params)));
   expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toBe('no-store');
   const text = await response.text();
@@ -144,7 +148,7 @@ async function rpc<T>(user: { id: string; email: string }, method: string, param
   return (reply.result ?? { isError: true, content: [{ text: reply.error?.message }] }) as T;
 }
 const tools = async (user: { id: string; email: string }) => (await rpc<{ tools: Tool[] }>(user, 'tools/list')).tools;
-async function call(user: { id: string; email: string }, name: string, args: Record<string, unknown>, server = shared) {
+async function call(user: Person, name: string, args: Record<string, unknown>, server = shared) {
   const result = await rpc<{ isError?: boolean; content: { text: string }[] }>(user, 'tools/call', { name, arguments: args }, server);
   const { text } = result.content[0];
   return { failed: result.isError === true, text, data: result.isError ? null : JSON.parse(text) };
@@ -488,20 +492,35 @@ describe('bar purchases', () => {
     tellGroup.mockReset();
     await fake.query('delete from public.stock_purchases');
     await fake.query('update public.products set current_stock = 0, cost_price = 8000 where id = $1', [COLA]);
+    for (const user of [owner, buyer]) await turn(user, true);
   });
+
+  /** As the switch in Settings → Connected apps: the person's own app session, for a connected app. */
+  const turn = (user: Person, allowed: boolean) => {
+    fake.agentToken(user, user.agent);
+    return fake.asUser(user, (tx: { query: (sql: string, params: unknown[]) => Promise<unknown> }) => tx.query('select public.set_agent_purchase_access($1, $2)', [user.agent ?? defaultAgent, allowed]));
+  };
 
   interface Preview { date: string; lines: Record<string, unknown>[]; total: number; paidFrom: string; canPay: Record<string, number | null>; problems: string[]; warnings: string[]; saveId?: string }
   const bought = (product: string, quantity: number, unitCost: number) => ({ product, quantity, unitCost });
   const items = [bought('fanta uz', 10, 7000.5), bought(COLA, 24, 8500)];
-  const preview = async (args: Record<string, unknown>, user = owner): Promise<Preview> => {
+  const preview = async (args: Record<string, unknown>, user: Person = owner): Promise<Preview> => {
     const { failed, text, data } = await call(user, 'preview_bar_purchase', { club: SOUTH, ...args }, server);
     expect(failed, text).toBe(false);
     return data;
   };
-  const record = (args: Record<string, unknown>, user = owner) => call(user, 'record_bar_purchase', { club: SOUTH, date: TODAY, paidFrom: 'till', items, saveId: crypto.randomUUID(), ...args }, server);
+  /** A preview's saveId for these arguments, also where a preview gives none: what the save itself refuses is tested with it. */
+  const saveIdOf = (args: Record<string, unknown>, user: Person = owner) => {
+    const { club, date, paidFrom, items: asked } = { club: SOUTH, date: TODAY, paidFrom: 'till', items, ...args } as { club: string; date: string; paidFrom: PreviewedPurchase['paidFrom']; items: typeof items };
+    return signPreview({
+      userId: user.id, clientId: user.agent ?? defaultAgent, clubId: club, date, paidFrom,
+      lines: asked.map(({ product, quantity, unitCost }) => ({ productId: product === 'fanta uz' ? FANTA : product, quantity, unitCost })),
+    });
+  };
+  const record = (args: Record<string, unknown>, user: Person = owner) => call(user, 'record_bar_purchase', { club: SOUTH, date: TODAY, paidFrom: 'till', items, saveId: saveIdOf(args, user), ...args }, server);
   const saved = async () => ((await fake.query('select id, product_id, quantity::int as quantity, cost_price::float as cost, payment_method, sale_price, comment, created_by, paid_from_collected, date::text as date from public.stock_purchases order by cost')) as unknown as { rows: Record<string, unknown>[] }).rows;
   /** The refusal's text, when nothing was saved and the group was not told. */
-  const refusal = async (args: Record<string, unknown>, user = owner) => {
+  const refusal = async (args: Record<string, unknown>, user: Person = owner) => {
     const before = await saved();
     const { failed, text } = await record(args, user);
     expect(failed, text).toBe(true);
@@ -534,7 +553,7 @@ describe('bar purchases', () => {
         { line: 2, productId: FANTA, product: 'Fanta', quantity: 10, unitCost: 7000.5, lineTotal: 70_005, averageCost: 7000.5 },
       ],
     });
-    expect(answer.saveId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(answer.saveId).toMatch(/^[0-9a-f-]{36}\.\d{10}\.[\w-]{43}$/);
     expect(await saved()).toEqual([]);
     expect(tellGroup).not.toHaveBeenCalled();
     // Someone who does not collect is not told what was collected.
@@ -631,13 +650,70 @@ describe('bar purchases', () => {
     expect(tellGroup.mock.calls).toEqual([[SOUTH]]);
   });
 
-  it('are saved once for a saveId, which no other purchase can use', async () => {
-    const saveId = crypto.randomUUID();
-    const first = await record({ saveId });
-    expect((await record({ saveId })).data.lines).toEqual(first.data.lines);
+  it('are saved once for a saveId, named as in the preview or by id', async () => {
+    const { saveId, date, paidFrom } = await preview({ items });
+    const first = await record({ saveId, date, paidFrom });
+    expect(first.failed, first.text).toBe(false);
+    const byId = [bought(FANTA, 10, 7000.5), bought('Coca-Cola 0.5', 24, 8500)];
+    expect((await record({ saveId, items: byId })).data.lines).toEqual(first.data.lines);
     expect(await saved()).toHaveLength(2);
+    // Part of it deleted since: never saved again by a late retry.
+    await fake.query('delete from public.stock_purchases where id = $1', [first.data.lines[0].id]);
     tellGroup.mockClear();
-    expect(await refusal({ saveId, items: [items[0]] })).toMatch(/saveId was already used for a different purchase.*Nothing was saved by this call\.$/);
+    expect(await refusal({ saveId })).toMatch(/saveId was already used for a different purchase, or part of it was deleted since.*Nothing was saved by this call\.$/);
+  });
+
+  it('are saved only as previewed: any other line, date, source, club, person, app or a made-up saveId is refused', async () => {
+    const { saveId } = await preview({ items });
+    const why = /^Nothing was saved by this call\. This saveId is not of a preview of exactly this purchase.*check on the Stock Purchase page.*make a new preview and show it to the person\.$/;
+    const [first, second] = items;
+    for (const other of [
+      { items: [{ ...first, quantity: 11 }, second] }, { items: [first, { ...second, unitCost: 8501 }] }, { items: [first, { ...second, product: LIGHT }] },
+      { items: [second, first] }, { items: [first] }, { items: [...items, first] }, { date: '2026-12-28' }, { paidFrom: 'collected' },
+      { club: NORTH, items: [bought(NORTH_COLA, 24, 8500)] },
+    ]) expect(await refusal({ saveId, ...other }), JSON.stringify(other)).toMatch(why);
+    expect(await refusal({ saveId }, buyer)).toMatch(why);
+    const otherApp = { ...owner, agent: id(200) };
+    await turn(otherApp, true);
+    expect(await refusal({ saveId }, otherApp)).toMatch(why);
+    for (const forged of [crypto.randomUUID(), '', 'yes', saveId!.replace(/.$/, ''), saveId!.replace(/\.\d+\./, '.9999999999.')]) expect(await refusal({ saveId: forged })).toMatch(why);
+    expect((await record({ saveId })).failed).toBe(false);
+  });
+
+  it('are not saved an hour after the preview, and a purchase saved in time is not saved again', async () => {
+    const { saveId } = await preview({ items });
+    expect((await record({ saveId })).failed).toBe(false);
+    tellGroup.mockClear();
+    const now = Date.now();
+    vi.setSystemTime(now + 3_601_000);
+    try {
+      expect(await refusal({ saveId })).toMatch(/^Nothing was saved by this call\. This saveId is more than one hour old\. First check on the Stock Purchase page.*already recorded.*Only if it is not there, make a new preview/);
+      expect((await preview({ items })).warnings).toHaveLength(2);
+    } finally {
+      vi.setSystemTime(now);
+    }
+  });
+
+  it('are off for an app until the person turns it on for it, previews included in saying so', async () => {
+    const off = /Recording bar purchases is turned off for this app\. Only the person can turn it on: in Game Club Finance, Settings → Connected apps/;
+    const { saveId } = await preview({ items });
+    const otherApp = { ...owner, agent: id(201) };
+    const asked = await preview({ items }, otherApp);
+    expect(asked).toMatchObject({ total: 274_005, problems: [expect.stringMatching(off)] });
+    expect(asked.saveId).toBeUndefined();
+    expect(await refusal({}, otherApp)).toMatch(off);
+
+    await turn(owner, false);
+    expect((await preview({ items })).saveId).toBeUndefined();
+    expect(await refusal({ saveId })).toMatch(/turned off for this app.*Nothing was saved by this call\.$/);
+    await turn(owner, true);
+    expect((await record({ saveId })).failed).toBe(false);
+  });
+
+  it('are off again once the app was disconnected and connected anew', async () => {
+    const { saveId } = await preview({ items });
+    await fake.asUser(owner, (tx: { query: (sql: string) => Promise<unknown> }) => tx.query('select public.disconnect_my_agents()'));
+    expect(await refusal({ saveId })).toMatch(/turned off for this app/);
   });
 
   it('are saved even when the group cannot be told', async () => {
@@ -671,11 +747,13 @@ describe('bar purchases', () => {
       },
     });
     const told = async (reply: () => unknown) => {
-      const { failed, text } = await call(owner, 'record_bar_purchase', { club: SOUTH, date: TODAY, paidFrom: 'till', items, saveId: crypto.randomUUID() }, answering(reply));
+      const { failed, text } = await call(owner, 'record_bar_purchase', { club: SOUTH, date: TODAY, paidFrom: 'till', items, saveId: saveIdOf({}) }, answering(reply));
       expect(failed).toBe(true);
       return text;
     };
-    const error = (code: string, message: string, details: string | null = null) => async () => ({ data: null, error: { code, message, details, hint: null } });
+    const error = (code: string, message: string, details: string | null = null, hint: string | null = null) => async () => ({ data: null, error: { code, message, details, hint } });
+    // Turned off between this server's check and the database's own.
+    expect(await told(error('42501', 'The person has not allowed this app to record bar purchases.', null, 'AGENT_PURCHASES_OFF'))).toMatch(/^Recording bar purchases is turned off for this app\..*Nothing was saved by this call\.$/);
     expect(await told(error('42501', 'Not authorized to record purchases for this club.'))).toBe('This account may not record purchases in this club. Nothing was saved by this call.');
     expect(await told(error('22008', 'Purchase date cannot be in the future.'))).toMatch(/after the club's current business date\. Nothing was saved/);
     expect(await told(error('23503', 'Active inventory product does not exist for this club.', '{"line": 1, "detail": null}'))).toBe('Line 1 (Fanta) is no longer an active product of this club. Nothing was saved by this call.');
