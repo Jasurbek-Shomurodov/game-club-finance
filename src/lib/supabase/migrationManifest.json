@@ -8068,5 +8068,9 @@
         "signature": "public.agent_may_record_purchases()"
       }
     ]
+  },
+  {
+    "file": "260_algoritm_purchases_from_collected.sql",
+    "probes": []
   }
 ]
