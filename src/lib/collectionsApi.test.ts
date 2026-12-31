@@ -62,6 +62,8 @@ describe('requestDayClose', () => {
     await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: true, barCollectFailed: false });
     mutateFinanceRequest.mockResolvedValueOnce(new Response('{"code":"FORBIDDEN"}', { status: 403 }));
     await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 403, taken: {}, collectFailed: false, barCollectFailed: false });
+    mutateFinanceRequest.mockResolvedValueOnce(new Response('{"code":"TERMINAL_MISSING"}', { status: 409 }));
+    await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 409, taken: {}, collectFailed: false, barCollectFailed: false, terminalMissing: true });
     mutateFinanceRequest.mockResolvedValueOnce(new Response('{"collected":true}', { status: 200 }));
     await expect(requestDayClose('club-1', '2026-12-01')).resolves.toEqual({ status: 200, taken: {}, collectFailed: false, barCollectFailed: false });
   });

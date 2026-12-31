@@ -59,7 +59,7 @@ export interface TerminalPhoto {
   words: string;
 }
 
-/** A press of ✅ or ❌ under what the bot read from such a photo. */
+/** A press of ✅ or ❌ under what the bot read from such a photo, or of ↩️ under one that was approved. */
 export interface TerminalDecision {
   kind: 'terminalDecision';
   callbackId: string;
@@ -68,7 +68,7 @@ export interface TerminalDecision {
   messageId: number;
   telegramUserId: number;
   personName: string;
-  decision: 'approved' | 'denied';
+  decision: 'approved' | 'denied' | 'withdrawn';
   photoId: string;
   /** The bot's message as it is shown; null when Telegram did not send it along. */
   text: string | null;
@@ -138,8 +138,10 @@ function largestPhoto(sizes: readonly unknown[]): string | null {
   return largest?.fileId ?? null;
 }
 
-/** Callback data of the two buttons (`terminalReports/texts.ts` writes it). */
-const TERMINAL_PRESS = /^tr:([ad]):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+/** Callback data of the three buttons (`terminalReports/texts.ts` writes it). */
+const TERMINAL_PRESS = /^tr:([adw]):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+const DECISIONS = { a: 'approved', d: 'denied', w: 'withdrawn' } as const;
 
 /** A person's press of one of the terminal buttons in a group, or null for any other button. */
 function terminalDecision(query: Record<string, unknown>): TerminalDecision | null {
@@ -156,7 +158,7 @@ function terminalDecision(query: Record<string, unknown>): TerminalDecision | nu
     messageId,
     telegramUserId,
     personName: plainName(fullName, MAX_NAME_LENGTH) ?? plainName(from.username, MAX_NAME_LENGTH) ?? 'без имени',
-    decision: press[1] === 'a' ? 'approved' : 'denied',
+    decision: DECISIONS[press[1] as keyof typeof DECISIONS],
     photoId: press[2],
     text: typeof message.text === 'string' ? message.text : null,
   };

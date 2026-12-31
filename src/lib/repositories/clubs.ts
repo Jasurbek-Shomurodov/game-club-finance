@@ -33,6 +33,17 @@ export async function fetchClubBusinessDayStartHour(db: ClubsDb, clubId: string)
   return normalizeBusinessDayStartHour((data as { business_day_start_hour?: unknown }).business_day_start_hour);
 }
 
+/** From which business date the club's Terminal comes from approved report photos (265); null: it is typed. */
+export async function fetchTerminalReportsFrom(db: ClubsDb, clubId: string): Promise<string | null> {
+  const { data, error } = await db
+    .from('clubs')
+    .select('terminal_reports_from')
+    .eq('id', clubId)
+    .single();
+  if (error) throw error;
+  return data.terminal_reports_from;
+}
+
 /** The club's id and name. Throws a failed read, and when there is no such club. */
 export async function fetchClubName(db: ClubsDb, clubId: string): Promise<{ id: string; name: string }> {
   const { data, error } = await db

@@ -29,7 +29,7 @@ const message = (id: number, over: Partial<PaymentDayMessageRow> = {}): PaymentD
 const payment = (amount: number, paidAt: string, clubId = SQUARE): Record<string, unknown> => ({ club_id: clubId, source: 'Click', paid_at: paidAt, amount, telegram_chat_id: -1, service_number: null });
 
 /** The outbox of migration 240 in memory: one row at a time per club, in order, and settled rows are history. */
-function database(rows: PaymentDayMessageRow[], { payments = [payment(400_000, '2026-12-25T10:00:00.000Z')], entries = [DAY], closedAt = UNTIL as string | null, failTables = [] as string[] } = {}) {
+function database(rows: PaymentDayMessageRow[], { payments = [payment(400_000, '2026-12-25T10:00:00.000Z')], entries = [DAY], closedAt = UNTIL as string | null, terminal = {}, failTables = [] as string[] } = {}) {
   const claimed = new Set<number>();
   const find = (id: unknown) => rows.find((row) => row.id === id) as PaymentDayMessageRow;
   const done = { data: null, error: null };
@@ -39,7 +39,7 @@ function database(rows: PaymentDayMessageRow[], { payments = [payment(400_000, '
       clubs: [SQUARE, ALGORITM].map((id) => ({ id, business_day_start_hour: 6 })),
       payment_groups: [SQUARE, ALGORITM].map((club_id) => ({ club_id, source: 'Click', service_id: 700 })),
       monitored_payments: payments,
-      daily_cash_entries: entries.map((date) => ({ club_id: SQUARE, date, created_at: closedAt })),
+      daily_cash_entries: entries.map((date) => ({ club_id: SQUARE, date, created_at: closedAt, ...terminal })),
     },
     failTables,
     rpc: {
@@ -88,6 +88,13 @@ describe('deliverPaymentDayMessages', () => {
     await deliverPaymentDayMessages(supabase, ALGORITM);
     expect(sent()[2]).toEqual(['-2', '💳 Онлайн-оплаты за 25 декабря']);
     expect(outcomes(rows)).toEqual(['sent', 'sent', 'sent']);
+  });
+
+  it('reads the saved Terminal of the row\'s own club and date, and says when it has no report (265)', async () => {
+    const rows = [message(1, { kind: 'save', services: null, counted_until: null, terminal: 0 })];
+    const { supabase } = database(rows, { terminal: { terminal_income: 0, terminal_kind: 'missing' } });
+    await deliverPaymentDayMessages(supabase, SQUARE, { now: () => Date.parse('2026-12-25T20:00:00Z') });
+    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('⚠️ Терминал: нет отчёта, отправьте фото с подписью /terminal 25.12.2026');
   });
 
   it('makes one message of two taps with the same totals, also when two senders run at once', async () => {

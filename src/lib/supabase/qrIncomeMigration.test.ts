@@ -93,7 +93,7 @@ it('every page gets the club\'s start date with the club, beside everything it g
   const { memberships } = await asUser(owner, bootstrap);
   expect(memberships.map(({ clubs }) => [clubs.name, clubs.qr_income_from]).sort()).toEqual([['Algoritm', null], ['Square', START]]);
   expect(Object.keys(memberships[0].clubs).sort()).toEqual([
-    'address', 'business_day_start_hour', 'created_at', 'enabled_payment_methods', 'id', 'is_active', 'logo_url', 'name', 'qr_income_from', 'updated_at',
+    'address', 'business_day_start_hour', 'created_at', 'enabled_payment_methods', 'id', 'is_active', 'logo_url', 'name', 'qr_income_from', 'terminal_reports_from', 'updated_at',
   ]);
   expect((await asUser(admin, bootstrap)).memberships.map(({ clubs }) => clubs.name)).toEqual(['Square']);
   await expect(asUser(owner, bootstrap, 'anon')).rejects.toThrow(/permission denied/);

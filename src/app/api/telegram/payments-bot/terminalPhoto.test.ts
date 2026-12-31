@@ -22,8 +22,8 @@ const photoUpdate = (over: Record<string, unknown> = {}) => ({
   update_id: 1,
   message: { message_id: 77, chat, from: sender, photo: [{ file_id: 'small', width: 90, height: 60 }, { file_id: 'large', width: 1_280, height: 960 }], caption: '/terminal 31.12.2026', ...over },
 });
-const press = (photoId: unknown, from: Record<string, unknown> = sender) => ({
-  update_id: 2, callback_query: { id: 'q', from, data: `tr:a:${photoId}`, message: { message_id: 900, chat, text: 'Сумма' } },
+const press = (photoId: unknown, from: Record<string, unknown> = sender, letter = 'a') => ({
+  update_id: 2, callback_query: { id: 'q', from, data: `tr:${letter}:${photoId}`, message: { message_id: 900, chat, text: 'Сумма' } },
 });
 
 const call = async (body: unknown) => (await POST(new Request('https://example.test/api/telegram/payments-bot', {
@@ -81,10 +81,21 @@ describe('a terminal report photo through the webhook', () => {
     expect(await call(press(id))).toBe(200);
     expect(telegram.splice(0)).toEqual([
       ['answerCallbackQuery', { callback_query_id: 'q', text: '✅ Подтверждено' }],
-      // No reply_markup: the buttons go.
-      ['editMessageText', { chat_id: SQUARE_GROUP, message_id: 900, text: 'Сумма\n✅ Подтвердил(а): Али' }],
+      ['editMessageText', {
+        chat_id: SQUARE_GROUP, message_id: 900, text: 'Сумма\n✅ Подтвердил(а): Али',
+        reply_markup: { inline_keyboard: [[{ text: '↩️ Отменить', callback_data: `tr:w:${id}` }]] },
+      }],
     ]);
     expect(fake.photos).toMatchObject([{ status: 'approved', reply_message_id: 900 }]);
+
+    // Anybody takes it back, without a question to Telegram about who they are.
+    expect(await call(press(id, { id: 60, is_bot: false, first_name: 'Гость' }, 'w'))).toBe(200);
+    expect(telegram.splice(0)).toEqual([
+      ['answerCallbackQuery', { callback_query_id: 'q', text: '↩️ Отменено' }],
+      // No reply_markup: the button goes.
+      ['editMessageText', { chat_id: SQUARE_GROUP, message_id: 900, text: 'Сумма\n✅ Подтвердил(а): Али\n↩️ Отменил(а): Гость' }],
+    ]);
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
     expect(logged).toEqual([]);
   });
 

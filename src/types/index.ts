@@ -49,6 +49,8 @@ export interface Club {
   stock_entry_mode?: StockEntryMode | null;
   /** The business date from which Daily Cash has the QR field (243); null: off. */
   qr_income_from?: string | null;
+  /** The business date from which Terminal comes from approved report photos (265); null: off. */
+  terminal_reports_from?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -115,6 +117,8 @@ export interface DailyCashEntry {
   qr_counted_from?: string | null;
   qr_counted_until?: string | null;
   qr_services?: QrServiceTotals[] | null;
+  /** Where Terminal comes from (265): `report` the approved report photos, `missing` none was approved (Terminal is 0), `maintenance` written without a user; null: typed. */
+  terminal_kind?: 'report' | 'missing' | 'maintenance' | null;
   comment: string | null;
   created_by: string | null;
   created_at: string;

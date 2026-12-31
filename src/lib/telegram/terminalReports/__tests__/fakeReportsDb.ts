@@ -5,12 +5,14 @@ type Row = Record<string, unknown>;
 /**
  * The two terminal report tables and `clubs` in memory, with just the calls
  * the bot makes: insert, update and select with eq/gte/in/order, the unique
- * message, the count, and a reading's photo joined to it, and the database
- * function that approves a photo. `failing` names the calls that fail
+ * message, the count, and a reading's photo joined to it, the saved days with
+ * their history, and the database functions that approve a photo and take it
+ * back (261, 265; what they really do is tested on the schema). `failing` names the calls that fail
  * ("table.insert", "table.update", "table.select", "rpc name").
  */
-export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 }], photos = [], readings = [] }: { clubs?: Row[]; photos?: Row[]; readings?: Row[] } = {}) {
-  const tables: Record<string, Row[]> = { clubs, terminal_report_photos: photos, terminal_report_readings: readings };
+export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 }], photos = [], readings = [], entries = [] }: { clubs?: Row[]; photos?: Row[]; readings?: Row[]; entries?: Row[] } = {}) {
+  const tables: Record<string, Row[]> = { clubs, terminal_report_photos: photos, terminal_report_readings: readings, daily_cash_entries: entries, entry_audit_logs: [] };
+  const failingAnswer = { data: null, error: { code: '57P01', message: 'Failing row contains (secret)' } };
   const failing = new Set<string>();
   const calls: string[] = [];
   let next = 1;
@@ -31,12 +33,12 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
       : tables[table]);
     const run = (): { data: Row[] | null; count?: number; error: { code: string; message: string } | null } => {
       calls.push(`${table}.${action}`);
-      if (failing.has(`${table}.${action}`)) return { data: null, error: { code: '57P01', message: 'Failing row contains (secret)' } };
+      if (failing.has(`${table}.${action}`)) return failingAnswer;
       if (action === 'insert') {
         if (table === 'terminal_report_photos' && added.some((row) => tables[table].some((old) => old.chat_id === row.chat_id && old.message_id === row.message_id))) {
           return { data: null, error: { code: '23505', message: 'duplicate key' } };
         }
-        const rows = added.map((row) => ({ id: `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`, created_at: new Date().toISOString(), ...row }));
+        const rows = added.map((row) => ({ id: `00000000-0000-4000-8000-${String(next++).padStart(12, '0')}`, created_at: new Date().toISOString(), withdrawn_at: null, withdrawn_by_name: null, ...row }));
         tables[table].push(...rows);
         return { data: rows, error: null };
       }
@@ -54,6 +56,7 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
       insert(rows: Row | Row[]) { action = 'insert'; added = Array.isArray(rows) ? rows : [rows]; return builder; },
       update(row: Row) { action = 'update'; values = row; return builder; },
       eq(column: string, value: unknown) { filters.push((row) => valueOf(row, column) === value); return builder; },
+      is(column: string, value: null) { filters.push((row) => (valueOf(row, column) ?? null) === value); return builder; },
       gte(column: string, value: string) { filters.push((row) => String(valueOf(row, column)) >= value); return builder; },
       in(column: string, list: unknown[]) { filters.push((row) => list.includes(valueOf(row, column))); return builder; },
       order(_column: string, { ascending = true }: { ascending?: boolean } = {}) { newestFirst = !ascending; return builder; },
@@ -64,21 +67,66 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     return builder;
   };
 
-  /** `terminal_report_approve_photo` of migration 261, in one step as its lock makes it. */
+  const isLive = (row: Row) => row.status === 'approved' && !row.withdrawn_at;
+  const sameReport = (one: Row, other: Row) => one.report_number === other.report_number && one.terminal_number === other.terminal_number;
+  const isCounted = (report: Row, exceptPhoto?: unknown) => readings.some((row) => row.counted && row.photo_id !== exceptPhoto && sameReport(row, report)
+    && photos.some((photo) => photo.id === row.photo_id && photo.club_id === report.club_id && isLive(photo)));
+  const leavesOneOut = (photoId: unknown) => readings.some((row) => row.photo_id === photoId && !row.counted && !isCounted(row));
+  const dayOf = (photo: Row) => {
+    const entry = entries.find((row) => row.club_id === photo.club_id && row.date === photo.business_date);
+    const startsOn = clubs.find(({ id }) => id === photo.club_id)?.terminal_reports_from as string | null | undefined;
+    return { entry, isOn: Boolean(entry?.terminal_kind) || Boolean(startsOn && String(photo.business_date) >= startsOn), isFromReports: entry?.terminal_kind === 'report' || entry?.terminal_kind === 'missing' };
+  };
+  /** `set_terminal_income`, and the history row of the same moment. */
+  const countDay = (entry: Row, at: string) => {
+    const counted = photos.filter((photo) => photo.club_id === entry.club_id && photo.business_date === entry.date && isLive(photo));
+    const before = { ...entry };
+    Object.assign(entry, { terminal_income: counted.reduce((sum, photo) => sum + Number(photo.card_amount), 0), terminal_kind: counted.length > 0 ? 'report' : 'missing' });
+    if (before.terminal_income === entry.terminal_income && before.terminal_kind === entry.terminal_kind) return;
+    tables.entry_audit_logs.unshift({ club_id: entry.club_id, table_name: 'daily_cash_entries', action: 'update', changed_by: null, changed_at: at, old_row: before, new_row: { ...entry } });
+  };
+
+  /** `terminal_report_approve_photo`, in one step as its lock makes it. */
   const approve = ({ p_photo_id: id, p_chat_id: chatId, p_user_id: userId, p_name: name }: Row) => {
     const photo = photos.find((row) => row.id === id && row.chat_id === chatId);
     if (!photo || photo.status === 'unsure') return 'unknown';
     if (photo.status !== 'read') return 'already_decided';
-    const own = readings.filter((row) => row.photo_id === id && row.counted);
-    if (readings.some((row) => row.photo_id !== id && row.counted && photos.some((other) => other.id === row.photo_id && other.club_id === photo.club_id && other.status === 'approved')
-      && own.some((report) => report.report_number === row.report_number && report.terminal_number === row.terminal_number))) return 'already_counted';
-    Object.assign(photo, { status: 'approved', decided_by_telegram_user_id: userId, decided_by_name: name, decided_at: new Date().toISOString() });
-    return 'approved';
+    if (readings.some((row) => row.photo_id === id && row.counted && isCounted(row, id))) return 'already_counted';
+    if (leavesOneOut(id)) return 'needs_reread';
+    const { entry, isOn, isFromReports } = dayOf(photo);
+    if (entry?.collected && isFromReports) return 'day_collected';
+    const at = new Date().toISOString();
+    Object.assign(photo, { status: 'approved', decided_by_telegram_user_id: userId, decided_by_name: name, decided_at: at });
+    if (!isOn) return 'approved';
+    if (!entry) return 'approved_waiting';
+    if (!isFromReports) return 'approved_kept';
+    countDay(entry, at);
+    return 'approved_filled';
   };
+  /** `terminal_report_withdraw_photo`; an entry's `spent` is what of its Terminal is gone. */
+  const withdraw = ({ p_photo_id: id, p_chat_id: chatId, p_user_id: userId, p_name: name }: Row) => {
+    const photo = photos.find((row) => row.id === id && row.chat_id === chatId);
+    if (!photo) return 'unknown';
+    if (!isLive(photo)) return 'not_approved';
+    const { entry, isFromReports } = dayOf(photo);
+    if (entry?.collected && isFromReports) return 'day_collected';
+    if (isFromReports && Number(entry!.terminal_income) - Number(photo.card_amount) < Number(entry!.spent ?? 0)) return 'money_spent';
+    const at = new Date().toISOString();
+    const takeBack = (row: Row) => Object.assign(row, { withdrawn_at: at, withdrawn_by_telegram_user_id: userId, withdrawn_by_name: name });
+    takeBack(photo);
+    let others = '';
+    for (let next: Row | undefined; (next = photos.find((row) => row.club_id === photo.club_id && row.business_date === photo.business_date && isLive(row) && leavesOneOut(row.id)));) {
+      takeBack(next);
+      others = '_others';
+    }
+    if (isFromReports) countDay(entry!, at);
+    return `withdrawn${others}${isFromReports ? '_changed' : ''}`;
+  };
+  const functions: Record<string, (args: Row) => string> = { terminal_report_approve_photo: approve, terminal_report_withdraw_photo: withdraw };
   const rpc = async (name: string, args: Row) => {
     calls.push(`rpc ${name}`);
-    if (name !== 'terminal_report_approve_photo') throw new Error(`No function ${name}`);
-    return failing.has(`rpc ${name}`) ? { data: null, error: { code: '57P01', message: 'Failing row contains (secret)' } } : { data: approve(args), error: null };
+    if (!functions[name]) throw new Error(`No function ${name}`);
+    return failing.has(`rpc ${name}`) ? failingAnswer : { data: functions[name](args), error: null };
   };
-  return { db: { from, rpc } as unknown as SupabaseClient, photos, readings, calls, failing };
+  return { db: { from, rpc } as unknown as SupabaseClient, photos, readings, entries, calls, failing };
 }

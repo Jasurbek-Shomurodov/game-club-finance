@@ -8,9 +8,10 @@ online payments with what the club recorded. The totals are for checking only,
 except in a club whose Daily Cash has the QR field: there a day's payments become its QR income
 when the day is first saved ("The QR field" below).
 
-In a group the bot writes two things only: the answer to `/payments` of the group's
+In a group the bot writes only: the answer to `/payments` of the group's
 own Telegram administrators, in the payment groups and in each club's own group, and there also
-the answer to a photo of the card terminal's report ("Terminal report photos" below). Beside
+the answer to a photo of the card terminal's report and a notice when its approval or cancel changed
+a saved day ("Terminal report photos" below). Beside
 them, it puts 👍 or 👎 on its admin's `/start` and `/payments`. Everything else goes to its
 admin, in their private chat with it: the answers to their commands there, the result of `/start`
 and the answer to `/payments` in a group, and the notices about new services. The owner money bot
@@ -131,8 +132,11 @@ When Telegram gives a club's group a new id (it becomes a supergroup), put the n
 
 ## Terminal report photos
 
-`docs/plans/terminal-report-photos.md`, slice 2. **For checking only**: nothing here changes
-Daily Cash, where Terminal is still typed.
+`docs/plans/terminal-report-photos.md`, migrations 261 and 265. From the club's start date
+(`clubs.terminal_reports_from`) the approved photos **are** Terminal in Daily Cash and nobody types it
+(`docs/modules/daily-cash.md` CASH-R79 to R83). Without a start date they are for checking only and
+Terminal is typed. The date is set by a migration, never in the app: `select name,
+terminal_reports_from from clubs` shows it, null is off.
 
 Anybody in the club's own group sends a photo of the terminal's Z report with the
 caption `/terminal 31.12.2026`, the business date it belongs to. Also read:
@@ -150,17 +154,39 @@ The bot replies to the photo within about 25 seconds:
 - or that the shift is still open: close it on the terminal (Z report) and send the photo again.
   An X report, or one whose closing time cannot be read, is refused until a real X photo has been
   seen: its figures still grow, and counted once it would keep the closed report out;
-- or that it is not sure, and to send the whole screen again. No amount is kept then;
+- or why it could not read it and what to send instead (closer and sharp, the whole report, the list
+  of Z reports, the same photo again). No amount is kept then;
 - or that every report on it was approved before.
 
 The person who sent the photo and the group's administrators may press; anybody else is told
-so. The first press decides and the message shows who it was; it cannot be taken back in the bot.
-Until then the amount counts for nothing. The photo to send is the **list of Z reports**, where
-each report shows its cash and card sales. The lower part of one report's screen has no card
-sales line, so the bot answers "not sure" to it and asks for the list.
+so. The first press decides and the message shows who it was. Until then the amount counts for nothing.
 
-- Read now in Square's group only (`TERMINAL_REPORT_TARGETS` in `config.ts`); Algoritm's
-  gets "скоро". A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
+After an approval the message says what became of the amount and keeps one button:
+
+- `📥 В кассу … записано`: the saved day has it now. `📝 Сумма попадёт в кассу при сохранении дня`: the
+  day is not saved yet. `🛠 … записан вручную`: the day was saved as typed or set by maintenance.
+  None of the three: the club has no start date, or the photo is of a day before it.
+- **↩️ Отменить**, for anyone in the group: the photo counts no more, the day has the rest or is
+  missing, and the last line says who cancelled. To correct an amount: cancel, send the right photo,
+  approve it. Photos of the same date that had left one of their reports to the cancelled one are
+  cancelled with it, and the bot names the reports to send again; an approval that says
+  "Нажмите «Неверно» и отправьте это фото ещё раз" has the same cause.
+- When a saved day changed, the group gets one new message as a reply to the photo: the date, the old
+  and the new amount, and who pressed. It is not sent again if Telegram did not take it (`group not
+  answered` in the log); the change itself is saved, and History on the Team page has it.
+- `🔒 День закрыт`: the owner reopens the day in Reports, then the button is pressed again. `⛔ Деньги
+  терминала … уже потрачены или собраны`: a cancel would leave Terminal below what was spent.
+
+A day saved without an approved photo has Terminal **missing**: Daily Cash, the group's messages and the
+08:00 report say so, and the day cannot be closed. Send its photo with that day's date and approve it.
+
+The photo to send is the **list of Z reports**, where
+each report shows its cash and card sales. The lower part of one report's screen has no card
+sales line, so the bot says that the card sales are not on it and asks for the list.
+
+- Read in both clubs' groups (`TERMINAL_REPORT_TARGETS` in `config.ts`). The prompt was written for
+  Square's screens; Algoritm's printed slips have not been seen by it yet, so watch its first
+  answers. A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
   administrator to know who the others are.
 - The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`): one
   model reads the photo twice and both must agree. At most 40 photos a club in one business

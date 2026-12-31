@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { TerminalKindRow } from '@/lib/calculations/terminalReports';
 import type { DailyCashGlanceEntry } from '@/lib/calculations/pageGlance';
 import { fetchAllRows, type PagedQueryResult } from '@/lib/supabase/pagination';
 import type { DailyCashEntry } from '@/types';
@@ -13,7 +14,7 @@ import type { DailyCashEntry } from '@/types';
  */
 export type DailyCashDb = Pick<SupabaseClient, 'from'>;
 
-const DAILY_CASH_COLUMNS = 'id,club_id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services,comment,created_by,created_at,updated_at';
+const DAILY_CASH_COLUMNS = 'id,club_id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services,terminal_kind,comment,created_by,created_at,updated_at';
 
 /** The club's entry for one date, or null when there is none (one entry per club and date). */
 export async function fetchDailyCashEntry(db: DailyCashDb, clubId: string, date: string): Promise<DailyCashEntry | null> {
@@ -44,6 +45,22 @@ export async function fetchDailyCashGlanceRows(db: DailyCashDb, clubId: string, 
     .order('date', { ascending: true });
   if (error) throw error;
   return (data ?? []) as DailyCashGlanceEntry[];
+}
+
+/** A saved day's Terminal amount and where it comes from (265), or null when the day has no entry. */
+export async function fetchDayTerminal(db: DailyCashDb, clubId: string, date: string): Promise<DayTerminal | null> {
+  const { data, error } = await db
+    .from('daily_cash_entries')
+    .select('terminal_income,terminal_kind')
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .maybeSingle();
+  if (error) throw error;
+  return data && { terminal_kind: data.terminal_kind, amount: Number(data.terminal_income) };
+}
+
+export interface DayTerminal extends TerminalKindRow {
+  amount: number;
 }
 
 /**

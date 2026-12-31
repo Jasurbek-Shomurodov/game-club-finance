@@ -1,6 +1,6 @@
 # Terminal amount from X/Z report photos
 
-Status: slice 1 shipped (3588c687), slice 2 built for Square (1 January 2027). Slices 3 to 5 not started.
+Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b built (1 January 2027), nothing switched on; 3c, 4 and 5 not started.
 
 The owner, 31 December 2026: "Can we create a new feature in the bot where admins send the
 screenshot of the x otchet or z otchet like I sent to you. And the app will pick up from that and
@@ -285,3 +285,218 @@ reads it with `createTerminalReportReader` under one overall deadline of 20 s (t
   has no terminal amount from the bot until then.
 - Algoritm's reports look different (seen in a screenshot, 31 December 2026): printed paper slips, not a screen, with card and QR on separate slips (one titled "Краткий отчет сверки итогов (QR)"). Slice 5 needs its own prompt and samples.
 - A photo of a screen is not proof of a payment: the bank statement stays the final check.
+
+## Slice 3 in detail (nobody types Terminal)
+
+Owner, 31 December 2026: once Terminal is enabled for a club, nobody types it in Daily Cash, the
+owner included ("disabled state always", like the automatic QR). Tapping approve in the bot sets
+the Terminal of that business date. A missing Terminal never passes silently as 0. QR is not
+changed by this slice (Square's is automatic already; Algoritm's stays typed).
+
+### Schema facts (verified in code by the design pass)
+
+- `terminal_income numeric not null default 0` (002); `daily_cash_entries_amounts_check` >= 0 (221).
+- BEFORE triggers fire in name order: `forget_payment_count`, `keep_daily_cash_entry_origin`,
+  `lock_collected_day`, `prevent_future_daily_cash_entry`, `set_qr_income`. A new
+  `set_terminal_income` runs last.
+- AFTER triggers: `daily_cash_never_negative`, `queue_payment_day_message_insert/update`,
+  `record_entry_audit`, `use_payment_day_count_*`.
+- Writes: the first save is a browser insert (`DailyCashPage.tsx`, `handleSubmit`); edits go
+  through `PATCH /api/daily-cash` as the user, which today always writes `terminal_income`.
+- History: `record_entry_audit` (111) keeps old and new row; `changed_by` is null for the bot.
+- Admin window: RLS update policy, 15 minutes from `created_at` (033).
+- Collected day: `prevent_collected_day_changes` (097) raises 55000 `day_collected`, but lets
+  through an update that changes only `updated_at` or Telegram ids, so the new trigger calls
+  `assert_day_not_collected` itself before changing an amount.
+- `assert_method_never_negative` (146) returns at once when `auth.uid()` is null, so the bot
+  lowering Terminal needs its own spent-money check.
+- `denyPhoto` only moves `read` to `denied`; nothing takes back an approved photo today.
+
+### 3a: migration (next free number), additive, nothing switched on
+
+- `clubs.terminal_reports_from date` (null = off). `guard_terminal_reports_from` insert/update
+  triggers: 42501, hint `terminal_reports_from_maintenance` (pattern of `guard_qr_income_from`,
+  243). The clubs' `record_activity_audit` trigger recreated with one more column (as 243).
+  `get_dashboard_bootstrap` replaced from its latest definition with the date added.
+- `daily_cash_entries.terminal_kind text`: `null | 'report' | 'missing' | 'maintenance'`; check
+  that `missing` implies `terminal_income = 0`.
+- `terminal_report_photos`: nullable `withdrawn_at`, `withdrawn_by_telegram_user_id`,
+  `withdrawn_by_name`. Status stays `approved`, so no constraint is dropped.
+- `terminal_report_sum(club, date)`: sum of `card_amount` of photos approved and not withdrawn
+  for that `business_date`; null when none. Internal.
+- `get_terminal_report_day(club, date)` for members with `daily_cash` (security definer, granted
+  to authenticated, checks membership itself): `{on, amount, photos}`. Admins cannot read the
+  photos table (owner-only RLS, 261).
+
+```
+set_terminal_income()  -- before insert or update, security definer, search_path public, pg_temp, lock_timeout 3s
+  moved  := insert or club/date changed
+  on_day := moved ? (NEW.date >= clubs.terminal_reports_from) : (OLD.terminal_kind is not null)
+  asked  := NEW.terminal_kind;  user := auth.uid() is not null
+
+  if not on_day:
+    asked named or changed                  -> 42501 terminal_reports_off
+    moved from an enabled day by a user     -> 42501 terminal_from_reports
+    NEW.terminal_kind := null; return
+  if not user and (asked = 'maintenance' or amount changed):
+    kind 'maintenance', amount as written; return
+  asked named 'missing'/'maintenance', or kind changed by a user -> 42501 terminal_kind_set_by_app
+  insert by a user, asked null              -> 23505 terminal_page_outdated   -- as 248
+  amount typed (insert <> 0; update <> OLD; a typed amount moved in) -> 42501 terminal_from_reports
+  if OLD.terminal_kind = 'maintenance' and not moved: return
+  pg_advisory_xact_lock(hashtext('terminal_report_photos:' || club))  -- same lock as the approve function; timeout 55P03
+  total := terminal_report_sum(club, date)
+  if update and coalesce(total,0) <> OLD.terminal_income: assert_day_not_collected
+  NEW.terminal_income := coalesce(total, 0)
+  NEW.terminal_kind   := total is null ? 'missing' : 'report'
+```
+
+`terminal_report_approve_photo`: replaced, same signature, `returns text`, security and grants:
+
+```
+read photo's club, business_date                -> 'unknown'
+on := business_date >= clubs.terminal_reports_from
+if on: select entry ... for update              -- row, then club lock: the order a member's update takes
+club advisory lock; photo for update; 261's checks, with "other photo approved AND not withdrawn"
+if on and entry is 'report'/'missing' and the date is collected -> 'day_collected' (nothing approved)
+approve
+not on -> 'approved'      no entry -> 'approved_waiting'
+entry 'maintenance' or null kind -> 'approved_kept'
+update entry set terminal_kind = 'report'       -- the trigger recomputes
+-> 'approved_filled'
+```
+
+New `terminal_report_withdraw_photo(photo, chat, user, name) returns text`, service role only:
+
+```
+same reads and locks, plus the lock 146 takes ('expense_method_balance:' || club)
+photo not approved, or withdrawn already -> 'not_approved'
+entry 'report' and date collected        -> 'day_collected' (nothing changes)
+begin
+  set withdrawn_*; update entry set terminal_kind = 'report'   -- recomputes; may become 'missing', 0
+  if method_daily_lowest_balance(club, 'terminal', date) < 0: raise
+exception -> 'money_spent' (nothing changes)
+-> 'withdrawn' (no entry, or entry kept) | 'withdrawn_changed'
+```
+
+Replacing the approve function is non-destructive under the repo's rule (as 245, 248, 250): same
+signature, grants kept, and with every start date null and no photo withdrawn it answers as 261.
+The deployed bot treats an unknown status as "decided before", so 3a is safe before 3b.
+Known rare race: an entry inserted between a function's row lock and its club lock, then updated
+by a member, can deadlock; the 3 s timeout fails that save with "try again".
+
+### Behaviour
+
+- Taking back an approved photo: after an approval the bot's message keeps one button
+  `↩️ Отменить` (`tr:w:<photo id>`). Anyone in the group may press (owner's decision); the edited message names who cancelled. A withdrawn
+  photo's reports can be counted again by a new photo: cancel, send the right photo, approve.
+  `fetchApprovedReadings` leaves out withdrawn photos. Photos approved before 3b have no button.
+- Missing: a day saved with no approved photo is `missing`: Terminal 0, flagged on the page, in
+  the close dialog, the save message, the change notice and the 08:00 report. A later approval
+  fills that date in the same transaction.
+- Collected day: an approval or withdrawal that would change the entry is refused and nothing is
+  approved or withdrawn; the reply says the day is closed, the owner reopens it and the button is
+  pressed again.
+- Spent money: only a withdrawal lowers Terminal; refused (`money_spent`) when it would leave
+  Terminal negative, the photo stays approved.
+
+### 3b: page, route, bot, messages (still off)
+
+Files: `daily-cash/DailyCashPage.tsx`, new `TerminalReportField.tsx` (built as `QrIncomeField`:
+`Field` + disabled `CurrencyInput` with `trailingAddon`, `Badge`, `InlineAlert`, `Button` for
+Retry only), `src/lib/terminalField.ts`, `useTerminalReportDay.ts`; `repositories/dailyCash.ts`
+(`DAILY_CASH_COLUMNS`), `repositories/entryLookups.ts`, `types/index.ts`,
+`supabase/memberships.ts` (`OPTIONAL_CLUB_COLUMNS`); `api/daily-cash/route.ts`, `dailyCashApi.ts`
+(`terminalIncome` optional, omitted on an enabled day; hints map to 409 `TERMINAL_REFUSED`);
+`reports/CloseDayDialog.tsx` (warning beside `qrUncounted`); `telegram/paymentDayMessage.ts` with
+`paymentDayDelivery.ts`, `telegram/entryChangeNotification.ts`, `telegram/dailyFinanceReport.ts`,
+`usecases/telegramReportFigures.ts`; `entryHistory.ts` labels; `terminalReports/intake.ts`,
+`save.ts`, `texts.ts`, `config.ts` (targets gain `main`), `paymentsBot/update.ts` (`[adw]`).
+
+| State | What shows |
+|---|---|
+| off | Today's typed field, unchanged |
+| checking / unknown | Dash, Retry; Save is not held up |
+| preview | Sum of approved reports and their count, or "no approved report yet" with `/terminal <date>` |
+| report | Saved amount, "from approved reports" |
+| missing | 0 with a warning `Badge`; `InlineAlert` above the fields: send the photo with `/terminal <date>`; if collected, who reopens |
+| maintenance | Amount, "set by maintenance" |
+
+- The insert sends `terminal_kind: 'report'` and no amount; `terminal_page_outdated` switches the
+  form as `qr_page_outdated` does. `Посчитать` is hidden on such a day.
+- Skeleton: same field count; confirm in `DailyCashSkeleton.tsx`.
+- New keys under `dailyCash.terminalReport` in en, ru, uz: `checking`, `unknown`, `retry`,
+  `preview`, `previewNone`, `fromReports`, `missing`, `missingAlert`, `missingCollected`,
+  `byMaintenance`, `refusedTyped`, `outdated`, `nowOff`, `busy`; plus
+  `reports.collectionMarkTerminalMissing`.
+- Bot lines: filled `📥 В кассу за <date> записано: Терминал <sum>`; waiting `📝 Сумма попадёт в
+  кассу при сохранении дня`; kept `🛠 Терминал за этот день записан вручную, сумма не изменена`;
+  withdrawn `↩️ Отменил(а): <name>` and `📥 Терминал за <date> теперь: <sum>` or `⚠️ Терминал за
+  <date>: нет отчёта, отправьте фото`; collected (alert, buttons stay) `🔒 День закрыт. Владелец
+  должен открыть его, затем нажмите ещё раз`; spent (alert) `⛔ Деньги терминала за этот день уже
+  потрачены или собраны, отменить нельзя`.
+
+Waits for slice 4: month glance, online payments card, daily report page, Reports entry sheet,
+dashboard snapshot, analysis ledgers, owner bot day texts, assistant datasets, MCP tools.
+
+### Requirements
+
+`docs/modules/daily-cash.md`: CASH-R79 start date and kinds decided by the database; CASH-R80
+nobody types it, each refusal, maintenance may; CASH-R81 missing is flagged, never a silent 0;
+CASH-R82 approval and withdrawal change a saved day, second shift, collected, spent; CASH-R83
+outdated page. Edit R03, R22, R24, R27, R28, R47, R54 and the Who row.
+`docs/modules/telegram-report.md`: TG-R86 the missing line in the save message, the change notice
+and the 08:00 report; TG-R87 the bot's lines after approve and cancel.
+Also `docs/agents/database.md`, `domain-finance.md`, `docs/runbooks/payments-bot.md`.
+
+### Tests
+
+- Migration: `src/lib/supabase/terminalReportsMigration.test.ts` on `fullSchemaDatabase` with
+  `asUser`, as `qrIncomeMigration.test.ts`: off club unchanged; owner and admin both refused;
+  maintenance write kept through an approval; insert before and after an approval; two photos;
+  withdraw to a lower sum and to missing; withdraw refused when collected and when spent; a
+  recounted report after a withdrawal; a move; the date guard; an audit row.
+- Unit: `terminalField`, the route, `dailyCashApi`, the update parser (`tr:w:`), the three
+  Telegram builders, `intake`, `texts`.
+- e2e: the seed club stays off, so `p0`, `payments`, `qr` specs do not change. New
+  `e2e/terminal.spec.mjs` turns its own club on with a service PATCH, as `qr.spec.mjs` does.
+
+### Sub-slices
+
+- 3a: the migration, its test, the database docs. Nothing is on. Risk: `get_dashboard_bootstrap`
+  is replaced; a mistake breaks every page load.
+- 3b: page, route, bot button and texts, messages, close dialog, locales, e2e. Still off. Risk: an
+  off club's Terminal field must stay exactly as today.
+- 3c: a one-line migration with a club's start date, only where no entry exists on or after it
+  (as 247). Square first; Algoritm after one real Algoritm photo was read and approved. A club is
+  never switched on before the bot reads its photos.
+
+### Owner's answers (31 December 2026)
+
+1. Anyone in the group may press Cancel; the message then shows, in a small last line, who
+   cancelled. (Approve and deny stay with the sender or a group administrator.)
+2. Closing a day whose Terminal is missing: asked again, the answer was ambiguous.
+3. It starts now: build and switch on at once. Start date = the first business date with no saved
+   entry when the switch-on migration runs (as 247).
+
+### Closing a day whose Terminal is missing (default until the owner answers: block)
+
+A day whose entry is `missing` cannot be collected: a BEFORE INSERT trigger on
+`daily_cash_collections` (new, additive; no financial RPC is replaced) raises 55000, hint
+`terminal_missing`, for a signed-in user when that date's entry has `terminal_kind = 'missing'`.
+`CloseDayDialog` shows the reason and how to fix it (send the photo with `/terminal <date>`), and
+the Close button is disabled for such a day. Keep this in one small function so it can be dropped
+if the owner chooses otherwise.
+
+### Changed while building 3b (1 January 2027)
+
+- The owner: "Once terminal has been changed notify in the groups". A press that changed a saved day
+  sends one new message in the club's group as a reply to the photo (date, old and new amount, who).
+  The outbox of the day's online payments (240) says nothing about such an edit, so there is one.
+- From the review of 3a, in 265: an approval refuses a photo that left a report to one taken back since
+  (`needs_reread`); a cancel takes with it the approved photos of the same date that had left a report
+  to it (`withdrawn_others`, `withdrawn_others_changed`), not photos of other dates, whose amount is
+  without that report because it was another day's; a first save and a close at the same moment never
+  both pass.
+- A missing Terminal shows a dash with a badge, not a 0 with one.
+- Algoritm's group is read too (`TERMINAL_REPORT_TARGETS`), with Square's prompt; its slips are still to be seen.

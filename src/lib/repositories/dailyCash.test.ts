@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchDailyCashEntry, fetchDailyCashGlanceRows, type DailyCashDb } from './dailyCash';
+import { fetchDailyCashEntry, fetchDailyCashGlanceRows, fetchDayTerminal, type DailyCashDb } from './dailyCash';
 
 type Call = [string, unknown[]];
 
@@ -29,7 +29,7 @@ describe('fetchDailyCashEntry', () => {
     await expect(fetchDailyCashEntry(db, 'club-1', '2026-11-20')).resolves.toBe(ENTRY);
     expect(from).toHaveBeenCalledWith('daily_cash_entries');
     expect(calls).toEqual([
-      ['select', ['id,club_id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services,comment,created_by,created_at,updated_at']],
+      ['select', ['id,club_id,date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,qr_counted_from,qr_counted_until,qr_services,terminal_kind,comment,created_by,created_at,updated_at']],
       ['eq', ['club_id', 'club-1']],
       ['eq', ['date', '2026-11-20']],
       ['maybeSingle', []],
@@ -40,6 +40,16 @@ describe('fetchDailyCashEntry', () => {
     await expect(fetchDailyCashEntry(fakeDb({ data: null, error: null }).db, 'club-1', '2026-11-20')).resolves.toBeNull();
     const failure = { code: '42501', message: 'permission denied' };
     await expect(fetchDailyCashEntry(fakeDb({ data: null, error: failure }).db, 'club-1', '2026-11-20')).rejects.toBe(failure);
+  });
+});
+
+describe('fetchDayTerminal', () => {
+  it('reads the saved Terminal of the club\'s date and where it comes from, null without an entry', async () => {
+    const { db, calls } = fakeDb({ data: { terminal_income: '900', terminal_kind: 'report' }, error: null });
+    await expect(fetchDayTerminal(db, 'club-1', '2026-11-20')).resolves.toEqual({ terminal_kind: 'report', amount: 900 });
+    expect(calls.slice(1, 3)).toEqual([['eq', ['club_id', 'club-1']], ['eq', ['date', '2026-11-20']]]);
+    await expect(fetchDayTerminal(fakeDb({ data: null, error: null }).db, 'club-1', '2026-11-20')).resolves.toBeNull();
+    await expect(fetchDayTerminal(fakeDb({ data: null, error: { code: 'x' } }).db, 'club-1', '2026-11-20')).rejects.toEqual({ code: 'x' });
   });
 });
 

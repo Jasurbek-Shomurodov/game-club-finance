@@ -21,25 +21,26 @@ export async function requestCollectionChange(clubId: string, date: string, coll
  * status and, on success, what was collected (`taken`, whole sums by method,
  * the bar's cash as `bar`) and which side could not be: `collectFailed` the
  * Game Club money, `barCollectFailed` the bar's cash (the day is closed all
- * the same).
+ * the same). `terminalMissing`: the day stays open, as no report of its card
+ * terminal was approved (265).
  */
 export async function requestDayClose(
   clubId: string,
   date: string,
-): Promise<{ status: number; taken: MethodSums; collectFailed: boolean; barCollectFailed: boolean }> {
+): Promise<{ status: number; taken: MethodSums; collectFailed: boolean; barCollectFailed: boolean; terminalMissing?: true }> {
   const response = await mutateFinanceRequest('/api/collections', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ clubId, date }),
   });
-  const body = response.ok
-    ? await response.json().catch(() => null) as { taken?: unknown; collectFailed?: unknown; barCollectFailed?: unknown } | null
-    : null;
+  const answer = await response.json().catch(() => null) as { code?: unknown; taken?: unknown; collectFailed?: unknown; barCollectFailed?: unknown } | null;
+  const body = response.ok ? answer : null;
   return {
     status: response.status,
     taken: parseMethodSums(body?.taken),
     collectFailed: body?.collectFailed === true,
     barCollectFailed: body?.barCollectFailed === true,
+    ...(answer?.code === 'TERMINAL_MISSING' ? { terminalMissing: true as const } : {}),
   };
 }
 

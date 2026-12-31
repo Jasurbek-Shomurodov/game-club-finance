@@ -40,6 +40,12 @@ from Terminal from the club's start date `clubs.qr_income_from` on (migrations
 243 and 244, `docs/plans/daily-cash-qr-field.md`; null, as for every club until it is
 set, is off). On those days Terminal is typed without them.
 
+Terminal comes from the approved photos of the card terminal's reports from the club's start
+date `clubs.terminal_reports_from` on (265, CASH-R79 to R83; null is off, and Terminal is typed).
+`terminal_kind` `missing` is a day without an approved report: `terminal_income` is 0 there, every
+total is without Terminal, and a surface that shows the day says that it is missing (`isTerminalMissing`)
+and never 0. Such a day cannot be closed.
+
 - `qr_income` null is never a 0. `qr_kind` null: the day has no QR field. `qr_kind`
   `auto` without an amount: the payments could not be counted yet
   (`isQrUncounted`), and the day's income is without them until a later save counts

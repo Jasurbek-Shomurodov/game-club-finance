@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import en from '@/messages/en.json';
+import ru from '@/messages/ru.json';
+import uz from '@/messages/uz.json';
 import {
   AUDITED_TABLES,
   auditEntryDate,
@@ -277,6 +280,34 @@ describe('the first day of the QR field', () => {
   it('is a change of the club like any other setting (243)', () => {
     expect(auditFieldChanges({ table_name: 'clubs', action: 'update', old_row: { name: 'Pixel', qr_income_from: null }, new_row: { name: 'Pixel', qr_income_from: '2027-01-01' } }))
       .toEqual([{ field: 'qr_income_from', before: null, after: '2027-01-01' }]);
+  });
+});
+
+describe('Terminal from the approved reports (265)', () => {
+  const update = (before: Record<string, unknown>, after: Record<string, unknown>) => auditFieldChanges({ table_name: 'daily_cash_entries', action: 'update', old_row: before, new_row: after });
+
+  it('is said beside the amount, so a missing one is not only a 0, and a report of 0 is not an entry without a change', () => {
+    expect(update({ terminal_income: 0, terminal_kind: 'missing' }, { terminal_income: 900, terminal_kind: 'report' })).toEqual([
+      { field: 'terminal_income', before: 0, after: 900 }, { field: 'terminal_kind', before: 'missing', after: 'report' },
+    ]);
+    expect(update({ terminal_income: 0, terminal_kind: 'missing' }, { terminal_income: 0, terminal_kind: 'report' })).toEqual([{ field: 'terminal_kind', before: 'missing', after: 'report' }]);
+    // A typed day says nothing of it.
+    expect(update({ terminal_income: 1, terminal_kind: null }, { terminal_income: 2, terminal_kind: null })).toEqual([{ field: 'terminal_income', before: 1, after: 2 }]);
+    expect(auditFieldChanges({ table_name: 'daily_cash_entries', action: 'delete', old_row: { terminal_income: 1, terminal_kind: null }, new_row: null })).toEqual([{ field: 'terminal_income', before: 1, after: undefined }]);
+    expect(auditFieldKind('terminal_kind')).toBe('terminalKind');
+  });
+
+  it('has its first day in the club\'s history, as a date', () => {
+    expect(auditFieldChanges({ table_name: 'clubs', action: 'update', old_row: { terminal_reports_from: null }, new_row: { terminal_reports_from: '2027-01-02' } }))
+      .toEqual([{ field: 'terminal_reports_from', before: null, after: '2027-01-02' }]);
+    expect(auditFieldKind('terminal_reports_from')).toBe('date');
+  });
+
+  it('is named in every language, the field, its values and the setting', () => {
+    for (const { history } of [en, ru, uz]) {
+      expect([history.fields.terminal_kind, history.fields.terminal_reports_from]).toEqual([expect.stringMatching(/./), expect.stringMatching(/./)]);
+      expect(Object.keys(history.terminalKinds)).toEqual(['report', 'missing', 'maintenance']);
+    }
   });
 });
 

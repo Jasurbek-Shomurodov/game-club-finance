@@ -293,6 +293,61 @@ describe('PATCH /api/daily-cash', () => {
     });
   });
 
+  describe('Terminal from the approved reports (265)', () => {
+    const reported = { ...stored, terminal_income: 900_000, terminal_kind: 'report' };
+    const answer = (terminal_income: number, terminal_kind: string | null) => [{ id: ENTRY, terminal_income, terminal_kind }] as never;
+    const { terminalIncome: typed, ...withoutTerminal } = edit;
+    const notice = () => (mocks.sendTelegramMessage.mock.lastCall?.[0].text as string | undefined)?.replaceAll(/\s/g, ' ');
+
+    it('is not among what a correction writes, and stays as the database has it', async () => {
+      const { updateSpy } = mockUpdate({ found: reported as never, updated: answer(900_000, 'report') });
+      expect((await patch(withoutTerminal)).status).toBe(200);
+      expect(updateSpy.mock.lastCall?.[0]).not.toHaveProperty('terminal_income');
+      expect(updateSpy.mock.lastCall?.[0]).not.toHaveProperty('terminal_kind');
+      expect(notice()).toContain('Изменена выручка: 3 134 000 UZS');
+      expect(notice()).not.toContain('Терминал:');
+      // Nothing changed at all: nobody is told.
+      mocks.sendTelegramMessage.mockClear();
+      expect((await patch({ ...withoutTerminal, cashIncome: entry.cash_income })).status).toBe(200);
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+      expect(mocks.paymentDays).not.toHaveBeenCalled();
+    });
+
+    it('that is missing is said in the notice, never as 0', async () => {
+      mockUpdate({ found: { ...reported, terminal_income: 0, terminal_kind: 'missing' } as never, updated: answer(0, 'missing') });
+      expect((await patch(withoutTerminal)).status).toBe(200);
+      expect(notice()).toContain('Терминал: нет отчёта');
+    });
+
+    it('has to be there on a typed day, as before, and is written as before', async () => {
+      const { updateSpy } = mockUpdate();
+      expect((await patch(withoutTerminal)).status).toBe(400);
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect((await patch({ ...edit, terminalIncome: typed })).status).toBe(200);
+      expect(updateSpy).toHaveBeenCalledWith({
+        date: entry.date, cash_income: 2_234_000, terminal_income: 0, card_income: 0, playstation_income: 0, comment: null, updated_at: expect.any(String),
+      });
+    });
+
+    it('has its own error when the database refuses it, and one to try again when the day is held', async () => {
+      const refused = async (updateError: { message: string; code?: string; hint?: string }, found: object = reported) => {
+        mockUpdate({ updateError, found: found as never });
+        const response = await patch({ ...edit, terminalIncome: 5 });
+        return [response.status, (await response.json() as { code: string }).code];
+      };
+      for (const hint of ['terminal_from_reports', 'terminal_kind_set_by_app', 'terminal_reports_off']) {
+        expect(await refused({ message: 'refused', code: '42501', hint }), hint).toEqual([409, 'TERMINAL_REFUSED']);
+      }
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      for (const code of ['55P03', '40P01']) {
+        expect(await refused({ message: 'lock', code }), code).toEqual([409, 'BUSY']);
+        expect(await refused({ message: 'lock', code }, stored), code).toEqual([500, 'SERVER_ERROR']);
+      }
+      consoleError.mockRestore();
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+    });
+  });
+
   it('answers that the QR payments are still not counted, so the page calls that no success, and tells the group nothing', async () => {
     const before = { ...stored, qr_income: null, qr_kind: 'auto' };
     const again = async (qrIncome: number | null) => {

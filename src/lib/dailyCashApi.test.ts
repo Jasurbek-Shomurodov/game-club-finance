@@ -54,6 +54,15 @@ describe('the count of the online payments', () => {
     expect(bodies[1]).not.toHaveProperty('qrIncome');
   });
 
+  it('leaves Terminal out of a correction of a day whose Terminal comes from the reports', async () => {
+    mutate.mockImplementation(async () => new Response(null, { status: 200 }));
+    await requestDailyCashUpdate('club-1', 'entry-1', update);
+    await requestDailyCashUpdate('club-1', 'entry-1', { ...update, terminalIncome: undefined });
+    const bodies = mutate.mock.calls.slice(-2).map(([, init]) => JSON.parse((init as { body: string }).body) as Record<string, unknown>);
+    expect(bodies[0].terminalIncome).toBe(2);
+    expect(bodies[1]).not.toHaveProperty('terminalIncome');
+  });
+
   it('answers when the day\'s QR payments could not be counted by that save', async () => {
     for (const [answer, expected] of [
       [{ updated: true, qrUncounted: true }, { status: 200, code: null, qrUncounted: true }], [{ updated: true }, { status: 200, code: null }],

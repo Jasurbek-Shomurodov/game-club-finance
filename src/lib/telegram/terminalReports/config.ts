@@ -1,7 +1,7 @@
 import { TELEGRAM_REPORT_TARGET_ENV, type TelegramReportTargetKey } from '../clubChat';
 
-/** The clubs whose terminal reports are read in their own group. Algoritm's are printed slips, which need their own prompt first. */
-const TERMINAL_REPORT_TARGETS: readonly TelegramReportTargetKey[] = ['pixel'];
+/** The clubs whose terminal reports are read in their own group. From which day they are a club's Terminal is `clubs.terminal_reports_from` (265). */
+const TERMINAL_REPORT_TARGETS: readonly TelegramReportTargetKey[] = ['pixel', 'main'];
 
 /** Photos a club may send in one business day, for any dates: the free models answer only so many requests a day. */
 export const MAX_PHOTOS_A_DAY = 40;

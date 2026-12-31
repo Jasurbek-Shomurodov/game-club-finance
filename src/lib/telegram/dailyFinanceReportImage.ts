@@ -378,13 +378,14 @@ const DAY_METHOD_EXCHANGE_ROW = 26;
 /**
  * One method's day: the net as the big figure, what came in and went out (and
  * what exchanges moved, on a day with one), and its share of the takings in
- * whole percents (null on a day with none).
+ * whole percents (null on a day with none). Without an approved terminal report
+ * (265) the tile says so instead of a 0.
  */
 function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDayLine, percent: number | null, exchangeRow: boolean): string {
   const style = METHOD_STYLES[item.method];
   const left = x + 20;
   const right = x + width - 20;
-  const shareLabel = percent === null ? '—' : `${percent}%`;
+  const shareLabel = percent === null || item.missing ? '—' : `${percent}%`;
   const barWidth = width - 40 - 64;
   const exchanged = item.exchanged ?? 0;
   const barY = y + 184 + (exchangeRow ? DAY_METHOD_EXCHANGE_ROW : 0);
@@ -392,9 +393,9 @@ function dayMethodTile(x: number, y: number, width: number, item: DailyFinanceDa
   return `${card(x, y, width, height, style.fill, `${style.color}55`)}
     ${iconTile(x + 18, y + 18, 44, style.color, style.glyph)}
     <text x="${x + 74}" y="${y + 47}" font-size="16" font-weight="800" fill="${style.color}">${escapeXml(style.label)}</text>
-    ${moneyText(left, y + 106, item.net, 30, item.net < 0 ? RED : style.color)}
+    ${item.missing ? `<text x="${left}" y="${y + 106}" font-size="26" font-weight="800" fill="${RED}">нет отчёта</text>` : moneyText(left, y + 106, item.net, 30, item.net < 0 ? RED : style.color)}
     <text x="${left}" y="${y + 140}" font-size="15" fill="${MUTED}">приход</text>
-    <text x="${right}" y="${y + 140}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyIn))}</text>
+    <text x="${right}" y="${y + 140}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(item.missing ? '—' : money(item.moneyIn))}</text>
     <text x="${left}" y="${y + 166}" font-size="15" fill="${MUTED}">расход</text>
     <text x="${right}" y="${y + 166}" text-anchor="end" font-size="15" font-weight="700" fill="${TEXT}">${escapeXml(money(item.moneyOut))}</text>${exchangeRow ? `
     <text x="${left}" y="${y + 192}" font-size="15" fill="${MUTED}">обмен</text>

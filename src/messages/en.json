@@ -685,6 +685,7 @@
     "collectionMarkUnknown": "Could not check how much will be collected. You can still close the day: only that day’s money is collected.",
     "collectionMarkBarNotCounted": "Closing stock for {date} isn’t saved, so that day’s bar sales are not in this sum.",
     "collectionMarkQrNotCounted": "The QR payments of {date} could not be counted, so they are not in this sum. Count them on Daily Cash first: a closed day has to be reopened for that.",
+    "collectionMarkTerminalMissing": "{date} cannot be closed: its Terminal is missing, as no report was approved. Send a photo of the Z report to the club’s Telegram group with the caption {caption}, approve it there, then close the day.",
     "collectionUndo": "Reopen the day",
     "collectionUndoConfirm": "Reopen {date} for changes? Money collected on that day, Game Club’s and the bar’s, goes back to the admin’s kassa, except money that already paid for something or went into the reserve.",
     "collectedBy": "Closed by {name}",
@@ -1019,6 +1020,24 @@
       "uncountedCollected": "The QR payments of this day could not be counted when it was saved, so its income is without them. The day is closed: the owner has to reopen it first, then count them again.",
       "countAgain": "Count again",
       "stillUncounted": "The entry is saved, but the QR payments could not be counted this time either. Try again a little later."
+    },
+    "terminalReport": {
+      "checking": "Checking the approved terminal reports. You can save now: the app takes their amount itself.",
+      "unknown": "The terminal reports could not be read. You can save anyway: the app takes their amount itself.",
+      "retry": "Read again",
+      "preview": "From {count, plural, one {# approved report photo} other {# approved report photos}}. It cannot be typed.",
+      "previewNone": "No approved report yet. Send a photo of the Z report to the club’s Telegram group with the caption {caption} and approve it there. You can save the day before that.",
+      "fromReports": "From the approved report photos. It cannot be typed.",
+      "missing": "Terminal missing",
+      "missingAlert": "Terminal of this day is missing: no report was approved, so the income is without it and the day cannot be closed. Send a photo of the Z report to the club’s Telegram group with the caption {caption} and approve it there.",
+      "missingCollected": "Terminal of this day is missing: no report was approved, so the income is without it. The day is closed: the owner has to reopen it first. Then send a photo of the Z report to the club’s Telegram group with the caption {caption} and approve it there.",
+      "byMaintenance": "Set by maintenance. Reports do not change it.",
+      "refusedTyped": "Nothing is saved: Terminal of this day comes from the approved reports and cannot be typed. Reload the page and save again.",
+      "outdated": "Nothing is saved yet: Terminal of this day now comes from the approved report photos, and the typed amount ({amount}) is not used. Check the form and save again.",
+      "nowOff": "Nothing is saved yet: Terminal of this day is typed by hand. Enter the amount and save again.",
+      "qrOutdated": "Nothing is saved yet: the online payments of this day now have their own QR field. Check the amounts and save again.",
+      "busy": "Nothing is saved: this day is being changed by someone else right now. Try again in a few seconds.",
+      "totalWithout": "Without Terminal, which is not known yet."
     }
   },
   "closingStock": {
@@ -3464,6 +3483,7 @@
       "amount": "Amount",
       "cash_income": "Cash",
       "terminal_income": "Terminal",
+      "terminal_kind": "Terminal comes from",
       "qr_income": "QR code",
       "card_income": "Card",
       "playstation_income": "PlayStation",
@@ -3510,6 +3530,7 @@
       "enabled_payment_methods": "Payment methods",
       "internet_payment_day": "Internet payment day",
       "qr_income_from": "QR code field from",
+      "terminal_reports_from": "Terminal from reports since",
       "monthly_amount": "Monthly amount",
       "archived_at": "Archived on",
       "job_title": "Job title"
@@ -3537,7 +3558,12 @@
     "allPages": "All pages",
     "noPages": "No pages",
     "allMethods": "All methods",
-    "dayOfMonth": "Day {day} of the month"
+    "dayOfMonth": "Day {day} of the month",
+    "terminalKinds": {
+      "report": "Approved report photos",
+      "missing": "No approved report",
+      "maintenance": "Maintenance"
+    }
   },
   "googleBusiness": {
     "loadFailed": "Could not load the Google connection.",

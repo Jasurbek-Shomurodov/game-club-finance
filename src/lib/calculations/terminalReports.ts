@@ -11,6 +11,14 @@
 
 export type TerminalReportKind = 'x' | 'z';
 
+/** Where a daily cash row's Terminal comes from (265): the approved reports, none of them, or maintenance; null or absent where it is typed. */
+export interface TerminalKindRow {
+  terminal_kind?: 'report' | 'missing' | 'maintenance' | null;
+}
+
+/** A day saved without an approved report: its Terminal is not 0 but not known, and every total is without it. */
+export const isTerminalMissing = (row: TerminalKindRow): boolean => row.terminal_kind === 'missing';
+
 /** One report as it was read. A field is null when it is not clearly on the photo. */
 export interface TerminalReportReading {
   terminalNumber: string | null;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { DayTerminal } from '../repositories/dailyCash';
 import type { PaymentDayMessageRow, ServiceTotals } from '../repositories/paymentDays';
 import { addedPayments, decidePaymentDayMessage, sameTotals, type DayTotals } from './paymentDayMessage';
 
@@ -12,7 +13,7 @@ const FIRST = totals(470_000);
 const MORE = totals(500_000, 4);
 const NOTHING = [{ name: 'Click', count: 0, total: 0 }];
 const live = (services: ServiceTotals[], until = UNTIL): DayTotals => ({ services, range: { start: new Date(FROM), end: new Date(until) } });
-type Event = Partial<PaymentDayMessageRow> & Pick<PaymentDayMessageRow, 'kind'> & { live?: DayTotals; result?: 'sent' | 'failed'; };
+type Event = Partial<PaymentDayMessageRow> & Pick<PaymentDayMessageRow, 'kind'> & { live?: DayTotals; result?: 'sent' | 'failed'; saved?: DayTerminal };
 
 const count = (services = FIRST): Event => ({ kind: 'count', services, counted_from: FROM, counted_until: UNTIL });
 const save = (terminal: number, services: ServiceTotals[] | null = null, now = live(FIRST)): Event => (
@@ -24,11 +25,11 @@ const late = (services: ServiceTotals[], until = '2026-12-26T01:00:00.000Z'): Ev
 /** What the group gets for each thing that happens to one day, in order; null for silence. */
 function told(...events: Event[]): Array<string | null> {
   const history: PaymentDayMessageRow[] = [];
-  return events.map(({ live: now, result = 'sent', ...event }, index) => {
+  return events.map(({ live: now, result = 'sent', saved, ...event }, index) => {
     const row: PaymentDayMessageRow = {
       id: index, club_id: 'club', date: DAY, services: null, counted_from: null, counted_until: null, terminal: null, created_at: UNTIL, settled_at: null, outcome: null, baseline: false, ...event,
     };
-    const { text, services, baseline } = decidePaymentDayMessage(row, history, row.services ? null : now ?? null);
+    const { text, services, baseline } = decidePaymentDayMessage(row, history, row.services ? null : now ?? null, saved);
     history.push({ ...row, services, baseline: baseline && result === 'sent', settled_at: UNTIL, outcome: text === null ? 'silent' : result });
     return text;
   });
@@ -110,6 +111,31 @@ describe('what the group is told about a day\'s online payments', () => {
   it('gives the whole again when the count\'s message was refused', () => {
     expect(told({ ...count(), result: 'failed' }, save(650_000, FIRST))[1]).toBe(`${FULL}\n${TERMINAL}`);
     expect(told({ ...count(), result: 'failed' }, count())[1]).toBe(FULL);
+  });
+
+  describe('on a day whose Terminal comes from the approved reports (265)', () => {
+    const missing: DayTerminal = { terminal_kind: 'missing', amount: 0 };
+    const report: DayTerminal = { terminal_kind: 'report', amount: 650_000 };
+    const MISSING = '⚠️ Терминал: нет отчёта, отправьте фото с подписью /terminal 25.12.2026';
+
+    it('a save without a report says that Terminal is missing and compares nothing, also on a day without online payments', () => {
+      expect(told({ ...save(0), saved: missing })).toEqual([`${FULL}\n${MISSING}`]);
+      expect(told({ ...save(0, null, live(NOTHING)), saved: missing })).toEqual([`${DATE}${MISSING}`]);
+      expect(told({ ...save(0, null, live(NOTHING)), saved: { terminal_kind: null, amount: 0 } })).toEqual([null]);
+      const auto = { qr_kind: 'auto' as const, qr_income: 616_000, services: FIRST, counted_from: FROM, counted_until: UNTIL };
+      expect(told({ kind: 'save', terminal: 0, saved: missing, ...auto })[0]).toMatch(new RegExp(`QR: 616 000 UZS\\n${MISSING.replaceAll('/', '\\/')}$`));
+      expect(told({ kind: 'save', terminal: 0, saved: missing, qr_kind: 'auto', qr_income: null })[0]).toMatch(/не посчитаны[\s\S]*нет отчёта/);
+    });
+
+    it('a photo approved before that message went out is in it', () => {
+      expect(told({ ...save(0), saved: report })).toEqual([`${FULL}\n${TERMINAL}`]);
+    });
+
+    it('a later approval or cancel is left to the payments bot\'s own notice, so the group is told once', () => {
+      expect(told({ ...save(0), saved: missing }, { ...edit(650_000), saved: report }, { ...edit(0), saved: missing }).slice(1)).toEqual([null, null]);
+      // A typed one is told here as before.
+      expect(told(save(616_000), { ...edit(650_000), saved: { terminal_kind: null, amount: 650_000 } })[1]).toBe(`${MARK}${DATE}${TERMINAL}`);
+    });
   });
 
   describe('on a day whose QR amount the app counts (243)', () => {

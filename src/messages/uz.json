@@ -685,6 +685,7 @@
     "collectionMarkUnknown": "Qancha yig‘ilishini tekshirib bo‘lmadi. Kunni baribir yopish mumkin: faqat shu kunning puli yig‘iladi.",
     "collectionMarkBarNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi bu summaga kirmaydi.",
     "collectionMarkQrNotCounted": "{date} kunining QR to‘lovlarini hisoblab bo‘lmadi, shuning uchun ular bu summaga kirmaydi. Avval ularni «Kunlik kassa»da hisoblang: yopilgan kunni buning uchun qayta ochish kerak bo‘ladi.",
+    "collectionMarkTerminalMissing": "{date} kunini yopib bo‘lmaydi: terminal ko‘rsatilmagan, birorta hisobot tasdiqlanmagan. Z-hisobot suratini klubning Telegram guruhiga {caption} izohi bilan yuboring, o‘sha yerda tasdiqlang va kunni yoping.",
     "collectionUndo": "Kunni qayta ochish",
     "collectionUndoConfirm": "{date} o‘zgartirish uchun qayta ochilsinmi? O‘sha kuni yig‘ilgan klub va bar puli admin kassasiga qaytadi, allaqachon sarflangan yoki jamg‘armaga o‘tkazilgan puldan tashqari.",
     "collectedBy": "Yopdi: {name}",
@@ -1019,6 +1020,24 @@
       "uncountedCollected": "Bu kunning QR to‘lovlarini saqlashda hisoblab bo‘lmadi, daromad ularsiz ko‘rsatilgan. Kun yopilgan: avval egasi uni qayta ochishi, keyin hisoblashi kerak.",
       "countAgain": "Qayta hisoblash",
       "stillUncounted": "Yozuv saqlandi, lekin QR to‘lovlarni bu safar ham hisoblab bo‘lmadi. Birozdan keyin yana urinib ko‘ring."
+    },
+    "terminalReport": {
+      "checking": "Tasdiqlangan terminal hisobotlari tekshirilmoqda. Hozir ham saqlash mumkin: ilova ularning summasini o‘zi oladi.",
+      "unknown": "Terminal hisobotlarini o‘qib bo‘lmadi. Baribir saqlash mumkin: ilova ularning summasini o‘zi oladi.",
+      "retry": "Qayta o‘qish",
+      "preview": "{count} ta tasdiqlangan hisobot suratidan. Qo‘lda kiritilmaydi.",
+      "previewNone": "Hali tasdiqlangan hisobot yo‘q. Z-hisobot suratini klubning Telegram guruhiga {caption} izohi bilan yuboring va o‘sha yerda tasdiqlang. Kunni undan oldin ham saqlash mumkin.",
+      "fromReports": "Tasdiqlangan hisobot suratlaridan. Qo‘lda kiritilmaydi.",
+      "missing": "Terminal hisoboti yo‘q",
+      "missingAlert": "Bu kunning terminali ko‘rsatilmagan: birorta hisobot tasdiqlanmagan, shuning uchun daromad usiz va kunni yopib bo‘lmaydi. Z-hisobot suratini klubning Telegram guruhiga {caption} izohi bilan yuboring va o‘sha yerda tasdiqlang.",
+      "missingCollected": "Bu kunning terminali ko‘rsatilmagan: birorta hisobot tasdiqlanmagan, shuning uchun daromad usiz. Kun yopilgan: avval egasi uni qayta ochishi kerak. Keyin Z-hisobot suratini klubning Telegram guruhiga {caption} izohi bilan yuboring va o‘sha yerda tasdiqlang.",
+      "byMaintenance": "Texnik xizmat vaqtida yozilgan. Hisobotlar bu summani o‘zgartirmaydi.",
+      "refusedTyped": "Hech narsa saqlanmadi: bu kunning terminali tasdiqlangan hisobotlardan olinadi, uni qo‘lda kiritib bo‘lmaydi. Sahifani yangilab, qayta saqlang.",
+      "outdated": "Hali hech narsa saqlanmadi: bu kunning terminali endi tasdiqlangan hisobot suratlaridan olinadi, yozilgan summa ({amount}) ishlatilmaydi. Shaklni tekshirib, qayta saqlang.",
+      "nowOff": "Hali hech narsa saqlanmadi: bu kunning terminali qo‘lda kiritiladi. Summani yozib, qayta saqlang.",
+      "qrOutdated": "Hali hech narsa saqlanmadi: bu kunning onlayn to‘lovlari uchun endi alohida QR maydoni bor. Summalarni tekshirib, qayta saqlang.",
+      "busy": "Hech narsa saqlanmadi: bu kunni hozir boshqa birov o‘zgartirmoqda. Bir necha soniyadan keyin qayta urinib ko‘ring.",
+      "totalWithout": "Terminalsiz: uning summasi hozircha noma’lum."
     }
   },
   "closingStock": {
@@ -3464,6 +3483,7 @@
       "amount": "Summa",
       "cash_income": "Naqd",
       "terminal_income": "Terminal",
+      "terminal_kind": "Terminal qayerdan olingan",
       "qr_income": "QR-kod",
       "card_income": "Karta",
       "playstation_income": "PlayStation",
@@ -3510,6 +3530,7 @@
       "enabled_payment_methods": "To'lov usullari",
       "internet_payment_day": "Internet to'lov kuni",
       "qr_income_from": "QR-kod maydoni shu kundan",
+      "terminal_reports_from": "Terminal hisobotlardan, boshlanishi",
       "monthly_amount": "Oylik summa",
       "archived_at": "Arxivlangan sana",
       "job_title": "Lavozim"
@@ -3537,7 +3558,12 @@
     "allPages": "Barcha bo'limlar",
     "noPages": "Bo'limlar yo'q",
     "allMethods": "Barcha usullar",
-    "dayOfMonth": "Oyning {day}-kuni"
+    "dayOfMonth": "Oyning {day}-kuni",
+    "terminalKinds": {
+      "report": "Tasdiqlangan hisobot suratlari",
+      "missing": "Tasdiqlangan hisobot yo‘q",
+      "maintenance": "Texnik xizmat"
+    }
   },
   "googleBusiness": {
     "loadFailed": "Google ulanishini yuklab bo‘lmadi.",

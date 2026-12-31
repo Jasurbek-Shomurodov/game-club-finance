@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { shiftPaymentDate } from '../calculations/paymentDays';
 import { fetchClubBusinessDayStartHour } from '../repositories/clubs';
-import { fetchDailyCashEntryDates } from '../repositories/dailyCash';
+import { fetchDailyCashEntryDates, fetchDayTerminal } from '../repositories/dailyCash';
 import { fetchPaymentDayMessages, type PaymentDayMessageRow } from '../repositories/paymentDays';
 import { createServiceClient } from '../supabase/service';
 import { loadOnlinePaymentsUntil, loadServiceTotalsBetween, serviceTotals } from '../usecases/onlinePayments';
@@ -88,7 +88,10 @@ export async function deliverPaymentDayMessages(db: SupabaseClient, clubId: stri
       let decision;
       try {
         const history = (await fetchPaymentDayMessages(db, clubId, row.date, row.date)).filter((item) => item.settled_at !== null);
-        decision = decidePaymentDayMessage(row, history, row.services ? null : await liveTotals(db, row, history, new Date(now())));
+        decision = decidePaymentDayMessage(
+          row, history, row.services ? null : await liveTotals(db, row, history, new Date(now())),
+          row.kind === 'save' || row.kind === 'edit' ? await fetchDayTerminal(db, clubId, row.date) : null,
+        );
       } catch (readError) {
         // Nothing was sent: it waits for the next call, and so do the ones after it.
         console.error('[telegram/payment-day] not read', { clubId, id: row.id, error: errorMessage(readError) });

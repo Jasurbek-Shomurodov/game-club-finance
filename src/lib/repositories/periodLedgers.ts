@@ -252,7 +252,7 @@ export async function fetchReportWindowLedgers(
       return query as never;
     });
   const [cash, stock, purchases, expenses, debtPayments] = await Promise.all([
-    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind', ['date'], incomeFrom),
+    windowed<DailyCashRow>('daily_cash_entries', 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,terminal_kind', ['date'], incomeFrom),
     // (club_id, date, product_id) is unique, so the ordering pages stably.
     // With each row's charge credit (228), read again without it on a database before that.
     windowed<StockCountRow & InventorySnapshotRow>(

@@ -32,6 +32,7 @@ const ERRORS = {
   INVALID_REQUEST: 400,
   FORBIDDEN: 403,
   RESERVE_ALREADY_USED: 409,
+  TERMINAL_MISSING: 409,
   SERVER_ERROR: 500,
 } as const;
 
@@ -53,6 +54,8 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
   // Undoing a collection whose reserve money was already spent or returned (137). Since 148 closing a
   // day never deposits into the reserve, so only a database from before 148 still answers this.
   if (error.hint === 'reserve_already_used') return errorResponse('RESERVE_ALREADY_USED');
+  // The day's Terminal waits for an approved report (265).
+  if (error.hint === 'terminal_missing') return errorResponse('TERMINAL_MISSING');
   if (error.code === '22007') return errorResponse('INVALID_REQUEST');
   console.error('[collections] rpc failed', { ...context, code: error.code, error: error.message });
   return errorResponse('SERVER_ERROR');

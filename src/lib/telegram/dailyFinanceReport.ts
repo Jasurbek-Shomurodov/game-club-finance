@@ -1,6 +1,7 @@
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 import { formatCurrency, formatDateOnly, formatDateShort, formatDollars } from '../formatters';
+import { terminalPhotoCaption } from '../terminalField';
 import { calculateGameClubMoneyLeftByPaymentMethod, sumGameClubRows } from '../calculations/dashboardMetrics';
 import type {
   DailyCashRow,
@@ -46,6 +47,8 @@ export interface DailyFinanceReportInput {
   qrIncome?: number;
   /** The day's QR payments could not be counted at its save: every figure of it is without them. */
   qrUncounted?: true;
+  /** The report date, when no report of its card terminal was approved (265): every figure of the day is without Terminal. */
+  terminalMissingDate?: string;
   barSales: number;
   /** The day's saved bar cost: already less what shortages charged to staff took off it (228). */
   barCost: number;
@@ -188,6 +191,8 @@ export const DAY_METHOD_LABELS: Record<DailyFinanceDayMethodKey, string> = {
 /** A line of the report's "Оплаты за день": a method, or the QR payments beside the one that holds them. */
 export interface DailyFinanceDayLine extends PaymentMethodDayFlow {
   method: ShownMethod;
+  /** Terminal of a day without an approved report: what came in is not known, never 0. */
+  missing?: true;
 }
 
 const DAY_LINE_LABELS: Record<ShownMethod, string> = { ...DAY_METHOD_LABELS, qr: 'QR-код' };
@@ -221,18 +226,21 @@ export function selectDayPaymentMethods(
  * The same day as the report's day section lists it: on a day with a QR amount,
  * 0 too, QR has its own line right after the method that holds its money, which
  * is without it (and is left out when the club does not use it and it had nothing else).
+ * A Terminal without an approved report (265) is always listed, and marked.
  */
 export function selectReportDayMethods(
   flows: Record<DailyFinanceDayMethodKey, PaymentMethodDayFlow>,
   enabled: readonly EntryPaymentMethod[],
   qrIncome?: number,
+  isTerminalMissing = false,
 ): DailyFinanceDayLine[] {
   if (!DAY_METHOD_ORDER.some((method) => movedMoney(flows[method]))) return [];
   return DAY_METHOD_ORDER.flatMap((method): DailyFinanceDayLine[] => {
     const split = method === QR_MONEY_METHOD && qrIncome !== undefined ? splitQrFlow(flows[method], qrIncome) : null;
     const own = split?.own ?? flows[method];
     return [
-      ...(isDayMethodShown(method, own, enabled) ? [{ method, ...own }] : []),
+      ...(method === 'terminal' && isTerminalMissing ? [{ method, ...own, missing: true as const }]
+        : isDayMethodShown(method, own, enabled) ? [{ method, ...own }] : []),
       ...(split ? [{ method: 'qr' as const, ...split.qr }] : []),
     ];
   });
@@ -564,7 +572,7 @@ function dayMethodLines(methods: DailyFinanceDayLine[] | undefined): string[] {
   return [
     '',
     '💳 Оплаты за день (клуб, без бара):',
-    ...methods.map((item) => `  • ${DAY_LINE_LABELS[item.method]}: ${money(item.net)} (приход ${money(item.moneyIn)}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
+    ...methods.map((item) => `  • ${DAY_LINE_LABELS[item.method]}: ${item.missing ? 'нет отчёта (' : `${money(item.net)} (приход ${money(item.moneyIn)}, `}расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
   ];
 }
 
@@ -962,6 +970,11 @@ const qrUncountedLine = (input: DailyFinanceReportInput) => (input.qrUncounted
   ? ['⚠️ QR-оплаты за день не посчитаны, доход без них. Откройте день в кассе и нажмите «Посчитать ещё раз»']
   : []);
 
+/** The same of a day without an approved report of the card terminal, with what to send. */
+const terminalMissingLine = ({ terminalMissingDate: date }: DailyFinanceReportInput) => (date
+  ? [`⚠️ Терминал: нет отчёта за день, доход без него. Отправьте фото с подписью ${terminalPhotoCaption(date)}`]
+  : []);
+
 export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput): string {
   return [
     '📊 Ежедневный финансовый отчёт',
@@ -989,6 +1002,7 @@ export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput):
     `📦 Закупки склада: ${money(input.stockPurchases)}`,
     ...dayMethodLines(input.dayByMethod),
     ...qrUncountedLine(input),
+    ...terminalMissingLine(input),
     ...onlinePaymentsLines(input.onlinePayments),
     '',
     `🗓 Доход клуба с начала месяца: ${money(input.monthToDateRevenue)}`,
@@ -1071,7 +1085,7 @@ function moneyWhereaboutsLines(value: MoneyWhereabouts | undefined): string[] {
  * the online payments leave room for them too.
  */
 export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReportInput, last: string[] = []): string {
-  return captionWithOnlinePayments([...qrUncountedLine(input), ...moneyWhereaboutsLines(input.moneyWhereabouts)], [
+  return captionWithOnlinePayments([...qrUncountedLine(input), ...terminalMissingLine(input), ...moneyWhereaboutsLines(input.moneyWhereabouts)], [
     ...uncollectedDayLines(input.uncollectedDays),
     ...(input.monthMoney
       ? [`📈 Инвестировано за месяц: ${money(input.monthMoney.invested.gameClub + input.monthMoney.invested.bar)}`]

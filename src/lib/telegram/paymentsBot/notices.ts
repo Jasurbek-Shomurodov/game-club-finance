@@ -48,8 +48,8 @@ export async function answerInPrivate(telegramUserId: number, text: string, dead
 }
 
 /**
- * The answer to a `/payments` or to a terminal report's photo in a group, below the message: the only text the bot
- * ever writes in one. The id of the bot's message, null when it was not sent. Never throws.
+ * The answer to a `/payments` or to a terminal report's photo in a group, below the message, or the notice below that
+ * photo that its press changed a saved day: the only texts the bot ever writes in one. The id of the bot's message, null when it was not sent. Never throws.
  */
 export async function replyInGroup(
   { chatId, messageId }: Pick<GroupPaymentsCommand, 'chatId' | 'messageId'>, text: string, deadlineAt: number, keyboard?: OwnerBotKeyboard,
@@ -91,10 +91,10 @@ export async function answerPress({ callbackId }: Pick<TerminalDecision, 'callba
   }
 }
 
-/** The bot's own message in a group with this text and without its buttons. Never throws: what was decided is already saved. */
-export async function redrawInGroup({ chatId, messageId }: Pick<TerminalDecision, 'chatId' | 'messageId'>, text: string, deadlineAt: number): Promise<void> {
+/** The bot's own message in a group with this text and these buttons, or none. Never throws: what was decided is already saved. */
+export async function redrawInGroup({ chatId, messageId }: Pick<TerminalDecision, 'chatId' | 'messageId'>, text: string, deadlineAt: number, keyboard: OwnerBotKeyboard | null = null): Promise<void> {
   try {
-    await editOwnerBotMessage({ botToken: paymentsBotToken(), chatId, messageId, text, keyboard: null, timeoutMs: callTimeoutMs(deadlineAt) });
+    await editOwnerBotMessage({ botToken: paymentsBotToken(), chatId, messageId, text, keyboard, timeoutMs: callTimeoutMs(deadlineAt) });
   } catch (error) {
     console.warn('[telegram/payments-bot] message not redrawn:', describe(error));
   }

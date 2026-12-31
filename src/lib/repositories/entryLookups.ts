@@ -19,7 +19,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export function lookupDailyCashEntryIncomes(supabase: SupabaseClient, clubId: string, entryId: string) {
   return supabase
     .from('daily_cash_entries')
-    .select('date, cash_income, terminal_income, card_income, playstation_income, qr_income, qr_kind')
+    .select('date, cash_income, terminal_income, card_income, playstation_income, qr_income, qr_kind, terminal_kind')
     .eq('club_id', clubId)
     .eq('id', entryId)
     .maybeSingle();
@@ -29,7 +29,7 @@ export function lookupDailyCashEntryIncomes(supabase: SupabaseClient, clubId: st
 export function lookupDailyCashEntryWithComment(supabase: SupabaseClient, clubId: string, entryId: string) {
   return supabase
     .from('daily_cash_entries')
-    .select('date, cash_income, terminal_income, card_income, playstation_income, qr_income, qr_kind, comment')
+    .select('date, cash_income, terminal_income, card_income, playstation_income, qr_income, qr_kind, terminal_kind, comment')
     .eq('club_id', clubId)
     .eq('id', entryId)
     .maybeSingle();

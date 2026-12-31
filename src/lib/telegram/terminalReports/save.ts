@@ -97,11 +97,18 @@ export async function saveReplyId(db: SupabaseClient, clubId: string, photoId: s
 }
 
 /**
- * What came of approving a photo: `already_decided` when somebody was first,
+ * What came of approving a photo. Approved: `approved` while Terminal of its date
+ * is typed; `approved_filled`, the saved day has it now; `approved_waiting`, the
+ * day's first save takes it; `approved_kept`, the saved amount is not the
+ * reports'. Not approved: `already_decided` when somebody was first,
  * `already_counted` when another photo's approval has one of its reports,
- * `unknown` when this chat has no such photo to decide.
+ * `needs_reread` when it left one to a photo that was taken back since,
+ * `day_collected` when the day is closed, `unknown` when this chat has no such
+ * photo to decide.
  */
-export type ApprovalResult = 'approved' | 'already_decided' | 'already_counted' | 'unknown';
+export type ApprovalResult =
+  | 'approved' | 'approved_filled' | 'approved_waiting' | 'approved_kept'
+  | 'already_decided' | 'already_counted' | 'needs_reread' | 'day_collected' | 'unknown';
 
 /**
  * Approves a photo that waits for it. The database checks and approves in one
@@ -114,6 +121,25 @@ export async function approvePhoto(db: SupabaseClient, { photoId, chatId, telegr
   });
   if (error) throw error;
   return data as ApprovalResult;
+}
+
+/**
+ * What came of taking an approved photo back (265). `_changed`: the saved day has
+ * less now, or is missing; `_others`: photos of that date that left a report to it
+ * went with it. The rest changed nothing: `money_spent` when Terminal would go
+ * below what was already spent or collected of it.
+ */
+export type WithdrawalResult =
+  | 'withdrawn' | 'withdrawn_changed' | 'withdrawn_others' | 'withdrawn_others_changed'
+  | 'not_approved' | 'day_collected' | 'money_spent' | 'unknown';
+
+/** Takes an approved photo back, for anyone in its group. */
+export async function withdrawPhoto(db: SupabaseClient, { photoId, chatId, telegramUserId, personName }: TerminalDecision): Promise<WithdrawalResult> {
+  const { data, error } = await db.rpc('terminal_report_withdraw_photo', {
+    p_photo_id: photoId, p_chat_id: chatId, p_user_id: telegramUserId, p_name: personName,
+  });
+  if (error) throw error;
+  return data as WithdrawalResult;
 }
 
 /** Denies a photo that waits for a decision; false when somebody decided it first. */

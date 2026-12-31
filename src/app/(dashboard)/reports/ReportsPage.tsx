@@ -105,6 +105,7 @@ import { NO_MONEY_WHEREABOUTS_READS, readMoneyWhereabouts } from '@/lib/usecases
 import { buildPeriodMoneyWhereabouts, periodCollectedMoney } from '@/lib/calculations/moneyWhereaboutsView';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { requestDayClose, requestDayReopen } from '@/lib/collectionsApi';
+import { terminalPhotoCaption } from '@/lib/terminalField';
 import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
 import { closeoutDayCounts, closeoutDayShown, isMoneyDay } from '@/lib/calculations/closeoutDays';
 import { announceActivity } from '@/lib/activityNotices';
@@ -1122,10 +1123,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         }
         return;
       }
-      const { status, taken, collectFailed, barCollectFailed } = await requestDayClose(clubId, date);
+      const { status, taken, collectFailed, barCollectFailed, terminalMissing } = await requestDayClose(clubId, date);
       if (currentClubId.current !== clubId) return;
       if (status !== 200) {
-        setActionError(status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
+        setActionError(terminalMissing ? t('collectionMarkTerminalMissing', { date: formatDateOnly(date, locale), caption: terminalPhotoCaption(date) })
+          : status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
         return;
       }
       showToast(hasMethodSums(taken)

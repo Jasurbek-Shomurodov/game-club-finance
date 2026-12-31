@@ -497,6 +497,16 @@ describe('payments of the day section', () => {
     { method: 'playstation' as const, moneyIn: 100_000, moneyOut: 300_000, net: -200_000 },
   ];
 
+  it('draws a Terminal without an approved report as missing, not as 0 (265)', () => {
+    const terminal = { method: 'terminal' as const, moneyIn: 0, moneyOut: 200_000, net: -200_000 };
+    const tile = (item: typeof terminal & { missing?: true }) => {
+      const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: [{ method: 'cash', moneyIn: 5, moneyOut: 0, net: 5 }, item] });
+      return svg.slice(svg.indexOf('>ТЕРМИНАЛ<'));
+    };
+    expect(tile({ ...terminal, missing: true })).toMatch(/^>ТЕРМИНАЛ<[\s\S]*?>нет отчёта<[\s\S]*?>приход<[\s\S]*?>—<[\s\S]*?>расход<[\s\S]*?200\D000/);
+    expect(tile(terminal)).not.toContain('нет отчёта');
+  });
+
   it('draws QR on a tile of its own after Terminal, and the percents add up to 100 (243)', () => {
     // Square, 26 December 2026.
     const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: [

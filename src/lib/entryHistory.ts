@@ -95,7 +95,7 @@ const WATCHED_FIELDS: Partial<Record<AuditedTable, readonly string[]>> = {
   daily_stock_counts: ['closing_stock', 'adjustment_quantity', 'adjustment_reason'],
   promotions: ['name', 'product_id', 'free_quantity', 'min_spend', 'starts_on', 'ends_on', 'is_active'],
   club_memberships: ['role', 'feature_access'],
-  clubs: ['name', 'address', 'business_day_start_hour', 'enabled_payment_methods', 'internet_payment_day', 'qr_income_from'],
+  clubs: ['name', 'address', 'business_day_start_hour', 'enabled_payment_methods', 'internet_payment_day', 'qr_income_from', 'terminal_reports_from'],
   expense_presets: ['name', 'category', 'payment_source', 'payment_method', 'monthly_amount', 'archived_at'],
   salary_employees: ['name', 'job_title'],
   salary_entries: ['payment_method', 'payment_source'],
@@ -106,11 +106,13 @@ const UNSET_WHEN_FALSE = new Set(['is_deleted']);
 
 export type AuditFieldKind =
   | 'money' | 'unitMoney' | 'quantity' | 'date' | 'dateTime' | 'month' | 'method' | 'methods' | 'source' | 'category'
-  | 'product' | 'entryKind' | 'yesNo' | 'role' | 'pages' | 'hour' | 'dayOfMonth' | 'stockAdjustment' | 'shortageReason' | 'text';
+  | 'product' | 'entryKind' | 'yesNo' | 'role' | 'pages' | 'hour' | 'dayOfMonth' | 'stockAdjustment' | 'shortageReason' | 'terminalKind' | 'text';
 
 const FIELD_KINDS: Record<string, AuditFieldKind> = {
   cash_income: 'money',
   terminal_income: 'money',
+  // Where the day's Terminal comes from (265): beside its amount, as one without a report is not 0.
+  terminal_kind: 'terminalKind',
   qr_income: 'money',
   card_income: 'money',
   playstation_income: 'money',
@@ -162,8 +164,9 @@ const FIELD_KINDS: Record<string, AuditFieldKind> = {
   pages_closed: 'pages',
   business_day_start_hour: 'hour',
   internet_payment_day: 'dayOfMonth',
-  // Set by maintenance only (243).
+  // Set by maintenance only (243, 265).
   qr_income_from: 'date',
+  terminal_reports_from: 'date',
   adjustment: 'stockAdjustment',
 };
 

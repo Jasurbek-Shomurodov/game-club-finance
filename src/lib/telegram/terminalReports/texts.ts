@@ -1,8 +1,13 @@
 import type { PhotoReportAmount } from '@/lib/calculations/terminalReports';
+import type { DayTerminal } from '@/lib/repositories/dailyCash';
+import type { TerminalChange } from '@/lib/repositories/terminalReports';
 import { formatCurrency, formatDateDigits } from '@/lib/formatters';
+import { isTerminalMissing } from '@/lib/calculations/terminalReports';
+import { terminalPhotoCaption } from '@/lib/terminalField';
 import { lines } from '../messageParts';
 import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
 import { MAX_DAYS_BACK, MAX_PHOTOS_A_DAY } from './config';
+import type { PhotoUnsureReason } from './save';
 
 /**
  * What the payments bot says about a terminal report's photo, in the club's
@@ -11,7 +16,7 @@ import { MAX_DAYS_BACK, MAX_PHOTOS_A_DAY } from './config';
  */
 
 const sums = (value: number) => `${formatCurrency(value)} сум`;
-const caption = (date: string) => `/terminal ${formatDateDigits(date)}`;
+const sameCaption = (businessDate: string) => `✏️ Подпись та же: ${terminalPhotoCaption(businessDate)}`;
 
 const headingText = (businessDate: string, amount: number) => `💳 Терминал за ${formatDateDigits(businessDate)}: ${sums(amount)}`;
 const countedLine = (reportNumber: number, businessDate: string) => (
@@ -43,6 +48,11 @@ export function decisionKeyboard(photoId: string): OwnerBotKeyboard {
   };
 }
 
+/** ↩️ under an approved photo's text; anyone in the group may press it. */
+export function cancelKeyboard(photoId: string): OwnerBotKeyboard {
+  return { inline_keyboard: [[{ text: '↩️ Отменить', callback_data: `tr:w:${photoId}` }]] };
+}
+
 /** Every report on the photo was counted before, so there is no amount to ask about. */
 export function nothingNewText(reports: readonly PhotoReportAmount[], dropped: readonly number[]): string {
   return lines(
@@ -52,13 +62,21 @@ export function nothingNewText(reports: readonly PhotoReportAmount[], dropped: r
   );
 }
 
-export function unsureText(businessDate: string): string {
-  return lines(
-    '⚠️ Не удалось уверенно прочитать отчёт, сумма не записана.',
-    '📷 Сфотографируйте весь экран ещё раз: резко и без бликов.',
-    '🧾 Нужен экран со списком Z-отчётов, где у отчёта видны продажи наличными и безналичными.',
-    `✏️ Подпись та же: ${caption(businessDate)}`,
-  );
+/** Why the photo has no amount, and what to send instead. The reasons with a text of their own are not among them. */
+export type AskAgainReason = Exclude<PhotoUnsureReason, 'not_finished' | 'shift_open' | 'already_counted' | 'too_many'>;
+
+const ASK_AGAIN: Readonly<Record<AskAgainReason, readonly [what: string, fix: string]>> = {
+  no_report: ['На фото не видно отчёта терминала', 'Отправьте новое фото: весь отчёт целиком, экран или чек.'],
+  readings_differ: ['Цифры на фото читаются неуверенно', 'Отправьте новое фото: ближе, резко и без бликов.'],
+  not_confirmed: ['Виден не весь отчёт или его номер', 'Отправьте новое фото: чтобы у каждого отчёта был виден номер и все суммы.'],
+  no_amount: ['На фото не видно, сколько оплатили безналичными', 'Отправьте новое фото: список Z-отчётов, где видны продажи наличными и безналичными.'],
+  no_file: ['Telegram не отдал фото', 'Отправьте его ещё раз, как фото, а не файлом.'],
+  no_answer: ['Сейчас не получилось прочитать фото', 'Отправьте его ещё раз через пару минут.'],
+};
+
+export function unsureText(businessDate: string, reason: AskAgainReason): string {
+  const [what, fix] = ASK_AGAIN[reason];
+  return lines(`⚠️ ${what}, сумма не записана.`, `📷 ${fix}`, sameCaption(businessDate));
 }
 
 /** An X report, or one whose closing time is not on the photo: its figures may still grow, so it is not counted. */
@@ -67,14 +85,14 @@ export function shiftOpenText(businessDate: string, reportNumbers: readonly numb
     ...reportNumbers.map((number) => `🔓 Отчёт № ${number}: смена ещё открыта или не видно время закрытия.`),
     '⚠️ Сумма не записана.',
     '🧾 Закройте смену на терминале (Z-отчёт) и отправьте фото ещё раз.',
-    `✏️ Подпись та же: ${caption(businessDate)}`,
+    sameCaption(businessDate),
   );
 }
 
 export function dateHelpText(today: string): string {
   return lines(
     '❓ Не понял дату, фото не читал.',
-    `✏️ Подпишите фото так: ${caption(today)}`,
+    `✏️ Подпишите фото так: ${terminalPhotoCaption(today)}`,
     `📅 Дата не позже сегодняшней и не раньше чем ${MAX_DAYS_BACK} дней назад. Без даты считаю за сегодня.`,
   );
 }
@@ -88,24 +106,77 @@ export const soonText = () => '⏳ Отчёты терминала в этой �
 /** Not the photo's fault: the models are not set up, or the database failed. */
 export const failedText = () => '⚠️ Сейчас не получается прочитать фото. Отправьте его ещё раз чуть позже.';
 
-type Decided = 'approved' | 'denied';
+/** What an approval did to the saved day; nothing is said while Terminal of the date is typed. */
+export const DAY_LINES = {
+  filled: (businessDate: string, amount: number) => `📥 В кассу за ${formatDateDigits(businessDate)} записано: Терминал ${sums(amount)}`,
+  /** The day is saved with it, but its amount could not be read just now. */
+  filledUnread: (businessDate: string) => `📥 Записано в кассу за ${formatDateDigits(businessDate)}`,
+  waiting: () => '📝 Сумма попадёт в кассу при сохранении дня',
+  kept: () => '🛠 Терминал за этот день записан вручную, сумма не изменена',
+};
 
-/** The bot's message once somebody pressed a button: `shown` as it was, or its heading when Telegram did not send it, and who decided. */
-export function decidedText(shown: string | null, photo: { businessDate: string; cardAmount: number | null }, status: Decided, name: string): string {
+/** What a saved day of the reports has since a photo was taken back; null for a day without them. */
+export function dayAfterCancelLine(businessDate: string, day: DayTerminal | null): string | null {
+  if (day?.terminal_kind === 'report') return `📥 Терминал за ${formatDateDigits(businessDate)} теперь: ${sums(day.amount)}`;
+  return day && isTerminalMissing(day) ? `⚠️ Терминал за ${formatDateDigits(businessDate)}: нет отчёта, отправьте фото` : null;
+}
+
+/** Photos of the date that had left a report to the cancelled one went with it. */
+export const sendAgainLine = (reportNumbers: readonly number[]) => (
+  `📷 С ним отменены другие фото этого дня. Отправьте ещё раз отчёты: ${reportNumbers.map((number) => `№ ${number}`).join(', ')}`
+);
+
+/** What became of a photo, for the bot's message under it. */
+export interface PhotoFate {
+  status: 'approved' | 'denied';
+  /** Who approved or denied it. */
+  name: string;
+  /** Lines about the day, between who approved and who cancelled. */
+  day?: ReadonlyArray<string | null>;
+  /** Who took it back. */
+  cancelledBy?: string;
+}
+
+const APPROVED = '✅ Подтвердил(а): ';
+/** The lines the bot added to its message itself: they are written anew, not kept. */
+const FATE_LINES = [APPROVED, '📥', '📝', '🛠'];
+
+/** The bot's message once somebody pressed a button: `shown` as it was, or its heading when Telegram did not send it, then what became of the photo. */
+export function decidedText(shown: string | null, photo: { businessDate: string; cardAmount: number | null }, { status, name, day = [], cancelledBy }: PhotoFate): string {
   return lines(
-    shown ?? headingText(photo.businessDate, photo.cardAmount ?? 0),
-    status === 'approved' ? `✅ Подтвердил(а): ${name}` : `❌ Отклонено: ${name}. Отправьте новое фото.`,
+    ...(shown?.split('\n').filter((line) => !FATE_LINES.some((start) => line.startsWith(start))) ?? [headingText(photo.businessDate, photo.cardAmount ?? 0)]),
+    status === 'approved' ? `${APPROVED}${name}` : `❌ Отклонено: ${name}. Отправьте новое фото.`,
+    ...day,
+    cancelledBy !== undefined && `↩️ Отменил(а): ${cancelledBy}`,
+  );
+}
+
+/** The group's notice of a saved day whose Terminal is another one now: an edited message tells nobody. Without the amounts (null) when they could not be read. */
+export function terminalChangedText(businessDate: string, change: TerminalChange | null, name: string, sendAgain: string | null): string {
+  const said = (day: DayTerminal) => (isTerminalMissing(day) ? 'нет отчёта' : sums(day.amount));
+  return lines(
+    `💳 Терминал за ${formatDateDigits(businessDate)} изменён`,
+    change && `↔️ Было: ${said(change.before)}, стало: ${said(change.after)}`,
+    `👤 ${name}`,
+    sendAgain,
   );
 }
 
 /** To the person who pressed, at most 200 characters. */
 export const PRESS_TEXTS = {
-  saved: (status: Decided) => (status === 'approved' ? '✅ Подтверждено' : '❌ Отклонено. Отправьте новое фото.'),
-  decidedBefore: (status: Decided, name: string) => (status === 'approved' ? `✅ Уже подтверждено: ${name}` : `❌ Уже отклонено: ${name}`),
+  saved: (decision: 'approved' | 'denied' | 'withdrawn') => (
+    { approved: '✅ Подтверждено', denied: '❌ Отклонено. Отправьте новое фото.', withdrawn: '↩️ Отменено' }[decision]
+  ),
+  decidedBefore: (decision: 'approved' | 'denied' | 'withdrawn', name: string) => (
+    `${{ approved: '✅ Уже подтверждено', denied: '❌ Уже отклонено', withdrawn: '↩️ Уже отменено' }[decision]}: ${name}`
+  ),
   notAllowed: () => '🔒 Нажать может тот, кто отправил фото, или администратор группы.',
   countedMeanwhile: (counted: { reportNumber: number; businessDate: string } | null) => (counted
     ? `♻️ Отчёт № ${counted.reportNumber} уже подтверждён по другому фото за ${formatDateDigits(counted.businessDate)}. Нажмите «Неверно».`
     : '♻️ Отчёт с этого фото уже подтверждён по другому фото. Нажмите «Неверно».'),
+  needsReread: () => '♻️ Один из отчётов был посчитан по другому фото, а его отменили. Нажмите «Неверно» и отправьте это фото ещё раз.',
+  dayCollected: () => '🔒 День закрыт. Владелец должен открыть его, затем нажмите ещё раз.',
+  moneySpent: () => '⛔ Деньги терминала за этот день уже потрачены или собраны, отменить нельзя.',
   unknown: () => '❓ Этого фото больше нет, отправьте новое.',
   failed: () => '⚠️ Не получилось, нажмите ещё раз.',
 };

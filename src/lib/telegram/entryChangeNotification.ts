@@ -1,5 +1,6 @@
 import { formatCurrency } from '../formatters';
 import type { ExchangeMethod } from '../calculations/moneyExchanges';
+import { isTerminalMissing, type TerminalKindRow } from '../calculations/terminalReports';
 import { isQrUncounted, qrIncomeOf, type QrIncomeRow, type ShownMethod } from '../calculations/qrMoney';
 import type { CollectedDayMoney } from '../usecases/dayCollected';
 import { targetChatId } from './clubChat';
@@ -94,7 +95,7 @@ export function buildExchangeDeletedNotice(exchange: ExchangeNoticeRow, deletedB
   );
 }
 
-export interface IncomeNoticeRow extends QrIncomeRow {
+export interface IncomeNoticeRow extends QrIncomeRow, TerminalKindRow {
   date: string;
   cash_income: number | null;
   terminal_income: number | null;
@@ -113,6 +114,7 @@ const incomeTotal = (entry: IncomeNoticeRow) => incomeParts(entry).reduce((total
 const incomeDetails = (entry: IncomeNoticeRow) => details(
   ...incomeParts(entry).filter(([, amount]) => amount !== 0).map(([label, amount]) => `${label} ${formatCurrency(amount)}`),
   // Its total is without them: a missing amount is said, never left to read as 0.
+  isTerminalMissing(entry) && 'Терминал: нет отчёта',
   isQrUncounted(entry) && 'QR не посчитано',
   noticeDate(entry.date),
 );
@@ -128,6 +130,9 @@ export function buildIncomeDeletedNotice(entry: IncomeNoticeRow, deletedBy: stri
 /** The QR amount as a change says it: one the app could not count yet is not 0. */
 const qrText = (entry: IncomeNoticeRow) => (isQrUncounted(entry) ? 'не посчитано' : formatCurrency(qrIncomeOf(entry) ?? 0));
 
+/** The same of Terminal on a day without an approved report. */
+const terminalText = (entry: IncomeNoticeRow) => (isTerminalMissing(entry) ? 'нет отчёта' : formatCurrency(Number(entry.terminal_income ?? 0)));
+
 /** The corrected income entry, then "Field: old → new" for each field that changed. */
 export function buildIncomeChangedNotice(
   before: IncomeNoticeRow & { comment?: string | null },
@@ -135,10 +140,12 @@ export function buildIncomeChangedNotice(
   changedBy: string,
 ): string {
   const afterParts = incomeParts(after);
+  // Both amounts can be 0 and still say something new: a report was approved, or taken back.
+  const terminalFound = isTerminalMissing(before) !== isTerminalMissing(after);
   const changes = incomeParts(before)
     .map(([label, old], index) => [label, old, afterParts[index][1]] as const)
-    .filter(([label, old, now]) => old !== now && label !== 'QR')
-    .map(([label, old, now]) => `${label}: ${formatCurrency(old)} → ${formatCurrency(now)}`)
+    .filter(([label, old, now]) => (old !== now || (terminalFound && label === 'Терминал')) && label !== 'QR')
+    .map(([label, old, now]) => (label === 'Терминал' ? `${label}: ${terminalText(before)} → ${terminalText(after)}` : `${label}: ${formatCurrency(old)} → ${formatCurrency(now)}`))
     .concat(qrText(before) === qrText(after) ? [] : [`QR: ${qrText(before)} → ${qrText(after)}`]);
   const commentChanged = (before.comment ?? '') !== (after.comment ?? '');
   return lines(

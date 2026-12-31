@@ -51,19 +51,20 @@ import type { EntryAuditLog } from '@/types';
 const EMPTY_HISTORY: EntryHistory = { logs: [], names: new Map(), products: new Map(), employees: new Map(), missing: false };
 
 const KNOWN_FIELDS = new Set([
-  'date', 'period_month', 'from_month', 'to_month', 'amount', 'cash_income', 'terminal_income', 'qr_income', 'card_income',
+  'date', 'period_month', 'from_month', 'to_month', 'amount', 'cash_income', 'terminal_income', 'terminal_kind', 'qr_income', 'card_income',
   'playstation_income', 'from_amount', 'to_amount', 'rate', 'cost_price', 'sale_price', 'quantity', 'product_id',
   'payment_method', 'from_method', 'to_method', 'payment_source', 'source', 'category', 'comment', 'person_name',
   'kind', 'collection_date', 'usd_amount', 'usd_rate', 'paid_from_reserve',
   'entry_date', 'taken_on', 'paid_from_collected', 'from_collected', 'reason',
   'name', 'low_stock_threshold', 'is_active', 'is_deleted', 'closing_stock', 'adjustment', 'free_quantity', 'min_spend',
   'starts_on', 'ends_on', 'role', 'pages', 'pages_opened', 'pages_closed', 'address', 'business_day_start_hour',
-  'enabled_payment_methods', 'internet_payment_day', 'qr_income_from', 'monthly_amount', 'archived_at', 'job_title',
+  'enabled_payment_methods', 'internet_payment_day', 'qr_income_from', 'terminal_reports_from', 'monthly_amount', 'archived_at', 'job_title',
 ]);
 const KNOWN_KINDS = new Set(['deposit', 'return']);
 const KNOWN_METHODS = new Set(['cash', 'terminal', 'card', 'playstation', 'usd']);
 const KNOWN_SOURCES = new Set(['bar', 'game_club', 'reserve']);
 const KNOWN_ROLES = new Set(['owner', 'admin', 'viewer']);
+const KNOWN_TERMINAL_KINDS = new Set(['report', 'missing', 'maintenance']);
 const KNOWN_REASONS = new Set(['stolen', 'short_handover', 'unknown']);
 const FEATURE_LABEL_KEYS = new Map<string, string>(FEATURE_DEFINITIONS.map((feature) => [feature.key, feature.labelKey]));
 
@@ -155,6 +156,7 @@ export default function EntryHistoryPage() {
       case 'hour': return Number.isFinite(Number(value)) ? `${String(Number(value)).padStart(2, '0')}:00` : text;
       case 'dayOfMonth': return Number.isFinite(Number(value)) ? t('dayOfMonth', { day: Number(value) }) : text;
       case 'stockAdjustment': return typeof value === 'object' ? adjustmentLabel(value as RowStockAdjustment) : text;
+      case 'terminalKind': return KNOWN_TERMINAL_KINDS.has(text) ? t(`terminalKinds.${text}`) : text;
       case 'shortageReason': return KNOWN_REASONS.has(text) ? tShortage(text) : text;
       default: return text;
     }

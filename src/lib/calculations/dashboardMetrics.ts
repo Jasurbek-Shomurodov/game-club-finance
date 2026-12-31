@@ -7,6 +7,7 @@ import { buildClubMoney, isBarPaidExpense, sumDebtIncome } from './clubMoney';
 import { exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 import { isReservePaidExpense, reservedNetBy, type ReserveMove } from './reserveMoves';
 import { roundMoneyFields } from './roundMoney';
+import type { TerminalKindRow } from './terminalReports';
 
 export type { StockPurchaseCostRow } from './barMoney';
 export { isBarPaidExpense };
@@ -21,7 +22,7 @@ export type DashboardPeriod =
   | 'lastMonth'
   | 'custom';
 
-export interface DailyCashRow extends QrIncomeRow {
+export interface DailyCashRow extends QrIncomeRow, TerminalKindRow {
   date: string;
   cash_income: number;
   terminal_income: number;

@@ -1,6 +1,9 @@
 import { qrIncomeOf } from '../calculations/qrMoney';
+import { isTerminalMissing } from '../calculations/terminalReports';
 import { addPaymentTotals, type InstantRange, type PaymentTotals } from '../calculations/onlinePayments';
+import type { DayTerminal } from '../repositories/dailyCash';
 import type { PaymentDayMessageRow, ServiceTotals } from '../repositories/paymentDays';
+import { terminalPhotoCaption } from '../terminalField';
 import { lines, noticeDate, sum } from './messageParts';
 import { allServicesLine, momentText, paymentsCount, serviceTotalLine } from './onlinePaymentsLines';
 
@@ -13,6 +16,10 @@ import { allServicesLine, momentText, paymentsCount, serviceTotalLine } from './
  * On a day whose QR field the app fills (243) the payments are income there and
  * Terminal is without them, so the two are never compared: the group is told
  * what went into QR, that it could not be counted, or what came too late for it.
+ *
+ * A Terminal that comes from the approved report photos (265) and has none is
+ * said to be missing, never 0 and never compared. Its later changes are the
+ * payments bot's to tell, with who made them (`terminalReports/intake.ts`).
  */
 
 /** A day's totals and the time they cover. */
@@ -86,22 +93,24 @@ const shortText = (date: string, terminal: number, online: number, updated: bool
 );
 
 const QR_TITLE = '💳 QR-оплаты';
+const terminalMissingText = (date: string) => `⚠️ Терминал: нет отчёта, отправьте фото с подписью ${terminalPhotoCaption(date)}`;
 const qrRecorded = (income: number) => `✅ Записано в доход как QR: ${sum(income)}`;
 
 /** A day without a payment from any source: most likely the bot heard nothing. */
 const NONE_HEARD = '⚠️ За этот день в приложение не пришло ни одной онлайн-оплаты: проверьте бота';
 
 /** What a counted QR amount was made of; Terminal beside it, as it no longer has these payments. */
-const qrText = (date: string, totals: DayTotals, updated: boolean, income: number, terminal: number) => dayText(
+const qrText = (date: string, totals: DayTotals, updated: boolean, income: number, terminal: number | null) => dayText(
   QR_TITLE, date, totals, updated,
   addPaymentTotals(totals.services).count === 0 ? NONE_HEARD : null,
   qrRecorded(income),
-  `🏧 Терминал без QR: ${sum(terminal)}`,
+  terminal === null ? terminalMissingText(date) : `🏧 Терминал без QR: ${sum(terminal)}`,
 );
 
-const qrUncountedText = (date: string) => lines(
+const qrUncountedText = (date: string, isMissing: boolean) => lines(
   `⚠️ QR-оплаты за ${noticeDate(date)} не посчитаны, доход дня без них`,
   '🔁 Откройте этот день в кассе и нажмите «Посчитать ещё раз»',
+  isMissing && terminalMissingText(date),
 );
 
 /** A day whose QR amount the app keeps: `qr` null while it is not counted. */
@@ -180,9 +189,12 @@ export function refusedTotals(row: PaymentDayMessageRow): AnnouncedTotals | null
 /**
  * What to say about this row. `history` is the day's settled rows before it,
  * oldest first; `live` the day's totals for a row that carries none of its
- * own (null when the day has not started).
+ * own (null when the day has not started). `saved` is the Terminal of the day's
+ * entry as it is now, for a row of a save or an edit.
  */
-export function decidePaymentDayMessage(row: PaymentDayMessageRow, history: readonly PaymentDayMessageRow[], live: DayTotals | null): PaymentDayDecision {
+export function decidePaymentDayMessage(
+  row: PaymentDayMessageRow, history: readonly PaymentDayMessageRow[], live: DayTotals | null, saved: DayTerminal | null = null,
+): PaymentDayDecision {
   const known = knownFrom(history);
   const own = rowRange(row);
   const at = new Date(row.created_at);
@@ -212,13 +224,23 @@ export function decidePaymentDayMessage(row: PaymentDayMessageRow, history: read
     };
   }
 
-  const terminal = Number(row.terminal ?? 0);
+  const isFromReports = saved?.terminal_kind === 'report' || saved?.terminal_kind === 'missing';
+  const isMissing = saved !== null && isTerminalMissing(saved);
+  // A photo approved between the save and its message is in it.
+  const terminal = isFromReports ? saved.amount : Number(row.terminal ?? 0);
   if (row.qr_kind === 'auto') {
     const income = qrIncomeOf(row);
     // Counted by this very save. Anything else about the day the correction's own notice says.
-    if (row.services && income !== null) return { text: qrText(row.date, totals, known.told, income, terminal), services, baseline: true, range };
+    if (row.services && income !== null) return { text: qrText(row.date, totals, known.told, income, isMissing ? null : terminal), services, baseline: true, range };
     const before = lastQr(history);
-    return { text: income === null && (before === null || before.income !== null) ? qrUncountedText(row.date) : null, services: known.services ?? [], baseline: false, range: null };
+    return { text: income === null && (before === null || before.income !== null) ? qrUncountedText(row.date, isMissing) : null, services: known.services ?? [], baseline: false, range: null };
+  }
+  if (isFromReports && row.kind === 'edit') return { text: null, services: known.services ?? services, baseline: false, range: null };
+  if (isMissing) {
+    const text = addPaymentTotals(services).count === 0
+      ? lines(`📅 ${noticeDate(row.date)}`, terminalMissingText(row.date))
+      : fullText(row.date, totals, known.told, terminalMissingText(row.date));
+    return { text, services, baseline: true, range };
   }
   const compared = (online: number) => known.terminal?.amount === terminal && known.terminal.online === online;
 

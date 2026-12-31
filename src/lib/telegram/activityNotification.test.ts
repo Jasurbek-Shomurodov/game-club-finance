@@ -309,6 +309,7 @@ describe('club settings', () => {
     expect(text(log('clubs', 'update', club, { ...club }))).toEqual([]);
     // Set by maintenance (243): in the history, and no news for the group.
     expect(text(log('clubs', 'update', club, { ...club, qr_income_from: '2027-01-01' }))).toEqual([]);
+    expect(text(log('clubs', 'update', club, { ...club, terminal_reports_from: '2027-01-01' }))).toEqual([]);
   });
 });
 

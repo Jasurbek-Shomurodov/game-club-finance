@@ -97,6 +97,7 @@ describe('parsePaymentsBotUpdate', () => {
       kind: 'terminalDecision', callbackId: 'q1', chatId: -100_500, messageId: 6, telegramUserId: 42, personName: 'Admin One', decision: 'approved', photoId: id, text: 'Сумма',
     });
     expect(press({ data: `tr:d:${id}` }, { text: undefined })).toMatchObject({ decision: 'denied', text: null });
+    expect(press({ data: `tr:w:${id}` })).toMatchObject({ decision: 'withdrawn', photoId: id });
     expect(press({ from: { id: 42, is_bot: false, username: 'pixel' } })).toMatchObject({ personName: 'pixel' });
     for (const data of [undefined, '', 'v1:yes:x', `tr:x:${id}`, 'tr:a:', 'tr:a:1', `tr:a:${id}0`]) expect(press({ data }), data).toBeNull();
     expect(press({ from: bot })).toBeNull();

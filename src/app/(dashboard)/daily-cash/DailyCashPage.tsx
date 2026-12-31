@@ -31,6 +31,7 @@ import { isInsufficientBalanceError, isPaymentCountInvalidError } from '@/lib/su
 import { calculateGameClubIncome } from '@/lib/calculations/dailyCash';
 import { qrIncomeOf } from '@/lib/calculations/qrMoney';
 import { isQrMissing, isQrShownAsCounted, qrField, qrFieldAmount, qrRefusalOf, type QrRefusal } from '@/lib/qrField';
+import { isSaveBusyError, isTerminalTyped, mayHaveTerminalReports, terminalField, terminalFieldAmount, terminalRefusalOf, withReportDay, type TerminalRefusal } from '@/lib/terminalField';
 import { canEditEntryForRole, getEditDeadline } from '@/lib/time/editWindow';
 import { useClub } from '@/components/layout/DashboardShell';
 import {
@@ -69,8 +70,10 @@ import { OnlinePaymentsCount, OnlinePaymentsQuestion } from './OnlinePaymentsCou
 import { OnlinePaymentsCard } from './OnlinePaymentsCard';
 import { PAYMENT_GRID, withQrField } from './paymentGrid';
 import { QrIncomeField, QrUncountedAlert } from './QrIncomeField';
+import { TerminalMissingAlert, TerminalReportField } from './TerminalReportField';
 import { useOnlinePaymentsCount } from './useOnlinePaymentsCount';
 import { useOnlinePaymentsDay } from './useOnlinePaymentsDay';
+import { useTerminalReportDay } from './useTerminalReportDay';
 import { scrollBehavior } from '@/lib/scroll';
 
 interface CashFormData {
@@ -121,7 +124,8 @@ function entryToForm(entry: DailyCashEntry): CashFormData {
   return {
     date: entry.date,
     cash_income: amountToInput(entry.cash_income),
-    terminal_income: amountToInput(entry.terminal_income),
+    // Only a typed amount is the form's to change: one of the reports (265) is the entry's own.
+    terminal_income: entry.terminal_kind ? '' : amountToInput(entry.terminal_income),
     card_income: amountToInput(entry.card_income),
     playstation_income: amountToInput(entry.playstation_income),
     qr_income: entry.qr_kind === 'manual' ? formatCurrencyInput(Number(entry.qr_income ?? 0)) : '',
@@ -200,6 +204,8 @@ export default function DailyCashPage() {
   const [monthVersion, setMonthVersion] = useState(0);
   /** The database's answer about who fills the QR field, from a save it refused. */
   const [qrRefused, setQrRefused] = useState<{ clubId: string; date: string; refusal: QrRefusal } | null>(null);
+  /** The same about Terminal. */
+  const [terminalRefused, setTerminalRefused] = useState<{ clubId: string; date: string; refusal: TerminalRefusal } | null>(null);
   const canSeeNetProfit = canReadFinancialTotals(currentRole, featureAccess);
   // The snapshot function takes dashboard or reports; Owner Profit alone reads the ledgers (CASH-R09).
   const summaryFromSnapshot = canReadFinanceReportSnapshot(currentRole, featureAccess);
@@ -247,6 +253,14 @@ export default function DailyCashPage() {
   // On a day with the QR field its payments go there, so nothing is counted into Terminal (CASH-R76).
   const mayHaveQrField = Boolean(selectedClub?.qr_income_from && date >= selectedClub.qr_income_from);
   const canCountPayments = onlineDay.use === 'linked';
+  // From the club's start date Terminal comes from the approved report photos (CASH-R79); any other club asks nothing.
+  const terminalSource = {
+    date,
+    startsOn: selectedClub?.terminal_reports_from,
+    refusal: terminalRefused?.clubId === selectedClubId && terminalRefused.date === date ? terminalRefused.refusal : null,
+  };
+  const mayHaveReports = mayHaveTerminalReports(terminalSource);
+  const reportDay = useTerminalReportDay(mayHaveReports ? selectedClubId : null, date);
   const loadDay = useCallback(async (isCurrent: () => boolean): Promise<DailyCashData> => {
     summarySequence.current++;
     if (!selectedClubId) {
@@ -290,7 +304,8 @@ export default function DailyCashPage() {
   const day = useClubQuery<DailyCashData>(loadDay, EMPTY_DAY);
   const { loading, error: loadFailed, reload, setData: setDay } = day;
   // A failed load shows no saved entry or summary, even after a silent reload.
-  const entry = loadFailed ? null : day.data.entry;
+  // A photo approved or taken back since it was read changes its Terminal.
+  const entry = loadFailed ? null : withReportDay(day.data.entry, reportDay.unread ? null : reportDay.day);
   /** The saved day's income rows in Reports. */
   const savedEntryHref = linkIfAllowed(reportsHref(dayRange(form.date), { category: 'income' }));
   const financeSummary = loadFailed ? null : day.data.financeSummary;
@@ -350,7 +365,10 @@ export default function DailyCashPage() {
     hasTyped: form.qr_income !== '',
   });
   const qrTyped = form.qr_income === '' ? null : parseAmount(form.qr_income);
-  const total = calculateGameClubIncome({ ...values, qrIncome: qrFieldAmount(qr, qrTyped) });
+  const terminal = terminalField({ ...terminalSource, entry, day: reportDay.day, isUnread: reportDay.unread });
+  const terminalTyped = isTerminalTyped(terminal);
+  const terminalAmount = terminalFieldAmount(terminal, values.terminalIncome);
+  const total = calculateGameClubIncome({ ...values, terminalIncome: terminalAmount ?? 0, qrIncome: qrFieldAmount(qr, qrTyped) });
   const totals = calculateFinancialReportTotals({ ...(financeSummary ?? emptyDailyCashSummary), manualIncome: total });
   const barSummary = { sales: totals.barSales, profit: totals.barProfit };
   const gameClubProfit = totals.gameClubProfit;
@@ -400,7 +418,8 @@ export default function DailyCashPage() {
 
     try {
       let { terminalIncome } = values;
-      const counted = await onlinePayments.check();
+      // No count fills a Terminal that comes from the reports.
+      const counted = terminalTyped ? await onlinePayments.check() : { kind: 'none' as const };
       if (currentClubId.current !== clubId || !counted) return;
       if (counted.kind === 'failed') {
         const { refused, count } = counted;
@@ -447,7 +466,8 @@ export default function DailyCashPage() {
         date,
         club_id: clubId,
         cash_income: values.cashIncome,
-        terminal_income: terminalIncome,
+        // Of a day of the reports the database takes the amount itself (265).
+        ...(terminalTyped ? { terminal_income: terminalIncome } : {}),
         card_income: values.cardIncome,
         playstation_income: values.playstationIncome,
         comment: form.comment.trim() ? form.comment.trim() : null,
@@ -460,7 +480,7 @@ export default function DailyCashPage() {
         const { status, code, collectedOn, qrUncounted } = await requestDailyCashUpdate(clubId, entry.id, {
           date,
           cashIncome: values.cashIncome,
-          terminalIncome,
+          terminalIncome: terminalTyped ? terminalIncome : undefined,
           cardIncome: values.cardIncome,
           playstationIncome: values.playstationIncome,
           comment: payload.comment,
@@ -480,6 +500,8 @@ export default function DailyCashPage() {
           if (code === 'PAYMENT_COUNT_INVALID') refuseCount();
           setError(code === 'PAYMENT_COUNT_INVALID' ? t('onlinePayments.invalid')
             : code === 'QR_INCOME_REFUSED' ? t('qr.changed')
+            : code === 'TERMINAL_REFUSED' ? t('terminalReport.refusedTyped')
+            : code === 'BUSY' ? t('terminalReport.busy')
             : code === 'DUPLICATE_DATE' ? t('duplicateEntryError')
             : code === 'DAY_COLLECTED' ? tc('dayClosed')
             : code === 'INSUFFICIENT_BALANCE' ? incomeTakenText(collectedOn)
@@ -498,6 +520,8 @@ export default function DailyCashPage() {
           ...(qr.status === 'typed' ? { qr_income: qrTyped } : {}),
           // Says only that this page showed the field; the database decides and counts (248).
           ...(isQrShownAsCounted(qr) ? { qr_kind: 'auto' } : {}),
+          // The same of Terminal from the reports (265).
+          ...(terminalTyped ? {} : { terminal_kind: 'report' }),
         });
 
         // The user switched clubs while saving: the write went to the club it was
@@ -512,8 +536,22 @@ export default function DailyCashPage() {
             // A day with the field takes no count: Terminal still holds its money, and the next save must not name it.
             if (refusal === 'outdated' && paymentCountId) onlinePayments.refuse();
             if (refusal !== 'required') setForm((current) => (current.date === date ? { ...current, qr_income: '' } : current));
-            setError(refusal === 'required' ? t('qr.nowTyped') : refusal === 'outdated' ? t('onlinePayments.invalidQr') : t(refusal === 'automatic' ? 'qr.nowCounted' : 'qr.nowOff', { amount: `${formatCurrency(qrTyped ?? 0)} ${tc('currency')}` }));
+            setError(refusal === 'required' ? t('qr.nowTyped') : refusal === 'outdated' ? t(terminalTyped ? 'onlinePayments.invalidQr' : 'terminalReport.qrOutdated') : t(refusal === 'automatic' ? 'qr.nowCounted' : 'qr.nowOff', { amount: `${formatCurrency(qrTyped ?? 0)} ${tc('currency')}` }));
             void onlineDay.refresh();
+            return;
+          }
+          const refusedTerminal = terminalRefusalOf(result.error);
+          if (refusedTerminal) {
+            // As with QR. Without its amount Terminal has no count of the online payments either.
+            setTerminalRefused({ clubId, date, refusal: refusedTerminal });
+            if (refusedTerminal !== 'off') setForm((current) => (current.date === date ? { ...current, terminal_income: '' } : current));
+            setError(refusedTerminal === 'outdated' ? t('terminalReport.outdated', { amount: `${formatCurrency(terminalIncome)} ${tc('currency')}` })
+              : t(refusedTerminal === 'off' ? 'terminalReport.nowOff' : 'terminalReport.refusedTyped'));
+            void reportDay.refresh();
+            return;
+          }
+          if (!terminalTyped && isSaveBusyError(result.error)) {
+            setError(t('terminalReport.busy'));
             return;
           }
           if (isPaymentCountInvalidError(result.error)) refuseCount();
@@ -528,10 +566,12 @@ export default function DailyCashPage() {
       }
 
       setQrRefused(null);
+      setTerminalRefused(null);
       if (isStillUncounted) showToast(t('qr.stillUncounted'), 'error');
       else showToast(counted.kind === 'typed_over' ? t('onlinePayments.savedWithoutCount') : entry ? t('entryUpdated') : t('entrySaved'));
       setMonthVersion((version) => version + 1);
       void onlineDay.refresh();
+      void reportDay.refresh();
       await reload({ silent: true });
     } catch {
       if (currentClubId.current === clubId) setError(t('saveError'));
@@ -580,6 +620,7 @@ export default function DailyCashPage() {
       showToast(t('entryDeleted'));
       setMonthVersion((version) => version + 1);
       void onlineDay.refresh();
+      void reportDay.refresh();
       setDay((current) => ({ ...current, entry: null }));
       setForm(emptyForm(target.date));
       resetCount();
@@ -665,7 +706,7 @@ export default function DailyCashPage() {
     return (
       <div className="space-y-4">
         {header}
-        <SkeletonStatus><DailyCashSkeleton showSummary={canSeeBarSales} showOnlinePayments={showOnlinePayments} showCount={canCountPayments && !mayHaveQrField} showQr={mayHaveQrField} showMonth={canSeeMonth} /></SkeletonStatus>
+        <SkeletonStatus><DailyCashSkeleton showSummary={canSeeBarSales} showOnlinePayments={showOnlinePayments} showCount={canCountPayments && !mayHaveQrField && !mayHaveReports} showQr={mayHaveQrField} showReports={mayHaveReports} showMonth={canSeeMonth} /></SkeletonStatus>
       </div>
     );
   }
@@ -675,7 +716,7 @@ export default function DailyCashPage() {
   const holdsMoney = (amount: number | null | undefined) => Boolean(entry && (amount ?? 0) > 0);
   const paymentCards: Array<{ key: 'cash_income' | 'terminal_income' | 'card_income' | 'playstation_income'; label: string; icon: ElementType; visible: boolean }> = [
     { key: 'cash_income', label: t('cash'), icon: Banknote, visible: enabledPaymentMethods.includes('cash') || holdsMoney(entry?.cash_income) },
-    { key: 'terminal_income', label: t('terminal'), icon: PAYMENT_METHOD_ICONS.terminal, visible: enabledPaymentMethods.includes('terminal') || holdsMoney(entry?.terminal_income) },
+    { key: 'terminal_income', label: t('terminal'), icon: PAYMENT_METHOD_ICONS.terminal, visible: enabledPaymentMethods.includes('terminal') || holdsMoney(entry?.terminal_income) || !terminalTyped },
     { key: 'card_income', label: t('card'), icon: PAYMENT_METHOD_ICONS.card, visible: enabledPaymentMethods.includes('card') || holdsMoney(entry?.card_income) },
     { key: 'playstation_income', label: t('playstation'), icon: PAYMENT_METHOD_ICONS.playstation, visible: true },
   ];
@@ -766,6 +807,8 @@ export default function DailyCashPage() {
 
         {qr.status === 'uncounted' && <QrUncountedAlert isCollected={dayClosed} isLocked={locked} saving={saving} />}
 
+        {terminal.status === 'missing' && <TerminalMissingAlert date={form.date} isCollected={dayClosed} />}
+
         <div className={cn('mt-5 grid gap-4', PAYMENT_GRID[fields.length])}>
           {fields.map((card) => (card === 'qr_income' ? (
             <QrIncomeField
@@ -780,6 +823,15 @@ export default function DailyCashPage() {
               onChange={(value) => setField('qr_income', value)}
               onRetry={canSeeOnlinePayments ? () => void onlineDay.refresh() : undefined}
               onSelectDate={(next) => void selectDate(next)}
+            />
+          ) : card.key === 'terminal_income' && !terminalTyped ? (
+            <TerminalReportField
+              key={card.key}
+              field={terminal}
+              date={form.date}
+              withoutQr={hasQrField}
+              retrying={reportDay.refreshing}
+              onRetry={() => void reportDay.refresh()}
             />
           ) : (
             <PaymentField
@@ -825,6 +877,7 @@ export default function DailyCashPage() {
                 <Money amount={total} currencyClassName="text-sm font-medium text-gray-500" />
               </p>
               {isQrMissing(qr) && <p className="mt-1 text-xs text-warning-700">{t('qr.totalWithout')}</p>}
+              {terminalAmount === null && <p className="mt-1 text-xs text-warning-700">{t('terminalReport.totalWithout')}</p>}
             </div>
           )}
           {/* Phones: Save first and full width; wider: Reset, then Save at the end. */}
@@ -868,7 +921,7 @@ export default function DailyCashPage() {
           date={form.date}
           today={businessToday}
           payments={onlineDay}
-          terminal={entry && Number(entry.terminal_income ?? 0)}
+          terminal={entry && terminal.status !== 'missing' ? Number(entry.terminal_income ?? 0) : null}
           qr={hasQrField ? { saved: entry && qrIncomeOf(entry), isTyped: qr.status === 'typed' && (entry !== null || onlineDay.day?.qr?.kind !== 'auto') } : null}
           showPayments={isOwner}
           showMonth={canSeeMonth}

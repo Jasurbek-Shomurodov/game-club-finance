@@ -1227,6 +1227,28 @@ describe('payments of the day', () => {
     expect(before).not.toContain('QR');
   });
 
+  it('says that the day\'s Terminal has no approved report, in the text, the caption and the methods, never a 0 (265)', () => {
+    const report = (row: { terminal_kind?: 'report' | 'missing' | 'maintenance' | null }) => buildDailyFinanceReportInput({
+      clubName: 'Pixel', businessDate: '2026-12-27', businessDateLabel: '27 декабря 2026',
+      cashRows: [{ date: '2026-12-27', cash_income: 100_000, terminal_income: 0, card_income: 0, playstation_income: 0, ...row }],
+      stockRows: [], stockPurchaseRows: [], expenseRows: [], debtRows: [], enabledPaymentMethods: ['cash', 'terminal'],
+    });
+    const missing = report({ terminal_kind: 'missing' });
+    const text = formatRussianDailyFinanceReport(missing);
+    const WARNING = '⚠️ Терминал: нет отчёта за день, доход без него. Отправьте фото с подписью /terminal 27.12.2026';
+    for (const said of [text, formatRussianDailyFinanceReportCaption(missing)]) expect(said.split('\n')).toContain(WARNING);
+    expect(text).toContain('  • Терминал: нет отчёта (расход 0 UZS)');
+    // The month's money left below is an amount as before.
+    expect(text.slice(0, text.indexOf('🗓'))).not.toContain('Терминал: 0');
+    // It is listed also where the club does not use the method.
+    expect(selectReportDayMethods({ cash: flow(5), terminal: zero, card: zero, playstation: zero }, ['cash'], undefined, true).map(({ method, missing: none }) => [method, none])).toEqual([['cash', undefined], ['terminal', true]]);
+    // A report of 0 and a typed 0 read as before.
+    const typed = formatRussianDailyFinanceReport(report({}));
+    for (const terminal_kind of ['report', 'maintenance', null] as const) expect(formatRussianDailyFinanceReport(report({ terminal_kind }))).toBe(typed);
+    expect(typed).toContain('  • Терминал: 0 UZS (приход 0 UZS, расход 0 UZS)');
+    expect(typed).not.toContain('нет отчёта');
+  });
+
   it('lists QR right after Terminal, which keeps what it paid and exchanged, on a day with a QR amount', () => {
     const lines = (terminal: Partial<ReturnType<typeof flow>> & { exchanged?: number }, enabled: ('cash' | 'terminal' | 'card')[], qr?: number) => selectReportDayMethods(
       { cash: flow(1_848_000, 480_000), terminal: { ...zero, ...terminal }, card: zero, playstation: zero }, enabled, qr,

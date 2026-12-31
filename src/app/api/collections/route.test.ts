@@ -107,6 +107,14 @@ async function call(handler: (request: Request) => Promise<Response>, body: unkn
 }
 
 describe('/api/collections', () => {
+  it('says that a day whose Terminal waits for a report stays open, and tells the group nothing (265)', async () => {
+    const { rpc } = mockSupabase({ rpcResult: { data: null, error: { code: '55000', message: 'Terminal of 2026-12-12 is missing', hint: 'terminal_missing' } } });
+    const response = await call(POST, { clubId: CLUB, date: DATE });
+    expect([response.status, await response.json()]).toEqual([409, { code: 'TERMINAL_MISSING' }]);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'token');

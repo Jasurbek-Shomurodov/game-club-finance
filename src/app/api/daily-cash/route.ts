@@ -2,12 +2,14 @@ import { after } from 'next/server';
 import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { collectionBehindRefusal, type DayIncomeRow } from '@/lib/calculations/dayCloseMoney';
 import { isQrUncounted, qrIncomeOf } from '@/lib/calculations/qrMoney';
+import { isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { createClient } from '@/lib/supabase/server';
 import { deleteDailyCashEntry } from '@/lib/supabase/dailyCashEntries';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
 import { isInsufficientBalanceError, isPaymentCountInvalidError } from '@/lib/supabase/errors';
 import { fetchDayCloseLedger } from '@/lib/supabase/moneyCollections';
 import { qrRefusalOf } from '@/lib/qrField';
+import { isSaveBusyError, terminalRefusalOf } from '@/lib/terminalField';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildIncomeChangedNotice, buildIncomeDeletedNotice, sendClubNotice, type IncomeNoticeRow } from '@/lib/telegram/entryChangeNotification';
 import { sendWaitingPaymentDayMessages } from '@/lib/telegram/paymentDayDelivery';
@@ -31,6 +33,8 @@ const ERRORS = {
   INSUFFICIENT_BALANCE: 409,
   PAYMENT_COUNT_INVALID: 409,
   QR_INCOME_REFUSED: 409,
+  TERMINAL_REFUSED: 409,
+  BUSY: 409,
   SERVER_ERROR: 500,
 } as const;
 
@@ -101,7 +105,7 @@ export async function DELETE(request: Request) {
   return Response.json({ deleted: true });
 }
 
-const INCOME_FIELDS = ['cashIncome', 'terminalIncome', 'cardIncome', 'playstationIncome'] as const;
+const INCOME_FIELDS = ['cashIncome', 'cardIncome', 'playstationIncome'] as const;
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 /** The page's limit; the table refuses longer comments too (migration 221). */
 const COMMENT_MAX_LENGTH = 300;
@@ -120,7 +124,9 @@ type IncomeEntry = IncomeNoticeRow & { comment: string | null };
  * typed QR amount of a day whose QR payments nobody counts; the database
  * refuses it on every other day (243), so there it is left out as well, and it
  * may count such a day itself with this very update; `qrUncounted` in the answer
- * says that it still could not.
+ * says that it still could not. `terminalIncome` is left out on a day whose
+ * Terminal comes from the approved reports (265): the database takes it itself
+ * and refuses any other amount. On a typed day it has to be there.
  */
 export async function PATCH(request: Request) {
   const supabase = await createClient();
@@ -132,6 +138,7 @@ export async function PATCH(request: Request) {
     !body || !isId(body.clubId) || !isId(body.entryId)
     || typeof body.date !== 'string' || !isIsoDate(body.date)
     || !INCOME_FIELDS.every((field) => isAmount(body[field]))
+    || (body.terminalIncome !== undefined && !isAmount(body.terminalIncome))
     || (body.comment !== null && typeof body.comment !== 'string')
     || (typeof body.comment === 'string' && body.comment.trim().length > COMMENT_MAX_LENGTH)
     || (body.paymentCountId !== undefined && !isId(body.paymentCountId))
@@ -151,12 +158,14 @@ export async function PATCH(request: Request) {
     return errorResponse('SERVER_ERROR');
   }
   if (!club || !before) return errorResponse('NOT_FOUND');
+  if (body.terminalIncome === undefined && !before.terminal_kind) return errorResponse('INVALID_REQUEST');
   if (body.date > serverTodayIso(new Date(), club.business_day_start_hour)) return errorResponse('INVALID_REQUEST');
 
+  const terminalIncome = body.terminalIncome as number | undefined;
   const changes = {
     date: body.date,
     cash_income: body.cashIncome as number,
-    terminal_income: body.terminalIncome as number,
+    ...(terminalIncome === undefined ? {} : { terminal_income: terminalIncome }),
     card_income: body.cardIncome as number,
     playstation_income: body.playstationIncome as number,
     comment,
@@ -171,16 +180,19 @@ export async function PATCH(request: Request) {
     })
     .eq('club_id', clubId)
     .eq('id', entryId)
-    .select('id, qr_income, qr_kind');
+    .select('id, qr_income, qr_kind, terminal_income, terminal_kind');
   if (error) {
     if (error.code === '23505') return errorResponse('DUPLICATE_DATE');
     if (isDayCollectedError(error)) return errorResponse('DAY_COLLECTED');
     if (isInsufficientBalanceError(error)) {
       // The QR amount is the typed one, or as it was: what the database would have counted is not known.
-      return insufficientBalanceResponse(supabase, clubId, before, { ...changes, qr_income: (body.qrIncome as number | undefined) ?? before.qr_income });
+      return insufficientBalanceResponse(supabase, clubId, before, { terminal_income: before.terminal_income, ...changes, qr_income: (body.qrIncome as number | undefined) ?? before.qr_income });
     }
     if (isPaymentCountInvalidError(error)) return errorResponse('PAYMENT_COUNT_INVALID');
     if (qrRefusalOf(error)) return errorResponse('QR_INCOME_REFUSED');
+    if (terminalRefusalOf(error)) return errorResponse('TERMINAL_REFUSED');
+    // An approval in the group, or another save, held this day too long.
+    if (before.terminal_kind && isSaveBusyError(error)) return errorResponse('BUSY');
     console.error('[daily-cash] update failed', { ...context, code: error.code, error: error.message });
     return errorResponse('SERVER_ERROR');
   }
@@ -188,18 +200,26 @@ export async function PATCH(request: Request) {
   if ((updated ?? []).length === 0) return errorResponse('NOT_FOUND');
 
   const previous = before as IncomeEntry;
-  const saved = { ...changes, qr_income: updated![0].qr_income as number | null, qr_kind: updated![0].qr_kind as IncomeEntry['qr_kind'] };
+  const [row] = updated!;
+  const saved = {
+    ...changes,
+    terminal_income: row.terminal_kind || terminalIncome === undefined ? Number(row.terminal_income) : terminalIncome,
+    terminal_kind: row.terminal_kind as IncomeEntry['terminal_kind'],
+    qr_income: row.qr_income as number | null,
+    qr_kind: row.qr_kind as IncomeEntry['qr_kind'],
+  };
+  const terminalChanged = Number(previous.terminal_income ?? 0) !== saved.terminal_income || isTerminalMissing(previous) !== isTerminalMissing(saved);
   const qrChanged = qrIncomeOf(previous) !== qrIncomeOf(saved);
 
   // The day's online payments (240), when there is something new to say.
-  if (body.paymentCountId !== undefined || qrChanged || Number(before.terminal_income ?? 0) !== changes.terminal_income || before.date !== changes.date) {
+  if (body.paymentCountId !== undefined || qrChanged || terminalChanged || before.date !== changes.date) {
     after(() => sendWaitingPaymentDayMessages(clubId, Date.now() + DELIVERY_BUDGET_MS));
   }
 
   const unchanged = previous.date === changes.date
     && (previous.comment ?? null) === changes.comment
     && Number(previous.cash_income ?? 0) === changes.cash_income
-    && Number(previous.terminal_income ?? 0) === changes.terminal_income
+    && !terminalChanged
     && Number(previous.card_income ?? 0) === changes.card_income
     && Number(previous.playstation_income ?? 0) === changes.playstation_income
     && !qrChanged;
@@ -217,7 +237,7 @@ export async function PATCH(request: Request) {
   // save goes straight to the database, and what it frees waits for the
   // month's next correction or Collect money (COL-R61).
   const incomeUp = changes.cash_income > Number(previous.cash_income ?? 0)
-    || changes.terminal_income > Number(previous.terminal_income ?? 0)
+    || saved.terminal_income > Number(previous.terminal_income ?? 0)
     || changes.card_income > Number(previous.card_income ?? 0)
     || changes.playstation_income > Number(previous.playstation_income ?? 0)
     || (qrIncomeOf(saved) ?? 0) > (qrIncomeOf(previous) ?? 0);

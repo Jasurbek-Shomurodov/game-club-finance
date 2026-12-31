@@ -7643,11 +7643,6 @@
         "name": "guard_qr_income_from_update"
       },
       {
-        "kind": "trigger",
-        "table": "public.clubs",
-        "name": "record_activity_audit"
-      },
-      {
         "kind": "constraint",
         "table": "public.daily_cash_entries",
         "name": "daily_cash_entries_qr_check"
@@ -7666,11 +7661,6 @@
         "kind": "trigger",
         "table": "public.daily_cash_entries",
         "name": "set_qr_income"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.get_dashboard_bootstrap()",
-        "md5": "d64468bf5c706ac151016135b7f5477d"
       },
       {
         "kind": "functionBody",
@@ -8305,10 +8295,6 @@
         "kind": "policy",
         "table": "public.terminal_report_readings",
         "name": "terminal_report_readings_owner_read"
-      },
-      {
-        "kind": "function",
-        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)"
       }
     ]
   },
@@ -8520,5 +8506,107 @@
   {
     "file": "264_square_coffee_tech_cards.sql",
     "probes": []
+  },
+  {
+    "file": "265_terminal_from_reports.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.clubs",
+        "column": "terminal_reports_from"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_cash_entries",
+        "column": "terminal_kind"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "withdrawn_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "withdrawn_by_telegram_user_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "withdrawn_by_name"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.daily_cash_entries",
+        "name": "daily_cash_entries_terminal_kind_check"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_withdrawn"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.clubs",
+        "name": "guard_terminal_reports_from_insert"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.clubs",
+        "name": "guard_terminal_reports_from_update"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "set_terminal_income"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_collections",
+        "name": "refuse_closing_without_terminal"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.get_dashboard_bootstrap()",
+        "md5": "05dc4ff9e4822a533355613f9424355b"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)",
+        "md5": "1cdff85eead89c13b42d9568815d605e"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_terminal_reports_from()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.terminal_report_sum(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.get_terminal_report_day(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.set_terminal_income()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.terminal_report_lock_day(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.terminal_report_leaves_one_out(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.terminal_report_withdraw_photo(uuid,bigint,bigint,text)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.refuse_closing_without_terminal()"
+      }
+    ]
   }
 ]

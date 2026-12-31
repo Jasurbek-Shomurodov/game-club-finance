@@ -45,7 +45,7 @@ vi.mock('@/components/PresentationFoundation', async (original) => ({
 }));
 
 const DATE = '2026-12-22';
-const both: CloseDayAmounts = { gameClub: 1_353_000, bar: 436_501, openDays: [], rest: { gameClub: 0, bar: 0 }, barUncounted: false, qrUncounted: false };
+const both: CloseDayAmounts = { gameClub: 1_353_000, bar: 436_501, openDays: [], rest: { gameClub: 0, bar: 0 }, barUncounted: false, qrUncounted: false, terminalMissing: false };
 
 function render(props: { loading?: boolean; amounts?: CloseDayAmounts | null } = {}) {
   return renderToStaticMarkup(
@@ -102,6 +102,13 @@ describe('CloseDayDetails', () => {
     expect(html).toContain('The QR payments of 22 December 2026 could not be counted, so they are not in this sum.');
     expect(html).toContain('a closed day has to be reopened for that');
     expect(render()).not.toContain('QR payments');
+  });
+
+  it('says why a day without an approved terminal report cannot be closed, and what to send', () => {
+    const html = render({ amounts: { ...both, terminalMissing: true } });
+    expect(html).toContain('22 December 2026 cannot be closed: its Terminal is missing');
+    expect(html).toContain('with the caption /terminal 22.12.2026');
+    expect(render()).not.toContain('Terminal is missing');
   });
 
   it('says the sums are unknown after a failed read, and shows none while loading', () => {
@@ -203,6 +210,22 @@ describe('CloseDayDialog', () => {
     expect(shown()).toMatchObject({ disabled: true, loading: true });
     await wait(CLOSE_DAY_NOTE_TIMEOUT_MS);
     expect(shown()).toEqual({ disabled: false, loading: false, amounts: both });
+  });
+
+  it('cannot close a day whose Terminal is missing; a typed, reported or unread one can be', async () => {
+    for (const [entry, terminalMissing] of [
+      [{ terminal_kind: 'missing', terminal_income: 0 }, true], [{ terminal_kind: 'report', terminal_income: 0 }, false], [{ terminal_kind: null, terminal_income: 0 }, false], [null, false],
+    ] as const) {
+      mocks.entry.answer = entry;
+      const { length } = mocks.ledgers;
+      open(DATE);
+      await act(async () => {
+        mocks.ledgers[length].resolve(LEDGER);
+        mocks.flows[length].resolve({ counted: true });
+      });
+      expect(shown()).toEqual({ disabled: terminalMissing, loading: false, amounts: { ...both, terminalMissing } });
+      unmount?.();
+    }
   });
 
   it('shows the bar line whenever there is bar cash to collect, and at zero only for a club whose bar holds or sold something', async () => {

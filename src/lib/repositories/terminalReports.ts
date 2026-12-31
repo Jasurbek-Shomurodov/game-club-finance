@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { DayTerminal } from '@/lib/repositories/dailyCash';
 import type { ApprovedReading, TerminalReportKind } from '@/lib/calculations/terminalReports';
 
 /**
  * Photos of card terminal reports sent to the clubs' groups, and what was read
- * from them (docs/plans/terminal-report-photos.md). For checking only: no
- * total of the app is counted from them. The caller passes the client (the
- * service role in the bot's webhook). Nothing here writes: that is
+ * from them (docs/plans/terminal-report-photos.md). From a club's start date
+ * (265) the approved ones are its Terminal, which the database takes itself.
+ * The caller passes the client: the service role in the bot's webhook, the
+ * member's own for `fetchTerminalReportDay`. Nothing here writes: that is
  * `telegram/terminalReports/save.ts`. A failed read throws.
  */
 export type TerminalReportsDb = Pick<SupabaseClient, 'from'>;
@@ -21,12 +23,35 @@ export interface ReportPhoto {
   status: ReportPhotoStatus;
   cardAmount: number | null;
   decidedByName: string | null;
+  /** The person's message with the photo. */
+  messageId: number;
+  decidedAt: string | null;
+  /** When an approved photo was taken back: it counts no more. */
+  withdrawnAt: string | null;
+  withdrawnByName: string | null;
+}
+
+/** What a save of a day would take as Terminal (`get_terminal_report_day`). */
+export interface TerminalReportDay {
+  /** Terminal of the day comes from the reports. */
+  on: boolean;
+  /** Of the approved photos together; null when there is none. */
+  amount: number | null;
+  photos: number;
+}
+
+/** The same for a member of the club; the photos themselves are the owners' to read. */
+export async function fetchTerminalReportDay(db: Pick<SupabaseClient, 'rpc'>, clubId: string, date: string): Promise<TerminalReportDay> {
+  const { data, error } = await db.rpc('get_terminal_report_day', { p_club_id: clubId, p_date: date });
+  if (error) throw error;
+  const { on, amount: total, photos } = data as { on: boolean; amount: number | null; photos: number };
+  return { on, amount: amount(total), photos };
 }
 
 /** The photo a button is about, or null when it is not one of this chat. */
 export async function fetchReportPhoto(db: TerminalReportsDb, chatId: number, photoId: string): Promise<ReportPhoto | null> {
   const { data, error } = await db.from('terminal_report_photos')
-    .select('id,club_id,sender_telegram_user_id,business_date,status,card_amount,decided_by_name')
+    .select('id,club_id,message_id,sender_telegram_user_id,business_date,status,card_amount,decided_by_name,decided_at,withdrawn_at,withdrawn_by_name')
     .eq('id', photoId)
     .eq('chat_id', chatId)
     .maybeSingle();
@@ -40,7 +65,48 @@ export async function fetchReportPhoto(db: TerminalReportsDb, chatId: number, ph
     status: data.status,
     cardAmount: amount(data.card_amount),
     decidedByName: data.decided_by_name,
+    messageId: Number(data.message_id),
+    decidedAt: data.decided_at,
+    withdrawnAt: data.withdrawn_at,
+    withdrawnByName: data.withdrawn_by_name,
   };
+}
+
+/** What an approval or a withdrawal changed in the saved day. */
+export interface TerminalChange {
+  before: DayTerminal;
+  after: DayTerminal;
+}
+
+/**
+ * The change an approval or a withdrawal made at this moment (`decidedAt`,
+ * `withdrawnAt`), from the history row of the same transaction: both have the
+ * transaction's own time. Null when it changed no saved day.
+ */
+export async function fetchTerminalChange(db: TerminalReportsDb, clubId: string, at: string): Promise<TerminalChange | null> {
+  const { data, error } = await db.from('entry_audit_logs')
+    .select('old_row,new_row')
+    .eq('club_id', clubId)
+    .eq('table_name', 'daily_cash_entries')
+    .eq('action', 'update')
+    .is('changed_by', null)
+    .eq('changed_at', at)
+    .maybeSingle();
+  if (error) throw error;
+  const terminal = (row: DayTerminal & { terminal_income: number }): DayTerminal => ({ terminal_kind: row.terminal_kind, amount: Number(row.terminal_income) });
+  return data && { before: terminal(data.old_row), after: terminal(data.new_row) };
+}
+
+/** The reports that nobody counts since photos were taken back at this moment, in their order. */
+export async function fetchReportsWithdrawnAt(db: TerminalReportsDb, clubId: string, at: string): Promise<number[]> {
+  const { data, error } = await db.from('terminal_report_readings')
+    .select('report_number,terminal_report_photos!inner(withdrawn_at)')
+    .eq('club_id', clubId)
+    .eq('counted', true)
+    .eq('terminal_report_photos.withdrawn_at', at)
+    .order('report_number');
+  if (error) throw error;
+  return [...new Set((data ?? []).map(({ report_number: number }) => number as number))];
 }
 
 /** How many photos the club has sent since this moment, for whatever date. */
@@ -91,13 +157,14 @@ interface ReadingRow {
 
 const amount = (value: number | string | null) => (value === null ? null : Number(value));
 
-/** The club's readings of these report numbers on approved photos, the newest first. */
+/** The club's readings of these report numbers on approved photos that were not taken back, the newest first. */
 export async function fetchApprovedReadings(db: TerminalReportsDb, clubId: string, reportNumbers: readonly number[]): Promise<ApprovedReading[]> {
   if (reportNumbers.length === 0) return [];
   const { data, error } = await db.from('terminal_report_readings')
     .select('terminal_number,report_number,kind,opened_at,closed_at,card_sales,card_returns,cash_sales,cash_returns,total_received,gross_cash,gross_card,counted,terminal_report_photos!inner(business_date,status)')
     .eq('club_id', clubId)
     .eq('terminal_report_photos.status', 'approved')
+    .is('terminal_report_photos.withdrawn_at', null)
     .in('report_number', [...new Set(reportNumbers)])
     .order('created_at', { ascending: false });
   if (error) throw error;

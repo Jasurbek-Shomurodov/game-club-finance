@@ -42,7 +42,8 @@ export interface DailyCashUpdateResult extends DailyCashDeletionResult {
 export interface DailyCashUpdate {
   date: string;
   cashIncome: number;
-  terminalIncome: number;
+  /** The typed Terminal amount; left out on a day whose Terminal comes from the approved reports (265). */
+  terminalIncome?: number;
   cardIncome: number;
   playstationIncome: number;
   comment: string | null;

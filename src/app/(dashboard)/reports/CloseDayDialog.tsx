@@ -8,9 +8,11 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { BAR_COLLECTED_START, barCollectable } from '@/lib/calculations/collectedMoney';
 import { planDayClose, type OpenDayMoney, type SideSums } from '@/lib/calculations/dayCloseMoney';
 import { isQrUncounted } from '@/lib/calculations/qrMoney';
+import { isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { closingStockHref } from '@/lib/detailLinks';
 import { formatDateOnly } from '@/lib/formatters';
 import { fetchDailyCashEntry } from '@/lib/repositories/dailyCash';
+import { terminalPhotoCaption } from '@/lib/terminalField';
 import { createClient } from '@/lib/supabase/client';
 import { fetchBarDayFlows, fetchCollectionBalances, fetchDayCloseLedger } from '@/lib/supabase/moneyCollections';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -33,9 +35,11 @@ export interface CloseDayAmounts {
   barUncounted: boolean;
   /** The day's QR payments could not be counted (243): its income is without them, and once closed the day cannot be counted again. */
   qrUncounted: boolean;
+  /** No report of the day's card terminal was approved (265): its Terminal is not known, so the day cannot be closed. */
+  terminalMissing: boolean;
 }
 
-const NO_AMOUNTS: CloseDayAmounts = { gameClub: 0, bar: null, openDays: [], rest: { gameClub: 0, bar: 0 }, barUncounted: false, qrUncounted: false };
+const NO_AMOUNTS: CloseDayAmounts = { gameClub: 0, bar: null, openDays: [], rest: { gameClub: 0, bar: 0 }, barUncounted: false, qrUncounted: false, terminalMissing: false };
 
 /**
  * The text of the close confirm (REP-R46): what closing does, then the Game
@@ -107,6 +111,7 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
             amounts.bar !== null && { key: 'bar', label: label('bar'), value: <Money amount={amounts.bar} /> },
           ]}
         />
+        {amounts.terminalMissing && <InlineAlert variant="danger" size="sm">{t('collectionMarkTerminalMissing', { date: day, caption: terminalPhotoCaption(date) })}</InlineAlert>}
         {/* No button: Daily Cash opens on today, not on this day. */}
         {amounts.qrUncounted && <InlineAlert variant="warning" size="sm">{t('collectionMarkQrNotCounted', { date: day })}</InlineAlert>}
         {amounts.barUncounted && (
@@ -134,7 +139,8 @@ export function CloseDayDetails({ date, loading, amounts }: { date: string; load
  * Asks before a day is closed, naming what will be collected (REP-R46). The
  * day's money is read when it opens, by the same rules the close uses, and Close
  * waits for that read, so nobody confirms before seeing the sums; a read that
- * failed or took too long says so and lets the day be closed.
+ * failed or took too long says so and lets the day be closed. A day whose Terminal
+ * waits for an approved report (CASH-R81) cannot be closed: the dialog says what to send.
  */
 export function CloseDayDialog({ clubId, date, onCancel, onConfirm }: {
   clubId: string | null | undefined;
@@ -169,6 +175,7 @@ export function CloseDayDialog({ clubId, date, onCancel, onConfirm }: {
       rest: plan.rest,
       barUncounted: bar !== null && barDay !== null && !barDay.counted,
       qrUncounted: cashEntry !== null && isQrUncounted(cashEntry),
+      terminalMissing: cashEntry !== null && isTerminalMissing(cashEntry),
     };
   }, [clubId, date]);
   // Closing the dialog or another day drops the read (useClubQuery) and its timers.
@@ -182,7 +189,8 @@ export function CloseDayDialog({ clubId, date, onCancel, onConfirm }: {
       description={date && <CloseDayDetails date={date} loading={query.loading} amounts={query.error ? null : query.data} />}
       confirmLabel={t('collectionMark')}
       tone="primary"
-      confirmDisabled={query.loading}
+      // The database refuses such a day too, also when its entry could not be read here.
+      confirmDisabled={query.loading || query.data.terminalMissing}
       onCancel={onCancel}
       onConfirm={() => { if (date) onConfirm(date); }}
     />

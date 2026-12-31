@@ -119,8 +119,11 @@ describe('terminal report photos', () => {
       )).rows.length;
     });
     expect(held).toBe(1);
-    const { rows: [{ src }] } = await db.query<{ src: string }>(`select prosrc as src from pg_proc where proname = 'terminal_report_approve_photo'`);
-    const lock = src.indexOf('pg_advisory_xact_lock');
+    // The lock is taken inside terminal_report_lock_day, once for an approval and a withdrawal.
+    const source = async (name: string) => (await db.query<{ src: string }>('select prosrc as src from pg_proc where proname = $1', [name])).rows[0].src;
+    expect(await source('terminal_report_lock_day')).toContain('pg_advisory_xact_lock');
+    const src = await source('terminal_report_approve_photo');
+    const lock = src.indexOf('terminal_report_lock_day');
     expect(lock).toBeGreaterThan(0);
     expect(src.indexOf('for update')).toBeGreaterThan(lock);
     expect(src.indexOf('other.counted')).toBeGreaterThan(lock);

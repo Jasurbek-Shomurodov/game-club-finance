@@ -119,6 +119,21 @@ describe('entry change notices', () => {
     expect(buildIncomeChangedNotice({ ...entry, qr_income: null, qr_kind: null }, { ...entry, qr_income: null, qr_kind: null, cash_income: 1 }, 'Admin')).not.toContain('QR');
   });
 
+  it('says that Terminal has no report, never that it is 0 (265)', () => {
+    const entry = { date: '2026-12-27', cash_income: 100_000, terminal_income: 0, card_income: 0, playstation_income: 0, terminal_kind: 'missing' as const };
+    const report = { ...entry, terminal_income: 900_000, terminal_kind: 'report' as const };
+    expect(buildIncomeDeletedNotice(entry, 'Owner').split('\n')[1]).toBe('Наличные 100 000 · Терминал: нет отчёта · 27 декабря');
+    const changed = (before: typeof entry | typeof report, after: typeof entry | typeof report) => buildIncomeChangedNotice(before, after, 'Admin').split('\n').filter((line) => line.startsWith('Терминал:'));
+    expect(changed(entry, report)).toEqual(['Терминал: нет отчёта → 900 000']);
+    expect(changed(report, entry)).toEqual(['Терминал: 900 000 → нет отчёта']);
+    expect(changed(entry, { ...report, terminal_income: 0 })).toEqual(['Терминал: нет отчёта → 0']);
+    expect(changed(entry, { ...entry, cash_income: 5 })).toEqual([]);
+    // A typed 0 stays unsaid, and a typed change reads as before.
+    const typed = { ...entry, terminal_kind: null };
+    expect(buildIncomeDeletedNotice(typed, 'Owner')).not.toContain('Терминал');
+    expect(buildIncomeChangedNotice(typed, { ...typed, terminal_income: 5 }, 'Admin')).toContain('Терминал: 0 → 5');
+  });
+
   it('gives QR its own line beside Terminal when the day is collected', () => {
     const money = {
       received: 700_000, gameClubExpenses: 0, debtsWritten: 0, total: 700_000, methods: [{ method: 'terminal' as const, amount: 700_000 }],
