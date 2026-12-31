@@ -4,38 +4,44 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { CircleDollarSign, HandCoins, Landmark, PiggyBank } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Button, Card, Money, SectionHeading, SkeletonStatus, StatTile, StatTileRow, toneForAmount } from '@/components/PresentationFoundation';
-import type { AdminHolds, CollectedMethod } from '@/lib/calculations/collectedMoney';
+import { Button, Card, Money, SectionHeading, SkeletonStatus, StatTile, StatTileRow, toneClasses, toneForAmount } from '@/components/PresentationFoundation';
+import { TillShort } from '@/components/bar/TillShort';
 import { SIDE_ICONS } from '@/components/sideIcons';
+import { barMoneyNowFigures } from '@/lib/calculations/barTillBreakdown';
+import type { CollectedMethod } from '@/lib/calculations/collectedMoney';
 import { formatCurrency, formatDollars } from '@/lib/formatters';
+import type { BarMoneyNow } from '@/lib/usecases/bar';
 import { cn } from '@/lib/utils';
 import type { PaymentMethodFigure } from './MethodDaysModal';
-import { MoneyTilesSkeleton, moneyTilesGridClassName, whereaboutsStackClassName } from './ReportsSkeleton';
+import { WhereaboutsSkeleton, moneyTilesGridClassName, whereaboutsStackClassName } from './ReportsSkeleton';
 
 /**
- * Where the period's Game Club money is (169): with the admin, with the
- * collector (both over the period's own days), and in the owner reserve (its
- * balance on the period's last day). Three places, not parts of one total.
- * "With the admin" and "Collected" also list each shown payment method's
- * part of their Game Club figure under it (REP-R81); each method line opens
- * that method's breakdown (`MethodDaysModal`), while the tile's head keeps the
- * tile's own tap. On today each of the two ends with its bar money (the bar
- * till, and the bar money the collector holds), set off from the methods and
- * named as outside the figure, which stays Game Club alone (COL-R48). The reserve is one pot. Dollars held, when the club has any,
- * are a fourth tile (REP-R17). An owner can put money into the reserve from
- * here; the form is the reserve's own.
+ * Where the period's money is (169), one business under the other (owner, 31
+ * Dec 2026, REP-R100): the Game Club's with the admin and with the collector
+ * (both over the period's own days), then the bar's in its till and with the
+ * collector, each section under its name with its own total. The two are never
+ * added together (COL-R48). The bar's section is there only on today, while
+ * its till is known (REP-R79); its total is "Bar money now" (REP-R96).
+ * "With the admin" and "Collected" list each shown payment method's part of
+ * their figure (REP-R81); each method line opens that method's breakdown
+ * (`MethodDaysModal`), while the tile's head keeps the tile's own tap.
+ *
+ * Under both sections, the owner reserve (its balance on the period's last
+ * day, one pot) and, when the club has any, the dollars held (REP-R17). An
+ * owner can put money into the reserve from here; the form is the reserve's own.
  *
  * Each place keeps one colour on its icon (DESIGN.md, money piles): with the
  * admin teal (`info`), collected green (`success`), the reserve purple
- * (`reserve`); the bar lines carry their business (`bar`). The figures stay ink, red only below zero.
+ * (`reserve`); each section's name carries its business (`club`, `bar`). The
+ * figures stay ink, red only below zero.
  */
-export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, reserveExpected = false, methods, kassaByMethod, collectedByMethod, barCollected, kassaLabel, kassaHelper, barLabel, collectedLabel, collectedHelper, barCollectedLabel, barNote, reserveLabel, reserveHelper, onKassaClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
+export function MoneyWhereabouts({ loading, title, description, kassa, collected, reserve, reserveExpected = false, methods, kassaByMethod, collectedByMethod, bar, barExpected = false, gameClubTitle, barTitle, kassaLabel, kassaHelper, collectedLabel, collectedHelper, reserveLabel, reserveHelper, onKassaClick, onBarTillClick, collectedHref, kassaSelected, onSelectMethod, usd, usdChange, usdLabel, usdChangeLabel, usdNote, onSelectUsd, reserveDepositLabel, onReserveDeposit }: {
   loading: boolean;
   title: string;
   /** Names the period, and the day the reserve's balance is on. */
   description?: string;
-  /** The Game Club till, the tile's figure, and the bar till on a line outside it (`adminHolds`); no bar line when it is not known. */
-  kassa: AdminHolds;
+  /** The Game Club till. */
+  kassa: number;
   collected: number;
   /** Null when the viewer cannot read the reserve. */
   reserve: number | null;
@@ -47,22 +53,23 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
   kassaByMethod: Readonly<Record<CollectedMethod, number>>;
   /** Each method's part of "Collected" (`collectedHeldNow`). */
   collectedByMethod: Readonly<Record<CollectedMethod, number>>;
-  /** Collected bar money held today, apart from `collected`; null (no line) for an earlier day or when it is unknown. */
-  barCollected: number | null;
+  /** The bar's cash today, in its till and collected; null (no bar section) for an earlier day or when it is unknown. */
+  bar: BarMoneyNow | null;
+  /** The bar's section may come (the place is today): while loading, it keeps a place in the skeleton (REP-R66). */
+  barExpected?: boolean;
+  /** Name the two sections. */
+  gameClubTitle: string;
+  barTitle: string;
   kassaLabel: string;
   kassaHelper: string;
-  /** Names the bar line under "With the admin". */
-  barLabel: string;
   collectedLabel: string;
   collectedHelper: string;
-  /** Names the bar line under "Collected". */
-  barCollectedLabel: string;
-  /** Says over the bar line of either tile that the tile's figure leaves it out. */
-  barNote: string;
   reserveLabel: string;
   reserveHelper: string;
   /** Narrows the closeout to the days whose money is still with the admin; a second tap clears it. */
   onKassaClick: () => void;
+  /** Opens what the bar's money is made of (`BarTillBreakdownModal`). */
+  onBarTillClick: () => void;
   /** The Collected page (`collectedHref`), where what the collector holds is moved on. */
   collectedHref: string;
   kassaSelected: boolean;
@@ -86,7 +93,8 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
   const showUsd = usd !== 0 || usdChange !== 0;
   // While loading, the reserve's place follows who is looking, not the empty figure (REP-R66).
   const reserveShown = loading ? reserveExpected || reserve !== null : reserve !== null;
-  const count = (reserveShown ? 3 : 2) + (showUsd ? 1 : 0);
+  const restCount = (reserveShown ? 1 : 0) + (showUsd ? 1 : 0);
+  const barFigures = bar && barMoneyNowFigures(bar);
   const usdChangeText = `${usdChange > 0 ? '+' : ''}${formatDollars(usdChange)}`;
   const depositAction = reserve !== null && onReserveDeposit && reserveDepositLabel ? (
     <Button variant="outline" size="sm" onClick={onReserveDeposit} icon={<PiggyBank size={16} aria-hidden="true" />}>
@@ -107,35 +115,44 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
       ariaLabel={`${label} · ${placeLabel}: ${formatCurrency(byMethod[method])} ${tc('currency')}`}
     />
   ));
-  /** The bar's line at the foot of a tile, set off from the methods and named as outside the figure. */
-  const barLine = (row: ReactNode) => (
-    <div className="border-t border-gray-200 pt-1.5">
-      <p className="px-2 text-xs text-gray-500">{barNote}</p>
-      {row}
-    </div>
-  );
+  const figure = (amount: number) => <Money amount={amount} currencyClassName="text-xs tracking-normal text-gray-500" />;
+  /** One business's part: its name and its own total, over its two places. */
+  const section = (side: 'gameClub' | 'bar', name: string, total: number | null, tiles: ReactNode) => {
+    const Icon = SIDE_ICONS[side];
+    return (
+      <div role="group" aria-label={name} className="mt-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+            <Icon size={16} className={cn('shrink-0', toneClasses[side === 'bar' ? 'bar' : 'club'].text)} aria-hidden="true" />
+            {name}
+          </h3>
+          {total !== null && (
+            <p className="text-sm text-gray-600">
+              {tc('total')}: <Money amount={total} className={cn('font-semibold', total < 0 ? toneClasses.danger.text : 'text-gray-900')} currencyClassName="text-xs text-gray-500" />
+            </p>
+          )}
+        </div>
+        <div className={cn(moneyTilesGridClassName(2), whereaboutsStackClassName, 'mt-2')}>{tiles}</div>
+      </div>
+    );
+  };
   return (
     <Card as="section">
       <SectionHeading size="sm" title={title} description={description} action={depositAction} />
       {loading ? (
-        <SkeletonStatus><MoneyTilesSkeleton count={count} tall className="mt-3" /></SkeletonStatus>
+        <SkeletonStatus><WhereaboutsSkeleton bar={barExpected} rest={restCount} /></SkeletonStatus>
       ) : (
         <>
-          <div className={cn(moneyTilesGridClassName(count), whereaboutsStackClassName, 'mt-3')}>
+          {section('gameClub', gameClubTitle, kassa + collected, <>
             <StatTile
               lineUp
               variant="soft"
               icon={Landmark}
               accent="info"
               label={place(kassaLabel, kassaHelper)}
-              value={<Money amount={kassa.gameClub} currencyClassName="text-xs tracking-normal text-gray-500" />}
-              rows={(
-                <>
-                  {methodLines(kassaByMethod, kassaLabel)}
-                  {kassa.bar !== null && barLine(<StatTileRow icon={SIDE_ICONS.bar} accent="bar" label={barLabel} value={amountOf(kassa.bar)} />)}
-                </>
-              )}
-              tone={toneForAmount(kassa.gameClub, 'primary')}
+              value={figure(kassa)}
+              rows={methodLines(kassaByMethod, kassaLabel)}
+              tone={toneForAmount(kassa, 'primary')}
               onClick={onKassaClick}
               selected={kassaSelected}
             />
@@ -145,27 +162,37 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
               icon={HandCoins}
               accent="success"
               label={place(collectedLabel, collectedHelper)}
-              value={<Money amount={collected} currencyClassName="text-xs tracking-normal text-gray-500" />}
-              rows={(
-                <>
-                  {methodLines(collectedByMethod, collectedLabel)}
-                  {barCollected !== null && barLine(
-                    <StatTileRow
-                      icon={SIDE_ICONS.bar}
-                      accent="bar"
-                      label={barCollectedLabel}
-                      value={amountOf(barCollected)}
-                      href={collectedHref}
-                      ariaLabel={`${barCollectedLabel} · ${collectedLabel}: ${formatCurrency(barCollected)} ${tc('currency')}. ${barNote}`}
-                    />,
-                  )}
-                </>
-              )}
+              value={figure(collected)}
+              rows={methodLines(collectedByMethod, collectedLabel)}
               tone={toneForAmount(collected, 'primary')}
               href={collectedHref}
             />
+          </>)}
+          {bar && section('bar', barTitle, barFigures?.total ?? null, <>
+            <StatTile
+              lineUp
+              variant="soft"
+              icon={Landmark}
+              accent="info"
+              label={kassaLabel}
+              value={barFigures && barFigures.shortfall > 0 ? <TillShort amount={barFigures.shortfall} /> : figure(bar.till)}
+              tone={toneForAmount(bar.till, 'primary')}
+              onClick={onBarTillClick}
+            />
+            <StatTile
+              lineUp
+              variant="soft"
+              icon={HandCoins}
+              accent="success"
+              label={collectedLabel}
+              value={figure(bar.collected)}
+              tone={toneForAmount(bar.collected, 'primary')}
+              href={collectedHref}
+            />
+          </>)}
+          {restCount > 0 && <div className={cn(moneyTilesGridClassName(restCount), whereaboutsStackClassName, 'mt-4 border-t border-gray-200 pt-4')}>
             {reserve !== null && (
-              <StatTile lineUp variant="soft" icon={PiggyBank} accent="reserve" label={place(reserveLabel, reserveHelper)} value={<Money amount={reserve} currencyClassName="text-xs tracking-normal text-gray-500" />} href="/reserve" />
+              <StatTile lineUp variant="soft" icon={PiggyBank} accent="reserve" label={place(reserveLabel, reserveHelper)} value={figure(reserve)} href="/reserve" />
             )}
             {showUsd && (
               <StatTile
@@ -178,7 +205,7 @@ export function MoneyWhereabouts({ loading, title, description, kassa, collected
                 onClick={onSelectUsd}
               />
             )}
-          </div>
+          </div>}
           {showUsd && <p className="mt-2 text-xs text-gray-500">{usdLabel}: {usdNote}</p>}
         </>
       )}

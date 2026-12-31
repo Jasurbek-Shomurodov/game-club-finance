@@ -404,7 +404,8 @@ export interface AdminHolds {
 /**
  * What the admin holds, for the Collect form's "The admin holds now" and
  * Reports' "With the admin": the Game Club till is the figure, and the bar till
- * stands on a line of its own outside it (owner, 31 Dec 2026; from 3 Dec 2026
+ * stands apart, outside it (a line in the form, a section of its own on
+ * Reports; owner, 31 Dec 2026; from 3 Dec 2026
  * until then the figure added both). The two are never added together (COL-R48).
  */
 export function adminHolds(gameClub: number, bar: number | null): AdminHolds {

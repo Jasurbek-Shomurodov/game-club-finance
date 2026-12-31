@@ -735,8 +735,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   // flow that could read below zero. The till and collected money count from the 1st of that day's
   // month; the Collected page shows the same collected figure for the same period.
   const balanceDay = whereaboutsDay(range, businessToday);
-  // "With the admin" shows the Game Club till and the bar till apart and together (owner's choice, slice 6),
-  // only when it stands on today; an earlier day is Game Club alone (barTillOnBalanceDay is null then).
+  // The bar's till and collected money have a section of their own (REP-R100), only when this stands on
+  // today; an earlier day is Game Club alone (barTillOnBalanceDay is null then).
   // Each method's part of the till and of collected money is listed under its tile (REP-R81).
   const moneyWhereabouts = useMemo(() => buildPeriodMoneyWhereabouts({
     period: range,
@@ -1783,26 +1783,28 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       description={t(balanceDay === businessToday ? 'collectMoney.whereTodayHint' : 'collectMoney.whereOnHint', {
         date: formatDateOnly(balanceDay, locale),
       })}
-      kassa={moneyWhereabouts.till}
+      kassa={moneyWhereabouts.till.gameClub}
       collected={moneyWhereabouts.collected}
       methods={whereaboutsMethods}
       kassaByMethod={moneyWhereabouts.tillByMethod}
       collectedByMethod={moneyWhereabouts.collectedByMethod}
-      barCollected={moneyWhereabouts.barCollected}
+      // The bar's section shows its money today only: `till.bar` is null for a period that ended earlier.
+      bar={moneyWhereabouts.till.bar !== null ? barMoneyNow : null}
+      barExpected={balanceDay === businessToday}
+      gameClubTitle={t('collectMoney.inKassaGameClub')}
+      barTitle={t('collectMoney.collectedBar')}
       reserve={reportRows.reserveSums}
       reserveExpected={isOwner}
       kassaLabel={t('collectMoney.inKassaCard')}
       kassaHelper={t('collectMoney.inKassaCardHelper')}
-      barLabel={t('collectMoney.inKassaBar')}
       collectedLabel={t('collectMoney.collectedCard')}
       collectedHelper={t('collectMoney.collectedCardHelper')}
-      barCollectedLabel={t('collectMoney.collectedBar')}
-      barNote={t('collectMoney.barNotInTotal')}
       reserveLabel={t('collectMoney.reserveCard')}
       reserveHelper={t('collectMoney.reserveCardHelper')}
       // Collected money has its own page, opened on the same period.
       collectedHref={collectedHref(range)}
       onKassaClick={showPendingDays}
+      onBarTillClick={() => setBarTillOpen(true)}
       kassaSelected={view === 'closeout' && collectionFilter === 'pending'}
       // A method line, under "With the admin" or "Collected", opens the method's breakdown over the period.
       onSelectMethod={setMethodDays}

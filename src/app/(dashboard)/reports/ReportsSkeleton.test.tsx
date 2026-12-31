@@ -16,9 +16,9 @@ function render(view?: 'writeOffs'): string {
   );
 }
 
-/** Tall tiles (a label with a second line, and up to six lines under the figure: Game Club, each method, Bar till) in the rendered skeleton. */
-function tallTiles(html: string): number {
-  return html.match(/\bh-80\b/g)?.length ?? 0;
+/** The where-the-money tiles in the rendered skeleton: two for the Game Club, two for the bar, and the owner's reserve. */
+function placeTiles(html: string): number {
+  return html.match(/rounded-xl bg-gray-100 h-(?:60|20|24)\b/g)?.length ?? 0;
 }
 
 /** Short money tiles: the section "Money left by payment method" drew four, and it is gone. */
@@ -27,9 +27,9 @@ function shortTiles(html: string): number {
 }
 
 describe('ReportsSkeleton', () => {
-  it('draws the where-the-money tiles tall, and no row of method tiles under them', () => {
+  it('draws the where-the-money tiles in two sections and the reserve, and no row of method tiles under them', () => {
     const html = render();
-    expect(tallTiles(html)).toBe(3);
+    expect(placeTiles(html)).toBe(5);
     expect(shortTiles(html)).toBe(0);
   });
 
@@ -55,15 +55,15 @@ describe('ReportsSkeleton', () => {
       <NextIntlClientProvider locale="en" messages={messages}><ReportsRouteSkeleton view={view} /></NextIntlClientProvider>,
     );
     club.current = { selectedClubId: 'club-1', role: 'owner' };
-    expect(tallTiles(route())).toBe(3);
-    expect(route('writeOffs')).not.toContain('h-80');
+    expect(placeTiles(route())).toBe(5);
+    expect(placeTiles(route('writeOffs'))).toBe(0);
     for (const role of ['admin', 'viewer']) {
       club.current = { selectedClubId: 'club-1', role };
-      expect(tallTiles(route())).toBe(2);
+      expect(placeTiles(route())).toBe(4);
       // Write-offs is the owner's: anyone else gets the closeout's shape.
-      expect(tallTiles(route('writeOffs'))).toBe(2);
+      expect(placeTiles(route('writeOffs'))).toBe(4);
     }
     club.current = { selectedClubId: '', role: 'viewer' };
-    expect(tallTiles(route())).toBe(3);
+    expect(placeTiles(route())).toBe(5);
   });
 });

@@ -3,8 +3,8 @@ import { NextIntlClientProvider } from 'next-intl';
 import { Banknote, CreditCard, Gamepad2, Landmark } from 'lucide-react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import messages from '@/messages/en.json';
-import { adminHolds, type AdminHolds } from '@/lib/calculations/collectedMoney';
 import { formatCurrency, formatDollars } from '@/lib/formatters';
+import type { BarMoneyNow } from '@/lib/usecases/bar';
 import type { PaymentMethodFigure } from './MethodDaysModal';
 import { MoneyWhereabouts, type PaymentMethodTile } from './PaymentMethodSection';
 
@@ -50,30 +50,34 @@ interface Options {
   onSelectUsd?: () => void;
   loading?: boolean;
   reserveExpected?: boolean;
-  barCollected?: number | null;
+  barExpected?: boolean;
+  onBarTillClick?: () => void;
 }
 
-function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {}, loading = false, reserveExpected = false, barCollected = null }: Options = {}): string {
+const barNow: BarMoneyNow = { till: 842_001, collected: 3_117_348, shortfall: 0 };
+
+function render(bar: BarMoneyNow | null = null, { shown = methods, usd = 0, usdChange = 0, onKassaClick = () => {}, onSelectMethod = () => {}, onSelectUsd = () => {}, loading = false, reserveExpected = false, barExpected = false, onBarTillClick = () => {} }: Options = {}): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={messages}>
       <MoneyWhereabouts
         loading={loading}
         reserveExpected={reserveExpected}
         title="Where the money is"
-        kassa={kassa}
+        kassa={gameClub}
         collected={collected}
         reserve={null}
         methods={shown}
         kassaByMethod={kassaByMethod}
         collectedByMethod={collectedByMethod}
-        barCollected={barCollected}
+        bar={bar}
+        barExpected={barExpected}
+        gameClubTitle="Game Club"
+        barTitle="Bar"
+        onBarTillClick={onBarTillClick}
         kassaLabel="With the admin"
         kassaHelper="Money still in the club’s kassa"
-        barLabel="Bar till"
         collectedLabel="Collected"
         collectedHelper="With the collector"
-        barCollectedLabel={messages.reports.collectMoney.collectedBar}
-        barNote={messages.reports.collectMoney.barNotInTotal}
         reserveLabel="In the reserve"
         reserveHelper="Owner reserve"
         onKassaClick={onKassaClick}
@@ -120,14 +124,15 @@ beforeEach(() => {
 });
 
 describe('MoneyWhereabouts', () => {
-  it('keeps the reserve\'s place in its loading tiles for an owner only (REP-R66)', () => {
-    const tallTiles = (html: string) => html.match(/\bh-80\b/g)?.length ?? 0;
-    expect(tallTiles(render(adminHolds(gameClub, null), { loading: true, reserveExpected: true }))).toBe(3);
-    expect(tallTiles(render(adminHolds(gameClub, null), { loading: true }))).toBe(2);
+  it('keeps a place in its loading shape for the reserve (an owner) and for the bar (today) only (REP-R66)', () => {
+    const tiles = (html: string) => html.match(/rounded-xl bg-gray-100/g)?.length ?? 0;
+    expect(tiles(render(null, { loading: true }))).toBe(2);
+    expect(tiles(render(null, { loading: true, barExpected: true }))).toBe(4);
+    expect(tiles(render(null, { loading: true, barExpected: true, reserveExpected: true }))).toBe(5);
   });
 
   it('lists each method under "With the admin" and under "Collected", with its amount', () => {
-    const { admin, collected: collectedTile } = tiles(render(adminHolds(gameClub, null)));
+    const { admin, collected: collectedTile } = tiles(render(null));
     for (const { label, method } of methods) {
       expect(admin).toContain(label);
       expect(admin).toContain(drawn(kassaByMethod[method]));
@@ -138,53 +143,47 @@ describe('MoneyWhereabouts', () => {
     expect(collectedTile).toContain(drawn(collectedByMethod.card));
   });
 
-  it('ends "With the admin" with the bar till, named as outside the figure, when the bar till is known (REP-R79)', () => {
-    const { admin } = tiles(render(adminHolds(gameClub, 842_001)));
-    const order = [drawn(gameClub), '>Cash<', '>Terminal<', '>Card<', '>PlayStation<', 'Bar money, not in the total above', '>Bar till<', drawn(842_001)].map((part) => admin.indexOf(part));
+  it('shows the Game Club\'s money first and the bar\'s under it, each with its own total, never added together (REP-R100, COL-R48)', () => {
+    const html = render(barNow);
+    const parts = ['aria-label="Game Club"', drawn(gameClub + collected), drawn(gameClub), drawn(collected), 'aria-label="Bar"', drawn(842_001 + 3_117_348), drawn(842_001), drawn(3_117_348)];
+    const order = parts.map((part) => html.indexOf(part));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // The figure is the Game Club till alone: the two are never added together.
-    expect(admin).not.toContain(formatCurrency(gameClub + 842_001));
+    for (const mixed of [gameClub + 842_001, collected + 3_117_348, gameClub + collected + 842_001 + 3_117_348]) {
+      expect(html).not.toContain(formatCurrency(mixed));
+    }
   });
 
-  it('shows the methods alone when the bar till is unknown', () => {
-    const { admin } = tiles(render(adminHolds(gameClub, null)));
-    expect(admin).toContain(drawn(gameClub));
-    expect(admin).not.toContain('>Bar till<');
-    expect(admin).not.toContain('Bar money, not in the total above');
+  it('opens what the bar\'s money is made of from its till, and the Collected page from its collected money', () => {
+    const onBarTillClick = vi.fn();
+    render(barNow, { onBarTillClick });
+    expect(drawnWith.tiles.filter((props) => props.onClick === onBarTillClick)).toHaveLength(1);
+    expect(drawnWith.tiles.filter((props) => props.href === '/collected')).toHaveLength(2);
   });
 
-  it('ends "Collected" with the bar money held, named as outside the figure, and opens the Collected page from it (REP-R81, COL-R48)', () => {
-    const html = render(adminHolds(gameClub, 842_001), { barCollected: 3_117_348 });
-    const { collected: tile } = tiles(html);
-    const order = ['>PlayStation<', 'Bar money, not in the total above', '>Bar<', drawn(3_117_348)].map((part) => tile.indexOf(part));
-    expect(order.every((index) => index >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // The tile's figure stays Game Club alone.
-    expect(tile).toContain(drawn(collected));
-    expect(html).not.toContain(formatCurrency(collected + 3_117_348));
-    const line = row(`Bar · Collected: ${formatCurrency(3_117_348)} UZS. Bar money, not in the total above`);
-    expect(line).toMatchObject({ href: '/collected', accent: 'bar' });
-    expect(deepestTarget(html)).toBe(1);
+  it('says how much the bar till is short by and takes it off the bar\'s total (REP-R96)', () => {
+    const html = render({ till: 0, collected: 500_000, shortfall: 20_000 });
+    expect(html).toContain(`short by <span class="whitespace-nowrap">${formatCurrency(20_000)} UZS`);
+    expect(html).toContain(drawn(480_000));
   });
 
-  it('shows the bar line at zero, and none when the bar money held is not known', () => {
-    const zero = tiles(render(adminHolds(gameClub, 0), { barCollected: 0 }));
-    expect(zero.admin).toContain('Bar money, not in the total above');
-    expect(zero.collected).toContain('Bar money, not in the total above');
-    expect(tiles(render(adminHolds(gameClub, 842_001))).collected).not.toContain('Bar money, not in the total above');
+  it('gives the bar no total while the shortfall is unknown, and no section when its money is unknown', () => {
+    const unknown = render({ till: 0, collected: 500_000, shortfall: null });
+    expect(unknown).toContain('aria-label="Bar"');
+    expect(unknown.match(/Total: /g)).toHaveLength(1);
+    expect(render(null)).not.toContain('aria-label="Bar"');
   });
 
   it('lists only the methods it is given, a zero one included', () => {
     const shown = methods.filter(({ method }) => method !== 'card');
-    const html = render(adminHolds(gameClub, null), { shown });
+    const html = render(null, { shown });
     expect(html).not.toContain('>Card<');
     expect(tiles(html).collected).toContain('>PlayStation<');
   });
 
   it('opens a method\'s breakdown from its line under either tile', () => {
     const onSelectMethod = vi.fn();
-    const html = render(adminHolds(gameClub, 842_001), { onSelectMethod });
+    const html = render(barNow, { onSelectMethod });
     const terminalWithAdmin = `Terminal · With the admin: ${formatCurrency(kassaByMethod.terminal)} UZS`;
     const cardCollected = `Card · Collected: ${formatCurrency(collectedByMethod.card)} UZS`;
     // Each method line is a button of its own, named by the method, the place and the amount.
@@ -195,31 +194,25 @@ describe('MoneyWhereabouts', () => {
     expect(onSelectMethod.mock.calls).toEqual([['terminal'], ['card']]);
   });
 
-  it('leaves the Bar till line plain, and never puts a button inside another', () => {
-    const html = render(adminHolds(gameClub, 842_001));
-    const plain = drawnWith.rows.filter((props) => props.onClick === undefined && props.href === undefined).map((props) => props.label);
-    expect(plain).toEqual(['Bar till']);
-    // Two heads (a button and a link) and one button per method under each tile.
-    expect(html.match(/<button\b/g)?.length).toBe(1 + methods.length * 2);
-    expect(html.match(/<a\b/g)?.length).toBe(1);
+  it('never puts a button or link inside another', () => {
+    const html = render(barNow);
+    // The heads of "With the admin" and the bar till, and one button per method under each Game Club tile.
+    expect(html.match(/<button\b/g)?.length).toBe(2 + methods.length * 2);
+    expect(html.match(/<a\b/g)?.length).toBe(2);
     expect(deepestTarget(html)).toBe(1);
   });
 
-  it('gives each pile one colour on its icon and the bar line its own, with ink figures', () => {
-    render(adminHolds(gameClub, 842_001));
-    const admin = drawnWith.tiles.find((props) => props.icon === Landmark);
-    const collectedTile = drawnWith.tiles.find((props) => props.href === '/collected');
-    expect(admin?.accent).toBe('info');
-    expect(collectedTile?.accent).toBe('success');
-    expect(collectedTile?.tone).toBe('primary');
-    expect(drawnWith.rows.find((props) => props.label === 'Bar till')?.accent).toBe('bar');
+  it('gives each pile one colour on its icon in both sections, with ink figures', () => {
+    render(barNow);
+    expect(drawnWith.tiles.map((props) => props.accent)).toEqual(['info', 'success', 'info', 'success']);
+    expect(drawnWith.tiles.every((props) => props.tone === 'primary')).toBe(true);
     // Method lines stay grey: no swatch, the icon and name say which method.
-    expect(drawnWith.rows.filter((props) => props.onClick !== undefined).every((props) => props.accent === undefined)).toBe(true);
+    expect(drawnWith.rows.every((props) => props.accent === undefined)).toBe(true);
   });
 
   it('keeps the tile\'s own tap on its head: "With the admin" filters, "Collected" opens its page', () => {
     const onKassaClick = vi.fn();
-    const html = render(adminHolds(gameClub, null), { onKassaClick });
+    const html = render(null, { onKassaClick });
     const admin = drawnWith.tiles.find((props) => props.icon === Landmark);
     expect(admin?.onClick).toBe(onKassaClick);
     // The head names the place and its figure, as the whole tile did.
@@ -228,17 +221,17 @@ describe('MoneyWhereabouts', () => {
   });
 
   it('adds the dollars tile only when the club has dollars, and it opens the dollar entries', () => {
-    render(adminHolds(gameClub, null));
+    render(null);
     expect(drawnWith.tiles.some((props) => props.onClick !== undefined && props.href === undefined && props.icon !== Landmark)).toBe(false);
 
     const onSelectUsd = vi.fn();
-    const html = render(adminHolds(gameClub, null), { usd: 120, usdChange: -30, onSelectUsd });
+    const html = render(null, { usd: 120, usdChange: -30, onSelectUsd });
     expect(html).toContain('US dollars');
     expect(html).toContain(`This period: ${formatDollars(-30)}`);
     expect(html).toContain('US dollars: Held on the period&#x27;s last day.');
     const dollars = drawnWith.tiles.find((props) => props.onClick === onSelectUsd);
     expect(dollars).toBeDefined();
-    // Three tiles in a row of three: no reserve for this viewer, the dollars after the others.
-    expect(html).toContain('sm:grid-cols-3');
+    // On a row of its own under the sections: no reserve for this viewer.
+    expect(html).toContain('sm:grid-cols-1');
   });
 });

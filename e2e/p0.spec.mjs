@@ -1754,10 +1754,14 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
   const barRows = await (await restAs(accounts.owner, 'GET', `money_collections?select=amount&club_id=eq.${clubs.arcade.id}&payment_method=eq.bar`)).json();
   expect(barRows).toEqual([{ amount: barTill }]);
 
-  // Reports' "Collected" names the bar money the collector holds under the methods, outside its figure.
+  // Reports shows the bar's money in a section of its own under the Game Club's, each with its own total.
   await page.goto('/reports');
-  const barLine = whereabouts.getByRole('link', { name: `Bar · Collected: ${uzs(barTill)} UZS. Bar money, not in the total above` });
-  await expect(barLine).toHaveAttribute('href', new RegExp(`^/collected\\?from=${today.slice(0, 7)}-01`));
+  const barSection = whereabouts.getByRole('group', { name: 'Bar', exact: true });
+  await expect(barSection).toContainText(`Total: ${uzs(barTill)} UZS`);
+  await expect(barSection.getByRole('button', { name: /^With the admin/ })).toContainText('0 UZS');
+  const barCollected = barSection.getByRole('link', { name: /^Collected/ });
+  await expect(barCollected).toContainText(uzs(barTill));
+  await expect(barCollected).toHaveAttribute('href', new RegExp(`^/collected\\?from=${today.slice(0, 7)}-01`));
   await expect(whereabouts).toContainText(uzs(1_470_000));
   await expect(whereabouts).not.toContainText(uzs(1_470_000 + barTill));
 

@@ -25,36 +25,46 @@ export function moneyTilesGridClassName(count: number): string {
 export const whereaboutsStackClassName = 'max-sm:grid-cols-1 max-sm:[&>*]:!col-span-1';
 
 /** `count` soft stat tiles in the money-tile grid. */
-export function MoneyTilesSkeleton({ count, tall = false, className }: {
-  count: number;
-  /**
-   * The where-the-money tiles: a label with a second line over the figure (about 80px), then up to
-   * four 36px method lines, the bar's note and its line: about 315px, so `h-80`.
-   */
-  tall?: boolean;
-  className?: string;
-}) {
+export function MoneyTilesSkeleton({ count, className }: { count: number; className?: string }) {
   return (
-    <div className={cn(moneyTilesGridClassName(count), tall && whereaboutsStackClassName, className)} aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', tall ? 'h-80' : 'h-16')} />)}
+    <div className={cn(moneyTilesGridClassName(count), className)} aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className="h-16 rounded-xl bg-gray-100" />)}
     </div>
   );
 }
 
-/** A card with a small heading over a row of money tiles (where the money is). */
-function MoneyTilesCardSkeleton({ count, description = false, tall = false, action = false }: {
-  count: number;
-  description?: boolean;
-  /** The where-the-money tiles (see `MoneyTilesSkeleton`). */
-  tall?: boolean;
-  /** The heading has a button (the owner's "Put in"). */
-  action?: boolean;
+/**
+ * Where the money is: the Game Club's section (its name and total over two
+ * tall tiles: a label with a second line, the figure and up to four 36px
+ * method lines, about 240px), the bar's (two short tiles) and a row with the
+ * reserve and the dollars.
+ */
+export function WhereaboutsSkeleton({ bar = true, rest }: {
+  /** The bar's section: only when the money is counted on today. */
+  bar?: boolean;
+  /** Tiles under the sections: the reserve (owners) and the dollars. */
+  rest: number;
 }) {
+  const tiles = (count: number, height: string, className: string) => (
+    <div className={cn(moneyTilesGridClassName(count), whereaboutsStackClassName, className)}>
+      {Array.from({ length: count }, (_, index) => <Skeleton key={index} className={cn('rounded-xl bg-gray-100', height)} />)}
+    </div>
+  );
+  const section = (height: string) => (
+    <div className="mt-4">
+      <div className="flex justify-between gap-3">
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-5 w-32" />
+      </div>
+      {tiles(2, height, 'mt-2')}
+    </div>
+  );
   return (
-    <SkeletonCard>
-      <HeadingSkeleton description={description} action={action} />
-      <MoneyTilesSkeleton count={count} tall={tall} className="mt-3" />
-    </SkeletonCard>
+    <div aria-hidden="true">
+      {section('h-60')}
+      {bar && section('h-20')}
+      {rest > 0 && tiles(rest, 'h-24', 'mt-4 border-t border-gray-200 pt-4')}
+    </div>
   );
 }
 
@@ -125,7 +135,11 @@ export function ReportsSkeleton({ view = 'closeout', whereabouts = 3 }: {
     <div className="space-y-5">
       {/* Collected, Game Club expenses, Game Club left, Bar sales and Bar money now, each with room for the two lines under the last one's figure. */}
       <MetricGridSkeleton count={5} className={moneyTilesGridClassName(5)} />
-      <MoneyTilesCardSkeleton count={whereabouts} description tall action={whereabouts === 3} />
+      {/* Where the money is: the owner's has the reserve's tile and its "Put in". */}
+      <SkeletonCard>
+        <HeadingSkeleton description action={whereabouts === 3} />
+        <WhereaboutsSkeleton rest={whereabouts - 2} />
+      </SkeletonCard>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <InOutChartCardSkeleton />
         {/* The spending donut: three categories is the usual month, each row opening its expenses. */}

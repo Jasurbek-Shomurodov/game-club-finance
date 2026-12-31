@@ -41,7 +41,7 @@ export interface MoneyWhereaboutsInput {
   left: Readonly<Record<CollectedMethod, number>>;
   /** Collected money's moves, reaching back at least to the 1st of `day`'s month. */
   collectedMoves: readonly CollectedMoneyMove[];
-  /** The bar till on `day`, only where it is known (today): "With the admin" then shows it on a line of its own, outside its figure. */
+  /** The bar till on `day`, only where it is known (today): Reports then shows the bar in a section of its own. */
   barTill?: number | null;
   /** Collected bar money held on `day`, only where it is known (today); shown beside the collected total, never in it (COL-R48). */
   barCollected?: number | null;
@@ -58,7 +58,7 @@ export interface MoneyWhereaboutsView {
   /**
    * What the collector holds per line (`collectedHeldNow`); `total` is Game Club alone. The `bar` line is right only
    * when the moves reach back to `BAR_BALANCE_START`: Reports and Telegram read from the 1st of the month and do
-   * not show it (Reports shows `barCollected`).
+   * not show it (Reports shows the balance read's, as in `barCollected`).
    */
   collectedByMethod: ByCollectedMethod;
   /** Game Club collected money held: `collectedByMethod.total`. */

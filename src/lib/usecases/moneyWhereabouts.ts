@@ -51,14 +51,14 @@ export interface MoneyWhereaboutsReads {
    */
   barMoneyNow: BarMoneyNow | null;
   /**
-   * `barMoneyNow`'s till for "With the admin"'s Bar line, set only when the
+   * `barMoneyNow`'s till for the bar's section of "Where the money is", set only when the
    * whereabouts day is today (on an earlier day the figure is capped by every
    * later day, not that day's balance).
    */
   barTillOnBalanceDay: number | null;
   /**
    * `barMoneyNow`'s collected bar money (`get_collection_balances(...).bar.collected`),
-   * for "Collected"'s Bar line: known on the same terms as `barTillOnBalanceDay`. The moves read here start on the 1st of the month, so
+   * for the same section: known on the same terms as `barTillOnBalanceDay`. The moves read here start on the 1st of the month, so
    * they cannot give it: the bar's balance carries across months (204).
    */
   barCollectedOnBalanceDay: number | null;
@@ -78,8 +78,8 @@ export { loadBarTillNow };
 /**
  * The bar's cash today, in its till and collected (`loadBarMoneyNow`). Unknown
  * (null) when the read fails or the club has no bar activity: the cards then
- * fall back to the period's figures and "With the admin" and "Collected" to
- * Game Club alone, as they do for an earlier day.
+ * fall back to the period's figures and "Where the money is" to the Game
+ * Club alone, as it does for an earlier day.
  */
 async function loadBarNow(
   db: MoneyWhereaboutsDb,

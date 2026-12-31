@@ -637,9 +637,10 @@ money into the reserve with `move_collected_to_reserve`
 (`owner_reserve_entries.from_collected`); owner profit sees an ordinary
 deposit. `delete_money_collection` (owners) gives a collection back while its
 money is unspent. Money left per method (Reports cards, dashboard, Telegram)
-is unchanged: it is till + collected. Reports shows With the admin, Collected
-and In the reserve as three separate figures, never as one total; the
-calculations are in `collectedMoney.ts`.
+is unchanged: it is till + collected. Reports shows the Game Club's With
+the admin and Collected with their total, then the bar's till and collected
+money with theirs (REP-R100); the two totals are never added, and In the
+reserve is in neither. The calculations are in `collectedMoney.ts`.
 
 The 096 day tick itself only closes the day (097) and is labelled "Close the
 day", but closing a day through `POST /api/collections` also collects it right
@@ -767,7 +768,7 @@ collect cap  = get_collection_balances(...).bar.till          (method_spendable_
 
 Every surface that shows the bar till reads the shown till through
 `loadBarTillNow`, or `loadBarMoneyNow` over the same balance read (Reports'
-"Bar money now" and "With the admin"; the bar till dialog and both bridges, the bar money details, the Dashboard, the
+"Bar money now" and the Bar section of "Where the money is"; the bar till dialog and both bridges, the bar money details, the Dashboard, the
 Collect form's "The admin holds now", Bar money in the expense, salary and
 stock purchase forms). Only
 collecting reads the cap: the Collect form's Bar row offer, its "Can be

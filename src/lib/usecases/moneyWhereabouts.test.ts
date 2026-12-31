@@ -101,7 +101,7 @@ describe('readMoneyWhereabouts (Reports)', () => {
     expect(NO_MONEY_WHEREABOUTS_READS).toEqual({ tillBalance: null, reserveSums: null, barMoneyNow: null, barTillOnBalanceDay: null, barCollectedOnBalanceDay: null });
   });
 
-  it("passes the till's shortfall on for any period, and With the admin's Bar till line stays the till shown, 0", async () => {
+  it("passes the till's shortfall on for any period, and the bar section's till stays the till shown, 0", async () => {
     reads.balances.mockResolvedValue(balances(0, 3_117_348));
     reads.flows.mockResolvedValue({ ...NO_FLOWS, sales: 1_000_000, purchases: 2_079_586 });
     const barMoneyNow = { till: 0, collected: 3_117_348, shortfall: 1_079_586 };
