@@ -6,7 +6,7 @@ import { PAYMENT_GRID } from './paymentGrid';
 
 /**
  * Daily cash while the day loads, in one column like the page: the entry form
- * (date line, a row of amount fields with Terminal's button under it, a one-line comment, the total beside
+ * (date line, a row of amount fields with Terminal's button under it, a comment several lines high, the total beside
  * the buttons), the day's summary tiles in a row, its online payments, then the month at a glance.
  * The QR field with its lines, Terminal's button and the online payments are there only when the page already
  * knows that the club has them: a card that comes is calmer than one that goes
@@ -34,7 +34,7 @@ export function DailyCashSkeleton({ showSummary = true, showOnlinePayments = fal
         </div>
         <div className="mt-5 space-y-2">
           <Skeleton className="h-3 w-32 bg-gray-100" />
-          <Skeleton className="h-11 w-full rounded-xl bg-gray-100" />
+          <Skeleton className="h-24 w-full rounded-xl bg-gray-100" />
         </div>
         <div className="mt-5 flex flex-col gap-4 border-t border-gray-200 pt-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-2">

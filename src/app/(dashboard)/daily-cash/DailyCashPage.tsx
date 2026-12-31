@@ -804,8 +804,7 @@ export default function DailyCashPage() {
         <Field label={t('commentOptional')} htmlFor="daily-cash-comment" className="mt-5">
           <Textarea
             id="daily-cash-comment"
-            rows={1}
-            className="min-h-11"
+            rows={3}
             maxLength={300}
             showCount
             placeholder={t('commentPlaceholder')}
