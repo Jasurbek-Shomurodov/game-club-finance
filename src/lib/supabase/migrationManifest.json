@@ -8516,5 +8516,9 @@
         "signature": "public.ingredient_opening_before_counts(uuid,uuid,date)"
       }
     ]
+  },
+  {
+    "file": "264_square_coffee_tech_cards.sql",
+    "probes": []
   }
 ]
