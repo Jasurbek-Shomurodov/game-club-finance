@@ -41,7 +41,7 @@ export interface MoneyWhereaboutsInput {
   left: Readonly<Record<CollectedMethod, number>>;
   /** Collected money's moves, reaching back at least to the 1st of `day`'s month. */
   collectedMoves: readonly CollectedMoneyMove[];
-  /** The bar till on `day`, only where it is known (today): "With the admin" then adds it as a line of its own. */
+  /** The bar till on `day`, only where it is known (today): "With the admin" then shows it on a line of its own, outside its figure. */
   barTill?: number | null;
   /** Collected bar money held on `day`, only where it is known (today); shown beside the collected total, never in it (COL-R48). */
   barCollected?: number | null;
@@ -77,7 +77,7 @@ export function buildMoneyWhereabouts({ day, left, collectedMoves, barTill = nul
   return {
     day,
     tillByMethod,
-    // The Game Club till and the bar till apart and together (owner's choice, 3 Dec 2026); Game Club alone without a bar till.
+    // The Game Club till, with the bar till beside it, never added in (owner, 31 Dec 2026).
     till: adminHolds(tillByMethod.total, barTill),
     collectedByMethod,
     collected: collectedByMethod.total,
@@ -102,9 +102,9 @@ export interface TillBalanceRows {
  * Reports' "Where the money is" for a period: at the end of its whereabouts
  * day (`whereaboutsDay`), from the till's own balance when the period is not
  * that span (`tillBalance`, read by `readMoneyWhereabouts`), else from the
- * period's own method cards and moves. The bar till joins "With the admin"
- * and collected bar money stands beside "Collected" only when that day is
- * today (`barTillOnDay`, `barCollectedOnDay`).
+ * period's own method cards and moves. The bar till stands beside
+ * "With the admin" and collected bar money beside "Collected" only when that
+ * day is today (`barTillOnDay`, `barCollectedOnDay`).
  */
 export function buildPeriodMoneyWhereabouts(input: {
   period: { from: string; to: string };

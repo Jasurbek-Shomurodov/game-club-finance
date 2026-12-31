@@ -454,7 +454,7 @@ reader: `fetchCollectedMoneyMoves` (`get_collected_money_moves`, 169),
 collected money can give per line from a day on, 169, 201), `fetchBarTillBreakdown`
 and `loadTillBalance`. `src/lib/calculations/moneyWhereaboutsView.ts` computes
 every figure of where the money is once: `buildMoneyWhereabouts` (the till per
-method, "With the admin" with the bar till, collected money held per line and,
+method, "With the admin" with the bar till beside it, collected money held per line and,
 with the reserve, the four places and their total, as Telegram's caption shows
 them), `buildPeriodMoneyWhereabouts` (Reports' "Where the money is": the
 whereabouts day, the till balance's own cards and moves when the period is not

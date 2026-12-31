@@ -178,12 +178,12 @@ describe('parseCollectionBalances', () => {
 });
 
 describe('adminHolds', () => {
-  it('shows the Game Club till and the bar till apart, with both together (slice 6)', () => {
-    expect(adminHolds(280_000, 48_000)).toEqual({ gameClub: 280_000, bar: 48_000, total: 328_000 });
+  it('shows the Game Club till and the bar till apart, never added together (COL-R48)', () => {
+    expect(adminHolds(280_000, 48_000)).toEqual({ gameClub: 280_000, bar: 48_000 });
   });
 
   it('is Game Club alone when the bar till is not known', () => {
-    expect(adminHolds(280_000, null)).toEqual({ gameClub: 280_000, bar: null, total: 280_000 });
+    expect(adminHolds(280_000, null)).toEqual({ gameClub: 280_000, bar: null });
   });
 });
 

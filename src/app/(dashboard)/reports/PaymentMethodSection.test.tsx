@@ -69,12 +69,11 @@ function render(kassa: AdminHolds, { shown = methods, usd = 0, usdChange = 0, on
         barCollected={barCollected}
         kassaLabel="With the admin"
         kassaHelper="Money still in the club’s kassa"
-        gameClubLabel="Game Club"
         barLabel="Bar till"
         collectedLabel="Collected"
         collectedHelper="With the collector"
         barCollectedLabel={messages.reports.collectMoney.collectedBar}
-        barCollectedNote={messages.reports.collectMoney.collectedBarNote}
+        barNote={messages.reports.collectMoney.barNotInTotal}
         reserveLabel="In the reserve"
         reserveHelper="Owner reserve"
         onKassaClick={onKassaClick}
@@ -139,22 +138,20 @@ describe('MoneyWhereabouts', () => {
     expect(collectedTile).toContain(drawn(collectedByMethod.card));
   });
 
-  it('shows the Game Club line, the methods indented under it, then the bar till when the bar till is known', () => {
+  it('ends "With the admin" with the bar till, named as outside the figure, when the bar till is known (REP-R79)', () => {
     const { admin } = tiles(render(adminHolds(gameClub, 842_001)));
-    const order = ['Game Club', 'Cash', 'Terminal', 'Card', 'PlayStation', 'Bar till'].map((label) => admin.indexOf(`>${label}<`));
+    const order = [drawn(gameClub), '>Cash<', '>Terminal<', '>Card<', '>PlayStation<', 'Bar money, not in the total above', '>Bar till<', drawn(842_001)].map((part) => admin.indexOf(part));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(admin).toContain(drawn(gameClub));
-    expect(admin).toContain(drawn(842_001));
-    expect(admin).toContain(drawn(gameClub + 842_001));
-    expect(admin.match(/\bpl-3\b/g)?.length).toBe(methods.length);
+    // The figure is the Game Club till alone: the two are never added together.
+    expect(admin).not.toContain(formatCurrency(gameClub + 842_001));
   });
 
-  it('shows the methods alone, not indented, when the bar till is unknown', () => {
+  it('shows the methods alone when the bar till is unknown', () => {
     const { admin } = tiles(render(adminHolds(gameClub, null)));
-    expect(admin).not.toContain('>Game Club<');
+    expect(admin).toContain(drawn(gameClub));
     expect(admin).not.toContain('>Bar till<');
-    expect(admin).not.toMatch(/\bpl-3\b/);
+    expect(admin).not.toContain('Bar money, not in the total above');
   });
 
   it('ends "Collected" with the bar money held, named as outside the figure, and opens the Collected page from it (REP-R81, COL-R48)', () => {
@@ -172,8 +169,10 @@ describe('MoneyWhereabouts', () => {
   });
 
   it('shows the bar line at zero, and none when the bar money held is not known', () => {
-    expect(render(adminHolds(gameClub, 0), { barCollected: 0 })).toContain('Bar money, not in the total above');
-    expect(render(adminHolds(gameClub, 842_001))).not.toContain('Bar money, not in the total above');
+    const zero = tiles(render(adminHolds(gameClub, 0), { barCollected: 0 }));
+    expect(zero.admin).toContain('Bar money, not in the total above');
+    expect(zero.collected).toContain('Bar money, not in the total above');
+    expect(tiles(render(adminHolds(gameClub, 842_001))).collected).not.toContain('Bar money, not in the total above');
   });
 
   it('lists only the methods it is given, a zero one included', () => {
@@ -196,24 +195,23 @@ describe('MoneyWhereabouts', () => {
     expect(onSelectMethod.mock.calls).toEqual([['terminal'], ['card']]);
   });
 
-  it('leaves the Game Club and Bar till lines plain, and never puts a button inside another', () => {
+  it('leaves the Bar till line plain, and never puts a button inside another', () => {
     const html = render(adminHolds(gameClub, 842_001));
     const plain = drawnWith.rows.filter((props) => props.onClick === undefined && props.href === undefined).map((props) => props.label);
-    expect(plain).toEqual(['Game Club', 'Bar till']);
+    expect(plain).toEqual(['Bar till']);
     // Two heads (a button and a link) and one button per method under each tile.
     expect(html.match(/<button\b/g)?.length).toBe(1 + methods.length * 2);
     expect(html.match(/<a\b/g)?.length).toBe(1);
     expect(deepestTarget(html)).toBe(1);
   });
 
-  it('gives each pile one colour on its icon and each business line its own, with ink figures', () => {
+  it('gives each pile one colour on its icon and the bar line its own, with ink figures', () => {
     render(adminHolds(gameClub, 842_001));
     const admin = drawnWith.tiles.find((props) => props.icon === Landmark);
     const collectedTile = drawnWith.tiles.find((props) => props.href === '/collected');
     expect(admin?.accent).toBe('info');
     expect(collectedTile?.accent).toBe('success');
     expect(collectedTile?.tone).toBe('primary');
-    expect(drawnWith.rows.find((props) => props.label === 'Game Club')?.accent).toBe('club');
     expect(drawnWith.rows.find((props) => props.label === 'Bar till')?.accent).toBe('bar');
     // Method lines stay grey: no swatch, the icon and name say which method.
     expect(drawnWith.rows.filter((props) => props.onClick !== undefined).every((props) => props.accent === undefined)).toBe(true);

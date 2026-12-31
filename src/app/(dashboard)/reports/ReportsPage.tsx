@@ -1772,7 +1772,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   ];
 
   // The methods "Where the money is" lists: the shown methods (`shownPaymentCards`), and any turned-off
-  // method that still has money there on that day, so the lines add up to the tiles' Game Club figures.
+  // method that still has money there on that day, so the lines add up to the tiles' figures.
   const whereaboutsMethods = paymentCards.filter((card) => shownPaymentCards.includes(card)
     || moneyWhereabouts.tillByMethod[card.method] !== 0 || moneyWhereabouts.collectedByMethod[card.method] !== 0);
   // Where the period's money is, under the period totals.
@@ -1793,12 +1793,11 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       reserveExpected={isOwner}
       kassaLabel={t('collectMoney.inKassaCard')}
       kassaHelper={t('collectMoney.inKassaCardHelper')}
-      gameClubLabel={t('collectMoney.inKassaGameClub')}
       barLabel={t('collectMoney.inKassaBar')}
       collectedLabel={t('collectMoney.collectedCard')}
       collectedHelper={t('collectMoney.collectedCardHelper')}
       barCollectedLabel={t('collectMoney.collectedBar')}
-      barCollectedNote={t('collectMoney.collectedBarNote')}
+      barNote={t('collectMoney.barNotInTotal')}
       reserveLabel={t('collectMoney.reserveCard')}
       reserveHelper={t('collectMoney.reserveCardHelper')}
       // Collected money has its own page, opened on the same period.

@@ -394,23 +394,21 @@ export function barCollectable(balances: CollectionBalances | null): boolean {
   return Boolean(balances && (balances.bar.till > 0 || balances.bar.collected > 0 || balances.bar.monthSales > 0));
 }
 
-/** What the admin holds: the Game Club till and the bar till on lines of their own, and both together. */
+/** What the admin holds: the Game Club till and the bar till on lines of their own. */
 export interface AdminHolds {
   gameClub: number;
-  /** Null when the bar till is not known (before 169/201, or it could not be read): then `total` is Game Club alone. */
+  /** The bar till, shown apart and never added in; null when it is not known (before 169/201, or it could not be read). */
   bar: number | null;
-  total: number;
 }
 
 /**
- * The one place Game Club and bar money are added together (owner's choice, 3
- * Dec 2026, slice 6 of docs/plans/bar-money-collection.md): the Collect form's
- * "The admin holds now" and Reports' "With the admin" show the Game Club till
- * and the bar till as two lines and their total. Every other Game Club total
- * stays Game Club only.
+ * What the admin holds, for the Collect form's "The admin holds now" and
+ * Reports' "With the admin": the Game Club till is the figure, and the bar till
+ * stands on a line of its own outside it (owner, 31 Dec 2026; from 3 Dec 2026
+ * until then the figure added both). The two are never added together (COL-R48).
  */
 export function adminHolds(gameClub: number, bar: number | null): AdminHolds {
-  return { gameClub, bar, total: gameClub + (bar ?? 0) };
+  return { gameClub, bar };
 }
 
 /** The bar till's two figures on the Collect form (slice 4 of docs/plans/one-bar-use-case.md). */

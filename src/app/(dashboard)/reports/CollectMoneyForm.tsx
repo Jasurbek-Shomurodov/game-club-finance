@@ -77,9 +77,9 @@ const fill = (amount: number) => {
  * details. Before
  * migration 205 it starts with the whole till. It is never added into the
  * Game Club total of the amounts taken. The header "The admin holds now" is
- * the one place both are added (`adminHolds`, slice 6): the Game Club till and
- * the bar till as shown everywhere (`bar.shownTill`, 225: every stock purchase
- * taken off on its own day) on lines of their own and both together. A picked day with no
+ * the Game Club till, with the bar till as shown everywhere (`bar.shownTill`,
+ * 225: every stock purchase taken off on its own day) on a line of its own
+ * under it, named as outside the figure (`adminHolds`). A picked day with no
  * saved closing stock says its bar sales are unknown and links to Closing
  * Stock for that day.
  *
@@ -166,7 +166,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   const barAmount = showBar ? parsed.bar : 0;
   const nothingEntered = total <= 0 && barAmount <= 0;
   const kassaTotal = balances ? methods.reduce((sum, method) => sum + balances[method].till, 0) : null;
-  // The header adds the bar till to the Game Club till (owner's choice); nothing else here does. The bar
+  // The header is the Game Club till, with the bar till on a line outside it. The bar
   // till as shown ("In the bar till now", 225: every purchase off on its own day), not what can be collected.
   const holds = barTill && kassaTotal !== null ? adminHolds(kassaTotal, showBar ? barTill.header : null) : null;
   // A day with no saved stock count: its bar sales (and so its bar money) are not known yet.
@@ -249,20 +249,12 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
       <div className="rounded-2xl border border-primary-200 bg-primary-50 px-4 py-3">
         <p className="text-xs font-medium text-primary-700">{t('inKassa')}</p>
         <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">
-          {holds === null ? '—' : <Money amount={holds.total} currencyClassName="text-sm font-medium text-gray-500" />}
+          {holds === null ? '—' : <Money amount={holds.gameClub} currencyClassName="text-sm font-medium text-gray-500" />}
         </p>
-        <p className="mt-1 text-xs text-gray-600">{t(holds?.bar != null ? 'inKassaBothHint' : 'inKassaHint')}</p>
+        <p className="mt-1 text-xs text-gray-600">{t(holds?.bar != null ? 'inKassaGameClubHint' : 'inKassaHint')}</p>
         {holds && holds.bar !== null && (
           <div className="mt-2 space-y-1 border-t border-primary-200 pt-2 text-sm">
-            <p className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-1.5 text-primary-700">
-                <SIDE_ICONS.gameClub size={14} aria-hidden="true" />
-                {t('inKassaGameClub')}
-              </span>
-              <span className="font-semibold tabular-nums text-gray-900">
-                <Money amount={holds.gameClub} currencyClassName="text-xs font-medium text-gray-500" />
-              </span>
-            </p>
+            <p className="text-xs text-gray-600">{t('barNotInTotal')}</p>
             <p className="flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 text-primary-700">
                 <SIDE_ICONS.bar size={14} aria-hidden="true" />

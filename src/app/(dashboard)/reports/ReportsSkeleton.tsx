@@ -29,8 +29,7 @@ export function MoneyTilesSkeleton({ count, tall = false, className }: {
   count: number;
   /**
    * The where-the-money tiles: a label with a second line over the figure (about 80px), then up to
-   * six 36px lines under it ("With the admin"'s Game Club line, each payment method's tappable line
-   * and its Bar till line): about 315px, so `h-80`.
+   * four 36px method lines, the bar's note and its line: about 315px, so `h-80`.
    */
   tall?: boolean;
   className?: string;

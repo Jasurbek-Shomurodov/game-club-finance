@@ -248,7 +248,7 @@ describe('one figure, whatever window the moves were read with', () => {
     }
   });
 
-  it('adds the bar till to "With the admin" only when it is known, and the reserve only to the summary', () => {
+  it('shows the bar till beside "With the admin" only when it is known, and the reserve only to the summary', () => {
     const left = { cash: 1_000_000, terminal: 0, card: 0, playstation: 0 };
     const moves: CollectedMoneyMove[] = [
       { kind: 'collect', id: 'c1', date: '2026-11-10', method: 'cash', amount: 600_000, comment: null, createdBy: null, createdAt: '2026-11-10T09:00:00Z' },
@@ -256,11 +256,11 @@ describe('one figure, whatever window the moves were read with', () => {
     ];
     const withBar = buildMoneyWhereabouts({ day: '2026-11-30', left, collectedMoves: moves, barTill: 250_000 });
     // What the owner took home is out of the till and out of collected money: money left is before owner withdrawals.
-    expect(withBar.till).toEqual({ gameClub: 400_000, bar: 250_000, total: 650_000 });
+    expect(withBar.till).toEqual({ gameClub: 400_000, bar: 250_000 });
     expect(withBar.collected).toBe(500_000);
     expect(withBar.summary).toBeNull();
     const withReserve = buildMoneyWhereabouts({ day: '2026-11-30', left, collectedMoves: moves, reserve: { sums: 2_000_000, usd: 40 } });
-    expect(withReserve.till).toEqual({ gameClub: 400_000, bar: null, total: 400_000 });
+    expect(withReserve.till).toEqual({ gameClub: 400_000, bar: null });
     expect(withReserve.summary).toEqual({ kassa: 400_000, collected: 500_000, reserveSums: 2_000_000, reserveUsd: 40, totalSums: 2_900_000 });
   });
 
@@ -276,6 +276,6 @@ describe('one figure, whatever window the moves were read with', () => {
       barTillOnDay: null,
       barCollectedOnDay: null,
     });
-    expect(view).toMatchObject({ barCollected: null, day: '2026-11-20', collected: 0, till: { gameClub: 900_000, bar: null, total: 900_000 } });
+    expect(view).toMatchObject({ barCollected: null, day: '2026-11-20', collected: 0, till: { gameClub: 900_000, bar: null } });
   });
 });

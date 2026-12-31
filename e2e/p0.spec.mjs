@@ -1678,6 +1678,10 @@ test('REP-010 a collector takes money from the admin, and a bill is paid from wh
 
   await page.getByRole('button', { name: 'Collect money' }).click();
   const dialog = page.getByRole('dialog', { name: 'Collect money from the admin' });
+  // The header counts Game Club money only; the bar till (48 000) stands under it, outside the figure.
+  await expect(dialog).toContainText(uzs(2_650_000));
+  await expect(dialog).toContainText('Bar money, not in the total above');
+  await expect(dialog).not.toContainText(uzs(2_698_000));
   // Every method starts at everything the kassa holds.
   await expect(dialog.locator('#collect-cash')).toHaveValue(uzs(1_280_000));
   await expect(dialog.locator('#collect-terminal')).toHaveValue(uzs(850_000));
