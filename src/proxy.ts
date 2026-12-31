@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { safeRedirectPath } from './lib/validation';
 import { PUBLIC_PAGES, readPublicSiteConfig, routePublicSite } from './lib/publicSite';
 import { DASHBOARD_PATH } from '@/lib/routes';
+import { PAGE_COPY_HEADER, hasPageCopy, isCrawler, pageCopyPath } from './lib/crawlerCopy';
 import { LOCALE_HEADER, LOCALE_PARAM, PUBLIC_SITE_SECTION, SITE_SECTION_HEADER, isSupportedLocale } from '@/lib/locale';
 
 const publicSite = readPublicSiteConfig(process.env);
@@ -39,6 +40,19 @@ function publicRequestHeaders(request: NextRequest) {
 export async function proxy(request: NextRequest) {
   // The public domain shows the brand and club pages only; see src/lib/publicSite.ts.
   const publicRoute = routePublicSite(request.headers.get('host') ?? request.nextUrl.host, request.nextUrl.pathname, request.nextUrl.search, publicSite);
+  // A crawler reads a stored copy of the page, so its visits cost almost no server time; people get a fresh page.
+  if (
+    (publicRoute?.kind === 'rewrite' || publicRoute?.kind === 'pass')
+    && (request.method === 'GET' || request.method === 'HEAD')
+    && hasPageCopy(request.nextUrl.pathname)
+    && isCrawler(request.headers.get('user-agent'))
+    && !request.headers.has(PAGE_COPY_HEADER)
+  ) {
+    const url = request.nextUrl.clone();
+    url.pathname = pageCopyPath(url.pathname, url.searchParams, request.headers.get('accept-language'));
+    url.search = '';
+    return NextResponse.rewrite(url);
+  }
   if (publicRoute?.kind === 'rewrite') {
     const url = request.nextUrl.clone();
     url.pathname = publicRoute.pathname;

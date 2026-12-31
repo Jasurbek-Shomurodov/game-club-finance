@@ -42,6 +42,19 @@ describe('public site host in the proxy', () => {
     expect(admin.headers.get('location')).toBeNull();
   });
 
+  it('gives a crawler the stored copy of a public page, and a person or the copy itself the page (PUB-R48)', async () => {
+    const proxy = await loadProxy();
+    const ask = (url: string, headers: Record<string, string>) => proxy(new NextRequest(url, { headers }));
+    const gptBot = { 'user-agent': 'Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)' };
+    const rewritten = async (url: string, headers: Record<string, string>) => (await ask(url, headers)).headers.get('x-middleware-rewrite');
+    expect(await rewritten('https://pixelgaming.uz/', gptBot)).toBe('https://pixelgaming.uz/api/page-copy/auto-ru');
+    expect(await rewritten('https://pixelgaming.uz/club/x?lang=uz&utm_source=a', gptBot)).toBe('https://pixelgaming.uz/api/page-copy/uz/club/x');
+    expect(await rewritten('https://pixelgaming.uz/club/x', { ...gptBot, 'x-page-copy': '1' })).toBeNull();
+    expect(await rewritten('https://pixelgaming.uz/club/x', { 'user-agent': 'Mozilla/5.0 (iPhone) Safari/604.1' })).toBeNull();
+    expect(await rewritten('https://pixelgaming.uz/robots.txt', gptBot)).toBeNull();
+    expect(await rewritten('https://admin.pixelgaming.uz/club/x', gptBot)).toBeNull();
+  });
+
   it('sends the dashboard on the public host to the admin host', async () => {
     const proxy = await loadProxy();
     const response = await proxy(request('https://pixelgaming.uz/daily-cash'));
