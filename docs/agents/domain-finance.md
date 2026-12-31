@@ -177,6 +177,9 @@ Accounting profit and available cash answer different questions:
   dollar still held. The database trigger enforces it for application users,
   including method or date corrections, and for payroll too (146). A bar expense is
   limited by the bar till instead (255, below).
+- Terminal money, QR money inside it included, is spent by the owner only,
+  whatever source it is paid from (262, `guard_terminal_spending`). Others may
+  still collect it and exchange into it.
 
 ```text
 barCashLeft = barSales - qualifyingStockPurchaseCost - barExpenses

@@ -67,7 +67,7 @@ export async function postSalary(clubId: string, body: Record<string, unknown>) 
   }
 }
 
-const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'CHECK_FAILED' | 'PAYMENT_ABOVE_BALANCE' | 'SERVER_ERROR'>, string> = {
+const ERROR_KEYS: Record<Exclude<SalaryErrorCode, 'FORBIDDEN' | 'TERMINAL_OWNER_ONLY' | 'CHECK_FAILED' | 'PAYMENT_ABOVE_BALANCE' | 'SERVER_ERROR'>, string> = {
   UNAUTHORIZED: 'errors.unauthorized',
   INVALID_REQUEST: 'errors.invalidRequest',
   OWNER_ONLY: 'errors.ownerOnly',
@@ -126,6 +126,7 @@ export function useSalaryText() {
       console.error('Salary write failed', error);
       const code = error instanceof SalaryRequestError ? error.code : null;
       if (code === 'FORBIDDEN') return t('permissionError');
+      if (code === 'TERMINAL_OWNER_ONLY') return tc('terminalOwnerOnly');
       if (code === 'CHECK_FAILED') return t('checkError');
       // Someone paid the employee meanwhile, or the balance changed: the route names what is left (SAL-R39).
       if (code === 'PAYMENT_ABOVE_BALANCE') return t('paymentExceedsBalance', { max: formatCurrency((error as SalaryRequestError).max ?? 0), currency: tc('currency') });

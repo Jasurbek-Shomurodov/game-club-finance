@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -26,6 +26,7 @@ import { KPI_BASES, salaryBalanceAfterPayment, salaryPaymentCap, settledSalaryBa
 import { autoMoneySourceMove, barTillShortKey } from '@/lib/calculations/moneySourceHeld';
 import { salaryEmployeeFigures, type SalaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { formatCurrency, formatYearMonth, parseCurrencyInput } from '@/lib/formatters';
+import { spendablePaymentMethods } from '@/lib/paymentMethods';
 import { canAccessFeature } from '@/lib/permissions';
 import {
   capSalaryPaymentAmount,
@@ -130,7 +131,9 @@ function OperationForm({
     isOwner, canPayFromCollected, collectedBarHeld: sourceHoldings.collected.data?.bar.collectedSpendable ?? null, current: entryForm.payment_source,
     enabledMethods: enabledPaymentMethods,
   });
-  const paymentMethods = salaryPaymentMethods(entryForm.payment_source, enabledPaymentMethods);
+  // Terminal money is the owner's to spend (262): anyone else is not offered it.
+  const spendableMethods = useMemo(() => spendablePaymentMethods(enabledPaymentMethods, isOwner), [enabledPaymentMethods, isOwner]);
+  const paymentMethods = salaryPaymentMethods(entryForm.payment_source, spendableMethods);
   // Figures of another date or source never show while a new read is on its way.
   const holdingsKnown = dialog === 'entry' && paysOut && !sourceHoldings.loading;
   const heldIn = (method: EntryPaymentMethod) => (holdingsKnown ? salaryPaymentHeld(entryForm.payment_source, method, sourceHoldings.holdings) : null);
@@ -144,7 +147,7 @@ function OperationForm({
   const suggestion = holdingsKnown && !sourceHoldings.refreshing
     ? salaryPaymentSuggestion({
       sources: paymentSources, source: entryForm.payment_source, method: entryForm.payment_method,
-      enabledMethods: enabledPaymentMethods, holdings: sourceHoldings.holdings,
+      enabledMethods: spendableMethods, holdings: sourceHoldings.holdings,
     })
     : null;
   // The user picked "Paid from" or the method themselves (or the alert's switch): the form no longer
@@ -198,9 +201,9 @@ function OperationForm({
         { source: autoSource, method: autoMethod, offered: true },
         { touched: sourceTouched.current, busy, requestSent: form.id === sentEntryId.current },
       );
-      return move ? withSalaryPaymentChoice(form, move, enabledPaymentMethods, () => crypto.randomUUID()) : form;
+      return move ? withSalaryPaymentChoice(form, move, spendableMethods, () => crypto.randomUUID()) : form;
     });
-  }, [autoMethod, autoSource, enabledPaymentMethods, rereads, savingTarget, setEntryForm]);
+  }, [autoMethod, autoSource, spendableMethods, rereads, savingTarget, setEntryForm]);
   // The most the amount may be (SAL-R39, SAL-R71, SAL-R76, `salaryPaymentCap`): a payment never goes above
   // the employee's balance nor what the chosen source and method hold; an advance or a loan only the source;
   // a debt repayment what is owed, and taken from salary the balance too. The balance is unknown (no cap from
@@ -343,7 +346,7 @@ function OperationForm({
   /** A new source keeps the chosen method when it offers it, else starts on its first one. */
   function changeSource(source: SalaryPaymentSource) {
     sourceTouched.current = true;
-    setEntryForm(withSalaryPaymentSource(entryForm, source, enabledPaymentMethods, () => crypto.randomUUID()));
+    setEntryForm(withSalaryPaymentSource(entryForm, source, spendableMethods, () => crypto.randomUUID()));
   }
 
   function changeMethod(method: EntryPaymentMethod) {
@@ -366,7 +369,7 @@ function OperationForm({
   function switchToSuggestion() {
     if (!suggestion?.offered) return;
     sourceTouched.current = true;
-    setEntryForm(withSalaryPaymentChoice(entryForm, suggestion, enabledPaymentMethods, () => crypto.randomUUID()));
+    setEntryForm(withSalaryPaymentChoice(entryForm, suggestion, spendableMethods, () => crypto.randomUUID()));
   }
 
   function sourceHint(source: SalaryPaymentSource) {
@@ -382,6 +385,11 @@ function OperationForm({
     if (source === 'game_club') return t('tillBalancesHint');
     if (source === 'bar') return tp('barTillHint');
     return tp('collectedBalancesHelp');
+  }
+
+  /** Says why Terminal is missing, where the source would offer it to the owner. */
+  function terminalHint(source: SalaryPaymentSource) {
+    return source !== 'collected_bar' && spendableMethods.length < enabledPaymentMethods.length ? tc('terminalOwnerOnly') : undefined;
   }
 
   /** A method's name, with what the chosen source holds in it when that is known. */
@@ -507,7 +515,7 @@ function OperationForm({
               </Select>
             </Field>
             {paymentMethods.length > 0 && (
-              <Field label={tp('paymentMethod')} htmlFor="salary-entry-method" hint={methodHint(entryForm.payment_source)}>
+              <Field label={tp('paymentMethod')} htmlFor="salary-entry-method" hint={[methodHint(entryForm.payment_source), terminalHint(entryForm.payment_source)].filter(Boolean).join(' ') || undefined}>
                 <Select id="salary-entry-method" value={entryForm.payment_method} onChange={(e) => changeMethod(e.target.value as EntryPaymentMethod)}>
                   {paymentMethods.map((method) => <option key={method} value={method}>{methodOptionLabel(method)}</option>)}
                 </Select>

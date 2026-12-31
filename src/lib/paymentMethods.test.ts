@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, normalizePaymentMethods } from './paymentMethods';
+import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, isTerminalOwnerOnlyError, normalizePaymentMethods, spendablePaymentMethods } from './paymentMethods';
 
 describe('payment method settings', () => {
   it('defaults legacy clubs to every supported method', () => {
@@ -20,6 +20,21 @@ describe('expensePaymentMethods', () => {
   it('adds PlayStation money and US dollars to Game Club expenses only', () => {
     expect(expensePaymentMethods(['cash'], 'game_club')).toEqual(['cash', 'playstation', 'usd']);
     expect(expensePaymentMethods(['cash'], 'bar')).toEqual(['cash']);
+  });
+});
+
+describe('spendablePaymentMethods', () => {
+  it('gives an owner the same list, and anyone else all but Terminal', () => {
+    const methods = ['terminal', 'cash', 'card', 'usd'] as const;
+    expect(spendablePaymentMethods(methods, true)).toBe(methods);
+    expect(spendablePaymentMethods(methods, false)).toEqual(['cash', 'card', 'usd']);
+    expect(spendablePaymentMethods(['terminal'], false)).toEqual([]);
+  });
+
+  it('knows the database refusal by its hint', () => {
+    expect(isTerminalOwnerOnlyError({ hint: 'terminal_owner_only' })).toBe(true);
+    expect(isTerminalOwnerOnlyError({ hint: null })).toBe(false);
+    expect(isTerminalOwnerOnlyError(null)).toBe(false);
   });
 });
 

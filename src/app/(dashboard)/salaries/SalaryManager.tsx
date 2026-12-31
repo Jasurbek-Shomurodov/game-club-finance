@@ -35,7 +35,7 @@ import {
 import { salaryEmployeeFigures } from '@/lib/calculations/salaryOverview';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from '@/lib/formatters';
-import { defaultPaymentMethod } from '@/lib/paymentMethods';
+import { defaultPaymentMethod, spendablePaymentMethods } from '@/lib/paymentMethods';
 import { barTillShortKey } from '@/lib/calculations/moneySourceHeld';
 import { salaryPaymentRequest } from '@/lib/salaryPaidFrom';
 import { canAccessFeature } from '@/lib/permissions';
@@ -115,7 +115,7 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
   const [entrySelected, setEntrySelected] = useState<SalaryEmployee | null>(null);
   const [selectedEmployee, setSelected] = useState<SalaryEmployee | null>(null);
   const [employeeForm, setEmployeeForm] = useState<EmployeeFormState>(() => ({ id: crypto.randomUUID(), name: '', job_title: '', date: today, salary_type: 'daily', amount: '0', kpi: '0', kpi_basis: 'overall_profit', kpi_game_club: true, kpi_bar: true, active: true }));
-  const [entryForm, setEntryForm] = useState<EntryFormState>(() => ({ id: crypto.randomUUID(), kind: 'payment', amount: '', date: today, comment: '', payment_method: defaultPaymentMethod(enabledPaymentMethods), payment_source: 'game_club', repaid_from: 'salary' }));
+  const [entryForm, setEntryForm] = useState<EntryFormState>(() => ({ id: crypto.randomUUID(), kind: 'payment', amount: '', date: today, comment: '', payment_method: defaultPaymentMethod(spendablePaymentMethods(enabledPaymentMethods, isOwner)), payment_source: 'game_club', repaid_from: 'salary' }));
   const mutating = useRef(false);
   // Unsaved "new employee" draft, kept while the user looks at another setup mode.
   const newEmployeeDraft = useRef<EmployeeFormState | null>(null);

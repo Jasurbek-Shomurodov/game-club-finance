@@ -17,6 +17,8 @@ type Fields = Record<string, { onValueChange?: (value: string) => void; onChange
 const page = vi.hoisted(() => ({
   role: 'owner',
   featureAccess: null as string[] | null,
+  methods: [] as string[],
+  hints: {} as Record<string, unknown>,
   /** The bar's line of get_collection_balances; null when it is not known. */
   bar: null as Record<string, number> | null,
   reads: [] as string[],
@@ -33,7 +35,7 @@ const text = (node: ReactNode): string => (Array.isArray(node) ? node.map(text).
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => '/stock-purchase' }));
 vi.mock('@/components/layout/DashboardShell', () => ({
-  useClub: () => ({ selectedClubId: 'club-1', businessDayStartHour: 0, enabledPaymentMethods: METHODS, role: page.role, featureAccess: page.featureAccess }),
+  useClub: () => ({ selectedClubId: 'club-1', businessDayStartHour: 0, enabledPaymentMethods: page.methods, role: page.role, featureAccess: page.featureAccess }),
 }));
 const METHODS = ['cash', 'terminal'];
 vi.mock('@/components/layout/SectionTabs', () => ({ useSectionTabs: () => [] }));
@@ -69,7 +71,8 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
   return {
     ...await original<typeof import('@/components/PresentationFoundation')>(),
     Card: (props: { id?: string; onSubmit?: unknown; children?: ReactNode }) => { if (props.id === 'stock-purchase-form') page.submit = props.onSubmit; return props.children ?? null; },
-    CardHeader: children, CardFooter: children, Field: children,
+    CardHeader: children, CardFooter: children,
+    Field: (props: { htmlFor?: string; hint?: unknown; children?: ReactNode }) => { if (props.htmlFor) page.hints[props.htmlFor] = props.hint; return props.children ?? null; },
     Input: field, CurrencyInput: field, Select: field, Textarea: field,
     DatePicker: (props: unknown) => { page.date = props; return null; },
     Button: (props: { type?: string; disabled?: boolean }) => { if (props.type === 'submit') page.submitDisabled = Boolean(props.disabled); return null; },
@@ -105,7 +108,7 @@ const submit = () => act(async () => (page.submit as (event: FormEvent) => Promi
 
 beforeEach(() => {
   stubFakeDom();
-  Object.assign(page, { role: 'owner', featureAccess: null, bar: null, reads: [], fields: {}, paidFrom: null, submit: null, submitDisabled: false, alerts: [], saves: [], saveError: null });
+  Object.assign(page, { role: 'owner', featureAccess: null, methods: METHODS, hints: {}, bar: null, reads: [], fields: {}, paidFrom: null, submit: null, submitDisabled: false, alerts: [], saves: [], saveError: null });
 });
 afterEach(() => { unmount?.(); unmount = undefined; vi.unstubAllGlobals(); });
 
@@ -174,6 +177,28 @@ describe('a stock purchase spends only the bar money there is (PUR-R50)', () => 
     await submit();
     expect(page.saves).toEqual([expect.objectContaining({ paidFromCollected: false })]);
     expect(page.reads).toHaveLength(2);
+  });
+});
+
+describe('only the owner buys by Terminal (PUR-R56)', () => {
+  const methods = ['terminal', 'cash', 'card'];
+  const payment = () => (page.fields as Record<string, { value: string; children: { key: string }[] }>)['purchase-payment'];
+  const offered = () => payment().children.map((option) => option.key);
+
+  it('starts an admin on cash, offers no Terminal and says whose it is; a refusal says the same', async () => {
+    await open({ role: 'admin', featureAccess: ['stock_purchase'], methods, saveError: { code: '42501', hint: 'terminal_owner_only', message: 'Only a club owner can spend Terminal money.' } });
+    expect([payment().value, offered()]).toEqual(['cash', ['cash', 'card']]);
+    expect(page.hints['purchase-payment']).toBe(messages.common.terminalOwnerOnly);
+    await fill('6 000');
+    await submit();
+    expect(page.saves).toEqual([expect.objectContaining({ paymentMethod: 'cash' })]);
+    expect(page.alerts).toContain(messages.common.terminalOwnerOnly);
+  });
+
+  it('is as it was for the owner', async () => {
+    await open({ methods });
+    expect([payment().value, offered()]).toEqual(['terminal', methods]);
+    expect(page.hints['purchase-payment']).toBeUndefined();
   });
 });
 

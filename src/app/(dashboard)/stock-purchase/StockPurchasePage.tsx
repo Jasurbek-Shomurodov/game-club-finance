@@ -108,7 +108,7 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import { defaultPaymentMethod } from '@/lib/paymentMethods';
+import { defaultPaymentMethod, isTerminalOwnerOnlyError, spendablePaymentMethods } from '@/lib/paymentMethods';
 import { closingStockHref } from '@/lib/detailLinks';
 import { productDisplayName } from '@/lib/productNames';
 import {
@@ -214,6 +214,8 @@ export default function StockPurchasePage() {
   const tc = useTranslations('common');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role, featureAccess } = useClub();
   const canWrite = role === 'owner' || role === 'admin';
+  // Terminal money is the owner's to spend (262): the form does not offer it to anyone else.
+  const spendableMethods = useMemo(() => spendablePaymentMethods(enabledPaymentMethods, role === 'owner'), [enabledPaymentMethods, role]);
   const { locale } = useAppLocale();
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
@@ -249,7 +251,7 @@ export default function StockPurchasePage() {
   const [form, setForm] = useState<PurchaseForm>(() => ({
     date: businessToday,
     ...emptyItemFields,
-    payment_method: defaultPaymentMethod(enabledPaymentMethods),
+    payment_method: defaultPaymentMethod(spendableMethods),
     paid_from: 'till',
   }));
 
@@ -422,10 +424,10 @@ export default function StockPurchasePage() {
   }, [businessToday, selectedClubId]);
 
   useEffect(() => {
-    setForm((prev) => (enabledPaymentMethods.some((method) => method === prev.payment_method)
+    setForm((prev) => (spendableMethods.some((method) => method === prev.payment_method)
       ? prev
-      : { ...prev, payment_method: defaultPaymentMethod(enabledPaymentMethods) }));
-  }, [enabledPaymentMethods]);
+      : { ...prev, payment_method: defaultPaymentMethod(spendableMethods) }));
+  }, [spendableMethods]);
 
   // What to buy: only for someone who records purchases and may read the counts
   // the pace comes from. A failed sales read just leaves the suggestions out.
@@ -531,6 +533,7 @@ export default function StockPurchasePage() {
   const shortText = () => (fromCollected ? t('collectedBarInsufficient') : te(barTillShortKey(canPayFromCollected)));
 
   function writeErrorMessage(writeError: StockWriteErrorLike, fallback: string) {
+    if (isTerminalOwnerOnlyError(writeError)) return tc('terminalOwnerOnly');
     switch (classifyStockWriteError(writeError)) {
       case 'permission':
       case 'adminPastDate':
@@ -559,7 +562,7 @@ export default function StockPurchasePage() {
     setForm({
       date: businessToday,
       ...emptyItemFields,
-      payment_method: defaultPaymentMethod(enabledPaymentMethods),
+      payment_method: defaultPaymentMethod(spendableMethods),
       paid_from: 'till',
     });
     setFormError('');
@@ -821,7 +824,12 @@ export default function StockPurchasePage() {
               />
             </Field>
 
-            <Field label={t('paymentMethod')} htmlFor="purchase-payment" required>
+            <Field
+              label={t('paymentMethod')}
+              htmlFor="purchase-payment"
+              hint={!fromCollected && spendableMethods.length < enabledPaymentMethods.length ? tc('terminalOwnerOnly') : undefined}
+              required
+            >
               <Select
                 id="purchase-payment"
                 className="font-semibold"
@@ -829,7 +837,7 @@ export default function StockPurchasePage() {
                 disabled={formDisabled || fromCollected}
                 onChange={(event) => set('payment_method', event.target.value as EntryPaymentMethod)}
               >
-                {(fromCollected ? ['cash' as const] : enabledPaymentMethods).map((method) => (
+                {(fromCollected ? ['cash' as const] : spendableMethods).map((method) => (
                   <option key={method} value={method}>{tc(`paymentMethods.${method}`)}</option>
                 ))}
               </Select>

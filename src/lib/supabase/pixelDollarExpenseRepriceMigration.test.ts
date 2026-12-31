@@ -79,6 +79,8 @@ describe('Pixel dollar expenses repriced at cost (185)', () => {
       where tgrelid = 'public.expenses'::regclass and not tgisinternal and (tgtype & 16) = 16
       order by tgname`)).rows;
     expect(triggers.map((trigger) => trigger.tgname)).toEqual([
+      // Added by 262, for an update of the payment method only: the reprice changes none.
+      'a_terminal_owner_only',
       'expenses_cash_shortage_guard', 'expenses_collected_guard', 'expenses_method_balance', 'expenses_never_negative',
       'expenses_reserve_guard', 'lock_collected_day', 'protect_salary_expense', 'record_entry_audit',
     ]);

@@ -1,4 +1,5 @@
 import { isNoteRequiredError } from '@/lib/entryNote';
+import { isTerminalOwnerOnlyError } from '@/lib/paymentMethods';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
 import { isInsufficientBalanceError } from '@/lib/supabase/errors';
 
@@ -11,6 +12,7 @@ export const EXCHANGE_ERROR_CODES = [
   'INVALID_REQUEST',
   'NOTE_REQUIRED',
   'FORBIDDEN',
+  'TERMINAL_OWNER_ONLY',
   'PAYMENT_METHOD_DISABLED',
   'REQUEST_CONFLICT',
   'NOT_FOUND',
@@ -28,6 +30,7 @@ const ERRORS: Record<ExchangeErrorCode, { status: number; text: string }> = {
   INVALID_REQUEST: { status: 400, text: 'Invalid exchange data' },
   NOTE_REQUIRED: { status: 400, text: 'The note must have at least 3 words' },
   FORBIDDEN: { status: 403, text: 'Forbidden' },
+  TERMINAL_OWNER_ONLY: { status: 403, text: 'Only a club owner can spend Terminal money' },
   PAYMENT_METHOD_DISABLED: { status: 400, text: 'Payment method is not enabled for this club' },
   REQUEST_CONFLICT: { status: 409, text: 'This request was already used for a different exchange' },
   NOT_FOUND: { status: 404, text: 'Exchange not found' },
@@ -51,6 +54,8 @@ export function exchangeErrorCode(error: { code?: string | null; message?: strin
   if (error.hint === 'reserve_already_used') return 'RESERVE_USED';
   if (/not enabled for this club/i.test(message)) return 'PAYMENT_METHOD_DISABLED';
   if (/could not find the function|does not exist/i.test(message) || error.code === 'PGRST202') return 'NOT_AVAILABLE';
+  // The 262 trigger: only an owner of the club spends Terminal money.
+  if (isTerminalOwnerOnlyError(error)) return 'TERMINAL_OWNER_ONLY';
   if (error.code === '42501') return 'FORBIDDEN';
   if (error.code === '23505') return 'REQUEST_CONFLICT';
   if (error.code === 'P0002') return 'NOT_FOUND';

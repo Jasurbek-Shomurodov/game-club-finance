@@ -186,6 +186,37 @@ describe('the record form says where the money is when the till is empty (SAL-R7
   });
 });
 
+describe('only the owner is offered Terminal money (SAL-R85)', () => {
+  const member = { role: 'admin', featureAccess: ['salaries', 'collection'] };
+  const terminal = '<option value="terminal"';
+
+  it('leaves Terminal out for an admin from every source, and says whose it is', () => {
+    for (const payment_source of ['game_club', 'collected', 'bar'] as const) {
+      for (const kind of ['payment', 'advance', 'loan'] as const) {
+        const html = render({ payment_source, kind }, {}, member);
+        expect(html).toContain('<option value="cash"');
+        expect(html).not.toContain(terminal);
+        expect(html).toContain(messages.common.terminalOwnerOnly);
+      }
+    }
+    // Collected bar money is cash for everyone: Terminal is not missing there.
+    expect(render({ payment_source: 'collected_bar' }, {}, member)).not.toContain(messages.common.terminalOwnerOnly);
+  });
+
+  it('never suggests Terminal money to an admin, and is as it was for the owner', () => {
+    const holdings: MoneySourceHoldings = {
+      ...HOLDINGS,
+      methodLeft: { cash: 0, terminal: 200_000, card: 0, playstation: 0, usd: 0 },
+      collected: parseCollectionBalances({ cash: { till: 0, collected: 0 }, terminal: { till: 200_000, collected: 80_000 }, bar: { till: 0, collected: 0 } }),
+    };
+    expect(render({}, { holdings }, member)).not.toContain('No money is left here');
+    const html = render({}, { holdings });
+    expect(html).toContain(`Game Club money · Terminal: ${uzs(200_000)}.`);
+    expect(html).toContain(terminal);
+    expect(html).not.toContain(messages.common.terminalOwnerOnly);
+  });
+});
+
 describe('a payment never goes above the balance (SAL-R39)', () => {
   const balanceLine = (amount: number) => `At most the balance: ${uzs(amount)}. For more, record an advance.`;
 

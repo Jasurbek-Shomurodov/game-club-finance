@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useReportFormState, type ModalFormProps } from './modalForm';
 import { Banknote, HandCoins, PiggyBank, Save } from 'lucide-react';
@@ -31,7 +31,7 @@ import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useCollectedDay } from '@/lib/useCollectedDay';
-import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods } from '@/lib/paymentMethods';
+import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, spendablePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
 import { autoMoneySourceMove, barTillShortKey, moneySourceHeld, suggestedMoneySource } from '@/lib/calculations/moneySourceHeld';
@@ -102,6 +102,8 @@ export default function ExpenseRegistrationForm({
   const tc = useTranslations('common');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role, featureAccess } = useClub();
   const isOwner = role === 'owner';
+  // Terminal money is the owner's to spend (262): anyone else is not offered it.
+  const spendableMethods = useMemo(() => spendablePaymentMethods(enabledPaymentMethods, isOwner), [enabledPaymentMethods, isOwner]);
   // Whoever collects money can also pay from it (169).
   const canPayFromCollected = isOwner || canAccessFeature(role, featureAccess, 'collection');
   const businessToday = useBusinessToday(businessDayStartHour);
@@ -120,7 +122,7 @@ export default function ExpenseRegistrationForm({
     date: businessToday,
     amount: '',
     category: '',
-    payment_method: defaultPaymentMethod(enabledPaymentMethods) as ExpensePaymentMethod,
+    payment_method: defaultPaymentMethod(spendableMethods) as ExpensePaymentMethod,
     payment_source: (defaultFromReserve ? 'reserve'
       : defaultFromCollected ? (defaultCollectedSide === 'bar' ? 'collected_bar' : 'collected')
       : 'game_club') as PaymentSource,
@@ -130,7 +132,7 @@ export default function ExpenseRegistrationForm({
     price_in_dollars: false,
     price_dollars: '',
     price_rate: '',
-  }), [businessToday, defaultCollectedSide, defaultFromCollected, defaultFromReserve, enabledPaymentMethods]);
+  }), [businessToday, defaultCollectedSide, defaultFromCollected, defaultFromReserve, spendableMethods]);
   const [form, setForm] = useState(emptyForm);
   // A date whose money was collected is closed (097); say so before saving.
   const collectedDay = useCollectedDay(selectedClubId, form.date);
@@ -172,8 +174,8 @@ export default function ExpenseRegistrationForm({
     ? [...(isOwner ? [RESERVE_SUMS] : []), 'usd']
     : source === 'collected_bar'
       ? ['cash']
-      : expensePaymentMethods(enabledPaymentMethods, categorySource(source) as 'game_club' | 'bar').filter((method) => method !== 'usd')
-  ), [enabledPaymentMethods, isOwner]);
+      : expensePaymentMethods(spendableMethods, categorySource(source) as 'game_club' | 'bar').filter((method) => method !== 'usd')
+  ), [isOwner, spendableMethods]);
   const paymentMethods = methodsFor(form.payment_source);
 
   /**
@@ -261,6 +263,7 @@ export default function ExpenseRegistrationForm({
   function expenseErrorMessage(code: string | null): string {
     // The bar till: say how its sales get into it (255).
     if (code === 'INSUFFICIENT_BALANCE' && form.payment_source === 'bar') return t(barTillShortKey(canPayFromCollected));
+    if (code === 'TERMINAL_OWNER_ONLY') return tc('terminalOwnerOnly');
     const key = code ? EXPENSE_ERROR_KEYS[code] : undefined;
     return key ? t(`errors.${key}`) : t('saveError');
   }
@@ -354,7 +357,7 @@ export default function ExpenseRegistrationForm({
           : current.payment_source === 'collected_bar' && preset.payment_source === 'bar' ? 'collected_bar'
           : preset.payment_source,
         // The plan's usual method is a default the person can still change.
-        ...(preset.payment_method && enabledPaymentMethods.includes(preset.payment_method)
+        ...(preset.payment_method && spendableMethods.includes(preset.payment_method)
           ? { payment_method: preset.payment_method }
           : {}),
       }
@@ -510,6 +513,14 @@ export default function ExpenseRegistrationForm({
     : form.payment_source === 'bar' ? t(barTillShortKey(canPayFromCollected))
     : t('overBalance', { amount: methodMoney(form.payment_method, available) });
 
+  const methodHint = onCollected ? t('collectedBalancesHelp')
+    : !showsBalances ? undefined
+    : form.payment_source === 'game_club' ? t('balancesHelp')
+    : form.payment_source === 'bar' ? t('barTillHint') : undefined;
+  // Says why Terminal is missing, where the source would offer it to the owner.
+  const terminalHint = spendableMethods.length < enabledPaymentMethods.length && !onReserve && form.payment_source !== 'collected_bar'
+    ? tc('terminalOwnerOnly') : undefined;
+
   const submitDisabled = enabledPaymentMethods.length === 0 || dayClosed || overBalance || dollarCostUnknown || !form.category;
   useReportFormState(onFormState, saving, submitDisabled);
 
@@ -582,11 +593,7 @@ export default function ExpenseRegistrationForm({
       </Field>
 
       {/* The reserve holds two accounts, a UZS one and a USD one, rather than payment methods. */}
-      <Field label={onReserve ? t('reserveAccount') : t('paymentMethod')} hint={onCollected ? t('collectedBalancesHelp')
-        : !showsBalances ? undefined
-        : form.payment_source === 'game_club' ? t('balancesHelp')
-        : form.payment_source === 'bar' ? t('barTillHint') : undefined}
-      >
+      <Field label={onReserve ? t('reserveAccount') : t('paymentMethod')} hint={[methodHint, terminalHint].filter(Boolean).join(' ') || undefined}>
         {balanceQuery.error && categorySource(form.payment_source) !== 'bar' && (
           <LoadErrorAlert className="mb-2" retrying={balanceQuery.loading} onRetry={() => void balanceQuery.reload()}>
             {t('balancesLoadError')}

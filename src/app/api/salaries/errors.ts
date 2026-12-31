@@ -1,3 +1,4 @@
+import { isTerminalOwnerOnlyError } from '@/lib/paymentMethods';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
 import { isInsufficientBalanceError } from '@/lib/supabase/errors';
 
@@ -10,6 +11,7 @@ export const SALARY_ERROR_CODES = [
   'INVALID_REQUEST',
   'FORBIDDEN',
   'OWNER_ONLY',
+  'TERMINAL_OWNER_ONLY',
   'CHECK_FAILED',
   'PAYMENT_METHOD_DISABLED',
   'REQUEST_CONFLICT',
@@ -43,6 +45,7 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   INVALID_REQUEST: 'Invalid salary request',
   FORBIDDEN: 'Salary editing access is required',
   OWNER_ONLY: 'Only a club owner can change payroll terms',
+  TERMINAL_OWNER_ONLY: 'Only a club owner can spend Terminal money',
   CHECK_FAILED: 'The values were rejected',
   PAYMENT_METHOD_DISABLED: 'Payment method is not enabled for this club',
   REQUEST_CONFLICT: 'This request was already used for a different entry',
@@ -74,6 +77,7 @@ const STATUS: Record<SalaryErrorCode, number> = {
   INVALID_REQUEST: 400,
   FORBIDDEN: 403,
   OWNER_ONLY: 403,
+  TERMINAL_OWNER_ONLY: 403,
   CHECK_FAILED: 400,
   PAYMENT_METHOD_DISABLED: 400,
   REQUEST_CONFLICT: 409,
@@ -118,6 +122,8 @@ export function salaryErrorCode(error: { code?: string | null; message?: string 
   // Migration 212 pays from the reserve (136/155) or from collected money (169/201) under their own checks.
   if (error.hint === 'reserve_insufficient') return 'RESERVE_INSUFFICIENT';
   if (error.hint === 'COLLECTED_INSUFFICIENT' || /insufficient collected money/i.test(message)) return 'COLLECTED_INSUFFICIENT';
+  // The 262 trigger: only an owner of the club spends Terminal money.
+  if (isTerminalOwnerOnlyError(error)) return 'TERMINAL_OWNER_ONLY';
   if (error.code === '42501' && /spend the reserve/i.test(message)) return 'RESERVE_OWNER_ONLY';
   if (error.code === '42501' && /collection access/i.test(message)) return 'COLLECTION_FORBIDDEN';
   if (error.code === '42501') return /club owner/i.test(message) ? 'OWNER_ONLY' : 'FORBIDDEN';

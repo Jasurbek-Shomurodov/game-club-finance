@@ -26,6 +26,7 @@ import {
   type ExchangeMethod,
 } from '@/lib/calculations/moneyExchanges';
 import { tillSpendableAmount, type CollectionBalances } from '@/lib/calculations/collectedMoney';
+import { spendablePaymentMethods } from '@/lib/paymentMethods';
 import { createClient, mutateFinanceRequest } from '@/lib/supabase/client';
 import { fetchExpenseMethodBalances, type ExpenseMethodBalances } from '@/lib/supabase/expenseBalances';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
@@ -54,13 +55,16 @@ const METHOD_ICONS: Record<ExchangeMethod, LucideIcon> = { ...PAYMENT_METHOD_ICO
 export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeFormProps) {
   const t = useTranslations('exchanges');
   const tc = useTranslations('common');
-  const { selectedClubId, businessDayStartHour, enabledPaymentMethods } = useClub();
+  const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role } = useClub();
   const businessToday = useBusinessToday(businessDayStartHour);
   const methods: ExchangeMethod[] = [...enabledPaymentMethods, 'usd'];
+  // Terminal money is the owner's to spend (262): anyone else may exchange into it, not out of it.
+  const fromMethods = spendablePaymentMethods(methods, role === 'owner');
   const emptyForm = () => ({
     date: businessToday,
-    from: methods[0] ?? 'cash',
-    to: methods[1] ?? 'usd',
+    from: fromMethods[0] ?? 'cash',
+    // A club with Terminal alone leaves a member only dollars to give: what they get is then Terminal.
+    to: fromMethods[1] ?? methods.find((method) => method !== fromMethods[0]) ?? 'usd',
     amount: '',
     rate: '',
     comment: '',
@@ -125,7 +129,12 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
       const next = { ...current, [field]: value };
       // Picking the method on the other side swaps them instead of making both equal.
       if (field === 'from' && value === current.to) next.to = current.from;
-      if (field === 'to' && value === current.from) next.from = current.to;
+      if (field === 'to' && value === current.from) {
+        // The swap never puts a method on "from" that the member may not spend; with no other one, nothing changes.
+        const from = fromMethods.includes(current.to) ? current.to : fromMethods.find((method) => method !== value);
+        if (!from) return current;
+        next.from = from;
+      }
       // Leaving dollars for som: som amounts are whole, so show what will be saved.
       if (current.from === 'usd' && next.from !== 'usd') next.amount = formatCurrencyInput(current.amount);
       // The amount cannot exceed what the "from" method holds.
@@ -149,7 +158,7 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
   const formatAmount = (method: ExchangeMethod, value: number) => (
     method === 'usd' ? formatDollars(value) : `${formatCurrency(value)} ${tc('currency')}`
   );
-  const methodOptions = methods.map((method) => {
+  const optionsOf = (offered: readonly ExchangeMethod[]) => offered.map((method) => {
     const Icon = METHOD_ICONS[method];
     return { value: method, label: t(`methods.${method}`), icon: <Icon size={16} aria-hidden="true" /> };
   });
@@ -215,6 +224,10 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
           setError(tc('dayClosed'));
           return;
         }
+        if (body?.code === 'TERMINAL_OWNER_ONLY') {
+          setError(tc('terminalOwnerOnly'));
+          return;
+        }
         if (body?.code === 'NOTE_REQUIRED') {
           note.reject(form.comment);
           return;
@@ -250,12 +263,12 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
     <form id={formId} onSubmit={handleSubmit} className="space-y-5">
       {error && <InlineAlert variant="danger">{error}</InlineAlert>}
 
-      <Field label={t('from')}>
-        <SegmentedControl label={t('from')} value={form.from} onChange={(method) => set('from', method)} options={methodOptions} />
+      <Field label={t('from')} hint={fromMethods.length < methods.length ? tc('terminalOwnerOnly') : undefined}>
+        <SegmentedControl label={t('from')} value={form.from} onChange={(method) => set('from', method)} options={optionsOf(fromMethods)} />
       </Field>
       {/* Dollars always land in the reserve (143); its USD account pays dollar expenses. */}
       <Field label={t('to')} hint={form.to === 'usd' ? t('toReserveHint') : undefined}>
-        <SegmentedControl label={t('to')} value={form.to} onChange={(method) => set('to', method)} options={methodOptions} />
+        <SegmentedControl label={t('to')} value={form.to} onChange={(method) => set('to', method)} options={optionsOf(methods)} />
       </Field>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

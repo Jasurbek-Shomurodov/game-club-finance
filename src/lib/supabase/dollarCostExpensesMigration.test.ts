@@ -60,13 +60,14 @@ const balances = (clubId = club) => asUser(owner, async () => (await db.query<{ 
 )).rows[0].b);
 
 describe('dollar expenses at cost (184)', () => {
-  it('prices the expense before every other BEFORE INSERT trigger on expenses sees it', async () => {
+  it('prices the expense before every other BEFORE INSERT trigger on expenses that reads its sums sees it', async () => {
     const triggers = (await db.query<{ tgname: string }>(`
       select tgname from pg_trigger
       where tgrelid = 'public.expenses'::regclass and not tgisinternal
         and (tgtype & 1) = 1 and (tgtype & 2) = 2 and (tgtype & 4) = 4
       order by tgname`)).rows.map((row) => row.tgname);
-    expect(triggers[0]).toBe('expenses_at_dollar_cost');
+    // 262's check comes first: it reads only the payment method, which pricing leaves alone.
+    expect(triggers.slice(0, 2)).toEqual(['a_terminal_owner_only', 'expenses_at_dollar_cost']);
     expect(triggers).toEqual(expect.arrayContaining(['expenses_method_balance', 'expenses_reserve_guard', 'expenses_collected_guard']));
   });
 

@@ -8330,5 +8330,29 @@
         "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)"
       }
     ]
+  },
+  {
+    "file": "262_terminal_owner_only.sql",
+    "probes": [
+      {
+        "kind": "trigger",
+        "table": "public.expenses",
+        "name": "a_terminal_owner_only"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "a_terminal_owner_only"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.money_exchanges",
+        "name": "a_terminal_owner_only"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_terminal_spending()"
+      }
+    ]
   }
 ]

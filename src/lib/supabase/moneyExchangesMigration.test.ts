@@ -40,7 +40,7 @@ describe('money exchanges (092)', () => {
     expect((await record(1, 'cash', 'usd', 1_265_000, 12_650)).rows).toEqual([{ exchange_id: id(1), created: true }]);
     expect((await record(1, 'cash', 'usd', 1_265_000, 12_650)).rows).toEqual([{ exchange_id: id(1), created: false }]);
     await record(2, 'usd', 'terminal', 10.5, 12_700);
-    await record(3, 'terminal', 'card', 300_000, null);
+    await record(3, 'terminal', 'card', 300_000, null, owner);
     const rows = (await db.query('select from_method, to_method, from_amount, to_amount, rate, comment from money_exchanges order by id')).rows;
     expect(rows).toEqual([
       { from_method: 'cash', to_method: 'usd', from_amount: '1265000.00', to_amount: '100.00', rate: '12650.00', comment: 'changed money for the rent' },
