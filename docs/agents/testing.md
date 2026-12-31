@@ -96,7 +96,7 @@ triggers and RPCs run for real. `e2e/fixture.mjs` seeds two clubs, an owner, an
 admin and a viewer and one business day of ledgers with the expected totals
 worked out in the file; tests compare the screen with those numbers, never with
 each other. `playwright.config.mjs` starts the fake and `next start` on their own
-ports (5156 and 54330), with every key from the local env files and every Telegram
+ports (5156 and 5157), with every key from the local env files and every Telegram
 variable of the shell blanked, and the server may connect to this machine only
 (`e2e/no-network.mjs`), so a run never reaches a real service.
 `e2e/payments.spec.mjs` covers the button that counts a day's online payments and

@@ -276,7 +276,7 @@ function failure(error, role) {
 }
 
 /** `port: 0` takes a free port from the system; `url` then names it. */
-export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin, anonKey = defaultAnonKey, serviceKey = defaultServiceKey } = {}) {
+export async function startFakeSupabase({ port = 5157, db, origin: givenOrigin, anonKey = defaultAnonKey, serviceKey = defaultServiceKey } = {}) {
   let origin = givenOrigin ?? `http://127.0.0.1:${port}`;
   let database = db ?? await createDatabase();
   let schema = catalog();
@@ -472,7 +472,7 @@ export async function startFakeSupabase({ port = 54330, db, origin: givenOrigin,
 // `node e2e/fake-supabase.mjs` serves it for the Playwright web server, seeded with e2e/fixture.mjs.
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { seed } = await import('./fixture.mjs');
-  const port = Number(process.env.E2E_SUPABASE_PORT ?? 54330);
+  const port = Number(process.env.E2E_SUPABASE_PORT ?? 5157);
   const fake = await startFakeSupabase({ port });
   await seed(fake);
   console.log(`Test Supabase ready at ${fake.url}`);
