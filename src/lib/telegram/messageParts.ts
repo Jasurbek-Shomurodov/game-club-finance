@@ -1,3 +1,5 @@
+import type { ProductUnit } from '@/types';
+import { amountsByUnit, type MeasuredAmount } from '../calculations/units';
 import { formatCurrency, formatDateShort, formatUnitCurrency } from '../formatters';
 
 /**
@@ -25,8 +27,12 @@ export const noticeDate = (iso: string) => formatDateShort(iso, 'ru');
 export const sum = (value: number) => `${formatCurrency(value)} UZS`;
 /** A unit price, keeping its fractions (a weighted-average cost). */
 export const unitSum = (value: number) => `${formatUnitCurrency(value)} UZS`;
-/** A stock quantity: whole units, or up to two decimals. */
-export const units = (value: number) => `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)} шт.`;
+/** What a price is for: "шт.", or "г" and "мл" of an ingredient (263). */
+export const UNIT_LABELS: Record<ProductUnit, string> = { pcs: 'шт.', g: 'г', ml: 'мл' };
+/** A stock quantity: whole units, or up to two decimals; an ingredient (263) in what it is counted in. */
+export const units = (value: number, unit: ProductUnit = 'pcs') => `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)} ${UNIT_LABELS[unit]}`;
+/** Several amounts as one text, each unit apart: "12 шт. + 500 г". */
+export const unitTotals = (items: readonly MeasuredAmount[]) => amountsByUnit(items).map(({ quantity, unit }) => units(quantity, unit)).join(' + ');
 export const method = (value: string | null | undefined) => (value ? PAYMENT_METHOD_LABELS[value] ?? value : '—');
 export const source = (value: string | null | undefined) => (value ? SOURCE_LABELS[value] ?? value : '—');
 

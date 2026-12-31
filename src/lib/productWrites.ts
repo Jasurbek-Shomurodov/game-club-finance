@@ -1,5 +1,6 @@
 import { formatUnitCurrency, parseCurrencyInput } from './formatters';
 import { LOW_STOCK_DEFAULT } from './calculations/stock';
+import type { ProductUnit } from '@/types';
 import { PRODUCT_NAME_FIELDS, type ProductLanguageNames, type ProductNameField } from './productNames';
 
 export interface ProductWriteForm extends Record<ProductNameField, string> {
@@ -11,6 +12,9 @@ export interface ProductWriteForm extends Record<ProductNameField, string> {
   current_stock: string;
   low_stock_threshold: string;
   tracks_inventory: boolean;
+  /** Bought and counted, never sold (263); chosen when the product is added, like `unit`. */
+  is_ingredient?: boolean;
+  unit?: ProductUnit;
   is_active: boolean;
 }
 
@@ -51,6 +55,11 @@ export interface ProductWriteOptions {
   loadedCostPrice?: PrefilledAmount | null;
   /** Same for the sale price: an edit of another field never rewrites it. */
   loadedSalePrice?: PrefilledAmount | null;
+  /**
+   * This save clears the product's tech card (263): the cost on screen, until
+   * now worked out from the card, becomes the catalog's, touched or not.
+   */
+  clearsRecipe?: boolean;
   /** The language names loaded into an edit form; only the ones the owner changed are sent. */
   loadedNames?: ProductLanguageNames | null;
 }
@@ -80,11 +89,12 @@ export type ProductFormValidationCode = 'name_required' | 'sale_price_required';
 /**
  * Every catalog product is sold through Closing Stock, so an active product
  * needs a positive sale price; a blank price would silently record zero bar
- * income. Inactive products may keep a zero price.
+ * income. Inactive products may keep a zero price. An ingredient (263) is never
+ * sold and has none.
  */
 export function validateProductForm(form: ProductWriteForm): ProductFormValidationCode | null {
   if (!form.name.trim()) return 'name_required';
-  if (form.is_active && parseCurrencyInput(form.sale_price) <= 0) return 'sale_price_required';
+  if (form.is_active && !form.is_ingredient && parseCurrencyInput(form.sale_price) <= 0) return 'sale_price_required';
   return null;
 }
 
@@ -96,6 +106,15 @@ export function isInvalidPurchaseSalePrice(requestedSalePrice: number | null): b
   return requestedSalePrice !== null && requestedSalePrice <= 0;
 }
 
+/**
+ * An ingredient in grams or millilitres (263) gets its stock and its cost from
+ * purchases, which take the total paid: a whole sum per gram, all this form
+ * could take, would be wrong for most of them.
+ */
+export function costsByPurchase(form: Pick<ProductWriteForm, 'is_ingredient' | 'unit'>): boolean {
+  return form.is_ingredient === true && (form.unit ?? 'pcs') !== 'pcs';
+}
+
 export function buildProductUpdatePayload(form: ProductWriteForm, options: ProductWriteOptions) {
   return {
     name: form.name.trim(),
@@ -104,8 +123,8 @@ export function buildProductUpdatePayload(form: ProductWriteForm, options: Produ
     ...(isPrefilledAmountEdited(form.sale_price, options.loadedSalePrice)
       ? { sale_price: parseCurrencyInput(form.sale_price) }
       : {}),
-    ...(options.isOwner && isPrefilledAmountEdited(form.cost_price, options.loadedCostPrice)
-      ? { cost_price: parseCurrencyInput(form.cost_price) }
+    ...(options.isOwner && (options.clearsRecipe || isPrefilledAmountEdited(form.cost_price, options.loadedCostPrice))
+      ? { cost_price: resolvePrefilledAmount(form.cost_price, options.loadedCostPrice) }
       : {}),
     low_stock_threshold: parseLowStockThreshold(form.low_stock_threshold),
     is_active: form.is_active,
@@ -116,12 +135,15 @@ export function buildProductUpdatePayload(form: ProductWriteForm, options: Produ
 export function buildProductInsertPayload(form: ProductWriteForm, options: ProductWriteOptions) {
   return {
     ...buildProductUpdatePayload(form, options),
+    // Sent only for an ingredient, so any other product still saves on a database before 263.
+    ...(options.isOwner && form.is_ingredient ? { is_ingredient: true, unit: form.unit ?? 'pcs', sale_price: 0 } : {}),
     ...(options.isOwner ? {
       tracks_inventory: form.tracks_inventory,
-      current_stock: form.tracks_inventory
+      current_stock: form.tracks_inventory && !costsByPurchase(form)
         ? Math.max(0, Math.trunc(parseFloat(form.current_stock) || 0))
         : 0,
     } : {}),
+    ...(options.isOwner && costsByPurchase(form) ? { cost_price: 0 } : {}),
   };
 }
 

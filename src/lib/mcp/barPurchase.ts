@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isRealIsoDate } from '@/lib/assistant/ranges';
 import { deliveryLineTotal, deliveryTotal, isRecordedLine, isUnusualUnitCost } from '@/lib/calculations/barDelivery';
 import { purchaseHeld, purchaseOverHeld, suggestedCollectedPurchase, type PurchaseBarMoney, type PurchasePaidFrom } from '@/lib/calculations/purchaseMoneySource';
+import { unitCostOfTotal } from '@/lib/calculations/stock';
 import { formatCurrency, formatUnitCurrency } from '@/lib/formatters';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { canAccessFeature, canReadStockCounts } from '@/lib/permissions';
@@ -17,7 +18,7 @@ import { fetchActiveProductsOrdered } from '@/lib/supabase/products';
 import { recordStockPurchases } from '@/lib/supabase/stockPurchases';
 import { loadDayPurchaseLines, loadProductsClosedOn } from '@/lib/usecases/inventory';
 import { loadMoneySourceCollected } from '@/lib/usecases/moneySources';
-import type { Product } from '@/types';
+import type { Product, ProductUnit } from '@/types';
 import { agentClubLabel, type AgentClub } from './clubs';
 import { readPreview, signPreview, type PreviewedPurchase } from './previewToken';
 
@@ -37,8 +38,9 @@ const unitUzs = (value: number) => `${formatUnitCurrency(value)} UZS`;
 
 const items = z.array(z.object({
   product: z.string().trim().min(1).max(200).describe('The product\'s id, or its exact name in the catalogue in any language. Use the id once the preview gave it.'),
-  quantity: z.number().int().positive().max(1_000_000).describe('Whole units (pieces), not packs.'),
-  unitCost: z.number().positive().max(1_000_000_000).describe('What one unit cost, in UZS: divide a pack\'s price by its units.'),
+  quantity: z.number().int().positive().max(1_000_000).describe('A whole number in the product\'s own unit (the preview gives each line\'s `unit`): single pieces for pcs, not packs; grams for g, 1 kg is 1000; millilitres for ml, 1 l is 1000.'),
+  unitCost: z.number().positive().max(1_000_000_000).optional().describe('What one unit cost, in UZS: one piece (divide a pack\'s price by its pieces), one gram or one millilitre. Every line has exactly one of unitCost and totalPaid.'),
+  totalPaid: z.number().int().positive().max(1_000_000_000).optional().describe('Only for a product counted in g or ml, instead of unitCost: what was paid for the whole line, in whole UZS. The cost of one gram or millilitre is worked out from it.'),
 })).min(1).max(MAX_ITEMS).describe(`Every product of the delivery, 1 to ${MAX_ITEMS}.`);
 const PAID_FROM = 'till: the bar till; collected: bar money that was already collected.';
 
@@ -64,30 +66,50 @@ const canPayFromCollected = ({ role, featureAccess }: AgentClub) => role === 'ow
 
 interface ResolvedLine { line: number; product: Product; quantity: number; unitCost: number }
 
+/** Made to order: no stock of its own, so nothing to buy. */
+const isMadeToOrder = (product: Product) => product.tracks_inventory === false;
+const unitOf = (product: Product): ProductUnit => product.unit ?? 'pcs';
+/** Weighed or poured, so it may be bought for a total, as on the Stock Purchase page. */
+const isMeasured = (product: Product) => unitOf(product) !== 'pcs';
+
+/** Lines priced twice or not at all: which price was meant is never guessed. */
+const priceProblems = (asked: PreviewInput['items']): string[] => asked.flatMap(({ unitCost, totalPaid }, index) => (
+  (unitCost === undefined) === (totalPaid === undefined)
+    ? [`Line ${index + 1}: send exactly one of unitCost and totalPaid, ${unitCost === undefined ? 'neither was sent' : 'not both'}. unitCost is what one unit cost; totalPaid is what the whole line cost, only for a product counted in g or ml.`]
+    : []
+));
+
 const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
+const isCalled = (product: Product, asked: string) => productSearchNames(product).some((name) => plainName(name) === plainName(asked));
+
 /** The one product an id or a full name means, or why there is none; never a guess. */
-function findProduct(asked: string, products: readonly Product[]): Product | string {
+function findProduct(asked: string, catalogue: readonly Product[]): Product | string {
+  const products = catalogue.filter((product) => !isMadeToOrder(product));
   const byId = products.find((product) => product.id === asked.toLowerCase());
   if (byId) return byId;
-  const named = products.filter((product) => productSearchNames(product).some((name) => plainName(name) === plainName(asked)));
+  const named = products.filter((product) => isCalled(product, asked));
   if (named.length === 1) return named[0];
+  const madeToOrder = named.length ? undefined : catalogue.find((product) => isMadeToOrder(product) && (product.id === asked.toLowerCase() || isCalled(product, asked)));
+  if (madeToOrder) return `${madeToOrder.name} is made to order: it has no stock and cannot be bought, only what it is made of can. Ask the person which ingredient was bought.`;
   const candidates = (named.length ? named : products.filter((product) => matchesProductSearch(asked, productSearchNames(product)))).slice(0, MAX_CANDIDATES);
   if (!candidates.length) return `"${asked}" is not in this club's bar catalogue. The owner adds new products on the Products page; ask the person which product it is.`;
-  const list = candidates.map((product) => `${product.name} (${product.id})`).join('; ');
+  const list = candidates.map((product) => `${product.name} (${product.id}, counted in ${unitOf(product)})`).join('; ');
   return `${named.length ? `Several products are called "${asked}"` : `No product is called exactly "${asked}"`}. Ask the person which one it is and send its id: ${list}`;
 }
 
 /** Each item's product in the club's catalogue, in the order given, and what could not be found. */
 async function resolveItems(db: SupabaseClient, clubId: string, asked: PreviewInput['items']): Promise<{ lines: ResolvedLine[]; problems: string[] }> {
-  const { data, error } = await fetchActiveProductsOrdered(db, clubId, { tracksInventoryOnly: true });
+  const { data, error } = await fetchActiveProductsOrdered(db, clubId);
   if (error) throw error;
   const lines: ResolvedLine[] = [];
   const problems: string[] = [];
-  asked.forEach(({ product: name, quantity, unitCost }, index) => {
+  asked.forEach(({ product: name, quantity, unitCost, totalPaid }, index) => {
     const product = findProduct(name, data ?? []);
     if (typeof product === 'string') problems.push(`Line ${index + 1}: ${product}`);
-    else lines.push({ line: index + 1, product, quantity, unitCost });
+    else if (totalPaid !== undefined && !isMeasured(product)) problems.push(`Line ${index + 1}: ${product.name} is counted in pieces, so send unitCost, what one piece cost, not totalPaid.`);
+    // The same total always gives the same unit cost, so the record call signs what the preview did.
+    else lines.push({ line: index + 1, product, quantity, unitCost: unitCost ?? unitCostOfTotal(totalPaid ?? 0, quantity) });
   });
   return { lines, problems };
 }
@@ -113,7 +135,7 @@ const COLLECTED_SHORT = 'Collected bar money cannot pay this much on that day.';
 const PURCHASES_OFF = 'Recording bar purchases is turned off for this app. Only the person can turn it on: in Game Club Finance, Settings → Connected apps, "Can record bar purchases" for this app.';
 
 const lineView = ({ line, product, quantity, unitCost }: ResolvedLine) => ({
-  line, productId: product.id, product: product.name, quantity, unitCost, lineTotal: deliveryLineTotal({ quantity, unitCost }),
+  line, productId: product.id, product: product.name, unit: unitOf(product), quantity, unitCost, lineTotal: deliveryLineTotal({ quantity, unitCost }),
 });
 
 /** The purchase as a preview's saveId covers it. */
@@ -126,6 +148,8 @@ export async function previewBarPurchase(db: SupabaseClient, asker: Asker, entry
   const date = input.date ?? businessDate;
   const wrongDate = dateProblem(date, businessDate);
   if (wrongDate) throw new ToolError(wrongDate);
+  const wrongPrices = priceProblems(input.items);
+  if (wrongPrices.length) throw new ToolError(wrongPrices.join(' '));
   const [{ lines, problems }, balances, turnedOn] = await Promise.all([
     resolveItems(db, entry.club.id, input.items),
     loadMoneySourceCollected(db, entry.club.id, date),
@@ -152,9 +176,9 @@ export async function previewBarPurchase(db: SupabaseClient, asker: Asker, entry
   const countsUnread = date < businessDate && !canReadStockCounts(entry.role, entry.featureAccess);
   const warnings = [...(countsUnread ? ['This account cannot see saved stock counts: if one closes this day, saving will be refused.'] : []), ...lines.flatMap(({ line, product, quantity, unitCost }) => [
     ...(isUnusualUnitCost(unitCost, Number(product.cost_price))
-      ? [`Line ${line}: ${product.name} costs ${unitUzs(unitCost)} a unit, more than 30% away from its average cost of ${unitUzs(Number(product.cost_price))}. Check the price and that the quantity is in units, not packs.`]
+      ? [`Line ${line}: ${product.name} costs ${unitUzs(unitCost)} ${isMeasured(product) ? `per ${unitOf(product)}` : 'a unit'}, more than 30% away from its average cost of ${unitUzs(Number(product.cost_price))}. Check the price and that the quantity is in ${isMeasured(product) ? `${unitOf(product)}, not ${unitOf(product) === 'g' ? 'kilograms' : 'litres'} or packs` : 'units, not packs'}.`]
       : []),
-    ...(isRecordedLine({ productId: product.id, quantity, unitCost }, recorded)
+    ...(isRecordedLine({ productId: product.id, quantity, unitCost }, recorded, isMeasured(product))
       ? [`Line ${line}: the same quantity of ${product.name} at the same cost is already recorded for ${date}. Ask whether this is another purchase.`]
       : []),
   ])];
@@ -213,7 +237,7 @@ export async function recordBarPurchase(db: SupabaseClient, asker: Asker, entry:
   const refuse = (reasons: string[]): never => { throw new ToolError([...reasons, NOTHING_SAVED].join(' ')); };
   const { date } = input;
   const wrongDate = dateProblem(date, businessDate);
-  const blocked = [...(wrongDate ? [wrongDate] : []), ...refusals(entry, input.paidFrom)];
+  const blocked = [...(wrongDate ? [wrongDate] : []), ...priceProblems(input.items), ...refusals(entry, input.paidFrom)];
   if (blocked.length) refuse(blocked);
   const [turnedOn, { lines, problems }] = await Promise.all([agentMayRecordPurchases(db), resolveItems(db, entry.club.id, input.items)]).catch((error: unknown) => {
     console.error('[mcp] bar purchase not checked', { clubId: entry.club.id, message: (error as { message?: unknown } | null)?.message ?? String(error) });
@@ -254,7 +278,8 @@ export async function recordBarPurchase(db: SupabaseClient, asker: Asker, entry:
 
 export const PREVIEW_DESCRIPTION = [
   'Check a bar purchase before saving it: what was bought for the bar, one product or a whole receipt read from a photo, in one call. Saves nothing.',
-  `Up to ${MAX_ITEMS} products. Quantities are single units and unitCost is what one unit cost: turn packs into units first.`,
+  `Up to ${MAX_ITEMS} products. Each product has a \`unit\`: pcs, g or ml. Quantities are in it and unitCost is for one of it: turn packs into pieces, kilograms into grams, litres into millilitres first.`,
+  'For g and ml send totalPaid, what the whole line cost, instead of unitCost when that is what the receipt says. Tell the person each quantity with its unit.',
   'The answer has the lines as they would be saved, `total`, `paidFrom` and what each source `canPay` on that day (null: not limited or not known).',
   '`problems` stop the save: solve them with the person and preview again; never guess a product. `warnings` do not stop it: tell the person each one.',
   'Without problems there is a `saveId` for record_bar_purchase, good for one hour and only for exactly this club, date, lines and source: after any change preview again.',

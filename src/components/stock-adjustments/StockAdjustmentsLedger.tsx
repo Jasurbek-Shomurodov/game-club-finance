@@ -27,6 +27,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { ProductNameCell } from '@/components/bar/ProductNameCell';
+import { useIngredientUnits } from '@/components/bar/useIngredients';
 import { recordedProductName } from '@/lib/productNames';
 import { DailyInOutChart } from '@/components/charts/DailyInOutChart';
 import { TopProductsSkeleton } from '@/components/stock-adjustments/TopProductsSkeleton';
@@ -52,6 +53,7 @@ import { createClient } from '@/lib/supabase/client';
 import { loadStockAdjustments } from '@/lib/usecases/inventory';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { cn } from '@/lib/utils';
+import type { ProductUnit } from '@/types';
 import { formatCurrency, formatDateOnly, formatDateShort, formatNumber } from '@/lib/formatters';
 import {
   STOCK_ADJUSTMENT_GROUPS,
@@ -142,7 +144,8 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
     return loadStockAdjustments(createClient(), clubId, { from, to, withSalePrice: canCharge });
   }, [clubId, from, to, refreshKey, canCharge]);
   const query = useClubQuery(clubId ? load : null, EMPTY);
-  const summary = useMemo(() => summarizeStockAdjustments(query.data), [query.data]);
+  const ingredients = useIngredientUnits(clubId);
+  const summary = useMemo(() => summarizeStockAdjustments(query.data, ingredients), [ingredients, query.data]);
 
   // Who answers for each shortage (215): the owner's only. Before the migration the read says so and nothing shows.
   const loadCharges = useCallback(async () => {
@@ -172,6 +175,10 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
 
   const groupLabel = (value: StockAdjustmentGroup) => tcs(`writeOffKinds.${value}`);
   const units = (count: number) => t('units', { count: formatNumber(count) });
+  /** An entry's or a product's own amount, in what it is counted in. */
+  const amountOf = ({ unit }: { unit?: ProductUnit }, count: number) => (
+    (unit ?? 'pcs') === 'pcs' ? units(count) : `${formatNumber(count)} ${tc(`productUnits.${unit ?? 'pcs'}`)}`
+  );
   const productName = (product: Pick<StockAdjustmentEntry, 'productName' | 'productNames'>) => recordedProductName(product, locale) || tcs('unknownProduct');
   const filteredProduct = productId ? summary.byProduct.find((product) => product.productId === productId) ?? null : null;
   const notChargedCount = charging ? summary.entries.filter((entry) => unitsLeft(entry) > 0).length : 0;
@@ -192,6 +199,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       productName: entry.productName,
       productCategory: entry.productCategory,
       productNames: entry.productNames,
+      unit: entry.unit,
       units: unitsLeft(entry),
       salePrice: entry.unitSalePrice,
       costPrice: entry.unitCost,
@@ -277,7 +285,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
       header: t('quantity'),
       align: 'right',
       className: 'w-28 whitespace-nowrap',
-      render: (row) => <AdjustmentQuantity sign={row.sign}>{units(row.quantity)}</AdjustmentQuantity>,
+      render: (row) => <AdjustmentQuantity sign={row.sign}>{amountOf(row, row.quantity)}</AdjustmentQuantity>,
     },
     ...(showCost ? [{
       key: 'cost',
@@ -307,7 +315,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
   const filterOptions: { value: GroupFilter; label: string }[] = [
     { value: 'all', label: `${t('filterAll')} · ${formatNumber(summary.entries.length)}` },
     ...STOCK_ADJUSTMENT_GROUPS
-      .filter((value) => summary.byGroup[value].quantity > 0)
+      .filter((value) => summary.entries.some((entry) => entry.group === value))
       .map((value) => ({ value, label: `${groupLabel(value)} · ${formatNumber(summary.entries.filter((entry) => entry.group === value).length)}` })),
     ...(notChargedCount > 0 ? [{ value: 'not_charged' as const, label: `${t('charge.filterNotCharged')} · ${formatNumber(notChargedCount)}` }] : []),
   ];
@@ -321,7 +329,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           label={t('lossesTotal')}
           value={cardValue(summary.losses)}
           helper={cardHelper(summary.losses)}
-          tone={summary.losses.quantity > 0 ? 'danger' : 'default'}
+          tone={summary.losses.quantity + summary.losses.cost > 0 ? 'danger' : 'default'}
           accent="danger"
           icon={PackageMinus}
           onClick={() => { setGroup('all'); setProductId(null); }}
@@ -351,7 +359,7 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
           label={t('correctionsTotal')}
           value={cardValue(summary.additions, '+')}
           helper={cardHelper(summary.additions, '+') ?? t('correctionsHint')}
-          tone={summary.additions.quantity > 0 ? 'success' : 'default'}
+          tone={summary.additions.quantity + summary.additions.cost > 0 ? 'success' : 'default'}
           accent="success"
           icon={PackagePlus}
           selected={activeGroup === 'correction'}
@@ -410,8 +418,8 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                 const active = productId === product.productId;
                 // Units under the owner's money (everyone else reads units as the figure), then the days when it kept happening.
                 const details = [
-                  showCost && product.lossQuantity > 0 && `−${units(product.lossQuantity)}`,
-                  showCost && product.addedQuantity > 0 && `+${units(product.addedQuantity)}`,
+                  showCost && product.lossQuantity > 0 && `−${amountOf(product, product.lossQuantity)}`,
+                  showCost && product.addedQuantity > 0 && `+${amountOf(product, product.addedQuantity)}`,
                   product.days > 1 && t('productDays', { count: product.days }),
                 ].filter(Boolean).join(' · ');
                 return (
@@ -432,11 +440,11 @@ export function StockAdjustmentsLedger({ clubId, from, to, showCost, refreshKey 
                           <span className="min-w-0 truncate text-sm font-semibold text-gray-900">{productName(product)}</span>
                           <span className="shrink-0 text-xs tabular-nums">
                             {product.lossQuantity > 0 && (
-                              <span className="font-semibold text-danger-600">−{showCost ? formatCurrency(product.lossCost) : units(product.lossQuantity)}</span>
+                              <span className="font-semibold text-danger-600">−{showCost ? formatCurrency(product.lossCost) : amountOf(product, product.lossQuantity)}</span>
                             )}
                             {product.lossQuantity > 0 && product.addedQuantity > 0 && <span className="text-gray-300"> · </span>}
                             {product.addedQuantity > 0 && (
-                              <span className="font-semibold text-success-600">+{showCost ? formatCurrency(product.addedCost) : units(product.addedQuantity)}</span>
+                              <span className="font-semibold text-success-600">+{showCost ? formatCurrency(product.addedCost) : amountOf(product, product.addedQuantity)}</span>
                             )}
                           </span>
                         </span>

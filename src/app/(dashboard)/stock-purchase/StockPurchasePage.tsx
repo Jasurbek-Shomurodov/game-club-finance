@@ -56,6 +56,7 @@ import {
 import type { StockPurchaseWithProduct } from '@/lib/repositories/inventory';
 import {
   buildProductSalesSummary,
+  withIngredientUse,
   buildPurchaseSuggestions,
   salesPeriodStart,
   type ProductSalesRow,
@@ -92,6 +93,7 @@ import {
   cleanQuantityInput,
 } from '@/lib/formatters';
 import {
+  unitCostOfTotal,
   calculateWeightedAverageCost,
   isWholePositiveStockQuantity,
   resolveLowStockThreshold,
@@ -129,6 +131,7 @@ import { PurchaseHistoryFilterBar } from '@/components/stock-purchase/PurchaseHi
 import { PurchaseSpendingSummary } from '@/components/stock-purchase/PurchaseSpendingSummary';
 import { PAYMENT_METHODS, type EntryPaymentMethod, type Product } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
+import { useIngredientUnits, useIngredientUse } from '@/components/bar/useIngredients';
 import { PurchasePaidFrom } from './PurchasePaidFrom';
 
 const PURCHASES_PAGE_SIZE = 10;
@@ -175,6 +178,8 @@ interface PurchaseForm {
   quantity: string;
   cost_price: string;
   sale_price: string;
+  /** What the whole quantity cost: asked in place of a unit cost for an ingredient in grams or millilitres (263). */
+  total_paid: string;
   payment_method: EntryPaymentMethod;
   paid_from: PaidFrom;
   comment: string;
@@ -188,6 +193,7 @@ const emptyItemFields = {
   quantity: '',
   cost_price: '',
   sale_price: '',
+  total_paid: '',
   comment: '',
   cost_prefill: null,
   sale_prefill: null,
@@ -358,7 +364,10 @@ export default function StockPurchasePage() {
   }, [purchaseScope, resolveSearch, selectedClubId]);
   const spendingQuery = useClubQuery(waitingForFilterProducts ? null : fetchSpending, EMPTY_SPENDING);
   const spendingRows = spendingQuery.data.clubId === selectedClubId ? spendingQuery.data.rows : EMPTY_SPENDING.rows;
-  const spending = useMemo(() => summarizePurchaseSpending(spendingRows), [spendingRows]);
+  // Ingredients are bought in pieces, grams or millilitres (263); everything else in pieces.
+  const ingredientUnits = useIngredientUnits(selectedClubId);
+  const spending = useMemo(() => summarizePurchaseSpending(spendingRows, ingredientUnits), [ingredientUnits, spendingRows]);
+  const unitLabel = (productId: string) => tc(`productUnits.${ingredientUnits.get(productId) ?? 'pcs'}`);
 
   const fetchPurchases = useCallback(async (isCurrent: () => boolean): Promise<PurchasePage> => {
     if (!selectedClubId) return EMPTY_PURCHASE_PAGE;
@@ -436,9 +445,11 @@ export default function StockPurchasePage() {
     loadProductSales(createClient(), selectedClubId, { from: salesPeriodStart(businessToday, SUGGESTION_SALES_DAYS), to: businessToday })
   ), [selectedClubId, businessToday]);
   const salesQuery = useClubQuery(selectedClubId && canSuggest ? loadSales : null, NO_SALES);
+  // An ingredient is never sold: what tech cards used of it is its pace (263).
+  const ingredientUse = useIngredientUse(canSuggest ? selectedClubId : null, products, salesPeriodStart(businessToday, SUGGESTION_SALES_DAYS), businessToday);
   const salesSummary = useMemo(
-    () => (salesQuery.error || salesQuery.loading ? null : buildProductSalesSummary(products, salesQuery.data)),
-    [products, salesQuery.data, salesQuery.error, salesQuery.loading],
+    () => (salesQuery.error || salesQuery.loading ? null : buildProductSalesSummary(products, withIngredientUse(salesQuery.data, ingredientUse))),
+    [ingredientUse, products, salesQuery.data, salesQuery.error, salesQuery.loading],
   );
   const suggestions = useMemo(() => buildPurchaseSuggestions(products, salesSummary), [products, salesSummary]);
 
@@ -481,7 +492,10 @@ export default function StockPurchasePage() {
   const purchasedProductName = (purchase: PurchaseWithProduct, missing = '—') => (purchase.products ? productDisplayName(purchase.products, locale) : missing);
   const selectedInsight = selectedProduct ? salesSummary?.byProduct.get(selectedProduct.id) : undefined;
   const quantity = parseQuantity(form.quantity);
-  const costPrice = resolvePrefilledAmount(form.cost_price, form.cost_prefill);
+  /** Grams and millilitres are bought by the total: their unit cost is rarely a whole sum (PUR-R55). */
+  const paysByTotal = selectedProduct?.is_ingredient === true && (selectedProduct.unit ?? 'pcs') !== 'pcs';
+  const totalPaid = parseCurrencyInput(form.total_paid);
+  const costPrice = paysByTotal ? unitCostOfTotal(totalPaid, quantity) : resolvePrefilledAmount(form.cost_price, form.cost_prefill);
   const salePrice = form.sale_price
     ? resolvePrefilledAmount(form.sale_price, form.sale_prefill)
     : selectedProduct?.sale_price ?? 0;
@@ -491,7 +505,7 @@ export default function StockPurchasePage() {
   const requestedSalePrice = form.sale_price && isPrefilledAmountEdited(form.sale_price, form.sale_prefill)
     ? parseCurrencyInput(form.sale_price)
     : null;
-  const totalCost = quantity * costPrice;
+  const totalCost = paysByTotal ? totalPaid : quantity * costPrice;
   const overHeld = purchaseOverHeld(totalCost, form.paid_from, { date: form.date, balances });
   const totalSaleValue = quantity * salePrice;
   const estimatedProfit = quantity * (salePrice - costPrice);
@@ -509,8 +523,16 @@ export default function StockPurchasePage() {
   const selectedProductLevel = selectedProduct
     ? stockLevel(selectedProduct.current_stock, selectedProduct.low_stock_threshold)
     : null;
+  /** An ingredient has no sale price (263): the form asks for none and shows no sale figures. */
+  const isIngredient = selectedProduct?.is_ingredient === true;
+  const selectedUnit = tc(`productUnits.${selectedProduct?.unit ?? 'pcs'}`);
+  const perUnit = t('perUnit', { unit: selectedUnit });
   const formDisabled = !canWrite;
   const noTrackedProducts = !productsLoading && !productsError && products.length === 0;
+
+  // A list with grams or millilitres (263) says what each such price is for in its row, not in the heading.
+  const isMeasured = (purchase: PurchaseWithProduct) => (ingredientUnits.get(purchase.product_id) ?? 'pcs') !== 'pcs';
+  const historyPriceHeader = (price: 'costPrice' | 'salePrice') => (purchases.some(isMeasured) ? t(price) : `${t(price)} (${t('perPcs')})`);
 
   const purchasePageCount = Math.max(1, Math.ceil(purchaseCount / PURCHASES_PAGE_SIZE));
   const purchaseRangeFrom = purchaseCount === 0 ? 0 : (purchasePage - 1) * PURCHASES_PAGE_SIZE + 1;
@@ -576,11 +598,12 @@ export default function StockPurchasePage() {
       // Fractional weighted-average costs are shown exactly and, while left
       // untouched, submitted exactly instead of as rounded whole sums.
       const costPrefill = prefillAmount(product.cost_price);
-      const salePrefill = prefillAmount(product.sale_price);
+      const salePrefill = product.is_ingredient ? null : prefillAmount(product.sale_price);
       return {
         ...prev,
         product_id: productId,
         cost_price: costPrefill?.input ?? '',
+        total_paid: '',
         sale_price: salePrefill?.input ?? '',
         cost_prefill: costPrefill,
         sale_prefill: salePrefill,
@@ -624,7 +647,7 @@ export default function StockPurchasePage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canWrite) return;
-    if (!selectedClubId || !form.product_id || !form.quantity || !form.cost_price) {
+    if (!selectedClubId || !form.product_id || !form.quantity || !(paysByTotal ? form.total_paid : form.cost_price)) {
       setFormError(tc('required'));
       return;
     }
@@ -697,6 +720,7 @@ export default function StockPurchasePage() {
       description: t('deleteConfirmDetailed', {
         product: purchasedProductName(purchase),
         quantity: formatNumber(purchase.quantity),
+        unit: unitLabel(purchase.product_id),
         date: formatDateOnly(purchase.date, locale),
       }),
       confirmLabel: tc('delete'),
@@ -793,7 +817,7 @@ export default function StockPurchasePage() {
                 type="text"
                 inputMode="numeric"
                 className="font-semibold"
-                trailingAddon={t('pcs')}
+                trailingAddon={selectedUnit}
                 value={form.quantity}
                 disabled={formDisabled}
                 onChange={(event) => set('quantity', cleanQuantityInput(event.target.value))}
@@ -801,7 +825,27 @@ export default function StockPurchasePage() {
               />
             </Field>
 
-            <Field label={`${t('costPrice')} (${t('perPcs')})`} htmlFor="purchase-cost" required>
+            {paysByTotal ? (
+            <Field
+              label={t('totalPaid')}
+              htmlFor="purchase-total"
+              required
+              hint={costPrice > 0
+                ? t('unitCostWorkedOut', { cost: formatUnitCurrency(costPrice), currency, unit: selectedUnit })
+                : t('totalPaidHint', { unit: selectedUnit })}
+            >
+              <CurrencyInput
+                id="purchase-total"
+                className="font-semibold"
+                trailingAddon={currency}
+                value={form.total_paid}
+                disabled={formDisabled}
+                onValueChange={(value) => set('total_paid', value)}
+                required
+              />
+            </Field>
+            ) : (
+            <Field label={`${t('costPrice')} (${perUnit})`} htmlFor="purchase-cost" required>
               <CurrencyInput
                 id="purchase-cost"
                 className="font-semibold"
@@ -812,8 +856,10 @@ export default function StockPurchasePage() {
                 required
               />
             </Field>
+            )}
 
-            <Field label={`${t('salePrice')} (${t('perPcs')})`} htmlFor="purchase-sale" hint={salePriceChanged ? `${t('currentSavedPrice')} ${formatCurrency(savedSalePrice)} ${currency}` : undefined}>
+            {!isIngredient && (
+            <Field label={`${t('salePrice')} (${perUnit})`} htmlFor="purchase-sale" hint={salePriceChanged ? `${t('currentSavedPrice')} ${formatCurrency(savedSalePrice)} ${currency}` : undefined}>
               <CurrencyInput
                 id="purchase-sale"
                 className="font-semibold"
@@ -823,6 +869,7 @@ export default function StockPurchasePage() {
                 onValueChange={(value) => set('sale_price', value)}
               />
             </Field>
+            )}
 
             <Field
               label={t('paymentMethod')}
@@ -870,8 +917,12 @@ export default function StockPurchasePage() {
             <p className="text-xs font-medium text-gray-500">{t('purchaseSummary')}</p>
             <div className="mt-2 grid grid-cols-1 divide-y divide-gray-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
               <StatTile variant="flat" size="sm" className="py-2 sm:pr-4 sm:py-0" label={t('totalCost')} value={formatCurrency(totalCost)} unit={currency} />
-              <StatTile variant="flat" size="sm" className="py-2 sm:px-4 sm:py-0" label={t('totalSaleValue')} value={formatCurrency(totalSaleValue)} unit={currency} />
-              <StatTile variant="flat" size="sm" className="py-2 sm:px-4 sm:py-0" label={t('estimatedProfit')} value={formatCurrency(estimatedProfit)} unit={currency} tone={toneForAmount(estimatedProfit)} />
+              {!isIngredient && (
+                <>
+                  <StatTile variant="flat" size="sm" className="py-2 sm:px-4 sm:py-0" label={t('totalSaleValue')} value={formatCurrency(totalSaleValue)} unit={currency} />
+                  <StatTile variant="flat" size="sm" className="py-2 sm:px-4 sm:py-0" label={t('estimatedProfit')} value={formatCurrency(estimatedProfit)} unit={currency} tone={toneForAmount(estimatedProfit)} />
+                </>
+              )}
             </div>
             {selectedProduct && quantity > 0 && costPrice > 0 && (
               <p className="mt-3 text-sm text-gray-600">
@@ -918,9 +969,11 @@ export default function StockPurchasePage() {
               <ProductImage name={selectedProduct.name} category={selectedProduct.category} size="lg" />
               <div className="min-w-0">
                 <p className="break-words text-xl font-bold tracking-tight text-gray-950">{productDisplayName(selectedProduct, locale)}</p>
-                <p className="mt-2 text-sm text-gray-600">
-                  {t('salePriceLabel')} <span className="font-semibold tabular-nums text-gray-900">{formatCurrency(salePrice)} {currency}</span>
-                </p>
+                {!isIngredient && (
+                  <p className="mt-2 text-sm text-gray-600">
+                    {t('salePriceLabel')} <span className="font-semibold tabular-nums text-gray-900">{formatCurrency(salePrice)} {currency}</span>
+                  </p>
+                )}
                 <p className="mt-1 text-sm text-gray-600">
                   {t('costPriceLabel')} <span className="font-semibold tabular-nums text-gray-900">{formatUnitCurrency(selectedProduct.cost_price)} {currency}</span>
                 </p>
@@ -934,12 +987,12 @@ export default function StockPurchasePage() {
 
             <Card tone="muted" padding="sm" className="mt-5">
               <div className="grid grid-cols-2 gap-3">
-                <StatTile variant="flat" size="sm" label={t('currentStock')} value={formatNumber(selectedProduct.current_stock)} unit={t('pcs')} tone={selectedProductLevel === 'out' ? 'danger' : selectedProductLevel === 'low' ? 'warning' : 'default'} />
-                <StatTile variant="flat" size="sm" label={t('lowStockAlert')} value={formatNumber(resolveLowStockThreshold(selectedProduct.low_stock_threshold))} unit={t('pcs')} />
+                <StatTile variant="flat" size="sm" label={t('currentStock')} value={formatNumber(selectedProduct.current_stock)} unit={selectedUnit} tone={selectedProductLevel === 'out' ? 'danger' : selectedProductLevel === 'low' ? 'warning' : 'default'} />
+                <StatTile variant="flat" size="sm" label={t('lowStockAlert')} value={formatNumber(resolveLowStockThreshold(selectedProduct.low_stock_threshold))} unit={selectedUnit} />
                 <StatTile variant="flat" size="sm" label={t('stockValue')} value={formatCurrency(selectedProduct.current_stock * selectedProduct.cost_price)} unit={currency} className="col-span-2 border-t border-gray-200 pt-3" />
                 {selectedInsight && (
                   <>
-                    <StatTile variant="flat" size="sm" label={t('soldRecently', { days: SUGGESTION_SALES_DAYS })} value={formatNumber(selectedInsight.sold)} unit={t('pcs')} className="border-t border-gray-200 pt-3" />
+                    <StatTile variant="flat" size="sm" label={t(isIngredient ? 'usedRecently' : 'soldRecently', { days: SUGGESTION_SALES_DAYS })} value={formatNumber(isIngredient ? selectedInsight.used ?? 0 : selectedInsight.sold)} unit={selectedUnit} className="border-t border-gray-200 pt-3" />
                     <StatTile variant="flat" size="sm" label={t('stockLasts')} value={selectedInsight.daysLeft === null || selectedProduct.current_stock <= 0 ? '—' : t('daysCount', { count: selectedInsight.daysLeft })} className="border-t border-gray-200 pt-3" />
                   </>
                 )}
@@ -971,14 +1024,16 @@ export default function StockPurchasePage() {
                     <p className="mt-0.5 text-xs text-gray-500">
                       {item.currentStock > 0 ? t('suggestLeft', { count: formatNumber(item.currentStock) }) : t('outOfStock')}
                       {' · '}
-                      {t('suggestSold', { count: formatNumber(item.sold ?? 0), days: SUGGESTION_SALES_DAYS })}
+                      {item.used === undefined
+                        ? t('suggestSold', { count: formatNumber(item.sold ?? 0), days: SUGGESTION_SALES_DAYS })
+                        : t('suggestUsed', { count: formatNumber(item.used), unit: unitLabel(item.id), days: SUGGESTION_SALES_DAYS })}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-3 sm:justify-end">
                   <p className="text-sm tabular-nums text-gray-600">≈ {formatCurrency(item.cost)} {currency}</p>
                   <Button type="button" size="sm" variant="outline" onClick={() => applySuggestion(item)} disabled={saving}>
-                    {t('suggestBuy', { count: formatNumber(item.shortfall) })}
+                    {t('suggestBuy', { count: formatNumber(item.shortfall), unit: unitLabel(item.id) })}
                   </Button>
                 </div>
               </li>
@@ -1058,9 +1113,9 @@ export default function StockPurchasePage() {
                   </div>
                 ),
               },
-              { key: 'quantity', header: t('quantity'), align: 'right', render: (row) => <span className="tabular-nums">{formatNumber(row.quantity)} <span className="text-xs text-gray-500">{t('pcs')}</span></span> },
-              { key: 'cost', header: `${t('costPrice')} (${t('perPcs')})`, align: 'right', render: (row) => <span className="tabular-nums">{formatUnitCurrency(row.cost_price)}</span> },
-              { key: 'sale', header: `${t('salePrice')} (${t('perPcs')})`, align: 'right', render: (row) => <span className="tabular-nums">{formatCurrency(row.sale_price ?? row.products?.sale_price ?? 0)}</span> },
+              { key: 'quantity', header: t('quantity'), align: 'right', render: (row) => <span className="tabular-nums">{formatNumber(row.quantity)} <span className="text-xs text-gray-500">{unitLabel(row.product_id)}</span></span> },
+              { key: 'cost', header: historyPriceHeader('costPrice'), align: 'right', render: (row) => <span className="tabular-nums">{formatUnitCurrency(row.cost_price)}{isMeasured(row) && <span className="text-xs text-gray-500"> {t('perUnit', { unit: unitLabel(row.product_id) })}</span>}</span> },
+              { key: 'sale', header: historyPriceHeader('salePrice'), align: 'right', render: (row) => <span className="tabular-nums">{ingredientUnits.has(row.product_id) ? '—' : formatCurrency(row.sale_price ?? row.products?.sale_price ?? 0)}</span> },
               { key: 'total', header: `${t('totalCostHeader')} (${currency})`, align: 'right', render: (row) => <span className="font-semibold tabular-nums text-gray-900">{formatCurrency(row.quantity * row.cost_price)}</span> },
               {
                 key: 'payment',
@@ -1151,14 +1206,15 @@ export default function StockPurchasePage() {
         ) : undefined}
       >
         {selectedPurchase && (() => {
-          const sale = selectedPurchase.sale_price ?? selectedPurchase.products?.sale_price ?? null;
+          const sale = ingredientUnits.has(selectedPurchase.product_id) ? null : selectedPurchase.sale_price ?? selectedPurchase.products?.sale_price ?? null;
+          const per = t('perUnit', { unit: unitLabel(selectedPurchase.product_id) });
           const total = selectedPurchase.quantity * selectedPurchase.cost_price;
           const facts: Array<{ label: string; value: string }> = [
             { label: t('date'), value: formatDateOnly(selectedPurchase.date, locale) },
-            { label: t('quantity'), value: `${formatNumber(selectedPurchase.quantity)} ${t('pcs')}` },
-            { label: `${t('costPrice')} (${t('perPcs')})`, value: `${formatUnitCurrency(selectedPurchase.cost_price)} ${currency}` },
+            { label: t('quantity'), value: `${formatNumber(selectedPurchase.quantity)} ${unitLabel(selectedPurchase.product_id)}` },
+            { label: `${t('costPrice')} (${per})`, value: `${formatUnitCurrency(selectedPurchase.cost_price)} ${currency}` },
             ...(sale !== null ? [
-              { label: `${t('salePrice')} (${t('perPcs')})`, value: `${formatCurrency(sale)} ${currency}` },
+              { label: `${t('salePrice')} (${per})`, value: `${formatCurrency(sale)} ${currency}` },
               { label: t('purchaseMarginPerUnit'), value: `${formatUnitCurrency(sale - selectedPurchase.cost_price)} ${currency}` },
             ] : []),
             {

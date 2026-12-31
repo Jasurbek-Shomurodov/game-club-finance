@@ -115,10 +115,12 @@ export default function WriteOffsPage() {
     })
     .sort((a, b) => productDisplayName(a.row.product, locale).localeCompare(productDisplayName(b.row.product, locale))), [locale, rows]);
 
-  function saveErrorMessage(error: StockWriteErrorLike, productName: string) {
+  const unitLabel = (row: ClosingStockRowData) => tc(`productUnits.${row.product.unit ?? 'pcs'}`);
+
+  function saveErrorMessage(error: StockWriteErrorLike, productName: string, unit: string) {
     switch (classifyStockWriteError(error)) {
       case 'writeOffExceedsStock':
-        return tcs('writeOffExceedsStock', { product: productName, available: formatNumber(writeOffAvailableQuantity(error) ?? 0) });
+        return tcs('writeOffExceedsStock', { product: productName, unit, available: formatNumber(writeOffAvailableQuantity(error) ?? 0) });
       case 'writeOffHasAdjustment': return tcs('writeOffHasAdjustment', { product: productName });
       case 'permission': return tcs('errorPermission');
       case 'adminPastDate': return tcs('errorAdminPastDate');
@@ -146,7 +148,7 @@ export default function WriteOffsPage() {
     } catch (error) {
       if (error instanceof StockWriteOffError) {
         if (error.code === 'exceeds_stock') {
-          return tcs('writeOffExceedsStock', { product: shownName, available: formatNumber(error.availableQuantity) });
+          return tcs('writeOffExceedsStock', { product: shownName, unit: unitLabel(row), available: formatNumber(error.availableQuantity) });
         }
         if (error.code === 'positive_adjustment') return tcs('writeOffHasAdjustment', { product: shownName });
       }
@@ -163,7 +165,7 @@ export default function WriteOffsPage() {
       if (error) {
         // A refused write-off may mean the day changed elsewhere: show the saved count.
         void query.reload({ silent: true });
-        return saveErrorMessage(error, shownName);
+        return saveErrorMessage(error, shownName, unitLabel(row));
       }
       // A correction of a saved count is an activity notice; a write-off has its own below.
       announceActivity(selectedClubId);
@@ -198,8 +200,8 @@ export default function WriteOffsPage() {
       header: t('quantity'),
       align: 'right',
       className: 'w-28 whitespace-nowrap',
-      render: ({ writeOff }) => (
-        <AdjustmentQuantity sign={writeOff.sign}>{t('units', { count: formatNumber(writeOff.quantity) })}</AdjustmentQuantity>
+      render: ({ row, writeOff }) => (
+        <AdjustmentQuantity sign={writeOff.sign}>{formatNumber(writeOff.quantity)} {unitLabel(row)}</AdjustmentQuantity>
       ),
     },
     ...(isOwner ? [{
@@ -295,6 +297,7 @@ export default function WriteOffsPage() {
           productName: viewed.row.product.name,
           productCategory: viewed.row.product.category,
           productNames: productLanguageNames(viewed.row.product),
+          unit: viewed.row.product.unit,
           kind: viewed.writeOff.kind,
           sign: viewed.writeOff.sign,
           note: viewed.writeOff.note,

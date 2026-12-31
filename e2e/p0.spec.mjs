@@ -435,6 +435,87 @@ test('STOCK-001 STOCK-002 STOCK-003 STOCK-017 a closing count and a purchase go 
   await expectDashboardAmount(page, 'Game Club Income', expected.arenaGameClubIncome);
 });
 
+test('STOCK-018 a made-to-order product with a tech card takes its ingredients out of stock and costs what they cost', async ({ page }) => {
+  // The owner adds the ingredient first, with no sale price: grams get their stock and cost from a purchase.
+  await page.goto('/products');
+  await page.getByRole('combobox', { name: 'Club' }).selectOption({ label: clubs.arena.name });
+  await page.getByRole('button', { name: 'Add Product' }).click();
+  let form = page.getByRole('dialog');
+  await form.locator('#product-name').fill('E2E Sugar');
+  await form.locator('#is_ingredient').check();
+  await form.locator('#product-unit').selectOption('g');
+  await expect(form.locator('#product-sale-price')).toBeDisabled();
+  await expect(form.locator('#product-cost-price')).toBeDisabled();
+  await expect(form.locator('#product-current-stock')).toBeDisabled();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+
+  // Five waters sold put 20 000 in the till; 1 000 g for 12 500 in all is bought from it, at exactly 12.5 a gram.
+  await openTab(page, 'Closing Stock');
+  await page.getByRole('textbox', { name: `Closing Stock · ${products.water.name}` }).fill('55');
+  await page.getByRole('button', { name: 'Save Stock Counts' }).click();
+  await expect(page.getByText('Stock counts saved')).toBeVisible();
+  await openTab(page, 'Stock Purchase');
+  await page.locator('#purchase-product').selectOption({ label: 'E2E Sugar' });
+  await page.locator('#purchase-quantity').fill('1000');
+  await expect(page.locator('#purchase-cost')).toHaveCount(0);
+  await page.locator('#purchase-total').fill('20001');
+  await expect(page.getByRole('button', { name: 'Record Purchase' })).toBeDisabled();
+  await page.locator('#purchase-total').fill('12500');
+  await expect(page.getByText('12,5 UZS per g')).toBeVisible();
+  await page.getByRole('button', { name: 'Record Purchase' }).click();
+  await expect(page.getByText('Purchase recorded')).toBeVisible();
+  await expect(page.getByText(`In the bar till: ${uzs(7_500)} UZS on this day.`)).toBeVisible();
+  const [bought] = await (await restAs(accounts.owner, 'GET', `stock_purchases?select=quantity,cost_price,products!inner(name)&products.name=eq.E2E%20Sugar`)).json();
+  expect([Number(bought.quantity), Number(bought.cost_price)]).toEqual([1000, 12.5]);
+
+  // Then the coffee, made to order, with its card in the same form.
+  await openTab(page, 'Products');
+  await page.getByRole('button', { name: 'Add Product' }).click();
+  form = page.getByRole('dialog');
+  await form.locator('#product-name').fill('E2E Coffee');
+  await form.locator('#product-sale-price').fill('12000');
+  await form.locator('#made_to_order').check();
+  await form.getByRole('button', { name: 'Add ingredient' }).click();
+  await form.getByRole('combobox', { name: 'Ingredient 1' }).selectOption({ label: 'E2E Sugar' });
+  await form.getByRole('textbox', { name: 'Amount · E2E Sugar' }).fill('80');
+  await expect(form.getByText('Stock is enough for 12.')).toBeVisible();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+
+  // Staff enter only what was sold; the sheet and the saved day agree on the rest. More than the sugar covers is refused
+  // with what to do about it, and what was typed stays.
+  await openTab(page, 'Closing Stock');
+  const sold = page.getByRole('textbox', { name: 'Sold Qty · E2E Coffee' });
+  await sold.fill('13');
+  await page.getByRole('button', { name: 'Save Stock Counts' }).click();
+  await expect(page.getByText(/^Not enough E2E Sugar for these sales/).first()).toBeVisible();
+  await sold.fill('3');
+  const ingredients = page.getByRole('region', { name: 'Ingredients' });
+  await expect(ingredients.getByRole('row', { name: /E2E Sugar/ })).toContainText('760');
+  await page.getByRole('button', { name: 'Save Stock Counts' }).click();
+  await expect(page.getByText('Stock counts saved')).toBeVisible();
+
+  const counts = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=sold_quantity,recipe_used_quantity,closing_stock,cost_price,bar_income,bar_cost,products(name)&club_id=eq.${clubs.arena.id}&date=eq.${today}`)).json();
+  const saved = name => Object.fromEntries(Object.entries(counts.find(row => row.products.name === name)).filter(([key]) => key !== 'products').map(([key, value]) => [key, Number(value)]));
+  expect(saved('E2E Coffee')).toEqual({ sold_quantity: 3, recipe_used_quantity: 0, closing_stock: 0, cost_price: 1_000, bar_income: 36_000, bar_cost: 3_000 });
+  expect(saved('E2E Sugar')).toEqual({ sold_quantity: 0, recipe_used_quantity: 240, closing_stock: 760, cost_price: 12.5, bar_income: 0, bar_cost: 0 });
+
+  // Today's coffees used the sugar, so it cannot be deleted before tomorrow, not even out of the card.
+  await openTab(page, 'Products');
+  await page.getByRole('button', { name: 'Edit: E2E Coffee' }).click();
+  await form.getByRole('button', { name: 'Remove E2E Sugar' }).click();
+  await expect(form.locator('#product-cost-price')).toHaveValue(uzs(1_000));
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+  const [coffee] = await (await restAs(accounts.owner, 'GET', `products?select=cost_price&name=eq.E2E%20Coffee`)).json();
+  expect(Number(coffee.cost_price)).toBe(1_000);
+  await page.getByRole('button', { name: 'Edit: E2E Sugar' }).click();
+  await form.getByRole('button', { name: 'Delete Product' }).click();
+  await page.getByRole('dialog', { name: 'Delete Product' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(form.getByText(/^Today’s saved sales used this ingredient/)).toBeVisible();
+});
+
 test('STOCK-008 a write-off removes units from closing stock without a sale, keeps sales saved elsewhere, charges its cost to bar profit and shows in Reports', async ({ page }) => {
   // E2E Arcade saved today's count in the fixture: cola closes at 62 with 12 sold.
   await page.goto('/closing-stock');

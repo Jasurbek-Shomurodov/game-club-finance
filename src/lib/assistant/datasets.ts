@@ -497,6 +497,8 @@ export interface StockInputRow {
   tracks_inventory?: boolean | null;
   is_active?: boolean | null;
   is_deleted?: boolean | null;
+  /** What an ingredient is counted in (263). */
+  unit?: string | null;
 }
 
 /** Active tracked products with their stock level, lowest stock first. */
@@ -509,6 +511,8 @@ export function stockTable(products: StockInputRow[]): DataTable {
       { key: 'category', type: 'text' },
       { key: 'currentStock', type: 'number' },
       { key: 'lowStockThreshold', type: 'number' },
+      // What the two amounts are counted in: pcs, or g and ml of an ingredient (263).
+      { key: 'unit', type: 'text' },
       { key: 'stockLevel', type: 'text' },
       { key: 'salePrice', type: 'money' },
     ],
@@ -522,6 +526,7 @@ export function stockTable(products: StockInputRow[]): DataTable {
           category: product.category ?? null,
           currentStock,
           lowStockThreshold: threshold,
+          unit: product.unit ?? 'pcs',
           stockLevel: low.has(product.name) ? stockLevel(currentStock, threshold) : 'ok',
           salePrice: amount(product.sale_price),
         };

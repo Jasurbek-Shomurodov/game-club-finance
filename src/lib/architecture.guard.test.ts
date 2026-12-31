@@ -141,8 +141,8 @@ const R1_WRITES: Record<string, string[]> = {
   'app/(dashboard)/money-taken/MoneyTakenPage.tsx': ['rpc carry_owner_profit_to_next_month'],
   // Undoing a carryover and deleting a withdrawal, from the history tab (OWN-R47, OWN-R64).
   'app/(dashboard)/money-taken/history/OwnerProfitHistoryPage.tsx': ['rpc delete_owner_profit_carryover', 'owner_withdrawals.delete'],
-  // A product's edit, its insert and the pre-sort_order retry of the insert, and the soft delete.
-  'app/(dashboard)/products/ProductsPage.tsx': ['products.update', 'products.insert', 'products.insert', 'products.update'],
+  // A product's edit, its insert and the pre-sort_order retry of the insert, its tech card (263), and the soft delete.
+  'app/(dashboard)/products/ProductsPage.tsx': ['products.update', 'products.insert', 'products.insert', 'rpc set_product_recipe', 'products.update'],
   // A promotion's edit, insert and delete.
   'app/(dashboard)/promotions/PromotionsPage.tsx': ['promotions.update', 'promotions.insert', 'promotions.delete'],
   // Archiving an expense plan.

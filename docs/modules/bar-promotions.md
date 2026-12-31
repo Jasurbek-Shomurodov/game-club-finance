@@ -47,6 +47,7 @@ The owner's bonus rules for the bar ("N free units of a product for a bill of at
 | PROMO-R10 | Validation (`validatePromotionForm`): name required, product required, free quantity a positive whole number, minimum bill zero or more, start required, end not before start; each error has its own message. | `src/lib/promotions.ts` | `src/lib/promotions.test.ts` |
 | PROMO-R11 | Save writes `buildPromotionPayload` (trimmed name, numbers parsed with `parseCurrencyInput`, empty end as null): insert with `club_id`, or update `.eq('club_id').eq('id')` where zero updated rows is a failure (RLS). Success: close, toast, `announceActivity(clubId)` (Telegram activity notice for promotions), silent reload. | `handleSave` | `src/lib/promotions.test.ts` (payload) |
 | PROMO-R12 | Delete (in the edit modal) confirms, then deletes `.eq('club_id').eq('id')`. Saved giveaways lose their promotion link. When a saved giveaway belongs to an archived product the database refuses, and the page says to turn the promotion off instead (`isArchivedProductWriteError`). | `handleDelete` | `src/lib/promotions.test.ts`, `src/lib/supabase/promotionsMigration.test.ts` |
+| PROMO-R21 | An ingredient (migration 263) is not offered for a promotion, and the database refuses one (trigger `reject_ingredient_promotion`). A product with a tech card shows the cost its ingredients give it. Added 30 Dec 2026. | `PromotionsPage.tsx`, migration 263 | `src/lib/supabase/productTechCardsMigration.test.ts`; UI gap |
 
 ### Links (what each tap opens)
 

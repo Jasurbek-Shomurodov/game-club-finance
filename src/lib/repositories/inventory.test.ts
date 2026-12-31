@@ -158,7 +158,7 @@ describe('low stock and the stock list', () => {
     const { db, reads } = fakeDb();
     await expect(fetchLowStockProductRows(db, 'club-1')).resolves.toEqual({ data: [], error: null });
     expect(reads).toEqual([{ table: 'products', calls: [
-      ['select', ['name,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted']],
+      ['select', ['name,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted,unit']],
       ['eq', ['club_id', 'club-1']],
       ['eq', ['is_active', true]],
       ['order', ['id', { ascending: true }]],
@@ -170,13 +170,24 @@ describe('low stock and the stock list', () => {
     const { db, reads } = fakeDb();
     await fetchStockProductRows(db, 'club-1');
     expect(reads).toEqual([{ table: 'products', calls: [
-      ['select', ['name,category,sale_price,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted']],
+      ['select', ['name,category,sale_price,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted,unit']],
       ['eq', ['club_id', 'club-1']],
       ['order', ['name', { ascending: true }]],
       ['order', ['id', { ascending: true }]],
       ['range', [0, 999]],
     ] }]);
   });
+});
+
+it('reads the same rows without the unit on a database before 263', async () => {
+  const older = () => fakeDb((read) => (/unit/.test(String(read.calls[0][1][0]))
+    ? { data: null, error: { code: '42703', message: 'column products.unit does not exist' } }
+    : { data: [{ name: 'Cola' }], error: null }));
+  for (const read of [fetchLowStockProductRows, fetchStockProductRows, (db: InventoryDb, club: string) => fetchAdjustmentRowsOn(db, club, '2026-11-20')]) {
+    const { db, reads } = older();
+    await expect(read(db, 'club-1')).resolves.toMatchObject({ data: [{ name: 'Cola' }], error: null });
+    expect(reads).toHaveLength(2);
+  }
 });
 
 describe('a day\'s giveaways and adjustments, the write-off ledger', () => {
@@ -197,7 +208,7 @@ describe('a day\'s giveaways and adjustments, the write-off ledger', () => {
     const { db, reads } = fakeDb();
     await fetchAdjustmentRowsOn(db, 'club-1', '2026-11-20');
     expect(reads).toEqual([{ table: 'daily_stock_counts', calls: [
-      ['select', ['product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)']],
+      ['select', ['product_id,adjustment_quantity,adjustment_reason,cost_price,products(name,unit)']],
       ['eq', ['club_id', 'club-1']],
       ['eq', ['date', '2026-11-20']],
       ['neq', ['adjustment_quantity', 0]],
@@ -301,7 +312,7 @@ describe('Stock Purchase\'s reads', () => {
       const { db, reads } = fakeDb();
       await expect(fetchPurchaseSpendingRows(db, 'club-1', scope)).resolves.toEqual({ data: [], error: null });
       expect(reads).toEqual([{ table: 'stock_purchases', calls: [
-        ['select', ['date, quantity, cost_price']],
+        ['select', ['date, quantity, cost_price, product_id']],
         ['eq', ['club_id', 'club-1']],
         ...filters,
         ['order', ['date', { ascending: false }]],

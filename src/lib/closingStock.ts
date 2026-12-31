@@ -28,6 +28,11 @@ export interface ClosingStockRowData {
    * staff took off its bar cost. Read only, never saved from the page or a draft.
    */
   chargeCredit?: number;
+  /**
+   * What the day's sales used of an ingredient by tech card (263); only an
+   * ingredient's row has it. Worked out (`deriveRecipeRows`), never typed.
+   */
+  recipeUsed?: number;
 }
 
 export interface ClosingStockDraft {
@@ -90,6 +95,8 @@ export interface ClosingStockExistingCount {
   sold_quantity?: number | string | null;
   /** Migration 228; absent on a database before it. */
   charge_credit?: number | string | null;
+  /** Migration 263; absent on a database before it. */
+  recipe_used_quantity?: number | string | null;
 }
 
 export interface BulkStockOrderItem {
@@ -199,6 +206,11 @@ export function normalizeStockAdjustment(value: unknown): number {
   return parsed === null ? 0 : Math.trunc(parsed);
 }
 
+/** An ingredient's row (263): bought, counted and written off, never sold. */
+export function isIngredientRow(row: Pick<ClosingStockRowData, 'product'>): boolean {
+  return row.product.is_ingredient === true;
+}
+
 /** Maps an editable closing-stock row to the pure totals input. */
 export function closingStockRowTotalsInput(
   row: ClosingStockRowData,
@@ -211,6 +223,7 @@ export function closingStockRowTotalsInput(
     adjustmentQuantity: normalizeStockAdjustment(row.adjustmentQuantity),
     adjustmentReason: row.adjustmentReason ?? null,
     giveawayQuantity: normalizeStockCount(row.giveawayQuantity),
+    ...(isIngredientRow(row) ? { recipeUsedQuantity: row.recipeUsed ?? 0, countedInPieces: (row.product.unit ?? 'pcs') === 'pcs' } : {}),
     closingStock: normalizeStockCount(row.closingStock),
     soldQuantity: normalizeStockCount(row.soldQuantity),
     salePrice: Number(row.product.sale_price ?? 0),
@@ -303,15 +316,31 @@ export function changedClosingStockRows(
  * day lists the whole catalog, and an unsaved product is saved as shown), so
  * untouched saved rows are never re-sent from a sheet that may be stale. A date
  * with no saved counts is saved whole.
+ *
+ * `refreshIds` are products whose saved count was worked out with another tech
+ * card or other ingredient costs than the open day's (263): any save of the
+ * day brings them up to date, so what is saved is what the sheet shows. An
+ * ingredient's saved row is not sent for what sales used of it (the database
+ * works that out from the sales themselves), only for an adjustment or when
+ * `refreshIds` names it.
  */
 export function closingStockRowsToSave(
   rows: ClosingStockRowData[],
   snapshot: ClosingStockRowData[],
   savedFingerprints: ReadonlyMap<string, string>,
+  refreshIds: readonly string[] = [],
 ): ClosingStockRowData[] {
   if (savedFingerprints.size === 0) return rows;
-  const changed = new Set(changedClosingStockRows(rows, snapshot).map((row) => row.product.id));
-  return rows.filter((row) => changed.has(row.product.id) || !savedFingerprints.has(row.product.id));
+  const changed = new Set([...changedClosingStockRows(rows, snapshot).map((row) => row.product.id), ...refreshIds]);
+  const loaded = new Map(snapshot.map((row) => [row.product.id, row]));
+  return rows.filter((row) => {
+    if (!savedFingerprints.has(row.product.id)) return true;
+    if (!isIngredientRow(row)) return changed.has(row.product.id);
+    const before = loaded.get(row.product.id);
+    return refreshIds.includes(row.product.id)
+      || normalizeStockAdjustment(row.adjustmentQuantity) !== normalizeStockAdjustment(before?.adjustmentQuantity)
+      || String(row.adjustmentReason ?? '').trim() !== String(before?.adjustmentReason ?? '').trim();
+  });
 }
 
 /** The saved-count values a save would overwrite. */
@@ -449,7 +478,7 @@ export function applyBulkStockOrder(
   const quantities = normalizeBulkOrderItems(items);
 
   return rows.map((row) => {
-    if (isReadOnlyClosingStockProduct(row.product)) return row;
+    if (isReadOnlyClosingStockProduct(row.product) || isIngredientRow(row)) return row;
     const quantity = quantities.get(row.product.id) ?? 0;
     if (quantity === 0) return row;
 
@@ -513,6 +542,7 @@ function refreshRowPurchasedToday(
     addedToday,
     adjustmentQuantity: normalizeStockAdjustment(row.adjustmentQuantity),
     giveawayQuantity: normalizeStockCount(row.giveawayQuantity),
+    recipeUsedQuantity: row.recipeUsed,
     closingStock,
     salePrice: row.product.sale_price,
     costPrice: row.product.cost_price,
@@ -607,7 +637,8 @@ export function applyClosingStockDraft(
 
   const draftByProduct = new Map(draft.rows.map((row) => [row.productId, row]));
   return rows.map((row) => {
-    if (isReadOnlyClosingStockProduct(row.product)) return row;
+    // What sales used of an ingredient follows from the drafted sales; nothing of it is typed.
+    if (isReadOnlyClosingStockProduct(row.product) || isIngredientRow(row)) return row;
     const draftRow = draftByProduct.get(row.product.id);
     if (!draftRow) return row;
     const adjustmentQuantity = String(draftRow.adjustmentQuantity ?? row.adjustmentQuantity ?? '0');
@@ -680,6 +711,11 @@ function savedChargeCredit(existing: ClosingStockExistingCount | undefined): Pic
   return credit > 0 ? { chargeCredit: credit } : {};
 }
 
+/** What a saved count used of an ingredient (263); any other product's row stays as it was. */
+function savedRecipeUse(product: Product, existing?: ClosingStockExistingCount): Pick<ClosingStockRowData, 'recipeUsed'> {
+  return product.is_ingredient ? { recipeUsed: normalizeStockCount(existing?.recipe_used_quantity ?? 0) } : {};
+}
+
 export function buildEditableClosingStockRows({
   products,
   counts,
@@ -705,7 +741,10 @@ export function buildEditableClosingStockRows({
       product = {
         ...product,
         sale_price: Number(existing.sale_price ?? product.sale_price),
-        cost_price: Number(existing.cost_price ?? product.cost_price),
+        cost_price: isCurrentDate && product.is_ingredient && !(Number(existing.cost_price) > 0)
+          // An ingredient first counted today before its first purchase has no cost yet: a save gives it today's (263).
+          ? product.cost_price
+          : Number(existing.cost_price ?? product.cost_price),
       };
     }
 
@@ -752,6 +791,7 @@ export function buildEditableClosingStockRows({
         closingStock: formatStockValue(existing.closing_stock),
         soldQuantity: formatStockValue(existing.sold_quantity),
         ...savedChargeCredit(existing),
+        ...savedRecipeUse(product, existing),
       };
 
       // An already-saved historical row is an accounting snapshot. Purchases
@@ -772,6 +812,7 @@ export function buildEditableClosingStockRows({
       promotionId: null,
       closingStock: formatStockValue(closingStock),
       soldQuantity: '0',
+      ...savedRecipeUse(product),
     };
   });
 }
@@ -782,7 +823,8 @@ export type ClosingStockValidationCode =
   | 'adjustment_reason_required'
   | 'closing_exceeds_available'
   | 'negative_available_stock'
-  | 'sold_quantity_mismatch';
+  | 'sold_quantity_mismatch'
+  | 'ingredient_below_zero';
 
 export class ClosingStockValidationError extends Error {
   constructor(
@@ -790,9 +832,13 @@ export class ClosingStockValidationError extends Error {
     public readonly productId: string,
     public readonly productName: string,
     public readonly availableStock: number,
+    /** What the day's sales need of an ingredient (`ingredient_below_zero`). */
+    public readonly neededStock = 0,
   ) {
     super(
-      code === 'closing_required'
+      code === 'ingredient_below_zero'
+        ? `${productName}: the day's sales need ${neededStock}, but only ${availableStock} are left.`
+        : code === 'closing_required'
         ? `${productName}: enter the closing stock count.`
         : code === 'sold_required'
           ? `${productName}: enter the sold quantity.`
@@ -846,12 +892,14 @@ export function validateClosingStockRows(rows: ClosingStockRowData[]): ClosingSt
     const giveawayQuantity = normalizeStockCount(row.giveawayQuantity);
     const closingStock = normalizeStockCount(row.closingStock);
     const requestedSoldQuantity = normalizeStockCount(row.soldQuantity);
+    const recipeUsed = row.recipeUsed ?? 0;
     const availability = validateStockAvailability(
       previousStock,
       addedToday,
       closingStock,
       adjustmentQuantity,
       giveawayQuantity,
+      recipeUsed,
     );
 
     if (adjustmentQuantity !== 0 && !String(row.adjustmentReason ?? '').trim()) {
@@ -872,6 +920,16 @@ export function validateClosingStockRows(rows: ClosingStockRowData[]): ClosingSt
       );
     }
 
+    if (recipeUsed > availability.availableStock) {
+      return new ClosingStockValidationError(
+        'ingredient_below_zero',
+        row.product.id,
+        row.product.name,
+        availability.availableStock,
+        recipeUsed,
+      );
+    }
+
     if (!availability.isValid) {
       return new ClosingStockValidationError(
         'closing_exceeds_available',
@@ -885,7 +943,7 @@ export function validateClosingStockRows(rows: ClosingStockRowData[]): ClosingSt
       previousStock,
       addedToday,
       adjustmentQuantity,
-    ) - giveawayQuantity - closingStock;
+    ) - giveawayQuantity - recipeUsed - closingStock;
     if (requestedSoldQuantity !== expectedSoldQuantity) {
       return new ClosingStockValidationError(
         'sold_quantity_mismatch',
@@ -958,6 +1016,7 @@ export function buildClosingStockUpserts({
       adjustmentQuantity,
       adjustmentReason,
       giveawayQuantity,
+      recipeUsedQuantity: row.recipeUsed,
       closingStock,
       salePrice: row.product.sale_price,
       costPrice: row.product.cost_price,

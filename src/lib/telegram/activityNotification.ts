@@ -1,11 +1,12 @@
 import { formatCurrency, formatYearMonth } from '../formatters';
 import { canAccessFeature, TEAM_FEATURES, type FeatureKey } from '../permissions';
 import { rowStockAdjustment, type RowStockAdjustment } from '../stockWriteOffs';
-import type { UserRole } from '@/types';
+import { measuredIn } from '../calculations/units';
+import type { ProductUnit, UserRole } from '@/types';
 import { WRITE_OFF_KIND_LABELS } from './dailyFinanceReport';
 import { barDeliveryTexts, type BarDelivery } from './barDeliveryNotice';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
-import { authorLine, commentLine, details, lines, method, noticeDate, source, sum, unitSum, units } from './messageParts';
+import { authorLine, commentLine, details, lines, method, noticeDate, source, sum, UNIT_LABELS, unitSum, units } from './messageParts';
 
 /**
  * Club-group notices for the activity the database captures in
@@ -57,6 +58,8 @@ export interface ActivityLookups {
   /** Profile names by user id: authors and team members. */
   people: ReadonlyMap<string, string>;
   products: ReadonlyMap<string, string>;
+  /** What each ingredient in grams or millilitres is counted in (263); every other product is in pieces. */
+  units?: ReadonlyMap<string, ProductUnit>;
   /** Salary employee names by id. */
   employees: ReadonlyMap<string, string>;
   /** The person of a debt, by debt id. */
@@ -229,12 +232,12 @@ const current = (change: ActivityChange): Row => change.after ?? change.before ?
 
 function productNotice(change: ActivityChange, _lookups: ActivityLookups, by: string): string | null {
   const name = str(current(change).name) || 'Товар';
-  const threshold = (row: Row) => (row.low_stock_threshold == null ? '—' : units(num(row.low_stock_threshold)));
+  const threshold = (row: Row) => (row.low_stock_threshold == null ? '—' : units(num(row.low_stock_threshold), measuredIn(current(change).unit).unit));
   if (change.action === 'insert') {
     const row = change.after!;
     return lines(
       `🆕 Новый товар бара: ${name}`,
-      details(str(row.category), `продажа ${unitSum(num(row.sale_price))}`, `себестоимость ${unitSum(num(row.cost_price))}`, row.is_active === false && 'не продаётся'),
+      details(str(row.category), row.is_ingredient === true ? 'ингредиент' : `продажа ${unitSum(num(row.sale_price))}`, `себестоимость ${unitSum(num(row.cost_price))}`, row.is_active === false && 'не продаётся'),
       by,
     );
   }
@@ -264,9 +267,9 @@ const stockAdjustment = (row: Row) => rowStockAdjustment({
   adjustmentReason: str(row.adjustment_reason),
 });
 
-function adjustmentLabel(adjustment: RowStockAdjustment | null): string {
+function adjustmentLabel(adjustment: RowStockAdjustment | null, unit?: ProductUnit): string {
   if (!adjustment) return '—';
-  const amount = `${adjustment.sign > 0 ? '+' : '−'}${units(adjustment.quantity)}`;
+  const amount = `${adjustment.sign > 0 ? '+' : '−'}${units(adjustment.quantity, unit)}`;
   if (adjustment.kind === 'correction') return `${amount} (больше ожидаемого)`;
   if (adjustment.kind === 'other') return amount;
   return `${amount} (${WRITE_OFF_KIND_LABELS[adjustment.kind]})`;
@@ -320,14 +323,16 @@ function stockCountNotice(change: ActivityChange, lookups: ActivityLookups, by: 
   const after = change.after!;
   const { kind, was, now, adjustmentChanged } = stockCountMove(before, after, change.rows[0].changed_on);
   if (kind === 'skip') return null;
+  const unit = lookups.units?.get(str(after.product_id));
   return lines(
     `✏️ Изменён остаток бара: ${lookups.products.get(str(after.product_id)) || 'Товар'}`,
     details(kind === 'recount' && 'сохранённый подсчёт', noticeDate(str(after.date))),
-    kind === 'recount' && diff('Остаток', units(num(before.closing_stock)), units(num(after.closing_stock))),
+    kind === 'recount' && diff('Остаток', units(num(before.closing_stock), unit), units(num(after.closing_stock), unit)),
     // A lower count is units sold, not written off: say so, so a sale is not read as a shortage.
-    kind === 'recount' && 'sold_quantity' in before && 'sold_quantity' in after
+    // An ingredient is never sold (263).
+    kind === 'recount' && !unit && 'sold_quantity' in before && 'sold_quantity' in after
       && diff('Продано', units(num(before.sold_quantity)), units(num(after.sold_quantity))),
-    adjustmentChanged && `Корректировка: ${adjustmentLabel(was)} → ${adjustmentLabel(now)}`,
+    adjustmentChanged && `Корректировка: ${adjustmentLabel(was, unit)} → ${adjustmentLabel(now, unit)}`,
     authorLine(by, now?.note || null),
   );
 }
@@ -546,10 +551,11 @@ function carryoverNotice(change: ActivityChange, _lookups: ActivityLookups, by: 
 function purchaseNotice(change: ActivityChange, lookups: ActivityLookups, by: string): string | null {
   const row = current(change);
   const product = (value: Row) => lookups.products.get(str(value.product_id)) || 'Товар';
+  const unit = lookups.units?.get(str(row.product_id));
   const total = (value: Row) => sum(num(value.quantity) * num(value.cost_price));
   const purchaseDetails = (value: Row) => details(
     product(value),
-    `${units(num(value.quantity))} × ${unitSum(num(value.cost_price))}`,
+    `${units(num(value.quantity), unit)} × ${unitSum(num(value.cost_price))}`,
     method(str(value.payment_method)),
     noticeDate(str(value.date)),
   );
@@ -563,8 +569,8 @@ function purchaseNotice(change: ActivityChange, lookups: ActivityLookups, by: st
   }
   const before = change.before!;
   const changed = changeLines(
-    diff('Количество', units(num(before.quantity)), units(num(row.quantity))),
-    diff('Цена за шт.', unitSum(num(before.cost_price)), unitSum(num(row.cost_price))),
+    diff('Количество', units(num(before.quantity), unit), units(num(row.quantity), unit)),
+    diff(`Цена за ${UNIT_LABELS[unit ?? 'pcs']}`, unitSum(num(before.cost_price)), unitSum(num(row.cost_price))),
     diff('Оплата', method(str(before.payment_method)), method(str(row.payment_method))),
     diff('Дата', optionalDate(before.date), optionalDate(row.date)),
   );
@@ -581,6 +587,7 @@ function barDelivery(change: ActivityChange, lookups: ActivityLookups): BarDeliv
     lines: change.rows.map(({ new_row: row }) => ({
       productId: str(row?.product_id),
       name: lookups.products.get(str(row?.product_id)) || 'Товар',
+      ...measuredIn(lookups.units?.get(str(row?.product_id))),
       quantity: num(row?.quantity),
       unitCost: num(row?.cost_price),
     })).sort((a, b) => a.name.localeCompare(b.name, 'ru')),

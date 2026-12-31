@@ -32,6 +32,11 @@ same `saveId` is saved once, so a lost answer is simply tried again. It is signe
 for exactly that preview (person, app, club, date, source, every line) and good for
 one hour; anything else needs a new preview.
 
+Quantities are in the product's own unit, given as `unit` on every line: pieces, or
+grams or millilitres for an ingredient counted in them (1 kg is 1000). A line has one
+price: `unitCost`, or for g and ml `totalPaid`, what the whole line cost. A
+made-to-order product cannot be bought, only its ingredients.
+
 What the server cannot know is whether a person really said yes: asking first is an
 instruction to the agent, and an app could preview and save by itself. What is enforced
 is that the person turned recording on for that app, that only what a preview

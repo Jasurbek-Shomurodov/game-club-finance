@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { STOCK_CORRECTION_REASON_PATTERN, STOCK_WRITE_OFF_REASON_PATTERN } from './calculations/stock';
+import type { ProductUnit } from '../types';
+import { measuredIn } from './calculations/units';
 import { productLanguageNames, type ProductLanguageNames } from './productNames';
 import { fetchSavedAdjustment } from './repositories/inventory';
 import {
@@ -193,6 +195,8 @@ export interface StockWriteOffEntry {
   productNames?: ProductLanguageNames;
   kind: StockWriteOffReportKind;
   note: string;
+  /** What `quantity` is counted in; absent means pieces (263). */
+  unit?: ProductUnit;
   quantity: number;
   /** quantity × the count's saved cost price. */
   cost: number;
@@ -227,8 +231,12 @@ export interface StockWriteOffSummary {
   byKind: Record<StockWriteOffReportKind, StockWriteOffTotals>;
 }
 
-/** Newest first; every negative adjustment counts, older free-text ones as "other". */
-export function summarizeStockWriteOffs(rows: StockWriteOffCountRow[]): StockWriteOffSummary {
+/**
+ * Newest first; every negative adjustment counts, older free-text ones as
+ * "other". Totals count pieces: an ingredient in grams or millilitres
+ * (`ingredients`, 263) is in the cost, and its entry has its own unit.
+ */
+export function summarizeStockWriteOffs(rows: StockWriteOffCountRow[], ingredients?: ReadonlyMap<string, ProductUnit>): StockWriteOffSummary {
   const empty = (): StockWriteOffTotals => ({ quantity: 0, cost: 0 });
   const summary: StockWriteOffSummary = {
     entries: [],
@@ -242,7 +250,9 @@ export function summarizeStockWriteOffs(rows: StockWriteOffCountRow[]): StockWri
     const quantity = -adjustment;
     const cost = quantity * (Number(row.cost_price ?? 0) || 0);
     const { kind, note } = parseWriteOffReason(row.adjustment_reason);
+    const measured = measuredIn(ingredients?.get(row.product_id));
     summary.entries.push({
+      ...measured,
       date: row.date,
       productId: row.product_id,
       productName: row.products?.name ?? '',
@@ -252,7 +262,7 @@ export function summarizeStockWriteOffs(rows: StockWriteOffCountRow[]): StockWri
       cost,
     });
     for (const totals of [summary.total, summary.byKind[kind]]) {
-      totals.quantity += quantity;
+      totals.quantity += measured.unit ? 0 : quantity;
       totals.cost += cost;
     }
   }
@@ -299,6 +309,8 @@ export interface StockAdjustmentProduct extends Omit<StockAdjustmentDay, 'date'>
   productName: string;
   productCategory?: string | null;
   productNames?: ProductLanguageNames;
+  /** What its quantities are counted in; absent means pieces (263). */
+  unit?: ProductUnit;
   /** How many days the product was adjusted on. */
   days: number;
 }
@@ -322,8 +334,16 @@ export interface StockAdjustmentSummary {
  * a month's stock that vanished and stock that reappeared can be read side by
  * side. A correction has no money effect on bar profit; its `cost` is only
  * what the found units are worth at the count's saved cost price.
+ *
+ * `ingredients` are the club's ingredients with their units (263). One has no
+ * sale price, so its shortage is charged to staff at cost. The totals and the
+ * days count pieces: grams and millilitres are in their money, and each entry
+ * and product keeps its own amount and unit.
  */
-export function summarizeStockAdjustments(rows: StockWriteOffCountRow[]): StockAdjustmentSummary {
+export function summarizeStockAdjustments(
+  rows: StockWriteOffCountRow[],
+  ingredients?: ReadonlyMap<string, ProductUnit>,
+): StockAdjustmentSummary {
   const empty = (): StockWriteOffTotals => ({ quantity: 0, cost: 0 });
   const summary: StockAdjustmentSummary = {
     entries: [],
@@ -348,23 +368,26 @@ export function summarizeStockAdjustments(rows: StockWriteOffCountRow[]): StockA
     const productCategory = row.products?.category;
     const productNames = productLanguageNames(row.products);
     const unitCost = Number(row.cost_price ?? 0) || 0;
-    const unitSalePrice = Number(row.sale_price ?? 0) || 0;
-    summary.entries.push({ date: row.date, productId: row.product_id, productName, productCategory, productNames, kind, note, quantity, cost, sign, group, unitCost, unitSalePrice });
+    const unit = ingredients?.get(row.product_id);
+    const unitSalePrice = unit ? unitCost : Number(row.sale_price ?? 0) || 0;
+    const pieces = (unit ?? 'pcs') === 'pcs' ? quantity : 0;
+    const measured = unit ? { unit } : {};
+    summary.entries.push({ ...measured, date: row.date, productId: row.product_id, productName, productCategory, productNames, kind, note, quantity, cost, sign, group, unitCost, unitSalePrice });
 
     for (const totals of [sign === 1 ? summary.additions : summary.losses, summary.byGroup[group]]) {
-      totals.quantity += quantity;
+      totals.quantity += pieces;
       totals.cost += cost;
     }
 
     const day = days.get(row.date) ?? { date: row.date, lossQuantity: 0, lossCost: 0, addedQuantity: 0, addedCost: 0 };
     const product = products.get(row.product_id)
-      ?? { productId: row.product_id, productName, productCategory, productNames, lossQuantity: 0, lossCost: 0, addedQuantity: 0, addedCost: 0, days: 0, dates: new Set<string>() };
-    for (const bucket of [day, product]) {
+      ?? { ...measured, productId: row.product_id, productName, productCategory, productNames, lossQuantity: 0, lossCost: 0, addedQuantity: 0, addedCost: 0, days: 0, dates: new Set<string>() };
+    for (const [bucket, amount] of [[day, pieces], [product, quantity]] as const) {
       if (sign === 1) {
-        bucket.addedQuantity += quantity;
+        bucket.addedQuantity += amount;
         bucket.addedCost += cost;
       } else {
-        bucket.lossQuantity += quantity;
+        bucket.lossQuantity += amount;
         bucket.lossCost += cost;
       }
     }

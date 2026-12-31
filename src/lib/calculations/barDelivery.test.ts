@@ -26,4 +26,11 @@ describe('a bar delivery', () => {
     expect(isRecordedLine(line('cola', 24, 8500), recorded)).toBe(true);
     for (const other of [line('fanta', 24, 8500), line('cola', 23, 8500), line('cola', 24, 8501)]) expect(isRecordedLine(other, recorded)).toBe(false);
   });
+
+  it('recognises a weighed line by what the whole of it cost', () => {
+    const recorded = [line('sugar', 5000, 12.5)];
+    expect(isRecordedLine(line('sugar', 5000, 12.50001), recorded, true)).toBe(true);
+    // 62 500 and 62 520 UZS: the same to a hundredth of a sum a gram, another purchase all the same.
+    expect(isRecordedLine(line('sugar', 5000, 12.504), recorded, true)).toBe(false);
+  });
 });

@@ -1083,7 +1083,7 @@
     "bulkTitle": "Group Order",
     "bulkDescription": "Choose each product and quantity. The total is calculated automatically, and saving immediately updates sold quantities and closing stock.",
     "bulkSearchPlaceholder": "Search products for this order...",
-    "bulkAvailable": "{count} pcs available",
+    "bulkAvailable": "{count} {unit} available",
     "bulkMadeToOrder": "Made to order",
     "bulkQuantityFor": "Quantity of {product}",
     "bulkDecrease": "Decrease {product} quantity",
@@ -1147,7 +1147,7 @@
       "correction": "Correction",
       "other": "Other"
     },
-    "writeOffQuantity": "Quantity (pcs)",
+    "writeOffQuantity": "Quantity ({unit})",
     "writeOffDecrease": "Decrease write-off quantity",
     "writeOffIncrease": "Increase write-off quantity",
     "writeOffLoss": "Loss at cost:",
@@ -1162,10 +1162,10 @@
     "writeOffRemove": "Remove write-off: {product}",
     "writeOffProductRequired": "Choose the product to write off.",
     "writeOffQuantityRequired": "Enter how many units to write off.",
-    "writeOffExceedsStock": "{product}: only {available} pcs in stock to write off.",
+    "writeOffExceedsStock": "{product}: only {available} {unit} in stock to write off.",
     "writeOffHasAdjustment": "{product} already has a stock correction on this day, so a write-off cannot be added.",
     "writeOffSaveCountFirst": "This sheet has unsaved counts or a draft. Save the stock counts first, then record the write-off.",
-    "writeOffOwnerOnlyChange": "A write-off of {quantity} pcs is already recorded for this product. You can only add to it with the same reason; ask the owner to reduce or remove it.",
+    "writeOffOwnerOnlyChange": "A write-off of {quantity} {unit} is already recorded for this product. You can only add to it with the same reason; ask the owner to reduce or remove it.",
     "writeOffSaved": "Write-off saved",
     "writeOffRemoved": "Write-off removed",
     "writeOffCost": "Write-offs",
@@ -1180,7 +1180,20 @@
       "added": "Added",
       "closing": "Closing",
       "sold": "Sold"
-    }
+    },
+    "errorIngredientShort": "Not enough {ingredient} for these sales: {needed} {unit} needed, {available} {unit} left. Lower the sold quantity to what there is and save, so nothing you entered is lost. Then record a purchase or a correction of {ingredient} and enter the rest.",
+    "recipesChanged": "The tech card or ingredient cost behind {products} changed after today’s counts were saved. The sheet already shows the new figures; save to record them.",
+    "ingredientsFor": "Ingredients for {count} more",
+    "ingredients": {
+      "title": "Ingredients",
+      "hint": "Worked out from the made-to-order products sold and given away. Nothing to enter here.",
+      "name": "Ingredient",
+      "used": "Used",
+      "noMatch": "No ingredient matches the search.",
+      "badge": "Ingredient"
+    },
+    "errorIngredientShortPast": "Not enough {ingredient} for these sales: {needed} {unit} needed, {available} {unit} left on this day. Lower the sold quantity to what there was and save, so nothing you entered is lost. Then record a correction of {ingredient} on this day (Write-off) and enter the rest.",
+    "errorIngredientArchived": "{ingredient} has been deleted, so the sales that used it on this day can no longer be changed."
   },
   "writeOffs": {
     "title": "Write-offs",
@@ -1293,7 +1306,7 @@
     "noTrackedProductsTitle": "No stock-tracked products",
     "noTrackedProductsBody": "Purchases can only be recorded for active products that track inventory. Add one in Products first.",
     "goToProducts": "Go to Products",
-    "deleteConfirmDetailed": "Delete the purchase of {quantity} pcs of {product} from {date}? Its quantity will be subtracted from current stock.",
+    "deleteConfirmDetailed": "Delete the purchase of {quantity} {unit} of {product} from {date}? Its quantity will be subtracted from current stock.",
     "errorPermission": "You do not have permission to change purchases for this club.",
     "errorFutureDate": "A purchase date cannot be in the future.",
     "errorProductUnavailable": "This product is no longer active for stock purchases. Reload the page and choose another product.",
@@ -1356,7 +1369,7 @@
     "suggestDesc": "Enough for the next week at the pace of the last {days} days. Tap one to fill in the form.",
     "suggestLeft": "{count} left",
     "suggestSold": "sold {count} in {days} days",
-    "suggestBuy": "Buy {count} pcs",
+    "suggestBuy": "Buy {count} {unit}",
     "suggestMore": "+{count} more products are short",
     "suggestTotal": "All of it",
     "soldRecently": "Sold in {days} days",
@@ -1403,7 +1416,13 @@
       "showAll": "Show all ({count})",
       "showLess": "Show less",
       "summaryFailed": "Could not load the spending total. Check your connection and try again."
-    }
+    },
+    "suggestUsed": "used {count} {unit} in {days} days",
+    "usedRecently": "Used in {days} days",
+    "perUnit": "per {unit}",
+    "totalPaid": "Total paid",
+    "totalPaidHint": "For the whole quantity; the price per {unit} is worked out from it.",
+    "unitCostWorkedOut": "{cost} {currency} per {unit}"
   },
   "products": {
     "emptyTitle": "No products yet",
@@ -1412,7 +1431,7 @@
     "inactiveEditHint": "This product is inactive. Tick “Active” and save to make it available again.",
     "saveNoRows": "The product was not updated. It may have been deleted or you may not have access. Reload the page and try again.",
     "salePriceRequired": "Enter a sale price greater than zero for an active product.",
-    "deleteConfirmWithStock": "Delete this product? Its remaining {count} units will be written off and current stock set to 0. Saved sales, purchases, closing stock, reports, and analytics will be preserved.",
+    "deleteConfirmWithStock": "Delete this product? Its remaining {amount} will be written off and current stock set to 0. Saved sales, purchases, closing stock, reports, and analytics will be preserved.",
     "saveFailed": "Could not save the product. Check your connection and try again.",
     "title": "Products",
     "addProduct": "Add Product",
@@ -1490,7 +1509,43 @@
       "unreadable": "This file could not be read as a picture. Choose another photo.",
       "tooLarge": "The picture is too large. Choose another photo.",
       "failed": "The picture was not saved. Please try again."
-    }
+    },
+    "ingredient": "Ingredient",
+    "ingredientHelp": "Bought and counted like any product, but never sold: tech cards use it up. It has no sale price.",
+    "ingredientLocked": "Set when the product is added and cannot be changed later.",
+    "ingredientNoSalePrice": "An ingredient has no sale price.",
+    "ingredientInRecipe": "This ingredient is in a tech card. Take it out of the card first.",
+    "ingredientMigrationRequired": "Ingredients and tech cards are not available in this database yet. Apply the latest migration first.",
+    "unit": "Counted in",
+    "unitNames": {
+      "pcs": "Pieces",
+      "g": "Grams",
+      "ml": "Millilitres"
+    },
+    "usedAmount": "used {amount}",
+    "usedColumn": "Used in {days} days",
+    "recipe": {
+      "title": "Tech card",
+      "hint": "What one unit takes. Saving the day’s sales takes these out of stock and works out the cost.",
+      "ingredient": "Ingredient",
+      "amount": "Amount",
+      "choose": "Choose an ingredient",
+      "add": "Add ingredient",
+      "remove": "Remove {name}",
+      "cost": "Cost per unit",
+      "costFromCard": "Worked out from the tech card.",
+      "enough": "Stock is enough for {count}.",
+      "empty": "No tech card: the cost price is the one typed above.",
+      "noIngredients": "There are no ingredients yet. Add a product marked as an ingredient first.",
+      "ownerOnly": "Only the owner can change the tech card.",
+      "loadFailed": "Could not load the tech card, so it cannot be changed now.",
+      "incomplete": "Choose an ingredient and enter a whole amount above zero on every line.",
+      "duplicate": "Each ingredient can be in the card once.",
+      "saveFailed": "The product is saved, but its tech card is not. Try saving again."
+    },
+    "ingredientUsedToday": "Today’s saved sales used this ingredient, so it cannot be deleted or made inactive today. Do it tomorrow.",
+    "costFromPurchases": "Worked out from purchases: record one on Stock Purchase with the total paid.",
+    "stockFromPurchases": "Comes with the first purchase."
   },
   "promotions": {
     "title": "Promotions",
@@ -2354,7 +2409,12 @@
       "dialogButton": "Write the note"
     },
     "incomeAlreadySpent": "This income was already spent, exchanged or collected, so taking it back would leave the payment method negative. Undo the later expenses, exchanges or collections first.",
-    "incomeAlreadyCollected": "This money was already collected on {date}. An owner can reopen that day in Reports (or undo the collection on Collected), then make the change and close the day again."
+    "incomeAlreadyCollected": "This money was already collected on {date}. An owner can reopen that day in Reports (or undo the collection on Collected), then make the change and close the day again.",
+    "productUnits": {
+      "pcs": "pcs",
+      "g": "g",
+      "ml": "ml"
+    }
   },
   "salaries": {
     "addEmployee": "New employee",
@@ -2596,9 +2656,9 @@
       "basis_sale": "Sale price",
       "basis_cost": "Cost price",
       "covers": "Covers",
-      "coversValue": "{units} pcs of {products, plural, one {# product} other {# products}}",
+      "coversValue": "{units} of {products, plural, one {# product} other {# products}}",
       "days": "Write-off days",
-      "lineValue": "{units} pcs · {amount}",
+      "lineValue": "{units} · {amount}",
       "moreLines": "{count, plural, one {and # more product} other {and # more products}}",
       "openWriteOffs": "Open the write-offs of that day",
       "loadError": "What this shortage covers could not be loaded."

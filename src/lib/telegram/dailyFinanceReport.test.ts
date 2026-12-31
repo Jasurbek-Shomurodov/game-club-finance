@@ -20,9 +20,11 @@ import {
   selectReportDayMethods,
   summarizeMonthMoney,
   summarizeStockCorrectionsForReport,
+  lowStockItemLabel,
   summarizeStockWriteOffsForReport,
 } from './dailyFinanceReport';
 import type { MoneyCheck } from '../calculations/moneyChecks';
+import { listLowStockProducts } from '../calculations/stock';
 import { isIsoDate, nextDailyReportBusinessDateIso, previousClubBusinessDateIso } from './sendDailyFinanceReport';
 
 describe('formatRussianDailyFinanceReport', () => {
@@ -1373,5 +1375,34 @@ describe('where the money is, in the caption', () => {
     for (const rows of [{ reserveHoldings: { sums: 1, usd: 0 } }, {}]) {
       expect(buildDailyFinanceReportInput({ ...baseRows, ...rows }).collectedMoney).toBeUndefined();
     }
+  });
+});
+
+describe('ingredients in the daily report (263)', () => {
+  const rows = [
+    { product_id: 'a', adjustment_quantity: -2, adjustment_reason: 'shortage', cost_price: 5000, products: { name: 'Cola', unit: 'pcs' } },
+    { product_id: 's', adjustment_quantity: -200, adjustment_reason: 'shortage', cost_price: 10, products: [{ name: 'Сахар', unit: 'g' }] },
+    { product_id: 'm', adjustment_quantity: 50, adjustment_reason: 'correction', cost_price: 4, products: { name: 'Сироп', unit: 'ml' } },
+  ];
+
+  it('are in their own unit and never added to pieces, which read as before', () => {
+    const stockWriteOffs = summarizeStockWriteOffsForReport(rows);
+    const stockCorrections = summarizeStockCorrectionsForReport(rows);
+    expect(stockWriteOffs).toEqual([
+      { productName: 'Cola', kind: 'shortage', note: '', quantity: 2, cost: 10000 },
+      { productName: 'Сахар', kind: 'shortage', note: '', unit: 'g', quantity: 200, cost: 2000 },
+    ]);
+    const caption = formatRussianStockAdjustmentsCaption({ businessDateLabel: '18 ноября 2026', stockWriteOffs, stockCorrections } as Parameters<typeof formatRussianStockAdjustmentsCaption>[0]);
+    expect(caption).toContain('Списано: 2 шт. + 200 г, убыток 12 000 UZS');
+    expect(caption).toContain('Корректировки: +50 мл (больше ожидаемого)');
+  });
+
+  it('are low in stock in their own unit', () => {
+    const [sugar, cola] = listLowStockProducts([
+      { name: 'Сахар', current_stock: 300, low_stock_threshold: 500, unit: 'g' }, { name: 'Cola', current_stock: 3, low_stock_threshold: 5, unit: 'pcs' },
+    ]).sort((a, b) => b.currentStock - a.currentStock);
+    expect(lowStockItemLabel(sugar)).toBe('Сахар: 300 г (порог 500)');
+    expect(lowStockItemLabel(cola)).toBe('Cola: 3 шт. (порог 5)');
+    expect(cola).not.toHaveProperty('unit');
   });
 });

@@ -5,7 +5,7 @@ import { loadClosingStockDay, type LoadClosingStockDayInput } from './closingSto
 
 type Call = [method: string, args: unknown[]];
 /** Which read a recorded query is, judged by its table and filters. */
-type Kind = 'catalog' | 'savedProducts' | 'counts' | 'purchases' | 'openings';
+type Kind = 'catalog' | 'savedProducts' | 'counts' | 'purchases' | 'openings' | 'cards' | 'usage';
 interface RecordedQuery { table: string; rpcArgs?: unknown; calls: Call[] }
 interface QueryResult { data: unknown; error: unknown }
 
@@ -16,6 +16,8 @@ function kindOf(query: RecordedQuery): Kind {
   if (query.table === 'rpc:get_stock_opening_balances') return 'openings';
   if (query.table === 'daily_stock_counts') return 'counts';
   if (query.table === 'stock_purchases') return 'purchases';
+  if (query.table === 'product_recipe_items') return 'cards';
+  if (query.table === 'daily_recipe_usage') return 'usage';
   if (query.table === 'products') return query.calls.some(([method]) => method === 'in') ? 'savedProducts' : 'catalog';
   throw new Error(`Unexpected read: ${query.table}`);
 }
@@ -44,7 +46,7 @@ function fakeClient(results: Partial<Record<Kind, QueryResult | QueryResult[]>>)
       return configured[index];
     };
     const chain: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'in', 'lt', 'order', 'range', 'returns']) {
+    for (const method of ['select', 'eq', 'in', 'lt', 'gte', 'order', 'range', 'returns']) {
       chain[method] = (...args: unknown[]) => { query.calls.push([method, args]); return chain; };
     }
     chain.then = (resolve: (value: QueryResult) => unknown, reject: (reason: unknown) => unknown) => {
@@ -659,5 +661,76 @@ describe('loadClosingStockDay: past date', () => {
       expect(result).toEqual({ data: null, error: { code: 'XX000' } });
       expect(ofKind('counts')).toHaveLength(1);
     });
+  });
+});
+
+describe('loadClosingStockDay: tech cards (migration 263)', () => {
+  const coffee = product({ id: 'mac', tracks_inventory: false, cost_price: 0 });
+  const sugar = product({ id: 'sugar', cost_price: 10, sale_price: 0, is_ingredient: true, unit: 'g' });
+  const cards = ok([{ product_id: 'mac', ingredient_id: 'sugar', quantity: 80 }]);
+  const usage = ok([{ product_id: 'mac', ingredient_id: 'sugar', quantity_per_unit: 70 }]);
+  const count = (id: string, values: Record<string, unknown>, relation?: Product) => ({
+    product_id: id, previous_stock: 0, added_today: 0, adjustment_quantity: 0, adjustment_reason: null, closing_stock: 0, sold_quantity: 0,
+    sale_price: 0, cost_price: 0, ...values, ...(relation ? { products: relation } : {}),
+  });
+
+  it('reads nothing more for a club without ingredients', async () => {
+    const { supabase } = fakeClient({ catalog: ok([cola]), counts: ok([]), purchases: ok([]), openings: ok([]) });
+    expect((await loadClosingStockDay(supabase, input())).data).not.toHaveProperty('recipes');
+  });
+
+  it('takes the current cards on the open day, and says which saved products they change', async () => {
+    const { supabase, ofKind } = fakeClient({ catalog: ok([coffee, sugar]), counts: ok([count('mac', { cost_price: 700 })]), purchases: ok([]), openings: ok([]), cards, usage });
+    const { data } = await loadClosingStockDay(supabase, input());
+    expect(data?.recipes).toEqual({ book: { mac: [{ ingredientId: 'sugar', quantity: 80 }] }, unitCosts: { mac: 800 }, refreshIds: ['mac'] });
+    expectClubScoped([...ofKind('cards'), ...ofKind('usage')], 'club-1');
+    expect(filtersOf(ofKind('usage')[0])).toContainEqual(['date', TODAY]);
+  });
+
+  it('keeps the amounts a past day was saved with and never asks for the current cards', async () => {
+    const { supabase } = fakeClient({
+      counts: ok([count('mac', { sold_quantity: 2, cost_price: 700 }, coffee), count('sugar', { recipe_used_quantity: 140 }, sugar)]), purchases: ok([]), usage,
+    });
+    const { data } = await loadClosingStockDay(supabase, input({ date: PAST }));
+    expect(data?.recipes).toEqual({ book: { mac: [{ ingredientId: 'sugar', quantity: 70 }] }, unitCosts: {}, refreshIds: [] });
+    expect(data?.products[1]).toMatchObject({ is_ingredient: true, unit: 'g' });
+    expect(data?.products[0]).not.toHaveProperty('is_ingredient');
+  });
+
+  it('keeps a deleted ingredient on the open day while today used it', async () => {
+    const gone = { ...sugar, is_active: false, is_deleted: true };
+    const day = async (used: number) => (await loadClosingStockDay(fakeClient({
+      catalog: ok([coffee, product({ id: 'cup', is_ingredient: true })]), counts: ok([count('sugar', { recipe_used_quantity: used })]), savedProducts: ok([gone]), purchases: ok([]), openings: ok([]), cards, usage,
+    }).supabase, input())).data?.products.map(({ id }) => id);
+    await expect(day(140)).resolves.toEqual(['mac', 'cup', 'sugar']);
+    await expect(day(0)).resolves.toEqual(['mac', 'cup']);
+  });
+
+  it('opens a past day before an ingredient\'s first count with the stock it had', async () => {
+    const { supabase, ofKind } = fakeClient({
+      counts: [ok([]), ok([{ product_id: 'sugar', date: TODAY, previous_stock: 1_006 }])],
+      catalog: ok([coffee, sugar]),
+      purchases: [ok([]), ok([{ product_id: 'sugar', date: '2026-11-11', quantity: 6 }])],
+      openings: ok([{ product_id: 'sugar', previous_stock: 0 }]), cards,
+    });
+    const { data } = await loadClosingStockDay(supabase, input({ date: PAST, isOwner: true }));
+    expect(data?.previousClosings).toEqual({ sugar: 1_000 });
+    expectClubScoped([...ofKind('counts'), ...ofKind('purchases')], 'club-1');
+  });
+
+  it('fails the day when the cards cannot be read: the sheet would show other figures than a save records', async () => {
+    const { supabase } = fakeClient({ catalog: ok([coffee, sugar]), counts: ok([]), purchases: ok([]), openings: ok([]), cards: fail('permission denied') });
+    await expect(loadClosingStockDay(supabase, input())).resolves.toEqual({ data: null, error: { code: '42501', message: 'permission denied' } });
+  });
+
+  it('reads a past day without the new columns on a database before 263', async () => {
+    const missing = fail('column daily_stock_counts.recipe_used_quantity does not exist', '42703');
+    const { supabase, ofKind } = fakeClient({ counts: [missing, ok([count('cola', {}, cola)])], purchases: ok([]) });
+    const { data } = await loadClosingStockDay(supabase, input({ date: PAST }));
+    expect(data?.products).toHaveLength(1);
+    const [first, second] = ofKind('counts');
+    expect(countColumnsOf(first)).toContain('recipe_used_quantity');
+    expect(selectOf(second)).not.toMatch(/recipe_used_quantity|is_ingredient|,unit/);
+    expect(countColumnsOf(second)).toContain('charge_credit');
   });
 });

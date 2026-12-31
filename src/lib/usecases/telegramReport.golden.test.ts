@@ -590,7 +590,8 @@ async function oldLoadActivityLookups(supabase: Reader, clubId: string, rows: re
       console.error('[telegram/activity] lookup failed', { clubId, table: 'profiles', error: errorMessage(error) });
       return new Map<string, string | null>();
     }),
-    oldNamesById(supabase, 'products', 'id, name', clubId, referenced(rows, 'product_id')),
+    // The unit an ingredient is counted in joined the read with migration 263.
+    oldNamesById(supabase, 'products', 'id, name, unit', clubId, referenced(rows, 'product_id')),
     oldNamesById(supabase, 'salary_employees', 'id, name', clubId, referenced(rows, 'employee_id')),
     oldNamesById(supabase, 'new_debts', 'id, person_name', clubId, referenced(rows, 'debt_id')),
     oldNamesById(supabase, 'cash_shortages', 'id, amount, date, created_at', clubId, referenced(rows, 'cash_shortage_id')),

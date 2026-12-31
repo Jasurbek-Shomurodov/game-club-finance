@@ -549,7 +549,7 @@ describe('bar purchases', () => {
     expect(answer).toMatchObject({
       club: { id: SOUTH }, businessDate: TODAY, date: TODAY, total: 274_005, paidFrom: 'till', canPay: { till: TILL, collected: 0 }, problems: [], warnings: [],
       lines: [
-        { line: 1, productId: COLA, product: 'Coca-Cola 0.5', quantity: 24, unitCost: 8500, lineTotal: 204_000, averageCost: 8000, currentStock: 0 },
+        { line: 1, productId: COLA, product: 'Coca-Cola 0.5', unit: 'pcs', quantity: 24, unitCost: 8500, lineTotal: 204_000, averageCost: 8000, currentStock: 0 },
         { line: 2, productId: FANTA, product: 'Fanta', quantity: 10, unitCost: 7000.5, lineTotal: 70_005, averageCost: 7000.5 },
       ],
     });
@@ -646,7 +646,7 @@ describe('bar purchases', () => {
       { id: data.lines[0].id, product_id: FANTA, quantity: 10, cost: 7000.5, ...common },
       { id: data.lines[1].id, product_id: COLA, quantity: 24, cost: 8500, ...common },
     ]);
-    expect(data).toMatchObject({ club: { id: SOUTH }, saved: true, total: 274_005, paidFrom: 'till', lines: [{ line: 1, product: 'Fanta', lineTotal: 70_005 }, { line: 2, product: 'Coca-Cola 0.5' }] });
+    expect(data).toMatchObject({ club: { id: SOUTH }, saved: true, total: 274_005, paidFrom: 'till', lines: [{ line: 1, product: 'Fanta', unit: 'pcs', lineTotal: 70_005 }, { line: 2, product: 'Coca-Cola 0.5' }] });
     expect(tellGroup.mock.calls).toEqual([[SOUTH]]);
   });
 
@@ -714,6 +714,101 @@ describe('bar purchases', () => {
     const { saveId } = await preview({ items });
     await fake.asUser(owner, (tx: { query: (sql: string) => Promise<unknown> }) => tx.query('select public.disconnect_my_agents()'));
     expect(await refusal({ saveId })).toMatch(/turned off for this app/);
+  });
+
+  describe('of ingredients', () => {
+    const SUGAR = id(56);
+    const MILK = id(57);
+    const COFFEE = id(58);
+    const priced = (product: string, quantity: number, totalPaid: number) => ({ product, quantity, totalPaid });
+    beforeAll(() => fake.query(`insert into public.products (id, club_id, name, sale_price, cost_price, current_stock, is_active, tracks_inventory, is_ingredient, unit) values
+      ($1, $4, 'Sugar', 0, 12, 0, true, true, true, 'g'), ($2, $4, 'Milk', 0, 0, 0, true, true, true, 'ml'), ($3, $4, 'Coffee', 8000, 0, 0, true, false, false, 'pcs')`, [SUGAR, MILK, COFFEE, SOUTH]));
+    beforeEach(() => fake.query('update public.products set current_stock = 0, cost_price = case id when $1 then 12 else 0 end where id in ($1, $2)', [SUGAR, MILK]));
+    afterAll(async () => {
+      await fake.query('delete from public.stock_purchases');
+      // Products are never deleted, only archived.
+      await fake.query('update public.products set current_stock = 0, is_active = false, is_deleted = true where id in ($1, $2, $3)', [SUGAR, MILK, COFFEE]);
+    });
+    const recordedCosts = async () => ((await fake.query('select product_id, quantity::int as quantity, cost_price::text as cost from public.stock_purchases order by quantity')) as unknown as { rows: Record<string, unknown>[] }).rows;
+
+    it('are bought for a total in g and ml, and what is recorded is what the preview showed', async () => {
+      const asked = [priced('Sugar', 5000, 62_500), priced(MILK, 999, 12_500), bought(COLA, 2, 8000)];
+      const { saveId, ...answer } = await preview({ items: asked });
+      expect(answer).toMatchObject({
+        problems: [], warnings: [], total: 91_000,
+        lines: [
+          { line: 1, productId: SUGAR, unit: 'g', quantity: 5000, unitCost: 12.5, lineTotal: 62_500, averageCost: 12 },
+          { line: 2, productId: MILK, unit: 'ml', quantity: 999, unitCost: 12.5125125125, lineTotal: 12_500, averageCost: 0 },
+          { line: 3, productId: COLA, unit: 'pcs', quantity: 2, unitCost: 8000, lineTotal: 16_000 },
+        ],
+      });
+      const first = await record({ saveId, items: asked });
+      expect(first.failed, first.text).toBe(false);
+      expect(first.data).toMatchObject({ total: 91_000, lines: [{ unit: 'g', unitCost: 12.5 }, { unit: 'ml', unitCost: 12.5125125125 }, { unit: 'pcs' }] });
+      const rows = [{ product_id: COLA, quantity: 2, cost: 8000 }, { product_id: MILK, quantity: 999, cost: 12.5125125125 }, { product_id: SUGAR, quantity: 5000, cost: 12.5 }];
+      expect((await recordedCosts()).map((row) => ({ ...row, cost: Number(row.cost) }))).toEqual(rows);
+      // Again, by the total or by the unit cost the preview gave: the same purchase, once.
+      for (const again of [asked, answer.lines.map((line) => bought(line.productId as string, line.quantity as number, line.unitCost as number))]) {
+        expect((await record({ saveId, items: again })).data.lines).toEqual(first.data.lines);
+      }
+      expect(await recordedCosts()).toHaveLength(3);
+    });
+
+    it('are refused with another total than the preview had', async () => {
+      const { saveId } = await preview({ items: [priced(SUGAR, 1000, 12_500)] });
+      for (const other of [priced(SUGAR, 1000, 12_501), priced(SUGAR, 1001, 12_500), bought(SUGAR, 1000, 12_500)]) {
+        expect(await refusal({ saveId, items: [other] })).toMatch(/not of a preview of exactly this purchase/);
+      }
+    });
+
+    it('can be bought by the cost of one gram, and a till that holds exactly the total pays it', async () => {
+      expect((await preview({ items: [bought(SUGAR, 1000, 12.5)] })).lines).toEqual([expect.objectContaining({ unit: 'g', unitCost: 12.5, lineTotal: 12_500 })]);
+      const all = [priced(MILK, 999, TILL)];
+      const { saveId, problems } = await preview({ items: all });
+      expect(problems).toEqual([]);
+      const { failed, text } = await record({ saveId, items: all });
+      expect(failed, text).toBe(false);
+    });
+
+    it('take exactly one price a line, and pieces only the unit cost', async () => {
+      const both = { product: SUGAR, quantity: 1000, unitCost: 12.5, totalPaid: 12_500 };
+      const neither = { product: SUGAR, quantity: 1000 };
+      for (const [wrong, why] of [[both, /^Line 2: send exactly one of unitCost and totalPaid, not both\./], [neither, /^Line 2: send exactly one of unitCost and totalPaid, neither was sent\./]] as const) {
+        const asked = await call(owner, 'preview_bar_purchase', { club: SOUTH, items: [items[0], wrong] }, server);
+        expect(asked.failed).toBe(true);
+        expect(asked.text).toMatch(why);
+        const text = await refusal({ items: [items[0], wrong], saveId: saveIdOf({}) });
+        expect(text).toMatch(why);
+        expect(text).toMatch(/Nothing was saved by this call\.$/);
+      }
+      const pieces = [priced(COLA, 24, 204_000)];
+      const answer = await preview({ items: pieces });
+      expect(answer).toMatchObject({ lines: [], problems: [expect.stringMatching(/^Line 1: Coca-Cola 0\.5 is counted in pieces, so send unitCost/)] });
+      expect(answer.saveId).toBeUndefined();
+      expect(await refusal({ items: pieces, saveId: saveIdOf({}) })).toMatch(/is counted in pieces/);
+      for (const totalPaid of [0, -1, 12_500.5]) await refusal({ items: [{ product: SUGAR, quantity: 1000, totalPaid }], saveId: saveIdOf({}) });
+    });
+
+    it('are warned about per gram, and only for the same money', async () => {
+      // 5 kg typed as 5.
+      expect((await preview({ items: [priced(SUGAR, 5, 62_500)] })).warnings).toEqual(['Line 1: Sugar costs 12 500 UZS per g, more than 30% away from its average cost of 12 UZS. Check the price and that the quantity is in g, not kilograms or packs.']);
+      const asked = [priced(SUGAR, 5000, 62_500)];
+      const { saveId } = await preview({ items: asked });
+      expect((await record({ saveId, items: asked })).failed).toBe(false);
+      expect((await preview({ items: asked })).warnings).toEqual([expect.stringMatching(/^Line 1: the same quantity of Sugar at the same cost is already recorded/)]);
+      expect((await preview({ items: [priced(SUGAR, 5000, 62_520)] })).warnings).toEqual([]);
+    });
+
+    it('are named with their unit, and what is made of them cannot be bought', async () => {
+      const { problems } = await preview({ items: [bought('sug', 1, 12)] });
+      expect(problems).toEqual([expect.stringContaining(`Sugar (${SUGAR}, counted in g)`)]);
+      for (const coffee of ['coffee', COFFEE]) {
+        const answer = await preview({ items: [bought(coffee, 1, 1800)] });
+        expect(answer.saveId).toBeUndefined();
+        expect(answer.problems).toEqual([expect.stringMatching(/^Line 1: Coffee is made to order: it has no stock and cannot be bought/)]);
+        expect(await refusal({ items: [bought(coffee, 1, 1800)] })).toMatch(/^Line 1: Coffee is made to order/);
+      }
+    });
   });
 
   it('are saved even when the group cannot be told', async () => {

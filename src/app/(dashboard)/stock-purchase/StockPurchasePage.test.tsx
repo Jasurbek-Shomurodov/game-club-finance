@@ -29,6 +29,13 @@ const page = vi.hoisted(() => ({
   alerts: [] as string[],
   date: null as unknown,
   saves: [] as Record<string, unknown>[],
+  more: [] as Record<string, unknown>[],
+  /** The history's rows and the table drawing them, what a delete asked, the 30-day sales, and the plain buttons' texts. */
+  purchases: [] as Record<string, unknown>[],
+  history: null as unknown,
+  asked: [] as string[],
+  sales: [] as unknown[],
+  buttons: [] as string[],
   saveError: null as unknown,
 }));
 const text = (node: ReactNode): string => (Array.isArray(node) ? node.map(text).join('') : typeof node === 'string' ? node : '');
@@ -43,14 +50,19 @@ vi.mock('@/lib/useBusinessToday', () => ({ useBusinessToday: () => '2026-12-29' 
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}) }));
 vi.mock('@/lib/activityNotices', () => ({ announceActivity: () => undefined }));
 vi.mock('@/lib/supabase/products', () => ({
-  fetchActiveProductsOrdered: async () => ({ data: [{ id: 'cola', name: 'Cola', category: 'drinks', sale_price: 8000, cost_price: 5000, current_stock: 10, low_stock_threshold: 5 }], error: null }),
+  fetchActiveProductsOrdered: async () => ({ data: [{ id: 'cola', name: 'Cola', category: 'drinks', sale_price: 8000, cost_price: 5000, current_stock: 10, low_stock_threshold: 5 }, ...page.more], error: null }),
   fetchProductIdsByName: async () => ({ data: [], error: null }),
 }));
 vi.mock('@/lib/usecases/inventory', () => ({
-  loadProductSales: async () => [],
+  loadProductSales: async () => page.sales,
   loadPurchaseFilterProducts: async () => ({ data: [], error: null }),
-  loadPurchasePage: async () => ({ data: [], error: null, count: 0 }),
+  loadPurchasePage: async () => ({ data: page.purchases, error: null, count: page.purchases.length }),
   loadPurchaseSpendingRows: async () => ({ data: [], error: null }),
+}));
+vi.mock('@/lib/repositories/recipes', async (original) => ({
+  ...await original<typeof import('@/lib/repositories/recipes')>(),
+  fetchIngredientUnits: async () => new Map([['sugar', 'g'], ['cup', 'pcs']]),
+  fetchIngredientUse: async () => new Map([['sugar', 800]]),
 }));
 vi.mock('@/lib/usecases/moneySources', () => ({
   loadMoneySourceCollected: async (_db: unknown, _club: string, date: string) => { page.reads.push(date); return page.bar && parseCollectionBalances({ bar: page.bar }); },
@@ -75,12 +87,12 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     Field: (props: { htmlFor?: string; hint?: unknown; children?: ReactNode }) => { if (props.htmlFor) page.hints[props.htmlFor] = props.hint; return props.children ?? null; },
     Input: field, CurrencyInput: field, Select: field, Textarea: field,
     DatePicker: (props: unknown) => { page.date = props; return null; },
-    Button: (props: { type?: string; disabled?: boolean }) => { if (props.type === 'submit') page.submitDisabled = Boolean(props.disabled); return null; },
+    Button: (props: { type?: string; disabled?: boolean }) => { if (props.type === 'submit') page.submitDisabled = Boolean(props.disabled); else page.buttons.push(text((props as { children?: ReactNode }).children)); return null; },
     InlineAlert: (props: { children?: ReactNode }) => { page.alerts.push(text(props.children)); return null; },
-    PageHeader: nothing, SectionHeading: nothing, StatTile: nothing, Disclosure: nothing, DataTable: nothing, TableSkeleton: nothing, EmptyState: nothing,
+    PageHeader: nothing, SectionHeading: nothing, StatTile: nothing, Disclosure: nothing, DataTable: (props: unknown) => { page.history = props; return null; }, TableSkeleton: nothing, EmptyState: nothing,
     SearchInput: nothing, Modal: nothing, ProductImage: nothing, LoadErrorAlert: nothing, Badge: nothing, IconButton: nothing, Money: nothing,
     useToast: () => ({ showToast: () => undefined, toastElement: null }),
-    useConfirm: () => ({ confirm: async () => true, confirmDialog: null }),
+    useConfirm: () => ({ confirm: async (question: { description: string }) => { page.asked.push(question.description); return false; }, confirmDialog: null }),
   };
 });
 
@@ -108,7 +120,7 @@ const submit = () => act(async () => (page.submit as (event: FormEvent) => Promi
 
 beforeEach(() => {
   stubFakeDom();
-  Object.assign(page, { role: 'owner', featureAccess: null, methods: METHODS, hints: {}, bar: null, reads: [], fields: {}, paidFrom: null, submit: null, submitDisabled: false, alerts: [], saves: [], saveError: null });
+  Object.assign(page, { role: 'owner', featureAccess: null, methods: METHODS, hints: {}, bar: null, reads: [], fields: {}, paidFrom: null, submit: null, submitDisabled: false, alerts: [], saves: [], more: [], purchases: [], history: null, asked: [], sales: [], buttons: [], saveError: null });
 });
 afterEach(() => { unmount?.(); unmount = undefined; vi.unstubAllGlobals(); });
 
@@ -177,6 +189,75 @@ describe('a stock purchase spends only the bar money there is (PUR-R50)', () => 
     await submit();
     expect(page.saves).toEqual([expect.objectContaining({ paidFromCollected: false })]);
     expect(page.reads).toHaveLength(2);
+  });
+});
+
+describe('buying an ingredient (263, PUR-R54, PUR-R55)', () => {
+  const ingredient = (id: string, unit: string) => ({ id, name: id, category: null, sale_price: 0, cost_price: 10, current_stock: 0, low_stock_threshold: null, is_ingredient: true, unit });
+  const buy = async (id: string, quantity: string, field: string, amount: string) => {
+    const choose = fields()['purchase-product'].onChange!;
+    // Only the fields the form shows for this product stay known.
+    page.fields = {};
+    await act(async () => choose({ target: { value: id } }));
+    await act(async () => { fields()['purchase-quantity'].onChange!({ target: { value: quantity } }); fields()[field].onValueChange!(amount); });
+  };
+
+  it('takes the total paid for grams and sends the exact unit cost, up to all the till holds', async () => {
+    await open({ more: [ingredient('sugar', 'g')], bar: { till: 12_500, shown_till: 12_500, collected: 0 } });
+    await buy('sugar', '1000', 'purchase-total', '12 500');
+    expect(fields()).not.toHaveProperty('purchase-cost');
+    expect(fields()).not.toHaveProperty('purchase-sale');
+    expect(page.submitDisabled).toBe(false);
+    await submit();
+    expect(page.saves).toEqual([expect.objectContaining({ productId: 'sugar', quantity: 1000, costPrice: 12.5, salePrice: null })]);
+    await buy('sugar', '3000', 'purchase-total', '12 501');
+    expect(page.submitDisabled).toBe(true);
+  });
+
+  it('sends the same request again after a lost answer, cost and all', async () => {
+    await open({ more: [ingredient('sugar', 'g')], saveError: { message: 'network' } });
+    await buy('sugar', '3000', 'purchase-total', '12 500');
+    await submit();
+    await submit();
+    expect(page.saves).toHaveLength(2);
+    expect(page.saves[1]).toEqual(page.saves[0]);
+    expect(Number(page.saves[0].costPrice) * 3000).toBeLessThanOrEqual(12_500);
+  });
+
+  type Column = { key: string; header: ReactNode; render: (row: unknown, index: number) => ReactNode };
+  const bought = (id: string, quantity: number, cost_price: number) => ({ id: `p-${id}`, product_id: id, date: '2026-12-29', quantity, cost_price, sale_price: null, payment_method: 'cash', products: { name: id, sale_price: 8000 } });
+  const column = (key: string) => (page.history as { columns: Column[] }).columns.find((item) => item.key === key)!;
+  const cell = (key: string, row: unknown) => renderToStaticMarkup(<>{column(key).render(row, 0)}</>).replace(/<[^>]+>/g, '');
+  const remove = (row: unknown) => act(async () => (column('actions').render(row, 0) as { props: { onClick: () => Promise<void> } }).props.onClick());
+
+  it('names grams in the history, the delete question and the suggestions', async () => {
+    const [sugar, cola] = [bought('sugar', 1000, 12.5), bought('cola', 24, 5000)];
+    await open({ more: [ingredient('sugar', 'g')], purchases: [sugar, cola], sales: [{ product_id: 'sugar', sold_quantity: 0, bar_income: 0, bar_cost: 0, days_counted: 10 }, { product_id: 'cola', sold_quantity: 40, bar_income: 1, bar_cost: 1, days_counted: 10 }] });
+    // With grams in the list the heading names no unit; the row does.
+    expect(column('cost').header).toBe('Cost Price');
+    expect(cell('cost', sugar)).toBe('12,5 per g');
+    expect(cell('cost', cola)).toBe('5 000');
+    await remove(sugar);
+    await remove(cola);
+    expect(page.asked.map((question) => question.replace(/\s/g, ' '))).toEqual([expect.stringContaining('purchase of 1 000 g of sugar'), expect.stringContaining('purchase of 24 pcs of cola')]);
+    expect(page.buttons).toEqual(expect.arrayContaining(['Buy 560 g', 'Buy 18 pcs']));
+  });
+
+  it('keeps the history of a list in pieces as it was', async () => {
+    await open({ purchases: [bought('cola', 24, 5000), bought('cup', 100, 500)] });
+    expect([column('cost').header, column('sale').header]).toEqual(['Cost Price (per pcs)', 'Sale Price (per pcs)']);
+    expect(cell('cost', bought('cup', 100, 500))).toBe('500');
+  });
+
+  it('keeps the cost per piece for an ingredient in pieces and for any other product', async () => {
+    await open({ more: [ingredient('cup', 'pcs')] });
+    await buy('cup', '100', 'purchase-cost', '500');
+    expect(fields()).not.toHaveProperty('purchase-total');
+    expect(fields()).not.toHaveProperty('purchase-sale');
+    await submit();
+    expect(page.saves).toEqual([expect.objectContaining({ productId: 'cup', quantity: 100, costPrice: 500, salePrice: null })]);
+    await buy('cola', '10', 'purchase-cost', '6 000');
+    expect(fields()).toHaveProperty('purchase-sale');
   });
 });
 

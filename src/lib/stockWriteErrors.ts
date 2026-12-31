@@ -12,6 +12,8 @@ export type StockWriteErrorKind =
   | 'productUnavailable'
   | 'laterCountInvalid'
   | 'laterStockBelowZero'
+  | 'ingredientShort'
+  | 'ingredientArchived'
   | 'closedDay'
   | 'insufficientStock'
   | 'writeOffExceedsStock'
@@ -22,6 +24,12 @@ export type StockWriteErrorKind =
 
 /** Hint of the refusal in migration 223 (a later sold-entry day would go below zero). */
 export const LATER_STOCK_BELOW_ZERO_HINT = 'later_stock_below_zero';
+
+/** Hint of the refusal in migration 263 (the day's sales use more of an ingredient than there is). */
+export const INGREDIENT_BELOW_ZERO_HINT = 'ingredient_below_zero';
+
+/** Hint of the refusal in migration 263 of a past change that needs a deleted ingredient. */
+export const INGREDIENT_ARCHIVED_HINT = 'ingredient_archived';
 
 export interface StockWriteErrorLike {
   code?: string | null;
@@ -54,6 +62,8 @@ export function classifyStockWriteError(error: StockWriteErrorLike | null | unde
       // save_closing_stock_counts (223): a sold-entry club keeps later sales, so
       // a change that would take a later day's closing below zero is refused.
       if (error?.hint === LATER_STOCK_BELOW_ZERO_HINT) return 'laterStockBelowZero';
+      if (error?.hint === INGREDIENT_BELOW_ZERO_HINT) return 'ingredientShort';
+      if (error?.hint === INGREDIENT_ARCHIVED_HINT) return 'ingredientArchived';
       if (message.includes('historical change')) return 'laterCountInvalid';
       if (message.includes('archived')) return 'productUnavailable';
       if (message.includes('current stock is lower')) return 'insufficientStock';
@@ -89,6 +99,35 @@ export function laterStockBelowZeroDay(
     const parsed = JSON.parse(error.details) as { date?: unknown; product_id?: unknown };
     if (typeof parsed.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) return null;
     return { date: parsed.date, productId: typeof parsed.product_id === 'string' ? parsed.product_id : null };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The ingredient the day's sales use more of than there is (263), with both
+ * amounts in its own unit: `ingredient_below_zero` carries them in its detail.
+ * Null for any other error or an unreadable detail.
+ */
+export function ingredientShortage(
+  error: StockWriteErrorLike | null | undefined,
+): { ingredientId: string; needed: number; available: number } | null {
+  if (error?.hint !== INGREDIENT_BELOW_ZERO_HINT || !error.details) return null;
+  try {
+    const { ingredient_id: ingredientId, needed, available } = JSON.parse(error.details) as Record<string, unknown>;
+    if (typeof ingredientId !== 'string' || typeof needed !== 'number' || typeof available !== 'number') return null;
+    return { ingredientId, needed, available };
+  } catch {
+    return null;
+  }
+}
+
+/** The deleted ingredient a changed past day would have to move (`ingredient_archived`, 263); null when it is not told. */
+export function archivedIngredientId(error: StockWriteErrorLike | null | undefined): string | null {
+  if (error?.hint !== INGREDIENT_ARCHIVED_HINT || !error.details) return null;
+  try {
+    const { ingredient_id: id } = JSON.parse(error.details) as Record<string, unknown>;
+    return typeof id === 'string' ? id : null;
   } catch {
     return null;
   }

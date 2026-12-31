@@ -5328,12 +5328,7 @@
   },
   {
     "file": "188_record_stock_write_off.sql",
-    "probes": [
-      {
-        "kind": "function",
-        "signature": "public.record_stock_write_off(uuid,date,uuid,text,numeric,text)"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "189_salary_game_club_income_basis.sql",
@@ -6519,10 +6514,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.charge_stock_shortage(uuid,uuid,text,jsonb,jsonb,text)"
-      },
-      {
-        "kind": "function",
         "signature": "public.guard_charged_stock_shortage()"
       },
       {
@@ -6706,11 +6697,6 @@
         "kind": "constraint",
         "table": "public.clubs",
         "name": "clubs_stock_entry_mode_check"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.save_closing_stock_counts(uuid,date,jsonb)",
-        "md5": "6bfb995222567b92926ae0a6a7e0781e"
       }
     ]
   },
@@ -6787,11 +6773,6 @@
         "kind": "trigger",
         "table": "public.salary_entries",
         "name": "salary_entries_shortage_charge_credit"
-      },
-      {
-        "kind": "functionBody",
-        "signature": "public.validate_daily_stock_count_integrity()",
-        "md5": "ae9a3022ceead38140c03cee165fc294"
       },
       {
         "kind": "functionBody",
@@ -8352,6 +8333,187 @@
       {
         "kind": "function",
         "signature": "public.guard_terminal_spending()"
+      }
+    ]
+  },
+  {
+    "file": "263_product_tech_cards.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.products",
+        "column": "is_ingredient"
+      },
+      {
+        "kind": "column",
+        "table": "public.products",
+        "column": "unit"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.products",
+        "name": "products_unit_check"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.products",
+        "name": "products_ingredient_tracked"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.products",
+        "name": "products_ingredient_no_sale_price"
+      },
+      {
+        "kind": "relation",
+        "name": "public.product_recipe_items"
+      },
+      {
+        "kind": "column",
+        "table": "public.product_recipe_items",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.product_recipe_items",
+        "column": "product_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.product_recipe_items",
+        "column": "ingredient_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.product_recipe_items",
+        "column": "quantity"
+      },
+      {
+        "kind": "column",
+        "table": "public.product_recipe_items",
+        "column": "created_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.product_recipe_items",
+        "name": "product_recipe_items_quantity_whole"
+      },
+      {
+        "kind": "relation",
+        "name": "public.idx_product_recipe_items_ingredient"
+      },
+      {
+        "kind": "relation",
+        "name": "public.idx_product_recipe_items_club"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.product_recipe_items",
+        "name": "trg_validate_product_recipe_item"
+      },
+      {
+        "kind": "policy",
+        "table": "public.product_recipe_items",
+        "name": "club_read_product_recipe_items"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.products",
+        "name": "trg_guard_product_ingredient"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.promotions",
+        "name": "trg_reject_ingredient_promotion"
+      },
+      {
+        "kind": "relation",
+        "name": "public.daily_recipe_usage"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_recipe_usage",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_recipe_usage",
+        "column": "date"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_recipe_usage",
+        "column": "product_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_recipe_usage",
+        "column": "ingredient_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_recipe_usage",
+        "column": "quantity_per_unit"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.daily_recipe_usage",
+        "name": "daily_recipe_usage_quantity_whole"
+      },
+      {
+        "kind": "policy",
+        "table": "public.daily_recipe_usage",
+        "name": "club_read_daily_recipe_usage"
+      },
+      {
+        "kind": "column",
+        "table": "public.daily_stock_counts",
+        "column": "recipe_used_quantity"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.daily_stock_counts",
+        "name": "daily_stock_counts_recipe_used_whole"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.validate_daily_stock_count_integrity()",
+        "md5": "5e15783bd4a47fbefac6b055f3b602bd"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.save_closing_stock_counts(uuid,date,jsonb)",
+        "md5": "15aeced0776bf71894f92e57d13590f7"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.record_stock_write_off(uuid,date,uuid,text,numeric,text)",
+        "md5": "49626a777a613c733050ce8451569839"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.charge_stock_shortage(uuid,uuid,text,jsonb,jsonb,text)",
+        "md5": "872d7cd29114efdfc98f35b180ed6aa5"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_product_ingredient()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.validate_product_recipe_item()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.set_product_recipe(uuid,uuid,jsonb)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.reject_ingredient_promotion()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.ingredient_opening_before_counts(uuid,uuid,date)"
       }
     ]
   }

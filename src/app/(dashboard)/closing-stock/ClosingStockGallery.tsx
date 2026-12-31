@@ -54,6 +54,8 @@ export interface ClosingStockGalleryProps {
   rowSummary: (row: RowData) => StockRowSummary;
   /** A row's closing stock at cost, as under the table's Cost basis. */
   rowStockValue: (row: RowData) => number;
+  /** How many more units the ingredients left can make, for products with a tech card (263). */
+  leftToMake?: ReadonlyMap<string, number>;
   promotions: Promotion[];
   promotionsFailed: boolean;
   date: string;
@@ -128,6 +130,7 @@ export function ClosingStockGallery({
   totalCount,
   rowSummary,
   rowStockValue,
+  leftToMake,
   promotions,
   promotionsFailed,
   date,
@@ -286,7 +289,9 @@ export function ClosingStockGallery({
           {' · '}
           {tracksInventory
             ? <>{t('valueLabel')} <span className="whitespace-nowrap tabular-nums">{formatCurrency(rowStockValue(row))}</span></>
-            : t('notIncludedInStockValue')}
+            : leftToMake?.has(productId)
+              ? t('ingredientsFor', { count: formatNumber(leftToMake.get(productId) ?? 0) })
+              : t('notIncludedInStockValue')}
         </p>
 
         <div className="mt-auto pt-2.5">

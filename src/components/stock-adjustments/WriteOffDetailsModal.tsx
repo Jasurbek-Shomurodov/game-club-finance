@@ -51,7 +51,10 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
   const { locale } = useAppLocale();
   const unitCost = entry ? writeOffUnitCost(entry) : null;
   const added = entry?.sign === 1;
-  const quantityText = entry ? `${added ? '+' : ''}${t('writeOffsUnits', { count: formatNumber(entry.quantity) })}` : '';
+  // An ingredient may be counted in grams or millilitres (263); everything else in pieces.
+  const measure = entry?.unit && entry.unit !== 'pcs' ? tc(`productUnits.${entry.unit}`) : null;
+  const amountText = (count: number, pieces: string) => (measure ? `${formatNumber(count)} ${measure}` : pieces);
+  const quantityText = entry ? `${added ? '+' : ''}${amountText(entry.quantity, t('writeOffsUnits', { count: formatNumber(entry.quantity) }))}` : '';
   const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
   // Only the owner gets `charge`; the money stays hidden from everyone else.
   const charges = showCost ? charge : undefined;
@@ -106,7 +109,7 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
                   label: <TextLink href={employeeSalaryHref(part.employeeId)}>{part.employeeName || '—'}</TextLink>,
                   value: tw('partValue', {
                     amount: money(part.amount),
-                    units: tw('units', { count: formatNumber(part.units) }),
+                    units: amountText(part.units, tw('units', { count: formatNumber(part.units) })),
                     basis: tw(`basisShort.${part.basis}`),
                   }),
                 }))}
@@ -116,7 +119,7 @@ export function WriteOffDetailsModal({ entry, onClose, showCost = true, charge }
           {charges && foundUnits > 0 && (
             <InlineAlert variant="info">
               {tw('foundLater', {
-                units: tw('units', { count: formatNumber(foundUnits) }),
+                units: amountText(foundUnits, tw('units', { count: formatNumber(foundUnits) })),
                 dates: charges.foundLater.map((row) => formatDateOnly(row.date, locale)).join(', '),
               })}
             </InlineAlert>

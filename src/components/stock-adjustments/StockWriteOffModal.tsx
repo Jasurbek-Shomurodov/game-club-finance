@@ -98,7 +98,9 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
   // A member who cannot change a recorded write-off may only add to it.
   const ownerOnlyChange = selectedRow !== null && !canChangeRecorded && quantityValue > 0
     && !isWriteOffAddition(existing, { kind, quantity: quantityValue });
-  const ownerOnlyMessage = existing ? t('writeOffOwnerOnlyChange', { quantity: formatNumber(existing.quantity) }) : '';
+  const unitLabel = (row: ClosingStockRowData | null) => tc(`productUnits.${row?.product.unit ?? 'pcs'}`);
+  const ownerOnlyMessage = existing ? t('writeOffOwnerOnlyChange', { quantity: formatNumber(existing.quantity), unit: unitLabel(selectedRow) }) : '';
+  const leftLabel = (row: ClosingStockRowData) => t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)), unit: unitLabel(row) });
 
   function selectProduct(value: string) {
     setProductId(value);
@@ -138,7 +140,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
       return;
     }
     if (exceeds) {
-      setError(t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), available: formatNumber(available) }));
+      setError(t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), unit: unitLabel(selectedRow), available: formatNumber(available) }));
       return;
     }
     if (ownerOnlyChange) {
@@ -199,7 +201,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
                     // An older free-text correction can only be changed by the owner.
                     disabled={!canChangeRecorded && rowStockAdjustment(row)?.kind === 'other'}
                   >
-                    {productDisplayName(row.product, locale)} · {t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)) })}
+                    {productDisplayName(row.product, locale)} · {leftLabel(row)}
                   </option>
                 ))}
               </Select>
@@ -218,17 +220,17 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
         </Field>
 
         <Field
-          label={t('writeOffQuantity')}
+          label={t('writeOffQuantity', { unit: unitLabel(selectedRow) })}
           hint={isCorrection
             ? t('correctionHint')
-            : selectedRow ? t('bulkAvailable', { count: formatNumber(available) }) : undefined}
+            : selectedRow ? leftLabel(selectedRow) : undefined}
           error={exceeds && selectedRow
-            ? t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), available: formatNumber(available) })
+            ? t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), unit: unitLabel(selectedRow), available: formatNumber(available) })
             : ownerOnlyChange ? ownerOnlyMessage : undefined}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Stepper
-              label={t('writeOffQuantity')}
+              label={t('writeOffQuantity', { unit: unitLabel(selectedRow) })}
               decreaseLabel={t('writeOffDecrease')}
               increaseLabel={t('writeOffIncrease')}
               value={quantity}
@@ -274,7 +276,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
                     <p className="truncate font-semibold text-gray-900">{productDisplayName(row.product, locale)}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                       <Badge variant={writeOffKindVariant(writeOff.kind)} size="sm">{kindLabel(writeOff.kind)}</Badge>
-                      <span>{writeOff.sign === 1 ? '+' : '−'}{formatNumber(writeOff.quantity)} {t('pcs')}</span>
+                      <span>{writeOff.sign === 1 ? '+' : '−'}{formatNumber(writeOff.quantity)} {unitLabel(row)}</span>
                       {showCost && writeOff.sign === -1 && (
                         <span className="font-medium text-danger-600">
                           <Money amount={writeOff.quantity * Number(row.product.cost_price ?? 0)} />

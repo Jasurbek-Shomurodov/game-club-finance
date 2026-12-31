@@ -1,5 +1,6 @@
+import type { ProductUnit } from '@/types';
 import { deliveryCounts, deliveryLineTotal, deliveryTotal, type DeliveryLine } from '../calculations/barDelivery';
-import { authorLine, details, lines, method, noticeDate, sum, unitSum, units } from './messageParts';
+import { authorLine, details, lines, method, noticeDate, sum, unitSum, units, unitTotals } from './messageParts';
 import { russianCount } from './russianCount';
 
 /**
@@ -13,7 +14,8 @@ export interface BarDelivery {
   paymentMethod: string;
   /** Paid with bar money that was already collected (203), not from the till. */
   fromCollected: boolean;
-  lines: Array<DeliveryLine & { name: string }>;
+  /** `unit`: what an ingredient is counted in (263); absent means pieces. */
+  lines: Array<DeliveryLine & { name: string; unit?: ProductUnit }>;
 }
 
 /** Longest product name in the text list: 40 lines of it stay under Telegram's 4096 characters. */
@@ -22,8 +24,8 @@ const LISTED_NAME_LENGTH = 40;
 export const deliveryPaidFrom = (delivery: Pick<BarDelivery, 'fromCollected'>) => (delivery.fromCollected ? 'Собранные деньги бара' : 'Касса бара');
 
 export const deliveryUnits = (delivery: Pick<BarDelivery, 'lines'>) => {
-  const { products, units: count } = deliveryCounts(delivery.lines);
-  return details(russianCount(products, 'товар', 'товара', 'товаров'), units(count));
+  const { products } = deliveryCounts(delivery.lines);
+  return details(russianCount(products, 'товар', 'товара', 'товаров'), unitTotals(delivery.lines));
 };
 
 const shortName = (name: string) => (name.length > LISTED_NAME_LENGTH ? `${name.slice(0, LISTED_NAME_LENGTH - 1)}…` : name);
@@ -38,7 +40,7 @@ export function barDeliveryTexts(delivery: BarDelivery, by: string, comment: str
     `👤 ${authorLine(by, comment)}`,
   ];
   const listed = delivery.lines.map((line) => (
-    `🔹 ${shortName(line.name)}: ${units(line.quantity)} × ${unitSum(line.unitCost)} = ${sum(deliveryLineTotal(line))}`
+    `🔹 ${shortName(line.name)}: ${units(line.quantity, line.unit)} × ${unitSum(line.unitCost)} = ${sum(deliveryLineTotal(line))}`
   ));
   return { caption: lines(title, ...facts), text: lines(title, ...listed, ...facts) };
 }

@@ -42,7 +42,7 @@ export function buildBarDeliverySvg(input: BarDeliveryImageInput): string {
   const listHeight = totalY + 84 - listY;
   const rows = input.lines.map((line, index) => {
     const y = rowsY + index * ROW_HEIGHT;
-    const price = `${units(line.quantity)} × ${unitSum(line.unitCost)}`;
+    const price = `${units(line.quantity, line.unit)} × ${unitSum(line.unitCost)}`;
     // The name ends before its row's price; the clip holds for letters the width table does not know.
     const nameRoom = Math.floor(PRICE_X - textWidth(price, PRICE_SIZE) - NAME_GAP - NAME_X);
     return `<line x1="${LEFT}" y1="${y}" x2="${RIGHT}" y2="${y}" stroke="${BORDER}" stroke-width="2"/>

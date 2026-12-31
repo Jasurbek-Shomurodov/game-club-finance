@@ -31,7 +31,12 @@ export function isUnusualUnitCost(unitCost: number, averageCost: number): boolea
   return averageCost > 0 && Math.abs(unitCost - averageCost) > averageCost * UNUSUAL_COST_PART;
 }
 
-/** Whether the same product, quantity and unit cost is among the purchases already recorded. */
-export function isRecordedLine(line: DeliveryLine, recorded: readonly DeliveryLine[]): boolean {
-  return recorded.some((other) => other.productId === line.productId && other.quantity === line.quantity && toHundredths(other.unitCost) === toHundredths(line.unitCost));
+/**
+ * Whether the same product, quantity and cost is among the purchases already
+ * recorded. `measured` products (g, ml) are compared by what the line cost in
+ * whole UZS: a hundredth of a sum a gram is much money over a sack.
+ */
+export function isRecordedLine(line: DeliveryLine, recorded: readonly DeliveryLine[], measured = false): boolean {
+  const cost = (one: DeliveryLine) => (measured ? Math.round(one.quantity * one.unitCost) : toHundredths(one.unitCost));
+  return recorded.some((other) => other.productId === line.productId && other.quantity === line.quantity && cost(other) === cost(line));
 }

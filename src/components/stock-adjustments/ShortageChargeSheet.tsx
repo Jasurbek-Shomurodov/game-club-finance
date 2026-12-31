@@ -19,7 +19,9 @@ import {
   Textarea,
 } from '@/components/PresentationFoundation';
 import { ProductNameCell } from '@/components/bar/ProductNameCell';
+import { amountsByUnit } from '@/lib/calculations/units';
 import type { ProductLanguageNames } from '@/lib/productNames';
+import type { ProductUnit } from '@/types';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   SHORTAGE_CHARGE_MAX_COMMENT as MAX_COMMENT,
@@ -42,6 +44,8 @@ export interface ShortageChargeLine {
   productName: string;
   productCategory?: string | null;
   productNames?: ProductLanguageNames;
+  /** What `units` are counted in; absent means pieces (263). */
+  unit?: ProductUnit;
   units: number;
   /** The saved count's prices per unit (what `charge_stock_shortage` prices at). */
   salePrice: number;
@@ -104,7 +108,8 @@ function SheetBody({ clubId, today, lines, onClose, onCharged }: {
     cost: shortageChargeTotal(lines, 'cost'),
   }), [lines]);
   const total = totals[basis];
-  const units = Math.round(lines.reduce((sum, line) => sum + line.units, 0) * 1000) / 1000;
+  // Pieces, grams and millilitres apart: they do not add up to one number.
+  const amounts = amountsByUnit(lines.map((line) => ({ quantity: line.units, unit: line.unit })));
   const products = new Set(lines.map((line) => line.productId)).size;
   const period = dates.length === 0 ? '' : dates[0] === dates[dates.length - 1]
     ? formatDateOnly(dates[0], locale)
@@ -122,7 +127,9 @@ function SheetBody({ clubId, today, lines, onClose, onCharged }: {
   const canSave = !saving && lines.length > 0 && total > 0 && chosen.length > 0 && !emptyShare && !tooLarge && !tooSmall && comment.trim().length <= MAX_COMMENT;
 
   const money = (amount: number) => `${formatCurrency(amount)} ${tc('currency')}`;
-  const unitsText = (count: number) => t('units', { count: formatNumber(count) });
+  const unitsText = (count: number, unit: ProductUnit = 'pcs') => (
+    unit === 'pcs' ? t('units', { count: formatNumber(count) }) : `${formatNumber(count)} ${tc(`productUnits.${unit}`)}`
+  );
 
   function splitEqually(ids = chosen, amount = total) {
     const parts = splitShares(amount, ids.length);
@@ -201,7 +208,7 @@ function SheetBody({ clubId, today, lines, onClose, onCharged }: {
       <div className="space-y-5">
         <DetailList
           items={[
-            { label: t('summary'), value: t('summaryValue', { units: unitsText(units), products }) },
+            { label: t('summary'), value: t('summaryValue', { units: amounts.map(({ unit, quantity }) => unitsText(quantity, unit)).join(' + '), products }) },
             { label: t('days'), value: period },
           ]}
         />
@@ -210,7 +217,7 @@ function SheetBody({ clubId, today, lines, onClose, onCharged }: {
             ...largest.map((line) => ({
               key: `${line.date}:${line.productId}`,
               label: <ProductNameCell name={line.productName} names={line.productNames} category={line.productCategory} fallback={tcs('unknownProduct')} nameClassName="font-normal text-gray-500" />,
-              value: unitsText(line.units),
+              value: unitsText(line.units, line.unit),
             })),
             more > 0 ? { key: 'more', label: t('moreLines', { count: more }), value: '' } : null,
           ]}

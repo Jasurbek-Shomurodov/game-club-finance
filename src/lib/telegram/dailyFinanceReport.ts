@@ -15,7 +15,7 @@ import type { AnalysisLedgers } from '../calculations/financialAnalysis';
 import type { MoneyExchangeRow } from '../calculations/moneyExchanges';
 import type { MoneyLeftByPaymentMethod, PaymentMethodDayFlow } from '../calculations/dashboardMetrics';
 import { QR_MONEY_METHOD, splitQrFlow, sumQrIncome, type ShownMethod } from '../calculations/qrMoney';
-import type { EntryPaymentMethod } from '@/types';
+import type { EntryPaymentMethod, ProductUnit } from '@/types';
 import type { DrillSankey } from '../calculations/sankeyDrill';
 import { buildMonthForecast, type ForecastDayRow, type SideForecast } from '../calculations/analysisSeries';
 import { RUSSIAN_EXPENSE_CATEGORY_LABELS } from './expenseCategoryLabels';
@@ -24,7 +24,8 @@ import { sortMoneyChecks, type MoneyCheck, type MoneyCheckKind } from '../calcul
 import type { CollectedMoneyMove, MoneyWhereabouts } from '../calculations/collectedMoney';
 import type { UncollectedDay } from '../calculations/uncollectedDays';
 import { roundMoney, roundMoneyFields } from '../calculations/roundMoney';
-import { TELEGRAM_CAPTION_MAX_LENGTH } from './messageParts';
+import { measuredIn } from '../calculations/units';
+import { TELEGRAM_CAPTION_MAX_LENGTH, units, unitTotals } from './messageParts';
 import { captionWithOnlinePayments, onlinePaymentsLines, type ReportOnlinePayments } from './onlinePaymentsLines';
 
 export interface DailyFinanceReportInput {
@@ -301,6 +302,8 @@ export interface DailyFinanceStockWriteOff {
   productName: string;
   kind: 'shortage' | 'expired';
   note: string;
+  /** What the quantity is counted in; absent means pieces (263). */
+  unit?: ProductUnit;
   quantity: number;
   /** quantity × the count's cost price; already inside bar cost (migration 141). */
   cost: number;
@@ -318,6 +321,8 @@ export interface DailyFinanceShortageCharges {
 export interface DailyFinanceStockCorrection {
   productName: string;
   note: string;
+  /** What the quantity is counted in; absent means pieces (263). */
+  unit?: ProductUnit;
   quantity: number;
   /** quantity × the count's cost price: the value of the units found. */
   value: number;
@@ -329,7 +334,7 @@ export interface DailyFinanceWriteOffRow {
   adjustment_quantity: number | string | null;
   adjustment_reason: string | null;
   cost_price: number | string | null;
-  products?: { name?: string | null } | { name?: string | null }[] | null;
+  products?: { name?: string | null; unit?: string | null } | { name?: string | null; unit?: string | null }[] | null;
 }
 
 /** A saved stock count with a promo giveaway, joined to its product and promotion names. */
@@ -644,6 +649,7 @@ export function summarizeStockWriteOffsForReport(rows: DailyFinanceWriteOffRow[]
       if (quantity <= 0 || !match) return [];
       return [{
         productName: relationName(row.products) ?? 'Товар',
+        ...measuredIn((Array.isArray(row.products) ? row.products[0] : row.products)?.unit),
         kind: match[1] as DailyFinanceStockWriteOff['kind'],
         note: (match[2] ?? '').trim(),
         quantity,
@@ -662,6 +668,7 @@ export function summarizeStockCorrectionsForReport(rows: DailyFinanceWriteOffRow
       if (quantity <= 0 || !match) return [];
       return [{
         productName: relationName(row.products) ?? 'Товар',
+        ...measuredIn((Array.isArray(row.products) ? row.products[0] : row.products)?.unit),
         note: (match[1] ?? '').trim(),
         quantity,
         value: quantity * (Number(row.cost_price ?? 0) || 0),
@@ -676,11 +683,10 @@ export function stockCorrectionItemLabel(item: DailyFinanceStockCorrection): str
 
 function stockCorrectionLines(items: DailyFinanceStockCorrection[] | undefined): string[] {
   if (!items?.length) return [];
-  const units = items.reduce((sum, item) => sum + item.quantity, 0);
   return [
     '',
-    `➕ Корректировки остатка бара: +${quantityLabel(units)} (больше ожидаемого)`,
-    ...items.map((item) => `  • ${stockCorrectionItemLabel(item)}: +${quantityLabel(item.quantity)}, ${money(item.value)}`),
+    `➕ Корректировки остатка бара: +${unitTotals(items)} (больше ожидаемого)`,
+    ...items.map((item) => `  • ${stockCorrectionItemLabel(item)}: +${units(item.quantity, item.unit)}, ${money(item.value)}`),
   ];
 }
 
@@ -738,28 +744,23 @@ export function salaryRepaidShortagesLine(amount: number): string {
 
 function stockWriteOffLines(items: DailyFinanceStockWriteOff[] | undefined, charges: DailyFinanceShortageCharges | undefined, deducted: number | undefined): string[] {
   if (!items?.length) return [];
-  const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
   return [
     '',
-    `🗑 Списания бара: ${quantityLabel(units)}, убыток ${money(cost)}`,
-    ...items.map((item) => `  • ${stockWriteOffItemLabel(item)}: ${quantityLabel(item.quantity)}, ${money(item.cost)}`),
+    `🗑 Списания бара: ${unitTotals(items)}, убыток ${money(cost)}`,
+    ...items.map((item) => `  • ${stockWriteOffItemLabel(item)}: ${units(item.quantity, item.unit)}, ${money(item.cost)}`),
     ...shortageChargesLine(charges, deducted),
   ];
 }
 
-function quantityLabel(value: number): string {
-  return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(value)} шт.`;
-}
-
 function promoGiveawayLines(items: DailyFinancePromoGiveaway[] | undefined): string[] {
   if (!items?.length) return [];
-  const units = items.reduce((sum, item) => sum + item.quantity, 0);
+  const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
   return [
     '',
-    `🎁 Бонусы по акциям: ${quantityLabel(units)}, себестоимость ${money(cost)}`,
-    ...items.map((item) => `  • ${item.productName}: ${quantityLabel(item.quantity)}${item.promotionName ? ` — ${item.promotionName}` : ''}`),
+    `🎁 Бонусы по акциям: ${units(count)}, себестоимость ${money(cost)}`,
+    ...items.map((item) => `  • ${item.productName}: ${units(item.quantity)}${item.promotionName ? ` — ${item.promotionName}` : ''}`),
   ];
 }
 
@@ -821,7 +822,7 @@ function quantity(value: number): string {
 export function lowStockItemLabel(item: LowStockProduct): string {
   return item.level === 'out'
     ? `${item.name}: нет в наличии`
-    : `${item.name}: ${quantity(item.currentStock)} шт. (порог ${quantity(item.threshold)})`;
+    : `${item.name}: ${units(item.currentStock, item.unit)} (порог ${quantity(item.threshold)})`;
 }
 
 /**
@@ -1077,13 +1078,13 @@ export function formatRussianDailyFinanceReportCaption(input: DailyFinanceReport
       : []),
     ...(input.internetPaymentDueDate ? [internetPaymentLine(input.internetPaymentDueDate)] : []),
     ...(input.promoGiveaways?.length
-      ? [`🎁 Бонусы по акциям: ${quantityLabel(input.promoGiveaways.reduce((sum, item) => sum + item.quantity, 0))}`]
+      ? [`🎁 Бонусы по акциям: ${units(input.promoGiveaways.reduce((sum, item) => sum + item.quantity, 0))}`]
       : []),
     ...(input.stockWriteOffs?.length
       ? [`🗑 Списания бара: ${money(input.stockWriteOffs.reduce((sum, item) => sum + item.cost, 0))}`, ...shortageChargesLine(input.stockShortageCharges, input.barChargedToStaff)]
       : []),
     ...(input.stockCorrections?.length
-      ? [`➕ Корректировки остатка: +${quantityLabel(input.stockCorrections.reduce((sum, item) => sum + item.quantity, 0))}`]
+      ? [`➕ Корректировки остатка: +${unitTotals(input.stockCorrections)}`]
       : []),
     ...(input.moneyChecks?.length
       ? [`🔎 Стоит проверить: ${input.moneyChecks.length}`]
@@ -1100,12 +1101,12 @@ export function formatRussianStockAdjustmentsCaption(input: DailyFinanceReportIn
     `Рабочий день: ${input.businessDateLabel}`,
     ...(writeOffs.length
       ? [
-          `Списано: ${quantityLabel(writeOffs.reduce((sum, item) => sum + item.quantity, 0))}, убыток ${money(writeOffs.reduce((sum, item) => sum + item.cost, 0))}`,
+          `Списано: ${unitTotals(writeOffs)}, убыток ${money(writeOffs.reduce((sum, item) => sum + item.cost, 0))}`,
           ...shortageChargesLine(input.stockShortageCharges, input.barChargedToStaff),
         ]
       : []),
     ...(corrections.length
-      ? [`Корректировки: +${quantityLabel(corrections.reduce((sum, item) => sum + item.quantity, 0))} (больше ожидаемого)`]
+      ? [`Корректировки: +${unitTotals(corrections)} (больше ожидаемого)`]
       : []),
   ].join('\n');
 }

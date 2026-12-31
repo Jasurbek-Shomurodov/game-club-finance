@@ -31,6 +31,7 @@ import {
   ButtonLink,
   SectionHeading,
   SegmentedControl,
+  Select,
   SkeletonStatus,
   metricGridClassName,
   toneForAmount,
@@ -44,6 +45,8 @@ import { fetchProductsOrdered, isMissingProductNames, isMissingSortOrder, update
 import {
   buildProductInsertPayload,
   buildProductUpdatePayload,
+  costsByPurchase,
+  isPrefilledAmountEdited,
   planProductReorder,
   prefillAmount,
   validateProductForm,
@@ -56,8 +59,14 @@ import { canAccessPath, canAddProduct } from '@/lib/permissions';
 import { groupByCategory } from '@/lib/productSections';
 import { productDisplayName, productLanguageNames, productSearchNames, type ProductLanguageNames } from '@/lib/productNames';
 import { matchesProductSearch } from '@/lib/productSearch';
-import { buildProductSalesSummary, salesPeriodStart, type ProductSalesRow } from '@/lib/calculations/productSales';
+import { buildProductSalesSummary, salesPeriodStart, withIngredientUse, type ProductSalesRow } from '@/lib/calculations/productSales';
 import { loadProductSales } from '@/lib/usecases/inventory';
+import { PRODUCT_UNITS } from '@/lib/calculations/units';
+import { recipeUnitCost, withRecipeCosts } from '@/lib/calculations/recipes';
+import { completeRecipeLines, recipeFormChanged, recipeFormLines, recipeRpcItems, validateRecipeForm, type RecipeFormLine } from '@/lib/productRecipeForm';
+import { useIngredientUse, useRecipes } from '@/components/bar/useIngredients';
+import { isMissingDatabaseColumn, isMissingDatabaseFunction } from '@/lib/supabase/errors';
+import { ProductRecipeFields } from './ProductRecipeFields';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { cn } from '@/lib/utils';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -70,7 +79,7 @@ import { ProductSearchBox } from '@/components/bar/ProductSearchBox';
 import { ExportButton, type ExportFile } from '@/components/ExportButton';
 import { sheetFileName } from '@/lib/sheetExport';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
-import type { Product } from '@/types';
+import type { Product, ProductUnit } from '@/types';
 
 type ProductForm = ProductWriteForm;
 type StockFilter = 'all' | 'low' | 'out' | 'inactive';
@@ -93,6 +102,8 @@ const emptyForm = (): ProductForm => ({
   current_stock: '',
   low_stock_threshold: String(LOW_STOCK_DEFAULT),
   tracks_inventory: true,
+  is_ingredient: false,
+  unit: 'pcs',
   is_active: true,
 });
 
@@ -117,6 +128,8 @@ export default function ProductsPage() {
   const [loadedCostPrice, setLoadedCostPrice] = useState<PrefilledAmount | null>(null);
   const [loadedSalePrice, setLoadedSalePrice] = useState<PrefilledAmount | null>(null);
   const [loadedNames, setLoadedNames] = useState<ProductLanguageNames | null>(null);
+  /** The tech card (263) as the owner changed it in the form; null while it is the saved one. */
+  const [recipeDraft, setRecipeDraft] = useState<RecipeFormLine[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pictureUploading, setPictureUploading] = useState(false);
@@ -148,14 +161,21 @@ export default function ProductsPage() {
     return result.data ?? [];
   }, [selectedClubId]);
   const productsQuery = useClubQuery(fetchProducts, NO_PRODUCTS);
-  const { data: products, setData: setProducts, loading, error: loadError, reload: loadProducts } = productsQuery;
+  const { data: catalog, setData: setProducts, loading, error: loadError, reload: loadProducts } = productsQuery;
+  // A product with a tech card costs what its ingredients cost now (263), not the price typed in the catalog.
+  const recipesQuery = useRecipes(selectedClubId, catalog);
+  const recipes = recipesQuery.data;
+  const products = useMemo(() => withRecipeCosts(catalog, recipes), [catalog, recipes]);
+  const ingredients = useMemo(() => products.filter((product) => product.is_ingredient), [products]);
+  const recipeLines = useMemo(() => recipeDraft ?? recipeFormLines(editingId ? recipes[editingId] : undefined), [editingId, recipeDraft, recipes]);
   // Sales only decorate the catalog: a failed read leaves the columns empty.
   const fetchSales = useCallback(async (): Promise<ProductSalesRow[]> => {
     if (!selectedClubId) return NO_SALES;
     return loadProductSales(createClient(), selectedClubId, { from: salesPeriodStart(businessToday, SALES_PERIOD_DAYS), to: businessToday });
   }, [selectedClubId, businessToday]);
   const salesQuery = useClubQuery(fetchSales, NO_SALES);
-  const sales = useMemo(() => buildProductSalesSummary(products, salesQuery.data), [products, salesQuery.data]);
+  const ingredientUse = useIngredientUse(selectedClubId, catalog, salesPeriodStart(businessToday, SALES_PERIOD_DAYS), businessToday);
+  const sales = useMemo(() => buildProductSalesSummary(products, withIngredientUse(salesQuery.data, ingredientUse)), [ingredientUse, products, salesQuery.data]);
   const hasSales = sales.countedDays > 0;
   const bestSeller = useMemo(() => {
     let best: Product | null = null;
@@ -212,7 +232,7 @@ export default function ProductsPage() {
       return [
         product.name,
         product.category ?? '',
-        product.sale_price,
+        product.is_ingredient ? null : product.sale_price,
         product.cost_price,
         product.tracks_inventory === false ? null : product.current_stock,
         insight?.sold ?? 0,
@@ -260,6 +280,7 @@ export default function ProductsPage() {
     setLoadedCostPrice(null);
     setLoadedSalePrice(null);
     setLoadedNames(null);
+    setRecipeDraft(null);
     setFormError('');
     setSalePriceError('');
     setModalOpen(true);
@@ -273,6 +294,7 @@ export default function ProductsPage() {
     setLoadedCostPrice(costPrefill);
     setLoadedSalePrice(salePrefill);
     setLoadedNames(productLanguageNames(p));
+    setRecipeDraft(null);
     setForm({
       name: p.name,
       name_uz: p.name_uz ?? '',
@@ -284,6 +306,8 @@ export default function ProductsPage() {
       current_stock: String(p.current_stock),
       low_stock_threshold: String(resolveLowStockThreshold(p.low_stock_threshold)),
       tracks_inventory: p.tracks_inventory !== false,
+      is_ingredient: p.is_ingredient === true,
+      unit: p.unit ?? 'pcs',
       is_active: p.is_active,
     });
     setFormError('');
@@ -294,6 +318,26 @@ export default function ProductsPage() {
   function set(field: keyof ProductForm, value: string | boolean) {
     setForm((prev) => ({ ...prev, [field]: value }));
     if (field === 'sale_price' || field === 'is_active') setSalePriceError('');
+  }
+
+  const costOfIngredient = (id: string) => ingredients.find((ingredient) => ingredient.id === id)?.cost_price;
+  /** What the edited product's saved card costs now; 0 without a card, or while its ingredients were never bought. */
+  const savedCardCost = recipeUnitCost((editingId && recipes[editingId]) || [], costOfIngredient);
+
+  function changeRecipe(lines: RecipeFormLine[]) {
+    setRecipeDraft(lines);
+    // Clearing a card that costs nothing brings back the cost the catalog holds, on screen too.
+    if (lines.length === 0 && savedCardCost === 0 && !isPrefilledAmountEdited(form.cost_price, loadedCostPrice)) {
+      const stored = prefillAmount(catalog.find((product) => product.id === editingId)?.cost_price);
+      setLoadedCostPrice(stored);
+      setForm((prev) => ({ ...prev, cost_price: stored?.input ?? '' }));
+    }
+  }
+
+  /** Why an ingredient cannot be deleted or made inactive yet (263), or null for any other error. */
+  function retireRefusal(error: { hint?: string } | null): string | null {
+    if (error?.hint === 'ingredient_in_recipe') return t('ingredientInRecipe');
+    return error?.hint === 'ingredient_used_today' ? t('ingredientUsedToday') : null;
   }
 
   async function handleSave(event?: React.FormEvent) {
@@ -320,15 +364,31 @@ export default function ProductsPage() {
       setSalePriceError(t('salePriceRequired'));
       return;
     }
+    // The tech card (263) is the owner's, and one that could not be read is never saved over.
+    const savesRecipe = isOwner && !form.tracks_inventory && recipeDraft !== null && !recipesQuery.error
+      && recipeFormChanged(recipeDraft, editingId ? recipes[editingId] : undefined);
+    const recipeError = savesRecipe ? validateRecipeForm(recipeLines) : null;
+    if (recipeError) {
+      setFormError(t(`recipe.${recipeError}`));
+      return;
+    }
     setSaving(true);
     setFormError('');
 
     const supabase = createClient();
     /** Before 235 only the language names cannot be saved: say so instead of blaming the connection. */
-    const failure = (error: { message?: string }) => t(isMissingProductNames(error) ? 'languageNamesMigrationRequired' : 'saveFailed');
+    const failure = (error: { code?: string; message?: string; hint?: string }) => {
+      const refusal = retireRefusal(error);
+      if (refusal) return refusal;
+      if (error.code === 'PGRST204' ? /is_ingredient|unit/.test(error.message ?? '') : isMissingDatabaseColumn(error, 'is_ingredient')) return t('ingredientMigrationRequired');
+      return t(isMissingProductNames(error) ? 'languageNamesMigrationRequired' : 'saveFailed');
+    };
     let err: string | null = null;
+    let savedId = editingId;
     if (editingId) {
-      const payload = buildProductUpdatePayload(form, { isOwner, loadedCostPrice, loadedSalePrice, loadedNames });
+      // A card that cost nothing (its ingredients were never bought) leaves the catalog's cost alone.
+      const clearsRecipe = savesRecipe && recipeLines.length === 0 && savedCardCost > 0;
+      const payload = buildProductUpdatePayload(form, { isOwner, loadedCostPrice, loadedSalePrice, loadedNames, clearsRecipe });
       const { data: updated, error: e } = await supabase
         .from('products')
         .update(payload)
@@ -343,16 +403,29 @@ export default function ProductsPage() {
         (max, product, index) => Math.max(max, product.sort_order ?? index + 1),
         0,
       );
-      const insertWithOrder = await supabase.from('products').insert({
+      let added = await supabase.from('products').insert({
         ...payload,
         club_id: selectedClubId,
         sort_order: maxSortOrder + 1,
+      }).select('id');
+      if (isMissingSortOrder(added.error)) {
+        added = await supabase.from('products').insert({ ...payload, club_id: selectedClubId }).select('id');
+      }
+      err = added.error ? failure(added.error) : null;
+      savedId = added.data?.[0]?.id ?? null;
+    }
+
+    if (!err && savesRecipe && savedId) {
+      const { error: recipeFailure } = await supabase.rpc('set_product_recipe', {
+        p_club_id: selectedClubId,
+        p_product_id: savedId,
+        p_items: recipeRpcItems(recipeLines),
       });
-      if (isMissingSortOrder(insertWithOrder.error)) {
-        const { error: e } = await supabase.from('products').insert({ ...payload, club_id: selectedClubId });
-        err = e ? failure(e) : null;
-      } else {
-        err = insertWithOrder.error ? failure(insertWithOrder.error) : null;
+      if (recipeFailure) {
+        // The product itself is saved: go on editing it, so saving again only sends the card.
+        err = t(isMissingDatabaseFunction(recipeFailure, 'set_product_recipe') ? 'ingredientMigrationRequired' : 'recipe.saveFailed');
+        setEditingId(savedId);
+        void loadProducts({ silent: true });
       }
     }
 
@@ -363,7 +436,7 @@ export default function ProductsPage() {
       announceActivity(selectedClubId);
       setModalOpen(false);
       showToast(t('success'));
-      await loadProducts({ silent: true });
+      await Promise.all([loadProducts({ silent: true }), savesRecipe ? recipesQuery.reload({ silent: true }) : undefined]);
     }
   }
 
@@ -374,7 +447,7 @@ export default function ProductsPage() {
     const confirmed = await confirm({
       title: t('deleteProduct'),
       description: remainingStock > 0
-        ? t('deleteConfirmWithStock', { count: formatNumber(remainingStock) })
+        ? t('deleteConfirmWithStock', { amount: product ? amountOf(product, remainingStock) : formatNumber(remainingStock) })
         : t('deleteConfirm'),
       confirmLabel: tc('delete'),
       tone: 'danger',
@@ -401,7 +474,7 @@ export default function ProductsPage() {
     setDeleting(false);
     if (deleteError || !data) {
       // Raw database text is untranslated and may name internals.
-      setFormError(tc('error'));
+      setFormError(retireRefusal(deleteError) ?? tc('error'));
       return;
     }
 
@@ -462,6 +535,15 @@ export default function ProductsPage() {
   const editingProduct = editingId ? products.find((product) => product.id === editingId) : undefined;
   const editingInactive = Boolean(editingProduct && !editingProduct.is_active && !editingProduct.is_deleted);
   const editingArchived = Boolean(editingProduct?.is_deleted);
+  /** The cost follows the tech card while there is one (263). */
+  const costFromRecipe = !form.tracks_inventory && recipeLines.length > 0;
+  const recipeCost = recipeUnitCost(completeRecipeLines(recipeLines), costOfIngredient);
+  /** Grams and millilitres are bought by their total: neither cost nor stock is typed here (263). */
+  const costFromPurchases = costsByPurchase(form);
+  /** An amount of a product in what it is counted in: "12 units", or "500 g" of an ingredient. */
+  const amountOf = (product: Product, count: number) => ((product.unit ?? 'pcs') === 'pcs'
+    ? t('stockUnits', { count: formatNumber(count) })
+    : `${formatNumber(count)} ${tc(`productUnits.${product.unit ?? 'pcs'}`)}`);
 
   // With an empty catalog the empty state carries the primary "Add product".
   const catalogEmpty = !loading && !loadError && products.length === 0;
@@ -626,6 +708,7 @@ export default function ProductsPage() {
                       <span className={cn('min-w-0 break-words font-medium', r.is_active ? 'text-gray-900' : 'text-gray-500')}>
                         {productDisplayName(r, locale)}
                         {!reordering && <ProductAlsoNamed product={r} query={search} category={r.category} />}
+                        {r.is_ingredient && <Badge variant="outline" size="sm" className="ml-2">{t('ingredient')}</Badge>}
                       </span>
                     </span>
                   ),
@@ -668,7 +751,7 @@ export default function ProductsPage() {
                   align: 'right',
                   className: 'whitespace-nowrap',
                   cellClassName: 'font-medium text-gray-900',
-                  render: (r) => formatCurrency(r.sale_price),
+                  render: (r) => (r.is_ingredient ? <span className="text-gray-500">—</span> : formatCurrency(r.sale_price)),
                 },
                 {
                   key: 'cost_price',
@@ -685,6 +768,7 @@ export default function ProductsPage() {
                   className: 'whitespace-nowrap',
                   render: (r: Product) => {
                     const insight = sales.byProduct.get(r.id);
+                    if (r.is_ingredient && insight?.used) return <span className="text-gray-600">{t('usedAmount', { amount: amountOf(r, insight.used) })}</span>;
                     if (!insight || insight.sold === 0) return <span className="text-gray-500">—</span>;
                     return (
                       <span className="inline-flex flex-col sm:items-end">
@@ -701,7 +785,7 @@ export default function ProductsPage() {
                   className: 'whitespace-nowrap',
                   render: (r) => {
                     if (r.tracks_inventory === false) return <Badge variant="outline">{t('madeToOrder')}</Badge>;
-                    const quantity = t('stockUnits', { count: formatNumber(r.current_stock) });
+                    const quantity = amountOf(r, r.current_stock);
                     const level = stockLevel(r.current_stock, r.low_stock_threshold);
                     const badge = level === 'out'
                       ? <Badge variant="danger">{t('outOfStock')} · {quantity}</Badge>
@@ -794,29 +878,35 @@ export default function ProductsPage() {
             </datalist>
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label={t('salePrice')} htmlFor="product-sale-price" required={form.is_active} error={salePriceError || undefined}>
-              <CurrencyInput id="product-sale-price" value={form.sale_price} onValueChange={(value) => set('sale_price', value)} trailingAddon={tc('currency')} />
+            <Field
+              label={t('salePrice')}
+              htmlFor="product-sale-price"
+              required={form.is_active && !form.is_ingredient}
+              error={salePriceError || undefined}
+              hint={form.is_ingredient ? t('ingredientNoSalePrice') : undefined}
+            >
+              <CurrencyInput id="product-sale-price" value={form.is_ingredient ? '' : form.sale_price} disabled={form.is_ingredient} onValueChange={(value) => set('sale_price', value)} trailingAddon={tc('currency')} />
             </Field>
             <Field
               label={t('costPrice')}
               htmlFor="product-cost-price"
               labelAddon={!isOwner ? <Lock size={12} className="text-gray-400" aria-hidden="true" /> : undefined}
-              hint={!isOwner ? t('ownerOnlyCostPrice') : undefined}
+              hint={costFromRecipe ? t('recipe.costFromCard') : costFromPurchases ? t('costFromPurchases') : !isOwner ? t('ownerOnlyCostPrice') : undefined}
             >
-              <CurrencyInput id="product-cost-price" value={form.cost_price} disabled={!isOwner} onValueChange={(value) => set('cost_price', value)} trailingAddon={tc('currency')} />
+              <CurrencyInput id="product-cost-price" value={costFromRecipe ? formatUnitCurrency(recipeCost) : form.cost_price} disabled={!isOwner || costFromRecipe || costFromPurchases} onValueChange={(value) => set('cost_price', value)} trailingAddon={tc('currency')} />
             </Field>
             <Field
               label={t('currentStock')}
               htmlFor="product-current-stock"
               labelAddon={(!isOwner || editingId) ? <Lock size={12} className="text-gray-400" aria-hidden="true" /> : undefined}
-              hint={editingId ? t('stockManagedByLedger') : !form.tracks_inventory ? t('madeToOrderStockHelp') : !isOwner ? t('ownerOnlyStock') : undefined}
+              hint={editingId ? t('stockManagedByLedger') : costFromPurchases ? t('stockFromPurchases') : !form.tracks_inventory ? t('madeToOrderStockHelp') : !isOwner ? t('ownerOnlyStock') : undefined}
             >
               <Input
                 id="product-current-stock"
                 type="text"
                 inputMode="numeric"
-                value={form.current_stock}
-                disabled={!isOwner || Boolean(editingId) || !form.tracks_inventory}
+                value={!editingId && costFromPurchases ? '' : form.current_stock}
+                disabled={!isOwner || Boolean(editingId) || !form.tracks_inventory || costFromPurchases}
                 onChange={(e) => set('current_stock', cleanQuantityInput(e.target.value))}
               />
             </Field>
@@ -836,7 +926,7 @@ export default function ProductsPage() {
               id="made_to_order"
               checked={!form.tracks_inventory}
               disabled={!isOwner || Boolean(editingId)}
-              onChange={(e) => set('tracks_inventory', !e.target.checked)}
+              onChange={(e) => setForm((prev) => ({ ...prev, tracks_inventory: !e.target.checked, is_ingredient: e.target.checked ? false : prev.is_ingredient, unit: e.target.checked ? 'pcs' : prev.unit }))}
               label={t('madeToOrder')}
               description={(
                 <>
@@ -848,6 +938,44 @@ export default function ProductsPage() {
               )}
             />
           </Card>
+          {/* An ingredient is chosen when the product is added; later the form only says so. */}
+          {isOwner && (!editingId || form.is_ingredient) && (
+            <Card tone="muted" padding="sm" className="space-y-3">
+              <Checkbox
+                id="is_ingredient"
+                checked={Boolean(form.is_ingredient)}
+                disabled={Boolean(editingId)}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, is_ingredient: e.target.checked, tracks_inventory: e.target.checked ? true : prev.tracks_inventory, unit: 'pcs' }));
+                  setSalePriceError('');
+                }}
+                label={t('ingredient')}
+                description={(
+                  <>
+                    <span>{t('ingredientHelp')}</span>
+                    <span className="mt-1 block">{t('ingredientLocked')}</span>
+                  </>
+                )}
+              />
+              {form.is_ingredient && (
+                <Field label={t('unit')} htmlFor="product-unit">
+                  <Select id="product-unit" value={form.unit} disabled={Boolean(editingId)} onChange={(e) => setForm((prev) => ({ ...prev, unit: e.target.value as ProductUnit, cost_price: '' }))}>
+                    {PRODUCT_UNITS.map((unit) => <option key={unit} value={unit}>{t(`unitNames.${unit}`)}</option>)}
+                  </Select>
+                </Field>
+              )}
+            </Card>
+          )}
+          {!form.tracks_inventory && (isOwner || recipeLines.length > 0) && (
+            <ProductRecipeFields
+              lines={recipeLines}
+              ingredients={ingredients}
+              isOwner={isOwner}
+              disabled={saving || deleting || editingArchived || recipesQuery.loading}
+              loadFailed={recipesQuery.error}
+              onChange={changeRecipe}
+            />
+          )}
           <Checkbox id="is_active" checked={form.is_active} onChange={(e) => set('is_active', e.target.checked)} label={tc('active')} />
 
           {formError && <InlineAlert variant="danger">{formError}</InlineAlert>}
@@ -862,19 +990,23 @@ export default function ProductsPage() {
           const currency = tc('currency');
           const facts: Array<{ label: string; value: string }> = [
             ...(viewingProduct.category ? [{ label: t('category'), value: viewingProduct.category }] : []),
-            { label: t('salePrice'), value: `${formatCurrency(viewingProduct.sale_price)} ${currency}` },
+            ...(viewingProduct.is_ingredient ? [{ label: t('ingredient'), value: t(`unitNames.${viewingProduct.unit ?? 'pcs'}`) }]
+              : [{ label: t('salePrice'), value: `${formatCurrency(viewingProduct.sale_price)} ${currency}` }]),
             { label: t('costPrice'), value: `${formatUnitCurrency(viewingProduct.cost_price)} ${currency}` },
-            { label: t('marginPerUnit'), value: `${formatUnitCurrency(viewingProduct.sale_price - viewingProduct.cost_price)} ${currency}` },
+            ...(viewingProduct.is_ingredient ? [] : [{ label: t('marginPerUnit'), value: `${formatUnitCurrency(viewingProduct.sale_price - viewingProduct.cost_price)} ${currency}` }]),
             tracked
-              ? { label: t('currentStock'), value: t('stockUnits', { count: formatNumber(viewingProduct.current_stock) }) }
+              ? { label: t('currentStock'), value: amountOf(viewingProduct, viewingProduct.current_stock) }
               : { label: t('currentStock'), value: t('madeToOrder') },
             ...(tracked ? [{ label: t('lowStockThreshold'), value: formatNumber(resolveLowStockThreshold(viewingProduct.low_stock_threshold)) }] : []),
-            ...(insight ? [
+            ...(insight && viewingProduct.is_ingredient && insight.used !== undefined ? [
+              { label: t('usedColumn', { days: SALES_PERIOD_DAYS }), value: amountOf(viewingProduct, insight.used) },
+            ] : []),
+            ...(insight && !viewingProduct.is_ingredient ? [
               { label: t('soldColumn', { days: SALES_PERIOD_DAYS }), value: t('stockUnits', { count: formatNumber(insight.sold) }) },
               { label: t('salesIncome'), value: `${formatCurrency(insight.income)} ${currency}` },
               { label: t('salesProfit'), value: `${formatCurrency(insight.profit)} ${currency}` },
-              ...(insight.daysLeft !== null ? [{ label: t('runsOut'), value: t('daysLeft', { count: formatNumber(insight.daysLeft) }) }] : []),
             ] : []),
+            ...(insight && insight.daysLeft !== null ? [{ label: t('runsOut'), value: t('daysLeft', { count: formatNumber(insight.daysLeft) }) }] : []),
           ];
           return (
             <div className="space-y-5">

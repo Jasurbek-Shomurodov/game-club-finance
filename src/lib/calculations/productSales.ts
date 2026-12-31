@@ -8,16 +8,26 @@ export interface ProductSalesRow {
   bar_cost: number | string | null;
   /** Dates in the period with a saved count for this product. */
   days_counted: number | string | null;
+  /** What the period's sales used of an ingredient by tech card (263, `withIngredientUse`). */
+  used_quantity?: number;
+}
+
+/** The sales rows with what tech cards used of each ingredient, which sets its pace: an ingredient is never sold. */
+export function withIngredientUse(rows: ProductSalesRow[], used: ReadonlyMap<string, number>): ProductSalesRow[] {
+  if (used.size === 0) return rows;
+  return rows.map((row) => (used.has(row.product_id) ? { ...row, used_quantity: used.get(row.product_id) } : row));
 }
 
 export interface ProductSalesInsight {
   sold: number;
+  /** What tech cards used of an ingredient (263); absent for a product that is sold. */
+  used?: number;
   income: number;
   /** Sales minus the cost of the goods sold. */
   profit: number;
   /** Profit as a share of sales, in percent; null with no sales. */
   marginPercent: number | null;
-  /** Units sold per counted day. */
+  /** Units sold, or used by tech cards, per counted day. */
   perDay: number;
   /**
    * Whole days the current stock lasts at that pace; null for made-to-order
@@ -80,11 +90,13 @@ export function buildProductSalesSummary(
     income += rowIncome;
     profit += rowProfit;
 
-    const perDay = countedDays > 0 ? rowSold / countedDays : 0;
+    const used = row.used_quantity;
+    const perDay = countedDays > 0 ? (rowSold + (used ?? 0)) / countedDays : 0;
     const product = productById.get(row.product_id);
     const tracked = product ? product.tracks_inventory !== false : false;
     byProduct.set(row.product_id, {
       sold: rowSold,
+      ...(used === undefined ? {} : { used }),
       income: rowIncome,
       profit: rowProfit,
       marginPercent: margin(rowIncome, rowProfit),
@@ -123,6 +135,8 @@ export interface RestockItem {
   level: StockLevel;
   /** Units sold in the period; null when its sales are not known. */
   sold: number | null;
+  /** What tech cards used of an ingredient in the period (263); absent for a product that is sold. */
+  used?: number;
   /** Units missing to cover `horizonDays` at the recent pace; 0 when the stock covers it or nothing sold. */
   shortfall: number;
   /** Whole days the stock lasts at that pace; null when it did not sell or the pace is unknown. */
@@ -163,7 +177,7 @@ export function buildRestockList(
     const daysLeft = insight?.daysLeft ?? null;
     if (level === 'ok' && (daysLeft === null || daysLeft > horizonDays)) continue;
     const shortfall = Math.max(0, Math.ceil((insight?.perDay ?? 0) * horizonDays - Math.max(0, currentStock)));
-    items.push({ id: product.id, name: product.name, currentStock, level, sold: known ? insight?.sold ?? 0 : null, shortfall, daysLeft });
+    items.push({ id: product.id, name: product.name, currentStock, level, sold: known ? insight?.sold ?? 0 : null, ...(insight?.used === undefined ? {} : { used: insight.used }), shortfall, daysLeft });
   }
   return items.sort((a, b) => (
     b.shortfall - a.shortfall

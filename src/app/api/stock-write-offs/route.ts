@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { canAccessFeature } from '@/lib/permissions';
 import type { UserRole } from '@/types';
 import { fetchSavedAdjustment } from '@/lib/repositories/inventory';
+import { fetchIngredientUnits } from '@/lib/repositories/recipes';
 import { parseSavedStockAdjustmentState, rowStockAdjustment, savedStockAdjustmentState, stockAdjustmentStateChanged } from '@/lib/stockWriteOffs';
 import { actorName } from '@/lib/telegram/actorName';
 import { sendClubNotice } from '@/lib/telegram/entryChangeNotification';
@@ -73,8 +74,10 @@ export async function POST(request: Request) {
 
   // Best-effort, after the response: Telegram never fails or delays the save.
   after(async () => {
+    // An ingredient is counted in its own unit (263); a failed read leaves pieces, as for any other product.
+    const unit = await fetchIngredientUnits(supabase, clubId).then((ingredients) => ingredients.get(productId), () => undefined);
     const text = buildStockWriteOffNotice({
-      date, productName, kind, quantity, cost: quantity * (Number(count.cost_price ?? 0) || 0), note: parsed?.note ?? '', by: await actorName(supabase, user),
+      date, productName, kind, quantity, unit, cost: quantity * (Number(count.cost_price ?? 0) || 0), note: parsed?.note ?? '', by: await actorName(supabase, user),
     });
     await sendClubNotice(clubId, text, { productId, date });
   });

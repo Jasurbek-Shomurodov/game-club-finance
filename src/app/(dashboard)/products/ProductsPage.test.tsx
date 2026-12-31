@@ -43,7 +43,7 @@ vi.mock('@/lib/useClubQuery', () => ({
   },
 }));
 vi.mock('@/lib/supabase/client', () => ({
-  createClient: () => ({ from: () => ({ insert: async (row: unknown) => { page.inserts.push(row); return { error: null }; } }) }),
+  createClient: () => ({ from: () => ({ insert: (row: unknown) => { page.inserts.push(row); return { select: async () => ({ data: [{ id: 'new' }], error: null }) }; } }) }),
 }));
 // The blank form would stop at its missing name before the role is what decides.
 vi.mock('@/lib/productWrites', async (original) => ({

@@ -1,6 +1,7 @@
 import { formatCurrency } from '../formatters';
 import type { ShortageChargeBasis } from '../calculations/shortageCharges';
-import { authorLine, details, lines, noticeDate, units } from './messageParts';
+import type { MeasuredAmount } from '../calculations/units';
+import { authorLine, details, lines, noticeDate, unitTotals } from './messageParts';
 
 /**
  * The staff group's notice for a bar shortage charged to an employee
@@ -13,8 +14,8 @@ export interface ShortageChargeNoticeInput {
   branch?: string | null;
   amount: number;
   basis: ShortageChargeBasis;
-  /** Units this person's charge covers, over every line. */
-  units: number;
+  /** What this person's charge covers, line by line. */
+  units: readonly MeasuredAmount[];
   products: number;
   /** First and last write-off day the charge covers. */
   from: string;
@@ -47,7 +48,7 @@ export function buildShortageChargeNotice(input: ShortageChargeNoticeInput): str
   return lines(
     `📦 ${title}: ${input.employee}`,
     `💰 Сумма: ${uzs(input.amount)} (${BASIS[input.basis]})`,
-    `🧾 ${details(units(input.units), productsLabel(input.products), period(input.from, input.to))}`,
+    `🧾 ${details(unitTotals(input.units), productsLabel(input.products), period(input.from, input.to))}`,
     `📉 Должен за недостачи: ${uzs(input.owesForShortages)}`,
     `✍️ ${authorLine(input.by, input.comment)}`,
   );

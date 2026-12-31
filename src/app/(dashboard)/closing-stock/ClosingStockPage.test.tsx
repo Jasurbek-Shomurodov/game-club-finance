@@ -24,6 +24,13 @@ const page = vi.hoisted(() => ({
   role: 'owner',
   featureAccess: null as string[] | null,
   loads: 0,
+  /** Another day than the plain one of two drinks. */
+  day: null as unknown,
+  ingredients: null as unknown,
+  save: null as (() => Promise<void>) | null,
+  saveError: null as unknown,
+  saved: [] as { p_counts: { product_id: string }[] }[],
+  alerts: [] as unknown[],
   toasts: [] as unknown[][],
   leaveGuards: [] as boolean[],
 }));
@@ -35,13 +42,15 @@ vi.mock('@/components/layout/DashboardShell', () => ({
 vi.mock('@/components/layout/SectionTabs', () => ({ useSectionTabs: () => [] }));
 vi.mock('@/components/layout/LeaveGuard', () => ({ useLeaveGuard: (active: boolean) => { page.leaveGuards.push(active); } }));
 vi.mock('@/components/layout/BottomNav', () => ({ useTypingInField: () => false }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({}), invalidateReadCache: () => undefined }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (_name: string, args: never) => { page.saved.push(args); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
 vi.mock('@/lib/supabase/promotions', () => ({ fetchPromotions: async () => ({ data: [], error: null }) }));
 vi.mock('@/lib/supabase/shortageCharges', () => ({ fetchShortageChargesOfDay: async () => null }));
 vi.mock('@/lib/supabase/closingStockQueries', () => ({
-  fetchSavedCountValues: async () => ({ data: [], error: null }),
+  // Nothing was saved elsewhere since the sheet loaded.
+  fetchSavedCountValues: async () => ({ data: (page.day as { counts: unknown[] } | null)?.counts ?? [], error: null }),
   loadClosingStockDay: async () => {
     page.loads += 1;
+    if (page.day) return { data: page.day, error: null };
     const product = (id: string, name: string, name_ru: string | null = null) => ({
       id, club_id: 'club-1', name, name_uz: null, name_ru, name_en: null, category: page.category, sale_price: 12_000, cost_price: 7_500, current_stock: 65, tracks_inventory: true,
       low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '',
@@ -60,6 +69,8 @@ vi.mock('./ClosingStockGallery', () => ({
   ClosingStockGallerySkeleton: () => null,
   preventNonSignedIntegerNumberInput: () => undefined,
 }));
+vi.mock('./ClosingStockIngredients', () => ({ ClosingStockIngredients: (props: unknown) => { page.ingredients = props; return null; } }));
+vi.mock('@/lib/activityNotices', () => ({ announceActivity: () => undefined }));
 vi.mock('./ProductDetailsModal', () => ({ ProductDetailsModal: (props: unknown) => { page.modal = props; return null; } }));
 vi.mock('./BulkStockUpdateModal', () => ({ BulkStockUpdateModal: () => null }));
 vi.mock('./StockGlance', () => ({ StockGlance: () => null, StockGlanceSkeleton: () => null }));
@@ -75,7 +86,10 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     SearchInput: (props: unknown) => { page.search = props; return null; },
     SegmentedControl: (props: { label: string }) => { if (props.label === messages.closingStock.category) page.categories = props; return null; },
     EmptyState: (props: unknown) => { page.empty = props; return null; },
-    PageHeader: nothing, MetricCard: nothing, MetricGridSkeleton: nothing, Button: nothing, InlineAlert: nothing, SkeletonStatus: nothing,
+    PageHeader: nothing, MetricCard: nothing, MetricGridSkeleton: nothing,
+    InlineAlert: (props: { children?: ReactNode }) => { page.alerts.push(props.children); return null; }, SkeletonStatus: nothing,
+    // The phone's Save button: the header's is not drawn.
+    Button: (props: { onClick?: () => Promise<void>; children?: ReactNode }) => { if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; return null; },
     useToast: () => ({ showToast: (...args: unknown[]) => { page.toasts.push(args); }, toastElement: null }),
     useConfirm: () => ({ confirm: async () => true, confirmDialog: null }),
   };
@@ -127,7 +141,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
     vi.stubGlobal('document', fakeDocument);
-    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, toasts: [], leaveGuards: [] });
+    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], alerts: [], toasts: [], leaveGuards: [] });
   });
   afterEach(() => {
     unmount?.();
@@ -193,5 +207,84 @@ describe('ClosingStockPage: a product opened from its card', () => {
     expect(page.empty).toMatchObject({ title: 'Nothing matches “fanta”', description: messages.closingStock.noMatchBody });
     change(page.categories, 'Drinks');
     expect(page.empty).toMatchObject({ title: messages.closingStock.noMatchTitle, description: messages.closingStock.noMatchBody });
+  });
+
+  describe('with tech cards (263)', () => {
+    const item = (id: string, overrides: object) => ({
+      id, club_id: 'club-1', name: id, category: null, sale_price: 0, cost_price: 0, current_stock: 0, tracks_inventory: true,
+      low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '', ...overrides,
+    });
+    const day = (hasSavedCounts = false) => ({
+      products: [item('coffee', { sale_price: 12_000, tracks_inventory: false }), item('sugar', { cost_price: 10, current_stock: 1_000, is_ingredient: true, unit: 'g' })],
+      counts: hasSavedCounts ? [
+        { product_id: 'coffee', sold_quantity: 1, sale_price: 12_000, cost_price: 800 },
+        { product_id: 'sugar', previous_stock: 1_000, closing_stock: 920, sold_quantity: 0, recipe_used_quantity: 80, sale_price: 0, cost_price: 10 },
+      ] : [],
+      purchases: [], previousClosings: { sugar: 1_000 }, isCurrentDate: true, hasSavedCounts, draftEligible: false,
+      recipes: { book: { coffee: [{ ingredientId: 'sugar', quantity: 80 }] }, unitCosts: { coffee: 800 }, refreshIds: [] },
+    });
+    const ingredient = () => (page.ingredients as { rows: { product: { id: string }; recipeUsed: number; closingStock: string }[] }).rows[0];
+    const sent = () => page.saved.map((call) => call.p_counts.map((row) => row.product_id));
+
+    it('keeps ingredients out of the products to count and works them out as sales are typed', async () => {
+      page.day = day();
+      await open();
+      expect(gallery().sections.flatMap((section) => section.items).map((row) => row.product.id)).toEqual(['coffee']);
+      act(() => gallery().onSoldQuantityChange('coffee', '3'));
+      expect(ingredient()).toMatchObject({ product: { id: 'sugar' }, recipeUsed: 240, closingStock: '760' });
+      expect(gallery().leftToMake?.get('coffee')).toBe(9);
+      expect(gallery().sections[0].items[0].product.cost_price).toBe(800);
+      await act(async () => { await page.save?.(); });
+      expect(sent()).toEqual([['coffee', 'sugar']]);
+    });
+
+    it('sends only the sales of a saved day', async () => {
+      page.day = day(true);
+      await open();
+      act(() => gallery().onSoldQuantityChange('coffee', '2'));
+      expect(ingredient()).toMatchObject({ recipeUsed: 160, closingStock: '840' });
+      await act(async () => { await page.save?.(); });
+      expect(sent()).toEqual([['coffee']]);
+    });
+
+    it('stops sales the ingredient does not cover before saving, naming it and both amounts', async () => {
+      page.day = day();
+      await open();
+      act(() => gallery().onSoldQuantityChange('coffee', '13'));
+      await act(async () => { await page.save?.(); });
+      expect(sent()).toEqual([]);
+      expect(String(page.toasts.at(-1)?.[0]).replace(/\s/g, ' ')).toContain('Not enough sugar for these sales: 1 040 g needed, 1 000 g left. Lower the sold quantity to what there is and save, so nothing you entered is lost. Then record a purchase or a correction');
+      // What was typed is still there, and lowering it saves, as the message says.
+      act(() => gallery().onSoldQuantityChange('coffee', '12'));
+      await act(async () => { await page.save?.(); });
+      expect(sent()).toEqual([['coffee', 'sugar']]);
+    });
+
+    it('says when a card or a cost changed the saved figures, and a save alone records them (CLS-R69)', async () => {
+      const said = messages.closingStock.recipesChanged.replace('{products}', 'coffee');
+      page.day = day(true);
+      await open();
+      expect(page.alerts).not.toContain(said);
+      unmount?.();
+      page.day = { ...day(true), recipes: { ...day(true).recipes, unitCosts: { coffee: 1_600 }, refreshIds: ['coffee'] } };
+      await open();
+      expect(page.alerts).toContain(said);
+      await act(async () => { await page.save?.(); });
+      expect(sent()).toEqual([['coffee']]);
+      unmount?.();
+      // Nobody who cannot save is told to.
+      Object.assign(page, { role: 'viewer', featureAccess: ['closing_stock'], alerts: [] });
+      await open();
+      expect(page.alerts).not.toContain(said);
+    });
+
+    it('names a deleted ingredient the database will not move', async () => {
+      page.day = day(true);
+      page.saveError = { code: '23514', message: 'Archived products cannot receive new stock operations.', hint: 'ingredient_archived', details: '{"date":"2026-12-28","ingredient_id":"sugar"}' };
+      await open();
+      act(() => gallery().onSoldQuantityChange('coffee', '2'));
+      await act(async () => { await page.save?.(); });
+      expect(page.toasts.at(-1)?.[0]).toBe('sugar has been deleted, so the sales that used it on this day can no longer be changed.');
+    });
   });
 });

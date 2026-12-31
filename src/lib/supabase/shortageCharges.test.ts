@@ -166,6 +166,21 @@ describe('fetchShortageChargeOfEntry', () => {
       lines: [{ date: '2026-12-08', productId: 'cola', productName: 'Cola', units: 2, unitPrice: 4500, amount: 9000 }],
     });
   });
+
+  it('says what an ingredient is counted in, and nothing for pieces (263)', async () => {
+    const line = (product_id: string) => ({ stock_date: '2026-12-08', product_id, units: '2', unit_price: '10', amount: '20' });
+    const { db, filters } = client({
+      tables: {
+        stock_shortage_charges: { data: { id: 'c1', basis: 'cost', amount: '40' }, error: null },
+        stock_shortage_charge_lines: { data: [line('cola'), line('sugar')], error: null },
+        products: { data: [{ id: 'cola', name: 'Cola', unit: 'pcs' }, { id: 'sugar', name: 'Sugar', unit: 'g' }], error: null },
+      },
+    });
+    const charge = await fetchShortageChargeOfEntry(db, 'club', 'e1');
+    expect(charge?.lines[0]).not.toHaveProperty('unit');
+    expect(charge?.lines[1]).toMatchObject({ productName: 'Sugar', unit: 'g' });
+    expect(JSON.stringify(filters.products)).toContain('club');
+  });
 });
 
 describe('shortageChargeErrorCode', () => {

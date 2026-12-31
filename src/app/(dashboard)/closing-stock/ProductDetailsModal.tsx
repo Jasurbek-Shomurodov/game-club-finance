@@ -38,7 +38,7 @@ export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, on
     if (shown.product.tracks_inventory === false) return t('madeToOrder');
     // Nothing is left to show until a count is typed, as on the card.
     if (shown.closingStock.trim() === '') return '—';
-    return `${formatNumber(normalizeStockCount(shown.closingStock))} ${t('pcs')}`;
+    return `${formatNumber(normalizeStockCount(shown.closingStock))} ${tc(`productUnits.${shown.product.unit ?? 'pcs'}`)}`;
   }
 
   return (
@@ -62,7 +62,8 @@ export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, on
           <DetailList
             items={[
               { label: t('category'), value: product.category?.trim() || tc('uncategorized') },
-              { label: t('salePrice'), value: `${formatCurrency(product.sale_price)} ${tc('currency')}` },
+              // An ingredient is never sold (263).
+              ...(product.is_ingredient ? [] : [{ label: t('salePrice'), value: `${formatCurrency(product.sale_price)} ${tc('currency')}` }]),
               { label: t('unitsLeft'), value: unitsLeft(row) },
             ]}
           />

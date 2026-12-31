@@ -158,3 +158,13 @@ describe('summarizePurchaseSpending', () => {
     expect(summarizePurchaseSpending([])).toEqual({ total: 0, quantity: 0, count: 0, byDay: [], byMonth: [] });
   });
 });
+
+it('keeps grams and millilitres out of the pieces bought, not out of the money (263)', () => {
+  const summary = summarizePurchaseSpending([
+    { date: '2026-12-29', product_id: 'sugar', quantity: 5_000, cost_price: 12 },
+    { date: '2026-12-29', product_id: 'cup', quantity: 100, cost_price: 500 },
+    { date: '2026-12-29', product_id: 'cola', quantity: 24, cost_price: 6_000 },
+  ], new Map([['sugar', 'g'], ['cup', 'pcs']]));
+  expect(summary).toMatchObject({ total: 60_000 + 50_000 + 144_000, quantity: 124, count: 3 });
+  expect(summary.byDay).toEqual([{ key: '2026-12-29', total: 254_000, quantity: 124, count: 3 }]);
+});

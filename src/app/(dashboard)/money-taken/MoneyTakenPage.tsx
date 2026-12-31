@@ -95,6 +95,7 @@ import { CashShortagesSection, CashShortagesSectionSkeleton } from './CashShorta
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
 import { BarWriteOffsSection, BarWriteOffsSectionSkeleton, barWriteOffChargeRow } from './BarWriteOffsSection';
 import { fetchStockWriteOffRows } from '@/lib/repositories/ownerProfit';
+import { useIngredientUnits } from '@/components/bar/useIngredients';
 import { parseWriteOffReason, summarizeStockWriteOffs, writeOffChargeCredit, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
 import { buildReserveView } from '@/lib/calculations/reserveView';
@@ -208,10 +209,12 @@ export default function MoneyTakenPage() {
     return (await fetchStockWriteOffRows(createClient(), selectedClubId, monthRange(form.month))) ?? EMPTY_WRITE_OFFS;
   }, [form.month, isOwner, selectedClubId]);
   const writeOffQuery = useClubQuery(loadWriteOffs, EMPTY_WRITE_OFFS);
+  const ingredientUnits = useIngredientUnits(isOwner ? selectedClubId : null);
   // Only shortage/expired write-offs reach bar cost; older free-text corrections ("other") do not.
   const writeOffSummary = useMemo(() => summarizeStockWriteOffs(
     writeOffQuery.data.filter((row) => parseWriteOffReason(row.adjustment_reason).kind !== 'other'),
-  ), [writeOffQuery.data]);
+    ingredientUnits,
+  ), [ingredientUnits, writeOffQuery.data]);
   // What the month's charges took off bar cost (228), from the same rows (OWN-R58).
   const writeOffCredit = useMemo(() => writeOffChargeCredit(writeOffQuery.data), [writeOffQuery.data]);
   // The month's shortages charged to staff (215) and what came back of them, through the

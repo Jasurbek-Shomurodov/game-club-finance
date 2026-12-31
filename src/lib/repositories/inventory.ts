@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
 import { fetchAllRows, type PagedQueryResult } from '@/lib/supabase/pagination';
 import type { NamedProduct } from '@/lib/productNames';
 import { isMissingSortOrder, withProductNameColumns } from '@/lib/supabase/products';
@@ -32,6 +33,12 @@ import type { Product, StockPurchase } from '@/types';
  * client (browser, cookie server or service role).
  */
 export type InventoryDb = SupabaseClient;
+
+/** Runs a read with a product's `unit` added to its columns, and again without it on a database before 263: everything is then in pieces. */
+async function withUnitColumn<R extends { error: { code?: string; message?: string } | null }>(run: (unit: string) => PromiseLike<R>): Promise<R> {
+  const result = await run(',unit');
+  return isMissingDatabaseColumn(result.error, 'unit') ? run('') : result;
+}
 
 /** Product ids per `in` filter, so the request URL stays short. */
 const PRODUCT_ID_CHUNK = 100;
@@ -161,14 +168,14 @@ export async function fetchActiveCatalogProducts(db: InventoryDb, clubId: string
 
 /** The active catalog's low-stock columns (the Telegram report's section). Gives `{ data, error }`. */
 export function fetchLowStockProductRows(db: InventoryDb, clubId: string): Promise<PagedQueryResult<LowStockProductInput>> {
-  return fetchAllRows<LowStockProductInput>(() =>
+  return withUnitColumn((unit) => fetchAllRows<LowStockProductInput>(() =>
     db
       .from('products')
-      .select('name,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted')
+      .select(`name,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted${unit}`)
       .eq('club_id', clubId)
       .eq('is_active', true)
-      .order('id', { ascending: true }),
-  );
+      .order('id', { ascending: true }) as never,
+  ));
 }
 
 /** A product as the assistant's stock dataset lists it. */
@@ -181,16 +188,17 @@ export interface StockProductRow {
   tracks_inventory?: boolean | null;
   is_active?: boolean | null;
   is_deleted?: boolean | null;
+  unit?: string | null;
 }
 
 /** The whole catalog with its stock, by name (the assistant's stock dataset). Gives `{ data, error }`. */
 export function fetchStockProductRows(db: InventoryDb, clubId: string): Promise<PagedQueryResult<StockProductRow>> {
-  return fetchAllRows<StockProductRow>(() => db
+  return withUnitColumn((unit) => fetchAllRows<StockProductRow>(() => db
     .from('products')
-    .select('name,category,sale_price,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted')
+    .select(`name,category,sale_price,current_stock,low_stock_threshold,tracks_inventory,is_active,is_deleted${unit}`)
     .eq('club_id', clubId)
     .order('name', { ascending: true })
-    .order('id', { ascending: true }));
+    .order('id', { ascending: true }) as never));
 }
 
 // ---- A day's giveaways and adjustments, the write-off ledger -----------------------------------
@@ -226,20 +234,20 @@ export interface StockAdjustmentDayRow {
   adjustment_quantity: number | string | null;
   adjustment_reason: string | null;
   cost_price: number | string | null;
-  products?: EmbeddedName;
+  products?: { name?: string | null; unit?: string | null } | { name?: string | null; unit?: string | null }[] | null;
 }
 
 /** The day's counts with any adjustment, by product (the Telegram report's write-offs). Gives `{ data, error }`. */
 export function fetchAdjustmentRowsOn(db: InventoryDb, clubId: string, date: string): Promise<PagedQueryResult<StockAdjustmentDayRow>> {
-  return fetchAllRows<StockAdjustmentDayRow>(() =>
+  return withUnitColumn((unit) => fetchAllRows<StockAdjustmentDayRow>(() =>
     db
       .from('daily_stock_counts')
-      .select('product_id,adjustment_quantity,adjustment_reason,cost_price,products(name)')
+      .select(`product_id,adjustment_quantity,adjustment_reason,cost_price,products(name${unit})`)
       .eq('club_id', clubId)
       .eq('date', date)
       .neq('adjustment_quantity', 0)
-      .order('product_id', { ascending: true }),
-  );
+      .order('product_id', { ascending: true }) as never,
+  ));
 }
 
 /**
@@ -349,7 +357,7 @@ export function fetchPurchaseFilterProducts(db: InventoryDb, clubId: string): Pr
  */
 export function fetchPurchaseSpendingRows(db: InventoryDb, clubId: string, scope: PurchaseScope): Promise<PagedQueryResult<PurchaseSpendingRow>> {
   return fetchAllRows<PurchaseSpendingRow>(() => narrowPurchases(
-    db.from('stock_purchases').select('date, quantity, cost_price').eq('club_id', clubId) as unknown as PurchaseRequest,
+    db.from('stock_purchases').select('date, quantity, cost_price, product_id').eq('club_id', clubId) as unknown as PurchaseRequest,
     scope,
   ).order('date', { ascending: false }).order('id', { ascending: false }) as never);
 }

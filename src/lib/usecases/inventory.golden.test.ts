@@ -458,7 +458,7 @@ describe("the ledgers' reads: the old chains against the repository", () => {
       const supabase = logging(oldLog);
       // StockPurchasePage.tsx: fetchSpending, then fetchPurchases.
       await fetchAllRows(() => oldNarrowPurchases(
-        supabase.from('stock_purchases').select('date, quantity, cost_price').eq('club_id', 'club') as unknown as OldChain,
+        supabase.from('stock_purchases').select('date, quantity, cost_price, product_id').eq('club_id', 'club') as unknown as OldChain,
         scope,
       ).order('date', { ascending: false }).order('id', { ascending: false }) as never);
       const from = (index % 5) * 20;

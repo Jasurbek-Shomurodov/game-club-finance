@@ -21,6 +21,8 @@ import {
   summarizeStockRow,
   summarizeStockRows,
   sumStockUnitsLeft,
+unitCostOfTotal,
+  ingredientOpeningBeforeCounts,
 } from './stock';
 
 describe('calculateSoldQuantity', () => {
@@ -469,5 +471,42 @@ describe('sumStockUnitsLeft', () => {
 
   it('is 0 for no rows', () => {
     expect(sumStockUnitsLeft([])).toBe(0);
+  });
+});
+
+describe('unitCostOfTotal (263)', () => {
+  it('is exact where the division ends', () => {
+    expect(unitCostOfTotal(12_500, 1_000)).toBe(12.5);
+    expect(unitCostOfTotal(60_000, 5_000)).toBe(12);
+    expect(unitCostOfTotal(1, 8)).toBe(0.125);
+  });
+
+  it('never gives more than was paid, nor a hundredth of a sum less, and always the same number', () => {
+    for (const [paid, quantity] of [[12_500, 3_000], [10_000, 7], [85_000, 999_999], [9_999_999_999, 999_999], [100, 3], [9_999_999_999, 7]]) {
+      const cost = unitCostOfTotal(paid, quantity);
+      // In exact decimals, as the database multiplies them.
+      const [whole, fraction = ''] = cost.toString().split('.');
+      const spent = BigInt(whole + fraction.padEnd(10, '0')) * BigInt(quantity);
+      const total = BigInt(paid) * BigInt(10) ** BigInt(10);
+      expect(spent <= total).toBe(true);
+      expect(total - spent < BigInt(10) ** BigInt(8)).toBe(true);
+      expect(unitCostOfTotal(paid, quantity)).toBe(cost);
+    }
+  });
+
+  it('is 0 until both are entered', () => {
+    expect(unitCostOfTotal(0, 5)).toBe(0);
+    expect(unitCostOfTotal(5, 0)).toBe(0);
+  });
+});
+
+describe('ingredientOpeningBeforeCounts (263)', () => {
+  const purchases = [{ date: '2026-12-28', quantity: 10 }, { date: '2026-12-30', quantity: 7 }];
+  it('works back from the first later count, or from live stock, and leaves an earlier count to say', () => {
+    const at = (firstCount?: { date: string; previous_stock: number }) => ingredientOpeningBeforeCounts({ date: '2026-12-27', currentStock: 117, firstCount, purchases });
+    expect(at({ date: '2026-12-29', previous_stock: 110 })).toBe(100);
+    expect(at()).toBe(100);
+    expect(at({ date: '2026-12-26', previous_stock: 5 })).toBeNull();
+    expect(at({ date: '2026-12-29', previous_stock: 3 })).toBe(0);
   });
 });

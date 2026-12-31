@@ -1,4 +1,4 @@
-import { PAYMENT_METHODS, type EntryPaymentMethod } from '@/types';
+import { PAYMENT_METHODS, type EntryPaymentMethod, type ProductUnit } from '@/types';
 import { productDisplayName, type NamedProduct } from '@/lib/productNames';
 import { isoDateParam, monthRange } from '@/lib/utils';
 
@@ -195,6 +195,7 @@ export function purchasePaymentMethods(filters: Pick<PurchaseHistoryFilters, 'pa
 
 export interface PurchaseSpendingRow {
   date: string;
+  product_id?: string;
   quantity: number;
   cost_price: number;
 }
@@ -234,19 +235,24 @@ function newestFirst(groups: Map<string, PurchaseSpendingGroup>): PurchaseSpendi
   return [...groups.values()].sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
 }
 
-/** What the rows cost in all, per business date and per month (quantity × unit cost). */
-export function summarizePurchaseSpending(rows: readonly PurchaseSpendingRow[]): PurchaseSpendingSummary {
+/**
+ * What the rows cost in all, per business date and per month (quantity × unit
+ * cost). Quantities are pieces: an ingredient bought in grams or millilitres
+ * (`units`, 263) counts as a purchase and in the money, not in the pieces.
+ */
+export function summarizePurchaseSpending(rows: readonly PurchaseSpendingRow[], units?: ReadonlyMap<string, ProductUnit>): PurchaseSpendingSummary {
   const days = new Map<string, PurchaseSpendingGroup>();
   const months = new Map<string, PurchaseSpendingGroup>();
   let total = 0;
   let quantity = 0;
   for (const row of rows) {
     const rowQuantity = numeric(row.quantity);
+    const pieces = (units?.get(row.product_id ?? '') ?? 'pcs') === 'pcs' ? rowQuantity : 0;
     const rowTotal = rowQuantity * numeric(row.cost_price);
     total += rowTotal;
-    quantity += rowQuantity;
-    addTo(days, row.date, rowTotal, rowQuantity);
-    addTo(months, row.date.slice(0, 7), rowTotal, rowQuantity);
+    quantity += pieces;
+    addTo(days, row.date, rowTotal, pieces);
+    addTo(months, row.date.slice(0, 7), rowTotal, pieces);
   }
   return { total, quantity, count: rows.length, byDay: newestFirst(days), byMonth: newestFirst(months) };
 }

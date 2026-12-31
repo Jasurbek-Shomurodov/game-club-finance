@@ -64,6 +64,9 @@ export interface ClubMembership {
   clubs?: Club | Club[] | null;
 }
 
+/** Units a bar product can be counted in (migration 263). */
+export type ProductUnit = 'pcs' | 'g' | 'ml';
+
 export interface Product {
   id: string;
   club_id: string;
@@ -78,6 +81,10 @@ export interface Product {
   cost_price: number;
   current_stock: number;
   tracks_inventory?: boolean;
+  /** Bought and counted but never sold: used up by tech cards (263). Absent before it. */
+  is_ingredient?: boolean;
+  /** What its stock, purchases and tech card amounts are counted in (263); absent means pieces. */
+  unit?: ProductUnit;
   low_stock_threshold: number | null;
   sort_order?: number | null;
   is_active: boolean;
@@ -161,6 +168,8 @@ export interface DailyStockCount {
   writeoff_cost?: number;
   /** What shortage charges to staff brought back of writeoff_cost, capped at it; bar_cost is already net of it (migration 228). */
   charge_credit?: number;
+  /** What the day's sales used of an ingredient by tech card (263); 0 for every other product. */
+  recipe_used_quantity?: number;
   promotion_id?: string | null;
   created_by: string | null;
   created_at: string;

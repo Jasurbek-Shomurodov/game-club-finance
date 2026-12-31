@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchActivityLookupRows, type ActivityLookupTable } from '@/lib/repositories/telegram';
+import { measuredIn } from '../calculations/units';
 import { fetchProfileNames } from '../supabase/profileNames';
 import {
   buildActivityNotices,
@@ -101,12 +102,15 @@ export async function loadActivityLookups(supabase: Reader, clubId: string, rows
     namesById(supabase, 'cash_shortages', clubId, referenced(rows, 'cash_shortage_id')),
   ]);
 
+  // Only an ingredient in grams or millilitres (263): everything else is in pieces.
+  const units = new Map(products.flatMap((row) => Object.values(measuredIn(row.unit)).map((unit) => [String(row.id), unit] as const)));
   const named = (list: Array<Record<string, unknown>>, field: string) => new Map(
     list.map((row) => [String(row.id), typeof row[field] === 'string' ? (row[field] as string).trim() : '']),
   );
   return {
     people: new Map([...people].map(([id, name]) => [id, name?.trim() ?? ''])),
     products: named(products, 'name'),
+    ...(units.size > 0 ? { units } : {}),
     employees: named(employees, 'name'),
     debts: named(debts, 'person_name'),
     shortages: new Map(shortages.map((row): [string, ShortageLookup] => [String(row.id), {

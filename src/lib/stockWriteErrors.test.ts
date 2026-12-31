@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity } from './stockWriteErrors';
+import { archivedIngredientId, classifyStockWriteError, ingredientShortage, laterStockBelowZeroDay, writeOffAvailableQuantity } from './stockWriteErrors';
 
 describe('classifyStockWriteError', () => {
   it('maps the inventory RPC error codes to stable kinds', () => {
@@ -48,4 +48,28 @@ describe('classifyStockWriteError', () => {
     expect(classifyStockWriteError(null)).toBe('unknown');
     expect(classifyStockWriteError({ message: 'Failed to fetch' })).toBe('unknown');
   });
+});
+
+it('recognises the refusal of sales an ingredient does not cover, with both amounts (263)', () => {
+  const refusal = {
+    code: '23514',
+    message: 'The sales of 2026-12-29 need more of ingredient s1 than is left: 1040 of 1000.',
+    details: '{"date": "2026-12-29", "needed": 1040, "available": 1000, "ingredient_id": "s1"}',
+    hint: 'ingredient_below_zero',
+  };
+  expect(classifyStockWriteError(refusal)).toBe('ingredientShort');
+  expect(ingredientShortage(refusal)).toEqual({ ingredientId: 's1', needed: 1040, available: 1000 });
+  expect(ingredientShortage({ ...refusal, details: 'not json' })).toBeNull();
+  expect(ingredientShortage({ ...refusal, details: '{"needed": 1}' })).toBeNull();
+  expect(ingredientShortage({ ...refusal, hint: 'later_stock_below_zero' })).toBeNull();
+});
+
+it('names the deleted ingredient a past change would have to move (263)', () => {
+  const refusal = { code: '23514', message: 'Archived products cannot receive new stock operations.', details: '{"date": "2026-12-28", "ingredient_id": "s1"}', hint: 'ingredient_archived' };
+  expect(classifyStockWriteError(refusal)).toBe('ingredientArchived');
+  expect(archivedIngredientId(refusal)).toBe('s1');
+  expect(archivedIngredientId({ ...refusal, details: 'x' })).toBeNull();
+  expect(archivedIngredientId({ ...refusal, hint: null })).toBeNull();
+  // Any other archived product keeps the general message.
+  expect(classifyStockWriteError({ ...refusal, hint: null })).toBe('productUnavailable');
 });

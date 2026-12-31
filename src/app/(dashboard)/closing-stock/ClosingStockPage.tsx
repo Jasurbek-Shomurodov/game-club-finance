@@ -51,6 +51,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { BulkStockUpdateModal } from './BulkStockUpdateModal';
+import { ClosingStockIngredients } from './ClosingStockIngredients';
 import { ClosingStockGallery, ClosingStockGallerySkeleton, SOLD_OUT_PICTURE, preventNonSignedIntegerNumberInput, type ClosingStockGallerySection } from './ClosingStockGallery';
 import { ProductDetailsModal } from './ProductDetailsModal';
 import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
@@ -65,7 +66,8 @@ import { useBusinessToday } from '@/lib/useBusinessToday';
 import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
 import { summarizeStockRow, summarizeStockRows, sumStockUnitsLeft } from '@/lib/calculations/stock';
 import { DEFAULT_CLOSING_STOCK_VIEW, readClosingStockView, saveClosingStockView, type ClosingStockView } from '@/lib/closingStockView';
-import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
+import { deriveRecipeRows, unitsLeftToMake, type ClosingDayRecipes } from '@/lib/closingStockRecipes';
+import { archivedIngredientId, classifyStockWriteError, ingredientShortage, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import {
   applyBulkStockOrder,
   applyClosingStockDraft,
@@ -77,6 +79,7 @@ import {
   clearClosingStockDraft,
   closingStockRowsToSave,
   closingStockRowTotalsInput,
+  isIngredientRow,
   isReadOnlyClosingStockProduct,
   isSoldOutRow,
   isWholeNumberInput,
@@ -216,9 +219,11 @@ interface ClosingStockDayData {
   savedFingerprints: ReadonlyMap<string, string>;
   /** Owner only: who live charges put this day's shortages on (migration 215), null when none or unreadable. */
   chargedToStaff: { amount: number; names: string[] } | null;
+  /** The day's tech cards (263), where this member edits the day; null shows the saved figures as they are. */
+  recipes: ClosingDayRecipes | null;
 }
 
-const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null };
+const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null, recipes: null };
 
 /** `null` date means "follow the club's current business day". */
 interface DateSelection {
@@ -330,22 +335,24 @@ export default function ClosingStockPage() {
     ]);
     if (!day) throw new Error('Closing stock day failed to load');
 
-    const editableRows = buildEditableRows(
+    const recipes = (canUseDraft && day.recipes) || null;
+    const editableRows = deriveRecipeRows(buildEditableRows(
       day.products,
       day.counts,
       day.purchases,
       day.previousClosings,
       day.isCurrentDate,
-    );
-    const rows = canUseDraft && day.draftEligible ? applyBrowserDraft(
+    ), recipes);
+    const rows = canUseDraft && day.draftEligible ? deriveRecipeRows(applyBrowserDraft(
       date,
       selectedClubId,
       editableRows,
       businessDayStartHour,
       draftMode,
-    ) : editableRows;
+    ), recipes) : editableRows;
     return {
       rows,
+      recipes,
       hasSavedCounts: day.hasSavedCounts,
       draftApplied: changedClosingStockRows(rows, editableRows).length > 0,
       savedFingerprints: savedCountFingerprints(day.counts),
@@ -358,7 +365,7 @@ export default function ClosingStockPage() {
   }, [buildEditableRows, businessDayStartHour, currentRole, date, selectedClubId, today, usesSoldEntry, tRef]);
   const dayQuery = useClubQuery(loadDay, EMPTY_DAY);
   const { loading, refreshing, error: loadError, reload } = dayQuery;
-  const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff } = dayQuery.data;
+  const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff, recipes } = dayQuery.data;
 
   // Each landed load replaces the editable rows. Inputs are hidden while a
   // full load runs and disabled while a silent one runs, so no unsaved edit
@@ -368,7 +375,10 @@ export default function ClosingStockPage() {
     pendingEdits.current = null;
     if (pending && pending.clubId === selectedClubId && pending.date === date) {
       // Only the stale products take the saved values; every other edit stays.
-      const next = reapplyClosingStockEdits(dayQuery.data.rows, pending.edited, pending.loaded, pending.staleIds);
+      const next = deriveRecipeRows(
+        reapplyClosingStockEdits(dayQuery.data.rows, pending.edited, pending.loaded, pending.staleIds),
+        dayQuery.data.recipes,
+      );
       setRows(next);
       setDirty(changedClosingStockRows(next, dayQuery.data.rows).length > 0);
     } else {
@@ -436,7 +446,8 @@ export default function ClosingStockPage() {
   }
 
   function editRow(productId: string, transform: (row: RowData) => RowData) {
-    setRows((prev) => prev.map((row) => (row.product.id === productId ? transform(row) : row)));
+    // Every edit works the ingredients and the carded products' cost out again (263).
+    setRows((prev) => deriveRecipeRows(prev.map((row) => (row.product.id === productId ? transform(row) : row)), recipes));
     setDirty(true);
     if (invalidProductId === productId) setInvalidProductId(null);
   }
@@ -481,10 +492,16 @@ export default function ClosingStockPage() {
       .sort((a, b) => a.localeCompare(b));
   }, [rows]);
 
-  const filteredRows = useMemo(() => rows.filter((row) => (
+  // Ingredients (263) have a section of their own: nothing about them is entered.
+  const productRows = useMemo(() => rows.filter((row) => !isIngredientRow(row)), [rows]);
+  const ingredientRows = useMemo(() => rows.filter(isIngredientRow), [rows]);
+  const inView = useCallback((row: RowData) => (
     (!selectedCategory || productCategory(row.product.category) === selectedCategory)
     && matchesProductSearch(query, productSearchNames(row.product))
-  )), [query, rows, selectedCategory]);
+  ), [query, selectedCategory]);
+  const filteredRows = useMemo(() => productRows.filter(inView), [inView, productRows]);
+  const filteredIngredientRows = useMemo(() => ingredientRows.filter(inView), [inView, ingredientRows]);
+  const leftToMake = useMemo(() => unitsLeftToMake(rows, recipes), [recipes, rows]);
 
   const hasCategories = categoryOptions.length > 0;
   const [tableHeadRef, tableHeadHeight] = useElementHeight<HTMLTableSectionElement>();
@@ -492,10 +509,10 @@ export default function ClosingStockPage() {
   // while filtering.
   const rowNumberById = useMemo(() => {
     const ordered = hasCategories
-      ? groupByCategory(rows, (row) => row.product.category).flatMap((section) => section.items)
-      : rows;
+      ? groupByCategory(productRows, (row) => row.product.category).flatMap((section) => section.items)
+      : productRows;
     return new Map(ordered.map((row, index) => [row.product.id, index + 1]));
-  }, [rows, hasCategories]);
+  }, [productRows, hasCategories]);
 
   // With every category in view, the table reads as one section per category.
   const showSections = hasCategories && !selectedCategory;
@@ -530,10 +547,11 @@ export default function ClosingStockPage() {
     return { ...section, totals: summarizeStockRows(inputs), unitsLeft: sumStockUnitsLeft(inputs) };
   }), [filteredRows, hasCategories, purchaseCostsByProduct]);
 
-  const bulkRows = useMemo(() => rows.filter((row) => !isReadOnlyClosingStockProduct(row.product)), [rows]);
+  const writableRows = useMemo(() => rows.filter((row) => !isReadOnlyClosingStockProduct(row.product)), [rows]);
+  const bulkRows = useMemo(() => writableRows.filter((row) => !isIngredientRow(row)), [writableRows]);
   // Write-offs remove tracked stock. Anyone who saves the day's counts records
   // them; only owners reduce or remove one (migration 164).
-  const writeOffRows = useMemo(() => bulkRows.filter((row) => row.product.tracks_inventory !== false), [bulkRows]);
+  const writeOffRows = useMemo(() => writableRows.filter((row) => row.product.tracks_inventory !== false), [writableRows]);
   const canWriteOff = (isOwner || isAdmin) && canSave;
 
   // Promotions active on the selected date, so staff see what to give away.
@@ -603,12 +621,36 @@ export default function ClosingStockPage() {
       }),
       negative_available_stock: t('negativeAvailableStock', { product }),
       sold_quantity_mismatch: t('soldQuantityMismatch', { product }),
+      ingredient_below_zero: ingredientShortMessage(validationError.productId, validationError.neededStock, validationError.availableStock),
     };
     return validationMessages[validationError.code];
   }
 
+  /** What a product is counted in, in the app's language. */
+  function unitLabel(productId: string) {
+    return tc(`productUnits.${rows.find((row) => row.product.id === productId)?.product.unit ?? 'pcs'}`);
+  }
+
+  function ingredientShortMessage(ingredientId: string, needed: number, available: number) {
+    // A purchase can join only the open day; a past day's stock is put right with a correction.
+    return t(isHistoricalDate ? 'errorIngredientShortPast' : 'errorIngredientShort', {
+      ingredient: productNames([ingredientId]),
+      needed: formatNumber(needed),
+      available: formatNumber(available),
+      unit: unitLabel(ingredientId),
+    });
+  }
+
   function saveErrorMessage(saveError: StockWriteErrorLike) {
     switch (classifyStockWriteError(saveError)) {
+      case 'ingredientArchived': {
+        const ingredientId = archivedIngredientId(saveError);
+        return t('errorIngredientArchived', { ingredient: ingredientId ? productNames([ingredientId]) : t('unknownProduct') });
+      }
+      case 'ingredientShort': {
+        const short = ingredientShortage(saveError);
+        return short ? ingredientShortMessage(short.ingredientId, short.needed, short.available) : t('errorInvalid');
+      }
       case 'permission': return t('errorPermission');
       case 'adminPastDate': return t('errorAdminPastDate');
       case 'adjustmentOwnerOnly': return t('errorAdjustmentOwnerOnly');
@@ -637,6 +679,7 @@ export default function ClosingStockPage() {
 
     // Inactive and archived rows stay on screen but the save RPC rejects
     // them; it leaves their saved rows untouched when they are omitted.
+    const nextIngredients = nextRows.filter(isIngredientRow);
     nextRows = nextRows.filter((row) => !isReadOnlyClosingStockProduct(row.product));
     if (nextRows.length === 0) return { ok: false, message: tc('noData') };
     if (!selectedClubId) return { ok: false, message: tc('error') };
@@ -647,7 +690,7 @@ export default function ClosingStockPage() {
     // RPC recalculates later days for every product it receives. A day with no
     // saved counts is saved whole.
     if (hasSavedCounts) {
-      nextRows = closingStockRowsToSave(nextRows, dayQuery.data.rows, dayQuery.data.savedFingerprints);
+      nextRows = closingStockRowsToSave(nextRows, dayQuery.data.rows, dayQuery.data.savedFingerprints, recipes?.refreshIds);
       if (nextRows.length === 0) {
         setError('');
         setDirty(false);
@@ -656,7 +699,10 @@ export default function ClosingStockPage() {
       }
     }
 
-    const validationError = validateClosingStockRows(nextRows);
+    // An ingredient is worked out by the save itself, so its row may not be among those sent: check it here.
+    const usesIngredients = nextRows.some((row) => recipes?.book[row.product.id]);
+    const validationError = validateClosingStockRows(nextRows)
+      ?? (usesIngredients ? validateClosingStockRows(nextIngredients) : null);
     if (validationError) {
       setInvalidProductId(validationError.productId);
       return { ok: false, message: validationMessage(validationError) };
@@ -745,7 +791,7 @@ export default function ClosingStockPage() {
   ): Promise<string | null> {
     let nextRows: RowData[];
     try {
-      nextRows = applyBulkStockOrder(rows, items);
+      nextRows = deriveRecipeRows(applyBulkStockOrder(rows, items), recipes);
     } catch (bulkError) {
       if (bulkError instanceof BulkStockAvailabilityError) {
         return t('bulkInsufficientStock', {
@@ -782,6 +828,7 @@ export default function ClosingStockPage() {
         if (writeOffError.code === 'exceeds_stock') {
           return t('writeOffExceedsStock', {
             product: productNames([writeOff.productId]),
+            unit: unitLabel(writeOff.productId),
             available: formatNumber(writeOffError.availableQuantity),
           });
         }
@@ -817,7 +864,7 @@ export default function ClosingStockPage() {
       // clean and loaded, so this sends the defaults that loaded plus the write-off.
       if (isHistoricalDate && !hasSavedCounts) {
         const result = await persistStockCounts(
-          rows.map((candidate) => (candidate.product.id === writeOff.productId ? nextRow : candidate)),
+          deriveRecipeRows(rows.map((candidate) => (candidate.product.id === writeOff.productId ? nextRow : candidate)), recipes),
           successMessage,
         );
         if (result.ok) notify();
@@ -833,7 +880,7 @@ export default function ClosingStockPage() {
       if (err) {
         switch (classifyStockWriteError(err)) {
           case 'writeOffExceedsStock':
-            return t('writeOffExceedsStock', { product: productNames([writeOff.productId]), available: formatNumber(writeOffAvailableQuantity(err) ?? 0) });
+            return t('writeOffExceedsStock', { product: productNames([writeOff.productId]), unit: unitLabel(writeOff.productId), available: formatNumber(writeOffAvailableQuantity(err) ?? 0) });
           case 'writeOffHasAdjustment':
             return t('writeOffHasAdjustment', { product: productNames([writeOff.productId]) });
           default:
@@ -864,6 +911,7 @@ export default function ClosingStockPage() {
       productName: row.product.name,
       productCategory: row.product.category,
       productNames: productLanguageNames(row.product),
+      unit: row.product.unit,
       kind: writeOff.kind === 'correction' ? 'other' : writeOff.kind,
       note: writeOff.note,
       quantity: writeOff.quantity,
@@ -1074,6 +1122,9 @@ export default function ClosingStockPage() {
             </section>
           )}
 
+          {canSave && !loading && recipes !== null && recipes.refreshIds.length > 0 && (
+            <InlineAlert variant="info" size="sm">{t('recipesChanged', { products: productNames(recipes.refreshIds) })}</InlineAlert>
+          )}
           {error && <InlineAlert variant="danger">{error}</InlineAlert>}
           {staleProductIds.length > 0 && (
             <InlineAlert
@@ -1122,7 +1173,7 @@ export default function ClosingStockPage() {
                       onChange={setQuery}
                       placeholder={t('searchPlaceholder')}
                       count={filteredRows.length}
-                      total={rows.length}
+                      total={productRows.length}
                     />
                   </div>
                 )}
@@ -1185,6 +1236,7 @@ export default function ClosingStockPage() {
                 totalCount={filteredRows.length}
                 rowSummary={rowSummary}
                 rowStockValue={rowStockValue}
+                leftToMake={leftToMake}
                 promotions={promotions}
                 promotionsFailed={promotionsFailed}
                 date={date}
@@ -1333,7 +1385,9 @@ export default function ClosingStockPage() {
                             <p className="whitespace-nowrap font-medium tabular-nums text-gray-900">{formatUnitCurrency(row.product.cost_price)}</p>
                             <p className="mt-1 text-xs text-gray-500 max-sm:whitespace-nowrap">
                               {!tracksInventory
-                                ? t('notIncludedInStockValue')
+                                ? leftToMake.has(productId)
+                                  ? t('ingredientsFor', { count: formatNumber(leftToMake.get(productId) ?? 0) })
+                                  : t('notIncludedInStockValue')
                                 : `${t('valueLabel')} ${formatCurrency(rowStockValue(row))}`}
                             </p>
                           </td>
@@ -1471,6 +1525,16 @@ export default function ClosingStockPage() {
               </div>
             )}
           </Card>
+
+          {/* Only a club with ingredients has this section, so the page's skeleton does not hold its place. */}
+          {!loading && ingredientRows.length > 0 && (
+            <ClosingStockIngredients
+              rows={filteredIngredientRows}
+              busy={refreshing}
+              isOwner={isOwner}
+              onOpenProduct={setOpenedProductId}
+            />
+          )}
 
           {canSave && rows.length > 0 && !typingInField && (
             <div className="sticky bottom-[var(--bottom-nav,0px)] z-30 -mx-4 border-t border-gray-200 bg-surface/95 px-4 py-3 backdrop-blur sm:hidden">

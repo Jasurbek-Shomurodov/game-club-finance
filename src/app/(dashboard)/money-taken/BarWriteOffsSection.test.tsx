@@ -16,7 +16,7 @@ function render(charges: ShortageChargeTotals | null, writeOffs: StockWriteOffCo
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent">
-        <BarWriteOffsSection month={month} currentMonth="2026-12" summary={summarizeStockWriteOffs(writeOffs)} charges={charges} chargeCredit={chargeCredit} />
+        <BarWriteOffsSection month={month} currentMonth="2026-12" summary={summarizeStockWriteOffs(writeOffs, new Map([['sugar', 'g']]))} charges={charges} chargeCredit={chargeCredit} />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   );
@@ -37,6 +37,13 @@ describe('BarWriteOffsSection', () => {
     expect(html).toContain('68 000');
     // "All write-offs" still opens the month on Reports.
     expect(html).toContain('href="/reports?from=2026-12-01&amp;to=2026-12-31&amp;view=writeOffs"');
+  });
+
+  it('shows grams beside the pieces, and a reason that has only grams (263)', () => {
+    const sugar = (reason: string) => ({ date: '2026-12-10', product_id: 'sugar', adjustment_quantity: -200, adjustment_reason: reason, cost_price: 10, products: { name: 'Sugar' } });
+    const html = render(null, [rows[0], sugar('shortage'), { ...sugar('expired'), date: '2026-12-11' }]);
+    expect(html).toContain('· 10 pcs + 200 g<');
+    expect(html).toContain('· 200 g<');
   });
 
   it('opens a past month\'s charges on Reports, where Write-offs cannot go', () => {

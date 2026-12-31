@@ -399,6 +399,10 @@ describe('daily finance report image', () => {
     expect(svg).toContain('КОРРЕКТИРОВКИ · +4 шт.');
     expect(svg).toContain('Snickers — корректировка (в коробке)');
 
+    // An ingredient keeps its unit in its row, the list's total and the tile (263).
+    const measured = buildStockAdjustmentsReportSvg({ ...reportInput(), stockCorrections: [], stockWriteOffs: [...stockWriteOffs, { productName: 'Сахар', kind: 'shortage', note: '', unit: 'g', quantity: 200, cost: 2_000 }] });
+    for (const text of ['СПИСАНИЯ БАРА · 5 шт. + 200 г', '>200 г<', '>2 шт. + 200 г<']) expect(measured).toContain(text);
+
     expect(await renderStockAdjustmentsReportPng({ ...reportInput(), stockWriteOffs: [], stockCorrections: [] })).toBeNull();
     const png = await renderStockAdjustmentsReportPng({ ...reportInput(), stockWriteOffs, stockCorrections });
     expect((await sharp(png!).metadata()).format).toBe('png');

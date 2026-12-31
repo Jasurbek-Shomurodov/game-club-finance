@@ -1083,7 +1083,7 @@
     "bulkTitle": "Guruh buyurtmasi",
     "bulkDescription": "Mahsulot va miqdorlarni tanlang. Jami summa avtomatik hisoblanadi, saqlanganda sotilgan miqdor va yakuniy qoldiq darhol yangilanadi.",
     "bulkSearchPlaceholder": "Buyurtma uchun mahsulot qidirish...",
-    "bulkAvailable": "Mavjud: {count} dona",
+    "bulkAvailable": "Mavjud: {count} {unit}",
     "bulkMadeToOrder": "Buyurtma asosida",
     "bulkQuantityFor": "{product} miqdori",
     "bulkDecrease": "{product} miqdorini kamaytirish",
@@ -1147,7 +1147,7 @@
       "correction": "Tuzatish",
       "other": "Boshqa"
     },
-    "writeOffQuantity": "Miqdor (dona)",
+    "writeOffQuantity": "Miqdor ({unit})",
     "writeOffDecrease": "Hisobdan chiqarish miqdorini kamaytirish",
     "writeOffIncrease": "Hisobdan chiqarish miqdorini oshirish",
     "writeOffLoss": "Tannarx bo'yicha zarar:",
@@ -1162,10 +1162,10 @@
     "writeOffRemove": "Hisobdan chiqarishni o'chirish: {product}",
     "writeOffProductRequired": "Hisobdan chiqariladigan mahsulotni tanlang.",
     "writeOffQuantityRequired": "Nechta dona chiqarilishini kiriting.",
-    "writeOffExceedsStock": "{product}: qoldiqda faqat {available} dona bor.",
+    "writeOffExceedsStock": "{product}: qoldiqda faqat {available} {unit} bor.",
     "writeOffHasAdjustment": "{product} uchun shu kuni qoldiq tuzatishi bor, hisobdan chiqarib bo'lmaydi.",
     "writeOffSaveCountFirst": "Varaqda saqlanmagan qoldiqlar yoki qoralama bor. Avval qoldiqlarni saqlang, soʻng hisobdan chiqarishni yozing.",
-    "writeOffOwnerOnlyChange": "Bu mahsulot uchun {quantity} dona hisobdan chiqarish allaqachon yozilgan. Unga faqat shu sabab bilan qoʻshish mumkin; kamaytirish yoki oʻchirishni egasidan soʻrang.",
+    "writeOffOwnerOnlyChange": "Bu mahsulot uchun {quantity} {unit} hisobdan chiqarish allaqachon yozilgan. Unga faqat shu sabab bilan qoʻshish mumkin; kamaytirish yoki oʻchirishni egasidan soʻrang.",
     "writeOffSaved": "Hisobdan chiqarish saqlandi",
     "writeOffRemoved": "Hisobdan chiqarish o'chirildi",
     "writeOffCost": "Hisobdan chiqarilgan",
@@ -1180,7 +1180,20 @@
       "added": "Qo'shildi",
       "closing": "Qoldi",
       "sold": "Sotildi"
-    }
+    },
+    "errorIngredientShort": "Bu sotuvlar uchun {ingredient} yetmaydi: {needed} {unit} kerak, {available} {unit} qolgan. Kiritganlaringiz yoʻqolmasligi uchun sotilgan miqdorni boriga tushirib, saqlang. Keyin {ingredient} uchun xarid yoki tuzatish kiriting va qolgan sotuvlarni qoʻshing.",
+    "recipesChanged": "Bugungi qoldiqlar saqlangandan keyin texkarta yoki masalliq tannarxi oʻzgardi: {products}. Yangi raqamlar allaqachon koʻrsatilgan; yozib qoʻyish uchun saqlang.",
+    "ingredientsFor": "Masalliq yana {count} taga yetadi",
+    "ingredients": {
+      "title": "Masalliqlar",
+      "hint": "Buyurtma asosida tayyorlanadigan mahsulotlarning sotilgan va bepul berilgan sonidan hisoblanadi. Bu yerga hech narsa kiritilmaydi.",
+      "name": "Masalliq",
+      "used": "Sarflandi",
+      "noMatch": "Qidiruvga mos masalliq yoʻq.",
+      "badge": "Masalliq"
+    },
+    "errorIngredientShortPast": "Bu sotuvlar uchun {ingredient} yetmaydi: {needed} {unit} kerak, oʻsha kuni {available} {unit} qolgan. Kiritganlaringiz yoʻqolmasligi uchun sotilgan miqdorni boriga tushirib, saqlang. Keyin shu kunga {ingredient} uchun tuzatish kiriting («Hisobdan chiqarish») va qolgan sotuvlarni qoʻshing.",
+    "errorIngredientArchived": "{ingredient} oʻchirilgan, shuning uchun oʻsha kuni u ishlatilgan sotuvlarni endi oʻzgartirib boʻlmaydi."
   },
   "writeOffs": {
     "title": "Hisobdan chiqarish",
@@ -1293,7 +1306,7 @@
     "noTrackedProductsTitle": "Qoldigʻi hisoblanadigan mahsulot yoʻq",
     "noTrackedProductsBody": "Xaridni faqat qoldigʻi hisoblanadigan faol mahsulot uchun kiritish mumkin. Avval uni «Mahsulotlar» boʻlimida qoʻshing.",
     "goToProducts": "Mahsulotlarga oʻtish",
-    "deleteConfirmDetailed": "{date} sanadagi {product} xaridi ({quantity} dona) oʻchirilsinmi? Bu miqdor joriy qoldiqdan ayriladi.",
+    "deleteConfirmDetailed": "{date} sanadagi {product} xaridi ({quantity} {unit}) oʻchirilsinmi? Bu miqdor joriy qoldiqdan ayriladi.",
     "errorPermission": "Bu klub xaridlarini oʻzgartirishga ruxsatingiz yoʻq.",
     "errorFutureDate": "Xarid sanasi kelajakda boʻlishi mumkin emas.",
     "errorProductUnavailable": "Bu mahsulot endi xarid uchun faol emas. Sahifani yangilab, boshqa mahsulotni tanlang.",
@@ -1356,7 +1369,7 @@
     "suggestDesc": "Oxirgi {days} kunlik sotuv sur'ati bo'yicha bir haftalik zaxira. Formani to'ldirish uchun bosing.",
     "suggestLeft": "{count} ta qoldi",
     "suggestSold": "{days} kunda {count} ta sotildi",
-    "suggestBuy": "{count} dona olish",
+    "suggestBuy": "{count} {unit} olish",
     "suggestMore": "yana {count} ta mahsulot yetishmaydi",
     "suggestTotal": "Hammasi",
     "soldRecently": "{days} kunda sotildi",
@@ -1403,7 +1416,13 @@
       "showAll": "Hammasini ko‘rsatish ({count})",
       "showLess": "Yig‘ish",
       "summaryFailed": "Xarajat summasini yuklab bo‘lmadi. Ulanishni tekshirib, qayta urinib ko‘ring."
-    }
+    },
+    "suggestUsed": "{days} kunda {count} {unit} sarflandi",
+    "usedRecently": "{days} kunda sarflandi",
+    "perUnit": "bir {unit} uchun",
+    "totalPaid": "Jami toʻlangan",
+    "totalPaidHint": "Butun miqdor uchun; bir {unit} narxi shundan hisoblanadi.",
+    "unitCostWorkedOut": "bir {unit} uchun {cost} {currency}"
   },
   "products": {
     "emptyTitle": "Hali mahsulot yoʻq",
@@ -1412,7 +1431,7 @@
     "inactiveEditHint": "Bu mahsulot faol emas. Uni yana mavjud qilish uchun «Faol» belgisini qoʻyib, saqlang.",
     "saveNoRows": "Mahsulot yangilanmadi. Ehtimol, u oʻchirilgan yoki sizda ruxsat yoʻq. Sahifani yangilab, qayta urinib koʻring.",
     "salePriceRequired": "Faol mahsulot uchun noldan katta sotuv narxini kiriting.",
-    "deleteConfirmWithStock": "Bu mahsulot oʻchirilsinmi? Qolgan {count} dona hisobdan chiqariladi va joriy qoldiq 0 boʻladi. Saqlangan savdolar, xaridlar, qoldiqlar, hisobotlar va tahlillar saqlanadi.",
+    "deleteConfirmWithStock": "Bu mahsulot oʻchirilsinmi? Qolgan {amount} hisobdan chiqariladi va joriy qoldiq 0 boʻladi. Saqlangan savdolar, xaridlar, qoldiqlar, hisobotlar va tahlillar saqlanadi.",
     "saveFailed": "Mahsulotni saqlab boʻlmadi. Internet aloqasini tekshirib, qayta urinib koʻring.",
     "title": "Mahsulotlar",
     "addProduct": "Mahsulot qo'shish",
@@ -1490,7 +1509,43 @@
       "unreadable": "Faylni rasm sifatida ochib bo'lmadi. Boshqa rasm tanlang.",
       "tooLarge": "Rasm juda katta. Boshqasini tanlang.",
       "failed": "Rasm saqlanmadi. Qayta urinib ko'ring."
-    }
+    },
+    "ingredient": "Masalliq",
+    "ingredientHelp": "Oddiy mahsulot kabi xarid qilinadi va hisoblanadi, lekin sotilmaydi: uni texkartalar sarflaydi. Sotish narxi yoʻq.",
+    "ingredientLocked": "Mahsulot qoʻshilganda belgilanadi, keyin oʻzgartirib boʻlmaydi.",
+    "ingredientNoSalePrice": "Masalliqning sotish narxi yoʻq.",
+    "ingredientInRecipe": "Bu masalliq texkartada bor. Avval uni texkartadan olib tashlang.",
+    "ingredientMigrationRequired": "Masalliqlar va texkartalar bu bazada hali mavjud emas. Avval oxirgi migratsiyani qoʻllang.",
+    "unit": "Oʻlchov birligi",
+    "unitNames": {
+      "pcs": "Dona",
+      "g": "Gramm",
+      "ml": "Millilitr"
+    },
+    "usedAmount": "{amount} sarflandi",
+    "usedColumn": "{days} kunda sarflangan",
+    "recipe": {
+      "title": "Texkarta",
+      "hint": "Bitta mahsulotga nima ketishi. Kunlik sotuv saqlanganda bular qoldiqdan ayriladi va tannarx hisoblanadi.",
+      "ingredient": "Masalliq",
+      "amount": "Miqdor",
+      "choose": "Masalliqni tanlang",
+      "add": "Masalliq qoʻshish",
+      "remove": "Olib tashlash: {name}",
+      "cost": "Bittasining tannarxi",
+      "costFromCard": "Texkarta boʻyicha hisoblanadi.",
+      "enough": "Qoldiq {count} taga yetadi.",
+      "empty": "Texkarta yoʻq: tannarx yuqoridagi maydondan olinadi.",
+      "noIngredients": "Hali masalliq yoʻq. Avval «Masalliq» belgisi bilan mahsulot qoʻshing.",
+      "ownerOnly": "Texkartani faqat egasi oʻzgartira oladi.",
+      "loadFailed": "Texkartani yuklab boʻlmadi, shuning uchun hozir oʻzgartirib boʻlmaydi.",
+      "incomplete": "Har bir qatorda masalliqni tanlang va noldan katta butun miqdor kiriting.",
+      "duplicate": "Har bir masalliq texkartada bir marta boʻlishi mumkin.",
+      "saveFailed": "Mahsulot saqlandi, texkarta esa saqlanmadi. Qayta saqlab koʻring."
+    },
+    "ingredientUsedToday": "Bu masalliq bugungi saqlangan sotuvlarda ishlatilgan, shuning uchun uni bugun oʻchirib yoki nofaol qilib boʻlmaydi. Buni ertaga qiling.",
+    "costFromPurchases": "Xaridlar boʻyicha hisoblanadi: xarid kiritib, jami toʻlangan summani yozing.",
+    "stockFromPurchases": "Birinchi xarid bilan paydo boʻladi."
   },
   "promotions": {
     "title": "Aksiyalar",
@@ -2354,7 +2409,12 @@
       "dialogButton": "Izoh yozish"
     },
     "incomeAlreadySpent": "Bu daromad allaqachon sarflangan, almashtirilgan yoki yig‘ilgan: uni kamaytirsangiz yoki o‘chirsangiz, to‘lov usuli minusga tushadi. Avval keyingi xarajat, almashtirish yoki pul yig‘ishlarni bekor qiling.",
-    "incomeAlreadyCollected": "Bu pul {date} kuni allaqachon yig‘ilgan. Egasi o‘sha kunni «Hisobotlar»da qayta ochishi (yoki yig‘ishni «Yig‘ilgan» sahifasida bekor qilishi) mumkin, so‘ng o‘zgartiring va kunni yana yoping."
+    "incomeAlreadyCollected": "Bu pul {date} kuni allaqachon yig‘ilgan. Egasi o‘sha kunni «Hisobotlar»da qayta ochishi (yoki yig‘ishni «Yig‘ilgan» sahifasida bekor qilishi) mumkin, so‘ng o‘zgartiring va kunni yana yoping.",
+    "productUnits": {
+      "pcs": "dona",
+      "g": "g",
+      "ml": "ml"
+    }
   },
   "salaries": {
     "addEmployee": "Yangi xodim",
@@ -2596,9 +2656,9 @@
       "basis_sale": "Sotuv narxi",
       "basis_cost": "Tannarx",
       "covers": "Qamrab oladi",
-      "coversValue": "{units} dona, {products} ta mahsulot",
+      "coversValue": "{units}, {products} ta mahsulot",
       "days": "Hisobdan chiqarilgan kunlar",
-      "lineValue": "{units} dona · {amount}",
+      "lineValue": "{units} · {amount}",
       "moreLines": "yana {count} ta mahsulot",
       "openWriteOffs": "O‘sha kunning hisobdan chiqarishlarini ochish",
       "loadError": "Bu kamomad nimalardan iboratligini yuklab bo‘lmadi."

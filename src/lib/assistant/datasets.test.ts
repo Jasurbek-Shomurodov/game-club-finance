@@ -123,6 +123,10 @@ describe('stockTable', () => {
       ['Cola', 'low', 5],
       ['Water', 'ok', 10],
     ]);
+    // Amounts say what they are counted in: an ingredient may be in grams (263).
+    expect(table.columns.map((column) => column.key)).toContain('unit');
+    expect(table.rows.map((row) => row.unit)).toEqual(['pcs', 'pcs', 'pcs']);
+    expect(stockTable([{ name: 'Sugar', category: null, sale_price: 0, current_stock: 500, low_stock_threshold: 100, unit: 'g' }]).rows[0]).toMatchObject({ currentStock: 500, unit: 'g' });
   });
 });
 

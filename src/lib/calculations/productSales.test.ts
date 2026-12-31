@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProductSalesSummary, buildPurchaseSuggestions, buildRestockList, salesPeriodStart, sumProductSalesRows } from './productSales';
+import { buildProductSalesSummary, buildPurchaseSuggestions, buildRestockList, salesPeriodStart, sumProductSalesRows, withIngredientUse } from './productSales';
 
 const products = [
   { id: 'cola', current_stock: 20, tracks_inventory: true },
@@ -176,5 +176,28 @@ describe('buildPurchaseSuggestions', () => {
   it('suggests nothing without sales to size an order from', () => {
     expect(buildPurchaseSuggestions(shelf, null)).toEqual({ items: [], more: 0, totalCost: 0 });
     expect(buildPurchaseSuggestions(shelf, buildProductSalesSummary(shelf, []))).toEqual({ items: [], more: 0, totalCost: 0 });
+  });
+});
+
+describe('an ingredient\'s pace (263)', () => {
+  const shelf = [
+    { id: 'sugar', name: 'Sugar', current_stock: 200, tracks_inventory: true, low_stock_threshold: null, cost_price: 10 },
+    { id: 'cola', name: 'Cola', current_stock: 100, tracks_inventory: true, low_stock_threshold: null, cost_price: 6_000 },
+  ];
+  const rows = [
+    { product_id: 'sugar', sold_quantity: 0, bar_income: 0, bar_cost: 0, days_counted: 10 },
+    { product_id: 'cola', sold_quantity: 10, bar_income: 100_000, bar_cost: 60_000, days_counted: 10 },
+  ];
+
+  it('is what tech cards used of it, and stays out of the units sold', () => {
+    const summary = buildProductSalesSummary(shelf, withIngredientUse(rows, new Map([['sugar', 800]])));
+    expect(summary.byProduct.get('sugar')).toMatchObject({ sold: 0, used: 800, perDay: 80, daysLeft: 2 });
+    expect(summary.sold).toBe(10);
+    expect(summary.byProduct.get('cola')).not.toHaveProperty('used');
+    expect(buildPurchaseSuggestions(shelf, summary).items).toEqual([expect.objectContaining({ id: 'sugar', used: 800, shortfall: 360, cost: 3_600 })]);
+  });
+
+  it('changes nothing for a club without ingredients', () => {
+    expect(withIngredientUse(rows, new Map())).toBe(rows);
   });
 });

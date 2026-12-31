@@ -1,3 +1,6 @@
+import type { ProductUnit } from '@/types';
+import { measuredIn } from './units';
+
 export interface StockCountInput {
   previousStock: number;
   addedToday: number;
@@ -6,6 +9,8 @@ export interface StockCountInput {
   adjustmentReason?: string | null;
   /** Units given away free under a promotion; they leave stock unsold. */
   giveawayQuantity?: number;
+  /** What the day's sales used of an ingredient by tech card (263); it is charged on the products that used it. */
+  recipeUsedQuantity?: number;
   closingStock: number;
   salePrice: number;
   costPrice: number;
@@ -93,9 +98,10 @@ export function validateStockAvailability(
   closingStock: number,
   adjustmentQuantity = 0,
   giveawayQuantity = 0,
+  recipeUsedQuantity = 0,
 ): StockAvailability {
   const availableStock = calculateAvailableStock(previousStock, addedToday, adjustmentQuantity);
-  const excessClosingStock = Math.max(0, closingStock + normalizeGiveawayQuantity(giveawayQuantity) - availableStock);
+  const excessClosingStock = Math.max(0, closingStock + normalizeGiveawayQuantity(giveawayQuantity) + recipeUsedQuantity - availableStock);
 
   return {
     availableStock,
@@ -110,9 +116,10 @@ export function calculateSoldQuantity(
   closingStock: number,
   adjustmentQuantity = 0,
   giveawayQuantity = 0,
+  recipeUsedQuantity = 0,
 ): number {
   return Math.max(0, calculateAvailableStock(previousStock, addedToday, adjustmentQuantity)
-    - normalizeGiveawayQuantity(giveawayQuantity) - closingStock);
+    - normalizeGiveawayQuantity(giveawayQuantity) - recipeUsedQuantity - closingStock);
 }
 
 export function calculateClosingStockFromSold(
@@ -175,6 +182,7 @@ export function calculateStockCountSummary(input: StockCountInput): StockCountRe
     input.closingStock,
     input.adjustmentQuantity,
     input.giveawayQuantity,
+    input.recipeUsedQuantity,
   );
   return calculateDirectSalesSummary(
     soldQuantity,
@@ -209,6 +217,25 @@ export function calculateClosingStockDefaults(input: ClosingStockDefaultsInput):
     addedToday,
     closingStock: currentStock,
   };
+}
+
+/** Significant digits a JavaScript number carries without changing them. */
+const EXACT_DIGITS = 15;
+
+/**
+ * What one unit costs when `quantity` of them were bought for `totalPaid`
+ * whole UZS: exact where the division ends (1 000 g for 12 500 is 12.5 a
+ * gram), otherwise cut, never rounded up, after ten decimals. So quantity x
+ * cost is what was paid to far less than a sum, and never above it: the bar
+ * till is checked to the last fraction (255), and one holding exactly what was
+ * paid must be able to pay it. The same total and quantity always give the
+ * same number, which a retried purchase is recognised by (119).
+ */
+export function unitCostOfTotal(totalPaid: number, quantity: number): number {
+  if (!(quantity > 0) || !(totalPaid > 0)) return 0;
+  const wholeDigits = String(Math.trunc(totalPaid / quantity)).length;
+  const scale = BigInt(10) ** BigInt(Math.max(0, Math.min(10, EXACT_DIGITS - wholeDigits)));
+  return Number((BigInt(Math.trunc(totalPaid)) * scale) / BigInt(Math.trunc(quantity))) / Number(scale);
 }
 
 export interface DatedStockClosing {
@@ -251,6 +278,28 @@ export function calculateStockOpeningBalances(
   return balances;
 }
 
+/**
+ * What there was of an ingredient (263) at the start of `date`, a past day
+ * before its first count: worked back from the first later count, or from live
+ * stock with no count at all, less what was bought since. Null when a count
+ * before `date` already gives its opening. Mirrors
+ * `ingredient_opening_before_counts`.
+ */
+export function ingredientOpeningBeforeCounts({ date, currentStock, firstCount, purchases }: {
+  date: string;
+  currentStock: number;
+  /** The ingredient's very first count, if it has one. */
+  firstCount: { date: string; previous_stock: number } | undefined;
+  /** Its purchases from `date` on. */
+  purchases: ReadonlyArray<{ date: string; quantity: number }>;
+}): number | null {
+  if (firstCount && firstCount.date < date) return null;
+  const bought = purchases.reduce((sum, purchase) => (
+    purchase.date >= date && (!firstCount || purchase.date < firstCount.date) ? sum + Number(purchase.quantity) : sum
+  ), 0);
+  return Math.max(0, Number(firstCount ? firstCount.previous_stock : currentStock) - bought);
+}
+
 /** Threshold used when a product has no explicit low-stock threshold. */
 export const LOW_STOCK_DEFAULT = 5;
 
@@ -279,12 +328,16 @@ export interface LowStockProductInput {
   tracks_inventory?: boolean | null;
   is_active?: boolean | null;
   is_deleted?: boolean | null;
+  /** What an ingredient is counted in (263). */
+  unit?: string | null;
 }
 
 export interface LowStockProduct {
   name: string;
   currentStock: number;
   threshold: number;
+  /** What both are counted in; absent means pieces (263). */
+  unit?: ProductUnit;
   level: Exclude<StockLevel, 'ok'>;
 }
 
@@ -298,7 +351,7 @@ export function listLowStockProducts(products: LowStockProductInput[]): LowStock
     .map((product) => {
       const currentStock = Number(product.current_stock ?? 0) || 0;
       const threshold = resolveLowStockThreshold(product.low_stock_threshold === null ? null : Number(product.low_stock_threshold));
-      return { name: product.name, currentStock, threshold, level: stockLevel(currentStock, threshold) };
+      return { name: product.name, currentStock, threshold, ...measuredIn(product.unit), level: stockLevel(currentStock, threshold) };
     })
     .filter((product): product is LowStockProduct => product.level !== 'ok')
     .sort((a, b) => a.currentStock - b.currentStock || a.name.localeCompare(b.name, 'ru'));
@@ -311,6 +364,10 @@ export interface StockTotalsRowInput {
   adjustmentQuantity?: number;
   adjustmentReason?: string | null;
   giveawayQuantity?: number;
+  /** What the day's sales used of an ingredient by tech card (263). */
+  recipeUsedQuantity?: number;
+  /** False for stock counted in grams or millilitres: its amounts have no place in a total of pieces. */
+  countedInPieces?: boolean;
   closingStock: number;
   /** Direct sold quantity; used only for made-to-order products. */
   soldQuantity: number;
@@ -371,6 +428,7 @@ export function summarizeStockRow(row: StockTotalsRowInput): StockRowSummary {
       adjustmentQuantity: row.adjustmentQuantity,
       adjustmentReason: row.adjustmentReason,
       giveawayQuantity: row.giveawayQuantity,
+      recipeUsedQuantity: row.recipeUsedQuantity,
       closingStock: row.closingStock,
       salePrice: row.salePrice,
       costPrice: row.costPrice,
@@ -387,7 +445,8 @@ export function summarizeStockRow(row: StockTotalsRowInput): StockRowSummary {
 
 /**
  * Closing-stock totals. Made-to-order products contribute sales but no stock
- * quantities, stock value or purchase cost.
+ * quantities, stock value or purchase cost. `previous` and `added` are pieces:
+ * ingredients in grams or millilitres add only their value and cost.
  */
 export function summarizeStockRows(rows: StockTotalsRowInput[]): StockTotals {
   return rows.reduce<StockTotals>(
@@ -402,8 +461,10 @@ export function summarizeStockRows(rows: StockTotalsRowInput[]): StockTotals {
       acc.profit += summary.barProfit;
       if (row.tracksInventory) {
         acc.stockValue += row.closingStock * row.costPrice;
-        acc.previous += row.previousStock;
-        acc.added += row.addedToday;
+        if (row.countedInPieces !== false) {
+          acc.previous += row.previousStock;
+          acc.added += row.addedToday;
+        }
         acc.purchaseCost += row.purchaseCost ?? 0;
       }
       return acc;

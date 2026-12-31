@@ -6,6 +6,7 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { ButtonLink, EmptyState, HeadingSkeleton, IconChip, SectionHeading, Skeleton, SkeletonCard, StatTile } from '@/components/PresentationFoundation';
 import { monthShortageChargeTotals, type ShortageChargeTotals } from '@/lib/calculations/shortageCharges';
 import type { ShortageChargeLedger } from '@/lib/supabase/shortageCharges';
+import { amountsByUnit } from '@/lib/calculations/units';
 import { reportsHref, writeOffsHref } from '@/lib/detailLinks';
 import { capitalizeFirst, formatCurrency, formatNumber, formatYearMonth } from '@/lib/formatters';
 import type { StockWriteOffSummary } from '@/lib/stockWriteOffs';
@@ -61,7 +62,12 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
   const { locale } = useAppLocale();
   const monthWriteOffsHref = reportsHref(monthRange(month), { view: 'writeOffs' });
   const chargesHref = month === currentMonth ? writeOffsHref() : monthWriteOffsHref;
-  const kinds = (['shortage', 'expired'] as const).filter((kind) => summary.byKind[kind].quantity > 0);
+  const kinds = (['shortage', 'expired'] as const).flatMap((kind) => {
+    const entries = summary.entries.filter((entry) => entry.kind === kind);
+    // Grams and millilitres of ingredients (263) stand beside the pieces, never in them.
+    const amount = amountsByUnit(entries).map(({ quantity, unit }) => `${formatNumber(quantity)} ${unit === 'pcs' ? tcs('pcs') : tc(`productUnits.${unit}`)}`).join(' + ');
+    return entries.length > 0 ? [{ kind, amount }] : [];
+  });
 
   return (
     <>
@@ -97,12 +103,12 @@ export function BarWriteOffsSection({ month, currentMonth, summary, charges = nu
               <span className="ml-1 text-xs font-medium text-gray-500">{tc('currency')}</span>
             </dd>
           </div>
-          {kinds.map((kind) => (
+          {kinds.map(({ kind, amount }) => (
             <div key={kind}>
               <dt className="text-xs text-gray-500">{tcs(`writeOffKinds.${kind}`)}</dt>
               <dd className="mt-0.5 whitespace-nowrap font-semibold tabular-nums text-gray-900">
                 {formatCurrency(summary.byKind[kind].cost)}
-                <span className="ml-1 text-xs font-normal text-gray-500">· {formatNumber(summary.byKind[kind].quantity)} {tcs('pcs')}</span>
+                <span className="ml-1 text-xs font-normal text-gray-500">· {amount}</span>
               </dd>
             </div>
           ))}

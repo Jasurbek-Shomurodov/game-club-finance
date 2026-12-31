@@ -6,6 +6,8 @@ import {
   SHORTAGE_CHARGE_MAX_PEOPLE as MAX_SHARES,
   outstandingDebtSplit,
 } from '@/lib/calculations/shortageCharges';
+import { measuredIn } from '@/lib/calculations/units';
+import { fetchIngredientUnits, NO_INGREDIENTS } from '@/lib/repositories/recipes';
 import { fetchShortageChargeNoticeRows, shortageChargeErrorCode, type ShortageChargeErrorCode } from '@/lib/supabase/shortageCharges';
 import { createClient } from '@/lib/supabase/server';
 import { actorName } from '@/lib/telegram/actorName';
@@ -128,7 +130,12 @@ async function announce(
   const chatId = staff ?? targetChatId(clubId);
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!chatId || !botToken) return;
-  const [by, branch] = await Promise.all([actorName(supabase, user), staff ? branchLabel(clubId, '[telegram/shortage-charge]') : null]);
+  const [by, branch, ingredients] = await Promise.all([
+    actorName(supabase, user),
+    staff ? branchLabel(clubId, '[telegram/shortage-charge]') : null,
+    // What an ingredient is counted in (263); a failed read leaves pieces, as for any other product.
+    fetchIngredientUnits(supabase, clubId).catch(() => NO_INGREDIENTS),
+  ]);
   for (const charge of charges) {
     try {
       const [{ data: employee }, lines, debts] = await fetchShortageChargeNoticeRows(supabase, clubId, charge.chargeId, charge.employeeId);
@@ -144,7 +151,7 @@ async function announce(
           branch,
           amount: charge.amount,
           basis,
-          units: Math.round(chargeLines.reduce((sum, line) => sum + (Number(line.units) || 0), 0) * 1000) / 1000,
+          units: chargeLines.map((line) => ({ quantity: Number(line.units) || 0, ...measuredIn(ingredients.get(String(line.product_id))) })),
           products: new Set(chargeLines.map((line) => line.product_id)).size,
           from: dates[0] ?? '',
           to: dates[dates.length - 1] ?? '',

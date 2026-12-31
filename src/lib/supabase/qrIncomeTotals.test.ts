@@ -97,7 +97,9 @@ it('every function 243 and 244 replaced keeps its signature, security, settings,
     'get_finance_report_snapshot', 'get_migration_health', 'get_money_report_snapshot', 'get_owner_profit_snapshot', 'get_salary_profit_snapshot',
     'method_daily_balances', 'owner_payment_method_earned_for_month', 'owner_source_earned_for_month', 'payment_day_count_fits',
     'payment_day_counted_end', 'payment_day_limit', 'payments_bot_link_group', 'queue_payment_day_message',
-  ]);
+    // 263: ingredients and tech cards.
+    'charge_stock_shortage', 'record_stock_write_off', 'save_closing_stock_counts', 'validate_daily_stock_count_integrity',
+  ].sort());
   for (const [name, { kept }] of old) expect([name, now.get(name)?.kept]).toEqual([name, kept]);
 });
 

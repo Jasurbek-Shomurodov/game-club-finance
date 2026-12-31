@@ -211,7 +211,7 @@ export function BulkStockUpdateModal({ open, rows, saving, onClose, onSave }: Bu
                         <Badge variant="purple" size="sm">{t('bulkMadeToOrder')}</Badge>
                       ) : (
                         <span className={isOutOfStock ? 'font-semibold text-danger-600' : ''}>
-                          {t('bulkAvailable', { count: formatNumber(available) })}
+                          {t('bulkAvailable', { count: formatNumber(available), unit: t('pcs') })}
                         </span>
                       )}
                     </div>

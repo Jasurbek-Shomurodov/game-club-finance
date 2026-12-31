@@ -8,13 +8,15 @@ import { StockAdjustmentsLedger } from './StockAdjustmentsLedger';
 
 const query = vi.hoisted(() => ({ data: [] as unknown[], loading: false, error: false }));
 const charges = vi.hoisted(() => ({ data: { supported: false, rows: [] as unknown[], recovered: {} as Record<string, number> }, loading: false, error: false }));
+const units = vi.hoisted(() => ({ data: new Map<string, 'pcs' | 'g' | 'ml'>() }));
 const uploads = vi.hoisted(() => ({ items: {} as Record<string, string> }));
 vi.mock('@/lib/productImageOverrides', () => ({ useProductImageOverrides: () => ({ items: uploads.items, canUpload: false }) }));
-// The ledger's data comes from two club queries: the counts (an array) and, for the
-// owner on Write-offs, the shortage charges (215); a static render reads them from here.
+// The ledger's data comes from three club queries: the counts (an array), the ingredients'
+// units (a map, 263) and, for the owner on Write-offs, the shortage charges (215); a static
+// render reads them from here.
 vi.mock('@/lib/useClubQuery', () => ({
   useClubQuery: (load: unknown, initial: unknown) => ({
-    ...(Array.isArray(initial) ? query : load ? charges : { data: initial, loading: false, error: false }),
+    ...(Array.isArray(initial) ? query : initial instanceof Map ? { data: units.data, loading: false, error: false } : load ? charges : { data: initial, loading: false, error: false }),
     refreshing: false, reload: async () => undefined, setData: () => undefined,
   }),
 }));
@@ -49,6 +51,26 @@ describe('StockAdjustmentsLedger', () => {
   beforeEach(() => {
     Object.assign(query, { data: rows, loading: false, error: false });
     Object.assign(charges, { data: { supported: false, rows: [], recovered: {} }, loading: false, error: false });
+  });
+
+  it('gives an ingredient its own unit, keeps grams out of the pieces, and still offers its reason (WO-R44)', () => {
+    query.data = [
+      { date: '2026-11-12', product_id: 'sugar', adjustment_quantity: -200, adjustment_reason: 'shortage', cost_price: 10, sale_price: 0, products: { name: 'Sugar' } },
+      { ...rows[2] },
+    ];
+    units.data = new Map([['sugar', 'g']]);
+    try {
+      const staff = render(false);
+      const { headers, cells } = table(staff);
+      const quantity = headers.indexOf('Quantity');
+      expect(cells.map((row) => row[quantity])).toEqual(['−3 pcs', '−200 g']);
+      expect(staff).toContain('Shortage · 1');
+      expect(staff).not.toContain('203 pcs');
+      // The loss itself is whole: 200 x 10 + 3 x 4 000.
+      expect(render(true)).toContain('14 000');
+    } finally {
+      units.data = new Map();
+    }
   });
 
   it('shows the owner what was written off and what was found, at cost', () => {

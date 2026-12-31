@@ -38,6 +38,8 @@ import { cleanQuantityInput, formatCurrency, formatCurrencyInput, formatDateOnly
 import { productDisplayName } from '@/lib/productNames';
 import { fetchActiveProductsOrdered } from '@/lib/supabase/products';
 import { fetchPromotions } from '@/lib/supabase/promotions';
+import { withRecipeCosts } from '@/lib/calculations/recipes';
+import { fetchRecipeBook } from '@/lib/repositories/recipes';
 import {
   buildPromotionPayload,
   isArchivedProductWriteError,
@@ -100,7 +102,10 @@ export default function PromotionsPage() {
       fetchActiveProductsOrdered(supabase, selectedClubId),
     ]);
     if (promotionsRes.error || productsRes.error) throw new Error('Promotions load failed');
-    return { promotions: promotionsRes.data ?? [], products: productsRes.data ?? [] };
+    const catalog = productsRes.data ?? [];
+    // A product with a tech card costs what its ingredients cost now; an ingredient is never given away (263).
+    const recipes = catalog.some((product) => product.is_ingredient) ? await fetchRecipeBook(supabase, selectedClubId) : {};
+    return { promotions: promotionsRes.data ?? [], products: withRecipeCosts(catalog, recipes).filter((product) => !product.is_ingredient) };
   }, [selectedClubId]);
   const query = useClubQuery(loadPromotions, EMPTY_PROMOTIONS);
   const { promotions, products } = query.data;

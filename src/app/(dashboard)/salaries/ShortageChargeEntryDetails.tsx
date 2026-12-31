@@ -4,11 +4,13 @@ import { useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { ButtonLink, DetailList, InlineAlert, Skeleton, SkeletonStatus } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
+import { amountsByUnit } from '@/lib/calculations/units';
 import { writeOffsDayHref } from '@/lib/detailLinks';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
 import { createClient } from '@/lib/supabase/client';
 import { fetchShortageChargeOfEntry, type ShortageChargeOfEntry } from '@/lib/supabase/shortageCharges';
 import { useClubQuery } from '@/lib/useClubQuery';
+import type { ProductUnit } from '@/types';
 import { useSalaryText } from './shared';
 
 /** Lines listed in the sheet; a charge of a hundred products says how many more there are. */
@@ -22,6 +24,7 @@ const SHOWN_LINES = 5;
  */
 export function ShortageChargeEntryDetails({ clubId, salaryEntryId }: { clubId: string; salaryEntryId: string }) {
   const t = useTranslations('salaries');
+  const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const { currency } = useSalaryText();
   const load = useCallback(() => fetchShortageChargeOfEntry(createClient(), clubId, salaryEntryId), [clubId, salaryEntryId]);
@@ -40,7 +43,9 @@ export function ShortageChargeEntryDetails({ clubId, salaryEntryId }: { clubId: 
 
   const dates = charge.lines.map((line) => line.date).sort();
   const lastDay = dates[dates.length - 1];
-  const units = charge.lines.reduce((sum, line) => sum + line.units, 0);
+  // Pieces, grams and millilitres apart (263): they do not add up to one number.
+  const amountText = (quantity: number, unit: ProductUnit = 'pcs') => `${formatNumber(quantity)} ${tc(`productUnits.${unit}`)}`;
+  const units = amountsByUnit(charge.lines.map((line) => ({ quantity: line.units, unit: line.unit }))).map(({ quantity, unit }) => amountText(quantity, unit)).join(' + ');
   const products = new Set(charge.lines.map((line) => line.productId)).size;
   const largest = [...charge.lines].sort((a, b) => b.amount - a.amount).slice(0, SHOWN_LINES);
   const more = charge.lines.length - largest.length;
@@ -51,7 +56,7 @@ export function ShortageChargeEntryDetails({ clubId, salaryEntryId }: { clubId: 
       <DetailList
         items={[
           { label: t('shortageCharge.basis'), value: t(`shortageCharge.basis_${charge.basis}`) },
-          { label: t('shortageCharge.covers'), value: t('shortageCharge.coversValue', { units: formatNumber(Math.round(units * 1000) / 1000), products }) },
+          { label: t('shortageCharge.covers'), value: t('shortageCharge.coversValue', { units, products }) },
           { label: t('shortageCharge.days'), value: period },
         ]}
       />
@@ -60,7 +65,7 @@ export function ShortageChargeEntryDetails({ clubId, salaryEntryId }: { clubId: 
           ...largest.map((line) => ({
             key: `${line.date}:${line.productId}`,
             label: line.productName || '—',
-            value: t('shortageCharge.lineValue', { units: formatNumber(line.units), amount: currency(line.amount) }),
+            value: t('shortageCharge.lineValue', { units: amountText(line.units, line.unit), amount: currency(line.amount) }),
           })),
           more > 0 ? { key: 'more', label: t('shortageCharge.moreLines', { count: more }), value: '' } : null,
         ]}

@@ -15,7 +15,7 @@ track inventory or be made to order:
 - Soft-deleted products are inactive and must have `current_stock = 0`, while
   their historical ledger rows remain unchanged. The open day's closing sheet
   leaves a deleted product out unless today's saved count recorded a sale,
-  giveaway or write-off (`loadOpenDay`); past dates still show their snapshot.
+  giveaway, write-off or tech card use (`loadOpenDay`); past dates still show their snapshot.
   Stock value built from saved counts (a past month on the dashboard and its
   last-month comparison, a Telegram report about a past month or an earlier
   day than the last closed one; the running month is live stock, decision D3,
@@ -180,6 +180,57 @@ quantity.
 Deleting a promotion clears `promotion_id` on saved giveaways. Counts of an
 archived product accept no writes, so such a delete is refused; the page says so
 (`isArchivedProductWriteError`) and the owner turns the promotion off instead.
+
+## Ingredients and tech cards (migration 263)
+
+An **ingredient** is a tracked product with `products.is_ingredient`: bought,
+counted and written off like any other, in `products.unit` (`pcs`, `g`, `ml`),
+never sold, given away or put in a promotion, with no sale price. Both columns
+are fixed once the product exists. A **tech card** (`product_recipe_items`, saved
+whole by the owner through `set_product_recipe`) lists what one unit of a
+made-to-order product takes of each ingredient; cards do not nest.
+
+```text
+used(ingredient, day) = sum over products of amount per unit x (sold + giveaway)
+closing(ingredient)   = previous + added + adjustment - used    -- sold 0, income 0
+bar_cost(ingredient)  = writeoff_cost - charge_credit
+cost_price(product)   = sum(amount per unit x ingredient average cost)
+```
+
+What was used is thus charged once, on the product. `save_closing_stock_counts`
+saves the products first, then every ingredient they use, sent or not; of an
+ingredient it takes only the adjustment from the client. The amounts a count was
+worked out with stay in `daily_recipe_usage`: the open day (and a day's first
+count) takes the current card and costs, a saved past day keeps its own, and one
+saved before the card existed used nothing. `daily_stock_counts.recipe_used_quantity`
+holds what the day used. Ingredients follow the sold-entry chain in every club.
+More use than there is is refused (`ingredient_below_zero`).
+
+A card set or changed during the day applies to all of that day's sales, those
+saved before the change included: the next save of the open day takes the new
+ingredients for every unit sold and gives the old ones back. This is on purpose,
+as the day is still open. It is also why an ingredient that today's saved counts
+used (more than 0 of) cannot be deleted or made inactive until the next business day
+(`ingredient_used_today`), and one in a live card not at all
+(`ingredient_in_recipe`). A past day that used an ingredient deleted since can be
+saved again only while its use stays the same (`ingredient_archived`).
+
+A past day before an ingredient's first count opens with what there was then
+(`ingredient_opening_before_counts`), so its catalog stock is not lost in the later
+days; other products open such a day from their receipts alone.
+
+Ingredients in grams or millilitres are bought by the total paid. The unit cost is
+`unitCostOfTotal`: exact where the division ends, otherwise cut after ten decimals
+and never rounded up, because the bar till is checked to the last fraction (255).
+Their stock and cost are never typed on Products.
+
+`src/lib/calculations/recipes.ts` has the formulas, `src/lib/closingStockRecipes.ts`
+applies them to the sheet so it shows what the save stores, and
+`src/lib/repositories/recipes.ts` reads them (nothing on a database before 263).
+`get_bar_product_sales` still returns an ingredient's row, with nothing sold and its
+write-off as cost, so the period's profit equals the Dashboard's; its pace comes from
+`fetchIngredientUse`. Never add grams to pieces: totals of units skip
+`g` and `ml`, or give each unit apart (`amountsByUnit`).
 
 ## Write-offs (kamomad / eskirgan)
 

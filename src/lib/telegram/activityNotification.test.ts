@@ -569,3 +569,25 @@ describe('buildActivityNotice', () => {
     expect(text(log('new_debts', 'insert', null, { amount: 1000, person_name: 'X', date: '2026-11-24' }, { by: null }))[0]).toMatch(/\nСистема$/);
   });
 });
+
+describe('an ingredient in grams (263)', () => {
+  const measured: ActivityLookups = { ...lookups, products: new Map([['sugar', 'Сахар']]), units: new Map([['sugar', 'g']]) };
+  const told = (...rows: ActivityAuditRow[]) => buildActivityNotices(rows, measured).map((notice) => notice.text.replace(/\u00a0/g, ' '))[0];
+  const bought = { id: 'pu9', product_id: 'sugar', quantity: 1000, cost_price: 12.5, payment_method: 'cash', date: '2026-11-24', comment: null };
+  const count = { id: 'c9', product_id: 'sugar', date: '2026-11-23', closing_stock: 760, sold_quantity: 0, added_today: 0, adjustment_quantity: 0, adjustment_reason: null };
+
+  it('is bought, corrected and counted in grams', () => {
+    expect(told(log('stock_purchases', 'insert', null, bought))).toContain('📦 Закупка бара: 12 500 UZS\nСахар · 1 000 г × 12,5 UZS');
+    expect(told(log('stock_purchases', 'update', bought, { ...bought, quantity: 900, cost_price: 13 }))).toMatch(/Количество: 1 000 г → 900 г\nЦена за г: 12,5 UZS → 13 UZS/);
+    const corrected = told(log('daily_stock_counts', 'update', count, { ...count, closing_stock: 790, adjustment_quantity: 30, adjustment_reason: 'correction' }));
+    expect(corrected).toContain('Остаток: 760 г → 790 г');
+    expect(corrected).toContain('Корректировка: — → +30 г (больше ожидаемого)');
+    expect(corrected).not.toContain('Продано');
+  });
+
+  it('is added as an ingredient, with no sale price told', () => {
+    const added = told(log('products', 'insert', null, { ...product, name: 'Сахар', sale_price: 0, cost_price: 0, is_ingredient: true, unit: 'g' }));
+    expect(added).toContain('ингредиент');
+    expect(added).not.toContain('продажа');
+  });
+});

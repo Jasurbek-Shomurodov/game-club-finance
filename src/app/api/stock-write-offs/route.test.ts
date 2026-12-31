@@ -18,11 +18,13 @@ const PRODUCT = '40c05af5-5a59-45ae-a891-19a18228a721';
 const RECORDED_AT = '2026-12-12T10:00:00.123+00:00';
 const SAVED = { adjustment_quantity: -3, adjustment_reason: 'expired', adjustment_recorded_at: RECORDED_AT, cost_price: 5000, products: { name: 'Cola' } };
 
-function mockSupabase({ user = { id: 'u1' } as unknown, role = 'owner', count = SAVED as Record<string, unknown> | null } = {}) {
+function mockSupabase({ user = { id: 'u1' } as unknown, role = 'owner', count = SAVED as Record<string, unknown> | null, ingredients = [] as unknown[] } = {}) {
   const from = vi.fn((table: string) => {
     const builder: Record<string, unknown> = {};
     builder.select = () => builder;
     builder.eq = () => builder;
+    builder.order = () => builder;
+    builder.range = () => Promise.resolve({ data: ingredients, error: null });
     builder.maybeSingle = () => Promise.resolve(table === 'club_memberships'
       ? { data: role ? { role, feature_access: null } : null, error: null }
       : { data: count, error: null });
@@ -54,6 +56,12 @@ describe('POST /api/stock-write-offs', () => {
     mockSupabase({ count: null });
     expect((await post(request)).status).toBe(404);
     expect(mocks.sendClubNotice).not.toHaveBeenCalled();
+  });
+
+  it('announces an ingredient in what it is counted in (263)', async () => {
+    mockSupabase({ ingredients: [{ id: PRODUCT, unit: 'g' }] });
+    await post(request);
+    expect(mocks.sendClubNotice).toHaveBeenCalledWith(CLUB, expect.stringContaining('3 г'), expect.anything());
   });
 
   it('announces a saved write-off from the saved count', async () => {

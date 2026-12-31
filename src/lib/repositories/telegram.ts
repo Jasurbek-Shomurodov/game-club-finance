@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingDatabaseColumn } from '@/lib/supabase/errors';
 
 /**
  * Reads only the Telegram side makes (docs/plans/unified-repositories-use-cases.md,
@@ -56,6 +57,10 @@ export async function fetchActivityLookupRows(
   clubId: string,
   ids: string[],
 ): Promise<{ data: Array<Record<string, unknown>> | null; error: { message: string } | null }> {
-  const { data, error } = await db.from(table).select(ACTIVITY_LOOKUP_COLUMNS[table]).eq('club_id', clubId).in('id', ids);
+  const read = (columns: string) => db.from(table).select(columns).eq('club_id', clubId).in('id', ids);
+  let result = await read(`${ACTIVITY_LOOKUP_COLUMNS[table]}${table === 'products' ? ', unit' : ''}`);
+  // Before 263 every product is in pieces.
+  if (table === 'products' && isMissingDatabaseColumn(result.error, 'unit')) result = await read(ACTIVITY_LOOKUP_COLUMNS.products);
+  const { data, error } = result;
   return { data: data as unknown as Array<Record<string, unknown>> | null, error };
 }

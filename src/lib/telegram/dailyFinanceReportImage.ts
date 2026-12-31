@@ -13,6 +13,7 @@ import type { MoneyWhereabouts } from '../calculations/collectedMoney';
 import { QR_MONEY_METHOD, type ShownMethod } from '../calculations/qrMoney';
 import { wholePercents } from '../calculations/wholePercents';
 import { chargeDeductionNote, hasStockAdjustments, reportMoneyCheckText, runningDailyAverage, type DailyFinanceCollectedMoney, type DailyFinanceDayLine, type DailyFinanceMonthForecast, type DailyFinanceMonthMoney, stockCorrectionItemLabel, stockWriteOffItemLabel, type DailyFinanceIncomePoint, type DailyFinancePromoGiveaway, type DailyFinanceReportInput, type DailyFinanceShortageCharges, type DailyFinanceStockCorrection, type DailyFinanceStockWriteOff } from './dailyFinanceReport';
+import { units, unitTotals } from './messageParts';
 import { drawableReportSvg, REPORT_FONT_DIRECTORY, REPORT_FONT_FILES } from './reportFontConfig';
 
 export const WIDTH = 1600;
@@ -641,7 +642,7 @@ function lowStockSection(items: LowStockProduct[], y: number): { svg: string; he
     const color = out ? RED : ORANGE;
     const value = out
       ? 'нет в наличии'
-      : `${lowStockQuantity(item.currentStock)} шт. · порог ${lowStockQuantity(item.threshold)}`;
+      : `${units(item.currentStock, item.unit)} · порог ${lowStockQuantity(item.threshold)}`;
     return `<circle cx="${x + 7}" cy="${rowY - 7}" r="6" fill="${color}"/>
     <text x="${x + 26}" y="${rowY}" font-size="20" fill="${TEXT}">${escapeXml(truncate(item.name, 28))}</text>
     <text x="${x + columnWidth}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${color}">${escapeXml(value)}</text>`;
@@ -695,7 +696,7 @@ const PROMO_ROW_HEIGHT = 40;
 function promoGiveawaySection(items: DailyFinancePromoGiveaway[], y: number): { svg: string; height: number } {
   const visible = items.slice(0, PROMO_MAX_ITEMS);
   const hidden = items.length - visible.length;
-  const units = items.reduce((sum, item) => sum + item.quantity, 0);
+  const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
   const height = 96 + visible.length * PROMO_ROW_HEIGHT + (hidden > 0 ? 36 : 0) + 16;
   const x = PAGE_X + 28;
@@ -705,7 +706,7 @@ function promoGiveawaySection(items: DailyFinancePromoGiveaway[], y: number): { 
     const label = item.promotionName ? `${item.productName} — ${item.promotionName}` : item.productName;
     return `<circle cx="${x + 7}" cy="${rowY - 7}" r="6" fill="${PURPLE}"/>
     <text x="${x + 26}" y="${rowY}" font-size="20" fill="${TEXT}">${escapeXml(truncate(label, 60))}</text>
-    <text x="${right - 220}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${PURPLE}">${escapeXml(lowStockQuantity(item.quantity))} шт.</text>
+    <text x="${right - 220}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${PURPLE}">${escapeXml(units(item.quantity))}</text>
     <text x="${right}" y="${rowY}" text-anchor="end" font-size="18" fill="${MUTED}">${escapeXml(money(item.cost))}</text>`;
   }).join('\n    ');
   const more = hidden > 0
@@ -716,7 +717,7 @@ function promoGiveawaySection(items: DailyFinancePromoGiveaway[], y: number): { 
     height,
     svg: `${card(PAGE_X, y, PAGE_WIDTH, height, '#241F3A', '#312952')}
     ${iconBadge(PAGE_X + 46, y + 44, 18, PURPLE, GLYPH_GIFT)}
-    <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">БОНУСЫ ПО АКЦИЯМ · ${escapeXml(lowStockQuantity(units))} шт.</text>
+    <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">БОНУСЫ ПО АКЦИЯМ · ${escapeXml(units(count))}</text>
     <text x="${right}" y="${y + 51}" text-anchor="end" font-size="16" fill="${MUTED}">себестоимость ${escapeXml(money(cost))} · не считается продажей</text>
     ${itemsSvg}
     ${more}`,
@@ -738,7 +739,6 @@ const ADJUSTMENT_MAX_ITEMS = 30;
 function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, charges?: DailyFinanceShortageCharges, deducted?: number): { svg: string; height: number } {
   const visible = items.slice(0, ADJUSTMENT_MAX_ITEMS);
   const hidden = items.length - visible.length;
-  const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const cost = items.reduce((sum, item) => sum + item.cost, 0);
   const charged = charges?.names.length ? charges : null;
   const deduction = charged ? chargeDeductionNote(charged.amount, deducted) : null;
@@ -750,7 +750,7 @@ function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, cha
     const rowY = y + 100 + index * PROMO_ROW_HEIGHT;
     return `<circle cx="${x + 7}" cy="${rowY - 7}" r="6" fill="${RED}"/>
     <text x="${x + 26}" y="${rowY}" font-size="20" fill="${TEXT}">${escapeXml(truncate(stockWriteOffItemLabel(item), 60))}</text>
-    <text x="${right - 220}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${RED}">${escapeXml(lowStockQuantity(item.quantity))} шт.</text>
+    <text x="${right - 220}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${RED}">${escapeXml(units(item.quantity, item.unit))}</text>
     <text x="${right}" y="${rowY}" text-anchor="end" font-size="18" fill="${MUTED}">${escapeXml(money(item.cost))}</text>`;
   }).join('\n    ');
   const more = hidden > 0
@@ -767,7 +767,7 @@ function stockWriteOffSection(items: DailyFinanceStockWriteOff[], y: number, cha
     height,
     svg: `${card(PAGE_X, y, PAGE_WIDTH, height, '#321E1C', '#4A2925')}
     ${iconBadge(PAGE_X + 46, y + 44, 18, RED, GLYPH_TRASH)}
-    <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">СПИСАНИЯ БАРА · ${escapeXml(lowStockQuantity(units))} шт.</text>
+    <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">СПИСАНИЯ БАРА · ${escapeXml(unitTotals(items))}</text>
     <text x="${right}" y="${y + 51}" text-anchor="end" font-size="16" fill="${MUTED}">убыток ${escapeXml(money(cost))} · вычтен из прибыли бара</text>
     ${itemsSvg}
     ${more}
@@ -781,7 +781,6 @@ const GLYPH_PLUS = '<circle cx="0" cy="0" r="14"/><line x1="0" y1="-7" x2="0" y2
 function stockCorrectionSection(items: DailyFinanceStockCorrection[], y: number): { svg: string; height: number } {
   const visible = items.slice(0, ADJUSTMENT_MAX_ITEMS);
   const hidden = items.length - visible.length;
-  const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const value = items.reduce((sum, item) => sum + item.value, 0);
   const height = 96 + visible.length * PROMO_ROW_HEIGHT + (hidden > 0 ? 36 : 0) + 16;
   const x = PAGE_X + 28;
@@ -790,7 +789,7 @@ function stockCorrectionSection(items: DailyFinanceStockCorrection[], y: number)
     const rowY = y + 100 + index * PROMO_ROW_HEIGHT;
     return `<circle cx="${x + 7}" cy="${rowY - 7}" r="6" fill="${GREEN}"/>
     <text x="${x + 26}" y="${rowY}" font-size="20" fill="${TEXT}">${escapeXml(truncate(stockCorrectionItemLabel(item), 60))}</text>
-    <text x="${right - 220}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${GREEN}">+${escapeXml(lowStockQuantity(item.quantity))} шт.</text>
+    <text x="${right - 220}" y="${rowY}" text-anchor="end" font-size="20" font-weight="700" fill="${GREEN}">+${escapeXml(units(item.quantity, item.unit))}</text>
     <text x="${right}" y="${rowY}" text-anchor="end" font-size="18" fill="${MUTED}">${escapeXml(money(item.value))}</text>`;
   }).join('\n    ');
   const more = hidden > 0
@@ -801,7 +800,7 @@ function stockCorrectionSection(items: DailyFinanceStockCorrection[], y: number)
     height,
     svg: `${card(PAGE_X, y, PAGE_WIDTH, height, '#142A20', '#1C4030')}
     ${iconBadge(PAGE_X + 46, y + 44, 18, GREEN, GLYPH_PLUS)}
-    <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">КОРРЕКТИРОВКИ · +${escapeXml(lowStockQuantity(units))} шт.</text>
+    <text x="${PAGE_X + 76}" y="${y + 51}" font-size="20" font-weight="800" fill="${INK}">КОРРЕКТИРОВКИ · +${escapeXml(unitTotals(items))}</text>
     <text x="${right}" y="${y + 51}" text-anchor="end" font-size="16" fill="${MUTED}">больше ожидаемого · по себестоимости ${escapeXml(money(value))} · прибыль не меняется</text>
     ${itemsSvg}
     ${more}`,
@@ -824,12 +823,12 @@ function adjustmentTile(x: number, y: number, width: number, label: string, colo
 export function buildStockAdjustmentsReportSvg(input: DailyFinanceReportInput): string {
   const writeOffs = input.stockWriteOffs ?? [];
   const corrections = input.stockCorrections ?? [];
-  const totals = (kind: DailyFinanceStockWriteOff['kind']) => writeOffs
-    .filter((item) => item.kind === kind)
-    .reduce((sum, item) => ({ quantity: sum.quantity + item.quantity, cost: sum.cost + item.cost }), { quantity: 0, cost: 0 });
+  const totals = (kind: DailyFinanceStockWriteOff['kind']) => {
+    const items = writeOffs.filter((item) => item.kind === kind);
+    return { amount: unitTotals(items), cost: items.reduce((sum, item) => sum + item.cost, 0) };
+  };
   const shortage = totals('shortage');
   const expired = totals('expired');
-  const correctionUnits = corrections.reduce((sum, item) => sum + item.quantity, 0);
   const correctionValue = corrections.reduce((sum, item) => sum + item.value, 0);
   const loss = shortage.cost + expired.cost;
 
@@ -855,9 +854,9 @@ export function buildStockAdjustmentsReportSvg(input: DailyFinanceReportInput): 
     <text x="${WIDTH - PAGE_X}" y="${headerY + 50}" text-anchor="end" font-size="18" fill="${MUTED}">Убыток бара</text>
     ${moneyText(WIDTH - PAGE_X, headerY + 88, loss, 30, loss > 0 ? RED : MUTED, 'end')}
 
-    ${adjustmentTile(tileX(0), tilesY, tileWidth, 'НЕДОСТАЧА', RED, '#321E1C', '#4A2925', GLYPH_ALERT, `${lowStockQuantity(shortage.quantity)} шт.`, shortage.cost)}
-    ${adjustmentTile(tileX(1), tilesY, tileWidth, 'ПРОСРОЧКА', AMBER, '#2D2518', '#403420', GLYPH_TRASH, `${lowStockQuantity(expired.quantity)} шт.`, expired.cost)}
-    ${adjustmentTile(tileX(2), tilesY, tileWidth, 'КОРРЕКТИРОВКА', GREEN, '#142A20', '#1C4030', GLYPH_PLUS, `+${lowStockQuantity(correctionUnits)} шт.`, correctionValue)}
+    ${adjustmentTile(tileX(0), tilesY, tileWidth, 'НЕДОСТАЧА', RED, '#321E1C', '#4A2925', GLYPH_ALERT, shortage.amount, shortage.cost)}
+    ${adjustmentTile(tileX(1), tilesY, tileWidth, 'ПРОСРОЧКА', AMBER, '#2D2518', '#403420', GLYPH_TRASH, expired.amount, expired.cost)}
+    ${adjustmentTile(tileX(2), tilesY, tileWidth, 'КОРРЕКТИРОВКА', GREEN, '#142A20', '#1C4030', GLYPH_PLUS, `+${unitTotals(corrections)}`, correctionValue)}
 
     ${writeOffList?.svg ?? ''}
     ${correctionList?.svg ?? ''}

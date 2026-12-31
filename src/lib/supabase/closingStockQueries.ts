@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Product } from '@/types';
 import type { ClosingStockExistingCount, ClosingStockPurchaseQuantity, ClosingStockSavedValues } from '../closingStock';
+import { buildClosingDayRecipes, type ClosingDayRecipes } from '../closingStockRecipes';
 import { productLanguageNames } from '../productNames';
+import { fetchIngredientOpenings, fetchRecipeBook, fetchSavedRecipeBook } from '../repositories/recipes';
 import { isMissingDatabaseColumn } from './errors';
 import { fetchActiveProductsOrdered, isMissingSortOrder, withProductNameColumns } from './products';
 import { fetchStockOpeningBalances, fetchStockPurchasesForDate } from './stockOpeningBalances';
@@ -9,7 +11,7 @@ import { fetchStockOpeningBalances, fetchStockPurchasesForDate } from './stockOp
 type SavedProductRelation = Pick<
   Product,
   'id' | 'club_id' | 'name' | 'name_uz' | 'name_ru' | 'name_en' | 'category' | 'current_stock' | 'tracks_inventory' | 'low_stock_threshold'
-  | 'sort_order' | 'is_active' | 'is_deleted' | 'created_at' | 'updated_at'
+  | 'sort_order' | 'is_active' | 'is_deleted' | 'created_at' | 'updated_at' | 'is_ingredient' | 'unit'
 >;
 
 interface SavedStockCountRow {
@@ -25,6 +27,7 @@ interface SavedStockCountRow {
   giveaway_quantity?: number | null;
   promotion_id?: string | null;
   charge_credit?: number | null;
+  recipe_used_quantity?: number | null;
   products?: SavedProductRelation | SavedProductRelation[] | null;
 }
 
@@ -33,6 +36,9 @@ const SAVED_COUNT_COLUMNS = 'product_id,previous_stock,added_today,adjustment_qu
 const GIVEAWAY_COLUMNS = 'giveaway_quantity,promotion_id';
 // Migration 228: what shortages charged to staff took off the row's bar cost.
 const CHARGE_CREDIT_COLUMN = 'charge_credit';
+// Migration 263: ingredients, and what the day's sales used of them.
+const RECIPE_COUNT_COLUMN = 'recipe_used_quantity';
+const RECIPE_PRODUCT_COLUMNS = ['is_ingredient', 'unit'] as const;
 const SAVED_PRODUCT_COLUMNS = 'id,club_id,name,category,current_stock,tracks_inventory,low_stock_threshold,is_active,is_deleted,created_at,updated_at';
 
 /** Everything the closing-stock page needs to build its editable rows for one date. */
@@ -46,6 +52,8 @@ export interface ClosingStockDayData {
   hasSavedCounts: boolean;
   /** A browser draft may be applied (nothing saved for this date yet). */
   draftEligible: boolean;
+  /** The day's tech cards (263); absent for a club without ingredients. */
+  recipes?: ClosingDayRecipes;
 }
 
 export type ClosingStockDayResult =
@@ -75,6 +83,7 @@ function productFromSavedCount(count: SavedStockCountRow, clubId: string, unknow
     cost_price: Number(count.cost_price ?? 0),
     current_stock: relation?.current_stock ?? Number(count.closing_stock ?? 0),
     tracks_inventory: relation?.tracks_inventory ?? true,
+    ...(relation?.is_ingredient ? { is_ingredient: true, unit: relation.unit } : {}),
     low_stock_threshold: relation?.low_stock_threshold ?? null,
     sort_order: relation?.sort_order ?? null,
     is_active: relation?.is_active ?? false,
@@ -91,9 +100,9 @@ function productFromSavedCount(count: SavedStockCountRow, clubId: string, unknow
  * without the names.
  */
 async function fetchSavedCountsWithProducts(supabase: SupabaseClient, clubId: string, date: string) {
-  const read = async (nameColumns: string, withCredit: boolean) => {
-    const credit = withCredit ? `,${CHARGE_CREDIT_COLUMN}` : '';
-    const columns = `${SAVED_PRODUCT_COLUMNS}${nameColumns}`;
+  const read = async (nameColumns: string, withCredit: boolean, withRecipes: boolean) => {
+    const credit = `${withCredit ? `,${CHARGE_CREDIT_COLUMN}` : ''}${withRecipes ? `,${RECIPE_COUNT_COLUMN}` : ''}`;
+    const columns = `${SAVED_PRODUCT_COLUMNS}${nameColumns}${withRecipes ? `,${RECIPE_PRODUCT_COLUMNS.join(',')}` : ''}`;
     const query = (productColumns: string, countColumns = `${SAVED_COUNT_COLUMNS},${GIVEAWAY_COLUMNS}`) => supabase
       .from('daily_stock_counts')
       .select(`${countColumns}${credit},products(${productColumns})`)
@@ -111,14 +120,39 @@ async function fetchSavedCountsWithProducts(supabase: SupabaseClient, clubId: st
     return result;
   };
   return withProductNameColumns(async (nameColumns) => {
-    // Before migration 228 there is no charge credit: read the same columns without it.
-    const result = await read(nameColumns, true);
-    return isMissingDatabaseColumn(result.error, CHARGE_CREDIT_COLUMN) ? read(nameColumns, false) : result;
+    // Before migration 263 there are no ingredients, before 228 no charge credit: read the same columns without them.
+    let result = await read(nameColumns, true, true);
+    const hasRecipes = ![RECIPE_COUNT_COLUMN, ...RECIPE_PRODUCT_COLUMNS].some((column) => isMissingDatabaseColumn(result.error, column));
+    if (!hasRecipes) result = await read(nameColumns, true, false);
+    return isMissingDatabaseColumn(result.error, CHARGE_CREDIT_COLUMN) ? read(nameColumns, false, false) : result;
   });
 }
 
 function isMissingGiveawayColumns(error: { message?: string } | null): boolean {
   return error?.message?.includes('giveaway_quantity') ?? false;
+}
+
+/** The loaded day with its tech cards; a club without ingredients reads nothing more. */
+async function withDayRecipes(
+  supabase: SupabaseClient,
+  { clubId, date }: LoadClosingStockDayInput,
+  day: Omit<ClosingStockDayData, 'recipes'>,
+): Promise<ClosingStockDayResult> {
+  if (!day.products.some((product) => product.is_ingredient)) return { data: day, error: null };
+  try {
+    const firstCounted = !day.isCurrentDate && !day.hasSavedCounts;
+    const [cards, saved, openings] = await Promise.all([
+      // A saved past day keeps the amounts it was saved with, whatever the cards say now.
+      day.isCurrentDate || !day.hasSavedCounts ? fetchRecipeBook(supabase, clubId) : {},
+      day.hasSavedCounts ? fetchSavedRecipeBook(supabase, clubId, date) : {},
+      firstCounted ? fetchIngredientOpenings(supabase, clubId, date, day.products) : {},
+    ]);
+    if (firstCounted) day = { ...day, previousClosings: { ...day.previousClosings, ...openings } };
+    return { data: { ...day, recipes: buildClosingDayRecipes({ ...day, cards, saved }) }, error: null };
+  } catch (error) {
+    // Without the cards the sheet would show other figures than a save records.
+    return { data: null, error: error as { message?: string } };
+  }
 }
 
 /**
@@ -127,8 +161,9 @@ function isMissingGiveawayColumns(error: { message?: string } | null): boolean {
  */
 async function loadHistoricalDay(
   supabase: SupabaseClient,
-  { clubId, date, today, isOwner, unknownProductName }: LoadClosingStockDayInput,
+  input: LoadClosingStockDayInput,
 ): Promise<ClosingStockDayResult> {
+  const { clubId, date, today, isOwner, unknownProductName } = input;
   // Purchases are needed whether or not counts were saved: read them alongside.
   const [saved, purchasesRes] = await Promise.all([
     fetchSavedCountsWithProducts(supabase, clubId, date),
@@ -145,40 +180,35 @@ async function loadHistoricalDay(
     ]);
     const error = productsRes.error ?? openingsRes.error;
     if (error) return { data: null, error };
-    return {
-      data: {
-        products: productsRes.data ?? [],
-        counts: [],
-        purchases: purchasesRes.data ?? [],
-        previousClosings: openingsRes.data ?? {},
-        isCurrentDate: false,
-        hasSavedCounts: false,
-        draftEligible: true,
-      },
-      error: null,
-    };
+    return withDayRecipes(supabase, input, {
+      products: productsRes.data ?? [],
+      counts: [],
+      purchases: purchasesRes.data ?? [],
+      previousClosings: openingsRes.data ?? {},
+      isCurrentDate: false,
+      hasSavedCounts: false,
+      draftEligible: true,
+    });
   }
 
-  return {
-    data: {
-      products: savedCounts.map((count) => productFromSavedCount(count, clubId, unknownProductName)),
-      counts: savedCounts,
-      purchases: purchasesRes.data ?? [],
-      previousClosings: {},
-      isCurrentDate: false,
-      hasSavedCounts: savedCounts.length > 0,
-      draftEligible: false,
-    },
-    error: null,
-  };
+  return withDayRecipes(supabase, input, {
+    products: savedCounts.map((count) => productFromSavedCount(count, clubId, unknownProductName)),
+    counts: savedCounts,
+    purchases: purchasesRes.data ?? [],
+    previousClosings: {},
+    isCurrentDate: false,
+    hasSavedCounts: savedCounts.length > 0,
+    draftEligible: false,
+  });
 }
 
-/** A saved count that moved units or money: a sale, a giveaway or a write-off. */
+/** A saved count that moved units or money: a sale, a giveaway, a write-off, or an ingredient's use by tech cards (263). */
 function hasRecordedActivity(count: ClosingStockExistingCount | undefined): boolean {
   if (!count) return false;
   return Number(count.sold_quantity ?? 0) !== 0
     || Number(count.giveaway_quantity ?? 0) !== 0
-    || Number(count.adjustment_quantity ?? 0) !== 0;
+    || Number(count.adjustment_quantity ?? 0) !== 0
+    || Number(count.recipe_used_quantity ?? 0) !== 0;
 }
 
 /**
@@ -189,8 +219,9 @@ function hasRecordedActivity(count: ClosingStockExistingCount | undefined): bool
  */
 async function loadOpenDay(
   supabase: SupabaseClient,
-  { clubId, date, today }: LoadClosingStockDayInput,
+  input: LoadClosingStockDayInput,
 ): Promise<ClosingStockDayResult> {
+  const { clubId, date, today } = input;
   const [productsRes, countsRes, purchasesRes, openingsRes] = await Promise.all([
     fetchActiveProductsOrdered(supabase, clubId),
     supabase.from('daily_stock_counts').select('*').eq('club_id', clubId).eq('date', date)
@@ -216,18 +247,15 @@ async function loadOpenDay(
     );
   }
 
-  return {
-    data: {
-      products: [...activeProducts, ...savedProducts],
-      counts,
-      purchases: purchasesRes.data ?? [],
-      previousClosings: openingsRes.data ?? {},
-      isCurrentDate: date === today,
-      hasSavedCounts: counts.length > 0,
-      draftEligible: counts.length === 0,
-    },
-    error: null,
-  };
+  return withDayRecipes(supabase, input, {
+    products: [...activeProducts, ...savedProducts],
+    counts,
+    purchases: purchasesRes.data ?? [],
+    previousClosings: openingsRes.data ?? {},
+    isCurrentDate: date === today,
+    hasSavedCounts: counts.length > 0,
+    draftEligible: counts.length === 0,
+  });
 }
 
 const SAVED_VALUE_COLUMNS = 'product_id,closing_stock,sold_quantity,adjustment_quantity,adjustment_reason';

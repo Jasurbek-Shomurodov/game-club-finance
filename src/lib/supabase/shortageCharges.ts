@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from './pagination';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
+import { measuredIn } from '@/lib/calculations/units';
+import type { ProductUnit } from '@/types';
 import { rateInForce, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
 import { recoveredByCharge, shortageChargesOfDay, shortageSalaryRows, type ShortageChargeBasis, type ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
 
@@ -261,7 +263,8 @@ export async function fetchShortageChargePeople(
 export interface ShortageChargeOfEntry {
   basis: ShortageChargeBasis;
   amount: number;
-  lines: { date: string; productId: string; productName: string; units: number; unitPrice: number; amount: number }[];
+  /** `unit`: what an ingredient's units are counted in (263); absent means pieces. */
+  lines: { date: string; productId: string; productName: string; unit?: ProductUnit; units: number; unitPrice: number; amount: number }[];
 }
 
 /**
@@ -282,17 +285,23 @@ export async function fetchShortageChargeOfEntry(db: SupabaseClient, clubId: str
   );
   if (lines.error) throw lines.error;
   const productIds = [...new Set((lines.data ?? []).map((line) => line.product_id))];
-  const products = productIds.length === 0 ? { data: [] as { id: string; name: string }[], error: null }
-    : await db.from('products').select('id,name').eq('club_id', clubId).in('id', productIds);
+  type ChargedProduct = { id: string; name: string; unit?: string | null };
+  const readProducts = async (columns: string) => (
+    await db.from('products').select(columns).eq('club_id', clubId).in('id', productIds)
+  ) as unknown as { data: ChargedProduct[] | null; error: { code?: string; message?: string } | null };
+  let products = productIds.length === 0 ? { data: [], error: null } : await readProducts('id,name,unit');
+  // Before 263 every product is in pieces.
+  if (isMissingDatabaseColumn(products.error, 'unit')) products = await readProducts('id,name');
   if (products.error) throw products.error;
-  const names = new Map((products.data ?? []).map((product: { id: string; name: string }) => [product.id, product.name]));
+  const byId = new Map((products.data ?? []).map((product) => [product.id, product]));
   return {
     basis: charge.basis === 'cost' ? 'cost' : 'sale',
     amount: Number(charge.amount) || 0,
     lines: (lines.data ?? []).map((line) => ({
       date: String(line.stock_date).slice(0, 10),
       productId: line.product_id,
-      productName: names.get(line.product_id) ?? '',
+      productName: byId.get(line.product_id)?.name ?? '',
+      ...measuredIn(byId.get(line.product_id)?.unit),
       units: Number(line.units) || 0,
       unitPrice: Number(line.unit_price) || 0,
       amount: Number(line.amount) || 0,

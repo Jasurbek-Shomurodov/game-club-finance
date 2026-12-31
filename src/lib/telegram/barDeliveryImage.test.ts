@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import { barDeliveryTexts } from './barDeliveryNotice';
 import { buildBarDeliverySvg, renderBarDeliveryPng, type BarDeliveryImageInput } from './barDeliveryImage';
 
 const line = (name: string, quantity: number, unitCost: number) => ({ productId: name, name, quantity, unitCost });
@@ -52,4 +53,13 @@ describe('the image of a bar delivery', () => {
     expect(width + height).toBeLessThan(10_000);
     expect(height / width).toBeLessThan(20);
   });
+});
+
+it('counts an ingredient in its own unit, apart from the pieces, on the image and in the text (263)', () => {
+  const delivery = input([line('Cola', 24, 8500), { ...line('Сахар', 1000, 12.5), unit: 'g' }]);
+  const svg = buildBarDeliverySvg(delivery);
+  for (const text of ['2 товара · 24 шт. + 1 000 г', '1 000 г × 12,5 UZS', '24 шт. × 8 500 UZS']) expect(svg.replace(/\u00a0/g, ' ')).toContain(text);
+  const { caption, text } = barDeliveryTexts(delivery, 'Jasur', null);
+  expect(caption.replace(/\u00a0/g, ' ')).toContain('🧾 2 товара · 24 шт. + 1 000 г');
+  expect(text.replace(/\u00a0/g, ' ')).toContain('🔹 Сахар: 1 000 г × 12,5 UZS = 12 500 UZS');
 });

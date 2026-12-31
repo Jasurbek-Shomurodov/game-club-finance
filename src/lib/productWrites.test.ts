@@ -248,3 +248,37 @@ describe('product write payloads with blank inputs', () => {
     }
   });
 });
+
+it('stores the cost on screen when the save clears the tech card, though nobody typed it (263)', () => {
+  const loadedCostPrice = prefillAmount(1300.5);
+  const cleared = { ...form, tracks_inventory: false, cost_price: loadedCostPrice!.input };
+  expect(buildProductUpdatePayload(cleared, { isOwner: true, loadedCostPrice })).not.toHaveProperty('cost_price');
+  expect(buildProductUpdatePayload(cleared, { isOwner: true, loadedCostPrice, clearsRecipe: true })).toMatchObject({ cost_price: 1300.5 });
+  expect(buildProductUpdatePayload({ ...cleared, cost_price: '2 000' }, { isOwner: true, loadedCostPrice, clearsRecipe: true })).toMatchObject({ cost_price: 2000 });
+  expect(buildProductUpdatePayload(cleared, { isOwner: false, loadedCostPrice, clearsRecipe: true })).not.toHaveProperty('cost_price');
+});
+
+describe('an ingredient (263)', () => {
+  const sugar: ProductWriteForm = { ...form, name: 'Sugar', sale_price: '', current_stock: '1000', is_ingredient: true, unit: 'g' };
+
+  it('needs no sale price and is added with its unit and none', () => {
+    expect(validateProductForm(sugar)).toBeNull();
+    expect(validateProductForm({ ...sugar, is_ingredient: false })).toBe('sale_price_required');
+    expect(buildProductInsertPayload({ ...sugar, sale_price: '500' }, { isOwner: true })).toMatchObject({
+      is_ingredient: true, unit: 'g', sale_price: 0, tracks_inventory: true,
+    });
+  });
+
+  it('leaves stock and cost to its first purchase in grams or millilitres, and takes both in pieces', () => {
+    const typed = { ...sugar, cost_price: '13', current_stock: '1000' };
+    for (const unit of ['g', 'ml'] as const) expect(buildProductInsertPayload({ ...typed, unit }, { isOwner: true })).toMatchObject({ unit, cost_price: 0, current_stock: 0 });
+    expect(buildProductInsertPayload({ ...typed, unit: 'pcs' }, { isOwner: true })).toMatchObject({ cost_price: 13, current_stock: 1000 });
+  });
+
+  it('names neither column for any other product, nor on an update, so they save on a database before 263', () => {
+    for (const payload of [buildProductInsertPayload(form, { isOwner: true }), buildProductUpdatePayload(sugar, { isOwner: true })]) {
+      expect(payload).not.toHaveProperty('is_ingredient');
+      expect(payload).not.toHaveProperty('unit');
+    }
+  });
+});

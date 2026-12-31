@@ -391,3 +391,26 @@ describe('saved stock adjustment state (WO-R24)', () => {
     expect(parseSavedStockAdjustmentState({ quantity: -3, reason: 'expired', recordedAt: 5 })).toBeNull();
   });
 });
+
+it('gives an ingredient its unit and cost as the price it is charged at, and totals in pieces only (263)', () => {
+  const rows = [
+    { date: '2026-12-29', product_id: 'sugar', adjustment_quantity: -200, adjustment_reason: 'shortage', cost_price: 10, sale_price: 0, products: { name: 'Sugar' } },
+    { date: '2026-12-29', product_id: 'cup', adjustment_quantity: -3, adjustment_reason: 'shortage', cost_price: 500, sale_price: 0, products: { name: 'Cup' } },
+  ];
+  const summary = summarizeStockAdjustments(rows, new Map([['sugar', 'g'], ['cup', 'pcs']]));
+  expect(summary.entries.find((entry) => entry.productId === 'sugar')).toMatchObject({ unit: 'g', quantity: 200, unitSalePrice: 10, cost: 2_000 });
+  expect(summary.byGroup.shortage).toEqual({ quantity: 3, cost: 3_500 });
+  expect(summary.byDay).toEqual([expect.objectContaining({ lossQuantity: 3, lossCost: 3_500 })]);
+  expect(summary.byProduct.find((product) => product.productId === 'sugar')).toMatchObject({ unit: 'g', lossQuantity: 200 });
+  expect(summarizeStockAdjustments(rows).entries[0]).not.toHaveProperty('unit');
+});
+
+it('keeps grams out of the pieces written off on Owner Profit, not out of the loss (263)', () => {
+  const rows = [
+    { date: '2026-12-29', product_id: 'sugar', adjustment_quantity: -200, adjustment_reason: 'shortage', cost_price: 10, products: { name: 'Sugar' } },
+    { date: '2026-12-29', product_id: 'cola', adjustment_quantity: -3, adjustment_reason: 'shortage', cost_price: 6_000, products: { name: 'Cola' } },
+  ];
+  const summary = summarizeStockWriteOffs(rows, new Map([['sugar', 'g']]));
+  expect(summary.byKind.shortage).toEqual({ quantity: 3, cost: 20_000 });
+  expect(summary.entries.map(({ productName, unit }) => [productName, unit])).toEqual([['Cola', undefined], ['Sugar', 'g']]);
+});
