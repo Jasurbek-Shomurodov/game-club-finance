@@ -1,0 +1,241 @@
+/**
+ * Card terminal reports read from a photo of the terminal's screen
+ * (docs/plans/terminal-report-photos.md). Pure: what a reading must have to be
+ * used, when two readings of one photo agree, and the card money of a report.
+ *
+ * The terminal shows a report in two ways, and neither has everything: the
+ * list has card sales and returns but no counter, and the lower part of one
+ * report has the lifetime counters but no card sales. `totalReceived` is cash
+ * and card together, so it is never taken for the card amount.
+ */
+
+export type TerminalReportKind = 'x' | 'z';
+
+/** One report as it was read. A field is null when it is not clearly on the photo. */
+export interface TerminalReportReading {
+  terminalNumber: string | null;
+  reportNumber: number | null;
+  kind: TerminalReportKind | null;
+  /** `2026-01-05T14:03:09` in the terminal's own time, or `14:03:09` when no date is on screen. */
+  openedAt: string | null;
+  closedAt: string | null;
+  cardSales: number | null;
+  cardReturns: number | null;
+  cashSales: number | null;
+  cashReturns: number | null;
+  /** Cash and card together. */
+  totalReceived: number | null;
+  /** Lifetime counters of the terminal at the end of this report. */
+  grossCash: number | null;
+  grossCard: number | null;
+}
+
+export type AcceptedTerminalReport = TerminalReportReading & { terminalNumber: string; reportNumber: number };
+
+export type ReadingRejection = 'no_terminal_number' | 'no_report_number' | 'no_card_figure' | 'bad_amount';
+
+const AMOUNTS = ['cardSales', 'cardReturns', 'cashSales', 'cashReturns', 'totalReceived', 'grossCash', 'grossCard'] as const;
+
+const isWhole = (value: number) => Number.isSafeInteger(value) && value >= 0;
+
+export const isReportNumber = (value: number | null): value is number => value !== null && isWhole(value) && value > 0;
+
+/** Whether a report can be used at all; a card cut off by the photo's edge usually cannot. */
+export function acceptReading(reading: TerminalReportReading): { ok: true; report: AcceptedTerminalReport } | { ok: false; reason: ReadingRejection } {
+  const { terminalNumber, reportNumber } = reading;
+  if (!terminalNumber || !/^\d+$/.test(terminalNumber)) return { ok: false, reason: 'no_terminal_number' };
+  if (!isReportNumber(reportNumber)) return { ok: false, reason: 'no_report_number' };
+  if (AMOUNTS.some((field) => reading[field] !== null && !isWhole(reading[field]))) return { ok: false, reason: 'bad_amount' };
+  if (reading.cardSales === null && reading.grossCard === null) return { ok: false, reason: 'no_card_figure' };
+  return { ok: true, report: { ...reading, terminalNumber, reportNumber } };
+}
+
+/** The clock time of `2026-01-05T14:03:09` or `14:03:09`. */
+const clockOf = (time: string) => time.slice(time.indexOf('T') + 1);
+
+/** What both readings saw of a time: all of it, its clock time when only one saw the date, or undefined when they differ. */
+function commonTime(first: string, second: string): string | undefined {
+  if (first === second) return first;
+  if (first.includes('T') && second.includes('T')) return undefined;
+  return clockOf(first) === clockOf(second) ? clockOf(first) : undefined;
+}
+
+/** What two readings of one report have in common, or null when a field both have differs. A field only one has is not confirmed: null. */
+function commonReport(first: TerminalReportReading, second: TerminalReportReading): TerminalReportReading | null {
+  let differs = false;
+  const same = <T>(a: T | null, b: T | null): T | null => {
+    if (a === null || b === null) return null;
+    if (a !== b) differs = true;
+    return a;
+  };
+  const sameTime = (a: string | null, b: string | null) => {
+    if (a === null || b === null) return null;
+    const time = commonTime(a, b);
+    if (time === undefined) differs = true;
+    return time ?? null;
+  };
+  const common: TerminalReportReading = {
+    terminalNumber: same(first.terminalNumber, second.terminalNumber),
+    reportNumber: same(first.reportNumber, second.reportNumber),
+    kind: same(first.kind, second.kind),
+    openedAt: sameTime(first.openedAt, second.openedAt),
+    closedAt: sameTime(first.closedAt, second.closedAt),
+    cardSales: same(first.cardSales, second.cardSales),
+    cardReturns: same(first.cardReturns, second.cardReturns),
+    cashSales: same(first.cashSales, second.cashSales),
+    cashReturns: same(first.cashReturns, second.cashReturns),
+    totalReceived: same(first.totalReceived, second.totalReceived),
+    grossCash: same(first.grossCash, second.grossCash),
+    grossCard: same(first.grossCard, second.grossCard),
+  };
+  return differs ? null : common;
+}
+
+/** The reports of two readings paired by number, or null when they are not the same reports. */
+function pairReports(first: readonly TerminalReportReading[], second: readonly TerminalReportReading[]) {
+  const byNumber = new Map(second.map((report) => [report.reportNumber, report]));
+  const numbers = new Set(first.map((report) => report.reportNumber));
+  // A number read twice in one photo is a misread number.
+  if (byNumber.size !== second.length || numbers.size !== first.length || first.length !== second.length) return null;
+  const pairs: [TerminalReportReading, TerminalReportReading][] = [];
+  for (const report of first) {
+    const other = byNumber.get(report.reportNumber);
+    if (!other) return null;
+    pairs.push([report, other]);
+  }
+  return pairs;
+}
+
+/** Two readings of one photo: the same reports, and the same value in every field both have. */
+export function sameReading(first: readonly TerminalReportReading[], second: readonly TerminalReportReading[]): boolean {
+  return pairReports(first, second)?.every(([a, b]) => commonReport(a, b) !== null) ?? false;
+}
+
+/**
+ * The reports two readings of one photo agree on, with only the values both of
+ * them saw, or null when they do not agree or too little is left of a report.
+ */
+export function confirmedReports(first: readonly TerminalReportReading[], second: readonly TerminalReportReading[]): AcceptedTerminalReport[] | null {
+  const pairs = pairReports(first, second);
+  if (!pairs) return null;
+  const reports: AcceptedTerminalReport[] = [];
+  for (const [a, b] of pairs) {
+    const common = commonReport(a, b);
+    const accepted = common && acceptReading(common);
+    if (!accepted?.ok) return null;
+    reports.push(accepted.report);
+  }
+  return reports;
+}
+
+/** A report whose figures are final. An X report is taken in the middle of a shift, and its figures still grow. */
+const isClosed = ({ kind, closedAt }: TerminalReportReading) => kind !== 'x' && closedAt !== null;
+
+/**
+ * Sales minus returns of one kind of money (cash or card): from the growth of
+ * its lifetime counter, else from its two lines. Null when neither is known,
+ * undefined when the counter fell or does not fit the lines.
+ */
+function netMoney(sales: number | null, returns: number | null, growth: number | null): number | null | undefined {
+  const net = sales !== null && returns !== null ? sales - returns : null;
+  if (growth === null) return net;
+  if (growth < 0 || (net !== null && net !== growth) || (sales !== null && growth > sales)) return undefined;
+  return growth;
+}
+
+/**
+ * Card money of a report, or null when anything it needs is missing or two
+ * figures of the report do not fit together. It comes from:
+ *
+ * - card sales minus card returns, only when cash sales were read too. The
+ *   lower part of a report has neither sales line, so card sales read alone can
+ *   be the total received, put in the wrong place;
+ * - or the growth of the lifetime card counter since `previous`, only when that
+ *   is the closed report right before this one: over a gap, or from the middle
+ *   of a shift, the growth is not this report's money.
+ *
+ * When both are known they must agree, and cash and card together must be the
+ * total received. It has not been seen yet whether the terminal prints that
+ * total before or after returns, so either fits.
+ */
+export function reportCardAmount(report: AcceptedTerminalReport, previous: AcceptedTerminalReport | null): number | null {
+  const { cardSales, cardReturns, cashSales, cashReturns, totalReceived } = report;
+  const isRightBefore = previous !== null && previous.terminalNumber === report.terminalNumber
+    && previous.reportNumber === report.reportNumber - 1 && isClosed(previous);
+  const growthOf = (counter: 'grossCard' | 'grossCash') => {
+    const [now, before] = [report[counter], isRightBefore ? previous[counter] : null];
+    return now !== null && before !== null ? now - before : null;
+  };
+  const cardGrowth = growthOf('grossCard');
+  const card = netMoney(cardSales, cardReturns, cardGrowth);
+  const cash = netMoney(cashSales, cashReturns, growthOf('grossCash'));
+  if (card === undefined || cash === undefined || card === null || card < 0 || (cash !== null && cash < 0)) return null;
+  if (cardGrowth === null && cashSales === null) return null;
+  if (totalReceived === null) return card;
+
+  const afterReturns = cash !== null ? card + cash : null;
+  let beforeReturns: number | null = null;
+  if (cardSales !== null && cashSales !== null) beforeReturns = cardSales + cashSales;
+  else if (afterReturns !== null && cardReturns !== null && cashReturns !== null) beforeReturns = afterReturns + cardReturns + cashReturns;
+  // With no cash figure, all that is known is that the card money is a part of the total.
+  const fits = afterReturns === null && beforeReturns === null
+    ? card <= totalReceived
+    : totalReceived === afterReturns || totalReceived === beforeReturns;
+  return fits ? card : null;
+}
+
+export interface CounterChainBreak {
+  terminalNumber: string;
+  reportNumber: number;
+  /** The figure two photos of this closed report differ in; not set when the report does not follow from the one before. */
+  differs?: (typeof AMOUNTS)[number];
+  /** The previous report's card counter plus this report's card sales minus its card returns; with `differs`, the figure on the earlier photo. */
+  expected: number;
+  /** This report's card counter; with `differs`, the figure on the later photo. */
+  actual: number;
+}
+
+/**
+ * Where the reports of a terminal do not add up: a wrong digit in one of them.
+ * The counter and the card sales of a report are on different screens, so
+ * several readings of one closed report are put together first. When two of
+ * them have different figures that is a break of its own, and the report is not
+ * compared with its neighbours, as it is not known which figure is right.
+ *
+ * An X report, or one without a closing time, can be from the middle of the
+ * shift: it is neither put together with other readings of its number nor
+ * compared with them, and no report is counted on from it. Only its own figures
+ * are checked against the closed report before it. Reports with a gap between
+ * them, or without the figures, are not compared either.
+ */
+export function counterChainBreaks(reports: readonly AcceptedTerminalReport[]): CounterChainBreak[] {
+  const breaks: CounterChainBreak[] = [];
+  const closed = new Map<string, AcceptedTerminalReport>();
+  const unclear = new Set<string>();
+  const keyOf = (terminalNumber: string, reportNumber: number) => `${terminalNumber}/${reportNumber}`;
+  for (const report of reports.filter(isClosed)) {
+    const { terminalNumber, reportNumber } = report;
+    const key = keyOf(terminalNumber, reportNumber);
+    const known = closed.get(key);
+    if (!known) {
+      closed.set(key, { ...report });
+      continue;
+    }
+    for (const field of AMOUNTS) {
+      const [earlier, later] = [known[field], report[field]];
+      if (earlier === null) known[field] = later;
+      else if (later !== null && later !== earlier) {
+        breaks.push({ terminalNumber, reportNumber, differs: field, expected: earlier, actual: later });
+        unclear.add(key);
+      }
+    }
+  }
+  for (const key of unclear) closed.delete(key);
+  for (const { terminalNumber, reportNumber, cardSales, cardReturns, grossCard } of [...closed.values(), ...reports.filter((report) => !isClosed(report))]) {
+    const before = closed.get(keyOf(terminalNumber, reportNumber - 1))?.grossCard ?? null;
+    if (before === null || grossCard === null || cardSales === null || cardReturns === null) continue;
+    const expected = before + cardSales - cardReturns;
+    if (expected !== grossCard) breaks.push({ terminalNumber, reportNumber, expected, actual: grossCard });
+  }
+  return breaks.sort((a, b) => a.terminalNumber.localeCompare(b.terminalNumber) || a.reportNumber - b.reportNumber);
+}
