@@ -115,6 +115,8 @@ export interface EntryDetailsProps {
    * (the history needs a reason). Null until it is known; Salaries then.
    */
   salaryHref?: string | null;
+  /** The entry's day was saved without an approved terminal report: its income entry says so (CASH-R81). */
+  terminalMissing?: boolean;
 }
 
 /** The collect in flight from the sheet. */
@@ -217,11 +219,13 @@ export function EntryDetailsBody({
   onCollect,
   moneySource = null,
   salaryHref = null,
+  terminalMissing = false,
 }: Omit<EntryDetailsProps, 'entry' | 'onClose'> & { entry: NonNullable<EntryDetailsProps['entry']> }) {
   const t = useTranslations('reports');
   const tc = useTranslations('common');
   const te = useTranslations('expenses');
   const tn = useTranslations('nav');
+  const tTerminal = useTranslations('dailyCash.terminalReport');
   const { locale } = useAppLocale();
   const { activity } = entry;
   const isSalaryPayment = activity.source === 'expense' && activity.category === 'salary';
@@ -470,6 +474,11 @@ export function EntryDetailsBody({
             ) : (
               paymentLabel(activity.paymentMethod)
             ),
+          },
+          // The amount is without it, and the methods above do not list it.
+          terminalMissing && isGameClubIncomeEntry(activity) && {
+            label: paymentLabel('terminal'),
+            value: <Badge variant="warning" size="sm">{tTerminal('missing')}</Badge>,
           },
           // Which money paid an expense, as its form recorded it; read-only.
           moneySource !== null && {

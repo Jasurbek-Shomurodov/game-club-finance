@@ -140,6 +140,26 @@ export function confirmedReports(first: readonly TerminalReportReading[], second
   return reports;
 }
 
+/** Which report it is: a terminal counts its own. */
+export type ReportId = Pick<AcceptedTerminalReport, 'terminalNumber' | 'reportNumber'>;
+
+const isSameReport = (one: ReportId, other: ReportId) => one.terminalNumber === other.terminalNumber && one.reportNumber === other.reportNumber;
+
+/**
+ * The reports of cancelled photos that are in no amount any more although an
+ * approved photo of a date still shows them: it had left them to the cancelled
+ * one. By date, each with its report numbers. `approved` is what the approved
+ * photos have of these reports now (`fetchApprovedReadings`).
+ */
+export function uncountedReports(cancelled: readonly ReportId[], approved: readonly ApprovedReading[]): Array<{ businessDate: string; reportNumbers: number[] }> {
+  const left = approved.filter((reading) => cancelled.some((report) => isSameReport(report, reading))
+    && !approved.some((other) => other.counted && isSameReport(other, reading)));
+  return [...new Set(left.map(({ businessDate }) => businessDate))].sort().map((businessDate) => ({
+    businessDate,
+    reportNumbers: [...new Set(left.filter((reading) => reading.businessDate === businessDate).map(({ reportNumber }) => reportNumber))].sort((a, b) => a - b),
+  }));
+}
+
 /** A report whose figures are final. An X report is taken in the middle of a shift, and its figures still grow. */
 export const isClosed = ({ kind, closedAt }: TerminalReportReading) => kind !== 'x' && closedAt !== null;
 

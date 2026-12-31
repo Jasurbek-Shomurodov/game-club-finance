@@ -118,11 +118,15 @@ export function createTerminalReportReader(
     const started = Date.now();
     const usage = { inputTokens: 0, outputTokens: 0 };
     const failures: ModelFailure[] = [];
+    let cutByDeadline: AbortSignal | null = null;
 
     for (const entry of models) {
-      const left = Math.min(timeoutMs, (options.deadlineAt ?? Number.POSITIVE_INFINITY) - Date.now());
-      if (left <= 0) break;
+      const untilDeadline = (options.deadlineAt ?? Number.POSITIVE_INFINITY) - Date.now();
+      // A timer can fire a moment before the clock shows the deadline: an attempt it cut short is the last one.
+      if (untilDeadline <= 0 || cutByDeadline?.aborted) break;
+      const left = Math.min(timeoutMs, untilDeadline);
       const abortSignal = AbortSignal.timeout(left);
+      cutByDeadline = untilDeadline <= timeoutMs ? abortSignal : null;
       const seen = new Set<number>();
       let unnumberedReports = 0;
       const readOnce = async () => {

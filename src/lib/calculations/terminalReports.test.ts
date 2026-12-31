@@ -7,6 +7,7 @@ import {
   photoCardAmount,
   reportCardAmount,
   sameReading,
+  uncountedReports,
   type AcceptedTerminalReport,
   type ApprovedReading,
   type TerminalReportReading,
@@ -294,5 +295,26 @@ describe('counterChainBreaks', () => {
       lower(10, 1_000_000), lower(12, 5_040_000), listed(12, 40_000),
       lower(11, 9_000_000, { terminalNumber: '1000000002' }), lower(13, 1), listed(14, 5),
     ])).toEqual([]);
+  });
+});
+
+describe('uncountedReports', () => {
+  const shown = (reportNumber: number, businessDate: string, counted: boolean, fields: Partial<AcceptedTerminalReport> = {}): ApprovedReading => ({
+    ...listed(reportNumber, 40_000, fields), businessDate, counted,
+  });
+  const cancelled = [11, 12, 13].map((reportNumber) => ({ terminalNumber: '1000000001', reportNumber }));
+
+  it('names by date the cancelled photos\' reports that an approved photo shows and nobody counts', () => {
+    expect(uncountedReports(cancelled, [
+      shown(13, '2026-12-31', false), shown(12, '2026-12-31', false), shown(12, '2026-12-30', false), shown(12, '2026-12-31', false),
+    ])).toEqual([{ businessDate: '2026-12-30', reportNumbers: [12] }, { businessDate: '2026-12-31', reportNumbers: [12, 13] }]);
+  });
+
+  it('leaves out one that another photo counts, one of another terminal, and one that was not on the cancelled photos', () => {
+    expect(uncountedReports(cancelled, [
+      shown(12, '2026-12-31', false), shown(12, '2026-12-30', true),
+      shown(13, '2026-12-31', false, { terminalNumber: '1000000002' }), shown(14, '2026-12-31', false),
+    ])).toEqual([]);
+    expect(uncountedReports([], [shown(12, '2026-12-31', false)])).toEqual([]);
   });
 });

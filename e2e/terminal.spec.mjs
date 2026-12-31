@@ -97,6 +97,9 @@ test('CASH-R81 CASH-R82 a day without a report says so and cannot be closed; an 
   expect(await entryOf()).toMatchObject({ terminal_income: 0, terminal_kind: 'missing' });
   await expect(terminal(page)).toHaveValue('');
   await expect(note(page)).toContainText('Terminal missing');
+  // The month glance names the day too, and reads again when a photo is approved in Telegram.
+  const glance = page.locator('section[aria-labelledby="daily-cash-month-glance"]');
+  await expect(glance.getByText('Terminal missing')).toBeVisible();
   await expect(page.getByText('no report was approved, so the income is without it and the day cannot be closed')).toBeVisible();
   const closing = () => page.request.post('/api/collections', { data: { clubId: clubs.arcade.id, date: yesterday } });
   const refused = await closing();
@@ -126,6 +129,8 @@ test('CASH-R81 the close dialog on Reports names the missing report and keeps Cl
   await service(`daily_cash_entries?club_id=eq.${clubs.arcade.id}&date=eq.${today}`, { method: 'DELETE' });
   expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: today, cash_income: 5_000_000, card_income: 0, playstation_income: 0, terminal_kind: 'report' })).ok).toBe(true);
   await page.goto('/reports');
+  // The day's header says it before anything is opened.
+  await expect(page.getByText('Terminal missing')).toBeVisible();
   await page.getByRole('button', { name: /^Close the day: / }).click();
   const dialog = page.getByRole('dialog', { name: 'Close the day' });
   await expect(dialog).toContainText(`with the caption ${captionOf(today)}, approve it there, then close the day.`);

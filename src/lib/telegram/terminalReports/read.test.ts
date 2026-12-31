@@ -151,6 +151,20 @@ describe('createTerminalReportReader', () => {
     expect(hanging).toHaveBeenCalledTimes(1);
   });
 
+  it('makes an attempt the deadline cut short the last one, also when the timer fires before the clock shows the deadline', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hanging = vi.fn((options: Options) => new Promise<ReturnType<typeof answer>>((_, reject) => {
+        options.abortSignal.addEventListener('abort', () => reject(new Error('aborted')));
+      }));
+      const reading = await createTerminalReportReader(FREE, hanging)!(IMAGE, 'image/jpeg', { deadlineAt: Date.now() + 20 });
+      expect(reading).toMatchObject({ unsure: 'no_answer', failures: [{ reason: 'timeout' }] });
+      expect(hanging).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('has no answer when every model fails', async () => {
     const generate = answers();
     const reading = await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');

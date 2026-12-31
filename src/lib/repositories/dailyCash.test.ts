@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchDailyCashEntry, fetchDailyCashGlanceRows, fetchDayTerminal, type DailyCashDb } from './dailyCash';
+import { fetchDailyCashEntry, fetchDailyCashGlanceRows, fetchDayTerminal, fetchTerminalMissingDates, type DailyCashDb } from './dailyCash';
 
 type Call = [string, unknown[]];
 
@@ -12,7 +12,7 @@ type Call = [string, unknown[]];
 function fakeDb(result: { data: unknown; error: unknown }) {
   const calls: Call[] = [];
   const chain: Record<string, unknown> = {};
-  for (const method of ['select', 'eq', 'gte', 'lte', 'order']) {
+  for (const method of ['select', 'eq', 'gte', 'lte', 'order', 'range']) {
     chain[method] = (...args: unknown[]) => { calls.push([method, args]); return chain; };
   }
   chain.maybeSingle = (...args: unknown[]) => { calls.push(['maybeSingle', args]); return Promise.resolve(result); };
@@ -53,6 +53,24 @@ describe('fetchDayTerminal', () => {
   });
 });
 
+describe('fetchTerminalMissingDates', () => {
+  it('reads the club\'s days without a terminal report between the two dates, and throws the database error as it came', async () => {
+    const { db, from, calls } = fakeDb({ data: [{ date: '2026-12-02' }, { date: '2026-12-05' }], error: null });
+    await expect(fetchTerminalMissingDates(db, 'club-1', '2026-12-01', '2026-12-31')).resolves.toEqual(['2026-12-02', '2026-12-05']);
+    expect(from).toHaveBeenCalledWith('daily_cash_entries');
+    expect(calls.slice(0, 6)).toEqual([
+      ['select', ['date']],
+      ['eq', ['club_id', 'club-1']],
+      ['eq', ['terminal_kind', 'missing']],
+      ['gte', ['date', '2026-12-01']],
+      ['lte', ['date', '2026-12-31']],
+      ['order', ['date', { ascending: true }]],
+    ]);
+    const failure = { code: '57014', message: 'timeout' };
+    await expect(fetchTerminalMissingDates(fakeDb({ data: null, error: failure }).db, 'club-1', '2026-12-01', '2026-12-31')).rejects.toBe(failure);
+  });
+});
+
 describe('fetchDailyCashGlanceRows', () => {
   it("reads the club's amounts between the two dates, oldest first", async () => {
     const rows = [{ date: '2026-10-01', cash_income: 1, terminal_income: 2, card_income: 3, playstation_income: null }];
@@ -60,7 +78,7 @@ describe('fetchDailyCashGlanceRows', () => {
     await expect(fetchDailyCashGlanceRows(db, 'club-1', '2026-10-01', '2026-11-30')).resolves.toBe(rows);
     expect(from).toHaveBeenCalledWith('daily_cash_entries');
     expect(calls).toEqual([
-      ['select', ['date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind']],
+      ['select', ['date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,terminal_kind']],
       ['eq', ['club_id', 'club-1']],
       ['gte', ['date', '2026-10-01']],
       ['lte', ['date', '2026-11-30']],

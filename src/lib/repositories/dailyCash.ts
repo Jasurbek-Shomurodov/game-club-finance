@@ -28,7 +28,7 @@ export async function fetchDailyCashEntry(db: DailyCashDb, clubId: string, date:
   return data as DailyCashEntry | null;
 }
 
-const GLANCE_COLUMNS = 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind';
+const GLANCE_COLUMNS = 'date,cash_income,terminal_income,card_income,playstation_income,qr_income,qr_kind,terminal_kind';
 
 /**
  * The entries' amounts between two dates, oldest first, for the month glance
@@ -57,6 +57,20 @@ export async function fetchDayTerminal(db: DailyCashDb, clubId: string, date: st
     .maybeSingle();
   if (error) throw error;
   return data && { terminal_kind: data.terminal_kind, amount: Number(data.terminal_income) };
+}
+
+/** The club's days between two dates that were saved without an approved terminal report (265), oldest first. */
+export async function fetchTerminalMissingDates(db: DailyCashDb, clubId: string, from: string, to: string): Promise<string[]> {
+  const { data, error } = await fetchAllRows<{ date: string }>(() => db
+    .from('daily_cash_entries')
+    .select('date')
+    .eq('club_id', clubId)
+    .eq('terminal_kind', 'missing')
+    .gte('date', from)
+    .lte('date', to)
+    .order('date', { ascending: true }) as never);
+  if (error) throw error;
+  return (data ?? []).map(({ date }) => date);
 }
 
 export interface DayTerminal extends TerminalKindRow {

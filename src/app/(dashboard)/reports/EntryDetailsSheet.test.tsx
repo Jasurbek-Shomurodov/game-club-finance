@@ -88,6 +88,15 @@ describe('EntryDetailsBody', () => {
     expect(html).not.toContain(messages.reports.entryCollect.collectedThatDay);
   });
 
+  it('says on the income entry of a day without a terminal report that Terminal is missing', () => {
+    const missing = messages.dailyCash.terminalReport.missing;
+    const activity = { ...income, amount: 1_200_000, paymentBreakdown: { cash: 1_200_000, terminal: 0, card: 0, playstation: 0 } };
+    expect(render({ activity, terminalMissing: true })).toContain(`>${missing}</span>`);
+    expect(render({ activity })).not.toContain(missing);
+    // Another entry of that day has nothing to do with it.
+    expect(render({ activity: expense, terminalMissing: true })).not.toContain(missing);
+  });
+
   it('gives an expense no collect actions and keeps its payment method', () => {
     const html = render({ activity: expense });
     expect(html).not.toContain('aria-label="Collect ');

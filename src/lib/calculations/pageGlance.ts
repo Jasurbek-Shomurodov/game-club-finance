@@ -7,6 +7,7 @@ import { previousYearMonth } from '@/lib/utils';
 import { calculateGameClubIncome } from './dailyCash';
 import { qrIncomeOf, sumQrIncome, type QrIncomeRow } from './qrMoney';
 import { summarizeStockRow, type StockTotalsRowInput } from './stock';
+import { isTerminalMissing, type TerminalKindRow } from './terminalReports';
 
 const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -38,7 +39,7 @@ export function changeRatio(now: number, before: number): number | null {
   return (now - before) / Math.abs(before);
 }
 
-export interface DailyCashGlanceEntry extends QrIncomeRow {
+export interface DailyCashGlanceEntry extends QrIncomeRow, TerminalKindRow {
   date: string;
   cash_income: number | null;
   terminal_income: number | null;
@@ -61,6 +62,8 @@ export interface DailyCashMonthGlance {
   enteredDays: number;
   /** Days through `through` without an entry, oldest first. */
   missingDates: string[];
+  /** Entered days saved without an approved terminal report, oldest first: their total is without Terminal. */
+  terminalMissingDates: string[];
   /** Average of the entered days, 0 when none was entered. */
   averagePerEnteredDay: number;
   /** Projected month total at the entered days' average, null before the month starts. */
@@ -101,7 +104,8 @@ export function dailyCashMonthGlance(entries: readonly DailyCashGlanceEntry[], y
     const date = `${yearMonth}-${String(day).padStart(2, '0')}`;
     if (!values.has(date)) missingDates.push(date);
   }
-  const qrIncome = sumQrIncome(entries.filter((entry) => entry.date.slice(0, 7) === yearMonth));
+  const ownEntries = entries.filter((entry) => entry.date.slice(0, 7) === yearMonth);
+  const qrIncome = sumQrIncome(ownEntries);
   const sum = byMethod.cash + byMethod.terminal + byMethod.card + byMethod.playstation + (qrIncome ?? 0);
   const enteredDays = values.size;
   const averagePerEnteredDay = enteredDays ? sum / enteredDays : 0;
@@ -114,6 +118,7 @@ export function dailyCashMonthGlance(entries: readonly DailyCashGlanceEntry[], y
     expectedDays: lastDay,
     enteredDays,
     missingDates,
+    terminalMissingDates: ownEntries.filter(isTerminalMissing).map(({ date }) => date).sort(),
     averagePerEnteredDay,
     projectedTotal: lastDay === 0 ? null : lastDay >= total ? sum : Math.round(averagePerEnteredDay * total),
   };

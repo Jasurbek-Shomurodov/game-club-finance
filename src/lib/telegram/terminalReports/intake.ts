@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isClosed, photoCardAmount } from '@/lib/calculations/terminalReports';
+import { isClosed, photoCardAmount, uncountedReports } from '@/lib/calculations/terminalReports';
 import { fetchClubBusinessDayStartHour, fetchTerminalReportsFrom } from '@/lib/repositories/clubs';
 import { fetchDayTerminal } from '@/lib/repositories/dailyCash';
 import {
-  countReportPhotosSince, fetchApprovedReadings, fetchPhotoReports, fetchReportPhoto, fetchReportsWithdrawnAt, fetchTerminalChange, type ReportPhoto,
+  countReportPhotosSince, fetchApprovedReadings, fetchPhotoReports, fetchPhotosWithdrawnAt, fetchReportPhoto, fetchReportsWithdrawnAt, fetchTerminalChange,
+  type ReportPhoto, type WithdrawnPhoto,
 } from '@/lib/repositories/terminalReports';
 import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
 import { ownGroupOf } from '../clubChat';
@@ -18,8 +19,8 @@ import { createTerminalReportReader } from './read';
 import { approvePhoto, claimPhoto, denyPhoto, finishPhoto, saveReadings, saveReplyId, withdrawPhoto, type ApprovalResult, type PhotoUnsureReason } from './save';
 import { downloadTelegramPhoto, TelegramFileError } from './telegramFile';
 import {
-  amountText, cancelKeyboard, dateHelpText, dayAfterCancelLine, DAY_LINES, decidedText, decisionKeyboard, failedText, limitText, nothingNewText, PRESS_TEXTS,
-  sendAgainLine, shiftOpenText, soonText, terminalChangedText, unsureText, type AskAgainReason,
+  amountText, cancelKeyboard, cancelledTogetherText, dateHelpText, dayAfterCancelLine, DAY_LINES, decidedText, decisionKeyboard, failedText, limitText, nothingNewText, PRESS_TEXTS,
+  sendAgainLine, shiftOpenText, soonText, terminalChangedText, uncountedLine, unsureText, type AskAgainReason,
 } from './texts';
 
 /**
@@ -167,12 +168,13 @@ export async function answerTerminalDecision(db: SupabaseClient, press: Terminal
     console.error('[telegram/terminal-reports] press not handled:', errorCode(error));
     answer = { text: PRESS_TEXTS.failed() };
   }
-  const { text, redrawn, notice } = answer;
+  const { text, redrawn, notice, others = [] } = answer;
   // Side by side, and none throws.
   await Promise.all([
     // Where the message itself does not show the answer, it stays until the person closes it.
     tools.answerPress(press, text, redrawn === undefined, deadlineAt),
     redrawn && tools.redraw(press, redrawn.text, deadlineAt, redrawn.keyboard),
+    ...others.map((other) => tools.redraw(other, other.text, deadlineAt, null)),
     notice && tools.reply({ chatId: press.chatId, messageId: notice.messageId }, notice.text, deadlineAt),
   ]);
 }
@@ -184,6 +186,8 @@ interface PressAnswer {
   redrawn?: { text: string; keyboard: OwnerBotKeyboard | null };
   /** For the group, below the photo: the saved day has another Terminal now. */
   notice?: { messageId: number; text: string } | null;
+  /** The bot's messages under the photos that were taken back with this one. */
+  others?: Array<{ chatId: number; messageId: number; text: string }>;
 }
 
 /** The refusals that leave the photo and its buttons as they are. */
@@ -226,7 +230,7 @@ async function decide(db: SupabaseClient, press: TerminalDecision, deadlineAt: n
 /** Decided by somebody else, or by a press before this one. The buttons are still there when the message could not be redrawn then. */
 async function decidedBefore(db: SupabaseClient, press: TerminalDecision, photo: ReportPhoto | null): Promise<PressAnswer> {
   if (photo?.status !== 'approved' && photo?.status !== 'denied') return { text: PRESS_TEXTS.failed() };
-  if (photo.withdrawnAt !== null) return { text: PRESS_TEXTS.decidedBefore('withdrawn', photo.withdrawnByName ?? ''), redrawn: await cancelledMessage(db, press, photo) };
+  if (photo.withdrawnAt !== null) return { text: PRESS_TEXTS.decidedBefore('withdrawn', photo.withdrawnByName ?? ''), redrawn: cancelledMessage(press, photo, await aftermathOf(db, photo)) };
   const name = photo.decidedByName ?? '';
   return {
     text: PRESS_TEXTS.decidedBefore(photo.status, name),
@@ -245,11 +249,15 @@ async function withdraw(db: SupabaseClient, press: TerminalDecision): Promise<Pr
   const photo = await told(fetchReportPhoto(db, press.chatId, press.photoId)) ?? { ...before, withdrawnByName: press.personName };
   if (result === 'not_approved') return photo.withdrawnAt ? decidedBefore(db, press, photo) : { text: PRESS_TEXTS.unknown() };
 
-  const sendAgain = result.startsWith('withdrawn_others') ? await sendAgainOf(db, photo) : null;
-  const [redrawn, notice] = await Promise.all([
-    cancelledMessage(db, press, photo, sendAgain), result.endsWith('_changed') ? changeNotice(db, press, photo, 'withdrawnAt', sendAgain) : null,
-  ]);
-  return { text: PRESS_TEXTS.saved('withdrawn'), redrawn, notice };
+  const aftermath = await aftermathOf(db, photo, result.startsWith('withdrawn_others'));
+  return {
+    text: PRESS_TEXTS.saved('withdrawn'),
+    redrawn: cancelledMessage(press, photo, aftermath),
+    notice: result.endsWith('_changed') ? await changeNotice(db, press, photo, 'withdrawnAt', aftermath.again) : null,
+    others: aftermath.others.flatMap((other) => (other.replyMessageId === null ? [] : [{
+      chatId: other.chatId, messageId: other.replyMessageId, text: cancelledTogetherText(other, aftermath.dayLine, press.personName),
+    }])),
+  };
 }
 
 /** An approved photo's message: only the button that takes it back is left. */
@@ -257,13 +265,40 @@ const approvedMessage = (press: TerminalDecision, photo: ReportPhoto, name: stri
   text: decidedText(press.text, photo, { status: 'approved', name, day: [day] }), keyboard: cancelKeyboard(photo.id),
 });
 
-async function cancelledMessage(db: SupabaseClient, press: TerminalDecision, photo: ReportPhoto, sendAgain: string | null = null) {
-  const day = await told(fetchDayTerminal(db, photo.clubId, photo.businessDate));
+const cancelledMessage = (press: TerminalDecision, photo: ReportPhoto, { dayLine, again }: Aftermath) => ({
+  text: decidedText(press.text, photo, {
+    status: 'approved', name: photo.decidedByName ?? '', day: [dayLine, ...again], cancelledBy: photo.withdrawnByName ?? '',
+  }),
+  keyboard: null,
+});
+
+/** What a cancelled photo left behind. */
+interface Aftermath {
+  /** What its day has now. */
+  dayLine: string | null;
+  /** Which reports are in no amount any more, and what to send for them. */
+  again: string[];
+  /** The photos that were taken back with it. */
+  others: WithdrawnPhoto[];
+}
+
+/** `hasOthers`: the cancel's own answer, which stands when the photos cannot be read. */
+async function aftermathOf(db: SupabaseClient, { id, clubId, businessDate, withdrawnAt }: ReportPhoto, hasOthers = false): Promise<Aftermath> {
+  const [day, photos, reports] = await Promise.all([
+    told(fetchDayTerminal(db, clubId, businessDate)),
+    withdrawnAt === null ? null : told(fetchPhotosWithdrawnAt(db, clubId, withdrawnAt)),
+    withdrawnAt === null ? null : told(fetchReportsWithdrawnAt(db, clubId, withdrawnAt)),
+  ]);
+  const others = (photos ?? []).filter((photo) => photo.id !== id);
+  const numbers = (reports ?? []).map(({ reportNumber }) => reportNumber);
+  const approved = await told(fetchApprovedReadings(db, clubId, numbers));
   return {
-    text: decidedText(press.text, photo, {
-      status: 'approved', name: photo.decidedByName ?? '', day: [dayAfterCancelLine(photo.businessDate, day), sendAgain], cancelledBy: photo.withdrawnByName ?? '',
-    }),
-    keyboard: null,
+    dayLine: dayAfterCancelLine(businessDate, day),
+    again: [
+      ...((hasOthers || others.length > 0) && numbers.length > 0 ? [sendAgainLine(numbers)] : []),
+      ...uncountedReports(reports ?? [], approved ?? []).map(uncountedLine),
+    ],
+    others,
   };
 }
 
@@ -281,19 +316,14 @@ async function approvedDayLine(db: SupabaseClient, { clubId, businessDate }: Rep
 }
 
 /** The notice of what this press changed in the saved day; null when its Terminal is as it was. */
-async function changeNotice(db: SupabaseClient, press: TerminalDecision, photo: ReportPhoto, moment: 'decidedAt' | 'withdrawnAt', sendAgain: string | null = null) {
+async function changeNotice(db: SupabaseClient, press: TerminalDecision, photo: ReportPhoto, moment: 'decidedAt' | 'withdrawnAt', again: readonly string[] = []) {
   // The press's own time is only in the row now. False: there is no such change; null: it could not be read, and the notice goes without the amounts.
   const change = await told((async () => {
     const at = (await fetchReportPhoto(db, press.chatId, press.photoId))?.[moment];
     return (at && await fetchTerminalChange(db, photo.clubId, at)) || false;
   })());
   if (change === false || (change && change.before.amount === change.after.amount && change.before.terminal_kind === change.after.terminal_kind)) return null;
-  return { messageId: photo.messageId, text: terminalChangedText(photo.businessDate, change, press.personName, sendAgain) };
-}
-
-async function sendAgainOf(db: SupabaseClient, photo: ReportPhoto): Promise<string | null> {
-  const reports = photo.withdrawnAt && await told(fetchReportsWithdrawnAt(db, photo.clubId, photo.withdrawnAt));
-  return reports && reports.length > 0 ? sendAgainLine(reports) : null;
+  return { messageId: photo.messageId, text: terminalChangedText(photo.businessDate, change, press.personName, again) };
 }
 
 /** Which report of this photo's amount another photo's approval has counted since it was read. */

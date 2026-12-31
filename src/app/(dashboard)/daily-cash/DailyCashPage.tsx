@@ -306,6 +306,10 @@ export default function DailyCashPage() {
   // A failed load shows no saved entry or summary, even after a silent reload.
   // A photo approved or taken back since it was read changes its Terminal.
   const entry = loadFailed ? null : withReportDay(day.data.entry, reportDay.unread ? null : reportDay.day);
+  /** Terminal of the open day when it is not the loaded one any more: the month glance reads again for it. */
+  const terminalChange = entry && day.data.entry
+    && (entry.terminal_kind !== day.data.entry.terminal_kind || Number(entry.terminal_income) !== Number(day.data.entry.terminal_income))
+    ? `:${entry.terminal_kind}:${entry.terminal_income}` : '';
   /** The saved day's income rows in Reports. */
   const savedEntryHref = linkIfAllowed(reportsHref(dayRange(form.date), { category: 'income' }));
   const financeSummary = loadFailed ? null : day.data.financeSummary;
@@ -936,7 +940,7 @@ export default function DailyCashPage() {
           date={form.date}
           today={businessToday}
           enabledPaymentMethods={enabledPaymentMethods}
-          version={monthVersion}
+          version={`${monthVersion}${terminalChange}`}
           onSelectDate={selectDate}
           // Month to date is the month's income entries, through today.
           monthIncomeHref={(range) => linkIfAllowed(reportsHref(rangeThrough(range, businessToday), { category: 'income' }))}

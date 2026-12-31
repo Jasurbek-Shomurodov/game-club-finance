@@ -498,5 +498,10 @@ if the owner chooses otherwise.
   to it (`withdrawn_others`, `withdrawn_others_changed`), not photos of other dates, whose amount is
   without that report because it was another day's; a first save and a close at the same moment never
   both pass.
+- A photo of another date that had left a report to the cancelled one still stays, but it is said (from the
+  review of 3b, no new migration): the bot's message and the group's notice name the report and that date.
+  The messages of the photos cancelled together are redrawn without their button.
+- The month glance and the Reports day header and income entry have the "Terminal missing" badge before any
+  club is switched on; of the list above that waits for slice 4 these two are done.
 - A missing Terminal shows a dash with a badge, not a 0 with one.
 - Algoritm's group is read too (`TERMINAL_REPORT_TARGETS`), with Square's prompt; its slips are still to be seen.

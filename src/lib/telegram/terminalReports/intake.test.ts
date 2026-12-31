@@ -6,7 +6,7 @@ import { MAX_PHOTOS_A_DAY } from './config';
 import { answerTerminalDecision, answerTerminalPhoto, type TerminalTools } from './intake';
 import type { TerminalPhotoReading } from './read';
 import { TelegramFileError } from './telegramFile';
-import { amountText, dateHelpText, failedText, limitText, nothingNewText, PRESS_TEXTS, shiftOpenText, soonText, terminalChangedText, unsureText, type AskAgainReason } from './texts';
+import { amountText, cancelledTogetherText, dateHelpText, failedText, limitText, nothingNewText, PRESS_TEXTS, shiftOpenText, soonText, terminalChangedText, uncountedLine, unsureText, type AskAgainReason } from './texts';
 
 const SQUARE_GROUP = -1;
 const ALGORITM_GROUP = -2;
@@ -382,6 +382,73 @@ describe('a day whose Terminal comes from the reports', () => {
     expect([test.photos[2].status, test.notices()]).toEqual(['read', []]);
   });
 
+  it('a photo cancelled together with the pressed one has its own message drawn again, without the approval and its button', async () => {
+    const test = setUp(undefined, on({}));
+    // A photo's answer, and the notice of its approval.
+    for (const id of [901, 950, 902, 951]) test.tools.reply.mockResolvedValueOnce(id);
+    const first = await sent(test, 900_000, 12);
+    await test.press('approved', { messageId: 901 });
+    test.read.mockResolvedValue(seen(report(13, 100_000), report(12, 900_000)));
+    await test.send();
+    const second = test.photos[1];
+    await test.press('approved', { messageId: 902 });
+    await test.press('withdrawn', { photoId: first.id, messageId: 901, personName: 'Гость' });
+    expect(test.tools.redraw.mock.calls.map(([{ chatId, messageId }]) => [chatId, messageId])).toEqual([[SQUARE_GROUP, 901], [SQUARE_GROUP, 902]]);
+    expect(test.tools.redraw.mock.calls[1].slice(1)).toEqual([[
+      '💳 Терминал за 31.12.2026: 100 000 сум',
+      '♻️ Отменено вместе с другим фото этого дня: у них был общий отчёт',
+      '⚠️ Терминал за 31.12.2026: нет отчёта, отправьте фото',
+      '↩️ Отменил(а): Гость',
+    ].join('\n'), DEADLINE, null]);
+
+    // One whose message was not noted is left as it is; its own button then says that it was cancelled.
+    second.reply_message_id = null;
+    second.withdrawn_at = null;
+    test.photos[0].withdrawn_at = null;
+    Object.assign(test.entries[0], { terminal_kind: 'report', terminal_income: 1_000_000 });
+    await test.press('withdrawn', { photoId: first.id });
+    expect(test.tools.redraw).toHaveBeenCalledTimes(1);
+    expect(await test.press('withdrawn', { photoId: second.id as string })).toMatchObject({ answer: '↩️ Уже отменено: Али' });
+    expect(test.tools.redraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('a report that a photo of another date left to the cancelled one is named with that date, and can be sent again', async () => {
+    const NEXT = '2027-01-01';
+    vi.setSystemTime(new Date('2027-01-01T18:00:00Z'));
+    const test = setUp(undefined, on({}));
+    test.entries.push({ club_id: 'sq', date: NEXT, terminal_income: 0, terminal_kind: 'missing' });
+    const first = await sent(test, 900_000, 12);
+    await test.press('approved');
+    const both = seen(report(13, 100_000), report(12, 900_000));
+    test.read.mockResolvedValue(both);
+    await test.send({ words: '01.01.2027' });
+    await test.press('approved');
+    expect(test.entries[1]).toMatchObject({ terminal_income: 100_000 });
+
+    await test.press('withdrawn', { photoId: first.id, personName: 'Гость' });
+    const uncounted = '⚠️ На подтверждённом фото за 01.01.2027 есть отчёт № 12: теперь это не посчитано ни за один день. Если относится к 01.01.2027, отправьте то фото ещё раз: /terminal 01.01.2027';
+    expect(test.tools.redraw.mock.calls.map(([, text]) => text)).toEqual([`Текст\n❓ Сумма верна?\n✅ Подтвердил(а): Али\n⚠️ Терминал за 31.12.2026: нет отчёта, отправьте фото\n${uncounted}\n↩️ Отменил(а): Гость`]);
+    expect(test.notices().map(([, text]) => text)).toEqual([`💳 Терминал за 31.12.2026 изменён\n↔️ Было: 900 000 сум, стало: нет отчёта\n👤 Гость\n${uncounted}`]);
+    // The photo of the other date stays, and so does its day.
+    expect([test.photos[1].withdrawn_at, test.entries[1].terminal_income]).toEqual([null, 100_000]);
+    // A second press, by somebody whose message was not drawn again, says the same.
+    expect((await test.press('withdrawn', { photoId: first.id })).redrawn[0]).toContain(uncounted);
+
+    // What the line asks for puts the report in that day, once.
+    await test.send({ words: '01.01.2027' });
+    await test.press('approved');
+    expect(test.entries[1]).toMatchObject({ terminal_income: 1_000_000 });
+  });
+
+  it('a cancel whose traces cannot be read still says that it was cancelled', async () => {
+    const test = setUp(undefined, on({}));
+    await test.send();
+    await test.press('approved');
+    test.failing.add('terminal_report_readings.select').add('daily_cash_entries.select');
+    expect(await test.press('withdrawn', { personName: 'Гость' })).toEqual({ answer: '↩️ Отменено', alert: false, redrawn: [`${HEAD}\n↩️ Отменил(а): Гость`] });
+    expect(test.notices()).toHaveLength(1);
+  });
+
   it('that is closed, or whose money is spent, changes nothing: an alert says why, and the buttons stay', async () => {
     const closed = setUp(undefined, on({ collected: true }));
     await closed.send();
@@ -525,7 +592,7 @@ it('says each reason a photo was not read with its own words, and ends with what
 
 const change = { before: { terminal_kind: 'missing' as const, amount: 0 }, after: { terminal_kind: 'report' as const, amount: 5 } };
 it('says an amount only with every line after an emoji', () => {
-  for (const text of [terminalChangedText('2026-12-31', change, 'Али', null), PRESS_TEXTS.countedMeanwhile(null), amountText('2026-12-31', 0, [], [13]), nothingNewText([], [13]), shiftOpenText('2026-12-31', [12]), dateHelpText('2026-12-31'), limitText(), soonText(), failedText(), unsureText('2026-12-31', 'no_report')]) {
+  for (const text of [terminalChangedText('2026-12-31', change, 'Али'), uncountedLine({ businessDate: '2026-12-31', reportNumbers: [12, 13] }), cancelledTogetherText({ businessDate: '2026-12-31', cardAmount: null }, null, 'Али'), PRESS_TEXTS.countedMeanwhile(null), amountText('2026-12-31', 0, [], [13]), nothingNewText([], [13]), shiftOpenText('2026-12-31', [12]), dateHelpText('2026-12-31'), limitText(), soonText(), failedText(), unsureText('2026-12-31', 'no_report')]) {
     for (const line of text.split('\n')) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
   }
 });

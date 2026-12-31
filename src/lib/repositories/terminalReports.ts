@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DayTerminal } from '@/lib/repositories/dailyCash';
-import type { ApprovedReading, TerminalReportKind } from '@/lib/calculations/terminalReports';
+import type { ApprovedReading, ReportId, TerminalReportKind } from '@/lib/calculations/terminalReports';
 
 /**
  * Photos of card terminal reports sent to the clubs' groups, and what was read
@@ -97,16 +97,38 @@ export async function fetchTerminalChange(db: TerminalReportsDb, clubId: string,
   return data && { before: terminal(data.old_row), after: terminal(data.new_row) };
 }
 
-/** The reports that nobody counts since photos were taken back at this moment, in their order. */
-export async function fetchReportsWithdrawnAt(db: TerminalReportsDb, clubId: string, at: string): Promise<number[]> {
+/** A photo taken back, with the bot's own message under it: null when that was not noted. */
+export interface WithdrawnPhoto extends Pick<ReportPhoto, 'id' | 'businessDate' | 'cardAmount'> {
+  chatId: number;
+  replyMessageId: number | null;
+}
+
+/** The photos of the club that were taken back at this moment: the one whose button was pressed, and those that went with it. */
+export async function fetchPhotosWithdrawnAt(db: TerminalReportsDb, clubId: string, at: string): Promise<WithdrawnPhoto[]> {
+  const { data, error } = await db.from('terminal_report_photos')
+    .select('id,chat_id,reply_message_id,business_date,card_amount')
+    .eq('club_id', clubId)
+    .eq('withdrawn_at', at);
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    chatId: Number(row.chat_id),
+    replyMessageId: amount(row.reply_message_id),
+    businessDate: row.business_date,
+    cardAmount: amount(row.card_amount),
+  }));
+}
+
+/** The reports that were in the amounts of the photos taken back at this moment, in their order. */
+export async function fetchReportsWithdrawnAt(db: TerminalReportsDb, clubId: string, at: string): Promise<ReportId[]> {
   const { data, error } = await db.from('terminal_report_readings')
-    .select('report_number,terminal_report_photos!inner(withdrawn_at)')
+    .select('terminal_number,report_number,terminal_report_photos!inner(withdrawn_at)')
     .eq('club_id', clubId)
     .eq('counted', true)
     .eq('terminal_report_photos.withdrawn_at', at)
     .order('report_number');
   if (error) throw error;
-  return [...new Set((data ?? []).map(({ report_number: number }) => number as number))];
+  return (data ?? []).map((row) => ({ terminalNumber: row.terminal_number, reportNumber: row.report_number }));
 }
 
 /** How many photos the club has sent since this moment, for whatever date. */

@@ -4,7 +4,7 @@ import { useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { CalendarCheck, CalendarX2 } from 'lucide-react';
-import { CalendarSkeleton, Card, DonutSkeleton, EmptyState, GlanceStatSkeleton, LoadErrorAlert, SectionHeading, SegmentedControl, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
+import { Badge, CalendarSkeleton, Card, DonutSkeleton, EmptyState, GlanceStatSkeleton, LoadErrorAlert, SectionHeading, SegmentedControl, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { CalendarHeatmap } from '@/components/charts/CalendarHeatmap';
 import { WeekdayBars } from '@/components/charts/WeekdayBars';
 import { ChangeHint, GlanceStat } from '@/components/charts/GlanceStat';
@@ -52,8 +52,8 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
   /** The club's business today: later days are not expected yet. */
   today: string;
   enabledPaymentMethods: readonly string[];
-  /** Bumped after a save or delete so the month reloads. */
-  version: number;
+  /** Another one after a save or delete, or when the open day's Terminal changed in Telegram, so the month reloads. */
+  version: string;
   onSelectDate: (date: string) => void;
   /** Builds the link behind the month total, or returns nothing when the viewer may not open that page. */
   monthIncomeHref?: (range: { from: string; to: string }) => string | undefined;
@@ -104,6 +104,22 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
 
   const lastEntered = [...glance.values.keys()].sort().at(-1) ?? null;
   const missing = glance.missingDates;
+  const terminalMissing = glance.terminalMissingDates;
+
+  /** The first days of a list as chips that open them, and how many more there are. */
+  const dayChips = (days: readonly string[], label: string) => (
+    <>
+      <SegmentedControl
+        variant="chips"
+        size="sm"
+        label={label}
+        value={date}
+        onChange={onSelectDate}
+        options={days.slice(0, MISSING_SHOWN).map((day) => ({ value: day, label: formatDateShort(day, locale) }))}
+      />
+      {days.length > MISSING_SHOWN && <span className="text-gray-500">{t('more', { count: days.length - MISSING_SHOWN })}</span>}
+    </>
+  );
 
   return (
     <Card as="section" aria-labelledby="daily-cash-month-glance">
@@ -154,21 +170,21 @@ export function DailyCashMonthGlance({ clubId, date, today, enabledPaymentMethod
                 <CalendarX2 size={14} aria-hidden="true" />
                 {t('dailyCash.missing', { count: missing.length })}
               </span>
-              <SegmentedControl
-                variant="chips"
-                size="sm"
-                label={t('dailyCash.missing', { count: missing.length })}
-                value={date}
-                onChange={onSelectDate}
-                options={missing.slice(0, MISSING_SHOWN).map((day) => ({ value: day, label: formatDateShort(day, locale) }))}
-              />
-              {missing.length > MISSING_SHOWN && <span className="text-gray-500">{t('more', { count: missing.length - MISSING_SHOWN })}</span>}
+              {dayChips(missing, t('dailyCash.missing', { count: missing.length }))}
             </div>
           ) : glance.expectedDays > 0 && (
             <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-success-700">
               <CalendarCheck size={14} aria-hidden="true" />
               {t('dailyCash.allEntered')}
             </p>
+          )}
+
+          {/* Days the total is without Terminal of: no report was approved (CASH-R81). */}
+          {terminalMissing.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+              <Badge variant="warning" size="sm">{td('terminalReport.missing')}</Badge>
+              {dayChips(terminalMissing, td('terminalReport.missing'))}
+            </div>
           )}
 
           <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">

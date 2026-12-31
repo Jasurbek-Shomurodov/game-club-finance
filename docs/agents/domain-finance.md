@@ -43,8 +43,10 @@ set, is off). On those days Terminal is typed without them.
 Terminal comes from the approved photos of the card terminal's reports from the club's start
 date `clubs.terminal_reports_from` on (265, CASH-R79 to R83; null is off, and Terminal is typed).
 `terminal_kind` `missing` is a day without an approved report: `terminal_income` is 0 there, every
-total is without Terminal, and a surface that shows the day says that it is missing (`isTerminalMissing`)
-and never 0. Such a day cannot be closed.
+total is without Terminal. It is said to be missing (`isTerminalMissing`), never a plain 0, only on Daily Cash
+(the form and the month glance), in Reports (the day's header, its income entry, the close dialog), in History,
+and in Telegram (the save message, the change notices, the 08:00 report). Everywhere else (Dashboard, Analysis,
+Day and Month reports, the owner money bot, the assistant, MCP) such a day still reads as 0 Terminal. It cannot be closed.
 
 - `qr_income` null is never a 0. `qr_kind` null: the day has no QR field. `qr_kind`
   `auto` without an amount: the payments could not be counted yet

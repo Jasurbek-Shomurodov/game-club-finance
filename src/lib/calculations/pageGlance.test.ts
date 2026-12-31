@@ -63,6 +63,17 @@ describe('dailyCashMonthGlance', () => {
     expect(glance.enteredDays).toBe(1);
   });
 
+  it('names the entered days whose Terminal is missing, of this month only; a report of 0 is an amount', () => {
+    const glance = dailyCashMonthGlance([
+      { ...entry('2026-11-03', 5), terminal_kind: 'missing' }, { ...entry('2026-11-01', 5), terminal_kind: 'missing' },
+      { ...entry('2026-11-02', 5), terminal_kind: 'report' }, { ...entry('2026-11-04', 5), terminal_kind: null },
+      { ...entry('2026-10-31', 5), terminal_kind: 'missing' },
+    ], '2026-11', '2026-11-04');
+    expect(glance.terminalMissingDates).toEqual(['2026-11-01', '2026-11-03']);
+    expect(glance.missingDates).toEqual([]);
+    expect(dailyCashMonthGlance([entry('2026-11-01', 5)], '2026-11', '2026-11-04').terminalMissingDates).toEqual([]);
+  });
+
   it('expects every day of a past month and none of a future one', () => {
     const past = dailyCashMonthGlance([entry('2026-10-05', 10)], '2026-10', '2026-11-20');
     expect(past.expectedDays).toBe(31);

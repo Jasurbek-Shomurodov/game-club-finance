@@ -162,6 +162,7 @@ import {
   type ReportPaymentMethod,
 } from '@/lib/calculations/reportPaymentMethodFilter';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
+import { fetchTerminalMissingDates } from '@/lib/repositories/dailyCash';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
 import { collectedHref, dayRange, debtsHref, employeeSalaryHref, moneyDetailsHref } from '@/lib/detailLinks';
@@ -205,6 +206,8 @@ const emptyReportRows = {
   /** Money moved into or out of the owner reserve (156): kept out of money left. */
   reserveMoves: [] as ReserveMove[],
   collections: [] as DailyCashCollection[],
+  /** The period's days saved without an approved terminal report (265): the snapshot has only their 0. */
+  terminalMissingDates: [] as string[],
   /**
    * Collected money moves (169) from the first day of the period's first month
    * through its end. Reports counts only the period's own (`periodCollectedMoney`);
@@ -350,8 +353,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const tg = useTranslations('glance');
   const tor = useTranslations('ownerReserve');
   const tb = useTranslations('bar');
+  const tTerminal = useTranslations('dailyCash.terminalReport');
   const { locale } = useAppLocale();
-  const { selectedClubId, businessDayStartHour, role, featureAccess, enabledPaymentMethods } = useClub();
+  const { selectedClub, selectedClubId, businessDayStartHour, role, featureAccess, enabledPaymentMethods } = useClub();
   const hasReportsAccess = canAccessFeature(role, featureAccess, 'reports');
   // A day's "On debt" opens that day's debts for a member who may open the Debts page; plain otherwise.
   const debtsLink = canAccessPath(role, featureAccess, '/debts');
@@ -477,12 +481,14 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   const isOwner = role === 'owner';
   // Collects an income entry's money from its sheet: collectors and owners, as Collect money (collect_day_money checks the same).
   const canCollectEntry = canCollect || isOwner;
+  /** From which date a day's Terminal can be missing (CASH-R79); a club without one is asked nothing. */
+  const terminalReportsFrom = selectedClub?.terminal_reports_from ?? null;
   const loadReport = useCallback(async (isCurrent: () => boolean): Promise<typeof emptyReportRows> => {
     if (!selectedClubId || !hasReportsAccess) return emptyReportRows;
 
     const supabase = createClient();
     const period = { from: range.from, to: range.to };
-    const [money, collections, whereaboutsReads, earlierDollars, salaryExpenseKinds] = await Promise.all([
+    const [money, collections, whereaboutsReads, earlierDollars, salaryExpenseKinds, terminalMissingDates] = await Promise.all([
       // The period's ledgers with each dollar expense's dollars, and what collected money paid
       // marked so a day's per-method money is the till's own (the assistant reads the same, D4).
       loadMoneyReport(supabase, selectedClubId, period, { dollarAmounts: true, collectedPaid: true, debtsWritten: true, isCurrent }),
@@ -491,6 +497,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       readMoneyWhereabouts(supabase, selectedClubId, { period, businessToday, reserve: isOwner }),
       loadEarlierDollars(selectedClubId),
       fetchSalaryExpenseKinds(supabase, selectedClubId, range.from, range.to),
+      terminalReportsFrom && range.to >= terminalReportsFrom ? fetchTerminalMissingDates(supabase, selectedClubId, range.from, range.to) : [],
     ]);
     // A superseded load skips the author and entry-mark lookups.
     if (!isCurrent()) return emptyReportRows;
@@ -511,6 +518,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       exchanges: ledgers.exchanges,
       reserveMoves: ledgers.reserveMoves,
       collections,
+      terminalMissingDates,
       collectedMoves: ledgers.collectedMoves,
       ...whereaboutsReads,
       earlierDollars,
@@ -565,7 +573,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       ]);
       return { exchanges, dollarExpenses: earlierDollarExpenses };
     }
-  }, [businessToday, canCollectEntry, hasReportsAccess, isOwner, range.from, range.to, selectedClubId]);
+  }, [businessToday, canCollectEntry, hasReportsAccess, isOwner, range.from, range.to, selectedClubId, terminalReportsFrom]);
   const reportQuery = useClubQuery<typeof emptyReportRows>(loadReport, emptyReportRows);
   const { loading, reload: reloadReport } = reportQuery;
   /** The report failed to load; shown with a Retry action instead of the empty state. */
@@ -1520,6 +1528,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           <span className={closed ? 'text-danger-700' : 'text-gray-900'}>{formatDateOnly(day.date, locale)}</span>
           <Badge variant="outline" size="sm">{entryCount}</Badge>
           {closed && <Badge variant="danger" size="sm" icon={<Lock size={11} aria-hidden="true" />}>{t('dayClosed')}</Badge>}
+          {/* Its figures are without Terminal, never a plain 0 (CASH-R81). */}
+          {reportRows.terminalMissingDates.includes(day.date) && <Badge variant="warning" size="sm">{tTerminal('missing')}</Badge>}
         </span>
         <span className={cn('whitespace-nowrap tabular-nums', amountToneClassName(figures.total))}>
           <Money amount={figures.total} showPlus currency={null} />
@@ -2260,6 +2270,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         onCollect={(amounts, which) => void handleEntryCollect(amounts, which)}
         salaryHref={salaryLink && salaryLink.expenseId === selectedEntry?.activity.id ? salaryLink.href : null}
         moneySource={selectedEntry ? activityMoneySource(selectedEntry.activity) : null}
+        terminalMissing={selectedEntry !== null && reportRows.terminalMissingDates.includes(selectedEntry.date)}
       />
 
       <ConfirmDialog

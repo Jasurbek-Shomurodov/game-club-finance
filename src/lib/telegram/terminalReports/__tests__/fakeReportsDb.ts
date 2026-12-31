@@ -67,6 +67,9 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     return builder;
   };
 
+  /** Each transaction has a time of its own, also while the tests' clock stands still. */
+  let moments = 0;
+  const moment = () => new Date(Date.now() + moments++).toISOString();
   const isLive = (row: Row) => row.status === 'approved' && !row.withdrawn_at;
   const sameReport = (one: Row, other: Row) => one.report_number === other.report_number && one.terminal_number === other.terminal_number;
   const isCounted = (report: Row, exceptPhoto?: unknown) => readings.some((row) => row.counted && row.photo_id !== exceptPhoto && sameReport(row, report)
@@ -95,7 +98,7 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     if (leavesOneOut(id)) return 'needs_reread';
     const { entry, isOn, isFromReports } = dayOf(photo);
     if (entry?.collected && isFromReports) return 'day_collected';
-    const at = new Date().toISOString();
+    const at = moment();
     Object.assign(photo, { status: 'approved', decided_by_telegram_user_id: userId, decided_by_name: name, decided_at: at });
     if (!isOn) return 'approved';
     if (!entry) return 'approved_waiting';
@@ -111,7 +114,7 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     const { entry, isFromReports } = dayOf(photo);
     if (entry?.collected && isFromReports) return 'day_collected';
     if (isFromReports && Number(entry!.terminal_income) - Number(photo.card_amount) < Number(entry!.spent ?? 0)) return 'money_spent';
-    const at = new Date().toISOString();
+    const at = moment();
     const takeBack = (row: Row) => Object.assign(row, { withdrawn_at: at, withdrawn_by_telegram_user_id: userId, withdrawn_by_name: name });
     takeBack(photo);
     let others = '';

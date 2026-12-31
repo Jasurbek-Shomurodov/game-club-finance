@@ -169,7 +169,10 @@ After an approval the message says what became of the amount and keeps one butto
 - **↩️ Отменить**, for anyone in the group: the photo counts no more, the day has the rest or is
   missing, and the last line says who cancelled. To correct an amount: cancel, send the right photo,
   approve it. Photos of the same date that had left one of their reports to the cancelled one are
-  cancelled with it, and the bot names the reports to send again; an approval that says
+  cancelled with it, their messages lose the button, and the bot names the reports to send again. A photo of
+  another date stays: when it had left a report to the cancelled one, `⚠️ На подтверждённом фото за …`
+  names the report and that date. If the report is of that date, send that photo again with its date and
+  approve it; if it is of the cancelled one's date, the new photo of that date counts it. An approval that says
   "Нажмите «Неверно» и отправьте это фото ещё раз" has the same cause.
 - When a saved day changed, the group gets one new message as a reply to the photo: the date, the old
   and the new amount, and who pressed. It is not sent again if Telegram did not take it (`group not
@@ -177,7 +180,7 @@ After an approval the message says what became of the amount and keeps one butto
 - `🔒 День закрыт`: the owner reopens the day in Reports, then the button is pressed again. `⛔ Деньги
   терминала … уже потрачены или собраны`: a cancel would leave Terminal below what was spent.
 
-A day saved without an approved photo has Terminal **missing**: Daily Cash, the group's messages and the
+A day saved without an approved photo has Terminal **missing**: Daily Cash, Reports, the group's messages and the
 08:00 report say so, and the day cannot be closed. Send its photo with that day's date and approve it.
 
 The photo to send is the **list of Z reports**, where

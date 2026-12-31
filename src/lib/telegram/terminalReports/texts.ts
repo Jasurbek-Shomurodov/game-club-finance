@@ -121,10 +121,32 @@ export function dayAfterCancelLine(businessDate: string, day: DayTerminal | null
   return day && isTerminalMissing(day) ? `⚠️ Терминал за ${formatDateDigits(businessDate)}: нет отчёта, отправьте фото` : null;
 }
 
+const numbersText = (reportNumbers: readonly number[]) => reportNumbers.map((number) => `№ ${number}`).join(', ');
+
 /** Photos of the date that had left a report to the cancelled one went with it. */
 export const sendAgainLine = (reportNumbers: readonly number[]) => (
-  `📷 С ним отменены другие фото этого дня. Отправьте ещё раз отчёты: ${reportNumbers.map((number) => `№ ${number}`).join(', ')}`
+  `📷 С ним отменены другие фото этого дня. Отправьте ещё раз отчёты: ${numbersText([...new Set(reportNumbers)])}`
 );
+
+/**
+ * Reports that the cancelled photos counted and an approved photo of another date
+ * shows without counting them. That photo stays as it is; whose day the report is,
+ * only people know.
+ */
+export const uncountedLine = ({ businessDate, reportNumbers }: { businessDate: string; reportNumbers: readonly number[] }) => (
+  `⚠️ На подтверждённом фото за ${formatDateDigits(businessDate)} есть ${reportNumbers.length === 1 ? 'отчёт' : 'отчёты'} ${numbersText(reportNumbers)}: теперь это не посчитано ни за один день. `
+  + `Если относится к ${formatDateDigits(businessDate)}, отправьте то фото ещё раз: ${terminalPhotoCaption(businessDate)}`
+);
+
+/** The bot's message under a photo that was taken back together with the one whose button was pressed. */
+export function cancelledTogetherText(photo: { businessDate: string; cardAmount: number | null }, dayLine: string | null, name: string): string {
+  return lines(
+    headingText(photo.businessDate, photo.cardAmount ?? 0),
+    '♻️ Отменено вместе с другим фото этого дня: у них был общий отчёт',
+    dayLine,
+    `↩️ Отменил(а): ${name}`,
+  );
+}
 
 /** What became of a photo, for the bot's message under it. */
 export interface PhotoFate {
@@ -152,13 +174,13 @@ export function decidedText(shown: string | null, photo: { businessDate: string;
 }
 
 /** The group's notice of a saved day whose Terminal is another one now: an edited message tells nobody. Without the amounts (null) when they could not be read. */
-export function terminalChangedText(businessDate: string, change: TerminalChange | null, name: string, sendAgain: string | null): string {
+export function terminalChangedText(businessDate: string, change: TerminalChange | null, name: string, again: ReadonlyArray<string | null> = []): string {
   const said = (day: DayTerminal) => (isTerminalMissing(day) ? 'нет отчёта' : sums(day.amount));
   return lines(
     `💳 Терминал за ${formatDateDigits(businessDate)} изменён`,
     change && `↔️ Было: ${said(change.before)}, стало: ${said(change.after)}`,
     `👤 ${name}`,
-    sendAgain,
+    ...again,
   );
 }
 
