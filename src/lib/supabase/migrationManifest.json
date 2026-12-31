@@ -8608,5 +8608,9 @@
         "signature": "public.refuse_closing_without_terminal()"
       }
     ]
+  },
+  {
+    "file": "266_square_purchases_29_dec_cash.sql",
+    "probes": []
   }
 ]
