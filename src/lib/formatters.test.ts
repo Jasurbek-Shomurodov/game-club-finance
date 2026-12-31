@@ -17,6 +17,7 @@ import {
   formatDateOnly,
   formatDatePickerValue,
   formatDateRange,
+  formatDateDigits,
   formatDateShort,
   formatClubDateTime,
   formatDateTime,
@@ -103,6 +104,12 @@ describe('formatDateOnly', () => {
 
   it('returns "-" for an invalid string', () => {
     expect(formatDateOnly('bad')).toBe('-');
+  });
+});
+
+describe('formatDateDigits', () => {
+  it('writes the date as it is typed', () => {
+    expect(formatDateDigits('2026-06-03')).toBe('03.06.2026');
   });
 });
 

@@ -45,6 +45,35 @@ export interface GroupPaymentsCommand extends GroupCommand {
   text: string;
 }
 
+/** A person's own photo with a caption that calls this bot with `terminal` (docs/plans/terminal-report-photos.md). */
+export interface TerminalPhoto {
+  kind: 'terminalPhoto';
+  chatId: number;
+  messageId: number;
+  telegramUserId: number;
+  /** The bot the caption names, in lower case; null when it names none. */
+  botName: string | null;
+  /** The largest size Telegram keeps of it. */
+  fileId: string;
+  /** What follows the command: the business date, or nothing. */
+  words: string;
+}
+
+/** A press of ✅ or ❌ under what the bot read from such a photo. */
+export interface TerminalDecision {
+  kind: 'terminalDecision';
+  callbackId: string;
+  chatId: number;
+  /** The bot's own message, with the buttons. */
+  messageId: number;
+  telegramUserId: number;
+  personName: string;
+  decision: 'approved' | 'denied';
+  photoId: string;
+  /** The bot's message as it is shown; null when Telegram did not send it along. */
+  text: string | null;
+}
+
 /** Telegram gave the group a new id. */
 export interface GroupMigration {
   kind: 'migration';
@@ -52,7 +81,7 @@ export interface GroupMigration {
   newChatId: number;
 }
 
-export type PaymentsBotUpdate = BotMessage | LinkCommand | GroupPaymentsCommand | GroupMigration;
+export type PaymentsBotUpdate = BotMessage | LinkCommand | GroupPaymentsCommand | TerminalPhoto | TerminalDecision | GroupMigration;
 
 const MAX_TITLE_LENGTH = 128;
 /** `payment_services.name` (migration 238). */
@@ -96,14 +125,53 @@ const SERVICE_FIELDS = [
 /** Marks of a message its sender did not write here themselves: forwarded, or posted through an inline bot. */
 const NOT_OWN_WORDS = ['forward_origin', 'forward_from', 'forward_from_chat', 'forward_sender_name', 'forward_date', 'is_automatic_forward', 'via_bot'] as const;
 
+const TERMINAL_CAPTION = /^(?:\/terminal(?:@([A-Za-z0-9_]+))?|@([A-Za-z0-9_]+) terminal)(?: (.*))?$/i;
+
+/** The id of the photo's largest size, or null when there is none. */
+function largestPhoto(sizes: readonly unknown[]): string | null {
+  let largest: { fileId: string; pixels: number } | null = null;
+  for (const size of sizes) {
+    if (!isRecord(size) || typeof size.file_id !== 'string' || size.file_id === '') continue;
+    const pixels = Number(size.width) * Number(size.height) || 0;
+    if (!largest || pixels > largest.pixels) largest = { fileId: size.file_id, pixels };
+  }
+  return largest?.fileId ?? null;
+}
+
+/** Callback data of the two buttons (`terminalReports/texts.ts` writes it). */
+const TERMINAL_PRESS = /^tr:([ad]):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/** A person's press of one of the terminal buttons in a group, or null for any other button. */
+function terminalDecision(query: Record<string, unknown>): TerminalDecision | null {
+  const press = typeof query.data === 'string' ? TERMINAL_PRESS.exec(query.data) : null;
+  const { from, message } = query;
+  if (!press || typeof query.id !== 'string' || !isRecord(from) || from.is_bot !== false || !isRecord(message) || !isRecord(message.chat)) return null;
+  const [chatId, messageId, telegramUserId] = [groupId(message.chat.id), positiveId(message.message_id), positiveId(from.id)];
+  if (chatId === null || messageId === null || telegramUserId === null) return null;
+  const fullName = [from.first_name, from.last_name].filter((name) => typeof name === 'string').join(' ');
+  return {
+    kind: 'terminalDecision',
+    callbackId: query.id,
+    chatId,
+    messageId,
+    telegramUserId,
+    personName: plainName(fullName, MAX_NAME_LENGTH) ?? plainName(from.username, MAX_NAME_LENGTH) ?? 'без имени',
+    decision: press[1] === 'a' ? 'approved' : 'denied',
+    photoId: press[2],
+    text: typeof message.text === 'string' ? message.text : null,
+  };
+}
+
 /**
  * What an update means to the payments bot, or null for everything it
  * ignores: private messages, people's own messages (an anonymous admin's, but
  * for `/payments`, and a channel's too, which Telegram sends in a bot's name),
- * payments a person forwarded, Telegram's notices.
+ * photos without the `terminal` caption, payments a person forwarded, other
+ * bots' buttons, Telegram's notices.
  */
 export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | null {
   if (!isRecord(update)) return null;
+  if (isRecord(update.callback_query)) return terminalDecision(update.callback_query);
   const edited = !isRecord(update.message);
   const message = edited ? update.edited_message : update.message;
   if (!isRecord(message) || !isRecord(message.chat)) return null;
@@ -143,8 +211,18 @@ export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | nul
     };
   }
 
-  if (edited || (from.is_bot !== false && !anonymous) || typeof message.text !== 'string') return null;
+  if (edited || (from.is_bot !== false && !anonymous)) return null;
   if (NOT_OWN_WORDS.some((field) => message[field] !== undefined)) return null;
+  if (Array.isArray(message.photo)) {
+    const caption = typeof message.caption === 'string' ? TERMINAL_CAPTION.exec(plainCommand(message.caption)) : null;
+    const [messageId, fileId] = [positiveId(message.message_id), largestPhoto(message.photo)];
+    // Only the person who sent it can approve it, besides the administrators, so it has to have a sender.
+    if (!caption || anonymous || messageId === null || fileId === null) return null;
+    return {
+      kind: 'terminalPhoto', chatId, messageId, telegramUserId: senderId, botName: (caption[1] ?? caption[2])?.toLowerCase() ?? null, fileId, words: commandWords(caption[3]),
+    };
+  }
+  if (typeof message.text !== 'string') return null;
   const match = /^\/(start|payments)(?:@([A-Za-z0-9_]+))?(?: (.*))?$/i.exec(plainCommand(message.text));
   if (!match) return null;
   const [, name, botName, words] = match;

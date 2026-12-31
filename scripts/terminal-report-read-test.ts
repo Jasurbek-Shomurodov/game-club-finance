@@ -16,6 +16,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { gitCheckoutOf } from '../src/lib/telegram/paymentsBot/historyImport';
 import { parseExpected, parseMeasureArgs, scorePhoto, spread, type PhotoScore } from '../src/lib/telegram/terminalReports/measure';
 import { createTerminalReportReader, type TerminalPhotoReading } from '../src/lib/telegram/terminalReports/read';
+import { isClosed } from '../src/lib/calculations/terminalReports';
 import { loadFromEnvLocal } from './telegramWebhookScript';
 
 const MEDIA_TYPES: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
@@ -71,7 +72,8 @@ async function main() {
     const score = scorePhoto(photo, reading, expected);
     const model = reading.model ?? args.model ?? 'no model';
     byModel.set(model, [...(byModel.get(model) ?? []), { score, reading }]);
-    const numbers = reading.unsure ? '' : ` № ${reading.reports.map(({ reportNumber }) => reportNumber).join(', ')}`;
+    // The bot refuses a report without a closing time as an open shift, so the run shows how often one is not read.
+    const numbers = reading.unsure ? '' : ` № ${reading.reports.map((report) => `${report.reportNumber}${isClosed(report) ? '' : ' (read as open)'}`).join(', ')}`;
     const skipped = reading.model && reading.failures.length > 0 ? ` (after ${reading.failures.map(({ model: id, reason }) => `${id}: ${reason}`).join(', ')})` : '';
     console.log(`${photo}  ${VERDICTS[score.verdict]}${numbers}  ${model}  ${reading.seconds.toFixed(1)} s  ${reading.usage.inputTokens}+${reading.usage.outputTokens} tokens${skipped}`);
     for (const note of score.notes) console.log(`    ${note}`);

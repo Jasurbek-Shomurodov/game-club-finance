@@ -10,7 +10,7 @@ import { messageShape } from './shape';
  */
 
 export const PAYMENTS_BOT_DEFAULT_WEBHOOK_URL = 'https://admin.pixelgaming.uz/api/telegram/payments-bot';
-export const PAYMENTS_BOT_ALLOWED_UPDATES = ['message', 'edited_message'] as const;
+export const PAYMENTS_BOT_ALLOWED_UPDATES = ['message', 'edited_message', 'callback_query'] as const;
 
 export interface PaymentsBotWebhookArgs {
   command: 'info' | 'peek' | 'set';

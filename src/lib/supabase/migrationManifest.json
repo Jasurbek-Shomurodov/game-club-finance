@@ -8072,5 +8072,263 @@
   {
     "file": "260_algoritm_purchases_from_collected.sql",
     "probes": []
+  },
+  {
+    "file": "261_terminal_report_photos.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.terminal_report_photos"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "chat_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "message_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "sender_telegram_user_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "business_date"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "status"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "unsure_reason"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "card_amount"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "model"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "reply_message_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "decided_by_telegram_user_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "decided_by_name"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "decided_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_photos",
+        "column": "created_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_once"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_status"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_amount"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_amount_known"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_reason"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_decided"
+      },
+      {
+        "kind": "relation",
+        "name": "public.terminal_report_photos_club_date"
+      },
+      {
+        "kind": "relation",
+        "name": "public.terminal_report_photos_club_created"
+      },
+      {
+        "kind": "relation",
+        "name": "public.terminal_report_readings"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "photo_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "terminal_number"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "report_number"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "kind"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "opened_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "closed_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "card_sales"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "card_returns"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "cash_sales"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "cash_returns"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "total_received"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "gross_cash"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "gross_card"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "card_amount"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "counted"
+      },
+      {
+        "kind": "column",
+        "table": "public.terminal_report_readings",
+        "column": "created_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_readings",
+        "name": "terminal_report_readings_number"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_readings",
+        "name": "terminal_report_readings_kind"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_readings",
+        "name": "terminal_report_readings_amounts"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.terminal_report_readings",
+        "name": "terminal_report_readings_counted"
+      },
+      {
+        "kind": "relation",
+        "name": "public.terminal_report_readings_club_report"
+      },
+      {
+        "kind": "relation",
+        "name": "public.terminal_report_readings_photo"
+      },
+      {
+        "kind": "policy",
+        "table": "public.terminal_report_photos",
+        "name": "terminal_report_photos_owner_read"
+      },
+      {
+        "kind": "policy",
+        "table": "public.terminal_report_readings",
+        "name": "terminal_report_readings_owner_read"
+      },
+      {
+        "kind": "function",
+        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)"
+      }
+    ]
   }
 ]

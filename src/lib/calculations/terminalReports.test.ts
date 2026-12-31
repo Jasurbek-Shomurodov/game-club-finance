@@ -3,9 +3,12 @@ import {
   acceptReading,
   confirmedReports,
   counterChainBreaks,
+  isClosed,
+  photoCardAmount,
   reportCardAmount,
   sameReading,
   type AcceptedTerminalReport,
+  type ApprovedReading,
   type TerminalReportReading,
 } from './terminalReports';
 
@@ -32,6 +35,7 @@ describe('acceptReading', () => {
     expect(acceptReading(listed(12, 40_000))).toEqual({ ok: true, report: listed(12, 40_000) });
     expect(acceptReading(lower(12, 5_000_000)).ok).toBe(true);
     expect(acceptReading(listed(12, 0)).ok).toBe(true);
+    expect(acceptReading(listed(9_999_999, 40_000)).ok).toBe(true);
   });
 
   it.each([
@@ -40,6 +44,8 @@ describe('acceptReading', () => {
     ['no_report_number', { reportNumber: null }],
     ['no_report_number', { reportNumber: 0 }],
     ['no_report_number', { reportNumber: 1.5 }],
+    ['no_report_number', { reportNumber: 10_000_000 }],
+    ['no_report_number', { reportNumber: 3_000_000_000 }],
     ['no_card_figure', { cardSales: null }],
     ['bad_amount', { cardSales: -40_000 }],
     ['bad_amount', { cashSales: 100.5 }],
@@ -77,6 +83,16 @@ describe('sameReading and confirmedReports', () => {
     const one = listed(12, 40_000, { closedAt: '03:10:20', cashSales: null });
     expect(sameReading([one], [listed(12, 40_000)])).toBe(true);
     expect(confirmedReports([listed(12, 40_000)], [one])).toEqual([one]);
+  });
+
+  it('keep an X report one when only one reading saw that it is', () => {
+    const [x, unknown] = [listed(12, 40_000, { kind: 'x' }), listed(12, 40_000, { kind: null })];
+    for (const [a, b] of [[x, unknown], [unknown, x]]) {
+      const [report] = confirmedReports([a], [b])!;
+      expect([report.kind, isClosed(report)]).toEqual(['x', false]);
+    }
+    expect(confirmedReports([x], [listed(12, 40_000)])).toBeNull();
+    expect([listed(12, 40_000), unknown, listed(12, 40_000, { closedAt: null })].map(isClosed)).toEqual([true, true, false]);
   });
 
   it('do not confirm a report when its card figure was seen only once', () => {
@@ -198,6 +214,35 @@ describe('reportCardAmount', () => {
   it('is unknown when returns are more than sales, or the counter grew by more than the sales', () => {
     expect(reportCardAmount(listed(12, 10_000, { cardReturns: 15_000 }), null)).toBeNull();
     expect(reportCardAmount(report({ cardSales: 20_000, grossCard: 5_030_000 }), lower(11, 5_000_000))).toBeNull();
+  });
+});
+
+describe('photoCardAmount', () => {
+  const approved = (reading: AcceptedTerminalReport, over: Partial<ApprovedReading> = {}): ApprovedReading => ({ ...reading, counted: true, businessDate: '2026-01-05', ...over });
+
+  it('is the sum of the photo\'s reports, and nothing when one of them is not certain', () => {
+    expect(photoCardAmount([listed(12, 40_000), listed(11, 30_000, { cardReturns: 5_000 })], [])).toMatchObject({
+      amount: 65_000, reports: [{ amount: 40_000, countedBefore: null }, { amount: 25_000, countedBefore: null }],
+    });
+    expect(photoCardAmount([listed(12, 40_000), lower(13, 520_000)], [])).toMatchObject({ amount: null, reports: [{ amount: 40_000 }, { amount: null }] });
+  });
+
+  it('leaves out a report an approved photo counted, on the same terminal only', () => {
+    const before = approved(listed(11, 30_000));
+    expect(photoCardAmount([listed(12, 40_000), listed(11, 30_000)], [before])).toMatchObject({ amount: 40_000, reports: [{ countedBefore: null }, { countedBefore: before }] });
+    expect(photoCardAmount([listed(11, 30_000)], [before]).amount).toBe(0);
+    expect(photoCardAmount([listed(11, 30_000)], [{ ...before, terminalNumber: '2' }]).amount).toBe(30_000);
+    expect(photoCardAmount([listed(11, 30_000)], [{ ...before, counted: false }, before]).reports[0].countedBefore).toBe(before);
+  });
+
+  it('counts on from whichever approved reading of the report before has the counter of its end', () => {
+    const list = approved(listed(12, 40_000));
+    const counter = approved(lower(12, 480_000), { counted: false });
+    expect(photoCardAmount([lower(13, 520_000)], [list, counter]).amount).toBe(40_000);
+    // An X report's counter is from the middle of the shift.
+    expect(photoCardAmount([lower(13, 520_000)], [{ ...counter, kind: 'x' }, counter]).amount).toBe(40_000);
+    expect(photoCardAmount([lower(13, 520_000)], [list, { ...counter, kind: 'x' }]).amount).toBeNull();
+    expect(photoCardAmount([lower(13, 520_000)], [{ ...counter, terminalNumber: '2' }]).amount).toBeNull();
   });
 });
 

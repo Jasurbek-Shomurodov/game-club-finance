@@ -64,4 +64,43 @@ describe('parsePaymentsBotUpdate', () => {
     expect(parse({ chat: { id: -77, type: 'group' }, migrate_to_chat_id: -100_500 })).toEqual(moved);
     expect(parse({ migrate_from_chat_id: -77 })).toEqual(moved);
   });
+
+  const PHOTO = [{ file_id: 'small', width: 90, height: 60 }, { file_id: 'large', width: 1_280, height: 960 }, { file_id: 'middle', width: 320, height: 240 }];
+
+  it('reads a person\'s own photo whose caption calls the bot with "terminal"', () => {
+    const photo = (caption?: string, over: Record<string, unknown> = {}) => parse({ from: person, photo: PHOTO, ...(caption === undefined ? {} : { caption }), ...over });
+    expect(photo('/terminal 31.12.2026')).toEqual({
+      kind: 'terminalPhoto', chatId: -100_500, messageId: 5, telegramUserId: 42, botName: null, fileId: 'large', words: '31.12.2026',
+    });
+    expect(photo('/Terminal')).toMatchObject({ kind: 'terminalPhoto', botName: null, words: '' });
+    expect(photo('/terminal@Hoggish_Hisobchi_Bot\n31.12.2026')).toMatchObject({ botName: 'hoggish_hisobchi_bot', words: '31.12.2026' });
+    expect(photo('@hoggish_hisobchi_bot terminal вчера')).toMatchObject({ botName: 'hoggish_hisobchi_bot', words: 'вчера' });
+    for (const caption of [undefined, '', '31.12.2026', '/terminals', 'terminal 31.12.2026', '/payments', '@hoggish_hisobchi_bot 31.12.2026', 'фото /terminal']) expect(photo(caption), caption).toBeNull();
+    // Not their own, not new, not a photo, or nobody to approve it.
+    expect(photo('/terminal', { forward_origin: { type: 'user' } })).toBeNull();
+    expect(photo('/terminal', { via_bot: bot })).toBeNull();
+    expect(photo('/terminal', { chat: { id: 42, type: 'private' } })).toBeNull();
+    expect(photo('/terminal', { photo: [] })).toBeNull();
+    expect(photo('/terminal', { from: { id: 1_087_968_824, is_bot: true, first_name: 'Group' }, sender_chat: group })).toBeNull();
+    expect(parse({ from: person, photo: PHOTO, caption: '/terminal', edit_date: 9 }, 'edited_message')).toBeNull();
+    expect(parse({ from: person, text: '/terminal 31.12.2026' })).toBeNull();
+    // A bot's photo is a service's message as before.
+    expect(parse({ photo: PHOTO, caption: '/terminal' })).toMatchObject({ kind: 'bot', text: '/terminal' });
+  });
+
+  it('reads a press of the terminal buttons in a group, and no other', () => {
+    const id = '0b9c1c9e-3f5d-4a51-9a57-0123456789ab';
+    const press = (over: Record<string, unknown> = {}, message: Record<string, unknown> = {}) => parsePaymentsBotUpdate({
+      update_id: 1, callback_query: { id: 'q1', from: { ...person, last_name: 'One\n' }, data: `tr:a:${id}`, message: { message_id: 6, chat: group, text: 'Сумма', ...message }, ...over },
+    });
+    expect(press()).toEqual({
+      kind: 'terminalDecision', callbackId: 'q1', chatId: -100_500, messageId: 6, telegramUserId: 42, personName: 'Admin One', decision: 'approved', photoId: id, text: 'Сумма',
+    });
+    expect(press({ data: `tr:d:${id}` }, { text: undefined })).toMatchObject({ decision: 'denied', text: null });
+    expect(press({ from: { id: 42, is_bot: false, username: 'pixel' } })).toMatchObject({ personName: 'pixel' });
+    for (const data of [undefined, '', 'v1:yes:x', `tr:x:${id}`, 'tr:a:', 'tr:a:1', `tr:a:${id}0`]) expect(press({ data }), data).toBeNull();
+    expect(press({ from: bot })).toBeNull();
+    expect(press({ message: undefined })).toBeNull();
+    expect(press({}, { chat: { id: 42, type: 'private' } })).toBeNull();
+  });
 });

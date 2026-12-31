@@ -195,6 +195,12 @@ const R1_WRITES: Record<string, string[]> = {
   // Saving past payments from a file on the owner's Mac (241, TG-R75).
   'lib/telegram/paymentsBot/historyImport.ts': ['rpc payments_bot_import'],
   'lib/telegram/paymentsBot/save.ts': ['rpc payments_bot_save', 'rpc payments_bot_migrate_group'],
+  // A terminal report's photo sent to a club's group: taken once, what was read, the bot's reply and who approved or
+  // denied it (docs/plans/terminal-report-photos.md); it is read through repositories/terminalReports.ts.
+  'lib/telegram/terminalReports/save.ts': [
+    'terminal_report_photos.insert', 'terminal_report_readings.insert', 'terminal_report_photos.update',
+    'terminal_report_photos.update', 'rpc terminal_report_approve_photo', 'terminal_report_photos.update',
+  ],
   // The delivery ledger (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.
   'lib/telegram/reportDelivery.ts': ['rpc begin_telegram_report_dispatch', 'rpc claim_telegram_report_delivery', 'rpc complete_telegram_report_delivery'],
 };

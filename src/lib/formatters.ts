@@ -240,6 +240,15 @@ export function formatDateShort(value: string | Date | null | undefined, locale?
 }
 
 /**
+ * Format an ISO date in digits, the same in every language.
+ * Output: "03.06.2026"
+ * Use for: only where a person has to type the date back as it is shown (a bot command); elsewhere a date names its month.
+ */
+export function formatDateDigits(iso: string): string {
+  return iso.slice(0, 10).split('-').reverse().join('.');
+}
+
+/**
  * Format an inclusive range of ISO dates, saying the month and year once
  * where the two ends share them.
  * Output: "3 – 9 November", "28 October – 3 November", "3 – 9 November 2026"

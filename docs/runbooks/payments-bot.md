@@ -8,9 +8,10 @@ online payments with what the club recorded. The totals are for checking only,
 except in a club whose Daily Cash has the QR field: there a day's payments become its QR income
 when the day is first saved ("The QR field" below).
 
-In a group the bot writes one thing only: the answer to `/payments` of the group's
-own Telegram administrators, in the payment groups and in each club's own group. Beside
-it, it puts 👍 or 👎 on its admin's `/start` and `/payments`. Everything else goes to its
+In a group the bot writes two things only: the answer to `/payments` of the group's
+own Telegram administrators, in the payment groups and in each club's own group, and there also
+the answer to a photo of the card terminal's report ("Terminal report photos" below). Beside
+them, it puts 👍 or 👎 on its admin's `/start` and `/payments`. Everything else goes to its
 admin, in their private chat with it: the answers to their commands there, the result of `/start`
 and the answer to `/payments` in a group, and the notices about new services. The owner money bot
 (`docs/runbooks/owner-money-bot.md`) is another bot, which is off, and is not
@@ -22,6 +23,7 @@ needed for any of this.
 |---|---|
 | Webhook | `src/app/api/telegram/payments-bot/route.ts` (`POST`) |
 | Logic | `src/lib/telegram/paymentsBot/`: `update.ts` (which updates count), `read.ts` (the one reader for every service), `words.ts` (currency, success and refusal words), `shape.ts` (the masked message), `save.ts`, `link.ts` (`/start`), `notices.ts` (sending to the admin, the reaction, new services), `privateChat.ts` (the admin's private commands), `groupPayments.ts` (`/payments` in a group), `texts.ts` (Russian answers), `config.ts`, `webhookSetup.ts`, `historyExport.ts` and `historyImport.ts` (old messages) |
+| Terminal report photos | `src/lib/telegram/terminalReports/`: `intake.ts` (the photo and the buttons), `config.ts` (which clubs, the limits), `photoDate.ts`, `telegramFile.ts` (fetching the photo), `prompt.ts` and `read.ts` (the models), `save.ts`, `texts.ts`; `src/lib/calculations/terminalReports.ts`, `src/lib/repositories/terminalReports.ts`; tables `terminal_report_photos` and `terminal_report_readings` |
 | Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R69; which clubs have it: CASH-R70) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
 | Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered. 243: the QR amount of a day, counted from `monitored_payments`; 244: that amount in every total; 245: an entry moved to another date |
@@ -62,8 +64,9 @@ names this bot (`PAYMENTS_BOT_USERNAME` in `config.ts`).
    bots write there would be stored. It stays in the groups it is in. Turn it on
    for a moment to add another payment group, and off again.
 4. Ship the code with migrations 238 to 240 and the three variables, then register:
-   `npm run payments-bot:webhook -- set`, and check with `-- info`. `set`
-   refuses to replace another address without `--replace`; `--url <https url>`
+   `npm run payments-bot:webhook -- set`, and check with `-- info`. Run
+   `set` again whenever the code asks for other updates (`allowed_updates`, now messages, their
+   edits and button presses). `set` refuses to replace another address without `--replace`; `--url <https url>`
    registers another one and `--drop-pending` discards what Telegram still
    holds. The script reads the token and secret from the shell or `.env.local`
    and never prints them.
@@ -119,12 +122,52 @@ answered once in 30 seconds, and a group gets at most 6 replies a minute.
 
 The same, for its administrators, with every service of that club and their sum, and
 each day of a period of 2 to 14 days. A club without payment groups is told that none is
-linked. The staff group the clubs share and the owners' groups get no answer. Everything
-else written in any of these groups is dropped: never read as a payment, saved or logged.
+linked. The staff group the clubs share and the owners' groups get no answer. Except for the
+photos below, everything else written in any of these groups is dropped: never read as a payment, saved or logged.
 `/start` there links nothing (👎, and the reason in private).
 
 When Telegram gives a club's group a new id (it becomes a supergroup), put the new one in
 `TELEGRAM_*_CHAT_ID` in Vercel, for the 08:00 report as well.
+
+## Terminal report photos
+
+`docs/plans/terminal-report-photos.md`, slice 2. **For checking only**: nothing here changes
+Daily Cash, where Terminal is still typed.
+
+Anybody in the club's own group sends a photo of the terminal's Z report with the
+caption `/terminal 31.12.2026`, the business date it belongs to. Also read:
+`/terminal@hoggish_hisobchi_bot 31.12.2026`, `@hoggish_hisobchi_bot terminal 31.12.2026`, and
+`вчера` or `сегодня` for the date. Without a date it is the club's current business date; a
+date in the future or more than 35 days back gets a short help and nothing is read. It has to
+be a photo, not a file, forwarded or edited, and not from an anonymous administrator. Of an
+album only the photo with the caption is read. Any other photo is ignored.
+
+The bot replies to the photo within about 25 seconds:
+
+- the amount for that date and one line per report, with **✅ Верно** and **❌ Неверно**. A
+  report that an approved photo had already is named and not counted again, and so is one seen
+  on the photo but cut off;
+- or that the shift is still open: close it on the terminal (Z report) and send the photo again.
+  An X report, or one whose closing time cannot be read, is refused until a real X photo has been
+  seen: its figures still grow, and counted once it would keep the closed report out;
+- or that it is not sure, and to send the whole screen again. No amount is kept then;
+- or that every report on it was approved before.
+
+The person who sent the photo and the group's administrators may press; anybody else is told
+so. The first press decides and the message shows who it was; it cannot be taken back in the bot.
+Until then the amount counts for nothing. The photo to send is the **list of Z reports**, where
+each report shows its cash and card sales. The lower part of one report's screen has no card
+sales line, so the bot answers "not sure" to it and asks for the list.
+
+- Read now in Square's group only (`TERMINAL_REPORT_TARGETS` in `config.ts`); Algoritm's
+  gets "скоро". A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
+  administrator to know who the others are.
+- The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`): one
+  model reads the photo twice and both must agree. At most 40 photos a club in one business
+  day, whatever dates they are for. The picture is not stored.
+- The buttons need `callback_query` among the webhook's updates. **After the deploy that brings
+  them run `npm run payments-bot:webhook -- set` once** and look at `-- info`: until
+  then a press does nothing and its button keeps spinning.
 
 ## Linking a group
 
@@ -440,6 +483,14 @@ are deleted afterwards.
   bot). Groups are linked and payments saved all the same.
 - **`Посчитать` says to close another day first**: that day has no entry, see "Which day a
   payment belongs to". Close it, or type the amount by hand.
+- **A terminal report photo got no reply**: the caption is not one of the forms above, it was a
+  file or forwarded, or the group is not in `TELEGRAM_*_CHAT_ID`. "Сейчас не получается
+  прочитать": `no model is configured` in the log (`[terminal-reports]` says when only
+  `ASSISTANT_ALLOW_FREE_GEMINI` is missing) or `photo not handled` with the database's code.
+  Otherwise `unsure_reason` of the photo's row says why: `no_report`, `readings_differ`,
+  `no_answer` (the log names the models that failed), `not_confirmed`, `shift_open`, `no_amount`, `no_file`
+  (`photo not downloaded` in the log), `already_counted`, `too_many`, or `not_finished` when the run was cut off.
+- **A button does nothing**: the webhook does not ask for `callback_query` yet; run `-- set`.
 - **No payments at all**: `-- info` shows the address and Telegram's last error.
   Then check that the bot is an admin and Bot-to-Bot mode is on.
 - **"Сообщений на проверку"**: the log line `[telegram/payments-bot] message to

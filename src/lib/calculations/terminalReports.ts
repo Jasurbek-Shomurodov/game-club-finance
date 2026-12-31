@@ -38,7 +38,10 @@ const AMOUNTS = ['cardSales', 'cardReturns', 'cashSales', 'cashReturns', 'totalR
 
 const isWhole = (value: number) => Number.isSafeInteger(value) && value >= 0;
 
-export const isReportNumber = (value: number | null): value is number => value !== null && isWhole(value) && value > 0;
+/** A terminal counts its reports one by one, so a longer number is a misread one (and may not fit the database's integer). */
+const MAX_REPORT_NUMBER = 9_999_999;
+
+export const isReportNumber = (value: number | null): value is number => value !== null && isWhole(value) && value > 0 && value <= MAX_REPORT_NUMBER;
 
 /** Whether a report can be used at all; a card cut off by the photo's edge usually cannot. */
 export function acceptReading(reading: TerminalReportReading): { ok: true; report: AcceptedTerminalReport } | { ok: false; reason: ReadingRejection } {
@@ -77,7 +80,8 @@ function commonReport(first: TerminalReportReading, second: TerminalReportReadin
   const common: TerminalReportReading = {
     terminalNumber: same(first.terminalNumber, second.terminalNumber),
     reportNumber: same(first.reportNumber, second.reportNumber),
-    kind: same(first.kind, second.kind),
+    // One look that saw an X report is enough: such a report must not pass for a closed one.
+    kind: same(first.kind, second.kind) ?? (first.kind === 'x' || second.kind === 'x' ? 'x' : null),
     openedAt: sameTime(first.openedAt, second.openedAt),
     closedAt: sameTime(first.closedAt, second.closedAt),
     cardSales: same(first.cardSales, second.cardSales),
@@ -129,7 +133,7 @@ export function confirmedReports(first: readonly TerminalReportReading[], second
 }
 
 /** A report whose figures are final. An X report is taken in the middle of a shift, and its figures still grow. */
-const isClosed = ({ kind, closedAt }: TerminalReportReading) => kind !== 'x' && closedAt !== null;
+export const isClosed = ({ kind, closedAt }: TerminalReportReading) => kind !== 'x' && closedAt !== null;
 
 /**
  * Sales minus returns of one kind of money (cash or card): from the growth of
@@ -182,6 +186,44 @@ export function reportCardAmount(report: AcceptedTerminalReport, previous: Accep
     ? card <= totalReceived
     : totalReceived === afterReturns || totalReceived === beforeReturns;
   return fits ? card : null;
+}
+
+/** A reading of a report on a photo a person approved. */
+export type ApprovedReading = AcceptedTerminalReport & {
+  /** Whether that photo's amount has this report; false when an earlier photo's had it already. */
+  counted: boolean;
+  /** The business date that photo is for. */
+  businessDate: string;
+};
+
+export interface PhotoReportAmount {
+  report: AcceptedTerminalReport;
+  /** `reportCardAmount`, null when it is not certain. */
+  amount: number | null;
+  /** The approved reading that already counted this report; the photo's amount is then without it. */
+  countedBefore: ApprovedReading | null;
+}
+
+/**
+ * The card money of one photo: the sum of its reports, but for those an
+ * approved photo already counted. Null when the amount of any report on it is
+ * not certain: a sum without one of them would look complete. The caller
+ * refuses a photo with a report that is not closed (`isClosed`): its figures
+ * still grow, and once counted it would keep the final ones out. `approved` are
+ * the club's approved readings of these reports and of the ones right before
+ * them, the newest first.
+ */
+export function photoCardAmount(reports: readonly AcceptedTerminalReport[], approved: readonly ApprovedReading[]): { amount: number | null; reports: PhotoReportAmount[] } {
+  const amounts = reports.map((report): PhotoReportAmount => {
+    const readingsOf = (reportNumber: number) => approved.filter((reading) => reading.terminalNumber === report.terminalNumber && reading.reportNumber === reportNumber);
+    // Only the lower part of a report has the counter, so not every reading of the one before will do.
+    const previous = readingsOf(report.reportNumber - 1).find((reading) => isClosed(reading) && reading.grossCard !== null) ?? null;
+    return { report, amount: reportCardAmount(report, previous), countedBefore: readingsOf(report.reportNumber).find(({ counted }) => counted) ?? null };
+  });
+  const amount = amounts.reduce<number | null>((sum, item) => (
+    sum === null || item.amount === null ? null : sum + (item.countedBefore ? 0 : item.amount)
+  ), 0);
+  return { amount, reports: amounts };
 }
 
 export interface CounterChainBreak {

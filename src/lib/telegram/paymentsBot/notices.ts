@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadNamedClubs } from '../clubWords';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked } from '../ownerBot/accounts';
-import { isTelegramChatAdmin, setTelegramReaction } from '../ownerBot/telegramApi';
+import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
+import { answerOwnerBotCallback, editOwnerBotMessage, isTelegramChatAdmin, setTelegramReaction } from '../ownerBot/telegramApi';
 import { sendTelegramMessage, TelegramSendError } from '../sendDailyFinanceReport';
 import { paymentsAdminUserId } from './config';
 import { foundSourceText, newServiceText } from './texts';
-import type { BotMessage, GroupPaymentsCommand, LinkCommand } from './update';
+import type { BotMessage, GroupPaymentsCommand, LinkCommand, TerminalDecision } from './update';
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
 
@@ -16,16 +17,17 @@ export function errorCode(error: unknown): string {
   return error instanceof Error ? error.name : 'unknown';
 }
 
-function paymentsBotToken(): string {
+export function paymentsBotToken(): string {
   const botToken = process.env.TELEGRAM_PAYMENTS_BOT_TOKEN;
   if (!botToken) throw new Error('TELEGRAM_PAYMENTS_BOT_TOKEN is not set');
   return botToken;
 }
 
-/** A message to the payments admin's private chat, or the answer to a command in a group (`replyInGroup`): the only two places the payments bot writes to. */
-async function send(chatId: number, text: string, deadlineAt: number, replyToMessageId: number | null = null): Promise<void> {
-  await sendTelegramMessage({
-    botToken: paymentsBotToken(), chatId: String(chatId), text, maxAttempts: 2, timeoutMs: 5_000, deadlineAt, ...(replyToMessageId === null ? {} : { replyToMessageId }),
+/** A message to the payments admin's private chat, or an answer in a group (`replyInGroup`): the only two places the payments bot writes to. */
+async function send(chatId: number, text: string, deadlineAt: number, replyToMessageId: number | null = null, replyMarkup?: Record<string, unknown>) {
+  return sendTelegramMessage({
+    botToken: paymentsBotToken(), chatId: String(chatId), text, maxAttempts: 2, timeoutMs: 5_000, deadlineAt,
+    ...(replyToMessageId === null ? {} : { replyToMessageId }), ...(replyMarkup ? { replyMarkup } : {}),
   });
 }
 
@@ -45,12 +47,18 @@ export async function answerInPrivate(telegramUserId: number, text: string, dead
   }
 }
 
-/** The answer to a `/payments` in a group, below the command: the only text the bot ever writes in one. Never throws. */
-export async function replyInGroup({ chatId, messageId }: GroupPaymentsCommand, text: string, deadlineAt: number): Promise<void> {
+/**
+ * The answer to a `/payments` or to a terminal report's photo in a group, below the message: the only text the bot
+ * ever writes in one. The id of the bot's message, null when it was not sent. Never throws.
+ */
+export async function replyInGroup(
+  { chatId, messageId }: Pick<GroupPaymentsCommand, 'chatId' | 'messageId'>, text: string, deadlineAt: number, keyboard?: OwnerBotKeyboard,
+): Promise<number | null> {
   try {
-    await send(chatId, text, deadlineAt, messageId);
+    return (await send(chatId, text, deadlineAt, messageId, keyboard && { ...keyboard })).result.message_id;
   } catch (error) {
     console.error('[telegram/payments-bot] group not answered:', describe(error));
+    return null;
   }
 }
 
@@ -62,8 +70,8 @@ function callTimeoutMs(deadlineAt: number): number {
   return timeoutMs;
 }
 
-/** Whether an administrator of the group wrote the command, asked of Telegram each time; false when it cannot tell. Never throws. */
-export async function isWrittenByGroupAdmin({ chatId, telegramUserId }: GroupPaymentsCommand, deadlineAt: number): Promise<boolean> {
+/** Whether an administrator of the group wrote the command or pressed the button, asked of Telegram each time; false when it cannot tell. Never throws. */
+export async function isWrittenByGroupAdmin({ chatId, telegramUserId }: Pick<GroupPaymentsCommand, 'chatId' | 'telegramUserId'>, deadlineAt: number): Promise<boolean> {
   // Only an administrator can write in the group's name.
   if (telegramUserId === null) return true;
   try {
@@ -71,6 +79,24 @@ export async function isWrittenByGroupAdmin({ chatId, telegramUserId }: GroupPay
   } catch (error) {
     console.warn('[telegram/payments-bot] administrator not checked:', describe(error));
     return false;
+  }
+}
+
+/** What the person who pressed a button is told: a passing line, or an alert they close. Never throws. */
+export async function answerPress({ callbackId }: Pick<TerminalDecision, 'callbackId'>, text: string, showAlert: boolean, deadlineAt: number): Promise<void> {
+  try {
+    await answerOwnerBotCallback({ botToken: paymentsBotToken(), callbackQueryId: callbackId, text, showAlert, timeoutMs: callTimeoutMs(deadlineAt) });
+  } catch (error) {
+    console.warn('[telegram/payments-bot] press not answered:', describe(error));
+  }
+}
+
+/** The bot's own message in a group with this text and without its buttons. Never throws: what was decided is already saved. */
+export async function redrawInGroup({ chatId, messageId }: Pick<TerminalDecision, 'chatId' | 'messageId'>, text: string, deadlineAt: number): Promise<void> {
+  try {
+    await editOwnerBotMessage({ botToken: paymentsBotToken(), chatId, messageId, text, keyboard: null, timeoutMs: callTimeoutMs(deadlineAt) });
+  } catch (error) {
+    console.warn('[telegram/payments-bot] message not redrawn:', describe(error));
   }
 }
 

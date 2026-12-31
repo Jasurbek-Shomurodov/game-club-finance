@@ -1,0 +1,375 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AcceptedTerminalReport } from '@/lib/calculations/terminalReports';
+import type { TerminalDecision, TerminalPhoto } from '../paymentsBot/update';
+import { fakeReportsDb } from './__tests__/fakeReportsDb';
+import { MAX_PHOTOS_A_DAY } from './config';
+import { answerTerminalDecision, answerTerminalPhoto, type TerminalTools } from './intake';
+import type { TerminalPhotoReading } from './read';
+import { TelegramFileError } from './telegramFile';
+import { amountText, dateHelpText, failedText, limitText, nothingNewText, PRESS_TEXTS, shiftOpenText, soonText, unsureText } from './texts';
+
+const SQUARE_GROUP = -1;
+const ALGORITM_GROUP = -2;
+const SENDER = 50;
+const ADMIN = 42;
+const TERMINAL = '1000000001';
+// 02:00 on 1 January in Tashkent: still the business date of 31 December.
+const NOW = new Date('2026-12-31T21:00:00Z');
+const DEADLINE = NOW.getTime() + 25_000;
+
+const report = (reportNumber: number, cardSales: number | null, over: Partial<AcceptedTerminalReport> = {}): AcceptedTerminalReport => ({
+  terminalNumber: TERMINAL, reportNumber, kind: 'z', openedAt: '10:00:00', closedAt: '2026-12-31T23:00:00',
+  cardSales, cardReturns: 0, cashSales: 0, cashReturns: 0, totalReceived: null, grossCash: null, grossCard: null, ...over,
+});
+/** The lower part of a report: its counter and no sales lines. */
+const lowerPart = (reportNumber: number, grossCard: number) => report(reportNumber, null, { cardReturns: 0, cashSales: null, cashReturns: null, grossCard });
+const cost = { model: 'flash', seconds: 1, usage: { inputTokens: 1, outputTokens: 1 }, failures: [], droppedReports: [], unnumberedReports: 0 };
+const seen = (...reports: AcceptedTerminalReport[]): TerminalPhotoReading => ({ ...cost, reports, confirmed: true });
+
+let nextMessage = 100;
+const photo = (over: Partial<TerminalPhoto> = {}): TerminalPhoto => ({
+  kind: 'terminalPhoto', chatId: SQUARE_GROUP, messageId: (nextMessage += 1), telegramUserId: SENDER, botName: null, fileId: 'file', words: '31.12.2026', ...over,
+});
+
+function setUp(reading: TerminalPhotoReading | null = seen(report(12, 40_000)), stored: Parameters<typeof fakeReportsDb>[0] = {}) {
+  const fake = fakeReportsDb(stored);
+  const read = vi.fn(async (...args: unknown[]) => { void args; return reading!; });
+  const tools = {
+    createReader: vi.fn(() => (reading ? read : null)),
+    download: vi.fn(async () => new Uint8Array([1])),
+    reply: vi.fn<TerminalTools['reply']>(async () => 900),
+    isGroupAdmin: vi.fn<TerminalTools['isGroupAdmin']>(async ({ telegramUserId }) => telegramUserId === ADMIN),
+    answerPress: vi.fn<TerminalTools['answerPress']>(async () => undefined),
+    redraw: vi.fn<TerminalTools['redraw']>(async () => undefined),
+  };
+  return {
+    ...fake, tools, read,
+    send: (over?: Partial<TerminalPhoto>) => answerTerminalPhoto(fake.db, photo(over), DEADLINE, tools),
+    texts: () => tools.reply.mock.calls.map(([, text]) => text),
+    async press(decision: TerminalDecision['decision'], over: Partial<TerminalDecision> = {}) {
+      tools.answerPress.mockClear();
+      tools.redraw.mockClear();
+      await answerTerminalDecision(fake.db, {
+        kind: 'terminalDecision', callbackId: 'q', chatId: SQUARE_GROUP, messageId: 900, telegramUserId: SENDER, personName: 'Али', decision,
+        photoId: fake.photos.at(-1)?.id as string, text: 'Текст\n❓ Сумма верна?', ...over,
+      }, DEADLINE, tools);
+      expect(tools.answerPress).toHaveBeenCalledTimes(1);
+      const [, answer, alert] = tools.answerPress.mock.calls[0];
+      expect(answer.length).toBeLessThanOrEqual(200);
+      return { answer, alert, redrawn: tools.redraw.mock.calls.map(([, text]) => text) };
+    },
+  };
+}
+
+let logged: string[];
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  for (const [name, value] of Object.entries({
+    PAYMENTS_BOT_TOKEN: 'payments-token', PIXEL_CLUB_ID: 'sq', PIXEL_CHAT_ID: String(SQUARE_GROUP), PIXEL_STAFF_CHAT_ID: '-3', PIXEL_OWNER_CHAT_ID: '-4',
+    MAIN_CLUB_ID: 'al', MAIN_CHAT_ID: String(ALGORITM_GROUP), MAIN_STAFF_CHAT_ID: '-3', MAIN_OWNER_CHAT_ID: '',
+  })) vi.stubEnv(`TELEGRAM_${name}`, value);
+  logged = [];
+  for (const level of ['error', 'warn'] as const) vi.spyOn(console, level).mockImplementation((...args) => { logged.push(args.join(' ')); });
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+describe('a terminal report photo', () => {
+  it('is read, kept as figures and answered with its amount and two buttons', async () => {
+    const test = setUp(seen(report(12, 450_000), report(11, 800_000)));
+    await test.send();
+    expect(test.texts()).toEqual([[
+      '💳 Терминал за 31.12.2026: 1 250 000 сум',
+      '🧾 Отчёт № 12: 450 000 сум',
+      '🧾 Отчёт № 11: 800 000 сум',
+      '❓ Сумма верна?',
+    ].join('\n')]);
+    const [kept] = test.photos;
+    expect(kept).toMatchObject({
+      club_id: 'sq', chat_id: SQUARE_GROUP, sender_telegram_user_id: SENDER, business_date: '2026-12-31', status: 'read', unsure_reason: null,
+      card_amount: 1_250_000, model: 'flash', reply_message_id: 900,
+    });
+    expect(test.tools.reply.mock.calls[0][3]).toEqual({ inline_keyboard: [[
+      { text: '✅ Верно', callback_data: `tr:a:${kept.id}` }, { text: '❌ Неверно', callback_data: `tr:d:${kept.id}` },
+    ]] });
+    expect(test.readings).toMatchObject([
+      { photo_id: kept.id, club_id: 'sq', terminal_number: TERMINAL, report_number: 12, card_amount: 450_000, counted: true },
+      { report_number: 11, card_amount: 800_000, counted: true },
+    ]);
+    // Read by 20 seconds of the webhook's 25.
+    expect(test.read).toHaveBeenCalledWith(new Uint8Array([1]), 'image/jpeg', { deadlineAt: NOW.getTime() + 20_000 });
+    expect(logged).toEqual([]);
+  });
+
+  it('takes the club\'s business date without one in the caption, and yesterday by its word', async () => {
+    const test = setUp();
+    await test.send({ words: '' });
+    await test.send({ words: 'вчера' });
+    expect(test.photos.map(({ business_date }) => business_date)).toEqual(['2026-12-31', '2026-12-30']);
+  });
+
+  it('is not read when the date is wrong', async () => {
+    const test = setUp();
+    for (const words of ['01.01.2027', '25.11.2026', '31.02.2026', 'square', '1-5.12']) await test.send({ words });
+    expect(test.texts()).toEqual(Array(5).fill(dateHelpText('2026-12-31')));
+    expect([test.photos, test.tools.download.mock.calls]).toEqual([[], []]);
+  });
+
+  it('has no amount and no buttons when it was not read for certain', async () => {
+    const noAnswer: TerminalPhotoReading = { ...cost, model: null, failures: [{ model: 'flash', reason: 'timeout' }], unsure: 'no_answer' };
+    for (const [reading, reason] of [
+      [{ ...cost, unsure: 'no_report' }, 'no_report'],
+      [{ ...cost, unsure: 'readings_differ' }, 'readings_differ'],
+      [noAnswer, 'no_answer'],
+      [{ ...cost, reports: [report(12, 40_000)], confirmed: false }, 'not_confirmed'],
+      // One report without a certain amount is enough.
+      [seen(report(12, 40_000), lowerPart(13, 900_000)), 'no_amount'],
+    ] satisfies Array<[TerminalPhotoReading, string]>) {
+      const test = setUp(reading);
+      await test.send();
+      expect(test.tools.reply.mock.calls.map(([, text, , keyboard]) => [text, keyboard]), reason).toEqual([[unsureText('2026-12-31'), undefined]]);
+      expect(test.photos).toMatchObject([{ status: 'unsure', unsure_reason: reason, card_amount: null }]);
+      expect(test.readings.every(({ counted }) => counted === false)).toBe(true);
+    }
+    expect(logged).toEqual(['[telegram/terminal-reports] no model answered: flash timeout']);
+  });
+
+  it('counts the lower part of a report from the approved one before it, not from one that waits', async () => {
+    const test = setUp(seen(report(12, 40_000, { grossCard: 900_000 })));
+    await test.send();
+    test.read.mockResolvedValue(seen(lowerPart(13, 970_000)));
+    await test.send();
+    expect(test.photos[1]).toMatchObject({ status: 'unsure', unsure_reason: 'no_amount' });
+    await test.press('approved', { photoId: test.photos[0].id as string });
+    await test.send();
+    expect(test.photos[2]).toMatchObject({ status: 'read', card_amount: 70_000 });
+  });
+
+  it('does not count a report an approved photo has already', async () => {
+    const test = setUp(seen(report(12, 40_000)));
+    await test.send({ words: '30.12.2026' });
+    await test.press('approved');
+    test.read.mockResolvedValue(seen(report(13, 60_000), report(12, 40_000)));
+    await test.send();
+    expect(test.texts()[1]).toBe([
+      '💳 Терминал за 31.12.2026: 60 000 сум',
+      '🧾 Отчёт № 13: 60 000 сум',
+      '♻️ Отчёт № 12 уже подтверждён за 30.12.2026, второй раз не считаю',
+      '❓ Сумма верна?',
+    ].join('\n'));
+    expect(test.photos[1]).toMatchObject({ card_amount: 60_000 });
+    expect(test.readings.slice(1)).toMatchObject([{ report_number: 13, counted: true }, { report_number: 12, counted: false }]);
+    // Nothing new on it: nothing to approve.
+    test.read.mockResolvedValue(seen(report(12, 40_000)));
+    await test.send();
+    expect(test.tools.reply.mock.calls[2].slice(1)).toEqual([
+      '♻️ Отчёт № 12 уже подтверждён за 30.12.2026, второй раз не считаю\n📷 Если нужен другой отчёт, отправьте его фото.', DEADLINE,
+    ]);
+    expect(test.photos[2]).toMatchObject({ status: 'unsure', unsure_reason: 'already_counted' });
+    // The same number on another terminal is another report.
+    test.read.mockResolvedValue(seen(report(12, 10_000, { terminalNumber: '2' })));
+    await test.send();
+    expect(test.photos[3]).toMatchObject({ status: 'read', card_amount: 10_000 });
+  });
+
+  it('is not counted while the shift of a report on it is open, and the closed report counts in full later', async () => {
+    const test = setUp();
+    for (const open of [{ kind: 'x' }, { kind: 'x', closedAt: null }, { closedAt: null }, { kind: null, closedAt: null }] as const) {
+      test.read.mockResolvedValue(seen(report(12, 15_000, open), report(11, 800_000)));
+      await test.send();
+      expect(test.tools.reply.mock.calls.at(-1)!.slice(1)).toEqual([[
+        '🔓 Отчёт № 12: смена ещё открыта или не видно время закрытия.',
+        '⚠️ Сумма не записана.',
+        '🧾 Закройте смену на терминале (Z-отчёт) и отправьте фото ещё раз.',
+        '✏️ Подпись та же: /terminal 31.12.2026',
+      ].join('\n'), DEADLINE]);
+      expect(test.photos.at(-1)).toMatchObject({ status: 'unsure', unsure_reason: 'shift_open', card_amount: null });
+      expect(await test.press('approved')).toMatchObject({ answer: PRESS_TEXTS.unknown() });
+    }
+    expect(test.readings.some(({ counted }) => counted)).toBe(false);
+    test.read.mockResolvedValue(seen(report(12, 40_000)));
+    await test.send();
+    expect(test.photos.at(-1)).toMatchObject({ status: 'read', card_amount: 40_000 });
+  });
+
+  it('names a report that was seen but left out, before the question', async () => {
+    const test = setUp({ ...seen(report(12, 40_000)), droppedReports: [13, 11] });
+    await test.send();
+    expect(test.texts()).toEqual([[
+      '💳 Терминал за 31.12.2026: 40 000 сум',
+      '🧾 Отчёт № 12: 40 000 сум',
+      '⚠️ Не посчитан отчёт № 13: виден не полностью',
+      '⚠️ Не посчитан отчёт № 11: виден не полностью',
+      '❓ Сумма верна?',
+    ].join('\n')]);
+    expect(test.photos[0]).toMatchObject({ status: 'read', card_amount: 40_000 });
+    expect(test.readings).toHaveLength(1);
+    // Also when the rest of the photo was counted before.
+    await test.press('approved');
+    await test.send();
+    expect(test.texts()[1].split('\n')).toEqual([
+      expect.stringContaining('№ 12 уже подтверждён'), '⚠️ Не посчитан отчёт № 13: виден не полностью', '⚠️ Не посчитан отчёт № 11: виден не полностью', expect.stringContaining('отправьте его фото'),
+    ]);
+  });
+
+  it('is read once when Telegram sends the same message again', async () => {
+    const test = setUp();
+    await Promise.all([test.send({ messageId: 5 }), test.send({ messageId: 5 })]);
+    await test.send({ messageId: 5 });
+    expect([test.photos.length, test.read.mock.calls.length, test.texts().length]).toEqual([1, 1, 1]);
+  });
+
+  it('is not read above the day\'s limit, whatever date it is for', async () => {
+    const sent = (count: number, over: Record<string, unknown> = {}) => Array.from({ length: count }, (_, index) => ({
+      id: `p${index}`, club_id: 'sq', chat_id: SQUARE_GROUP, message_id: -index - 1, business_date: '2026-12-20', created_at: '2026-12-31T10:00:00.000Z', ...over,
+    }));
+    const full = setUp(undefined, { photos: sent(MAX_PHOTOS_A_DAY) });
+    await full.send();
+    expect([full.texts(), full.tools.download.mock.calls]).toEqual([[limitText()], []]);
+    expect(full.photos.at(-1)).toMatchObject({ status: 'unsure', unsure_reason: 'too_many' });
+    // The business day began at 06:00 in Tashkent; another club's photos do not count.
+    const free = setUp(undefined, { photos: [...sent(MAX_PHOTOS_A_DAY - 1), ...sent(5, { created_at: '2026-12-31T00:59:00.000Z', chat_id: -9 }), ...sent(5, { club_id: 'al', chat_id: -8 })] });
+    await free.send();
+    expect(free.photos.at(-1)).toMatchObject({ status: 'read' });
+  });
+
+  it('is told "soon" in the other club\'s group and ignored anywhere else or for another bot', async () => {
+    const test = setUp();
+    await test.send({ chatId: ALGORITM_GROUP });
+    expect(test.texts()).toEqual([soonText()]);
+    for (const over of [{ chatId: -100_500 }, { chatId: -3 }, { chatId: -4 }, { botName: 'other_bot' }]) await test.send(over);
+    vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', String(SQUARE_GROUP));
+    await test.send();
+    expect([test.texts().length, test.calls, logged]).toEqual([1, [], []]);
+    vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', String(ALGORITM_GROUP));
+    await test.send({ botName: 'hoggish_hisobchi_bot' });
+    expect(test.photos).toHaveLength(1);
+  });
+
+  it('asks to try later when nothing can read it or the database fails, and never throws', async () => {
+    const unset = setUp(null);
+    await unset.send();
+    expect([unset.texts(), unset.photos]).toEqual([[failedText()], []]);
+    for (const call of ['clubs.select', 'terminal_report_photos.insert', 'terminal_report_photos.select', 'terminal_report_readings.select', 'terminal_report_readings.insert', 'terminal_report_photos.update']) {
+      const test = setUp();
+      test.failing.add(call);
+      await test.send();
+      expect(test.texts(), call).toEqual([failedText()]);
+      expect(test.photos.every(({ status }) => status === 'unsure')).toBe(true);
+    }
+    expect(logged).toEqual([
+      '[telegram/terminal-reports] photo not read: no model is configured', ...Array(6).fill('[telegram/terminal-reports] photo not handled: 57P01'),
+    ]);
+  });
+
+  it('asks for the photo again when Telegram does not give it, and keeps one whose reply was not sent', async () => {
+    const test = setUp();
+    test.tools.download.mockRejectedValueOnce(new TelegramFileError('timeout'));
+    await test.send();
+    expect(test.texts()).toEqual([unsureText('2026-12-31')]);
+    expect(test.photos[0]).toMatchObject({ status: 'unsure', unsure_reason: 'no_file' });
+    expect(logged).toEqual(['[telegram/terminal-reports] photo not downloaded: timeout']);
+    test.tools.reply.mockResolvedValueOnce(null);
+    await test.send();
+    expect(test.photos[1]).toMatchObject({ status: 'read' });
+    expect(test.photos[1]).not.toHaveProperty('reply_message_id');
+  });
+});
+
+describe('the buttons', () => {
+  it('approve or deny once, by the sender or an administrator, and the message shows who', async () => {
+    const test = setUp();
+    await test.send();
+    expect(await test.press('approved')).toEqual({ answer: '✅ Подтверждено', alert: false, redrawn: ['Текст\n❓ Сумма верна?\n✅ Подтвердил(а): Али'] });
+    expect(test.photos[0]).toMatchObject({ status: 'approved', decided_by_telegram_user_id: SENDER, decided_by_name: 'Али', decided_at: NOW.toISOString() });
+    expect(test.tools.isGroupAdmin).not.toHaveBeenCalled();
+    // A press on a decided photo changes nothing.
+    expect(await test.press('denied', { telegramUserId: ADMIN, personName: 'Вали' })).toEqual({
+      answer: '✅ Уже подтверждено: Али', alert: false, redrawn: ['Текст\n❓ Сумма верна?\n✅ Подтвердил(а): Али'],
+    });
+    expect(test.photos[0]).toMatchObject({ status: 'approved', decided_by_name: 'Али' });
+
+    await test.send({ messageId: 7 });
+    test.photos[1].status = 'read';
+    expect(await test.press('denied', { telegramUserId: ADMIN, personName: 'Вали', text: null })).toMatchObject({
+      redrawn: [expect.stringMatching(/^💳 Терминал за 31\.12\.2026: .*\n❌ Отклонено: Вали\. Отправьте новое фото\.$/)],
+    });
+  });
+
+  it('do nothing for anybody else, in another chat or for a photo that is not there', async () => {
+    const test = setUp();
+    await test.send();
+    for (const [over, answer] of [
+      [{ telegramUserId: 77 }, PRESS_TEXTS.notAllowed()],
+      [{ chatId: ALGORITM_GROUP }, PRESS_TEXTS.unknown()],
+      [{ photoId: 'none' }, PRESS_TEXTS.unknown()],
+    ] as const) expect(await test.press('approved', over)).toEqual({ answer, alert: true, redrawn: [] });
+    expect(test.photos[0]).toMatchObject({ status: 'read' });
+    expect(test.photos[0]).not.toHaveProperty('decided_at');
+  });
+
+  it('let only one of two presses at the same moment win', async () => {
+    const test = setUp();
+    await test.send();
+    // Both have read the photo as waiting before either decides.
+    let waiting = 0;
+    let go = () => {};
+    const both = new Promise<void>((resolve) => { go = resolve; });
+    test.tools.isGroupAdmin.mockImplementation(async () => { if ((waiting += 1) === 2) go(); await both; return true; });
+    const press = (decision: TerminalDecision['decision'], personName: string) => answerTerminalDecision(test.db, {
+      kind: 'terminalDecision', callbackId: decision, chatId: SQUARE_GROUP, messageId: 900, telegramUserId: ADMIN, personName, decision, photoId: test.photos[0].id as string, text: 'Текст',
+    }, DEADLINE, test.tools);
+    await Promise.all([press('denied', 'Али'), press('denied', 'Вали')]);
+    const winner = test.photos[0].decided_by_name;
+    expect(test.tools.answerPress.mock.calls.map(([, text]) => text).sort()).toEqual([`❌ Уже отклонено: ${winner}`, PRESS_TEXTS.saved('denied')].sort());
+    expect(new Set(test.tools.redraw.mock.calls.map(([, text]) => text))).toEqual(new Set([`Текст\n❌ Отклонено: ${winner}. Отправьте новое фото.`]));
+  });
+
+  it('do not approve a report that another photo\'s approval has counted since', async () => {
+    const test = setUp();
+    await test.send();
+    await test.send();
+    await test.press('approved', { photoId: test.photos[0].id as string });
+    expect(await test.press('approved')).toEqual({ answer: PRESS_TEXTS.countedMeanwhile({ reportNumber: 12, businessDate: '2026-12-31' }), alert: true, redrawn: [] });
+    expect(test.photos[1]).toMatchObject({ status: 'read' });
+    expect(await test.press('denied')).toMatchObject({ answer: PRESS_TEXTS.saved('denied') });
+  });
+
+  it('approve only one of two photos of the same report at the same moment', async () => {
+    const test = setUp();
+    await test.send();
+    await test.send();
+    // Both presses have read their photo as waiting before either approves.
+    let waiting = 0;
+    let go = () => {};
+    const both = new Promise<void>((resolve) => { go = resolve; });
+    test.tools.isGroupAdmin.mockImplementation(async () => { if ((waiting += 1) === 2) go(); await both; return true; });
+    await Promise.all(test.photos.map(({ id }) => answerTerminalDecision(test.db, {
+      kind: 'terminalDecision', callbackId: String(id), chatId: SQUARE_GROUP, messageId: 900, telegramUserId: ADMIN, personName: 'Али', decision: 'approved', photoId: id as string, text: 'Текст',
+    }, DEADLINE, test.tools)));
+    expect(test.photos.map(({ status }) => status).sort()).toEqual(['approved', 'read']);
+    expect(test.tools.answerPress.mock.calls.map(([, text]) => text).sort()).toEqual([
+      PRESS_TEXTS.saved('approved'), PRESS_TEXTS.countedMeanwhile({ reportNumber: 12, businessDate: '2026-12-31' }),
+    ].sort());
+    expect(test.tools.redraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('ask to press again when the database fails', async () => {
+    const test = setUp();
+    await test.send();
+    for (const [decision, call] of [
+      ['approved', 'terminal_report_photos.select'], ['approved', 'rpc terminal_report_approve_photo'], ['denied', 'terminal_report_photos.update'],
+    ] as const) {
+      test.failing.add(call);
+      expect(await test.press(decision), call).toEqual({ answer: PRESS_TEXTS.failed(), alert: true, redrawn: [] });
+      test.failing.clear();
+    }
+    expect(logged).toEqual(Array(3).fill('[telegram/terminal-reports] press not handled: 57P01'));
+    expect(await test.press('approved')).toMatchObject({ answer: PRESS_TEXTS.saved('approved') });
+  });
+});
+
+it('says an amount only with every line after an emoji', () => {
+  for (const text of [PRESS_TEXTS.countedMeanwhile(null), amountText('2026-12-31', 0, [], [13]), nothingNewText([], [13]), shiftOpenText('2026-12-31', [12]), dateHelpText('2026-12-31'), limitText(), soonText(), failedText(), unsureText('2026-12-31')]) {
+    for (const line of text.split('\n')) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
+  }
+});

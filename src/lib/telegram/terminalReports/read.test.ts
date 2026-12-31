@@ -100,6 +100,13 @@ describe('createTerminalReportReader', () => {
     expect(await read(answer([card(), unreadable]), new Error('down'), answer([card()]), answer([card()]))).toMatchObject({ confirmed: true, unnumberedReports: 0 });
   });
 
+  it('takes no report with a number a terminal cannot have', async () => {
+    const read = (...list: Parameters<typeof answers>) => createTerminalReportReader(FREE, answers(...list))!(IMAGE, 'image/jpeg');
+    const absurd = card({ reportNumber: 3_000_000_000 });
+    expect(await read(answer([absurd]))).toMatchObject({ unsure: 'no_report', unnumberedReports: 1, droppedReports: [] });
+    expect(await read(answer([card(), absurd]), answer([card(), absurd]))).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: false, droppedReports: [] });
+  });
+
   it.each([[1, 1, false], [0, 1, false], [-3, 1, false], [Number.NaN, 1, false], [Number.POSITIVE_INFINITY, 1, false], [1.9, 1, false], [2.5, 2, true], [3, 3, true]])(
     'asked for %d readings makes %d, confirmed: %s',
     async (reads, calls, confirmed) => {
@@ -131,6 +138,17 @@ describe('createTerminalReportReader', () => {
     const reading = await createTerminalReportReader(FREE, generate, 20)!(IMAGE, 'image/jpeg');
     expect(reading).toMatchObject({ reports: [{ reportNumber: 12 }], failures: [{ reason: 'timeout' }] });
     expect(generate).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops at the deadline for all models together, in the middle of one and before the next', async () => {
+    const hanging = vi.fn((options: Options) => new Promise<ReturnType<typeof answer>>((_, reject) => {
+      options.abortSignal.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    const read = createTerminalReportReader(FREE, hanging)!;
+    expect(await read(IMAGE, 'image/jpeg', { deadlineAt: Date.now() + 30 })).toMatchObject({ unsure: 'no_answer', failures: [{ reason: 'timeout' }] });
+    expect(hanging).toHaveBeenCalledTimes(1);
+    expect(await read(IMAGE, 'image/jpeg', { deadlineAt: Date.now() - 1 })).toMatchObject({ unsure: 'no_answer', failures: [] });
+    expect(hanging).toHaveBeenCalledTimes(1);
   });
 
   it('has no answer when every model fails', async () => {

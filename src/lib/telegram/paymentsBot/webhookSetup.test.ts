@@ -21,7 +21,7 @@ describe('payments bot webhook script', () => {
 
   it('asks only for messages and refuses a weak secret', () => {
     expect(paymentsBotWebhookBody({ url: URL_DEFAULT, secret: 'a'.repeat(16), dropPending: false }))
-      .toEqual({ url: URL_DEFAULT, secret_token: 'a'.repeat(16), allowed_updates: ['message', 'edited_message'], drop_pending_updates: false });
+      .toEqual({ url: URL_DEFAULT, secret_token: 'a'.repeat(16), allowed_updates: ['message', 'edited_message', 'callback_query'], drop_pending_updates: false });
     expect(() => paymentsBotWebhookBody({ url: URL_DEFAULT, secret: 'short', dropPending: false })).toThrow(/TELEGRAM_PAYMENTS_BOT_WEBHOOK_SECRET/);
   });
 

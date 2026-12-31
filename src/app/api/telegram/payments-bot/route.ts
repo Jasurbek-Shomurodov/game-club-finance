@@ -9,6 +9,7 @@ import { migrateGroup, saveBotMessage } from '@/lib/telegram/paymentsBot/save';
 import { paymentsAdminUserId } from '@/lib/telegram/paymentsBot/config';
 import { linkFailedText } from '@/lib/telegram/paymentsBot/texts';
 import { parsePaymentsBotUpdate, type LinkCommand, type PaymentsBotUpdate } from '@/lib/telegram/paymentsBot/update';
+import { answerTerminalDecision, answerTerminalPhoto } from '@/lib/telegram/terminalReports/intake';
 import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
 
 /**
@@ -17,9 +18,11 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
  * that payment services' bots announce there, and links a group to a club on
  * `/start <club>`. It writes to its admin's private chat
  * (`paymentsBot/privateChat.ts`), and in a group only its answer to an
- * administrator's `/payments` there (`paymentsBot/groupPayments.ts`), beside 👍
- * or 👎 on its admin's own commands. In the clubs' own groups it knows nothing
- * but these two commands: whatever else is written there is dropped.
+ * administrator's `/payments` there (`paymentsBot/groupPayments.ts`) and to a
+ * terminal report's photo sent with `/terminal` (`terminalReports/intake.ts`),
+ * beside 👍 or 👎 on its admin's own commands. In the clubs' own groups it knows
+ * nothing but these three commands and the photo's two buttons: whatever else
+ * is written there is dropped.
  *
  * Telegram resends an update until it gets a 2xx, and holds back the ones after
  * it. Only a service's message or a group's new id that the database could not
@@ -34,7 +37,7 @@ export const fetchCache = 'force-no-store';
 export const runtime = 'nodejs';
 export const maxDuration = 30;
 
-/** Time left for the private messages and the reaction, kept under maxDuration. */
+/** Time left for the answers, kept under maxDuration. A photo is read until 5 seconds before it (`REPLY_RESERVE_MS`). */
 const SEND_DEADLINE_MS = 25_000;
 
 function json(body: unknown, status = 200) {
@@ -82,6 +85,16 @@ export async function POST(request: Request) {
 
   if (update.kind === 'payments') {
     await answerGroupPayments(supabase, update, deadlineAt);
+    return handled();
+  }
+
+  if (update.kind === 'terminalPhoto') {
+    await answerTerminalPhoto(supabase, update, deadlineAt);
+    return handled();
+  }
+
+  if (update.kind === 'terminalDecision') {
+    await answerTerminalDecision(supabase, update, deadlineAt);
     return handled();
   }
 

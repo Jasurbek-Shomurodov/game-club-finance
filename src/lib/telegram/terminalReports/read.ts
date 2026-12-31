@@ -59,9 +59,11 @@ export interface ReadOptions {
   model?: string;
   /** Readings that must agree, at least one. Fewer than two, only for the measurement, leave the result unconfirmed. */
   reads?: number;
+  /** The moment (epoch ms) all models together must be done by, for the bot; without it only each model has a limit. */
+  deadlineAt?: number;
 }
 
-/** `2026-01-05T14:03:09` or `14:03:09`, else null: a time is never a reason to refuse a report. */
+/** `2026-01-05T14:03:09` or `14:03:09`, else null. A report whose closing time is null is treated as an open shift by the bot. */
 function reportTime(text: string | null): string | null {
   const match = /^(?:(\d{4}-\d{2}-\d{2})[T ])?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)$/.exec(text?.trim() ?? '');
   if (!match) return null;
@@ -118,7 +120,9 @@ export function createTerminalReportReader(
     const failures: ModelFailure[] = [];
 
     for (const entry of models) {
-      const abortSignal = AbortSignal.timeout(timeoutMs);
+      const left = Math.min(timeoutMs, (options.deadlineAt ?? Number.POSITIVE_INFINITY) - Date.now());
+      if (left <= 0) break;
+      const abortSignal = AbortSignal.timeout(left);
       const seen = new Set<number>();
       let unnumberedReports = 0;
       const readOnce = async () => {
