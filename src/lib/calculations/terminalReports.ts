@@ -46,10 +46,31 @@ export type AcceptedTerminalReport = TerminalReportReading & { terminalNumber: s
 
 export type ReadingRejection = 'no_terminal_number' | 'no_report_number' | 'no_card_figure' | 'bad_amount';
 
+/** What was wrong with a report that was seen but not used, to be told to the people who sent its photo. */
+export type ReportProblem = { reportNumber: number | null } & (
+  | { cause: Exclude<ReadingRejection, 'bad_amount'> | 'no_cash_figure' | 'no_returns' | 'returns_above_sales' | 'counter' | 'paper_head' | 'paper_unread' | 'two_papers' | 'unknown_layout' | 'times_differ' }
+  | { cause: 'bad_amount'; amount: number }
+  /** Cash and card together are not the total beside them: of sales or of returns. */
+  | { cause: 'sums'; of: 'sales' | 'returns'; cash: number; card: number; total: number }
+  /** Operations were counted without an amount, or an amount without operations. */
+  | { cause: 'count'; of: 'sales' | 'returns'; count: number; total: number }
+  /** All sales of a printed report are not its total received. */
+  | { cause: 'total'; sales: number; total: number }
+  /** Lines of this block of a printed report were not read. */
+  | { cause: 'paper_lines'; block: 'sales' | 'returns' | 'total' }
+  /** Two readings of one photo gave different figures. */
+  | { cause: 'differs'; field: ReportAmountField; first: number; second: number }
+);
+
+export type ReportAmountField = (typeof AMOUNTS)[number];
+
 const AMOUNTS = ['cardSales', 'cardReturns', 'cashSales', 'cashReturns', 'totalReceived', 'grossCash', 'grossCard'] as const;
 
 /** Only whole sums: the clubs take no tiyin, so a fraction is a misread digit or point, and it is refused, never rounded. */
 const isWhole = (value: number) => Number.isSafeInteger(value) && value >= 0;
+
+/** The figure a report was refused for as `bad_amount`. */
+export const badAmount = (reading: TerminalReportReading): number => AMOUNTS.map((field) => reading[field]).find((value) => value !== null && !isWhole(value)) ?? 0;
 
 /** A terminal counts its reports one by one, so a longer number is a misread one (and may not fit the database's integer). */
 const MAX_REPORT_NUMBER = 9_999_999;
@@ -155,10 +176,37 @@ export function confirmedReports(first: readonly TerminalReportReading[], second
   return reports;
 }
 
+/** The first thing two readings of one photo differ in, where both saw it; null when they do not show the same reports, or one saw less. */
+export function readingDifference(first: readonly TerminalReportReading[], second: readonly TerminalReportReading[]): ReportProblem | null {
+  for (const [a, b] of pairReports(first, second) ?? []) {
+    const { reportNumber } = a;
+    for (const field of AMOUNTS) {
+      const [one, other] = [a[field], b[field]];
+      if (one !== null && other !== null && one !== other) return { cause: 'differs', reportNumber, field, first: one, second: other };
+    }
+    const timeDiffers = (one: string | null, other: string | null) => one !== null && other !== null && commonTime(one, other) === undefined;
+    if (timeDiffers(a.openedAt, b.openedAt) || timeDiffers(a.closedAt, b.closedAt)) return { cause: 'times_differ', reportNumber };
+  }
+  return null;
+}
+
 /** Which report it is: a terminal counts its own. */
 export type ReportId = Pick<AcceptedTerminalReport, 'terminalNumber' | 'reportNumber'>;
 
 const isSameReport = (one: ReportId, other: ReportId) => one.terminalNumber === other.terminalNumber && one.reportNumber === other.reportNumber;
+
+/** Why `reportCardAmount` gives nothing for a report: the first of its rules that it does not keep. */
+export function amountProblem({ reportNumber, cardSales, cardReturns, cashSales, cashReturns, totalReceived }: AcceptedTerminalReport): ReportProblem {
+  if (cardSales === null) return { cause: 'no_card_figure', reportNumber };
+  if (cashSales === null) return { cause: 'no_cash_figure', reportNumber };
+  if (cardReturns === null) return { cause: 'no_returns', reportNumber };
+  if (cardReturns > cardSales || (cashReturns ?? 0) > cashSales) return { cause: 'returns_above_sales', reportNumber };
+  const sales = cardSales + cashSales;
+  if (totalReceived !== null && totalReceived !== sales && totalReceived !== sales - cardReturns - (cashReturns ?? 0)) {
+    return { cause: 'sums', of: 'sales', reportNumber, cash: cashSales, card: cardSales, total: totalReceived };
+  }
+  return { cause: 'counter', reportNumber };
+}
 
 /**
  * The reports of cancelled photos that are in no amount any more although an

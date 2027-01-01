@@ -70,7 +70,16 @@ the prompt (TG-R91). What was decided:
   not finish the slip in 25 s each and a third was unavailable, while the lite ones read photos in 2 to 6 s. With 12 s a model and
   20 s for everything a lite model is always the first asked.
 - **Waiting**: 👀 on the photo and "typing" while it is read (owner: "it looks like stuck"), TG-R92.
-- One slip was tried, on the two lite models. A slip of Square's terminal and a printed X report have not been seen.
+- **The column of values** (1 January 2027, after production refused the same slip three times): its values are printed about a line
+  above their labels. Both lite models paired them by height: the terminal's number for the report's, card money for cash as well. Telling
+  them in the prompt to pair by order changed nothing, and turning the photo does not matter (upright failed, sideways mostly worked). So the model
+  copies only the column (`paper.values`), and `paper.ts` gives each value its meaning by its place and checks the sums. When there was no return
+  operation, the number of equal `0.00` lines is not counted, as a model miscounts them.
+  A slip that the model fills in as a screen's report is refused (`layout`, or its shape, TG-R91): paired by height, cash can stand as card
+  and still add up. The shape is from the 32 samples: the list has sales and times but no total, one report's lower part has times and counters but no sales. Not seen yet: a slip with returns, and one without sales, whose receipt numbers may be blank; the second is then refused.
+- **Another model looks** when one finds no usable report, up to three. Photos of one day, 40 a club, then ask each lite model at most 160 times for both clubs, of 500.
+- **The cause is said** in the reply for each report that was seen (owner: "show the error why it failed"), TG-R89.
+- One slip was tried, in three photos, on the two lite models. A slip of Square's terminal and a printed X report have not been seen.
 
 ## Placement
 
@@ -305,7 +314,8 @@ reads it with `createTerminalReportReader` under one overall deadline of 20 s (t
 - Algoritm's reports look different (seen in a screenshot, 31 December 2026): printed paper slips, not a screen, with card and QR on separate slips (one titled "Краткий отчет сверки итогов (QR)"). The Z report is read since 1 January 2027 (see "Paper reports"); the QR slip (slice 5) still needs its own prompt and samples.
 - Open from the review of the paper reports (1 January 2027): the same report read with a misread terminal number would be counted
   twice; a printed X report whose title cannot be read, but with a closing time, would be taken for a closed one;
-  gemini-2.5-flash-lite, the third model asked, has not been tried on paper.
+  the free key has no gemini-2.5-flash-lite and no gemini-2.5-flash any more (404), so the third model is a full one, untried on paper. Two
+  neighbouring values of a slip copied in each other's place, cash and card, would still add up: only the two readings and the person who compares the reply's cash and card stand against that.
 - A photo of a screen is not proof of a payment: the bank statement stays the final check.
 
 ## Slice 3 in detail (nobody types Terminal)

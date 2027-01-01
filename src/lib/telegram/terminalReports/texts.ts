@@ -1,7 +1,7 @@
-import type { PhotoReportAmount } from '@/lib/calculations/terminalReports';
+import type { PhotoReportAmount, ReportAmountField, ReportProblem } from '@/lib/calculations/terminalReports';
 import type { DayTerminal } from '@/lib/repositories/dailyCash';
 import type { TerminalChange } from '@/lib/repositories/terminalReports';
-import { formatClubTime, formatCurrency, formatDateDigits } from '@/lib/formatters';
+import { formatClubTime, formatCurrency, formatDateDigits, formatUnitCurrency } from '@/lib/formatters';
 import { isHighCardAmount, isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { serverTodayIso } from '@/lib/utils';
 import { terminalPhotoCaption } from '@/lib/terminalField';
@@ -128,9 +128,45 @@ const ASK_AGAIN: Readonly<Record<AskAgainReason, readonly [what: string, fix: st
 /** The photo itself is not understood; a terminal whose reports look different cannot be helped by another photo. */
 const MAY_FAIL_AGAIN: ReadonlySet<AskAgainReason> = new Set(['no_report', 'readings_differ', 'not_confirmed', 'no_amount']);
 
-export function unsureText(businessDate: string, reason: AskAgainReason): string {
-  const [what, fix] = ASK_AGAIN[reason];
-  return lines(`⚠️ ${what}, сумма не записана.`, `📷 ${fix}`, sameCaption(businessDate), MAY_FAIL_AGAIN.has(reason) && '🆘 Если и второе фото не получится, напишите владельцу.');
+const FIELD_NAMES: Readonly<Record<ReportAmountField, string>> = {
+  cardSales: 'безналичные', cardReturns: 'возврат безналичных', cashSales: 'наличные', cashReturns: 'возврат наличных', totalReceived: 'всего',
+  grossCash: 'гросс итог наличные', grossCard: 'гросс итог безналичные',
+};
+const PAPER_BLOCKS = { sales: 'продаж (Savdo)', returns: 'возвратов (QAYTARISH)', total: 'итога (Jami olingan)' };
+
+/** What was wrong with a report, with the figures that show it; never the terminal's number. */
+function problemText(problem: ReportProblem): string {
+  switch (problem.cause) {
+    case 'no_terminal_number': return 'не виден номер терминала';
+    case 'no_report_number': return 'не виден номер отчёта';
+    case 'paper_head': return 'не видны номер отчёта и номер терминала вверху чека';
+    case 'paper_unread': return 'строки бумажного отчёта прочитаны не по порядку';
+    case 'two_papers': return 'на фото два бумажных отчёта, отправьте каждый отдельно';
+    case 'unknown_layout': return 'непонятно, экран это или бумажный отчёт';
+    case 'no_card_figure': return 'не видна сумма безналичных';
+    case 'no_cash_figure': return 'не видна сумма наличных';
+    case 'no_returns': return 'не видны возвраты';
+    case 'returns_above_sales': return 'возвратов больше, чем продаж';
+    case 'counter': return 'сумма не сходится со счётчиком прошлого отчёта';
+    case 'times_differ': return 'время читается то так, то иначе';
+    case 'paper_lines': return `не все строки ${PAPER_BLOCKS[problem.block]} читаются`;
+    case 'bad_amount': return `сумма прочитана как ${formatUnitCurrency(problem.amount)}, а должна быть целой`;
+    case 'sums': return `${problem.of === 'returns' ? 'возвраты: ' : ''}наличные ${formatUnitCurrency(problem.cash)} + безналичные ${formatUnitCurrency(problem.card)} ≠ всего ${formatUnitCurrency(problem.total)}, суммы не сходятся`;
+    case 'count': return `${problem.of === 'returns' ? 'возвратов' : 'продаж'} ${problem.count}, а сумма ${formatUnitCurrency(problem.total)}, это не сходится`;
+    case 'total': return `продажи ${formatUnitCurrency(problem.sales)} ≠ получено (Jami olingan) ${formatUnitCurrency(problem.total)}, суммы не сходятся`;
+    case 'differs': return `сумма «${FIELD_NAMES[problem.field]}» читается то как ${formatCurrency(problem.first)}, то как ${formatCurrency(problem.second)}`;
+  }
+}
+
+/** More would hide what to do. */
+const MAX_PROBLEM_LINES = 3;
+
+/** `problems`: what was wrong with the reports that were seen, a line for each. Without them no report was seen at all. */
+export function unsureText(businessDate: string, reason: AskAgainReason, problems: readonly ReportProblem[] = []): string {
+  const [what, fix] = reason === 'no_report' && problems.length > 0 ? ['Отчёт на фото виден, но прочитан не полностью', ASK_AGAIN.no_report[1]] : ASK_AGAIN[reason];
+  const shown = problems.slice(0, MAX_PROBLEM_LINES);
+  return lines(`⚠️ ${what}, сумма не записана.`, ...shown.map((problem) => `🧾 Отчёт${problem.reportNumber === null ? '' : ` № ${problem.reportNumber}`}: ${problemText(problem)}`),
+    problems.length > shown.length && `🧾 И ещё отчётов: ${problems.length - shown.length}`, `📷 ${fix}`, sameCaption(businessDate), MAY_FAIL_AGAIN.has(reason) && '🆘 Если и второе фото не получится, напишите владельцу.');
 }
 
 /** An X report, or one whose closing time is not on the photo: its figures may still grow, so it is not counted. */

@@ -9,7 +9,7 @@
 // the bot's time for each. --limit takes photos
 // spread evenly over the folder. --pause is the wait for each request made;
 // raise it when the answers are "rate". It opens no database, and prints no key
-// and no seller's name. Exit code 1 when any amount was read wrong.
+// and no seller's name. For a photo that is not sure it says what each answer had and why it was refused. Exit code 1 when any amount was read wrong.
 
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -79,6 +79,11 @@ async function main() {
     const skipped = reading.model && reading.failures.length > 0 ? ` (after ${reading.failures.map(({ model: id, reason }) => `${id}: ${reason}`).join(', ')})` : '';
     console.log(`${photo}  ${VERDICTS[score.verdict]}${numbers}  ${model}  ${reading.seconds.toFixed(1)} s  ${reading.usage.inputTokens}+${reading.usage.outputTokens} tokens${skipped}`);
     for (const note of score.notes) console.log(`    ${note}`);
+    if (score.verdict === 'unsure') {
+      for (const { model: id, reports, paperValues, rejected } of reading.looks) {
+        console.log(`    ${id} gave ${reports} report(s)${paperValues === null ? '' : `, ${paperValues} values of a printed one`}${rejected.map(({ cause, empty }) => `; ${cause}, empty: ${empty.join(', ') || 'none'}`).join('')}`);
+      }
+    }
     if (reading.droppedReports.length > 0) console.log(`    seen but left out: № ${reading.droppedReports.join(', ')}`);
 
     if (reading.unsure === 'no_answer' && reading.failures.every(({ reason }) => reason === 'daily' || reason === 'missing')) {

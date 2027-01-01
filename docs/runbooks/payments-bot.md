@@ -233,6 +233,8 @@ card sales are not on it and asks for the list or the paper.
 - Paper prints two decimals. Only `.00` is taken; an amount with another fraction is refused, not rounded, and the
   bot asks for a new photo. Its last lines (`Jami naqd gross`, `Jami naqdsiz gross`) are often torn off or faded and are never read; the
   amount does not need them.
+- The values may be printed a line higher or lower than their labels: the app goes by their order. Cash and card must add up to the
+  printed totals, else the report is refused and the reply shows the figures. A photo where every line is visible, top to bottom, is what helps.
 - A receipt, a bank's reconciliation slip or a QR slip is not a Z report.
 
 - Read in both clubs' groups (`TERMINAL_REPORT_TARGETS` in `config.ts`). The prompt knows the
@@ -242,7 +244,9 @@ card sales are not on it and asks for the list or the paper.
   then the full ones (the assistant's chat keeps its own order): one
   model reads the photo twice and both must agree. A model gets 12 seconds and all together 20 from the webhook's call, the
   download included, so two that hang use it up; one that answers at once with an error costs no time. `no model answered:` in the log
-  names each model tried and why (`timeout`, `rate`, `daily`, `unavailable`). At most 40 photos a club in one business
+  names each model tried and why (`timeout`, `rate`, `daily`, `unavailable`). When a model finds no usable report the next one looks,
+  up to three models; a photo of something else costs up to 3 answered requests, a report at most 6. `no usable report:` in the log has what each answer was refused for
+  (`paper_head`, `paper_lines`, `sums`, `total`, `no_terminal_number`, … or `no reports`), without figures; the reply in the group has them, a line for each report. At most 40 photos a club in one business
   day, whatever dates they are for. The picture is not stored.
 - The buttons need `callback_query` among the webhook's updates. **After the deploy that brings
   them run `npm run payments-bot:webhook -- set` once** and look at `-- info`: until

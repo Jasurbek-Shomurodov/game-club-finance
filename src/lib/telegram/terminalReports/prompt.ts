@@ -7,9 +7,10 @@ Rules:
 - Copy only what is printed and clearly readable. Any value that is not on the photo, is cut off, blurred, or hidden by glare is null.
 - Never calculate a value, and never fill one in from another line.
 - Amounts are whole sums. Spaces separate thousands: "1 234 500" is 1234500. Leave out "+" and "сум". A printed 0 is 0, not null. Copy every digit; do not round.
-- terminalNumber: on a screen, the long number at the top beside "Назад"; on paper, the number after "Terminal S/R". Digits only.
-- One item in "reports" for each report on the photo. Leave out a report cut off by the edge of the screen or of the photo, when its number or its card figures are not fully visible.
-- If the photo shows no such report, "reports" is empty. A receipt, a bank's reconciliation slip ("сверка итогов") or a QR report is not one.
+- layout: "screen" for a terminal's screen, "paper" for a printed slip, null when the photo shows no report.
+- terminalNumber: on a screen, the long number at the top beside "Назад"; null for paper. Digits only.
+- One item in "reports" for each report on a screen. Leave out a report cut off by the edge of the screen or of the photo, when its number or its card figures are not fully visible.
+- If the photo shows no such report, "reports" is empty and "paper" is null. A receipt, a bank's reconciliation slip ("сверка итогов") or a QR report is not one.
 
 A report has one of three layouts: 1 and 2 are screens, 3 is paper.
 
@@ -27,21 +28,19 @@ A report has one of three layouts: 1 and 2 are screens, 3 is paper.
 - openedAt and closedAt: "Время открытия" and "Время закрытия", as YYYY-MM-DDTHH:MM:SS.
 - grossCash: "Гросс итог наличные". grossCard: "Гросс итог безналичные".
 
-3. One report printed on a paper slip in Uzbek. The paper may be photographed sideways or upside down: find the direction of the text first, then read each label with the value on its own line.
-- Amounts are printed with two decimals, and the point can be faint: "2 340 000.00" and "2 340 000 00" are both 2340000, "0.00" is 0. When the decimals are not 00, keep them: "2 340 000.50" is 2340000.5.
-- reportNumber: the number after "Z-Hisobot NO.". kind: "z" when the title says "Z-hisobot", "x" when it says "X-hisobot", else null.
-- terminalNumber is only "Terminal S/R", never "STIR/JSHSHR" or "FM ID".
-- The block "Savdo" is sales and the block "QAYTARISH" is returns; in each, "Naqd" is cash and "Naqdsiz" is card. "Operatsiyalar soni" is a count, not money. Never copy "Barcha savdolar" or "Jami qaytarishlar" to another field.
-- totalReceived: "Jami olingan". It is cash and card together: never copy it to cardSales.
-- openedAt and closedAt: "Vaqt ochilish" and "Vaqt yopilish", a date with the day first and a clock time, which may be on the next line. Copy them as printed, as DD-MM-YYYY HH:MM:SS; do not reorder the date.
-- grossCash and grossCard are null for a paper report, also when "Jami naqd gross" and "Jami naqdsiz gross" are readable: these last lines are often faint or torn.`;
+3. One report printed on a paper slip in Uzbek, titled "Z-hisobotni yopish". The paper may be photographed sideways or upside down: find the direction of the text first.
+- Do not put it in "reports", which stays empty, and terminalNumber is null. Fill in "paper" instead; "paper" is null for a screen.
+- paper.kind: "z" when the title says "Z-hisobot", "x" when it says "X-hisobot", else null.
+- paper.values: every value of the right-hand column, one item for each printed line, from the top to the bottom, exactly as printed, with its spaces and decimals ("2 340 000.00", "0.00"). Do not pair the values with the labels: they are not at the same height. Leave out no line and repeat none: equal values on lines below each other are separate items.
+- The column begins with the numbers under the address (14 digits, then one of letters and digits), then a short number, then one of 10 digits. Below "Savdo" and below "QAYTARISH" come five values each, then two, then two receipt numbers, then dates and clock times. Write "?" for a line you cannot read.`;
 
 export const TERMINAL_REPORT_REQUEST = 'Copy the card terminal reports on this photo.';
 
 const amount = z.number().nullable();
 
-/** One photo as the model answers it: the header's terminal number once, then its reports. */
+/** One photo as the model answers it: the header's terminal number once, then its reports; or the values of a printed one (`paper.ts`). */
 export const terminalReportPhotoSchema = z.object({
+  layout: z.enum(['screen', 'paper']).nullable(),
   terminalNumber: z.string().nullable(),
   reports: z.array(z.object({
     reportNumber: z.number().nullable(),
@@ -56,6 +55,7 @@ export const terminalReportPhotoSchema = z.object({
     grossCash: amount,
     grossCard: amount,
   })),
+  paper: z.object({ kind: z.enum(['x', 'z']).nullable(), values: z.array(z.string()) }).nullable(),
 });
 
 export type TerminalReportPhoto = z.infer<typeof terminalReportPhotoSchema>;

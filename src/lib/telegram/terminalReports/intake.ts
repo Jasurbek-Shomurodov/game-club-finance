@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isClosed, isOfTypedDays, photoCardAmount, uncountedReports } from '@/lib/calculations/terminalReports';
+import { amountProblem, isClosed, isOfTypedDays, photoCardAmount, uncountedReports, type ReportProblem } from '@/lib/calculations/terminalReports';
 import { fetchClubBusinessDayStartHour, fetchTerminalReportsFrom } from '@/lib/repositories/clubs';
 import { fetchDayTerminal } from '@/lib/repositories/dailyCash';
 import {
@@ -15,7 +15,7 @@ import { canAnswer } from '../paymentsBot/privateChat';
 import type { TerminalDecision, TerminalPhoto } from '../paymentsBot/update';
 import { BOT_MODEL_TIMEOUT_MS, MAX_PHOTOS_A_DAY, readsTerminalReports, REPLY_RESERVE_MS } from './config';
 import { photoDate } from './photoDate';
-import { createTerminalReportReader } from './read';
+import { createTerminalReportReader, type Look } from './read';
 import { approvePhoto, claimPhoto, denyPhoto, finishPhoto, saveReadings, saveReplyId, withdrawPhoto, type ApprovalResult, type PhotoUnsureReason } from './save';
 import { downloadTelegramPhoto, TelegramFileError } from './telegramFile';
 import {
@@ -139,11 +139,17 @@ interface ClaimedPhoto {
   unsure: (reason: PhotoUnsureReason, model: string | null, text: string) => Promise<void>;
 }
 
+/** Why an answer could not be used, for the log: no figure and no name of the report. */
+function lookText({ model, reports, paperValues, rejected }: Look): string {
+  const outcome = rejected.map(({ cause }) => cause).join('+') || (reports > 0 ? 'usable' : 'no reports');
+  return `${model} ${outcome}${paperValues === null ? '' : ` (paper, ${paperValues} values)`}`;
+}
+
 /** `isRead` is aborted once the reading has ended, in whatever way: what follows it is short. */
 async function readClaimedPhoto(
   db: SupabaseClient, { clubId, photo, photoId, businessDate, start, now, read, unsure }: ClaimedPhoto, deadlineAt: number, tools: TerminalTools, isRead: AbortController,
 ): Promise<void> {
-  const askAgain = (reason: AskAgainReason, model: string | null) => unsure(reason, model, unsureText(businessDate, reason));
+  const askAgain = (reason: AskAgainReason, model: string | null, problems: readonly ReportProblem[] = []) => unsure(reason, model, unsureText(businessDate, reason, problems));
   const readUntil = deadlineAt - REPLY_RESERVE_MS;
   /** Null when Telegram did not give the photo. */
   const downloadAndRead = async () => {
@@ -164,8 +170,10 @@ async function readClaimedPhoto(
   if (reading.unsure) {
     if (reading.unsure === 'no_answer') {
       console.error('[telegram/terminal-reports] no model answered:', reading.failures.map(({ model, reason }) => `${model} ${reason}`).join(', ') || 'no time left');
+    } else {
+      console.warn('[telegram/terminal-reports] no usable report:', [...reading.looks.map(lookText), ...reading.failures.map(({ model, reason }) => `${model} ${reason}`)].join(', '));
     }
-    await askAgain(reading.unsure, reading.model);
+    await askAgain(reading.unsure, reading.model, reading.problems);
     return;
   }
 
@@ -187,7 +195,7 @@ async function readClaimedPhoto(
     else if (open.length > 0) await unsure('shift_open', reading.model, shiftOpenText(businessDate, open));
     else if (nothingNew) await unsure(hasTypedDays ? 'before_start' : 'already_counted', reading.model, nothingNewText(reports, reading.droppedReports, start));
     else if (reports.some(({ atStart }) => atStart === 'unknown')) await askAgain('no_close_date', reading.model);
-    else await askAgain('no_amount', reading.model);
+    else await askAgain('no_amount', reading.model, reports.filter((item) => item.amount === null && !item.countedBefore && !isOfTypedDays(item.atStart)).map(({ report }) => amountProblem(report)));
     return;
   }
 

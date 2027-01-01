@@ -2,7 +2,8 @@ import 'server-only';
 
 import { generateText, Output, type LanguageModel, type ModelMessage } from 'ai';
 import { fallbackReason, providerFromEnv, type FallbackReason } from 'hoggish-assistant/server';
-import { acceptReading, confirmedReports, isReportNumber, type AcceptedTerminalReport } from '@/lib/calculations/terminalReports';
+import { acceptReading, badAmount, confirmedReports, isReportNumber, type AcceptedTerminalReport, readingDifference, type ReportProblem } from '@/lib/calculations/terminalReports';
+import { paperReport, type SeenReport } from './paper';
 import { TERMINAL_REPORT_REQUEST, TERMINAL_REPORT_SYSTEM_PROMPT, terminalReportPhotoSchema, type TerminalReportPhoto } from './prompt';
 
 type Generate = (options: {
@@ -20,9 +21,13 @@ type Generate = (options: {
 export const MODEL_TIMEOUT_MS = 25_000;
 /** A photo is used only when this many readings of it agree. */
 const READINGS = 2;
+/** Models that may look at a photo and find no usable report on it: one can miss what the next one reads, but a photo of something else must not use up the day's requests. */
+const MAX_EMPTY_MODELS = 3;
+/** With these the figures were seen and cannot be right; with the others some of the report was not seen. */
+const UNCLEAR: ReadonlySet<ReportProblem['cause']> = new Set(['bad_amount', 'sums', 'total', 'count']);
 
 export type UnsureReason =
-  /** No complete report on the photo: another picture, or too blurred. */
+  /** No model that looked found a complete report on the photo: another picture, or too blurred. */
   | 'no_report'
   /** Two readings are not the same, or a figure of the only reports is no whole sum: a misread digit or point. */
   | 'readings_differ'
@@ -33,6 +38,15 @@ export interface ModelFailure {
   model: string;
   /** Never the provider's own message: it can hold the answer or the request. */
   reason: FallbackReason | 'timeout' | 'error';
+}
+
+/** One answer of a model that came: how many reports it gave, and why some of them cannot be used. Of `rejected` only the causes may be logged, as it has figures. */
+export interface Look {
+  model: string;
+  reports: number;
+  /** How many values it copied from a printed report; null for a screen. */
+  paperValues: number | null;
+  rejected: Array<ReportProblem & { /** The fields it left empty. */ empty: string[] }>;
 }
 
 interface ReadingCost {
@@ -46,6 +60,10 @@ interface ReadingCost {
   droppedReports: number[];
   /** Reports seen on the photo without a readable number: the most in one reading. They are not in the result either. */
   unnumberedReports: number;
+  /** Every answer that came, in order, to tell why a photo was not read. */
+  looks: Look[];
+  /** For an unsure photo what was wrong, for people: of each report the last look that saw any could not use, or what two looks differ in. Empty when no report was seen. */
+  problems: ReportProblem[];
 }
 
 export type TerminalPhotoReading = ReadingCost & ({
@@ -79,18 +97,57 @@ function reportTime(text: string | null): string | null {
   return Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date ? null : `${date}T${clock}`;
 }
 
-/** The usable reports of one answer; the rest (a card cut off by the edge, an amount that cannot be) is left out. */
-function acceptedReports({ terminalNumber, reports }: TerminalReportPhoto): { reports: AcceptedTerminalReport[]; hasBadAmount: boolean } {
-  const readings = reports.map((report) => acceptReading({
-    ...report,
-    terminalNumber: terminalNumber?.replace(/\s/g, '') ?? null,
-    openedAt: reportTime(report.openedAt),
-    closedAt: reportTime(report.closedAt),
-  }));
-  return {
-    reports: readings.flatMap((reading) => (reading.ok ? [reading.report] : [])),
-    hasBadAmount: readings.some((reading) => !reading.ok && reading.reason === 'bad_amount'),
-  };
+/** A date as only the printed report has it. */
+const isDayFirst = (time: string | null) => /^\s*\d{1,2}[-./]\d{1,2}[-./]\d{4}/.test(time ?? '');
+
+/**
+ * Whether a report has together what only paper shows together. On a screen the sales
+ * lines are in the list, beside the times but without a total, a counter or the date
+ * of the opening; or at the top of one report, whose closing time and counters are a
+ * screen further down.
+ */
+function isSlipShaped({ cashSales, cardSales, totalReceived, openedAt, closedAt, grossCash, grossCard }: TerminalReportPhoto['reports'][number]): boolean {
+  if (isDayFirst(openedAt) || isDayFirst(closedAt)) return true;
+  if (cashSales === null || cardSales === null) return false;
+  return (totalReceived !== null && closedAt !== null) || grossCash !== null || grossCard !== null || /\d{4}-\d{2}-\d{2}/.test(openedAt ?? '');
+}
+
+/**
+ * Every report of one answer, as it was read. A printed one is read only from its
+ * column of values: one that the model put among the reports of a screen, with the
+ * values paired by itself, can have cash in the place of card and still add up.
+ * `others`: numbers of more reports the model named beside a slip, which are not read.
+ */
+function seenReports({ layout, terminalNumber, reports, paper }: TerminalReportPhoto): { seen: SeenReport[]; isPaper: boolean; others: number[] } {
+  const numberOf = ({ reportNumber }: { reportNumber: number | null }) => (isReportNumber(reportNumber) ? reportNumber : null);
+  if (layout === 'paper' || paper?.values.some((value) => value.trim() !== '')) {
+    return { seen: [paperReport(paper ?? { kind: null, values: [] })], isPaper: true, others: reports.flatMap((report) => numberOf(report) ?? []) };
+  }
+  const seen = reports.map((report): SeenReport => {
+    const cause = isSlipShaped(report) ? 'paper_unread' : layout === 'screen' ? null : 'unknown_layout';
+    return { report: { ...report, terminalNumber: terminalNumber?.replace(/\s/g, '') ?? null }, problem: cause && { cause, reportNumber: numberOf(report) } };
+  });
+  return { seen, isPaper: seen.some(({ problem }) => problem?.cause === 'paper_unread'), others: [] };
+}
+
+/** The usable ones among them; the rest (a card cut off by the edge, an amount that cannot be) is left out. */
+function acceptedReports(seen: readonly SeenReport[]): { reports: AcceptedTerminalReport[]; rejected: Look['rejected'] } {
+  const accepted: AcceptedTerminalReport[] = [];
+  const rejected: Look['rejected'] = [];
+  for (const { report, problem } of seen) {
+    const fields = { ...report, openedAt: reportTime(report.openedAt), closedAt: reportTime(report.closedAt) };
+    const reading = acceptReading(fields);
+    if (reading.ok && !problem) {
+      accepted.push(reading.report);
+      continue;
+    }
+    const reportNumber = isReportNumber(report.reportNumber) ? report.reportNumber : null;
+    const why: ReportProblem = problem ?? (reading.ok || reading.reason === 'bad_amount'
+      ? { cause: 'bad_amount', reportNumber, amount: badAmount(fields) }
+      : { cause: reading.reason, reportNumber });
+    rejected.push({ ...why, empty: Object.entries(fields).flatMap(([field, value]) => (value === null ? [field] : [])) });
+  }
+  return { reports: accepted, rejected };
 }
 
 /** The lite models first, each group in its own order. Nothing but its name says that a model is a lite one. */
@@ -104,8 +161,8 @@ const liteFirst = <T extends { model: string }>(models: readonly T[]): T[] => {
  * configured models, the lite ones first: they read these photos right in a few
  * seconds, and two slow full models would use up the bot's time before a lite one is
  * asked. One model reads the photo twice and both readings must
- * agree, else the photo is unsure; when a model fails or runs out of time the
- * next one starts over. Null when no model may be used: no key, or the free
+ * agree, else the photo is unsure; when a model fails, runs out of time or finds
+ * no usable report the next one starts over (`MAX_EMPTY_MODELS`). Null when no model may be used: no key, or the free
  * Gemini tier without its opt-in (as `assistantProvider` in
  * src/lib/assistant/handler.ts: Google may use what is sent there, and a
  * report is club finance).
@@ -133,6 +190,12 @@ export function createTerminalReportReader(
     const started = Date.now();
     const usage = { inputTokens: 0, outputTokens: 0 };
     const failures: ModelFailure[] = [];
+    const looks: Look[] = [];
+    /** What is said when no later model does better than the ones that found no usable report. */
+    let unread = null as (ReadingCost & { unsure: UnsureReason }) | null;
+    let emptyModels = 0;
+    /** What the models without a usable report saw on a screen: a later one that misses a report does not make it unseen. */
+    const before = { numbers: new Set<number>(), unnumbered: 0 };
     let cutByDeadline: AbortSignal | null = null;
 
     for (const entry of models) {
@@ -144,6 +207,8 @@ export function createTerminalReportReader(
       cutByDeadline = untilDeadline <= timeoutMs ? abortSignal : null;
       const seen = new Set<number>();
       let unnumberedReports = 0;
+      // A slip is one report: what an earlier look took for its number is no other one.
+      let isPaper = false;
       const readOnce = async () => {
         const result = await generate({
           model: entry.languageModel,
@@ -164,35 +229,58 @@ export function createTerminalReportReader(
         });
         usage.inputTokens += result.usage.inputTokens ?? 0;
         usage.outputTokens += result.usage.outputTokens ?? 0;
-        const numbers = result.output.reports.flatMap(({ reportNumber }) => (isReportNumber(reportNumber) ? [reportNumber] : []));
-        for (const number of numbers) seen.add(number);
-        unnumberedReports = Math.max(unnumberedReports, result.output.reports.length - numbers.length);
-        return acceptedReports(result.output);
+        const { seen: given, isPaper: isPaperLook, others } = seenReports(result.output);
+        isPaper ||= isPaperLook;
+        const numbers = given.flatMap(({ report: { reportNumber } }) => (isReportNumber(reportNumber) ? [reportNumber] : []));
+        for (const number of [...numbers, ...others]) seen.add(number);
+        unnumberedReports = Math.max(unnumberedReports, given.length - numbers.length);
+        const { reports, rejected } = acceptedReports(given);
+        looks.push({ model: entry.model, reports: given.length, paperValues: isPaperLook ? result.output.paper?.values.length ?? 0 : null, rejected });
+        return { reports, rejected };
       };
-      const cost = (kept: readonly AcceptedTerminalReport[] = []) => ({
+      const unnumberedInAll = () => Math.max(unnumberedReports, isPaper ? 0 : before.unnumbered);
+      const cost = (kept: readonly AcceptedTerminalReport[] = [], problems: ReportProblem[] = []) => ({
         model: entry.model,
         seconds: (Date.now() - started) / 1_000,
         usage,
         failures,
-        droppedReports: [...seen].filter((number) => !kept.some(({ reportNumber }) => reportNumber === number)),
-        unnumberedReports,
+        droppedReports: [...new Set([...(isPaper ? [] : before.numbers), ...seen])].filter((number) => !kept.some(({ reportNumber }) => reportNumber === number)),
+        unnumberedReports: unnumberedInAll(),
+        looks,
+        problems,
       });
 
       try {
-        const first = await readOnce();
-        let { reports } = first;
-        // A second look at a photo without a usable report would only use up the day's requests.
-        if (reports.length === 0) return { unsure: first.hasBadAmount ? 'readings_differ' : 'no_report', ...cost() };
-        for (let read = 1; read < reads; read += 1) {
-          const confirmed = confirmedReports(reports, (await readOnce()).reports);
-          if (!confirmed) return { unsure: 'readings_differ', ...cost() };
+        let reports: AcceptedTerminalReport[] | null = null;
+        let isEmpty = false;
+        for (let read = 0; read < reads && !isEmpty; read += 1) {
+          const look = await readOnce();
+          isEmpty = look.reports.length === 0;
+          if (isEmpty) {
+            // Figures were seen, but no whole sums, or by one of the two readings only.
+            const isUnclear = look.rejected.some(({ cause }) => UNCLEAR.has(cause)) || reports !== null || unread?.unsure === 'readings_differ';
+            unread = { unsure: isUnclear ? 'readings_differ' : 'no_report', ...cost([], look.rejected.length > 0 ? look.rejected : unread?.problems) };
+            continue;
+          }
+          const confirmed: AcceptedTerminalReport[] | null = reports === null ? look.reports : confirmedReports(reports, look.reports);
+          if (!confirmed) {
+            const difference = readingDifference(reports ?? [], look.reports);
+            return { unsure: 'readings_differ', ...cost([], difference ? [difference] : []) };
+          }
           reports = confirmed;
         }
-        return { reports, confirmed: reads >= READINGS && unnumberedReports === 0, ...cost(reports) };
+        if (reports && !isEmpty) return { reports, confirmed: reads >= READINGS && unnumberedInAll() === 0, ...cost(reports) };
+        if ((emptyModels += 1) >= MAX_EMPTY_MODELS) break;
+        if (!isPaper) {
+          for (const number of seen) before.numbers.add(number);
+          before.unnumbered = Math.max(before.unnumbered, unnumberedReports);
+        }
       } catch (error) {
         failures.push({ model: entry.model, reason: abortSignal.aborted ? 'timeout' : fallbackReason(error) ?? 'error' });
       }
     }
-    return { unsure: 'no_answer', model: null, seconds: (Date.now() - started) / 1_000, usage, failures, droppedReports: [], unnumberedReports: 0 };
+    const seconds = (Date.now() - started) / 1_000;
+    if (unread) return { ...unread, seconds };
+    return { unsure: 'no_answer', model: null, seconds, usage, failures, droppedReports: [], unnumberedReports: 0, looks, problems: [] };
   };
 }

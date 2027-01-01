@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AcceptedTerminalReport } from '@/lib/calculations/terminalReports';
+import type { AcceptedTerminalReport, ReportProblem } from '@/lib/calculations/terminalReports';
 import type { TerminalDecision, TerminalPhoto } from '../paymentsBot/update';
 import { fakeReportsDb } from './__tests__/fakeReportsDb';
 import { MAX_PHOTOS_A_DAY } from './config';
@@ -23,7 +23,7 @@ const report = (reportNumber: number, cardSales: number | null, over: Partial<Ac
 });
 /** The lower part of a report: its counter and no sales lines. */
 const lowerPart = (reportNumber: number, grossCard: number) => report(reportNumber, null, { cardReturns: 0, cashSales: null, cashReturns: null, grossCard });
-const cost = { model: 'flash', seconds: 1, usage: { inputTokens: 1, outputTokens: 1 }, failures: [], droppedReports: [], unnumberedReports: 0 };
+const cost = { model: 'flash', seconds: 1, usage: { inputTokens: 1, outputTokens: 1 }, failures: [], droppedReports: [], unnumberedReports: 0, looks: [], problems: [] };
 const seen = (...reports: AcceptedTerminalReport[]): TerminalPhotoReading => ({ ...cost, reports, confirmed: true });
 
 let nextMessage = 100;
@@ -132,11 +132,25 @@ describe('a terminal report photo', () => {
     ] satisfies Array<[TerminalPhotoReading, AskAgainReason]>) {
       const test = setUp(reading);
       await test.send();
-      expect(test.tools.reply.mock.calls.map(([, text, , keyboard]) => [text, keyboard]), reason).toEqual([[unsureText('2026-12-31', reason), undefined]]);
+      // The report whose counter alone was read says so.
+      const problems: ReportProblem[] = reason === 'no_amount' ? [{ cause: 'no_card_figure', reportNumber: 13 }] : [];
+      expect(test.tools.reply.mock.calls.map(([, text, , keyboard]) => [text, keyboard]), reason).toEqual([[unsureText('2026-12-31', reason, problems), undefined]]);
       expect(test.photos).toMatchObject([{ status: 'unsure', unsure_reason: reason, card_amount: null }]);
       expect(test.readings.every(({ counted }) => counted === false)).toBe(true);
     }
-    expect(logged).toEqual(['[telegram/terminal-reports] no model answered: flash timeout']);
+    expect(logged).toEqual([...Array(2).fill('[telegram/terminal-reports] no usable report: '), '[telegram/terminal-reports] no model answered: flash timeout']);
+  });
+
+  it('that no model could use is logged with each one\'s reason, and no figure', async () => {
+    await setUp({
+      ...cost, unsure: 'no_report', failures: [{ model: 'full', reason: 'unavailable' }], droppedReports: [1_000_000_001],
+      looks: [
+        { model: 'lite', reports: 1, paperValues: 24, rejected: [{ cause: 'sums', of: 'sales', reportNumber: 12, cash: 777_000, card: 1, total: 2, empty: ['terminalNumber'] }] },
+        { model: 'lite-2', reports: 0, paperValues: null, rejected: [] },
+        { model: 'lite-3', reports: 1, paperValues: null, rejected: [] },
+      ],
+    }).send();
+    expect(logged).toEqual(['[telegram/terminal-reports] no usable report: lite sums (paper, 24 values), lite-2 no reports, lite-3 usable, full unavailable']);
   });
 
   it('counts the lower part of a report from the approved one before it, not from one that waits', async () => {
@@ -698,8 +712,8 @@ describe('a club\'s first days of reports', () => {
     it('is asked for when only the lower part of the screen was sent and the counter before it is not known', async () => {
       const test = setUp(seen(screen), club);
       await test.send({ words: '31.12.2026' });
-      expect(answer(test)).toEqual({ lines: unsureText(DAY, 'no_amount').split('\n'), buttons: false });
-      expect(answer(test).lines[1]).toContain('бумажный Z-отчёт');
+      expect(answer(test)).toEqual({ lines: unsureText(DAY, 'no_amount', [{ cause: 'no_card_figure', reportNumber: 12 }]).split('\n'), buttons: false });
+      expect(answer(test).lines[2]).toContain('бумажный Z-отчёт');
       expect(test.photos[0]).toMatchObject({ status: 'unsure', unsure_reason: 'no_amount' });
     });
   });
@@ -852,6 +866,41 @@ it('says each reason a photo was not read with its own words, and ends with what
     if (isNotUnderstood) expect(fix).toMatch(/список Z-отчётов на экране или бумажный Z-отчёт.*наличные \(Naqd\), безналичные \(Naqdsiz\) и время/);
     if (reasons[index] === 'no_close_date') expect(fix).toMatch(/список Z-отчётов.*бумажный Z-отчёт.*Vaqt yopilish/);
   }
+});
+
+it('says what was wrong with each report that was seen, with its figures, and "no report" only when none was', () => {
+  const said = (problem: ReportProblem) => unsureText('2026-12-31', 'no_report', [problem]).split('\n')[1];
+  const reportNumber = 12;
+  const cases: Array<[ReportProblem, string]> = [
+    [{ cause: 'sums', of: 'sales', reportNumber, cash: 40_000, card: 43_000, total: 43_000 }, '🧾 Отчёт № 12: наличные 40 000 + безналичные 43 000 ≠ всего 43 000, суммы не сходятся'],
+    [{ cause: 'sums', of: 'returns', reportNumber, cash: 0, card: 5_000, total: 0 }, '🧾 Отчёт № 12: возвраты: наличные 0 + безналичные 5 000 ≠ всего 0, суммы не сходятся'],
+    [{ cause: 'total', reportNumber, sales: 43_000, total: 40_000 }, '🧾 Отчёт № 12: продажи 43 000 ≠ получено (Jami olingan) 40 000, суммы не сходятся'],
+    [{ cause: 'bad_amount', reportNumber, amount: 40_000.5 }, '🧾 Отчёт № 12: сумма прочитана как 40 000,5, а должна быть целой'],
+    [{ cause: 'differs', reportNumber, field: 'cardSales', first: 40_000, second: 46_000 }, '🧾 Отчёт № 12: сумма «безналичные» читается то как 40 000, то как 46 000'],
+    [{ cause: 'differs', reportNumber, field: 'totalReceived', first: 40_000, second: 46_000 }, '🧾 Отчёт № 12: сумма «всего» читается то как 40 000, то как 46 000'],
+    [{ cause: 'count', of: 'sales', reportNumber, count: 4, total: 0 }, '🧾 Отчёт № 12: продаж 4, а сумма 0, это не сходится'],
+    [{ cause: 'two_papers', reportNumber: null }, '🧾 Отчёт: на фото два бумажных отчёта, отправьте каждый отдельно'],
+    [{ cause: 'unknown_layout', reportNumber }, '🧾 Отчёт № 12: непонятно, экран это или бумажный отчёт'],
+    [{ cause: 'paper_unread', reportNumber }, '🧾 Отчёт № 12: строки бумажного отчёта прочитаны не по порядку'],
+    [{ cause: 'times_differ', reportNumber }, '🧾 Отчёт № 12: время читается то так, то иначе'],
+    [{ cause: 'paper_lines', block: 'returns', reportNumber }, '🧾 Отчёт № 12: не все строки возвратов (QAYTARISH) читаются'],
+    [{ cause: 'no_terminal_number', reportNumber }, '🧾 Отчёт № 12: не виден номер терминала'],
+    [{ cause: 'no_report_number', reportNumber: null }, '🧾 Отчёт: не виден номер отчёта'],
+    [{ cause: 'paper_head', reportNumber: null }, '🧾 Отчёт: не видны номер отчёта и номер терминала вверху чека'],
+    [{ cause: 'no_card_figure', reportNumber }, '🧾 Отчёт № 12: не видна сумма безналичных'],
+    [{ cause: 'no_cash_figure', reportNumber }, '🧾 Отчёт № 12: не видна сумма наличных'],
+    [{ cause: 'no_returns', reportNumber }, '🧾 Отчёт № 12: не видны возвраты'],
+    [{ cause: 'returns_above_sales', reportNumber }, '🧾 Отчёт № 12: возвратов больше, чем продаж'],
+    [{ cause: 'counter', reportNumber }, '🧾 Отчёт № 12: сумма не сходится со счётчиком прошлого отчёта'],
+  ];
+  for (const [problem, line] of cases) expect(said(problem)).toBe(line);
+
+  const many = unsureText('2026-12-31', 'no_report', Array.from({ length: 5 }, (_, index) => ({ cause: 'no_card_figure', reportNumber: index + 1 }))).split('\n');
+  expect(many).toHaveLength(8);
+  expect(many[0]).toBe('⚠️ Отчёт на фото виден, но прочитан не полностью, сумма не записана.');
+  expect(many[4]).toBe('🧾 И ещё отчётов: 2');
+  expect(many[5]).toMatch(/^📷 Отправьте новое фото/);
+  expect(unsureText('2026-12-31', 'no_report')).toContain('⚠️ На фото не видно отчёта терминала');
 });
 
 const change = { before: { terminal_kind: 'missing' as const, amount: 0 }, after: { terminal_kind: 'report' as const, amount: 5 } };

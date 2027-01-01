@@ -12,10 +12,12 @@ const card = (fields: Partial<Report> = {}): Report => ({
   cashSales: 0, cardSales: 40_000, cashReturns: 0, cardReturns: 0, totalReceived: null, grossCash: null, grossCard: null, ...fields,
 });
 const answer = (reports: Report[], terminalNumber: string | null = '1000000001') => ({
-  output: { terminalNumber, reports }, usage: { inputTokens: 1_000, outputTokens: 100 },
+  output: { layout: 'screen', terminalNumber, reports, paper: null } as TerminalReportPhoto, usage: { inputTokens: 1_000, outputTokens: 100 },
 });
 
 type Options = Parameters<NonNullable<Parameters<typeof createTerminalReportReader>[1]>>[0];
+/** An answer about a printed report. */
+const paper = (output: Partial<TerminalReportPhoto>) => ({ ...answer([]), output: { layout: 'paper' as const, terminalNumber: null, reports: [], paper: null, ...output } });
 /** A model that gives these answers in turn; an error is thrown. */
 function answers(...list: (ReturnType<typeof answer> | Error)[]) {
   return vi.fn(async (options: Options) => {
@@ -62,17 +64,138 @@ describe('createTerminalReportReader', () => {
   });
 
   it('is unsure when the readings differ in an amount or in the reports', async () => {
-    for (const second of [[card({ cardSales: 46_000 })], [card(), card({ reportNumber: 11 })], []]) {
+    for (const second of [[card({ cardSales: 46_000 })], [card(), card({ reportNumber: 11 })]]) {
       const generate = answers(answer([card()]), answer(second));
       expect(await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg')).toMatchObject({ unsure: 'readings_differ' });
       expect(generate).toHaveBeenCalledTimes(2);
     }
   });
 
-  it('is unsure after one reading of a photo without a report', async () => {
-    const generate = answers(answer([], null));
-    expect(await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg')).toMatchObject({ unsure: 'no_report' });
-    expect(generate).toHaveBeenCalledTimes(1);
+  it('asks the next model when one finds no usable report, and its two readings must agree', async () => {
+    const unusable = card({ cardSales: null });
+    for (const first of [answer([], null), answer([unusable]), answer([card()], null)]) {
+      const generate = answers(first, answer([card()]), answer([card()]));
+      expect(await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg')).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true, droppedReports: [] });
+      expect([0, 1, 2].map((call) => modelOf(generate, call))).toEqual(['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite']);
+    }
+    const differ = answers(answer([], null), answer([card()]), answer([card({ cardSales: 46_000 })]));
+    expect(await createTerminalReportReader(FREE, differ)!(IMAGE, 'image/jpeg')).toMatchObject({ unsure: 'readings_differ' });
+    // One reading alone is no amount: the next model starts over with two.
+    const lost = answers(answer([card()]), answer([], null), answer([card()]), answer([card()]));
+    expect(await createTerminalReportReader(FREE, lost)!(IMAGE, 'image/jpeg')).toMatchObject({ confirmed: true });
+    expect(lost).toHaveBeenCalledTimes(4);
+  });
+
+  it('has no report after three models found none, and tells what each of them gave', async () => {
+    const generate = answers(...Array.from({ length: 7 }, () => answer([], null)));
+    expect(await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg')).toMatchObject({
+      unsure: 'no_report', model: 'gemini-2.5-flash-lite', usage: { inputTokens: 3_000 }, looks: Array(3).fill({ reports: 0, paperValues: null, rejected: [] }),
+    });
+    expect(generate).toHaveBeenCalledTimes(3);
+    // One that fails has not looked. It is no report also when nobody is left to ask.
+    const failing = answers(answer([card({ cardSales: null })]), new Error('down'));
+    const reading = await createTerminalReportReader(FREE, failing)!(IMAGE, 'image/jpeg');
+    expect(reading).toMatchObject({ unsure: 'no_report', looks: [{ rejected: [{ cause: 'no_card_figure', empty: expect.arrayContaining(['cardSales', 'grossCard']) }] }], problems: [{ cause: 'no_card_figure', reportNumber: 12 }] });
+    expect(reading.failures.length).toBe(failing.mock.calls.length - 1);
+    // Figures that one of the models saw, but not for certain, are not "no report".
+    for (const unclear of [[answer([card({ cardSales: 40_000.5 })])], [answer([card()]), answer([], null)]]) {
+      expect(await createTerminalReportReader(FREE, answers(...unclear, answer([], null), answer([], null)))!(IMAGE, 'image/jpeg')).toMatchObject({ unsure: 'readings_differ' });
+    }
+  });
+
+  it('takes no printed report from the reports of a screen, however well it adds up', async () => {
+    // Cash 40 000 and no card, each paired with the line next to it.
+    const moved = card({ cashSales: 0, cardSales: 40_000, totalReceived: 40_000 });
+    const unsaid = (report: Report) => ({ ...answer([report]), output: { ...answer([report]).output, layout: null } });
+    const dayFirst = { ...moved, openedAt: '05-01-2026 14:00:05', closedAt: '06-01-2026 03:10:20' };
+    for (const [look, cause] of [
+      [paper({ terminalNumber: '1000000001', reports: [moved] }), 'paper_head'],
+      [paper({ terminalNumber: '1000000001', reports: [moved], paper: { kind: 'z', values: [] } }), 'paper_head'],
+      [answer([dayFirst]), 'paper_unread'],
+      [answer([{ ...dayFirst, openedAt: null }]), 'paper_unread'],
+      [unsaid(dayFirst), 'paper_unread'],
+      // The dates turned around by the model, or left out.
+      [answer([{ ...moved, openedAt: '2026-01-05T14:00:05' }]), 'paper_unread'],
+      [answer([{ ...moved, openedAt: '2026-01-05T14:00:05', totalReceived: null }]), 'paper_unread'],
+      [answer([{ ...moved, closedAt: '03:10:20' }]), 'paper_unread'],
+      [answer([{ ...moved, openedAt: null, closedAt: null, grossCash: 5_000, grossCard: 900_000 }]), 'paper_unread'],
+      [unsaid({ ...moved, openedAt: '2026-01-05T14:00:05' }), 'paper_unread'],
+      [unsaid(card()), 'unknown_layout'],
+    ] as const) {
+      const generate = answers(look, look, look, look);
+      const reading = await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');
+      expect(reading).toMatchObject({ unsure: 'no_report', problems: [{ cause }] });
+      expect(generate).toHaveBeenCalledTimes(3);
+    }
+  });
+
+  it('takes every part of a screen: the list, and the top and the lower part of one report', async () => {
+    const top = card({ kind: null, openedAt: null, closedAt: null, cashSales: 3_000, totalReceived: 43_000 });
+    const lower = card({ kind: null, openedAt: '2026-01-05T14:00:05', cashSales: null, cardSales: null, totalReceived: 43_000, grossCash: 5_000, grossCard: 900_000 });
+    for (const report of [card(), card({ closedAt: '03:10:20' }), top, lower]) {
+      expect(await createTerminalReportReader(FREE, answers(answer([report]), answer([report])))!(IMAGE, 'image/jpeg')).toMatchObject({ reports: [report], confirmed: true });
+    }
+  });
+
+  it('names the other reports a model saw beside a slip', async () => {
+    const values = ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103'];
+    const look = paper({ reports: [card({ reportNumber: 12 }), card({ reportNumber: 11 }), card({ reportNumber: 1_000_000_001 })], paper: { kind: 'z', values } });
+    expect(await createTerminalReportReader(FREE, answers(look, look))!(IMAGE, 'image/jpeg')).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true, droppedReports: [11] });
+  });
+
+  it('keeps the reports of a screen beside an empty printed one', async () => {
+    for (const values of [[], ['', ' ']]) {
+      const look = { ...answer([card()]), output: { ...answer([card()]).output, paper: { kind: null, values } } };
+      expect(await createTerminalReportReader(FREE, answers(look, look))!(IMAGE, 'image/jpeg')).toMatchObject({ reports: [{ reportNumber: 12, cardSales: 40_000 }], confirmed: true, looks: [{ paperValues: null }, {}] });
+    }
+  });
+
+  it('names a report that only an earlier model saw, but not what one took for the number of a slip', async () => {
+    const read = (...list: Parameters<typeof answers>) => createTerminalReportReader(FREE, answers(...list))!(IMAGE, 'image/jpeg');
+    const unusable = (reportNumber: number | null) => card({ reportNumber, cardSales: null });
+    const both = [answer([card()]), answer([card()])];
+    expect(await read(answer([unusable(11), unusable(12)]), ...both)).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true, droppedReports: [11] });
+    expect(await read(answer([unusable(null), unusable(12)]), ...both)).toMatchObject({ confirmed: false, unnumberedReports: 1 });
+
+    const slip = paper({ paper: { kind: 'z', values: ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103'] } });
+    const misread = paper({ paper: { kind: 'z', values: ['72', '1000000001', '?'] } });
+    for (const first of [misread, paper({}), answer([card({ reportNumber: 1_000_000_001 })], null)]) {
+      expect(await read(first, slip, slip)).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true, droppedReports: [], unnumberedReports: 0 });
+    }
+  });
+
+  it('tells what was wrong with the reports it saw: of the last look that saw any, or what two looks differ in', async () => {
+    const read = (...list: Parameters<typeof answers>) => createTerminalReportReader(FREE, answers(...list))!(IMAGE, 'image/jpeg');
+    expect((await read(answer([card({ cardSales: 40_000.5 })]), answer([], null), answer([], null))).problems).toMatchObject([{ cause: 'bad_amount', reportNumber: 12, amount: 40_000.5 }]);
+    // A terminal's number read as the report's is not repeated.
+    expect((await read(answer([card({ reportNumber: 1_000_000_001 })], null), answer([], null), answer([], null))).problems).toMatchObject([{ cause: 'no_terminal_number', reportNumber: null }]);
+    expect((await read(answer([card()]), answer([card({ cardSales: 46_000 })]))).problems).toEqual([{ cause: 'differs', reportNumber: 12, field: 'cardSales', first: 40_000, second: 46_000 }]);
+    expect((await read(answer([card()]), answer([card({ openedAt: '14:00:06' })]))).problems).toEqual([{ cause: 'times_differ', reportNumber: 12 }]);
+    expect((await read(answer([card()]), answer([card({ reportNumber: 11 })]))).problems).toEqual([]);
+  });
+
+  it('asks no further model for a missed report when the time is up', async () => {
+    vi.useFakeTimers({ now: 0, toFake: ['Date'] });
+    try {
+      const generate = vi.fn(async () => { vi.setSystemTime(1_000); return answer([], null); });
+      expect(await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg', { deadlineAt: 1_000 })).toMatchObject({ unsure: 'no_report' });
+      expect(generate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads a printed report from its column of values, twice', async () => {
+    const column = ['12345678901234', 'AB000000000001', '12', '1000000001', '4', '3 000.00', '40 000.00', '43 000.00', '0.00', '0', '0.00', '0.00', '0.00', '0.00',
+      '43 000.00', '0.00', '100', '103', '31-12-2026', '17:20:05', '01-01-2027', '11:05:40', '5 000.00', '900 000.50'];
+    const slip = (...values: string[]) => paper({ paper: { kind: 'z', values } });
+    expect(await createTerminalReportReader(FREE, answers(slip(...column), slip(...column)))!(IMAGE, 'image/jpeg')).toMatchObject({
+      confirmed: true, looks: [{ reports: 1, paperValues: 24, rejected: [] }, {}],
+      reports: [{
+        terminalNumber: '1000000001', reportNumber: 12, kind: 'z', cashSales: 3_000, cardSales: 40_000, cashReturns: 0, cardReturns: 0, totalReceived: 43_000,
+        openedAt: '2026-12-31T17:20:05', closedAt: '2027-01-01T11:05:40', grossCash: null, grossCard: null,
+      }],
+    });
   });
 
   it('names the reports it leaves out', async () => {
@@ -126,21 +249,21 @@ describe('createTerminalReportReader', () => {
 
   it('turns around the day-first dates of a printed report, and takes none that cannot be', async () => {
     const read = (openedAt: string, closedAt: string) => {
-      const slip = answer([card({ openedAt, closedAt })]);
+      const slip = paper({ paper: { kind: 'z', values: ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103', openedAt, closedAt] } });
       return createTerminalReportReader(FREE, answers(slip, slip))!(IMAGE, 'image/jpeg');
     };
-    expect(await read('01-02-2026 17:20:05', '02-02-2026T11:05:40')).toMatchObject({ reports: [{ openedAt: '2026-02-01T17:20:05', closedAt: '2026-02-02T11:05:40' }] });
+    expect(await read('01-02-2026 17:20:05', '02-02-2026 11:05:40')).toMatchObject({ reports: [{ openedAt: '2026-02-01T17:20:05', closedAt: '2026-02-02T11:05:40' }] });
     // A month that is not one, a day that is not in the month, and a date without its clock time.
-    for (const time of ['01-13-2026 11:05:40', '31-02-2026 11:05:40', '02-02-2026']) expect(await read('17:20:05', time), time).toMatchObject({ reports: [{ closedAt: null }] });
+    for (const time of ['01-13-2026 11:05:40', '31-02-2026 11:05:40', '02-02-2026']) expect(await read('01-02-2026 17:20:05', time), time).toMatchObject({ reports: [{ closedAt: null }] });
   });
 
   it('takes the whole sums of a printed report, and refuses one with a fraction instead of rounding it', async () => {
-    const read = (cardSales: number) => {
-      const slip = answer([card({ cardSales, totalReceived: cardSales })]);
+    const read = (sum: string) => {
+      const slip = paper({ paper: { kind: 'z', values: ['12', '1000000001', '4', '0.00', sum, sum, '0.00', '0', '0.00', sum, '0.00', '100', '103'] } });
       return createTerminalReportReader(FREE, answers(slip, slip))!(IMAGE, 'image/jpeg');
     };
-    expect(await read(Number('40000.00'))).toMatchObject({ reports: [{ cardSales: 40_000 }], confirmed: true });
-    expect(await read(40_000.5)).toMatchObject({ unsure: 'readings_differ', droppedReports: [12] });
+    expect(await read('40 000.00')).toMatchObject({ reports: [{ cardSales: 40_000 }], confirmed: true });
+    expect(await read('40 000.50')).toMatchObject({ unsure: 'readings_differ', droppedReports: [12], problems: [{ cause: 'bad_amount', amount: 40_000.5 }] });
   });
 
   it('starts over with the next model when one fails, and never tells what the error said', async () => {

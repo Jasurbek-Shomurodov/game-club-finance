@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { businessRangeInstants } from '@/lib/utils';
 import {
   acceptReading,
+  amountProblem,
   confirmedReports,
   counterChainBreaks,
   isClosed,
@@ -408,6 +409,22 @@ describe('photoCardAmount', () => {
       }
     });
   });
+});
+
+it('says why a report has no card amount', () => {
+  const why = (fields: Partial<AcceptedTerminalReport>) => {
+    const reading = listed(12, 40_000, fields);
+    expect(reportCardAmount(reading, null)).toBeNull();
+    return amountProblem(reading);
+  };
+  expect(why({ cardSales: null, grossCard: 900_000 }).cause).toBe('no_card_figure');
+  expect(why({ cashSales: null }).cause).toBe('no_cash_figure');
+  expect(why({ cardReturns: null }).cause).toBe('no_returns');
+  expect(why({ cardReturns: 50_000 }).cause).toBe('returns_above_sales');
+  expect(why({ cashSales: 3_000, totalReceived: 40_000 })).toEqual({ cause: 'sums', of: 'sales', reportNumber: 12, cash: 3_000, card: 40_000, total: 40_000 });
+  // Nothing in the report itself: it does not follow from the one before.
+  const [before, after] = [listed(11, 1, { grossCard: 900_000 }), listed(12, 40_000, { grossCard: 930_000 })];
+  expect([reportCardAmount(after, before), amountProblem(after).cause]).toEqual([null, 'counter']);
 });
 
 it('an amount with the decimals of a printed report read as two more digits is a high one, a usual one is not', () => {
