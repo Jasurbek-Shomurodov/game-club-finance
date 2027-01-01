@@ -8,6 +8,7 @@ import { AppIntlProvider } from '@/components/i18n/AppIntlProvider';
 import { AppThemeProvider } from '@/components/theme/AppThemeContext';
 import { THEME_COOKIE, parseAppTheme, themeAttribute } from '@/lib/theme';
 import { publicSiteOrigin, readPublicSiteConfig } from '@/lib/publicSite';
+import { KEEP_BROWSER_BUILTINS_SCRIPT } from '@/lib/browserBuiltins';
 import { PUBLIC_MESSAGE_NAMESPACES, PUBLIC_SITE_SECTION, SITE_SECTION_HEADER, pickNamespaces } from '@/lib/locale';
 
 // Cyrillic-first geometric sans; the variable font covers every weight used.
@@ -49,12 +50,16 @@ export default async function RootLayout({
 
   return (
     <html lang={locale} data-theme={themeAttribute(theme)}>
-      {supabaseOrigin ? (
-        <head>
-          <link rel="dns-prefetch" href={supabaseOrigin} />
-          <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />
-        </head>
-      ) : null}
+      <head>
+        {/* First, before any of the app's scripts: see src/lib/browserBuiltins.ts. */}
+        {isPublicPage ? null : <script dangerouslySetInnerHTML={{ __html: KEEP_BROWSER_BUILTINS_SCRIPT }} />}
+        {supabaseOrigin ? (
+          <>
+            <link rel="dns-prefetch" href={supabaseOrigin} />
+            <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />
+          </>
+        ) : null}
+      </head>
       <body className={`${onest.variable} font-sans`}>
         <AppThemeProvider initialTheme={theme}>
           <AppIntlProvider initialLocale={locale} initialMessages={messages} prefetchOtherLocales={!isPublicPage}>

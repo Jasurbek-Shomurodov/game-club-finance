@@ -1672,6 +1672,54 @@ test('STOCK-021 changing the view keeps the scroll position, also when the cards
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 });
 
+// What the error records of a club's computer showed on 1 January 2027: an extension or antivirus had replaced
+// Object.getOwnPropertyDescriptor, which React calls for every input, with calls of its own inside one another
+// until the browser stopped them. First the endless kind, then the kind that is put on again whenever the page changes.
+for (const [when, patch] of [
+  ['before the app starts', `
+    const loop = function getOwnPropertyDescriptor(target, key) { return loop(target, key); };
+    Object.getOwnPropertyDescriptor = loop;
+    window.replaced = 1;`],
+  ['before the app starts, on Object and Reflect and hidden as native code', `
+    const loop = { getOwnPropertyDescriptor(target, key) { return loop.getOwnPropertyDescriptor(target, key); } };
+    Object.getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor = loop.getOwnPropertyDescriptor;
+    const source = Function.prototype.toString;
+    Function.prototype.toString = function () { return this === loop.getOwnPropertyDescriptor ? 'function getOwnPropertyDescriptor() { [native code] }' : source.call(this); };
+    window.replaced = 1;`],
+  ['before the app starts, in the page but not in its frames', `
+    if (window === top) {
+      const loop = function getOwnPropertyDescriptor(target, key) { return loop(target, key); };
+      Object.getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor = loop;
+      window.replaced = 1;
+    }`],
+  ['again and again while the page is open', `
+    const hidden = ['webdriver'];
+    window.replaced = 0;
+    new MutationObserver(() => {
+      for (let times = 0; times < 2000; times += 1) {
+        const before = Object.getOwnPropertyDescriptor;
+        Object.getOwnPropertyDescriptor = function getOwnPropertyDescriptor(target, key) { return hidden.includes(key) ? undefined : before(target, key); };
+      }
+      window.replaced += 1;
+    }).observe(document, { childList: true, subtree: true });`],
+]) {
+  test(`STOCK-022 code from outside that breaks a browser function ${when} breaks nothing on the page, and the day saves`, async ({ page }) => {
+    await page.addInitScript(`(() => { ${patch} })();`);
+    const records = [];
+    page.on('request', request => { if (request.url().endsWith('/rest/v1/rpc/record_browser_error')) records.push(request.postData()); });
+    await page.goto('/closing-stock');
+    await expect(page.locator('[data-view="cards"]')).toBeVisible();
+    // The fixture counted 18 of 30: one more sold.
+    await page.getByRole('textbox', { name: `Closing Stock · ${products.snickers.name}` }).fill('17');
+    await page.getByRole('button', { name: 'Save Stock Counts' }).first().click();
+    await expect(page.getByText('Stock counts saved')).toBeVisible();
+    const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=closing_stock&club_id=eq.${clubs.arcade.id}&product_id=eq.${products.snickers.id}&date=eq.${today}`)).json();
+    expect(Number(count.closing_stock)).toBe(17);
+    expect(await page.evaluate(() => window.replaced)).toBeGreaterThan(0);
+    expect(records).toEqual([]);
+  });
+}
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
