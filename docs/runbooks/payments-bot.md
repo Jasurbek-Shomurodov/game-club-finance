@@ -240,7 +240,8 @@ card sales are not on it and asks for the list or the paper.
 - Read in both clubs' groups (`TERMINAL_REPORT_TARGETS` in `config.ts`). The prompt knows the
   two screens and the printed slip in Uzbek; one real slip has been tried, so watch the first answers to others. A photo it does not understand is answered with what to send, and to write to the owner if a second one fails too. A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
   administrator to know who the others are.
-- The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`), but the lite ones are asked first,
+- The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`) without Groq's, which read text only: a photo
+  never goes to Groq, whatever the settings, and with only Groq configured no photo is read. The lite ones are asked first,
   then the full ones (the assistant's chat keeps its own order): one
   model reads the photo twice and both must agree. A model gets 12 seconds and all together 20 from the webhook's call, the
   download included, so two that hang use it up; one that answers at once with an error costs no time. `no model answered:` in the log
@@ -569,7 +570,7 @@ are deleted afterwards.
 - **A terminal report photo got no reply**: the caption is not one of the forms above, it was a
   file or forwarded, or the group is not in `TELEGRAM_*_CHAT_ID`. "Сейчас не получается
   прочитать": `no model is configured` in the log (`[terminal-reports]` says when only
-  `ASSISTANT_ALLOW_FREE_GEMINI` is missing) or `photo not handled` with the database's code.
+  `ASSISTANT_ALLOW_FREE_GEMINI` is missing; with only Groq configured nothing more is logged) or `photo not handled` with the database's code.
   Otherwise `unsure_reason` of the photo's row says why: `no_report`, `readings_differ`,
   `no_answer` (the log names the models that failed), `not_confirmed`, `shift_open`, `no_amount`, `no_file`
   (`photo not downloaded` in the log), `already_counted`, `too_many`, or `not_finished` when the run was cut off.

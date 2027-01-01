@@ -1,5 +1,5 @@
 import 'server-only';
-import { AssistantError, createAssistantHandler, providerFromEnv, type AssistantProvider } from 'hoggish-assistant/server';
+import { AssistantError, createAssistantHandler, type AssistantProvider } from 'hoggish-assistant/server';
 import { createSupabaseQuotaStore } from 'hoggish-assistant/supabase';
 import { createServiceClient } from '@/lib/supabase/service';
 import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
@@ -9,6 +9,7 @@ import { allowedDatasets, type AssistantDataset } from './datasets';
 import { createTranslator } from './i18n';
 import { createDatasetLoader } from './loaders';
 import { ASSISTANT_SYSTEM_PROMPT, assistantContextPrompt } from './prompt';
+import { clubFinanceProvider } from './provider';
 import { assistantTools } from './tools';
 
 interface AssistantContext extends AssistantAccess {
@@ -16,19 +17,10 @@ interface AssistantContext extends AssistantAccess {
   datasets: AssistantDataset[];
 }
 
-/**
- * Claude by default. Google may use prompts sent on the free Gemini tier, and
- * club finances are private, so the free chain only runs when the deployment
- * opts in with ASSISTANT_ALLOW_FREE_GEMINI=true. A single paid Gemini model
- * (ASSISTANT_MODEL) needs no opt-in.
- */
+/** Claude by default; the free Gemini tier and Groq only with their opt-ins (`clubFinanceProvider`). */
 export function assistantProvider(env: Record<string, string | undefined> = process.env): AssistantProvider {
-  const provider = providerFromEnv(env, { provider: 'anthropic' });
-  const freeTier = provider.models.some((entry) => entry.dailyLimit !== undefined);
-  if (freeTier && env.ASSISTANT_ALLOW_FREE_GEMINI?.trim().toLowerCase() !== 'true') {
-    console.error('[assistant] free-tier Gemini needs ASSISTANT_ALLOW_FREE_GEMINI=true');
-    throw new AssistantError('NOT_CONFIGURED');
-  }
+  const provider = clubFinanceProvider(env, { log: 'assistant' });
+  if (!provider) throw new AssistantError('NOT_CONFIGURED');
   return withDailyRequestCap(provider, assistantDailyRequestLimit(env));
 }
 

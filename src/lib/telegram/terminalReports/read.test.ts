@@ -43,6 +43,18 @@ describe('createTerminalReportReader', () => {
     expect(createTerminalReportReader({ ASSISTANT_PROVIDER: 'gemini', GEMINI_API_KEY: 'test', ASSISTANT_MODEL: 'paid-model' })).not.toBeNull();
   });
 
+  it('never sends a photo to Groq, also when every other model fails, and is off with Groq alone', async () => {
+    const groq = { GROQ_API_KEY: 'test', ASSISTANT_ALLOW_GROQ: 'true' };
+    const generate = answers();
+    const reading = await createTerminalReportReader({ ...FREE, ...groq, ASSISTANT_PROVIDER: 'gemini,groq' }, generate)!(IMAGE, 'image/jpeg');
+    expect(reading).toMatchObject({ unsure: 'no_answer' });
+    const asked = generate.mock.calls.map((_, call) => modelOf(generate, call));
+    expect(asked.sort()).toEqual(providerFromEnv(FREE).models.map(({ model }) => model).sort());
+
+    expect(createTerminalReportReader({ ...FREE, ...groq, ASSISTANT_PROVIDER: 'groq' })).toBeNull();
+    expect(createTerminalReportReader({ ...FREE, ...groq, ASSISTANT_PROVIDER: 'groq', ASSISTANT_MODEL: 'openai/gpt-oss-120b' })).toBeNull();
+  });
+
   it('reads a photo twice with one model and returns what both readings have', async () => {
     const generate = answers(answer([card()], '1000 000001'), answer([card({ closedAt: '03:10:20', cashSales: null })]));
     const reading = await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');

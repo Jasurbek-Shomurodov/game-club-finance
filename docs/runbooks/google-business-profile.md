@@ -94,9 +94,10 @@ cron -> /api/cron/google-review-replies (CRON_SECRET)
   run that sends the report.
 
 - Replies are written by the assistant's model chain (`ASSISTANT_PROVIDER`,
-  `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, optional `ASSISTANT_MODEL`). Without
-  a model key the run answers 503 and posts nothing. Reviews are public, so the
-  free Gemini tier is allowed here.
+  `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `GROQ_API_KEY`, optional
+  `ASSISTANT_MODEL`). Without a model key the run answers 503 and posts nothing.
+  Reviews are public, so the free Gemini tier and Groq are allowed here without
+  the opt-ins the assistant needs for club finances.
 - Each run posts at most 10 replies per listing, oldest first, and stops
   starting new ones 20 seconds before the 60-second limit, leaving time for
   the Telegram images; a backlog clears over the following days.
