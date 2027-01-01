@@ -8730,5 +8730,70 @@
         "md5": "61d437cda116db78558eb7fc0a38dad5"
       }
     ]
+  },
+  {
+    "file": "273_page_failure_notices.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.owner_telegram_links",
+        "column": "notify_page_failures"
+      },
+      {
+        "kind": "policy",
+        "table": "public.owner_telegram_links",
+        "name": "owner_telegram_links_own_update"
+      },
+      {
+        "kind": "relation",
+        "name": "public.page_failure_notices"
+      },
+      {
+        "kind": "column",
+        "table": "public.page_failure_notices",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.page_failure_notices",
+        "column": "page"
+      },
+      {
+        "kind": "column",
+        "table": "public.page_failure_notices",
+        "column": "part"
+      },
+      {
+        "kind": "column",
+        "table": "public.page_failure_notices",
+        "column": "business_date"
+      },
+      {
+        "kind": "column",
+        "table": "public.page_failure_notices",
+        "column": "created_at"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.page_failure_notices",
+        "name": "page_failure_notices_page"
+      },
+      {
+        "kind": "relation",
+        "name": "public.page_failure_notices_created"
+      },
+      {
+        "kind": "function",
+        "signature": "public.page_failure_telegram_ids(uuid)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.claim_page_failure_notice(uuid,text,boolean,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.release_page_failure_notice(uuid,text,boolean,date)"
+      }
+    ]
   }
 ]

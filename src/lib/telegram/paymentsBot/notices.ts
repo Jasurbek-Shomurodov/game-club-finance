@@ -23,7 +23,7 @@ export function paymentsBotToken(): string {
   return botToken;
 }
 
-/** A message to the payments admin's private chat, or an answer in a group (`replyInGroup`): the only two places the payments bot writes to. */
+/** A message to the payments admin's private chat, or an answer in a group (`replyInGroup`). Beside them the bot writes only to owners, about failed pages (`pageFailures.ts`). */
 async function send(chatId: number, text: string, deadlineAt: number, replyToMessageId: number | null = null, replyMarkup?: Record<string, unknown>) {
   return sendTelegramMessage({
     botToken: paymentsBotToken(), chatId: String(chatId), text, maxAttempts: 2, timeoutMs: 5_000, deadlineAt,

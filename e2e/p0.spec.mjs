@@ -660,6 +660,10 @@ test('SET-009 an owner links the owner Telegram bot with a one-time code, and un
   await expect(section).toContainText('Linked to @e2e_owner since');
   await page.reload();
   await expect(section).toContainText('Linked to @e2e_owner since');
+  // Messages about failed pages are off for a new link, and no bot is set up here to send them, so there is no switch.
+  await expect(section.getByRole('button', { name: 'Unlink' })).toBeVisible();
+  await expect(section.getByRole('checkbox')).toHaveCount(0);
+  expect(await (await restAs(accounts.owner, 'GET', 'owner_telegram_links?select=notify_page_failures')).json()).toEqual([{ notify_page_failures: false }]);
 
   await section.getByRole('button', { name: 'Unlink' }).click();
   await page.getByRole('dialog', { name: 'Unlink Telegram?' }).getByRole('button', { name: 'Unlink' }).click();
@@ -1608,6 +1612,7 @@ for (const [when, patch] of [
     const sent = [];
     page.on('request', request => { if (request.url().endsWith('/rest/v1/rpc/record_browser_error')) sent.push(request.postDataJSON()); });
     const recorded = page.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/record_browser_error'));
+    const announced = page.waitForResponse(response => response.url().endsWith('/api/page-failures'));
 
     await page.goto('/closing-stock');
     await expect(page.getByText(cardsNote)).toBeVisible();
@@ -1618,6 +1623,9 @@ for (const [when, patch] of [
       p_source: 'page', p_page: '/closing-stock', p_name: 'RangeError', p_frames: [],
       p_section: 'cards', p_reason: 'stack_overflow', p_outside: Array(10).fill(`extension ${extension} wrapAgain()`),
     })]);
+    // The owners are to be told that a part of this club's page failed (SHELL-R69); no bot is set up here, so nobody is.
+    expect((await announced).status()).toBe(200);
+    expect((await announced).request().postDataJSON()).toEqual({ clubId: clubs.arcade.id, page: '/closing-stock', part: true });
 
     const table = page.getByRole('table');
     await expect(table.getByText(products.cola.name)).toBeVisible();

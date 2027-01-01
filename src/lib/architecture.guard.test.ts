@@ -192,6 +192,8 @@ const R1_WRITES: Record<string, string[]> = {
   // One place among a group's answers of the last minute (242, TG-R79).
   'lib/telegram/paymentsBot/groupPayments.ts': ['rpc payments_bot_claim_group_reply'],
   'lib/telegram/paymentsBot/notices.ts': ['rpc payments_bot_claim_service_notices', 'rpc payments_bot_release_service_notice'],
+  // The day's one message about a failed page (SHELL-R69); its recipients are read through repositories/ownerBot.ts.
+  'lib/telegram/paymentsBot/pageFailures.ts': ['rpc claim_page_failure_notice', 'rpc release_page_failure_notice'],
   // Saving past payments from a file on the owner's Mac (241, TG-R75).
   'lib/telegram/paymentsBot/historyImport.ts': ['rpc payments_bot_import'],
   'lib/telegram/paymentsBot/save.ts': ['rpc payments_bot_save', 'rpc payments_bot_migrate_group'],

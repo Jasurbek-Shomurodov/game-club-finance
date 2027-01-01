@@ -8,7 +8,7 @@ import uz from '@/messages/uz.json';
 import { OwnerTelegramCard, type OwnerTelegramCardProps } from './OwnerTelegramCard';
 
 const noop = () => undefined;
-const link = { user_id: 'u1', telegram_user_id: 111222333, telegram_username: 'pixel_owner', linked_at: '2026-11-28T08:00:00Z' };
+const link = { user_id: 'u1', telegram_user_id: 111222333, telegram_username: 'pixel_owner', linked_at: '2026-11-28T08:00:00Z', notify_page_failures: false };
 const code = { code: 'ABCD2345', expiresAt: '2026-11-28T08:15:00Z' };
 
 function render(props: Partial<OwnerTelegramCardProps> = {}) {
@@ -21,10 +21,12 @@ function render(props: Partial<OwnerTelegramCardProps> = {}) {
           link={null}
           code={null}
           busy={null}
+          pageFailures={null}
           onGetCode={noop}
           onCheck={noop}
           onCopy={noop}
           onUnlink={noop}
+          onSwitchPageFailures={noop}
           onRetry={noop}
           {...props}
         />
@@ -66,6 +68,23 @@ describe('OwnerTelegramCard', () => {
     expect(html).toContain('Unlink');
     expect(html).not.toContain('Get link code');
     expect(html).not.toContain('/link ABCD2345');
+  });
+
+  it('has the switch for failed pages once linked, in the state it was saved in, and not when it cannot work', () => {
+    const t = messages.settings.ownerTelegram;
+    const off = render({ link, pageFailures: false });
+    expect(off).toContain(t.pageFailures);
+    expect(off).toContain(t.pageFailuresHelp);
+    expect(off).toMatch(/<input[^>]*type="checkbox"/);
+    expect(off).not.toMatch(/<input[^>]* checked=/);
+    expect(render({ link, pageFailures: true })).toMatch(/<input[^>]* checked=/);
+    // Nothing else of the card can be pressed while it is saved.
+    const saving = render({ link, pageFailures: false, busy: 'pageFailures' });
+    expect(saving).toMatch(/<input[^>]* disabled=/);
+    expect(saving).toMatch(/<button[^>]* disabled=/);
+    for (const html of [render({ link }), render({ pageFailures: false }), render({ code, pageFailures: false }), render({ link, pageFailures: false, status: 'error' })]) {
+      expect(html).not.toContain(t.pageFailures);
+    }
   });
 
   it('names an account without a username', () => {

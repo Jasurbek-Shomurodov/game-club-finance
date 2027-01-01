@@ -1988,6 +1988,8 @@
       "linkedTo": "{date} dan beri {account} ga bog‘langan.",
       "linkedAccount": "Telegram akkaunti",
       "linked": "Telegram bog‘landi",
+      "pageFailures": "Sahifa ochilmasa, menga xabar berilsin",
+      "pageFailuresHelp": "Klubingizda kimdadir sahifa yoki uning bir qismi ochilmasa, bot sizga shaxsiy chatda yozadi: qaysi sahifa, kimda va qaysi brauzerda. Klubning har bir sahifasi haqida kuniga ko‘pi bilan ikkita xabar keladi: biri uning qismi, biri butun sahifa haqida. Akkaunt uzilsa, bu o‘chadi.",
       "unlink": "Uzish",
       "unlinkTitle": "Telegram uzilsinmi?",
       "unlinkDescription": "Bot sizga onlayn to‘lovlarni ko‘rsatmaydi va siz to‘lov guruhlarini bog‘lay olmaysiz. Akkauntni istalgan vaqtda qayta bog‘lashingiz mumkin.",

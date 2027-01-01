@@ -78,7 +78,8 @@ const SYSTEMS: readonly [name: string, pattern: RegExp][] = [
   ['Linux', /\bLinux\b/],
 ];
 
-function browserName(userAgent: string): string {
+/** The browser's name, major version and system: `Chrome 143, Windows`, `Other, Other`. */
+export function browserName(userAgent: string): string {
   const system = SYSTEMS.find(([, pattern]) => pattern.test(userAgent))?.[0] ?? 'Other';
   for (const [name, pattern] of BROWSERS) {
     const version = pattern.exec(userAgent)?.[1];

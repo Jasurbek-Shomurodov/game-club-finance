@@ -197,6 +197,7 @@ Telegram group if one is set up.
 | SET-007 | S1 | PlayStation zone is a console choice with presets [e2e] | Public page → Add PlayStation; pick PS3, PS4, PS5; then edit a zone with its own name and photo | Only PS3/PS4/PS5 are offered; new zones open with name, 2 controllers and picture filled, and these follow the choice; the club's own name and photo are never replaced |
 | SET-010 | S1 | Only who may edit a public page can refresh it [qa 2026-12-12] | POST `/api/showcase/refresh` as a viewer without Showcase, as a member with it, and signed out | 403, 204, 401; a failed access check is 500, never a refresh. Fixed 2026-12-13; guarded by `src/app/api/showcase/refresh/route.test.ts` |
 | SET-011 | S2 | The account badge shows the role in this club [qa 2026-12-12] | As an owner of club A and admin of club B, open Settings in each | The badge reads Owner in A and Admin in B. Fixed 2026-12-13; guarded by manual check (component) |
+| SET-014 | S1 | Messages about failed pages are off until the owner turns them on | As an owner open Settings → Telegram before and after linking; turn "Tell me when a page fails" on, reload, unlink and link again | No switch before linking; then it is there and off; on survives the reload; after linking again it is off. Another owner's switch does not change |
 
 ## HIST — edit history
 
@@ -249,6 +250,7 @@ Telegram group if one is set up.
 | TG-005 | S2 | Report language follows the club | Club language UZ | Report in Uzbek |
 | TG-006 | S2 | A salary notice dates "from" by the business date [qa 2026-12-12] | Before the business-day start hour, change a salary rate | The notice says "С <business date>", not the calendar date. Fixed 2026-12-13; guarded by `src/app/api/salaries/route.test.ts` |
 | TG-007 | S2 | Instant notices write UZS like the daily report [qa 2026-12-12] | Save an expense, a collection and an exchange in a test club | Amounts read "1 200 000 UZS" (dollars as $), the words stay Russian. Fixed 2026-12-13; guarded by `src/lib/telegram/*Notification.test.ts`, `src/lib/telegram/ownerBot/texts.test.ts` |
+| TG-008 | S1 | The owner hears once a day that a page failed | On a test club with the switch on (SET-014), make a page fail twice and another page once, as an admin; then with the switch off (approved: it writes to the owner's private chat) | One private message per page (two when a part of it failed first and then all of it) from the payments bot with the page's Russian name, all of it or a part, the club, the admin's name and role, the browser and Tashkent time; no amount and no error text; nothing in any group; nothing with the switch off |
 
 ## XAPP — cross-page consistency
 

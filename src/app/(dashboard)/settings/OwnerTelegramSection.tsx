@@ -8,6 +8,7 @@ import { createClient, invalidateReadCache } from '@/lib/supabase/client';
 import {
   createOwnerTelegramLinkCode,
   fetchOwnTelegramLink,
+  setPageFailureNotices,
   unlinkOwnTelegram,
   type OwnTelegramLinkResult,
   type OwnerTelegramLinkCode,
@@ -16,14 +17,14 @@ import { OWNER_BOT_USERNAME, ownsAnyClub } from '@/lib/ownerTelegramLink';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { OwnerTelegramCard, type OwnerTelegramBusy } from './OwnerTelegramCard';
 
-/** Settings → Telegram, for owners of any club. */
-export function OwnerTelegramSection() {
+/** Settings → Telegram, for owners of any club. `botCanWrite`: the payments bot is set up, so it can tell of failed pages. */
+export function OwnerTelegramSection({ botCanWrite }: { botCanWrite: boolean }) {
   const { account, memberships } = useClub();
   if (!account.userId || !ownsAnyClub(memberships)) return null;
-  return <OwnerTelegramLinkCard botUsername={OWNER_BOT_USERNAME} userId={account.userId} />;
+  return <OwnerTelegramLinkCard botUsername={OWNER_BOT_USERNAME} userId={account.userId} botCanWrite={botCanWrite} />;
 }
 
-function OwnerTelegramLinkCard({ botUsername, userId }: { botUsername: string; userId: string }) {
+function OwnerTelegramLinkCard({ botUsername, userId, botCanWrite }: { botUsername: string; userId: string; botCanWrite: boolean }) {
   const t = useTranslations('settings.ownerTelegram');
   const { confirm, confirmDialog } = useConfirm();
   const { showToast, toastElement } = useToast();
@@ -102,6 +103,21 @@ function OwnerTelegramLinkCard({ botUsername, userId }: { botUsername: string; u
     }
   }
 
+  async function switchPageFailures(on: boolean) {
+    if (!link) return;
+    setBusy('pageFailures');
+    setError('');
+    try {
+      await setPageFailureNotices(createClient(), userId, on);
+      query.setData({ available: true, link: { ...link, notify_page_failures: on } });
+    } catch (switchError) {
+      console.error('Failed to save the page failure messages switch', switchError);
+      setError(t('saveError'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -119,12 +135,14 @@ function OwnerTelegramLinkCard({ botUsername, userId }: { botUsername: string; u
         link={link}
         code={code}
         busy={busy}
+        pageFailures={botCanWrite ? link?.notify_page_failures ?? null : null}
         notLinkedYet={notLinkedYet}
         error={error}
         onGetCode={() => void getCode()}
         onCheck={() => void check()}
         onCopy={(text) => void copy(text)}
         onUnlink={() => void unlink()}
+        onSwitchPageFailures={(on) => void switchPageFailures(on)}
         onRetry={() => void query.reload()}
       />
       {confirmDialog}

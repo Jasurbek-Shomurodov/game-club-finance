@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingDatabaseFunction } from '../supabase/errors';
 
 /**
  * The owner money bot's account reads (docs/runbooks/owner-money-bot.md):
@@ -38,11 +39,26 @@ export async function fetchOwnerTelegramClubs(db: OwnerBotDb, telegramUserId: nu
     .map((row) => ({ id: row.id as string, name: typeof row.name === 'string' && row.name ? row.name : '—' }));
 }
 
+/** The ids in the rows of a function that returns `telegram_user_id`. */
+function telegramIds(data: unknown): number[] {
+  return ((data ?? []) as Array<{ telegram_user_id: unknown } | number>)
+    .map((row) => Number(typeof row === 'object' && row !== null ? row.telegram_user_id : row))
+    .filter((id) => Number.isSafeInteger(id) && id > 0);
+}
+
 /** The Telegram ids of the club's owners who linked the bot (`owner_bot_club_owner_telegram_ids`, 193). Throws on a failed read. */
 export async function fetchClubOwnerTelegramIds(db: OwnerBotDb, clubId: string): Promise<number[]> {
   const { data, error } = await db.rpc('owner_bot_club_owner_telegram_ids', { p_club_id: clubId });
   if (error) throw error;
-  return ((data ?? []) as Array<{ telegram_user_id: unknown } | number>)
-    .map((row) => Number(typeof row === 'object' && row !== null ? row.telegram_user_id : row))
-    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  return telegramIds(data);
+}
+
+/**
+ * Those of them who switched on messages about failed pages
+ * (`page_failure_telegram_ids`); none before its migration. Throws on any other failed read.
+ */
+export async function fetchPageFailureTelegramIds(db: OwnerBotDb, clubId: string): Promise<number[]> {
+  const { data, error } = await db.rpc('page_failure_telegram_ids', { p_club_id: clubId });
+  if (error && !isMissingDatabaseFunction(error, 'page_failure_telegram_ids')) throw error;
+  return telegramIds(data);
 }

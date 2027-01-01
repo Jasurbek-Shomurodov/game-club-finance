@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ createClient: vi.fn(), rpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ createClient: vi.fn(), rpc: vi.fn(), announcePageFailure: vi.fn() }));
 vi.mock('./client', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/pageFailures', () => ({ announcePageFailure: mocks.announcePageFailure }));
 
 let reportClientError: typeof import('./clientErrors').reportClientError;
 
 beforeEach(async () => {
   vi.resetModules();
+  mocks.announcePageFailure.mockReset();
   mocks.rpc.mockReset().mockResolvedValue({ error: null });
   mocks.createClient.mockReset().mockReturnValue({ rpc: mocks.rpc });
   vi.stubGlobal('window', { location: { pathname: '/closing-stock', hostname: 'admin.pixelgaming.uz' }, navigator: { userAgent: 'Firefox/146.0 Windows' } });
@@ -32,6 +34,20 @@ describe('reportClientError', () => {
     reportClientError('page', failure(), 'cards');
     expect(mocks.rpc).toHaveBeenCalledTimes(3);
     expect(mocks.rpc).toHaveBeenLastCalledWith('record_browser_error', expect.objectContaining({ p_source: 'page', p_section: 'cards' }));
+  });
+
+  it('has the owners told of a page that failed or a part of it, named or not, and never of a chart alone', () => {
+    reportClientError('chart', failure());
+    expect(mocks.announcePageFailure).not.toHaveBeenCalled();
+    reportClientError('page', failure());
+    reportClientError('page', failure());
+    // Asked each time: what it has asked for already, and for which club, is its own to know.
+    expect(mocks.announcePageFailure.mock.calls).toEqual([['/closing-stock', false], ['/closing-stock', false]]);
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    reportClientError('page', failure(), 'cards');
+    reportClientError('page', new RangeError('b'), null);
+    expect(mocks.announcePageFailure.mock.calls.slice(2)).toEqual([['/closing-stock', true], ['/closing-stock', true]]);
+    expect(mocks.rpc).toHaveBeenLastCalledWith('record_browser_error', expect.objectContaining({ p_section: null }));
   });
 
   it('never throws: no client, a failed request or a value that cannot be read', async () => {

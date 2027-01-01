@@ -1988,6 +1988,8 @@
       "linkedTo": "Linked to {account} since {date}.",
       "linkedAccount": "a Telegram account",
       "linked": "Telegram linked",
+      "pageFailures": "Tell me when a page fails",
+      "pageFailuresHelp": "When a page, or a part of it, does not open for someone in a club you own, the bot writes to you privately: which page, who it was and in which browser. At most two messages a day for each page of a club: one about a part of it, one about the whole page. Unlinking turns this off.",
       "unlink": "Unlink",
       "unlinkTitle": "Unlink Telegram?",
       "unlinkDescription": "The bot stops showing you online payments, and you can no longer link payment groups. You can link this account again at any time.",

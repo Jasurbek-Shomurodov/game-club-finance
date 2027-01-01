@@ -507,4 +507,6 @@ export interface OwnerTelegramLink {
   telegram_user_id: number;
   telegram_username: string | null;
   linked_at: string;
+  /** Whether the person is told of failed pages; null while the database cannot keep it. */
+  notify_page_failures: boolean | null;
 }

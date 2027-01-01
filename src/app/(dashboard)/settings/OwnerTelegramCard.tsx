@@ -6,11 +6,13 @@ import {
   Button,
   ButtonLink,
   Card,
+  Checkbox,
   IconButton,
   InlineAlert,
   LoadErrorAlert,
   Skeleton,
   SkeletonCard,
+  Spinner,
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatDateOnly, formatTime } from '@/lib/formatters';
@@ -19,7 +21,7 @@ import type { OwnerTelegramLinkCode } from '@/lib/supabase/ownerTelegram';
 import type { OwnerTelegramLink } from '@/types';
 import { SettingsSection } from './SettingsSection';
 
-export type OwnerTelegramBusy = 'code' | 'check' | 'unlink' | null;
+export type OwnerTelegramBusy = 'code' | 'check' | 'unlink' | 'pageFailures' | null;
 
 export interface OwnerTelegramCardProps {
   /** The bot's username, without "@". */
@@ -29,6 +31,8 @@ export interface OwnerTelegramCardProps {
   /** The code just made for /link, until the account is linked. */
   code: OwnerTelegramLinkCode | null;
   busy: OwnerTelegramBusy;
+  /** Whether the linked person is told of failed pages; null hides the switch: the bot or the database cannot do it. */
+  pageFailures: boolean | null;
   /** A check found no link yet. */
   notLinkedYet?: boolean;
   error?: string;
@@ -36,23 +40,31 @@ export interface OwnerTelegramCardProps {
   onCheck: () => void;
   onCopy: (text: string) => void;
   onUnlink: () => void;
+  onSwitchPageFailures: (on: boolean) => void;
   onRetry: () => void;
 }
 
-/** The skeleton of this card: the section heading and one setting row. */
+/** The skeleton of this card, as it is once linked: the section heading, the account's row and the switch. */
 export function OwnerTelegramCardSkeleton() {
   return (
     <div className="space-y-2.5" aria-hidden="true">
       <div className="flex min-h-8 items-center px-1">
         <Skeleton className="h-3 w-24" />
       </div>
-      <SkeletonCard padded={false} className="overflow-hidden">
+      <SkeletonCard padded={false} className="divide-y divide-gray-100 overflow-hidden">
         <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-2 sm:flex-1">
             <Skeleton className="h-4 w-32 max-w-full" />
             <Skeleton className="h-3 w-72 max-w-full bg-gray-100" />
           </div>
           <Skeleton className="h-11 w-full rounded-lg bg-gray-100 sm:w-40" />
+        </div>
+        <div className="flex items-start gap-2.5 px-5 py-4">
+          <Skeleton className="h-4 w-4 shrink-0 rounded" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-4 w-44 max-w-full" />
+            <Skeleton className="h-3 w-96 max-w-full bg-gray-100" />
+          </div>
         </div>
       </SkeletonCard>
     </div>
@@ -62,7 +74,7 @@ export function OwnerTelegramCardSkeleton() {
 /**
  * Settings → Telegram: links the signed-in owner's Telegram account to the bot
  * with a one-time code (docs/plans/payments-bot-one-bot.md), or shows the linked
- * account with a way to unlink it.
+ * account with a way to unlink it and the switch for messages about failed pages.
  */
 export function OwnerTelegramCard({
   botUsername,
@@ -70,12 +82,14 @@ export function OwnerTelegramCard({
   link,
   code,
   busy,
+  pageFailures,
   notLinkedYet = false,
   error,
   onGetCode,
   onCheck,
   onCopy,
   onUnlink,
+  onSwitchPageFailures,
   onRetry,
 }: OwnerTelegramCardProps) {
   const t = useTranslations('settings.ownerTelegram');
@@ -126,6 +140,18 @@ export function OwnerTelegramCard({
             </div>
           )}
         </div>
+
+        {status === 'ready' && link && pageFailures !== null && (
+          <Checkbox
+            className="px-5 py-4"
+            label={<span className="inline-flex items-center gap-2">{t('pageFailures')}{busy === 'pageFailures' && <Spinner size={14} />}</span>}
+            description={<span className="block max-w-xl">{t('pageFailuresHelp')}</span>}
+            aria-busy={busy === 'pageFailures'}
+            checked={pageFailures}
+            disabled={busy !== null}
+            onChange={(event) => onSwitchPageFailures(event.target.checked)}
+          />
+        )}
 
         {status === 'error' && (
           <div className="px-5 py-4">

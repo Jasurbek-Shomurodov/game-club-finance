@@ -70,7 +70,8 @@ function SettingRow({ id, title, help, stacked = false, children }: {
   );
 }
 
-export function SettingsPageClient() {
+/** `botCanWrite`: the payments bot is set up, so an owner can ask for its messages. */
+export function SettingsPageClient({ botCanWrite }: { botCanWrite: boolean }) {
   const t = useTranslations('settings');
   const tc = useTranslations('common');
   const tRoles = useTranslations('team.roles');
@@ -399,7 +400,7 @@ export function SettingsPageClient() {
       </Card>
 
       {/* The owner bot is linked per person, not per club. */}
-      <OwnerTelegramSection />
+      <OwnerTelegramSection botCanWrite={botCanWrite} />
 
       {/* AI apps are connected per person too, and reach each club as far as the person does. */}
       <ConnectedAppsSection />

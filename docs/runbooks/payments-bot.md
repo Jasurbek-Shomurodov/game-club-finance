@@ -14,7 +14,9 @@ the answer to a photo of the card terminal's report and a notice when its approv
 a saved day ("Terminal report photos" below). Beside
 them, it puts 👍 or 👎 on its admin's `/start` and `/payments`. Everything else goes to its
 admin, in their private chat with it: the answers to their commands there, the result of `/start`
-and the answer to `/payments` in a group, and the notices about new services. The owner money bot
+and the answer to `/payments` in a group, and the notices about new services. The one exception are
+the messages about failed pages, which go to every owner who switched them on ("Failed pages" below).
+The owner money bot
 (`docs/runbooks/owner-money-bot.md`) is another bot, which is off, and is not
 needed for any of this.
 
@@ -27,6 +29,7 @@ needed for any of this.
 | Terminal report photos | `src/lib/telegram/terminalReports/`: `intake.ts` (the photo and the buttons), `config.ts` (which clubs, the limits), `photoDate.ts`, `telegramFile.ts` (fetching the photo), `prompt.ts` and `read.ts` (the models), `save.ts`, `texts.ts`; `src/lib/calculations/terminalReports.ts`, `src/lib/repositories/terminalReports.ts`; tables `terminal_report_photos` and `terminal_report_readings` |
 | Totals | `src/lib/usecases/onlinePayments.ts` over `src/lib/repositories/onlinePayments.ts` and `src/lib/calculations/onlinePayments.ts`; shown by `/payments` (`ownerBot/payments.ts`, `paymentsRequest.ts` for what is asked, `paymentsText.ts`, `paymentsPeriodText.ts`), the 08:00 report (`onlinePaymentsLines.ts`) and the "Online payments" card on Daily Cash (`docs/modules/daily-cash.md` CASH-R61 to R69; which clubs have it: CASH-R70) |
 | The day's count and the club group's message | `src/app/api/daily-cash/online-payments/route.ts` (the button on Daily Cash), `src/lib/calculations/paymentDays.ts` (where a day ends), `src/lib/telegram/paymentDayMessage.ts` (what is said), `paymentDayDelivery.ts` (sending) |
+| Failed pages | `src/app/api/page-failures/route.ts`, `paymentsBot/pageFailures.ts` (the pages' names, the text, sending), `src/lib/pageFailures.ts` (the browser); migration `page_failure_notices` |
 | Database | Migration 238: `payment_groups`, `payment_services`, `monitored_payments`, `payment_message_flags` and the `payments_bot_*` functions, the only writers. 239: `payment_day_counts`; 240: `payment_day_messages`. 241: `get_online_payment_totals`, `payments_bot_import`, `monitored_payments.imported_at`. 242: `payments_bot_group_replies` and `payments_bot_claim_group_reply`, how often a group is answered. 243: the QR amount of a day, counted from `monitored_payments`; 244: that amount in every total; 245: an entry moved to another date |
 | Scripts | `scripts/payments-bot-webhook.ts`, `scripts/payments-bot-import.ts` |
 
@@ -101,6 +104,17 @@ Each may carry the bot's name (`/payments@hoggish_hisobchi_bot`); one with anoth
 bot's name is ignored, and so are photos, stickers, edited messages and button
 presses. `/start square click` belongs in the group: in private, more than
 one word after `/start` gets the short help, and one word is read as a code.
+
+### Failed pages
+
+When a page of the app, or a part of it, fails in someone's browser, the bot writes to the club's
+owners: which page, who it was, the browser and the time (SHELL-R69 in `docs/modules/shell.md`). An owner
+gets these only after switching on **Tell me when a page fails** in Settings → Telegram, which is there once the
+account is linked and `TELEGRAM_PAYMENTS_BOT_TOKEN` is set. The bot carries out `/link` for
+`TELEGRAM_PAYMENTS_ADMIN_USER_ID` only, so another owner can link, and get these, only after that variable names
+them for a moment; they also have to have pressed Start. At most one message about a part of a page and one about all of it, for a club on a business
+date; the next one comes the next business day, also when the page is still failing. To see every failure:
+`select * from client_errors order by created_at desc` in the SQL editor.
 
 ### `/payments` in a payment group
 
@@ -584,6 +598,10 @@ are deleted afterwards.
   (no `TELEGRAM_PAYMENTS_BOT_TOKEN`) or `answer not sent` with Telegram's reason
   (`403` or `chat not found`: they have not pressed Start in the chat, or blocked the
   bot). Groups are linked and payments saved all the same.
+- **A page failed and the owner was not told**: the switch in Settings → Telegram is off; the page was
+  told of before that business day (`select * from page_failure_notices`); or the log has
+  `[telegram/page-failure]` with Telegram's reason (`owner not told`: as above, they have not pressed Start
+  or blocked the bot). A message nobody got is tried again at the page's next failure. A chart that did not load is never announced.
 - **`Посчитать` says to close another day first**: that day has no entry, see "Which day a
   payment belongs to". Close it, or type the amount by hand.
 - **A terminal report photo got no reply**: the caption is not one of the forms above, it was a

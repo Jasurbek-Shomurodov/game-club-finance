@@ -86,7 +86,7 @@ export interface ActivityNotice {
 const SYSTEM_AUTHOR = 'Система';
 const UNKNOWN_PERSON = 'Пользователь';
 
-const ROLE_LABELS: Record<UserRole, string> = { owner: 'Владелец', admin: 'Администратор', viewer: 'Наблюдатель' };
+export const ROLE_LABELS: Record<UserRole, string> = { owner: 'Владелец', admin: 'Администратор', viewer: 'Наблюдатель' };
 
 /** The Team page's section names (team.features in ru.json). */
 const FEATURE_LABELS: Record<FeatureKey, string> = {

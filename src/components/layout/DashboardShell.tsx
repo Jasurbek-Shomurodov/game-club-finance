@@ -19,6 +19,7 @@ import { useBusinessToday } from '@/lib/useBusinessToday';
 import { createClient } from '@/lib/supabase/client';
 import { loadUserMemberships, relatedClub, SELECTED_CLUB_COOKIE } from '@/lib/supabase/memberships';
 import { fetchOwnProfile } from '@/lib/repositories/team';
+import { rememberOpenClub } from '@/lib/pageFailures';
 import { normalizePaymentMethods } from '@/lib/paymentMethods';
 import { PAYMENT_METHODS, type Club, type ClubMembership, type EntryPaymentMethod, type UserRole } from '@/types';
 import {
@@ -102,6 +103,7 @@ const SELECTED_CLUB_STORAGE_KEY = 'game-club-finance:selected-club-id';
 const DESKTOP_QUERY = '(min-width: 1024px)';
 
 function persistSelectedClubId(clubId: string) {
+  rememberOpenClub(clubId);
   if (clubId) {
     window.localStorage.setItem(SELECTED_CLUB_STORAGE_KEY, clubId);
     document.cookie = `${SELECTED_CLUB_COOKIE}=${encodeURIComponent(clubId)}; path=/; max-age=31536000; samesite=lax`;
