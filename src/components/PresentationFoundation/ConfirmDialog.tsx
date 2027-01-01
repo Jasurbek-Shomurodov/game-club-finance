@@ -123,5 +123,6 @@ export function useConfirm() {
     />
   );
 
-  return { confirm, confirmDialog };
+  /** `confirming` and `cancelConfirm` let a page close a question that could not be drawn. */
+  return { confirm, confirmDialog, confirming: options !== null, cancelConfirm: () => settle(false) };
 }

@@ -565,16 +565,19 @@ roll-strip > roll-char { display: block; height: 1lh; }
 [dir="rtl"] .grow-x { transform-origin: right center; }
 
 .page-enter > * > *,
+.page-enter > * > .section-box > *,
 .stagger > * { animation: rise-in var(--motion-base) var(--ease-out) backwards; animation-delay: calc(var(--stagger-step, 40ms) * var(--i, 0)); }
 .page-enter > * > *:nth-child(2), .stagger > *:nth-child(2) { --i: 1; }
 .page-enter > * > *:nth-child(3), .stagger > *:nth-child(3) { --i: 2; }
 .page-enter > * > *:nth-child(4), .stagger > *:nth-child(4) { --i: 3; }
 .page-enter > * > *:nth-child(5), .stagger > *:nth-child(5) { --i: 4; }
+/* A section's own box (SectionBoundary) stays while its content comes and goes: the content arrives, not the box. */
+.page-enter > * > .section-box { animation: none; }
 /* Capped: nothing starts later than 200ms. */
 .page-enter > * > *:nth-child(n + 6), .stagger > *:nth-child(n + 6) { --i: 5; }
 /* A placeholder is already "loading": it appears at once and only shimmers. */
 .page-enter [role="status"], .page-enter [role="status"] * { animation-delay: 0ms; }
-.page-enter > * > [role="status"], .page-enter > [role="status"] > * { animation-name: fade-in; animation-duration: var(--motion-fast); }
+.page-enter > * > [role="status"], .page-enter > * > .section-box > [role="status"], .page-enter > [role="status"] > * { animation-name: fade-in; animation-duration: var(--motion-fast); }
 
 /*
  * Tappable surfaces. Cards and rows (`.tappable`) give by --press-wide when
@@ -601,7 +604,7 @@ roll-strip > roll-char { display: block; height: 1lh; }
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton { animation: none; background-image: none; }
-  .rise-in, .fade-in, .pop-in, .page-enter > * > *, .stagger > * { animation: fade-in 120ms linear backwards; animation-delay: 0ms; }
+  .rise-in, .fade-in, .pop-in, .page-enter > * > *, .page-enter > * > .section-box > *, .stagger > * { animation: fade-in 120ms linear backwards; animation-delay: 0ms; }
   .grow-x { animation: none; }
   .tappable, .tappable:hover, .tappable:active, .tappable-sm:active:not(:disabled) { transform: none; }
   .tappable, .tappable-sm { transition-property: box-shadow, border-color, background-color; }

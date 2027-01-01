@@ -1541,7 +1541,7 @@ test('STOCK-019 a chart whose file does not load leaves a note in its place, and
   const donut = files.find(file => /\/\d+\.[0-9a-f]+\.js$/.test(file)).split('/').pop();
   let asked = 0;
   await page.route(`**/${donut}*`, route => { asked += 1; return route.abort(); });
-  const recorded = page.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/record_client_error'));
+  const recorded = page.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/record_browser_error'));
 
   await page.goto('/closing-stock');
   await expect(page.getByText('The chart did not load. Reload the page to try again.')).toBeVisible();
@@ -1554,7 +1554,149 @@ test('STOCK-019 a chart whose file does not load leaves a note in its place, and
   // The database took the record: the file, and nothing of who or where beyond the page.
   const response = await recorded;
   expect(response.status()).toBe(204);
-  expect(response.request().postDataJSON()).toMatchObject({ p_source: 'chart', p_page: '/closing-stock', p_name: 'ChunkLoadError', p_digest: null, p_chunk: donut });
+  expect(response.request().postDataJSON()).toMatchObject({ p_source: 'chart', p_page: '/closing-stock', p_name: 'ChunkLoadError', p_digest: null, p_chunk: donut, p_section: null });
+});
+
+// An extension's id: code that changed the page's own functions and calls itself for ever when the picture cards arrive.
+const extension = 'bmnlcjabgnpnenekpadlanbbkooimhnj';
+/** Runs `patch` in the page before the app, as that extension's script; it calls wrapAgain() to go round for ever. */
+const patchPage = (page, patch) => page.addInitScript(source => { (0, eval)(source); }, `
+  function wrapAgain(...args) { return wrapAgain(...args) + 1; }
+  const holds = (node, selector) => node.nodeType === 1 && (node.matches(selector) || node.querySelector(selector) !== null);
+  /** The function \`name\` of every node, going round when \`when\` is true of a node already on the page and its child. */
+  const wrapInsert = (selector) => {
+    for (const name of ['appendChild', 'insertBefore']) {
+      const original = Node.prototype[name];
+      Node.prototype[name] = function (child, ...rest) {
+        if (this.isConnected && holds(child, selector)) wrapAgain(child);
+        return original.call(this, child, ...rest);
+      };
+    }
+  };
+  ${patch}
+  //# sourceURL=chrome-extension://${extension}/content.js`);
+const insertCards = `wrapInsert('[data-view="cards"]');`;
+// The cards' skeleton, and the cards: both are in the products card, a <section>.
+const removeCards = `
+  const remove = Node.prototype.removeChild;
+  Node.prototype.removeChild = function (child) {
+    if (this.isConnected && child.nodeType === 1 && this.closest('section') && (child.matches('[data-view="cards"]') || (child.matches('[role="status"]') && child.querySelector('.aspect-square')))) wrapAgain(child);
+    return remove.call(this, child);
+  };`;
+const cardsNote = 'The picture cards could not be shown, so this is the table. Anything you entered is kept.';
+
+for (const [when, patch] of [
+  ['drawing them', `
+    const original = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      if (name === 'data-view' && value === 'cards') wrapAgain(name, value);
+      return original.call(this, name, value);
+    };`],
+  ['putting them into the page', insertCards],
+  ['taking their skeleton out of the page', removeCards],
+  ['putting them in and taking anything of theirs out', insertCards + removeCards],
+]) {
+  test(`STOCK-020 code from outside the app that breaks the picture cards when ${when} leaves the count table, and the day saves`, async ({ page }) => {
+    await patchPage(page, patch);
+    const sent = [];
+    page.on('request', request => { if (request.url().endsWith('/rest/v1/rpc/record_browser_error')) sent.push(request.postDataJSON()); });
+    const recorded = page.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/record_browser_error'));
+
+    await page.goto('/closing-stock');
+    await expect(page.getByText(cardsNote)).toBeVisible();
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    expect((await recorded).status()).toBe(204);
+    // None of our files are in the stack: the record says whose code it was. One failure is one record.
+    expect(sent).toEqual([expect.objectContaining({
+      p_source: 'page', p_page: '/closing-stock', p_name: 'RangeError', p_frames: [],
+      p_section: 'cards', p_reason: 'stack_overflow', p_outside: Array(10).fill(`extension ${extension} wrapAgain()`),
+    })]);
+
+    const table = page.getByRole('table');
+    await expect(table.getByText(products.cola.name)).toBeVisible();
+    await expect(table.locator('[data-product-image]')).toHaveCount(0);
+    // Nothing of the cards is left beside it.
+    await expect(page.locator('[data-view="cards"], section .aspect-square')).toHaveCount(0);
+    // The fixture counted 18 of 30: one more sold.
+    await table.getByRole('textbox', { name: `Closing Stock · ${products.snickers.name}` }).fill('17');
+    await page.getByRole('button', { name: 'Save Stock Counts' }).first().click();
+    await expect(page.getByText('Stock counts saved')).toBeVisible();
+    const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=closing_stock,sold_quantity&club_id=eq.${clubs.arcade.id}&product_id=eq.${products.snickers.id}&date=eq.${today}`)).json();
+    expect([Number(count.closing_stock), Number(count.sold_quantity)]).toEqual([17, 13]);
+  });
+}
+
+test('STOCK-020 when the count table cannot be put into the page either, the header and Save stay with a note to reload', async ({ page }) => {
+  await patchPage(page, `wrapInsert('[data-view="cards"], .stack-table');`);
+  await page.goto('/closing-stock');
+  await expect(page.getByText('The products could not be shown. If you entered counts, save them first, then reload the page.')).toBeVisible();
+  await expect(page.getByText(cardsNote)).toHaveCount(0);
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Closing Stock', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Stock Counts' }).first()).toBeEnabled();
+  await expect(page.getByText('Best sellers today')).toBeVisible();
+});
+
+test('STOCK-021 changing the view keeps the scroll position, also when the cards fail', async ({ page }) => {
+  await patchPage(page, `
+    for (const name of ['appendChild', 'insertBefore']) {
+      const original = Node.prototype[name];
+      Node.prototype[name] = function (child, ...rest) {
+        if (window.breakCards && this.isConnected && holds(child, '[data-view="cards"]')) wrapAgain(child);
+        return original.call(this, child, ...rest);
+      };
+    }`);
+  await page.goto('/closing-stock');
+  const view = page.getByRole('radiogroup', { name: 'View' });
+  await expect(page.locator('[data-view="cards"]')).toBeVisible();
+  // The day's rows, the glance and its chart have all come and the page has stopped moving.
+  let height = 0;
+  await expect.poll(async () => { const before = height; height = await page.evaluate(() => document.documentElement.scrollHeight); return height === before; }, { intervals: [700] }).toBe(true);
+  // Without the products the page is no taller than the window, so a browser that measures it then goes back to the top.
+  // Safari does so as soon as the page is shorter than where it is scrolled to.
+  const scrolled = 120;
+  await page.evaluate(y => window.scrollTo(0, y), scrolled);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  const pick = async name => { await view.getByRole('radio', { name, exact: true }).click(); await page.waitForTimeout(300); };
+
+  await pick('Table');
+  await expect(page.getByRole('table')).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  await pick('Cards');
+  await expect(page.locator('[data-view="cards"]')).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+  await pick('Table');
+  await page.evaluate(() => { window.breakCards = true; });
+  await pick('Cards');
+  await expect(page.getByText(cardsNote)).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test('STOCK-020 cards that break while a count is typed leave the count, and the Save bar comes back', async ({ page }) => {
+    // The patch waits for the count: the next time a card changes, it goes round.
+    await patchPage(page, `
+      const original = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name, value) {
+        if (window.breakCards && this.closest('[data-view="cards"]')) wrapAgain(name, value);
+        return original.call(this, name, value);
+      };
+      // Safari says nothing when the field that has focus is taken off the page.
+      document.addEventListener('focusout', event => { if (window.breakCards) event.stopImmediatePropagation(); }, true);`);
+    await page.goto('/closing-stock');
+    const count = page.getByRole('textbox', { name: `Closing Stock · ${products.snickers.name}` });
+    const save = page.getByRole('button', { name: 'Save Stock Counts' });
+    await count.fill('17');
+    // The bar steps aside while a field is typed in; the header's button is not on a phone.
+    await expect(save).toHaveCount(0);
+    await page.evaluate(() => { window.breakCards = true; });
+    await count.fill('0');
+    await expect(page.getByText(cardsNote)).toBeVisible();
+    await expect(count).toHaveValue('0');
+    await expect(save).toBeVisible();
+  });
 });
 
 test('NET-001 losing the connection is said on the page, and the notice leaves when it returns', async ({ page, context }) => {

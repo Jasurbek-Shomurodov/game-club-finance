@@ -39,6 +39,13 @@ export function useTypingInField(): boolean {
       document.removeEventListener('focusout', later);
     };
   }, []);
+  // A field taken off the page while it has focus leaves without a focusout in Safari.
+  useEffect(() => {
+    if (!typing || typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => setTyping(Boolean(document.activeElement?.matches(TYPING_SELECTOR))));
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [typing]);
   return typing;
 }
 

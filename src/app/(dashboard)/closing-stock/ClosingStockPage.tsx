@@ -11,6 +11,7 @@ import { fetchSavedCountValues, loadClosingStockDay } from '@/lib/supabase/closi
 import { fetchPromotions } from '@/lib/supabase/promotions';
 import { fetchShortageChargesOfDay } from '@/lib/supabase/shortageCharges';
 import { promotionsForProduct } from '@/lib/promotions';
+import { SectionBoundary } from '@/components/layout/SectionBoundary';
 import { useSectionTabs } from '@/components/layout/SectionTabs';
 import { useLeaveGuard } from '@/components/layout/LeaveGuard';
 import { useClub } from '@/components/layout/DashboardShell';
@@ -265,13 +266,28 @@ export default function ClosingStockPage() {
   useEffect(() => {
     setView(readClosingStockView(getViewStorage()));
   }, []);
+  // The cards failed: the table takes their place until Cards is picked again or the page is left (CLS-R73).
+  // The saved choice stays as it is.
+  const [cardsFailed, setCardsFailed] = useState(false);
+  const shownView: ClosingStockView = cardsFailed ? 'table' : view;
+  const productsRef = useRef<HTMLDivElement>(null);
   const changeView = useCallback((next: ClosingStockView) => {
+    // Cards that fail leave the page short until the table is in, and a browser that measures it then loses the
+    // scroll position: the products keep their height until the next frame, when either view is in.
+    const products = productsRef.current;
+    if (products) {
+      products.style.minHeight = `${products.offsetHeight}px`;
+      requestAnimationFrame(() => { products.style.minHeight = ''; });
+    }
+    setCardsFailed(false);
     setView(next);
     saveClosingStockView(getViewStorage(), next);
   }, []);
   const [saving, setSaving] = useState(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
   const [writeOffOpen, setWriteOffOpen] = useState(false);
+  /** Something was saved since a dialog that saves was opened: its failure must not ask to enter it again. */
+  const savedSinceOpened = useRef(false);
   const [viewedWriteOff, setViewedWriteOff] = useState<StockWriteOffEntry | null>(null);
   // The product opened from its card, by id: the modal shows its row as it stands on the sheet (CLS-R62).
   const [openedProductId, setOpenedProductId] = useState<string | null>(null);
@@ -282,7 +298,7 @@ export default function ClosingStockPage() {
   const pendingEdits = useRef<{ clubId: string | null; date: string; edited: RowData[]; loaded: RowData[]; staleIds: string[] } | null>(null);
   const [invalidProductId, setInvalidProductId] = useState<string | null>(null);
   const { showToast, toastElement } = useToast();
-  const { confirm, confirmDialog } = useConfirm();
+  const { confirm, confirmDialog, confirming, cancelConfirm } = useConfirm();
   const dirtyRef = useRef(false);
   const isHistoricalDate = date < today;
   const isOwner = currentRole === 'owner';
@@ -542,14 +558,14 @@ export default function ClosingStockPage() {
   );
 
   // The cards keep a block per category even with one category picked: its header carries the figures (CLS-R59).
-  const gallerySections = useMemo<ClosingStockGallerySection[]>(() => (
+  const gallerySections = (): ClosingStockGallerySection[] => (
     hasCategories
       ? groupByCategory(filteredRows, (row) => row.product.category)
       : [{ category: '', items: filteredRows }]
   ).map((section) => {
     const inputs = section.items.map((row) => closingStockRowTotalsInput(row, purchaseCostsByProduct[row.product.id] ?? 0));
     return { ...section, totals: summarizeStockRows(inputs), unitsLeft: sumStockUnitsLeft(inputs) };
-  }), [filteredRows, hasCategories, purchaseCostsByProduct]);
+  });
 
   const writableRows = useMemo(() => rows.filter((row) => !isReadOnlyClosingStockProduct(row.product)), [rows]);
   const bulkRows = useMemo(() => writableRows.filter((row) => !isIngredientRow(row)), [writableRows]);
@@ -754,6 +770,7 @@ export default function ClosingStockPage() {
 
       if (err) return { ok: false, message: saveErrorMessage(err) };
 
+      savedSinceOpened.current = true;
       announceActivity(selectedClubId);
       clearClosingStockDraft(getBrowserStorage(), date, selectedClubId);
       setDirty(false);
@@ -914,6 +931,7 @@ export default function ClosingStockPage() {
             return saveErrorMessage(err);
         }
       }
+      savedSinceOpened.current = true;
       announceActivity(selectedClubId);
       if (sheet) clearClosingStockDraft(getBrowserStorage(), date, selectedClubId);
       showToast(successMessage);
@@ -950,7 +968,8 @@ export default function ClosingStockPage() {
   const day = dayRange(date);
   const dayMoneyHref = moneyDetailsHref('bar', day);
   // Five headline figures; the rest of the day's figures sit in the glance below.
-  const kpis: Array<{ label: string; value: ReactNode; icon: LucideIcon; tone?: MetricTone; accent?: Tone; href: string; helper?: ReactNode }> = [
+  // Both lists are worked out inside their section's boundary (CLS-R72).
+  const kpis = (): Array<{ label: string; value: ReactNode; icon: LucideIcon; tone?: MetricTone; accent?: Tone; href: string; helper?: ReactNode }> => [
     { href: dayMoneyHref, label: t('totalSold'), value: `${formatNumber(totals.sold)} ${t('pcs')}`, icon: ShoppingCart, accent: 'bar' },
     { href: dayMoneyHref, label: t('barIncomeEst'), value: <MetricMoney amount={totals.income} />, icon: Banknote, tone: 'success' },
     // Profit is accounting profit: Financial Analysis of the month explains it, not the cash-left page.
@@ -965,7 +984,7 @@ export default function ClosingStockPage() {
     { href: '/products', label: t('stockValue'), value: <MetricMoney amount={totals.stockValue} />, icon: Package, accent: 'bar' },
     { href: purchaseHistoryHref(date), label: t('stockPurchased'), value: `${formatNumber(totals.added)} ${t('pcs')}`, icon: PackagePlus, accent: 'bar' },
   ];
-  const glanceFigures: StockGlanceFigure[] = [
+  const glanceFigures = (): StockGlanceFigure[] => [
     { href: '/products', label: t('totalProducts'), value: formatNumber(rows.length) },
     { href: '/promotions', label: t('promoCost'), value: formatCurrency(totals.giveawayCost), unit: tc('currency'), tone: totals.giveawayCost > 0 ? 'danger' : 'default' },
     // Write-offs are an owner tool: only owners see their cost and badges.
@@ -990,6 +1009,7 @@ export default function ClosingStockPage() {
       disabled: saving || saveDisabled || bulkRows.length === 0,
       onSelect: () => {
         setError('');
+        savedSinceOpened.current = false;
         setBulkUpdateOpen(true);
       },
     },
@@ -1001,36 +1021,62 @@ export default function ClosingStockPage() {
     ? (isHistoricalDate ? t('readOnlyBody') : t('viewerReadOnlyBody'))
     : t('ownerHistoricalEditBody');
 
+  const partFailed = <InlineAlert variant="warning" size="sm">{t('sectionFailed.part')}</InlineAlert>;
+  /**
+   * A dialog that failed is closed, so that it can be opened again. It says so only when it was lost while open:
+   * one that fails as it closes, or after its save, has done its work, and "try again" would have that done twice.
+   */
+  function dialogFailed(open: boolean, close: () => void) {
+    close();
+    if (open) showToast(t('sectionFailed.dialog'), 'error');
+  }
+
   return (
     <div className="space-y-5">
-      <BulkStockUpdateModal
-        open={bulkUpdateOpen}
-        rows={bulkRows}
-        saving={saving}
-        onClose={() => setBulkUpdateOpen(false)}
-        onSave={handleBulkStockSave}
-      />
-      <ProductDetailsModal
-        row={rows.find((row) => row.product.id === openedProductId) ?? null}
-        onClose={() => setOpenedProductId(null)}
-        isOwner={isOwner}
-        canOpenProducts={currentRole !== null && canAccessPath(currentRole, featureAccess, productsHref())}
-        onPictureResult={(result) => showToast(tPicture(result), result === 'saved' ? undefined : 'error')}
-      />
-      <WriteOffDetailsModal entry={viewedWriteOff} onClose={() => setViewedWriteOff(null)} />
+      <SectionBoundary dialog section="bulk_update" resetKey={bulkUpdateOpen} onError={() => dialogFailed(bulkUpdateOpen && !savedSinceOpened.current, () => setBulkUpdateOpen(false))}>
+        {() => (
+          <BulkStockUpdateModal
+            open={bulkUpdateOpen}
+            rows={bulkRows}
+            saving={saving}
+            onClose={() => setBulkUpdateOpen(false)}
+            onSave={handleBulkStockSave}
+          />
+        )}
+      </SectionBoundary>
+      <SectionBoundary dialog section="product" resetKey={openedProductId} onError={() => dialogFailed(openedProductId !== null, () => setOpenedProductId(null))}>
+        {() => (
+          <ProductDetailsModal
+            row={rows.find((row) => row.product.id === openedProductId) ?? null}
+            onClose={() => setOpenedProductId(null)}
+            isOwner={isOwner}
+            canOpenProducts={currentRole !== null && canAccessPath(currentRole, featureAccess, productsHref())}
+            onPictureResult={(result) => showToast(tPicture(result), result === 'saved' ? undefined : 'error')}
+          />
+        )}
+      </SectionBoundary>
+      <SectionBoundary dialog section="write_off_details" resetKey={viewedWriteOff} onError={() => dialogFailed(viewedWriteOff !== null, () => setViewedWriteOff(null))}>
+        {() => (
+          <WriteOffDetailsModal entry={viewedWriteOff} onClose={() => setViewedWriteOff(null)} />
+        )}
+      </SectionBoundary>
       {canWriteOff && (
-        <StockWriteOffModal
-          open={writeOffOpen}
-          clubId={selectedClubId}
-          date={date}
-          today={today}
-          rows={writeOffRows}
-          canChangeRecorded={isOwner}
-          showCost={isOwner}
-          saving={saving}
-          onClose={() => setWriteOffOpen(false)}
-          onSave={handleWriteOffSave}
-        />
+        <SectionBoundary dialog section="write_off" resetKey={writeOffOpen} onError={() => dialogFailed(writeOffOpen && !savedSinceOpened.current, () => setWriteOffOpen(false))}>
+          {() => (
+            <StockWriteOffModal
+              open={writeOffOpen}
+              clubId={selectedClubId}
+              date={date}
+              today={today}
+              rows={writeOffRows}
+              canChangeRecorded={isOwner}
+              showCost={isOwner}
+              saving={saving}
+              onClose={() => setWriteOffOpen(false)}
+              onSave={handleWriteOffSave}
+            />
+          )}
+        </SectionBoundary>
       )}
 
       <PageHeader
@@ -1069,6 +1115,7 @@ export default function ClosingStockPage() {
                     size="sm"
                     onClick={() => {
                       setError('');
+                      savedSinceOpened.current = false;
                       setWriteOffOpen(true);
                     }}
                     disabled={saving || saveDisabled || writeOffRows.length === 0}
@@ -1134,24 +1181,30 @@ export default function ClosingStockPage() {
         </LoadErrorAlert>
       ) : (
         <>
-          {loading ? (
-            <MetricGridSkeleton count={kpis.length} className={KPI_GRID} />
-          ) : (
-            <section className={cn(KPI_GRID, 'stagger')} aria-label={t('title')} aria-busy={refreshing || undefined}>
-              {kpis.map((kpi) => (
-                <MetricCard
-                  key={kpi.label}
-                  href={dirty ? undefined : kpi.href}
-                  label={kpi.label}
-                  value={kpi.value}
-                  icon={kpi.icon}
-                  tone={kpi.tone}
-                  accent={kpi.accent}
-                  helper={kpi.helper}
-                />
-              ))}
-            </section>
-          )}
+          {/* Every boundary stays on the page, with the skeleton inside it: one that arrives with its section cannot catch it (SHELL-R65). */}
+          <SectionBoundary
+            section="figures"
+            resetKey={dayQuery.data}
+            loading={loading && <MetricGridSkeleton count={5} className={KPI_GRID} />}
+            fallback={partFailed}
+          >
+            {() => (
+              <section className={cn(KPI_GRID, 'stagger')} aria-label={t('title')} aria-busy={refreshing || undefined}>
+                {kpis().map((kpi) => (
+                  <MetricCard
+                    key={kpi.label}
+                    href={dirty ? undefined : kpi.href}
+                    label={kpi.label}
+                    value={kpi.value}
+                    icon={kpi.icon}
+                    tone={kpi.tone}
+                    accent={kpi.accent}
+                    helper={kpi.helper}
+                  />
+                ))}
+              </section>
+            )}
+          </SectionBoundary>
 
           {canSave && !loading && recipes !== null && recipes.refreshIds.length > 0 && (
             <InlineAlert variant="info" size="sm">{t('recipesChanged', { products: productNames(recipes.refreshIds) })}</InlineAlert>
@@ -1170,18 +1223,25 @@ export default function ClosingStockPage() {
             </InlineAlert>
           )}
 
-          {loading ? <StockGlanceSkeleton figures={glanceFigures.length} /> : (
-            <StockGlance
-              rows={glanceRows}
-              figures={dirty ? glanceFigures.map((figure) => ({ ...figure, href: undefined })) : glanceFigures}
-              stockValue={totals.stockValue}
-              onFindProduct={findProduct}
-              onSelectCategory={selectCategoryFromGlance}
-            />
-          )}
+          <SectionBoundary
+            section="glance"
+            resetKey={dayQuery.data}
+            loading={loading && <StockGlanceSkeleton figures={isOwner ? 3 : 2} />}
+            fallback={partFailed}
+          >
+            {glanceRows.length === 0 ? null : () => (
+              <StockGlance
+                rows={glanceRows}
+                figures={dirty ? glanceFigures().map((figure) => ({ ...figure, href: undefined })) : glanceFigures()}
+                stockValue={totals.stockValue}
+                onFindProduct={findProduct}
+                onSelectCategory={selectCategoryFromGlance}
+              />
+            )}
+          </SectionBoundary>
 
           {/* The cards scroll with the page so their category headers can stick under the top bar; only the table is clipped to the card. */}
-          <Card as="section" padding="none" className={view === 'table' ? 'overflow-hidden' : undefined}>
+          <Card as="section" padding="none" className={shownView === 'table' ? 'overflow-hidden' : undefined}>
             <CardHeader>
               <SectionHeading
                 size="lg"
@@ -1194,7 +1254,7 @@ export default function ClosingStockPage() {
                       label={t('view.label')}
                       className="max-sm:w-full"
                       options={viewOptions}
-                      value={view}
+                      value={shownView}
                       onChange={changeView}
                     />
                     <ProductSearchBox
@@ -1224,11 +1284,51 @@ export default function ClosingStockPage() {
               </div>
             )}
 
-            {loading ? (
-              view === 'table'
-                ? <TableSkeleton bare rows={8} columns={10} />
-                : <SkeletonStatus><ClosingStockGallerySkeleton /></SkeletonStatus>
-            ) : rows.length === 0 ? (
+            <div ref={productsRef}>
+            <SectionBoundary
+              section="cards"
+              loading={loading && shownView === 'cards' && <SkeletonStatus><ClosingStockGallerySkeleton /></SkeletonStatus>}
+              onError={() => setCardsFailed(true)}
+            >
+              {loading || shownView !== 'cards' || filteredRows.length === 0 ? null : () => (
+                <ClosingStockGallery
+                  sections={gallerySections()}
+                  showSectionHeaders={hasCategories}
+                  rowNumberById={rowNumberById}
+                  query={query}
+                  totals={filteredTotals}
+                  totalCount={filteredRows.length}
+                  rowSummary={rowSummary}
+                  rowStockValue={rowStockValue}
+                  leftToMake={leftToMake}
+                  promotions={promotions}
+                  promotionsFailed={promotionsFailed}
+                  date={date}
+                  canSave={canSave}
+                  usesSoldEntry={usesSoldEntry}
+                  isOwner={isOwner}
+                  busy={refreshing}
+                  inputsDisabled={saving || refreshing}
+                  invalidProductId={invalidProductId}
+                  onClosingStockChange={updateClosingStock}
+                  onClosingStockStep={stepClosingStock}
+                  onSoldQuantityChange={updateSoldQuantity}
+                  onSoldQuantityStep={stepSoldQuantity}
+                  onGiveawayChange={updateGiveaway}
+                  onPromotionChange={updatePromotion}
+                  onOpenProduct={setOpenedProductId}
+                  onViewWriteOff={viewWriteOff}
+                />
+              )}
+            </SectionBoundary>
+            {/* Also what is said when no product is in view, whichever view is chosen. */}
+            <SectionBoundary
+              section="table"
+              resetKey={dayQuery.data}
+              loading={loading && shownView === 'table' && <TableSkeleton bare rows={8} columns={10} />}
+              fallback={<InlineAlert variant="danger" className="m-3 sm:m-4">{t('sectionFailed.table')}</InlineAlert>}
+            >
+              {loading || (shownView === 'cards' && filteredRows.length > 0) ? null : () => (rows.length === 0 ? (
               showsSavedSnapshotOnly ? (
                 <EmptyState
                   compact
@@ -1257,36 +1357,11 @@ export default function ClosingStockPage() {
                   <Button variant="outline" size="sm" onClick={() => { setQuery(''); setSelectedCategory(''); }}>{t('clearFilters')}</Button>
                 ) : undefined}
               />
-            ) : view === 'cards' ? (
-              <ClosingStockGallery
-                sections={gallerySections}
-                showSectionHeaders={hasCategories}
-                rowNumberById={rowNumberById}
-                query={query}
-                totals={filteredTotals}
-                totalCount={filteredRows.length}
-                rowSummary={rowSummary}
-                rowStockValue={rowStockValue}
-                leftToMake={leftToMake}
-                promotions={promotions}
-                promotionsFailed={promotionsFailed}
-                date={date}
-                canSave={canSave}
-                usesSoldEntry={usesSoldEntry}
-                isOwner={isOwner}
-                busy={refreshing}
-                inputsDisabled={saving || refreshing}
-                invalidProductId={invalidProductId}
-                onClosingStockChange={updateClosingStock}
-                onClosingStockStep={stepClosingStock}
-                onSoldQuantityChange={updateSoldQuantity}
-                onSoldQuantityStep={stepSoldQuantity}
-                onGiveawayChange={updateGiveaway}
-                onPromotionChange={updatePromotion}
-                onOpenProduct={setOpenedProductId}
-                onViewWriteOff={viewWriteOff}
-              />
             ) : (
+              <>
+                {cardsFailed && (
+                  <InlineAlert variant="warning" size="sm" className="m-3 sm:m-4">{t('sectionFailed.cards')}</InlineAlert>
+                )}
               <div className="relative isolate">
                 <div
                   className={`max-h-[calc(100vh-14rem)] overflow-auto scrollbar-thin transition-opacity motion-reduce:transition-none max-sm:max-h-none max-sm:overflow-visible ${refreshing ? 'opacity-70' : ''}`}
@@ -1367,7 +1442,8 @@ export default function ClosingStockPage() {
                           <td data-stack="hidden" className={`${stickyIndexCellClass} text-gray-500 tabular-nums`}>{rowNumberById.get(productId)}</td>
                           <td data-stack="title" className={stickyProductCellClass}>
                             <div className="flex items-center gap-3 sm:gap-4">
-                              <ProductImage name={row.product.name} category={row.product.category} className={cn('max-sm:hidden', soldOut && SOLD_OUT_PICTURE)} />
+                              {/* The pictures may be what failed on the cards. */}
+                              {!cardsFailed && <ProductImage name={row.product.name} category={row.product.category} className={cn('max-sm:hidden', soldOut && SOLD_OUT_PICTURE)} />}
                               <div className="min-w-0">
                                 <p className={cn('font-semibold', soldOut ? 'text-gray-500' : 'text-gray-900')}>{productNameById.get(productId)}</p>
                                 <ProductAlsoNamed product={row.product} query={query} />
@@ -1554,18 +1630,23 @@ export default function ClosingStockPage() {
                 </div>
                 <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface max-sm:hidden" aria-hidden="true" />
               </div>
-            )}
+              </>
+              ))}
+            </SectionBoundary>
+            </div>
           </Card>
 
           {/* Only a club with ingredients has this section, so the page's skeleton does not hold its place. */}
-          {!loading && ingredientRows.length > 0 && (
-            <ClosingStockIngredients
-              rows={filteredIngredientRows}
-              busy={refreshing}
-              isOwner={isOwner}
-              onOpenProduct={setOpenedProductId}
-            />
-          )}
+          <SectionBoundary section="ingredients" resetKey={dayQuery.data} fallback={partFailed}>
+            {loading || ingredientRows.length === 0 ? null : () => (
+              <ClosingStockIngredients
+                rows={filteredIngredientRows}
+                busy={refreshing}
+                isOwner={isOwner}
+                onOpenProduct={setOpenedProductId}
+              />
+            )}
+          </SectionBoundary>
 
           {canSave && rows.length > 0 && !typingInField && (
             <div className="sticky bottom-[var(--bottom-nav,0px)] z-30 -mx-4 border-t border-gray-200 bg-surface/95 px-4 py-3 backdrop-blur sm:hidden">
@@ -1585,7 +1666,9 @@ export default function ClosingStockPage() {
       )}
 
       {toastElement}
-      {confirmDialog}
+      <SectionBoundary dialog section="confirm" resetKey={confirming} onError={() => dialogFailed(confirming, cancelConfirm)}>
+        {() => confirmDialog}
+      </SectionBoundary>
     </div>
   );
 }

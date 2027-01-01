@@ -1221,6 +1221,12 @@
       "cards": "Cards",
       "table": "Table"
     },
+    "sectionFailed": {
+      "part": "This part could not be shown. The rest of the page works.",
+      "cards": "The picture cards could not be shown, so this is the table. Anything you entered is kept.",
+      "table": "The products could not be shown. If you entered counts, save them first, then reload the page.",
+      "dialog": "The window could not be opened. Try again."
+    },
     "unitsLeft": "Left",
     "facts": {
       "opening": "Opening",

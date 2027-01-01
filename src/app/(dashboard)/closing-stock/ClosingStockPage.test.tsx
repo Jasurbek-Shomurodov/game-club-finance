@@ -40,7 +40,24 @@ const page = vi.hoisted(() => ({
   alerts: [] as unknown[],
   toasts: [] as unknown[][],
   leaveGuards: [] as boolean[],
+  /** The section that throws while it is drawn, and what was recorded of it. */
+  broken: null as string | null,
+  failure: new RangeError('Maximum call stack size exceeded'),
+  reported: [] as unknown[][],
+  steppers: {} as Record<string, unknown>,
+  pictures: 0,
+  views: null as unknown,
+  /** What the page keeps in the browser. */
+  stored: [] as string[][],
+  bulk: null as unknown,
+  /** Runs as the database answers a save. */
+  saveDone: null as (() => void) | null,
+  menu: [] as { onSelect: () => void }[],
+  openWriteOff: null as (() => void) | null,
 }));
+const breaks = (section: string) => { if (page.broken === section) throw page.failure; };
+
+vi.mock('@/lib/supabase/clientErrors', () => ({ reportClientError: (...args: unknown[]) => { page.reported.push(args); } }));
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(page.date ? { date: page.date } : {}) }));
 vi.mock('@/components/layout/DashboardShell', () => ({
@@ -49,7 +66,7 @@ vi.mock('@/components/layout/DashboardShell', () => ({
 vi.mock('@/components/layout/SectionTabs', () => ({ useSectionTabs: () => [] }));
 vi.mock('@/components/layout/LeaveGuard', () => ({ useLeaveGuard: (active: boolean) => { page.leaveGuards.push(active); } }));
 vi.mock('@/components/layout/BottomNav', () => ({ useTypingInField: () => false }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (name: string, args: never) => { page.rpcs.push(name); page.saved.push(args); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (name: string, args: never) => { page.rpcs.push(name); page.saved.push(args); page.saveDone?.(); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
 vi.mock('@/lib/supabase/promotions', () => ({ fetchPromotions: async () => ({ data: [], error: null }) }));
 vi.mock('@/lib/supabase/shortageCharges', () => ({ fetchShortageChargesOfDay: async () => null }));
 vi.mock('@/lib/supabase/closingStockQueries', () => ({
@@ -72,16 +89,16 @@ vi.mock('@/lib/supabase/closingStockQueries', () => ({
   },
 }));
 vi.mock('./ClosingStockGallery', () => ({
-  ClosingStockGallery: (props: unknown) => { page.gallery = props; return null; },
+  ClosingStockGallery: (props: unknown) => { breaks('cards'); page.gallery = props; return null; },
   ClosingStockGallerySkeleton: () => null,
   preventNonSignedIntegerNumberInput: () => undefined,
 }));
-vi.mock('./ClosingStockIngredients', () => ({ ClosingStockIngredients: (props: unknown) => { page.ingredients = props; return null; } }));
+vi.mock('./ClosingStockIngredients', () => ({ ClosingStockIngredients: (props: unknown) => { breaks('ingredients'); page.ingredients = props; return null; } }));
 vi.mock('@/lib/activityNotices', () => ({ announceActivity: () => undefined }));
-vi.mock('./ProductDetailsModal', () => ({ ProductDetailsModal: (props: unknown) => { page.modal = props; return null; } }));
-vi.mock('./BulkStockUpdateModal', () => ({ BulkStockUpdateModal: () => null }));
-vi.mock('./StockGlance', () => ({ StockGlance: () => null, StockGlanceSkeleton: () => null }));
-vi.mock('@/components/stock-adjustments/StockWriteOffModal', () => ({ StockWriteOffModal: (props: unknown) => { page.writeOff = props; return null; } }));
+vi.mock('./ProductDetailsModal', () => ({ ProductDetailsModal: (props: { row: unknown }) => { if (props.row) breaks('product'); page.modal = props; return null; } }));
+vi.mock('./BulkStockUpdateModal', () => ({ BulkStockUpdateModal: (props: { open: boolean }) => { if (props.open) breaks('bulk_update'); else breaks('bulk_update closing'); page.bulk = props; return null; } }));
+vi.mock('./StockGlance', () => ({ StockGlance: () => { breaks('glance'); return null; }, StockGlanceSkeleton: () => null }));
+vi.mock('@/components/stock-adjustments/StockWriteOffModal', () => ({ StockWriteOffModal: (props: { open: boolean }) => { if (props.open) breaks('write_off'); else breaks('write_off closing'); page.writeOff = props; return null; } }));
 vi.mock('@/components/stock-adjustments/WriteOffDetailsModal', () => ({ WriteOffDetailsModal: () => null }));
 vi.mock('@/components/PresentationFoundation', async (original) => {
   const nothing = () => null;
@@ -91,12 +108,15 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     CardHeader: ({ children }: { children: ReactNode }) => children,
     SectionHeading: ({ action }: { action?: ReactNode }) => action ?? null,
     SearchInput: (props: unknown) => { page.search = props; return null; },
-    SegmentedControl: (props: { label: string }) => { if (props.label === messages.closingStock.category) page.categories = props; return null; },
+    SegmentedControl: (props: { label: string }) => { if (props.label === messages.closingStock.category) page.categories = props; else page.views = props; return null; },
+    Stepper: (props: { label: string }) => { breaks('table'); page.steppers[props.label] = props; return null; },
+    ProductImage: () => { page.pictures += 1; return null; },
     EmptyState: (props: unknown) => { page.empty = props; return null; },
-    PageHeader: nothing, MetricCard: nothing, MetricGridSkeleton: nothing,
+    PageHeader: ({ action }: { action?: ReactNode }) => action ?? null, DatePicker: nothing, ActionMenu: (props: { items: { onSelect: () => void }[] }) => { page.menu = props.items; return null; },
+    MetricCard: () => { breaks('figures'); return null; }, MetricGridSkeleton: nothing,
     InlineAlert: (props: { children?: ReactNode }) => { page.alerts.push(props.children); return null; }, SkeletonStatus: nothing,
-    // The phone's Save button: the header's is not drawn.
-    Button: (props: { onClick?: () => Promise<void>; children?: ReactNode }) => { if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; return null; },
+    // Both Save buttons, the header's and the phone's, save the same way.
+    Button: (props: { onClick?: () => Promise<void>; children?: ReactNode }) => { if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; if (props.children === messages.closingStock.writeOffButton) page.openWriteOff = props.onClick ?? null; return null; },
     useToast: () => ({ showToast: (...args: unknown[]) => { page.toasts.push(args); }, toastElement: null }),
     useConfirm: () => ({ confirm: async () => true, confirmDialog: null }),
   };
@@ -119,6 +139,7 @@ class FakeNode {
   appendChild(child: unknown) { return child; }
   insertBefore(child: unknown) { return child; }
   removeChild(child: unknown) { return child; }
+  getBoundingClientRect() { return { height: 0 }; }
 }
 const fakeDocument = {
   nodeType: 9,
@@ -146,9 +167,10 @@ const typed = (id: string) => gallery().sections.flatMap((section) => section.it
 describe('ClosingStockPage: a product opened from its card', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
+    vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, localStorage: { getItem: () => null, setItem: (key: string, value: string) => { page.stored.push([key, value]); }, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
     vi.stubGlobal('document', fakeDocument);
-    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], toasts: [], leaveGuards: [] });
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 0));
+    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], toasts: [], leaveGuards: [], broken: null, reported: [], steppers: {}, pictures: 0, views: null, stored: [], bulk: null, saveDone: null, menu: [], openWriteOff: null });
   });
   afterEach(() => {
     unmount?.();
@@ -269,6 +291,133 @@ describe('ClosingStockPage: a product opened from its card', () => {
       page.saveError = { code: '23514', message: 'Sold quantity does not match the stock movement.' };
       expect(await record()).toBe(messages.closingStock.countDayChanged);
       expect(page.loads).toBe(loads + 1);
+    });
+  });
+
+  describe('a section that fails (CLS-R72, CLS-R73)', () => {
+    const said = messages.closingStock.sectionFailed;
+    const inTable = () => page.steppers['Closing Stock · Coca-Cola'] as { value: string; onChange: (value: string) => void };
+    const saveDay = () => act(async () => { await page.save?.(); });
+    const savedCounts = () => page.saved.map((call) => call.p_counts.map((row) => [row.product_id, (row as { closing_stock?: number }).closing_stock]));
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('gives the table without pictures for the cards, with the typed counts, and the day saves', async () => {
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      page.broken = 'cards';
+      // The next key typed is what breaks them.
+      act(() => gallery().onClosingStockChange('water', '9'));
+      expect(page.reported).toEqual([['page', page.failure, 'cards']]);
+      expect(page.alerts).toContain(said.cards);
+      expect(inTable().value).toBe('40');
+      expect(page.pictures).toBe(0);
+      expect(page.views).toMatchObject({ value: 'table' });
+      expect(page.leaveGuards.at(-1)).toBe(true);
+
+      act(() => inTable().onChange('38'));
+      expect(inTable().value).toBe('38');
+      await saveDay();
+      expect(savedCounts()).toEqual([[['cola', 38], ['water', 9]]]);
+      // The choice kept in the browser was not touched, and the table stays after the day is read again.
+      expect(page.stored).toEqual([]);
+      expect(page.views).toMatchObject({ value: 'table' });
+      expect(page.reported).toHaveLength(1);
+    });
+
+    it('tries the cards again when they are chosen', async () => {
+      page.broken = 'cards';
+      await open();
+      expect(page.gallery).toBeNull();
+      page.broken = null;
+      act(() => (page.views as { onChange: (value: string) => void }).onChange('cards'));
+      expect(page.views).toMatchObject({ value: 'cards' });
+      expect(typed('cola')).toBe('65');
+    });
+
+    it('asks to reload when the table fails too, and what was typed still saves', async () => {
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      page.broken = 'table';
+      act(() => (page.views as { onChange: (value: string) => void }).onChange('table'));
+      expect(page.alerts).toContain(said.table);
+      expect(page.reported).toEqual([['page', page.failure, 'table']]);
+      await saveDay();
+      expect(savedCounts()).toEqual([[['cola', 40], ['water', 10]]]);
+    });
+
+    it.each(['figures', 'glance', 'ingredients'])('leaves the form working when the %s fail', async (section) => {
+      page.broken = section;
+      if (section === 'ingredients') {
+        const product = { club_id: 'club-1', category: null, sale_price: 10, cost_price: 5, current_stock: 0, tracks_inventory: true, low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '' };
+        page.day = {
+          products: [{ ...product, id: 'cola', name: 'Coca-Cola' }, { ...product, id: 'sugar', name: 'sugar', is_ingredient: true, unit: 'g' }], counts: [], purchases: [],
+          previousClosings: { cola: 65, sugar: 10 }, isCurrentDate: true, hasSavedCounts: false, draftEligible: false,
+        };
+      }
+      await open();
+      expect(page.reported).toEqual([['page', page.failure, section]]);
+      expect(page.alerts).toContain(said.part);
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      await saveDay();
+      expect(savedCounts()[0]).toContainEqual(['cola', 40]);
+      // The day read again after the save is another try, which works once the cause is gone.
+      expect(page.reported).toHaveLength(2);
+      page.broken = null;
+      act(() => gallery().onClosingStockChange('cola', '39'));
+      await saveDay();
+      page.alerts = [];
+      act(() => gallery().onClosingStockChange('cola', '38'));
+      expect(page.alerts).not.toContain(said.part);
+      expect(page.reported).toHaveLength(2);
+    });
+
+    it.each<[string, () => void, () => boolean]>([
+      ['bulk_update', () => page.menu[0].onSelect(), () => (page.bulk as { open: boolean }).open],
+      ['write_off', () => page.openWriteOff?.(), () => (page.writeOff as { open: boolean }).open],
+      ['product', () => gallery().onOpenProduct('cola'), () => modal().row !== null],
+    ])('closes the %s dialog with a notice, keeps the counts and opens it again', async (section, openDialog, isOpen) => {
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      page.broken = section;
+      act(openDialog);
+      expect(page.reported).toEqual([['page', page.failure, section]]);
+      expect(page.toasts).toEqual([[said.dialog, 'error']]);
+      expect(isOpen()).toBe(false);
+      expect(typed('cola')).toBe('40');
+      page.broken = null;
+      act(openDialog);
+      expect(isOpen()).toBe(true);
+      await saveDay();
+      expect(savedCounts()).toEqual([[['cola', 40], ['water', 10]]]);
+    });
+
+    it('does not ask to open a dialog again when it fails while closing, and opens it the next time', async () => {
+      await open();
+      act(() => page.menu[0].onSelect());
+      page.broken = 'bulk_update closing';
+      act(() => (page.bulk as { onClose: () => void }).onClose());
+      expect(page.reported).toEqual([['page', page.failure, 'bulk_update']]);
+      expect(page.toasts).toEqual([]);
+      page.broken = null;
+      act(() => page.menu[0].onSelect());
+      expect((page.bulk as { open: boolean }).open).toBe(true);
+    });
+
+    it('never asks for a write-off again once it is saved, though the dialog failed before it closed', async () => {
+      await open();
+      const dialog = () => page.writeOff as { open: boolean; onSave: (input: StockWriteOffInput) => Promise<string | null> };
+      act(() => page.openWriteOff?.());
+      let said: string | null = 'nothing';
+      await act(async () => {
+        const saving = dialog().onSave({ productId: 'cola', kind: 'expired', quantity: 2, note: '' });
+        // The next time the page is drawn, which is after the save, with the dialog still open.
+        page.saveDone = () => { page.broken = 'write_off'; };
+        said = await saving;
+      });
+      expect(said).toBeNull();
+      expect(page.reported).toEqual([['page', page.failure, 'write_off']]);
+      expect(page.toasts).toEqual([[messages.closingStock.writeOffSaved]]);
     });
   });
 

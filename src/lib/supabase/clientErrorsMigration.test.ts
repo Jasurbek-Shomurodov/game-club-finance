@@ -46,9 +46,10 @@ afterAll(async () => { await db?.close(); });
 describe('record_client_error (270)', () => {
   it('stores what the app builds', async () => {
     await record();
-    const built = buildClientErrorRecord('page', Object.assign(new TypeError('Alisher 1500000'), {
+    const { source, page, name, digest, chunk, frames, browser } = buildClientErrorRecord('page', Object.assign(new TypeError('Alisher 1500000'), {
       digest: '2338472991', stack: `f@https://x.test/_next/static/chunks/page-${HASH}.js:1:2\ng@https://x.test/_next/static/chunks/4bd1b696-${HASH}.js:3:4`,
-    }), { path: '/salaries/employees/5f0c7a52-1c1e-4d5e-9b0a-0a1b2c3d4e5f', userAgent: 'SamsungBrowser/29.0 Android' });
+    }), { path: '/salaries/employees/5f0c7a52-1c1e-4d5e-9b0a-0a1b2c3d4e5f', host: 'x.test', userAgent: 'SamsungBrowser/29.0 Android' });
+    const built = { source, page, name, digest, chunk, frames, browser };
     await record(built);
     await record({ source: 'page', page: '/', chunk: null, frames: [], browser: 'Other, Other' });
     expect(await rows()).toEqual([good, built, { ...good, source: 'page', page: '/', chunk: null, frames: [], browser: 'Other, Other' }]);

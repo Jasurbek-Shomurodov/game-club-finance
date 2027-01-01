@@ -1221,6 +1221,12 @@
       "cards": "Kartochkalar",
       "table": "Jadval"
     },
+    "sectionFailed": {
+      "part": "Bu qismni ko'rsatib bo'lmadi. Sahifaning qolgan qismi ishlaydi.",
+      "cards": "Kartochkalarni ko'rsatib bo'lmadi, shuning uchun jadval ochildi. Kiritganlaringiz joyida.",
+      "table": "Mahsulotlarni ko'rsatib bo'lmadi. Qoldiq kiritgan bo'lsangiz, avval saqlang, keyin sahifani yangilang.",
+      "dialog": "Oynani ochib bo'lmadi. Qayta urinib ko'ring."
+    },
     "unitsLeft": "Qoldiq",
     "facts": {
       "opening": "Bor edi",

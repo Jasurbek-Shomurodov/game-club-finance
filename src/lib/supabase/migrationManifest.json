@@ -8701,5 +8701,29 @@
         "signature": "public.record_client_error(text,text,text,text,text,text[],text)"
       }
     ]
+  },
+  {
+    "file": "271_browser_error_details.sql",
+    "probes": [
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "section"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "reason"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "outside"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_browser_error(text,text,text,text,text,text[],text,text,text,text[])"
+      }
+    ]
   }
 ]

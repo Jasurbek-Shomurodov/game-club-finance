@@ -9,21 +9,29 @@ beforeEach(async () => {
   vi.resetModules();
   mocks.rpc.mockReset().mockResolvedValue({ error: null });
   mocks.createClient.mockReset().mockReturnValue({ rpc: mocks.rpc });
-  vi.stubGlobal('window', { location: { pathname: '/closing-stock' }, navigator: { userAgent: 'Firefox/146.0 Windows' } });
+  vi.stubGlobal('window', { location: { pathname: '/closing-stock', hostname: 'admin.pixelgaming.uz' }, navigator: { userAgent: 'Firefox/146.0 Windows' } });
   ({ reportClientError } = await import('./clientErrors'));
 });
 afterEach(() => vi.unstubAllGlobals());
 
+/** Without a stack: this file's own would be in the record. */
+const failure = () => Object.assign(new TypeError('Alisher'), { stack: '' });
+
 describe('reportClientError', () => {
   it('sends the record once per page load, and another one again', () => {
-    reportClientError('page', new TypeError('Alisher'));
-    reportClientError('page', new TypeError('Alisher'));
+    reportClientError('page', failure());
+    reportClientError('page', failure());
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
-    expect(mocks.rpc).toHaveBeenCalledWith('record_client_error', {
+    expect(mocks.rpc).toHaveBeenCalledWith('record_browser_error', {
       p_source: 'page', p_page: '/closing-stock', p_name: 'TypeError', p_digest: null, p_chunk: null, p_frames: [], p_browser: 'Firefox 146, Windows',
+      p_section: null, p_reason: null, p_outside: [],
     });
-    reportClientError('chart', new TypeError('Alisher'));
+    reportClientError('chart', failure());
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    // Another section is another record.
+    reportClientError('page', failure(), 'cards');
+    expect(mocks.rpc).toHaveBeenCalledTimes(3);
+    expect(mocks.rpc).toHaveBeenLastCalledWith('record_browser_error', expect.objectContaining({ p_source: 'page', p_section: 'cards' }));
   });
 
   it('never throws: no client, a failed request or a value that cannot be read', async () => {
