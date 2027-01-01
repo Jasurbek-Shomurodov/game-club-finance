@@ -22,7 +22,8 @@ import { isClosed } from '../src/lib/calculations/terminalReports';
 import { loadFromEnvLocal } from './telegramWebhookScript';
 
 const MEDIA_TYPES: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
-const KEYS = ['GEMINI_API_KEY', 'ANTHROPIC_API_KEY'];
+/** Every key the library chooses models by, so that the run asks the same ones as the bot. */
+const KEYS = ['GEMINI_API_KEY', 'GROQ_API_KEY', 'ANTHROPIC_API_KEY'];
 const VERDICTS: Record<PhotoScore['verdict'], string> = { right: 'right', unsure: 'not sure', wrong: 'WRONG', no_answer: 'no answer' };
 
 interface Result {
@@ -62,9 +63,9 @@ async function main() {
   const photos = spread(readdirSync(folder).filter((name) => MEDIA_TYPES[extname(name).toLowerCase()]).sort(), args.limit);
   if (photos.length === 0) throw new Error(`No photos in ${args.folder}`);
 
-  loadFromEnvLocal(['ASSISTANT_PROVIDER', 'ASSISTANT_MODEL', 'ASSISTANT_ALLOW_FREE_GEMINI', ...KEYS]);
+  loadFromEnvLocal(KEYS);
   const read = createTerminalReportReader(process.env, undefined, args.model === null ? BOT_MODEL_TIMEOUT_MS : undefined);
-  if (!read) throw new Error('No model may be used: check ASSISTANT_PROVIDER, its key and ASSISTANT_ALLOW_FREE_GEMINI in .env.local.');
+  if (!read) throw new Error('No model can read photos: set GEMINI_API_KEY in .env.local (Groq is not used for photos).');
   console.log(`${photos.length} photos, ${args.reads} reading(s) each, ${args.model ?? 'the whole chain'}\n`);
 
   const byModel = new Map<string, Result[]>();

@@ -1,5 +1,5 @@
 import 'server-only';
-import { AssistantError, createAssistantHandler, type AssistantProvider } from 'hoggish-assistant/server';
+import { assistantModels, createAssistantHandler, type AssistantProvider } from 'hoggish-assistant/server';
 import { createSupabaseQuotaStore } from 'hoggish-assistant/supabase';
 import { createServiceClient } from '@/lib/supabase/service';
 import { normalizeBusinessDayStartHour, serverTodayIso } from '@/lib/utils';
@@ -9,7 +9,6 @@ import { allowedDatasets, type AssistantDataset } from './datasets';
 import { createTranslator } from './i18n';
 import { createDatasetLoader } from './loaders';
 import { ASSISTANT_SYSTEM_PROMPT, assistantContextPrompt } from './prompt';
-import { clubFinanceProvider } from './provider';
 import { assistantTools } from './tools';
 
 interface AssistantContext extends AssistantAccess {
@@ -17,11 +16,9 @@ interface AssistantContext extends AssistantAccess {
   datasets: AssistantDataset[];
 }
 
-/** Claude by default; the free Gemini tier and Groq only with their opt-ins (`clubFinanceProvider`). */
+/** The library chooses the models from the deployment's API keys; Claude, used when its key is the only one, is capped per day. */
 export function assistantProvider(env: Record<string, string | undefined> = process.env): AssistantProvider {
-  const provider = clubFinanceProvider(env, { log: 'assistant' });
-  if (!provider) throw new AssistantError('NOT_CONFIGURED');
-  return withDailyRequestCap(provider, assistantDailyRequestLimit(env));
+  return withDailyRequestCap(assistantModels(env, { task: 'chat' }), assistantDailyRequestLimit(env));
 }
 
 /**

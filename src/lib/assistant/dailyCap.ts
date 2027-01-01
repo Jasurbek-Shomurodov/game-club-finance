@@ -17,7 +17,7 @@ export function assistantDailyRequestLimit(env: Record<string, string | undefine
  * cannot run up the bill. Models that already carry a free-tier limit keep it.
  */
 export function withDailyRequestCap(provider: AssistantProvider, limit: number): AssistantProvider {
-  // The free Gemini chain keeps Google's own daily reset.
+  // A chain of free models only (Gemini, Groq) keeps the daily reset the library gives it.
   if (limit === 0 || provider.models.every((entry) => entry.dailyLimit !== undefined)) return provider;
   return {
     ...provider,

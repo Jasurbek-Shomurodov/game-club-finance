@@ -1,8 +1,7 @@
 import 'server-only';
 
 import { generateText, Output, type LanguageModel, type ModelMessage } from 'ai';
-import { fallbackReason, type FallbackReason } from 'hoggish-assistant/server';
-import { clubFinanceProvider } from '@/lib/assistant/provider';
+import { assistantModels, fallbackReason, type FallbackReason } from 'hoggish-assistant/server';
 import { acceptReading, badAmount, confirmedReports, isReportNumber, type AcceptedTerminalReport, readingDifference, type ReportProblem } from '@/lib/calculations/terminalReports';
 import { paperReport, type SeenReport } from './paper';
 import { TERMINAL_REPORT_REQUEST, TERMINAL_REPORT_SYSTEM_PROMPT, terminalReportPhotoSchema, type TerminalReportPhoto } from './prompt';
@@ -163,9 +162,9 @@ const liteFirst = <T extends { model: string }>(models: readonly T[]): T[] => {
  * seconds, and two slow full models would use up the bot's time before a lite one is
  * asked. One model reads the photo twice and both readings must
  * agree, else the photo is unsure; when a model fails, runs out of time or finds
- * no usable report the next one starts over (`MAX_EMPTY_MODELS`). Null when no model may be used: no key, the free
- * Gemini tier without its opt-in (`clubFinanceProvider`: a report is club
- * finance), or only Groq, whose models read no photos.
+ * no usable report the next one starts over (`MAX_EMPTY_MODELS`). Null when no model may be used: the
+ * library chooses them from the API keys (`assistantModels`) and gives no photo to
+ * Groq, so without a key, or with only Groq's, there is none.
  *
  * Nothing about a photo is logged here.
  */
@@ -174,8 +173,8 @@ export function createTerminalReportReader(
   generate: Generate = generateText as unknown as Generate,
   timeoutMs = MODEL_TIMEOUT_MS,
 ) {
-  const provider = clubFinanceProvider(env, { log: 'terminal-reports', photos: true });
-  if (!provider?.configured || provider.models.length === 0) return null;
+  const provider = assistantModels(env, { task: 'photos' });
+  if (!provider.configured || provider.models.length === 0) return null;
 
   return async (image: Uint8Array, mediaType: string, options: ReadOptions = {}): Promise<TerminalPhotoReading> => {
     const models = options.model === undefined ? liteFirst(provider.models) : provider.models.filter(({ model }) => model === options.model);

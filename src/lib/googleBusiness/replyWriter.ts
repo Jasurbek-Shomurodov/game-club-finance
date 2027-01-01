@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { generateText, type LanguageModel } from 'ai';
-import { providerFromEnv } from 'hoggish-assistant/server';
+import { assistantModels } from 'hoggish-assistant/server';
 import { cleanReply, REVIEW_REPLY_SYSTEM_PROMPT, reviewReplyPrompt, type GoogleReview } from './reviews';
 
 type Generate = (options: {
@@ -22,17 +22,16 @@ type Generate = (options: {
 export const MODEL_TIMEOUT_MS = 10_000;
 
 /**
- * Writes review replies with the assistant's configured models (Claude by
- * default; ASSISTANT_PROVIDER / ASSISTANT_MODEL switch it), walking the chain
- * when one model fails. Reviews are public text, so the free Gemini tier is
- * allowed here. Null when no model key is set.
+ * Writes review replies with the assistant's models, which the library chooses
+ * from the deployment's API keys, walking the chain when one model fails. Null
+ * when no model key is set.
  */
 export function createReviewReplyWriter(
   env: Record<string, string | undefined> = process.env,
   generate: Generate = generateText as unknown as Generate,
   timeoutMs = MODEL_TIMEOUT_MS,
 ) {
-  const provider = providerFromEnv(env, { provider: 'anthropic' });
+  const provider = assistantModels(env, { task: 'chat' });
   if (!provider.configured || provider.models.length === 0) return null;
 
   return async (review: GoogleReview, clubName: string): Promise<string | null> => {

@@ -93,11 +93,10 @@ cron -> /api/cron/google-review-replies (CRON_SECRET)
   report fails, the digest keeps waiting and goes out with the next hourly
   run that sends the report.
 
-- Replies are written by the assistant's model chain (`ASSISTANT_PROVIDER`,
-  `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `GROQ_API_KEY`, optional
-  `ASSISTANT_MODEL`). Without a model key the run answers 503 and posts nothing.
-  Reviews are public, so the free Gemini tier and Groq are allowed here without
-  the opt-ins the assistant needs for club finances.
+- Replies are written by the assistant's models, which the `hoggish-assistant`
+  library chooses from the API keys: free Gemini (`GEMINI_API_KEY`), then Groq
+  (`GROQ_API_KEY`); Claude (`ANTHROPIC_API_KEY`) only when its key is the only
+  one. Without a model key the run answers 503 and posts nothing.
 - Each run posts at most 10 replies per listing, oldest first, and stops
   starting new ones 20 seconds before the 60-second limit, leaving time for
   the Telegram images; a backlog clears over the following days.

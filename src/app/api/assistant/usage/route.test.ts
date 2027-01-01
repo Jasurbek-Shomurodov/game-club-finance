@@ -35,10 +35,9 @@ async function loadRoute() {
 describe('GET /api/assistant/usage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('ASSISTANT_PROVIDER', 'gemini');
     vi.stubEnv('GEMINI_API_KEY', 'test-key');
-    vi.stubEnv('ASSISTANT_ALLOW_FREE_GEMINI', 'true');
-    vi.stubEnv('ASSISTANT_MODEL', '');
+    vi.stubEnv('GROQ_API_KEY', '');
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
   });
 
   it('requires a signed-in member with assistant access', async () => {
@@ -62,7 +61,7 @@ describe('GET /api/assistant/usage', () => {
   });
 
   it('counts Claude against the daily cap and stops at the limit', async () => {
-    vi.stubEnv('ASSISTANT_PROVIDER', 'anthropic');
+    vi.stubEnv('GEMINI_API_KEY', '');
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
     vi.stubEnv('ASSISTANT_DAILY_REQUEST_LIMIT', '10');
     const GET = await loadRoute();
@@ -75,11 +74,20 @@ describe('GET /api/assistant/usage', () => {
   });
 
   it('returns no quota for Claude when the cap is off', async () => {
-    vi.stubEnv('ASSISTANT_PROVIDER', 'anthropic');
+    vi.stubEnv('GEMINI_API_KEY', '');
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
     vi.stubEnv('ASSISTANT_DAILY_REQUEST_LIMIT', '0');
     const GET = await loadRoute();
     mockMember(owner);
     expect(await (await GET(url())).json()).toMatchObject({ quota: null });
+  });
+
+  it('returns no quota without a model key', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    const GET = await loadRoute();
+    mockMember(owner);
+    const response = await GET(url());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ quota: null });
   });
 });

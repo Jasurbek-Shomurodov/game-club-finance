@@ -1,3 +1,5 @@
+> The settings in this plan were replaced by the library's `assistantModels` on 1 January 2027: a deployment holds only the API keys.
+
 # Groq as a backup for the assistant
 
 ## Goal

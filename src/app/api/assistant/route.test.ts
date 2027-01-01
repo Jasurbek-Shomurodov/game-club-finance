@@ -1,5 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { readEventStream, type AssistantEvent } from 'hoggish-assistant';
+import { GEMINI_FREE_MODELS, GROQ_FREE_MODELS } from 'hoggish-assistant/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -18,9 +19,9 @@ vi.mock('hoggish-assistant/server', async (importOriginal) => {
   const actual = await importOriginal<typeof import('hoggish-assistant/server')>();
   return {
     ...actual,
-    providerFromEnv: (...args: Parameters<typeof actual.providerFromEnv>) => (mocks.model
+    assistantModels: (...args: Parameters<typeof actual.assistantModels>) => (mocks.model
       ? actual.customProvider({ name: 'mock', models: [{ model: 'mock', languageModel: mocks.model as never }] })
-      : actual.providerFromEnv(...args)),
+      : actual.assistantModels(...args)),
   };
 });
 
@@ -95,9 +96,9 @@ describe('POST /api/assistant', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.model = scriptedModel([{ text: 'Hello.' }]);
-    vi.stubEnv('ASSISTANT_PROVIDER', 'anthropic');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
-    vi.stubEnv('GEMINI_API_KEY', '');
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    vi.stubEnv('GROQ_API_KEY', '');
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
   });
 
   it('rejects anonymous requests', async () => {
@@ -139,7 +140,7 @@ describe('POST /api/assistant', () => {
 
   it('reports a missing API key without calling a model', async () => {
     mocks.model = null;
-    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('GEMINI_API_KEY', '');
     mockSupabase(owner);
     const response = await POST(request());
     expect(response.status).toBe(503);
@@ -200,19 +201,27 @@ describe('assistantProvider', () => {
     mocks.model = null;
   });
 
-  it('defaults to Claude, even when a Gemini key is present', () => {
-    expect(assistantProvider({ ANTHROPIC_API_KEY: 'key' }).name).toBe('anthropic');
-    expect(assistantProvider({ ANTHROPIC_API_KEY: 'key', GEMINI_API_KEY: 'key' }).name).toBe('anthropic');
+  const KEYS = { GEMINI_API_KEY: 'key', GROQ_API_KEY: 'key', ANTHROPIC_API_KEY: 'key' };
+  const limitsOf = (env: Record<string, string>) => assistantProvider(env).models.map(({ model, dailyLimit }) => ({ model, dailyLimit }));
+  const free = [...GEMINI_FREE_MODELS, ...GROQ_FREE_MODELS].map(({ model, dailyLimit }) => ({ model, dailyLimit }));
+
+  it('asks the free Gemini models, then Groq, each with its own daily limit, and never Claude beside them', () => {
+    expect(limitsOf({ GEMINI_API_KEY: 'key', GROQ_API_KEY: 'key' })).toEqual(free);
+    expect(limitsOf({ ...KEYS, ASSISTANT_DAILY_REQUEST_LIMIT: '10' })).toEqual(free);
   });
 
-  it('refuses the free Gemini tier unless the deployment opts in', () => {
-    const free = { ASSISTANT_PROVIDER: 'gemini', GEMINI_API_KEY: 'key' };
-    expect(() => assistantProvider(free)).toThrow();
-    expect(() => assistantProvider({ ...free, ASSISTANT_ALLOW_FREE_GEMINI: 'false' })).toThrow();
-    expect(assistantProvider({ ...free, ASSISTANT_ALLOW_FREE_GEMINI: 'true' }).models.length).toBeGreaterThan(1);
+  it('uses Claude only when its key is the only one, capped by the daily limit', () => {
+    const claude = { ANTHROPIC_API_KEY: 'key' };
+    expect(limitsOf(claude)).toEqual([{ model: 'claude-opus-5-5', dailyLimit: 300 }]);
+    expect(limitsOf({ ...claude, ASSISTANT_DAILY_REQUEST_LIMIT: '10' })).toEqual([{ model: 'claude-opus-5-5', dailyLimit: 10 }]);
   });
 
-  it('accepts a single paid Gemini model without the opt-in', () => {
-    expect(assistantProvider({ ASSISTANT_PROVIDER: 'gemini', GEMINI_API_KEY: 'key', ASSISTANT_MODEL: 'gemini-3.8-flash' }).name).toBe('gemini');
+  it('ignores the settings that chose the models before', () => {
+    const old = { ASSISTANT_PROVIDER: 'anthropic', ASSISTANT_MODEL: 'claude-opus-5-5', ASSISTANT_ALLOW_GROQ: 'false', ASSISTANT_ALLOW_FREE_GEMINI: 'false' };
+    expect(limitsOf({ ...KEYS, ...old })).toEqual(free);
+  });
+
+  it('is not configured without a key', () => {
+    expect(assistantProvider({})).toMatchObject({ configured: false, models: [] });
   });
 });

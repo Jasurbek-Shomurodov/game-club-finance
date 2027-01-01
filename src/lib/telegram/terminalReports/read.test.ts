@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { providerFromEnv } from 'hoggish-assistant/server';
+import { GEMINI_FREE_MODELS } from 'hoggish-assistant/server';
 import type { TerminalReportPhoto } from './prompt';
 import { createTerminalReportReader } from './read';
 
-const FREE = { ASSISTANT_PROVIDER: 'gemini', GEMINI_API_KEY: 'test', ASSISTANT_ALLOW_FREE_GEMINI: 'true' };
+const FREE = { GEMINI_API_KEY: 'test' };
 const IMAGE = new Uint8Array([1, 2, 3]);
 
 type Report = TerminalReportPhoto['reports'][number];
@@ -32,27 +32,20 @@ const modelOf = (generate: ReturnType<typeof answers>, call: number) => (generat
 afterEach(() => vi.restoreAllMocks());
 
 describe('createTerminalReportReader', () => {
-  it('is off without a key, and on the free tier without its opt-in', () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(createTerminalReportReader({ ASSISTANT_PROVIDER: 'gemini' })).toBeNull();
-    expect(log).not.toHaveBeenCalled();
-    expect(createTerminalReportReader({ ...FREE, ASSISTANT_ALLOW_FREE_GEMINI: undefined })).toBeNull();
-    expect(createTerminalReportReader({ ...FREE, ASSISTANT_ALLOW_FREE_GEMINI: 'false' })).toBeNull();
+  it('is off without a key, and needs no other setting', () => {
+    expect(createTerminalReportReader({})).toBeNull();
+    expect(createTerminalReportReader({ GEMINI_API_KEY: ' ' })).toBeNull();
     expect(createTerminalReportReader(FREE)).not.toBeNull();
-    // A paid model needs no opt-in.
-    expect(createTerminalReportReader({ ASSISTANT_PROVIDER: 'gemini', GEMINI_API_KEY: 'test', ASSISTANT_MODEL: 'paid-model' })).not.toBeNull();
   });
 
-  it('never sends a photo to Groq, also when every other model fails, and is off with Groq alone', async () => {
-    const groq = { GROQ_API_KEY: 'test', ASSISTANT_ALLOW_GROQ: 'true' };
+  it('never sends a photo to Groq or to paid Claude, also when every Gemini model fails, and is off with Groq alone', async () => {
     const generate = answers();
-    const reading = await createTerminalReportReader({ ...FREE, ...groq, ASSISTANT_PROVIDER: 'gemini,groq' }, generate)!(IMAGE, 'image/jpeg');
+    const reading = await createTerminalReportReader({ ...FREE, GROQ_API_KEY: 'test', ANTHROPIC_API_KEY: 'test' }, generate)!(IMAGE, 'image/jpeg');
     expect(reading).toMatchObject({ unsure: 'no_answer' });
     const asked = generate.mock.calls.map((_, call) => modelOf(generate, call));
-    expect(asked.sort()).toEqual(providerFromEnv(FREE).models.map(({ model }) => model).sort());
+    expect(asked.sort()).toEqual(GEMINI_FREE_MODELS.map(({ model }) => model).sort());
 
-    expect(createTerminalReportReader({ ...FREE, ...groq, ASSISTANT_PROVIDER: 'groq' })).toBeNull();
-    expect(createTerminalReportReader({ ...FREE, ...groq, ASSISTANT_PROVIDER: 'groq', ASSISTANT_MODEL: 'openai/gpt-oss-120b' })).toBeNull();
+    expect(createTerminalReportReader({ GROQ_API_KEY: 'test' })).toBeNull();
   });
 
   it('reads a photo twice with one model and returns what both readings have', async () => {
@@ -290,7 +283,7 @@ describe('createTerminalReportReader', () => {
     const generate = answers();
     await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');
     const asked = generate.mock.calls.map((_, call) => modelOf(generate, call));
-    const chain = providerFromEnv(FREE).models.map(({ model }) => model);
+    const chain = GEMINI_FREE_MODELS.map(({ model }) => model);
     const lite = chain.filter((model) => model.endsWith('-lite'));
     expect(lite.length).toBeGreaterThan(1);
     expect(asked).toEqual([...lite, ...chain.filter((model) => !lite.includes(model))]);
