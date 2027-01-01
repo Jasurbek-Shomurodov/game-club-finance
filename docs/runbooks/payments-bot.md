@@ -132,11 +132,13 @@ When Telegram gives a club's group a new id (it becomes a supergroup), put the n
 
 ## Terminal report photos
 
-`docs/plans/terminal-report-photos.md`, migrations 261 and 265. From the club's start date
+`docs/plans/terminal-report-photos.md`, migrations 261, 265 and 267. From the club's start date
 (`clubs.terminal_reports_from`) the approved photos **are** Terminal in Daily Cash and nobody types it
 (`docs/modules/daily-cash.md` CASH-R79 to R83). Without a start date they are for checking only and
 Terminal is typed. The date is set by a migration, never in the app: `select name,
-terminal_reports_from from clubs` shows it, null is off.
+terminal_reports_from from clubs` shows it, null is off. Migration 267 switched on Square and Algoritm, each
+from its first business date, that day's own or a later one, that had no saved Daily Cash entry and no waiting or
+approved photo when it ran.
 
 Anybody in the club's own group sends a photo of the terminal's Z report with the
 caption `/terminal 31.12.2026`, the business date it belongs to. Also read:
@@ -156,7 +158,27 @@ The bot replies to the photo within about 25 seconds:
   seen: its figures still grow, and counted once it would keep the closed report out;
 - or why it could not read it and what to send instead (closer and sharp, the whole report, the list
   of Z reports, the same photo again). No amount is kept then;
-- or that every report on it was approved before.
+- or that every report on it was approved before, or closed before the club's start.
+
+**Reports of the days typed by hand are never counted** (TG-R90). The line is the start date at the club's
+business day start hour, Tashkent time:
+
+- a report closed before it is named (`✍️ … закрыт до …`) and left out of the amount;
+- a shift that closed after the line belongs to the side most of it was on. The last typed day's shift, closed a few
+  minutes late, is left out (`✍️ … это смена дня, введённого вручную (открыта …, закрыта …)`); one opened after the line
+  is counted;
+- one whose closing date is not on the photo is counted only when an earlier report of that terminal is known
+  to be closed after the line; otherwise the bot asks for a photo where the date above the report is visible;
+- one opened before the line but mostly after it, or whose opening has no date, as in the list, is counted with a `⚠️ Смена
+  могла начаться раньше …` line: it may have been open for several days. The line is gone once an earlier report of the
+  terminal is known to be closed after the line, on the photo or approved before. If it holds card sales of typed days, press **❌ Неверно** and tell the owner, who decides
+  how the amount is split (maintenance writes it). After **❌ Неверно** the next report, photographed alone, can
+  get the same line or no amount, as a denied photo proves nothing about it: send a photo of the list where the
+  report before it and the date headings are visible too, or tell the owner. That photo's amount has the denied
+  report again, unless another photo counted it, so approve it only when the whole amount is of days from the start on;
+- a closing date that cannot be (in the future, or a shift before the line although an earlier report was closed after it) was
+  misread: no amount, the bot asks for a photo with the date visible;
+- a photo with a caption date before the start date is not read.
 
 The person who sent the photo and the group's administrators may press; anybody else is told
 so. The first press decides and the message shows who it was. Until then the amount counts for nothing.
@@ -183,13 +205,26 @@ After an approval the message says what became of the amount and keeps one butto
 A day saved without an approved photo has Terminal **missing**: Daily Cash, Reports, the group's messages and the
 08:00 report say so, and the day cannot be closed. Send its photo with that day's date and approve it.
 
+**To switch a club off quickly**, ship a migration that sets its date back to null:
+`update public.clubs set terminal_reports_from = null where id = '<club>';`. What follows from 265:
+
+- Days not saved yet are typed again, at once. A page that was open asks the database and opens the field.
+- Days saved while it was on **stay with the reports**: they keep `terminal_kind` and their amount, nobody can
+  type them, an approval or a cancel in the group still changes them, and a missing one still cannot be closed
+  before a photo of it is approved. To type such a day, the owner deletes its entry (the day must not be closed, and
+  its money not spent) and saves it again: a new entry is typed. Or a migration writes the amount; the day is then
+  `maintenance` and photos change it no more.
+- The bot goes on reading photos, for checking, without the rule above: with no start date it cannot tell which reports
+  are of typed days. To fill a missing day then, check its reports before approving.
+- Switched on again later, the club needs a new date after its last typed day.
+
 The photo to send is the **list of Z reports**, where
 each report shows its cash and card sales. The lower part of one report's screen has no card
 sales line, so the bot says that the card sales are not on it and asks for the list.
 
 - Read in both clubs' groups (`TERMINAL_REPORT_TARGETS` in `config.ts`). The prompt was written for
   Square's screens; Algoritm's printed slips have not been seen by it yet, so watch its first
-  answers. A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
+  answers. A photo it does not understand is answered with what to send, and to write to the owner if a second one fails too. A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
   administrator to know who the others are.
 - The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`): one
   model reads the photo twice and both must agree. At most 40 photos a club in one business

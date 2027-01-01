@@ -6,7 +6,7 @@ import { MAX_PHOTOS_A_DAY } from './config';
 import { answerTerminalDecision, answerTerminalPhoto, type TerminalTools } from './intake';
 import type { TerminalPhotoReading } from './read';
 import { TelegramFileError } from './telegramFile';
-import { amountText, cancelledTogetherText, dateHelpText, failedText, limitText, nothingNewText, PRESS_TEXTS, shiftOpenText, soonText, terminalChangedText, uncountedLine, unsureText, type AskAgainReason } from './texts';
+import { amountText, beforeStartText, cancelledTogetherText, dateHelpText, failedText, limitText, nothingNewText, PRESS_TEXTS, shiftOpenText, soonText, terminalChangedText, uncountedLine, unsureText, type AskAgainReason } from './texts';
 
 const SQUARE_GROUP = -1;
 const ALGORITM_GROUP = -2;
@@ -185,6 +185,7 @@ describe('a terminal report photo', () => {
         '🔓 Отчёт № 12: смена ещё открыта или не видно время закрытия.',
         '⚠️ Сумма не записана.',
         '🧾 Закройте смену на терминале (Z-отчёт) и отправьте фото ещё раз.',
+        '📷 Если она уже закрыта, отправьте фото, где видны дата и время закрытия.',
         '✏️ Подпись та же: /terminal 31.12.2026',
       ].join('\n'), DEADLINE]);
       expect(test.photos.at(-1)).toMatchObject({ status: 'unsure', unsure_reason: 'shift_open', card_amount: null });
@@ -486,6 +487,156 @@ describe('a day whose Terminal comes from the reports', () => {
   });
 });
 
+describe('a club\'s first days of reports', () => {
+  const DAY = '2026-12-31';
+  // The business day of 31 December begins at 06:00 in Tashkent.
+  const started = (over: Record<string, unknown> = {}) => ({ clubs: [{ id: 'sq', business_day_start_hour: 6, terminal_reports_from: DAY, ...over }] });
+  const closing = (reportNumber: number, cardSales: number, closedAt: string | null, over: Partial<AcceptedTerminalReport> = {}) => report(reportNumber, cardSales, { closedAt, ...over });
+  const CAUTION = '⚠️ Смена могла начаться раньше 31.12.2026 06:00: № 12. Если в ней есть продажи за дни, введённые вручную, нажмите «Неверно» и напишите владельцу.';
+  const BEFORE = '✍️ Отчёт № 11 закрыт до 31.12.2026 06:00: Терминал за те дни введён вручную, не считаю';
+  /** The reply to the last photo: its lines and whether it has buttons. */
+  const answer = (test: ReturnType<typeof setUp>) => {
+    const [, text, , keyboard] = test.tools.reply.mock.calls.at(-1)!;
+    return { lines: text.split('\n'), buttons: keyboard !== undefined };
+  };
+
+  it('leaves out and names a report closed before the start hour of the start date, and the rest can be approved', async () => {
+    const test = setUp(seen(closing(12, 40_000, '2026-12-31T23:00:00'), closing(11, 800_000, '2026-12-31T04:10:00')), {
+      ...started(), entries: [{ club_id: 'sq', date: DAY, terminal_income: 0, terminal_kind: 'missing' }],
+    });
+    await test.send();
+    expect(answer(test)).toEqual({ lines: ['💳 Терминал за 31.12.2026: 40 000 сум', '🧾 Отчёт № 12: 40 000 сум', BEFORE, CAUTION, '❓ Сумма верна?'], buttons: true });
+    expect(test.photos[0]).toMatchObject({ status: 'read', card_amount: 40_000 });
+    // An uncounted report that no approved photo counts would keep the photo from being approved.
+    expect(test.readings).toMatchObject([{ report_number: 12, counted: true }]);
+    await test.press('approved');
+    expect(test.entries[0]).toMatchObject({ terminal_income: 40_000, terminal_kind: 'report' });
+  });
+
+  it('leaves out the last typed day\'s shift that closed after the start hour, and counts the next one', async () => {
+    const typed = closing(11, 800_000, '2026-12-31T08:06:10', { openedAt: '16:30:20' });
+    const first = (closedAt: string) => closing(12, 40_000, closedAt, { openedAt: '16:30:00' });
+    const line = (opened: string) => `✍️ Отчёт № 11 не считаю: это смена дня, введённого вручную (открыта ${opened}, закрыта 31.12.2026 08:06)`;
+    const test = setUp(seen(typed), {
+      ...started({ business_day_start_hour: 8 }), entries: [{ club_id: 'sq', date: DAY, terminal_income: 0, terminal_kind: 'missing' }],
+    });
+    await test.send();
+    expect(answer(test)).toEqual({ lines: [line('16:30'), '📷 Если нужен другой отчёт, отправьте его фото.'], buttons: false });
+    expect(test.photos[0]).toMatchObject({ status: 'unsure', unsure_reason: 'before_start', card_amount: null });
+    test.read.mockResolvedValue(seen({ ...typed, openedAt: '2026-12-30T16:30:20' }));
+    await test.send();
+    expect(answer(test).lines[0]).toBe(line('30.12.2026 16:30'));
+
+    // Alone and without its date, the next one cannot be told; beside the one before it, it can.
+    test.read.mockResolvedValue(seen(first('01:30:00')));
+    await test.send();
+    expect(test.photos.at(-1)).toMatchObject({ unsure_reason: 'no_close_date' });
+    for (const closedAt of ['01:30:00', '2027-01-01T01:30:00']) {
+      test.read.mockResolvedValue(seen(first(closedAt), typed));
+      await test.send();
+      expect(answer(test), closedAt).toEqual({ lines: ['💳 Терминал за 31.12.2026: 40 000 сум', '🧾 Отчёт № 12: 40 000 сум', line('16:30'), '❓ Сумма верна?'], buttons: true });
+    }
+    await test.press('approved');
+    expect(test.entries[0]).toMatchObject({ terminal_income: 40_000, terminal_kind: 'report' });
+  });
+
+  it('counts a report whose opening is not on the photo from the start on, with a caution', async () => {
+    const test = setUp(seen(closing(12, 40_000, '2026-12-31T06:00:00', { openedAt: null })), started());
+    await test.send();
+    expect(answer(test)).toEqual({ lines: ['💳 Терминал за 31.12.2026: 40 000 сум', '🧾 Отчёт № 12: 40 000 сум', CAUTION, '❓ Сумма верна?'], buttons: true });
+    await test.press('approved');
+    // The next one was opened after this one was closed.
+    test.read.mockResolvedValue(seen(closing(13, 5_000, '2026-12-31T23:00:00')));
+    await test.send();
+    expect(answer(test).lines).toEqual(['💳 Терминал за 31.12.2026: 5 000 сум', '🧾 Отчёт № 13: 5 000 сум', '❓ Сумма верна?']);
+    test.read.mockResolvedValue(seen(closing(20, 5_000, '2026-12-31T23:00:00', { terminalNumber: '2', openedAt: '2026-12-31T07:00:00' })));
+    await test.send();
+    expect(answer(test).lines).toHaveLength(3);
+  });
+
+  it('has no amount and no buttons when every report is before the start, or counted before', async () => {
+    const test = setUp(seen(closing(11, 800_000, '2026-12-31T04:10:00')), started());
+    await test.send();
+    expect(answer(test)).toEqual({ lines: [BEFORE, '📷 Если нужен другой отчёт, отправьте его фото.'], buttons: false });
+    expect(test.photos[0]).toMatchObject({ status: 'unsure', unsure_reason: 'before_start', card_amount: null });
+    expect(test.readings).toMatchObject([{ report_number: 11, counted: false }]);
+
+    const twelve = closing(12, 40_000, '2026-12-31T23:00:00');
+    test.read.mockResolvedValue(seen(twelve));
+    await test.send();
+    await test.press('approved');
+    test.read.mockResolvedValue(seen(twelve, closing(11, 800_000, '2026-12-31T04:10:00')));
+    await test.send();
+    expect(answer(test)).toEqual({ lines: [expect.stringContaining('№ 12 уже подтверждён за 31.12.2026'), BEFORE, expect.stringContaining('отправьте его фото')], buttons: false });
+    expect(test.photos.at(-1)).toMatchObject({ unsure_reason: 'before_start' });
+  });
+
+  it('asks for the closing date when it is not on the photo, until an earlier report is known to be closed since the start', async () => {
+    const clock = seen(closing(15, 7_000, '03:10:00'));
+    const test = setUp(clock, started());
+    await test.send();
+    expect(answer(test)).toEqual({ lines: unsureText(DAY, 'no_close_date').split('\n'), buttons: false });
+    expect(test.photos[0]).toMatchObject({ status: 'unsure', unsure_reason: 'no_close_date', card_amount: null });
+    expect(test.readings).toMatchObject([{ counted: false }]);
+
+    // Three reports back: not the one right before.
+    test.read.mockResolvedValue(seen(closing(12, 40_000, '2026-12-31T23:00:00')));
+    await test.send();
+    await test.press('approved');
+    test.read.mockResolvedValue(clock);
+    await test.send();
+    expect(answer(test)).toEqual({ lines: ['💳 Терминал за 31.12.2026: 7 000 сум', '🧾 Отчёт № 15: 7 000 сум', '❓ Сумма верна?'], buttons: true });
+    await test.press('approved');
+    // The last counted report has no date of its own; the last dated one is still found.
+    test.read.mockResolvedValue(seen(closing(17, 9_000, '04:10:00')));
+    await test.send();
+    expect(answer(test)).toMatchObject({ lines: [expect.stringContaining('9 000 сум'), expect.any(String), '❓ Сумма верна?'], buttons: true });
+    // Cancelled, it is no proof any more, and its reports are judged anew.
+    await test.press('withdrawn', { photoId: test.photos[1].id as string });
+    await test.send();
+    expect(test.photos.at(-1)).toMatchObject({ unsure_reason: 'no_close_date' });
+  });
+
+  it('does not read a photo of a day before the start, which is typed', async () => {
+    const test = setUp(undefined, started());
+    await test.send({ words: '30.12.2026' });
+    expect(answer(test)).toEqual({ lines: [
+      '✍️ Терминал за 30.12.2026 вводится вручную, фото за этот день не считаю.', '📅 По фото считаю только с 31.12.2026. Подпись к фото: /terminal 31.12.2026 или позже.',
+    ], buttons: false });
+    expect([test.photos, test.tools.download.mock.calls]).toEqual([[], []]);
+    await test.send({ words: '31.12.2026' });
+    expect(test.photos).toMatchObject([{ status: 'read' }]);
+  });
+
+  it('does not suggest a caption of a day that has not come yet', async () => {
+    const test = setUp(undefined, started({ terminal_reports_from: '2027-01-02' }));
+    await test.send({ words: '' });
+    expect(answer(test)).toEqual({ lines: [
+      '✍️ Терминал за 31.12.2026 вводится вручную, фото за этот день не считаю.', '📅 До 02.01.2027 Терминал вводится вручную. Отправляйте фото отчётов начиная с этого дня.',
+    ], buttons: false });
+    expect(test.photos).toEqual([]);
+  });
+
+  it('asks again when the closing date cannot be: in the future, or before the start after a report closed since it', async () => {
+    const test = setUp(seen(closing(12, 40_000, '2027-12-31T23:00:00')), started());
+    await test.send();
+    expect(test.photos.at(-1)).toMatchObject({ status: 'unsure', unsure_reason: 'no_close_date' });
+    test.read.mockResolvedValue(seen(closing(13, 5_000, '2025-12-31T23:00:00'), closing(12, 40_000, '2026-12-31T23:00:00')));
+    await test.send();
+    expect(answer(test)).toEqual({ lines: unsureText(DAY, 'no_close_date').split('\n'), buttons: false });
+    expect(test.photos.at(-1)).toMatchObject({ status: 'unsure', unsure_reason: 'no_close_date', card_amount: null });
+  });
+
+  it('changes nothing for a club without a start date', async () => {
+    const reports = seen(closing(12, 40_000, '03:10:00'), closing(11, 800_000, '2020-01-01T04:10:00'));
+    const test = setUp(reports, started({ terminal_reports_from: null }));
+    await test.send({ words: '30.12.2026' });
+    expect(answer(test)).toEqual({ lines: ['💳 Терминал за 30.12.2026: 840 000 сум', '🧾 Отчёт № 12: 40 000 сум', '🧾 Отчёт № 11: 800 000 сум', '❓ Сумма верна?'], buttons: true });
+    expect(test.readings.map(({ counted }) => counted)).toEqual([true, true]);
+    expect(test.calls.filter((call) => call === 'terminal_report_readings.select')).toHaveLength(1);
+  });
+});
+
 describe('the buttons', () => {
   it('approve or deny once, by the sender or an administrator, and the message shows who', async () => {
     const test = setUp();
@@ -580,19 +731,23 @@ describe('the buttons', () => {
 });
 
 it('says each reason a photo was not read with its own words, and ends with what to do', () => {
-  const reasons: AskAgainReason[] = ['no_report', 'readings_differ', 'not_confirmed', 'no_amount', 'no_file', 'no_answer'];
+  const reasons: AskAgainReason[] = ['no_report', 'readings_differ', 'not_confirmed', 'no_amount', 'no_close_date', 'no_file', 'no_answer'];
   const texts = reasons.map((reason) => unsureText('2026-12-31', reason).split('\n'));
   expect(new Set(texts.map(([what]) => what)).size).toBe(reasons.length);
-  for (const [what, fix, caption, ...more] of texts) {
+  for (const [index, [what, fix, caption, ...more]] of texts.entries()) {
     expect(what).toMatch(/^⚠️ .*, сумма не записана\.$/);
     expect(fix).toMatch(/^📷 Отправьте /);
-    expect([caption, more]).toEqual(['✏️ Подпись та же: /terminal 31.12.2026', []]);
+    expect(caption).toBe('✏️ Подпись та же: /terminal 31.12.2026');
+    // What the terminal shows may be a screen nobody has seen yet; a lost file or a busy model is not that.
+    const isNotUnderstood = index < 4;
+    expect(more).toEqual(isNotUnderstood ? ['🆘 Если и второе фото не получится, напишите владельцу.'] : []);
+    if (isNotUnderstood) expect(fix).toMatch(/спис\p{L}+ Z-отчётов.*продажи наличными и безналичными/u);
   }
 });
 
 const change = { before: { terminal_kind: 'missing' as const, amount: 0 }, after: { terminal_kind: 'report' as const, amount: 5 } };
 it('says an amount only with every line after an emoji', () => {
-  for (const text of [terminalChangedText('2026-12-31', change, 'Али'), uncountedLine({ businessDate: '2026-12-31', reportNumbers: [12, 13] }), cancelledTogetherText({ businessDate: '2026-12-31', cardAmount: null }, null, 'Али'), PRESS_TEXTS.countedMeanwhile(null), amountText('2026-12-31', 0, [], [13]), nothingNewText([], [13]), shiftOpenText('2026-12-31', [12]), dateHelpText('2026-12-31'), limitText(), soonText(), failedText(), unsureText('2026-12-31', 'no_report')]) {
+  for (const text of [terminalChangedText('2026-12-31', change, 'Али'), uncountedLine({ businessDate: '2026-12-31', reportNumbers: [12, 13] }), cancelledTogetherText({ businessDate: '2026-12-31', cardAmount: null }, null, 'Али'), PRESS_TEXTS.countedMeanwhile(null), amountText('2026-12-31', 0, [], [13]), nothingNewText([], [13]), shiftOpenText('2026-12-31', [12]), dateHelpText('2026-12-31'), beforeStartText('2026-12-30', '2026-12-31', '2026-12-31'), beforeStartText('2026-12-31', '2027-01-01', '2026-12-31'), limitText(), soonText(), failedText(), unsureText('2026-12-31', 'no_report')]) {
     for (const line of text.split('\n')) expect(line).toMatch(/^\p{Extended_Pictographic}/u);
   }
 });

@@ -1,6 +1,6 @@
 # Terminal amount from X/Z report photos
 
-Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b built (1 January 2027), nothing switched on; 3c, 4 and 5 not started.
+Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c built (1 January 2027, migration 267 switches both clubs on); 4 and 5 not started.
 
 The owner, 31 December 2026: "Can we create a new feature in the bot where admins send the
 screenshot of the x otchet or z otchet like I sent to you. And the app will pick up from that and
@@ -505,3 +505,69 @@ if the owner chooses otherwise.
   club is switched on; of the list above that waits for slice 4 these two are done.
 - A missing Terminal shows a dash with a badge, not a 0 with one.
 - Algoritm's group is read too (`TERMINAL_REPORT_TARGETS`), with Square's prompt; its slips are still to be seen.
+
+## Slice 3c in detail: switch both clubs on (owner, 1 January 2027)
+
+The owner: "Lock terminal field now no need to send anything", and Algoritm too (the bot is an administrator in both groups, checked 1 January). There is no baseline photo, so the bot itself must keep the reports of hand-typed days out of the locked days.
+
+### Rule: a report closed before the start is never counted
+
+For a club with `terminal_reports_from` = D, the start instant is D at the club's business day start hour, on the Tashkent wall clock (the terminal shows Tashkent time). Pure, in `src/lib/calculations/terminalReports.ts`, used by `photoCardAmount` (a new optional argument; without it nothing changes, so a club that is off behaves as today):
+
+1. A closed report whose `closedAt` has a date and is before the start instant is **before the start** (one closed after it can be too: see "A shift closed after the start" below): its amount is 0 in the photo's sum, it is not counted (see "Changed while building 3c" for how it is saved), and the reply names it ("закрыт до <D>, Терминал за те дни введён вручную, не считаю").
+2. A closed report whose `closedAt` has only a clock time (the list's date heading is not on the photo) is **after the start** only when a report of the same terminal with a lower or equal number is known to be closed at or after the start: another report on this photo, or an approved counted reading. Otherwise it cannot be told: the photo gets no amount (a new unsure reason, text asks for a photo where the date above the report is visible).
+3. When every report on the photo is before the start (or counted before), the photo has no amount and no buttons, like `already_counted` today, with its own lines.
+4. (Narrowed by "A shift closed after the start" below.) The first counted report after the start may have been opened before it (a shift left open over the switch). Where it cannot be shown to have opened at or after the start (its `openedAt` has a date at or after the start, or the report right before it is known closed at or after the start), the reply carries one caution line: the report may hold card sales of days typed by hand; if so press «Неверно» and tell the owner. It is still counted when approved.
+5. A photo whose caption date is before D gets no amount and no buttons: that day's Terminal was typed by hand, send it with a date from D on. (Approved, its reports would be marked counted and never reach a locked day.)
+
+No database change: the rule decides `counted` before the readings are saved, and the sums in 265 only take counted readings. A cancelled photo's reports are judged again by the same rule when they are sent again.
+
+### Unknown layout
+
+Algoritm's real photos are untested. Every "cannot read" reply must say what to send (the terminal's list of Z reports with cash and card sales visible) and, in one more line for `no_report`, `readings_differ`, `not_confirmed` and `no_amount`, that if a second photo fails too, write to the owner. Check the existing texts and add only what is missing.
+
+### Migration 267
+
+`migrations/267_terminal_reports_on.sql` from the reviewed draft (scratchpad `267_terminal_reports_square.sql`): the same one UPDATE of `clubs.terminal_reports_from`, from null only, for Square and Algoritm, each to its own first unsaved business date from its current business date on. Its test from the draft, extended to both clubs. Algoritm's QR stays typed (nothing to do: its QR is not automatic).
+
+### Docs
+
+Runbook `docs/runbooks/payments-bot.md` (or where `/terminal` is described): both clubs are on and from which rule the start date comes; the rule above; how to switch a club off quickly (a migration that sets `terminal_reports_from` back to null; say what happens to days saved while it was on). Module files: add or edit the TG requirement(s) for the rule, with tests. Status line at the top of this plan.
+
+### Tests
+
+Unit tests for rules 1 to 5 in `terminalReports.test.ts` and `intake.test.ts` (including: off club unchanged; report closed exactly at the start instant counts; clock-only report with and without a later known neighbour; caption before D). Texts tested with placeholder numbers only (public repository).
+
+### Changed while building 3c (1 January 2027)
+
+- A photo that gets an amount is saved **without** its reports from before the start. Saved with `counted = false`
+  they would block it: 265 refuses to approve a photo with an uncounted report that no approved photo counts
+  (`needs_reread`), and a cancel would take it along. A photo without an amount keeps them, uncounted.
+- The line is the start date at the business day start hour, also in the texts (`<D> 06:00`): the last typed day's
+  night shift closes on D itself.
+- A closing time without a date is checked against the last dated counted report of the terminal, however far back
+  (`fetchLastDatedReading`), not only the one right before. The same report shows that a shift was opened after the start (rule 4).
+- A closing date without a time is read as no closing time, which is the open shift's answer; it now also asks for a photo with
+  the date and time. The rule itself refuses such a value too.
+- A photo of a day before D (rule 5) is answered before it is read, so it uses none of the day's requests and is not kept.
+- From the review: 267 also passes over a date with a waiting or approved photo, which the old code read. A closing date in the
+  future (5 minutes allowed), or before the start after a report closed since it, is misread and gives no amount. One that is only
+  very old is not: old reports stay in the terminal's list, and would block every photo of it. The prompt asks for
+  the clock time alone when the date heading has no year or is not fully visible.
+
+### A shift closed after the start (from the December photos, 1 January 2027)
+
+Shifts open at about 16:30 and close the next morning between 05:00 and 08:10, so the last typed day's can close
+some minutes after the start instant. For a report closed at or after the start:
+
+- The latest moment it can have been opened: `openedAt` with its date; with only a clock time, the closing date at that time,
+  or the day before when that is after the closing. A longer shift was opened earlier still.
+- At or after the start: counted, with the caution line unless the opening has its date. Before it: the side with the middle of [opening, closing] decides. Before the
+  start it is a typed day's shift, not counted and named with both times; otherwise it is counted with the caution line.
+- No opening read, or one after the closing: counted with the caution line.
+- A typed day's shift closed after the start still shows that the next report was opened and closed after it (rule 2): that holds
+  whoever's money it is. It is never counted, so it is no proof for a later photo.
+- A report whose opening is before the start although one with a lower number closed after it is misread: no amount.
+
+The list has no date of the opening, so a shift of several days that closes after the start looks like one of its last day.
+Such a report keeps the caution line until a report of the terminal with a lower number is known closed since the start.

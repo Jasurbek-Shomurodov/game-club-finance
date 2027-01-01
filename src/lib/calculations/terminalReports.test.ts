@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { businessRangeInstants } from '@/lib/utils';
 import {
   acceptReading,
   confirmedReports,
@@ -244,6 +245,145 @@ describe('photoCardAmount', () => {
     expect(photoCardAmount([lower(13, 520_000)], [{ ...counter, kind: 'x' }, counter]).amount).toBe(40_000);
     expect(photoCardAmount([lower(13, 520_000)], [list, { ...counter, kind: 'x' }]).amount).toBeNull();
     expect(photoCardAmount([lower(13, 520_000)], [{ ...counter, terminalNumber: '2' }]).amount).toBeNull();
+  });
+
+  describe('from a club\'s first day of reports on', () => {
+    // The business day of 6 January begins at 06:00 in Tashkent.
+    const START = businessRangeInstants({ from: '2026-01-06', to: '2026-01-06' }, 6).start;
+    const NOW = new Date('2026-01-07T05:00:00+05:00');
+    const closing = (reportNumber: number, closedAt: string | null, fields: Partial<AcceptedTerminalReport> = {}) => listed(reportNumber, 1_000 * reportNumber, { openedAt: null, closedAt, ...fields });
+    const judged = (reports: AcceptedTerminalReport[], known: ApprovedReading[] = [], start: Date | null = START) => {
+      const { amount, reports: places } = photoCardAmount(reports, known, start && { start, now: NOW });
+      return [amount, ...places.map(({ atStart }) => atStart)];
+    };
+
+    it('compares with the start hour, not the calendar date: a night shift of the last typed day closes on the start date', () => {
+      for (const closedAt of ['2026-01-05T23:50:00', '2026-01-06T00:00:00', '2026-01-06T03:10:20', '2026-01-06T05:59:59']) {
+        expect(judged([closing(11, closedAt)]), closedAt).toEqual([0, 'before']);
+      }
+      for (const closedAt of ['2026-01-06T06:00:00', '2026-01-06T06:00:01', '2026-01-07T02:00:00']) {
+        expect(judged([closing(11, closedAt)]), closedAt).toEqual([11_000, 'opened_unknown']);
+      }
+      // Its figures are not needed, so they do not have to be certain.
+      expect(judged([closing(12, '2026-01-07T02:00:00'), closing(11, '2026-01-06T03:10:20', { cardReturns: null })])).toEqual([12_000, 'opened_unknown', 'before']);
+    });
+
+    it('without a start leaves nothing out and doubts nothing', () => {
+      const reports = [closing(12, '03:10:20'), closing(11, '2020-01-01T00:00:00')];
+      expect(judged(reports, [], null)).toEqual([23_000, 'after', 'after']);
+      expect(photoCardAmount(reports, [])).toEqual(photoCardAmount(reports, [], null));
+    });
+
+    it('takes a closing time without its date only after a report known to be closed since the start', () => {
+      const clock = closing(13, '03:10:20');
+      expect(judged([clock])).toEqual([null, 'unknown']);
+      // On this photo.
+      expect(judged([clock, closing(12, '2026-01-06T23:00:00')])).toEqual([25_000, 'after', 'opened_unknown']);
+      expect(judged([clock, closing(12, '2026-01-06T03:00:00')])).toEqual([null, 'unknown', 'before']);
+      expect(judged([closing(14, '2026-01-06T23:00:00'), clock])).toEqual([null, 'opened_unknown', 'unknown']);
+      // From an approved one, however far back.
+      const known = approved(closing(10, '2026-01-06T23:00:00'));
+      expect(judged([clock], [known])).toEqual([13_000, 'after']);
+      for (const over of [{ counted: false }, { terminalNumber: '2' }, { closedAt: '23:00:00' }, { closedAt: '2026-01-06T05:00:00' }, { kind: 'x' }, { reportNumber: 14 }] as const) {
+        expect(judged([clock], [{ ...known, ...over }]), JSON.stringify(over)).toEqual([null, 'unknown']);
+      }
+    });
+
+    it('never guesses from a closing date without a time, or from none', () => {
+      const known = approved(closing(10, '2026-01-06T23:00:00'));
+      for (const closedAt of ['2026-01-05', '2026-01-06', '2026-01-07', '', null]) expect(judged([closing(11, closedAt)], [known]), String(closedAt)).toEqual([null, 'unknown']);
+    });
+
+    it('does not believe a closing date in the future, but for a clock that is a little ahead', () => {
+      for (const closedAt of ['2026-01-07T05:00:00', '2026-01-07T05:05:00']) expect(judged([closing(11, closedAt)]), closedAt).toEqual([11_000, 'opened_unknown']);
+      for (const closedAt of ['2026-01-07T05:05:01', '2026-02-06T04:00:00', '2027-01-06T04:00:00']) {
+        expect(judged([closing(11, closedAt)]), closedAt).toEqual([null, 'unknown']);
+        // Nor does it show anything about the next report.
+        expect(judged([closing(12, '04:00:00'), closing(11, closedAt)]), closedAt).toEqual([null, 'unknown', 'unknown']);
+      }
+      expect(judged([closing(11, '2027-01-06T04:00:00')], [], null)).toEqual([11_000, 'after']);
+    });
+
+    it('does not believe a date before the start after a report closed since it', () => {
+      const wrong = closing(12, '2026-01-05T23:00:00');
+      expect(judged([wrong, closing(11, '2026-01-06T20:00:00')])).toEqual([null, 'unknown', 'opened_unknown']);
+      expect(judged([wrong], [approved(closing(9, '2026-01-06T20:00:00'))])).toEqual([null, 'unknown']);
+      expect(judged([wrong], [approved(closing(13, '2026-01-06T20:00:00'))])).toEqual([0, 'before']);
+    });
+
+    it('leaves out a report however old it is, next to a new one', () => {
+      expect(judged([closing(12, '2026-01-06T20:00:00'), closing(11, '2025-10-01T20:00:00')])).toEqual([12_000, 'opened_unknown', 'before']);
+    });
+
+    it('doubts when a report was opened only while nothing shows that it was after the start', () => {
+      const late = '2026-01-06T23:00:00';
+      expect(judged([closing(12, late, { openedAt: '2026-01-06T05:59:59' })])).toEqual([12_000, 'opened_unknown']);
+      expect(judged([closing(12, late, { openedAt: '2026-01-06T06:00:00' })])).toEqual([12_000, 'after']);
+      expect(judged([closing(12, late, { openedAt: null })])).toEqual([12_000, 'opened_unknown']);
+      expect(judged([closing(12, late)], [approved(closing(11, '2026-01-06T06:00:00'))])).toEqual([12_000, 'after']);
+      expect(judged([closing(12, late)], [approved(closing(11, '2026-01-06T05:59:59'))])).toEqual([12_000, 'opened_unknown']);
+    });
+
+    describe('a shift closed after the start hour belongs to the side most of it was on', () => {
+      // The business day of 1 January begins at 08:00; shifts open at about 16:30 and close the next morning.
+      const NEW_YEAR = { start: businessRangeInstants({ from: '2027-01-01', to: '2027-01-01' }, 8).start, now: new Date('2027-01-03T12:00:00+05:00') };
+      const shift = (reportNumber: number, openedAt: string | null, closedAt: string) => closing(reportNumber, closedAt, { openedAt });
+      const placed = (reports: AcceptedTerminalReport[], known: ApprovedReading[] = []) => {
+        const { amount, reports: places } = photoCardAmount(reports, known, NEW_YEAR);
+        return [amount, ...places.map(({ atStart }) => atStart)];
+      };
+      const LAST_TYPED = shift(12, '16:30:00', '2027-01-01T08:06:00');
+
+      it.each([
+        ['the last typed day\'s, closed a little late', '2026-12-31', '16:30:00', '2027-01-01T08:06:00', [0, 'typed_shift']],
+        ['the first day\'s, opened an hour before the start', '2027-01-01', '07:00:00', '2027-01-02T05:00:00', [12_000, 'opened_unknown']],
+        ['one half before and half after', '2027-01-01', '06:00:00', '2027-01-01T10:00:00', [12_000, 'opened_unknown']],
+        ['one a second more before', '2027-01-01', '05:59:59', '2027-01-01T10:00:00', [0, 'typed_shift']],
+        ['one closed exactly at the start', '2026-12-31', '16:30:00', '2027-01-01T08:00:00', [0, 'typed_shift']],
+      ] as const)('%s, by the clock time of its opening or with its date', (_case, date, clock, closedAt, expected) => {
+        expect(placed([shift(12, clock, closedAt)])).toEqual(expected);
+        expect(placed([shift(12, `${date}T${clock}`, closedAt)])).toEqual(expected);
+      });
+
+      it.each([['the evening', '16:30:00', '2027-01-02T05:00:00'], ['the start itself', '08:00:00', '2027-01-01T20:00:00']])('opened after the start, at %s, is free of doubt only with the date of its opening or after a report closed since the start', (_case, clock, closedAt) => {
+        expect(placed([shift(12, `2027-01-01T${clock}`, closedAt)])).toEqual([12_000, 'after']);
+        // By its clock time alone it may have been open for days.
+        expect(placed([shift(12, clock, closedAt)])).toEqual([12_000, 'opened_unknown']);
+        const before = shift(11, '16:30:00', '2027-01-01T07:50:00');
+        expect(placed([shift(12, clock, closedAt), before])).toEqual([12_000, 'opened_unknown', 'before']);
+        const since = shift(11, '16:30:00', '2027-01-01T08:00:00');
+        expect(placed([shift(12, clock, closedAt), since])).toEqual([12_000, 'after', 'typed_shift']);
+        expect(placed([shift(12, clock, closedAt)], [approved(since)])).toEqual([12_000, 'after']);
+        expect(placed([shift(12, clock, closedAt)], [approved(since, { counted: false })])).toEqual([12_000, 'opened_unknown']);
+      });
+
+      it('goes by the date of the opening when a shift was longer than a day', () => {
+        expect(placed([shift(12, '2026-12-28T16:30:00', '2027-01-02T05:00:00')])).toEqual([0, 'typed_shift']);
+      });
+
+      it('is counted with a doubt when no opening was read, or one after the closing', () => {
+        for (const openedAt of [null, '2027-01-02T16:30:00', '2026-12-31']) expect(placed([shift(12, openedAt, '2027-01-02T05:00:00')]), String(openedAt)).toEqual([12_000, 'opened_unknown']);
+      });
+
+      it('leaves only the next report in the amount, also when its own date is not on the photo', () => {
+        expect(placed([shift(13, '16:30:00', '2027-01-02T05:00:00'), LAST_TYPED])).toEqual([13_000, 'after', 'typed_shift']);
+        // It was closed after the start, so what follows it was opened after the start.
+        expect(placed([shift(13, '16:30:00', '05:00:00'), LAST_TYPED])).toEqual([13_000, 'after', 'typed_shift']);
+        expect(placed([shift(13, '16:30:00', '05:00:00')])).toEqual([null, 'unknown']);
+        expect(placed([shift(13, '16:30:00', '05:00:00')], [approved(shift(11, '16:30:00', '2027-01-01T08:02:00'))])).toEqual([13_000, 'after']);
+      });
+
+      it('does not believe one that overlaps a report closed since the start', () => {
+        expect(placed([shift(13, '16:30:00', '2027-01-01T08:07:00'), LAST_TYPED])).toEqual([null, 'unknown', 'typed_shift']);
+      });
+    });
+
+    it('a report that an approved photo counted is left out as that, whenever it was closed', () => {
+      for (const closedAt of ['2026-01-05T20:00:00', '20:00:00']) {
+        const report = closing(11, closedAt);
+        expect(judged([report], [approved(report)]), closedAt).toEqual([0, 'after']);
+      }
+    });
   });
 });
 

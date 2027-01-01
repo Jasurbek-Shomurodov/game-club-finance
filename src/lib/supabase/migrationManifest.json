@@ -8612,5 +8612,9 @@
   {
     "file": "266_square_purchases_29_dec_cash.sql",
     "probes": []
+  },
+  {
+    "file": "267_terminal_reports_on.sql",
+    "probes": []
   }
 ]

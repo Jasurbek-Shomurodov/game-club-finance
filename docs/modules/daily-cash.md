@@ -121,7 +121,7 @@ Owner's ask and decision, 26 Dec 2026, `docs/plans/daily-cash-qr-field.md`, migr
 
 ### Terminal from report photos
 
-Owner's decisions, 31 December 2026 and 1 January 2027, `docs/plans/terminal-report-photos.md` slice 3, migration 265. Off for a club without a start date (`clubs.terminal_reports_from`), and for its days before that date: there Terminal, its saves, messages and reports are as without it, and the page asks nothing about reports. How a photo is sent, approved and cancelled: `docs/runbooks/payments-bot.md`.
+Owner's decisions, 31 December 2026 and 1 January 2027, `docs/plans/terminal-report-photos.md` slice 3, migration 265. On for Square and Algoritm since migration 267, each from its first business date that was not saved and had no waiting or approved photo then. Off for a club without a start date (`clubs.terminal_reports_from`), and for its days before that date: there Terminal, its saves, messages and reports are as without it, and the page asks nothing about reports. How a photo is sent, approved and cancelled: `docs/runbooks/payments-bot.md`.
 
 | ID | Requirement | Code | Covered by |
 |---|---|---|---|

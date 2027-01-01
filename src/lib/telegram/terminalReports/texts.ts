@@ -1,8 +1,9 @@
 import type { PhotoReportAmount } from '@/lib/calculations/terminalReports';
 import type { DayTerminal } from '@/lib/repositories/dailyCash';
 import type { TerminalChange } from '@/lib/repositories/terminalReports';
-import { formatCurrency, formatDateDigits } from '@/lib/formatters';
+import { formatClubTime, formatCurrency, formatDateDigits } from '@/lib/formatters';
 import { isTerminalMissing } from '@/lib/calculations/terminalReports';
+import { serverTodayIso } from '@/lib/utils';
 import { terminalPhotoCaption } from '@/lib/terminalField';
 import { lines } from '../messageParts';
 import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
@@ -26,14 +27,39 @@ const countedLine = (reportNumber: number, businessDate: string) => (
 /** Reports seen on the photo that are in no figure of the answer: a card cut off by its edge. */
 const droppedLines = (reportNumbers: readonly number[]) => reportNumbers.map((number) => `⚠️ Не посчитан отчёт № ${number}: виден не полностью`);
 
-/** What was read, what was seen but left out, and the question the two buttons answer. */
-export function amountText(businessDate: string, amount: number, reports: readonly PhotoReportAmount[], dropped: readonly number[]): string {
+/** With the hour: a night shift of the last typed day closes on the start date itself. */
+const momentText = (start: Date) => `${formatDateDigits(serverTodayIso(start))} ${formatClubTime(start)}`;
+
+/** A time as the terminal shows it, without the seconds: `31.12.2026 16:30`, or `16:30` where no date is on screen. */
+const screenTimeText = (time: string | null) => {
+  const [clock, date] = (time ?? '').split('T').reverse();
+  return [date && formatDateDigits(date), clock.slice(0, 5)].filter(Boolean).join(' ');
+};
+
+/** A report that is in no amount, and why; null for one that is counted. */
+function leftOutLine({ report, countedBefore, atStart }: PhotoReportAmount, start: Date | null): string | null {
+  if (countedBefore) return countedLine(report.reportNumber, countedBefore.businessDate);
+  if (atStart === 'typed_shift') {
+    return `✍️ Отчёт № ${report.reportNumber} не считаю: это смена дня, введённого вручную (открыта ${screenTimeText(report.openedAt)}, закрыта ${screenTimeText(report.closedAt)})`;
+  }
+  return start && atStart === 'before' ? `✍️ Отчёт № ${report.reportNumber} закрыт до ${momentText(start)}: Терминал за те дни введён вручную, не считаю` : null;
+}
+
+/** The first report of a club's first day can be of a shift that was open before it. */
+function openedBeforeLine(reports: readonly PhotoReportAmount[], start: Date | null): string | null {
+  const numbers = reports.filter(({ atStart }) => atStart === 'opened_unknown').map(({ report }) => report.reportNumber);
+  return start && numbers.length > 0
+    ? `⚠️ Смена могла начаться раньше ${momentText(start)}: ${numbersText(numbers)}. Если в ней есть продажи за дни, введённые вручную, нажмите «Неверно» и напишите владельцу.`
+    : null;
+}
+
+/** What was read, what was seen but left out, and the question the two buttons answer. `start`: the first moment the club's Terminal comes from reports. */
+export function amountText(businessDate: string, amount: number, reports: readonly PhotoReportAmount[], dropped: readonly number[], start: Date | null = null): string {
   return lines(
     headingText(businessDate, amount),
-    ...reports.map(({ report, amount: own, countedBefore }) => (
-      countedBefore ? countedLine(report.reportNumber, countedBefore.businessDate) : own !== null && `🧾 Отчёт № ${report.reportNumber}: ${sums(own)}`
-    )),
+    ...reports.map((item) => leftOutLine(item, start) ?? (item.amount !== null && `🧾 Отчёт № ${item.report.reportNumber}: ${sums(item.amount)}`)),
     ...droppedLines(dropped),
+    openedBeforeLine(reports, start),
     '❓ Сумма верна?',
   );
 }
@@ -53,30 +79,34 @@ export function cancelKeyboard(photoId: string): OwnerBotKeyboard {
   return { inline_keyboard: [[{ text: '↩️ Отменить', callback_data: `tr:w:${photoId}` }]] };
 }
 
-/** Every report on the photo was counted before, so there is no amount to ask about. */
-export function nothingNewText(reports: readonly PhotoReportAmount[], dropped: readonly number[]): string {
+/** Every report on the photo was counted before or is of the typed days, so there is no amount to ask about. */
+export function nothingNewText(reports: readonly PhotoReportAmount[], dropped: readonly number[], start: Date | null = null): string {
   return lines(
-    ...reports.map(({ report, countedBefore }) => countedBefore && countedLine(report.reportNumber, countedBefore.businessDate)),
+    ...reports.map((item) => leftOutLine(item, start)),
     ...droppedLines(dropped),
     '📷 Если нужен другой отчёт, отправьте его фото.',
   );
 }
 
 /** Why the photo has no amount, and what to send instead. The reasons with a text of their own are not among them. */
-export type AskAgainReason = Exclude<PhotoUnsureReason, 'not_finished' | 'shift_open' | 'already_counted' | 'too_many'>;
+export type AskAgainReason = Exclude<PhotoUnsureReason, 'not_finished' | 'shift_open' | 'already_counted' | 'before_start' | 'too_many'>;
 
 const ASK_AGAIN: Readonly<Record<AskAgainReason, readonly [what: string, fix: string]>> = {
-  no_report: ['На фото не видно отчёта терминала', 'Отправьте новое фото: весь отчёт целиком, экран или чек.'],
-  readings_differ: ['Цифры на фото читаются неуверенно', 'Отправьте новое фото: ближе, резко и без бликов.'],
-  not_confirmed: ['Виден не весь отчёт или его номер', 'Отправьте новое фото: чтобы у каждого отчёта был виден номер и все суммы.'],
+  no_report: ['На фото не видно отчёта терминала', 'Отправьте новое фото: список Z-отчётов на терминале, где видны продажи наличными и безналичными.'],
+  readings_differ: ['Цифры на фото читаются неуверенно', 'Отправьте новое фото списка Z-отчётов: ближе, резко и без бликов, чтобы были видны продажи наличными и безналичными.'],
+  not_confirmed: ['Виден не весь отчёт или его номер', 'Отправьте новое фото: список Z-отчётов, где у каждого видны номер, продажи наличными и безналичными.'],
   no_amount: ['На фото не видно, сколько оплатили безналичными', 'Отправьте новое фото: список Z-отчётов, где видны продажи наличными и безналичными.'],
+  no_close_date: ['Непонятно, какого числа закрыт отчёт', 'Отправьте новое фото: список Z-отчётов, где над отчётом видна дата, а в нём время закрытия.'],
   no_file: ['Telegram не отдал фото', 'Отправьте его ещё раз, как фото, а не файлом.'],
   no_answer: ['Сейчас не получилось прочитать фото', 'Отправьте его ещё раз через пару минут.'],
 };
 
+/** The photo itself is not understood; a terminal whose reports look different cannot be helped by another photo. */
+const MAY_FAIL_AGAIN: ReadonlySet<AskAgainReason> = new Set(['no_report', 'readings_differ', 'not_confirmed', 'no_amount']);
+
 export function unsureText(businessDate: string, reason: AskAgainReason): string {
   const [what, fix] = ASK_AGAIN[reason];
-  return lines(`⚠️ ${what}, сумма не записана.`, `📷 ${fix}`, sameCaption(businessDate));
+  return lines(`⚠️ ${what}, сумма не записана.`, `📷 ${fix}`, sameCaption(businessDate), MAY_FAIL_AGAIN.has(reason) && '🆘 Если и второе фото не получится, напишите владельцу.');
 }
 
 /** An X report, or one whose closing time is not on the photo: its figures may still grow, so it is not counted. */
@@ -85,6 +115,7 @@ export function shiftOpenText(businessDate: string, reportNumbers: readonly numb
     ...reportNumbers.map((number) => `🔓 Отчёт № ${number}: смена ещё открыта или не видно время закрытия.`),
     '⚠️ Сумма не записана.',
     '🧾 Закройте смену на терминале (Z-отчёт) и отправьте фото ещё раз.',
+    '📷 Если она уже закрыта, отправьте фото, где видны дата и время закрытия.',
     sameCaption(businessDate),
   );
 }
@@ -94,6 +125,17 @@ export function dateHelpText(today: string): string {
     '❓ Не понял дату, фото не читал.',
     `✏️ Подпишите фото так: ${terminalPhotoCaption(today)}`,
     `📅 Дата не позже сегодняшней и не раньше чем ${MAX_DAYS_BACK} дней назад. Без даты считаю за сегодня.`,
+  );
+}
+
+/** A photo for a day before the club's Terminal began to come from reports. */
+export function beforeStartText(businessDate: string, startsOn: string, today: string): string {
+  return lines(
+    `✍️ Терминал за ${formatDateDigits(businessDate)} вводится вручную, фото за этот день не считаю.`,
+    // A caption of a day that has not come yet is refused, so none is given then.
+    startsOn > today
+      ? `📅 До ${formatDateDigits(startsOn)} Терминал вводится вручную. Отправляйте фото отчётов начиная с этого дня.`
+      : `📅 По фото считаю только с ${formatDateDigits(startsOn)}. Подпись к фото: ${terminalPhotoCaption(startsOn)} или позже.`,
   );
 }
 

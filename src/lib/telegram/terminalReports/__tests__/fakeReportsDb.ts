@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 
 /**
  * The two terminal report tables and `clubs` in memory, with just the calls
- * the bot makes: insert, update and select with eq/gte/in/order, the unique
+ * the bot makes: insert, update and select with eq/gte/lt/like/in/order/limit, the unique
  * message, the count, and a reading's photo joined to it, the saved days with
  * their history, and the database functions that approve a photo and take it
  * back (261, 265; what they really do is tested on the schema). `failing` names the calls that fail
@@ -23,7 +23,8 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     let values: Row = {};
     let added: Row[] = [];
     let counts = false;
-    let newestFirst = false;
+    let sort: ((a: Row, b: Row) => number) | null = null;
+    let most = Infinity;
     const valueOf = (row: Row, column: string) => {
       const [joined, field] = column.split('.');
       return field ? (row[joined] as Row)[field] : row[column];
@@ -44,7 +45,8 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
       }
       const rows = joinedRows().filter((row) => filters.every((fits) => fits(row)));
       if (action === 'update') rows.forEach((row) => Object.assign(row, values));
-      if (newestFirst) rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      if (sort) rows.sort(sort);
+      rows.splice(most);
       return counts ? { data: null, count: rows.length, error: null } : { data: rows.map((row) => ({ ...row })), error: null };
     };
     const one = () => {
@@ -59,7 +61,14 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
       is(column: string, value: null) { filters.push((row) => (valueOf(row, column) ?? null) === value); return builder; },
       gte(column: string, value: string) { filters.push((row) => String(valueOf(row, column)) >= value); return builder; },
       in(column: string, list: unknown[]) { filters.push((row) => list.includes(valueOf(row, column))); return builder; },
-      order(_column: string, { ascending = true }: { ascending?: boolean } = {}) { newestFirst = !ascending; return builder; },
+      lt(column: string, value: number) { filters.push((row) => Number(valueOf(row, column)) < value); return builder; },
+      /** Only for '%text%'. */
+      like(column: string, pattern: string) { filters.push((row) => String(valueOf(row, column) ?? '').includes(pattern.slice(1, -1))); return builder; },
+      order(column: string, { ascending = true }: { ascending?: boolean } = {}) {
+        sort = (a, b) => (ascending ? 1 : -1) * String(a[column]).localeCompare(String(b[column]), 'en', { numeric: true });
+        return builder;
+      },
+      limit(count: number) { most = count; return builder; },
       single: one,
       maybeSingle: one,
       then: (resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) => Promise.resolve(run()).then(resolve, reject),

@@ -16,7 +16,7 @@ The screen has one of two layouts.
 1. A list of reports: a card for each report under a date heading.
 - reportNumber: the number after "Отчет №". kind: "z" for "Z Отчет", "x" for "X Отчет".
 - openedAt: the clock time beside "Открыт", as HH:MM:SS. The list does not show its date.
-- closedAt: the clock time beside "Закрыт" with the date of the heading above the card, as YYYY-MM-DDTHH:MM:SS; only HH:MM:SS when that heading is not visible.
+- closedAt: the clock time beside "Закрыт" with the date of the heading above the card, as YYYY-MM-DDTHH:MM:SS; only HH:MM:SS when that heading is not visible, not fully visible or has no year. Never fill in a year or a date yourself.
 - The row "Продажи" is sales and the row "Возвраты" is returns. The column "Наличные" is cash and the column "Безналичные" is card. So cashSales, cardSales, cashReturns and cardReturns are the four cells.
 - totalReceived, grossCash and grossCard are null.
 

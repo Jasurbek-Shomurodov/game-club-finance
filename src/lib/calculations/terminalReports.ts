@@ -9,6 +9,8 @@
  * and card together, so it is never taken for the card amount.
  */
 
+import { serverTodayIso, tashkentInstant } from '@/lib/utils';
+
 export type TerminalReportKind = 'x' | 'z';
 
 /** Where a daily cash row's Terminal comes from (265): the approved reports, none of them, or maintenance; null or absent where it is typed. */
@@ -224,33 +226,133 @@ export type ApprovedReading = AcceptedTerminalReport & {
   businessDate: string;
 };
 
+/**
+ * Where a report stands to the moment a club's Terminal began to come from
+ * reports; the days before it were typed by hand, with their reports' money.
+ */
+export type ReportAtStart =
+  /** Closed before it: that money is in the typed days. */
+  | 'before'
+  /** Closed at or after it, but most of the shift was before it: the last typed day's, closed late. */
+  | 'typed_shift'
+  /** It is not known on which side it was closed. */
+  | 'unknown'
+  /** Closed at or after it and counted, but it was opened before, or that cannot be told: it can hold sales of the typed days. */
+  | 'opened_unknown'
+  /** All of it is after the start; or the club has none, or another photo counted the report. */
+  | 'after';
+
+/** Whether the report's money is in the days typed by hand, so that no photo may count it. */
+export const isOfTypedDays = (atStart: ReportAtStart): boolean => atStart === 'before' || atStart === 'typed_shift';
+
 export interface PhotoReportAmount {
   report: AcceptedTerminalReport;
   /** `reportCardAmount`, null when it is not certain. */
   amount: number | null;
   /** The approved reading that already counted this report; the photo's amount is then without it. */
   countedBefore: ApprovedReading | null;
+  atStart: ReportAtStart;
+}
+
+/** From when a club's Terminal comes from reports, and the moment its photo is judged at. */
+export interface ReportsSince {
+  start: Date;
+  now: Date;
+}
+
+/** The terminal's clock may be this much ahead. */
+const CLOCK_DRIFT_MS = 5 * 60 * 1_000;
+
+const FULL_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
+const CLOCK_TIME = /^\d{2}:\d{2}:\d{2}$/;
+
+/** The instant of a time on the terminal's screen, which shows Tashkent time; null unless both its date and its clock time were read. */
+function screenInstant(time: string | null): Date | null {
+  const [, date, ...clock] = FULL_TIME.exec(time ?? '') ?? [];
+  if (!date) return null;
+  const [hour, minute, second] = clock.map(Number);
+  return tashkentInstant(date, hour, minute, second);
+}
+
+/**
+ * The latest moment a report closed at `closed` can have been opened. The list
+ * shows only the clock time of the opening: that time last passed on the closing
+ * date, or on the day before when the shift went over midnight. A longer shift was
+ * opened earlier still. Null when no time was read, or one after the closing.
+ */
+function latestOpening(openedAt: string | null, closed: Date): Date | null {
+  const dated = screenInstant(openedAt);
+  if (dated !== null) return dated <= closed ? dated : null;
+  if (openedAt === null || !CLOCK_TIME.test(openedAt)) return null;
+  const [hour, minute, second] = openedAt.split(':').map(Number);
+  const sameDay = tashkentInstant(serverTodayIso(closed), hour, minute, second);
+  return sameDay <= closed ? sameDay : new Date(sameDay.getTime() - 24 * 60 * 60 * 1_000);
+}
+
+/**
+ * A shift closed at or after the start belongs to the side where most of it was.
+ * Without the date of its opening it may have been open for days, so it is never
+ * sure to be all after the start.
+ */
+function placeByShift(openedAt: string | null, closed: Date, start: Date): ReportAtStart {
+  const opened = latestOpening(openedAt, closed);
+  if (opened === null) return 'opened_unknown';
+  if (opened >= start) return screenInstant(openedAt) === null ? 'opened_unknown' : 'after';
+  return opened.getTime() + closed.getTime() < 2 * start.getTime() ? 'typed_shift' : 'opened_unknown';
+}
+
+/**
+ * Where each report stands to `start`. A terminal closes its reports one after
+ * another, so one with only a clock time is after the start when a report of the
+ * same terminal with a lower number is known to be: on this photo, or counted
+ * from an approved one. The last typed day's shift, closed late, shows that as
+ * well as any other: what comes after it was opened after it was closed. A date
+ * that cannot be was misread and says nothing: a closing in the future, or a closing
+ * or an opening before the start after such a report. One that is only long
+ * ago is taken as it is, as old reports stay in the terminal's list.
+ */
+function placeAtStart({ start, now }: ReportsSince, reports: readonly AcceptedTerminalReport[], approved: readonly ApprovedReading[]) {
+  const latest = now.getTime() + CLOCK_DRIFT_MS;
+  const isSince = (time: string | null) => { const at = screenInstant(time); return at !== null && at >= start && at.getTime() <= latest; };
+  const closedSince = [...reports, ...approved.filter(({ counted }) => counted)].filter((report) => isClosed(report) && isSince(report.closedAt));
+  return (report: AcceptedTerminalReport): ReportAtStart => {
+    const followsOne = closedSince.some(({ terminalNumber, reportNumber }) => terminalNumber === report.terminalNumber && reportNumber < report.reportNumber);
+    const closed = screenInstant(report.closedAt);
+    if (closed !== null && closed < start) return followsOne ? 'unknown' : 'before';
+    if (closed === null) return followsOne && CLOCK_TIME.test(report.closedAt ?? '') ? 'after' : 'unknown';
+    if (!isSince(report.closedAt)) return 'unknown';
+    if (!followsOne) return placeByShift(report.openedAt, closed, start);
+    const opened = latestOpening(report.openedAt, closed);
+    return opened !== null && opened < start ? 'unknown' : 'after';
+  };
 }
 
 /**
  * The card money of one photo: the sum of its reports, but for those an
  * approved photo already counted. Null when the amount of any report on it is
- * not certain: a sum without one of them would look complete. The caller
+ * not certain: a sum without one of them would look complete. With `since`, whose
+ * start is the first moment of the club's first day of reports, one of the days typed by hand is left
+ * out as well, and one that may have been makes the amount unknown. The caller
  * refuses a photo with a report that is not closed (`isClosed`): its figures
  * still grow, and once counted it would keep the final ones out. `approved` are
  * the club's approved readings of these reports and of the ones right before
- * them, the newest first.
+ * them, the newest first, and with `since` also the last dated one before those.
  */
-export function photoCardAmount(reports: readonly AcceptedTerminalReport[], approved: readonly ApprovedReading[]): { amount: number | null; reports: PhotoReportAmount[] } {
+export function photoCardAmount(
+  reports: readonly AcceptedTerminalReport[], approved: readonly ApprovedReading[], since: ReportsSince | null = null,
+): { amount: number | null; reports: PhotoReportAmount[] } {
+  const placeOf = since && placeAtStart(since, reports, approved);
   const amounts = reports.map((report): PhotoReportAmount => {
     const readingsOf = (reportNumber: number) => approved.filter((reading) => reading.terminalNumber === report.terminalNumber && reading.reportNumber === reportNumber);
     // Only the lower part of a report has the counter, so not every reading of the one before will do.
     const previous = readingsOf(report.reportNumber - 1).find((reading) => isClosed(reading) && reading.grossCard !== null) ?? null;
-    return { report, amount: reportCardAmount(report, previous), countedBefore: readingsOf(report.reportNumber).find(({ counted }) => counted) ?? null };
+    const countedBefore = readingsOf(report.reportNumber).find(({ counted }) => counted) ?? null;
+    return { report, amount: reportCardAmount(report, previous), countedBefore, atStart: placeOf && !countedBefore ? placeOf(report) : 'after' };
   });
-  const amount = amounts.reduce<number | null>((sum, item) => (
-    sum === null || item.amount === null ? null : sum + (item.countedBefore ? 0 : item.amount)
-  ), 0);
+  const amount = amounts.reduce<number | null>((sum, item) => {
+    if (isOfTypedDays(item.atStart)) return sum;
+    return sum === null || item.amount === null || item.atStart === 'unknown' ? null : sum + (item.countedBefore ? 0 : item.amount);
+  }, 0);
   return { amount, reports: amounts };
 }
 

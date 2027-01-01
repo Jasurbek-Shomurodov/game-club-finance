@@ -21,8 +21,12 @@ export type PhotoUnsureReason = UnsureReason
   | 'no_amount'
   /** A report on it is not closed: an X report, or no closing time was read. */
   | 'shift_open'
+  /** It is not known whether a report on it was closed before the club's Terminal began to come from reports. */
+  | 'no_close_date'
   /** Every report on it was counted from an approved photo before. */
   | 'already_counted'
+  /** The same, or of the days before the club's Terminal began to come from reports. */
+  | 'before_start'
   /** The club sent too many photos that day. */
   | 'too_many';
 

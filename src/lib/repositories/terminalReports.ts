@@ -179,18 +179,17 @@ interface ReadingRow {
 
 const amount = (value: number | string | null) => (value === null ? null : Number(value));
 
-/** The club's readings of these report numbers on approved photos that were not taken back, the newest first. */
-export async function fetchApprovedReadings(db: TerminalReportsDb, clubId: string, reportNumbers: readonly number[]): Promise<ApprovedReading[]> {
-  if (reportNumbers.length === 0) return [];
-  const { data, error } = await db.from('terminal_report_readings')
+/** The club's readings on approved photos that were not taken back. */
+const approvedReadings = (db: TerminalReportsDb, clubId: string) => (
+  db.from('terminal_report_readings')
     .select('terminal_number,report_number,kind,opened_at,closed_at,card_sales,card_returns,cash_sales,cash_returns,total_received,gross_cash,gross_card,counted,terminal_report_photos!inner(business_date,status)')
     .eq('club_id', clubId)
     .eq('terminal_report_photos.status', 'approved')
     .is('terminal_report_photos.withdrawn_at', null)
-    .in('report_number', [...new Set(reportNumbers)])
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return ((data ?? []) as unknown as ReadingRow[]).flatMap((row) => (row.terminal_number === null ? [] : [{
+);
+
+const toApprovedReadings = (data: unknown): ApprovedReading[] => (
+  ((data ?? []) as ReadingRow[]).flatMap((row) => (row.terminal_number === null ? [] : [{
     terminalNumber: row.terminal_number,
     reportNumber: row.report_number,
     kind: row.kind,
@@ -205,5 +204,33 @@ export async function fetchApprovedReadings(db: TerminalReportsDb, clubId: strin
     grossCard: amount(row.gross_card),
     counted: row.counted,
     businessDate: row.terminal_report_photos.business_date,
-  }]));
+  }]))
+);
+
+/** The approved readings of these report numbers, the newest first. */
+export async function fetchApprovedReadings(db: TerminalReportsDb, clubId: string, reportNumbers: readonly number[]): Promise<ApprovedReading[]> {
+  if (reportNumbers.length === 0) return [];
+  const { data, error } = await approvedReadings(db, clubId)
+    .in('report_number', [...new Set(reportNumbers)])
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return toApprovedReadings(data);
+}
+
+/**
+ * The terminal's last counted report before this number whose closing date was
+ * read, as an array of one or none. Reports are closed in the order of their
+ * numbers, so when this one was closed before some moment, so were all before it.
+ */
+export async function fetchLastDatedReading(db: TerminalReportsDb, clubId: string, { terminalNumber, reportNumber }: ReportId): Promise<ApprovedReading[]> {
+  const { data, error } = await approvedReadings(db, clubId)
+    .eq('counted', true)
+    .eq('terminal_number', terminalNumber)
+    .lt('report_number', reportNumber)
+    // With a date: 2026-01-05T14:03:09, not 14:03:09.
+    .like('closed_at', '%T%')
+    .order('report_number', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return toApprovedReadings(data);
 }

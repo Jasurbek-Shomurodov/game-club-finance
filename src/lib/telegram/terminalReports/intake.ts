@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isClosed, photoCardAmount, uncountedReports } from '@/lib/calculations/terminalReports';
+import { isClosed, isOfTypedDays, photoCardAmount, uncountedReports } from '@/lib/calculations/terminalReports';
 import { fetchClubBusinessDayStartHour, fetchTerminalReportsFrom } from '@/lib/repositories/clubs';
 import { fetchDayTerminal } from '@/lib/repositories/dailyCash';
 import {
-  countReportPhotosSince, fetchApprovedReadings, fetchPhotoReports, fetchPhotosWithdrawnAt, fetchReportPhoto, fetchReportsWithdrawnAt, fetchTerminalChange,
+  countReportPhotosSince, fetchApprovedReadings, fetchLastDatedReading, fetchPhotoReports, fetchPhotosWithdrawnAt, fetchReportPhoto, fetchReportsWithdrawnAt, fetchTerminalChange,
   type ReportPhoto, type WithdrawnPhoto,
 } from '@/lib/repositories/terminalReports';
 import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
@@ -19,7 +19,7 @@ import { createTerminalReportReader } from './read';
 import { approvePhoto, claimPhoto, denyPhoto, finishPhoto, saveReadings, saveReplyId, withdrawPhoto, type ApprovalResult, type PhotoUnsureReason } from './save';
 import { downloadTelegramPhoto, TelegramFileError } from './telegramFile';
 import {
-  amountText, cancelKeyboard, cancelledTogetherText, dateHelpText, dayAfterCancelLine, DAY_LINES, decidedText, decisionKeyboard, failedText, limitText, nothingNewText, PRESS_TEXTS,
+  amountText, beforeStartText, cancelKeyboard, cancelledTogetherText, dateHelpText, dayAfterCancelLine, DAY_LINES, decidedText, decisionKeyboard, failedText, limitText, nothingNewText, PRESS_TEXTS,
   sendAgainLine, shiftOpenText, soonText, terminalChangedText, uncountedLine, unsureText, type AskAgainReason,
 } from './texts';
 
@@ -28,8 +28,9 @@ import {
  * `/terminal <date>`: read, kept as figures and answered with two buttons, and
  * the press of one of them, or of the one that takes an approval back
  * (docs/plans/terminal-report-photos.md). The database puts an approved amount in
- * Daily Cash (265) from the club's start date on; before it, it is for checking
- * only.
+ * Daily Cash (265) from the club's start date on, and no report of the days before
+ * it is counted: its money was typed by hand.
+ * For a club without a start date a photo is for checking only.
  *
  * Neither function throws: Telegram would send the update again and hold back
  * the payments after it.
@@ -80,13 +81,21 @@ export async function answerTerminalPhoto(db: SupabaseClient, photo: TerminalPho
 
 async function readAndReply(db: SupabaseClient, clubId: string, photo: TerminalPhoto, deadlineAt: number, tools: TerminalTools): Promise<void> {
   const say = (text: string) => tools.reply(photo, text, deadlineAt);
-  const startHour = await fetchClubBusinessDayStartHour(db, clubId);
-  const today = serverTodayIso(new Date(), startHour);
+  const [startHour, startsOn] = await Promise.all([fetchClubBusinessDayStartHour(db, clubId), fetchTerminalReportsFrom(db, clubId)]);
+  const now = new Date();
+  const today = serverTodayIso(now, startHour);
   const businessDate = photoDate(photo.words, today);
   if (businessDate === null) {
     await say(dateHelpText(today));
     return;
   }
+  // Approved, its reports would be counted for a typed day and never reach one of the reports.
+  if (startsOn && businessDate < startsOn) {
+    await say(beforeStartText(businessDate, startsOn, today));
+    return;
+  }
+  /** The first moment of the club's first day of reports: that date at the business day's start hour, not its midnight. */
+  const start = startsOn ? businessRangeInstants({ from: startsOn, to: startsOn }, startHour).start : null;
   const read = tools.createReader();
   if (!read) {
     console.error('[telegram/terminal-reports] photo not read: no model is configured');
@@ -126,24 +135,29 @@ async function readAndReply(db: SupabaseClient, clubId: string, photo: TerminalP
   }
 
   const numbers = reading.reports.flatMap(({ reportNumber }) => [reportNumber, reportNumber - 1]);
-  const { amount, reports } = photoCardAmount(reading.reports, await fetchApprovedReadings(db, clubId, numbers));
-  const nothingNew = reports.every(({ countedBefore }) => countedBefore !== null);
+  const first = reading.reports.reduce((lowest, report) => (report.reportNumber < lowest.reportNumber ? report : lowest));
+  const approved = await Promise.all([fetchApprovedReadings(db, clubId, numbers), start ? fetchLastDatedReading(db, clubId, first) : []]);
+  const { amount, reports } = photoCardAmount(reading.reports, approved.flat(), start && { start, now });
+  const hasTypedDays = reports.some(({ atStart }) => isOfTypedDays(atStart));
+  const nothingNew = reports.every(({ countedBefore, atStart }) => countedBefore !== null || isOfTypedDays(atStart));
   // No X report has been seen yet. Counted once, its figures would keep the closed report of the same number out.
   const open = reading.reports.filter((report) => !isClosed(report)).map(({ reportNumber }) => reportNumber);
   const cardAmount = reading.confirmed && open.length === 0 && !nothingNew ? amount : null;
-  await saveReadings(db, clubId, photoId, reports.map((item) => ({
+  // A photo with a report that no approved photo counts cannot be approved (`needs_reread`, 265), so one that waits is kept without those of the typed days.
+  await saveReadings(db, clubId, photoId, reports.filter(({ atStart }) => cardAmount === null || !isOfTypedDays(atStart)).map((item) => ({
     report: item.report, amount: item.amount, counted: cardAmount !== null && item.countedBefore === null,
   })));
   if (cardAmount === null) {
     if (!reading.confirmed) await askAgain('not_confirmed', reading.model);
     else if (open.length > 0) await unsure('shift_open', reading.model, shiftOpenText(businessDate, open));
-    else if (nothingNew) await unsure('already_counted', reading.model, nothingNewText(reports, reading.droppedReports));
+    else if (nothingNew) await unsure(hasTypedDays ? 'before_start' : 'already_counted', reading.model, nothingNewText(reports, reading.droppedReports, start));
+    else if (reports.some(({ atStart }) => atStart === 'unknown')) await askAgain('no_close_date', reading.model);
     else await askAgain('no_amount', reading.model);
     return;
   }
 
   await finishPhoto(db, clubId, photoId, { cardAmount, model: reading.model });
-  const replyId = await tools.reply(photo, amountText(businessDate, cardAmount, reports, reading.droppedReports), deadlineAt, decisionKeyboard(photoId));
+  const replyId = await tools.reply(photo, amountText(businessDate, cardAmount, reports, reading.droppedReports, start), deadlineAt, decisionKeyboard(photoId));
   if (replyId === null) return;
   try {
     await saveReplyId(db, clubId, photoId, replyId);
