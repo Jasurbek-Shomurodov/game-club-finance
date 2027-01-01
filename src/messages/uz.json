@@ -683,7 +683,7 @@
     "collectionMarkRestBar": "Barning boshqa puli, oldingi kunlardan",
     "collectionMarkNotIncludedHint": "Ochiq kunning puli o‘sha kunni yopganingizda yig‘iladi. Qolganini «Pulni olish» orqali oling.",
     "collectionMarkUnknown": "Qancha yig‘ilishini tekshirib bo‘lmadi. Kunni baribir yopish mumkin: faqat shu kunning puli yig‘iladi.",
-    "collectionMarkBarNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi bu summaga kirmaydi.",
+    "collectionMarkBarNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi bu summaga to‘liq kirmagan.",
     "collectionMarkQrNotCounted": "{date} kunining QR to‘lovlarini hisoblab bo‘lmadi, shuning uchun ular bu summaga kirmaydi. Avval ularni «Kunlik kassa»da hisoblang: yopilgan kunni buning uchun qayta ochish kerak bo‘ladi.",
     "collectionMarkTerminalMissing": "{date} kunini yopib bo‘lmaydi: terminal ko‘rsatilmagan, birorta hisobot tasdiqlanmagan. Z-hisobot suratini klubning Telegram guruhiga {caption} izohi bilan yuboring, o‘sha yerda tasdiqlang va kunni yoping.",
     "collectionUndo": "Kunni qayta ochish",
@@ -822,7 +822,7 @@
       "barDayCanCollect": "Olish mumkin",
       "barDayDetails": "Nima olingan va to‘langan",
       "barTakeAll": "Hammasi",
-      "barNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi noma’lum.",
+      "barNotCounted": "{date} uchun ombor yopilishi saqlanmagan, shuning uchun o‘sha kungi bar savdosi to‘liq kiritilmagan.",
       "barNotCountedLink": "Ombor yopilishini ochish"
     },
     "collectedView": {

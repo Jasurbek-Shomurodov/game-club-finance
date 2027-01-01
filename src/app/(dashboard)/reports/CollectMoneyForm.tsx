@@ -80,7 +80,7 @@ const fill = (amount: number) => {
  * the Game Club till, with the bar till as shown everywhere (`bar.shownTill`,
  * 225: every stock purchase taken off on its own day) on a line of its own
  * under it, named as outside the figure (`adminHolds`). A picked day with no
- * saved closing stock says its bar sales are unknown and links to Closing
+ * saved closing stock says not all of its bar sales are entered and links to Closing
  * Stock for that day.
  *
  * `initialDate` opens it on another day (a closed day whose collect failed,
@@ -169,7 +169,7 @@ export default function CollectMoneyForm({ onSaved, formId, onFormState, initial
   // The header is the Game Club till, with the bar till on a line outside it. The bar
   // till as shown ("In the bar till now", 225: every purchase off on its own day), not what can be collected.
   const holds = barTill && kassaTotal !== null ? adminHolds(kassaTotal, showBar ? barTill.header : null) : null;
-  // A day with no saved stock count: its bar sales (and so its bar money) are not known yet.
+  // A day whose closing stock is not saved: its bar sales (and so its bar money) are not all known yet.
   const barDayUncounted = showBar && barDay !== null && !barDay.counted;
 
   function setAmount(method: CollectedLine, value: string) {

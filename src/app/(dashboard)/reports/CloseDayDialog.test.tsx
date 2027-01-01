@@ -93,7 +93,7 @@ describe('CloseDayDetails', () => {
 
   it('says the day\'s bar sales are not in the sum when its stock is not counted, with a link to Closing Stock', () => {
     const html = render({ amounts: { ...both, barUncounted: true } });
-    expect(html).toContain('that day’s bar sales are not in this sum');
+    expect(html).toContain('so not all of that day’s bar sales are in this sum');
     expect(html).toContain(`href="/closing-stock?date=${DATE}"`);
   });
 

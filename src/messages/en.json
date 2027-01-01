@@ -683,7 +683,7 @@
     "collectionMarkRestBar": "Other bar money, from before",
     "collectionMarkNotIncludedHint": "An open day’s money is collected when you close that day. Take the rest with Collect money.",
     "collectionMarkUnknown": "Could not check how much will be collected. You can still close the day: only that day’s money is collected.",
-    "collectionMarkBarNotCounted": "Closing stock for {date} isn’t saved, so that day’s bar sales are not in this sum.",
+    "collectionMarkBarNotCounted": "Closing stock for {date} isn’t saved, so not all of that day’s bar sales are in this sum.",
     "collectionMarkQrNotCounted": "The QR payments of {date} could not be counted, so they are not in this sum. Count them on Daily Cash first: a closed day has to be reopened for that.",
     "collectionMarkTerminalMissing": "{date} cannot be closed: its Terminal is missing, as no report was approved. Send a photo of the Z report to the club’s Telegram group with the caption {caption}, approve it there, then close the day.",
     "collectionUndo": "Reopen the day",
@@ -822,7 +822,7 @@
       "barDayCanCollect": "Can be collected",
       "barDayDetails": "What was bought and paid",
       "barTakeAll": "Take all",
-      "barNotCounted": "Closing stock for {date} isn’t saved, so that day’s bar sales are unknown.",
+      "barNotCounted": "Closing stock for {date} isn’t saved, so not all of that day’s bar sales are entered.",
       "barNotCountedLink": "Open Closing Stock"
     },
     "collectedView": {

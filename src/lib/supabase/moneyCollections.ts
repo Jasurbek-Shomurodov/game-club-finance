@@ -9,6 +9,7 @@ import {
 } from '@/lib/calculations/collectedMoney';
 import { parseBarDayFlows, type BarDayFlows } from '@/lib/calculations/barDayMoney';
 import { parseDayCloseLedger, type DayCloseLedger } from '@/lib/calculations/dayCloseMoney';
+import { withTimeout } from '@/lib/withTimeout';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction } from './errors';
 import { fetchAllRows } from './pagination';
 
@@ -73,18 +74,50 @@ export async function fetchCollectionBalances(
   return parseCollectionBalances(data);
 }
 
-/** The bar's flows on one day (205), for the Collect form's Bar row; null before migration 205. */
+/** Half of what the close dialog gives the whole read, so a slow count never costs the function's own answer. */
+const PARTLY_SAVED_TIMEOUT_MS = 1_500;
+
+/**
+ * Only a part of the products has a saved count on the day: a shelf count (WO-R48)
+ * or a write-off saves one product's row, the day's sheet one for each product. So
+ * the sheet is not saved while at most half as many have a row as the club sells now,
+ * the rule of the write-off dialog (`unsavedDayBefore`). False when either number
+ * cannot be read in time, or is 0, as for a member who may not read them: no warning on a guess.
+ */
+async function isSheetPartlySaved(supabase: SupabaseClient, clubId: string, date: string): Promise<boolean> {
+  try {
+    const [counts, products] = await withTimeout(Promise.all([
+      supabase.from('daily_stock_counts').select('product_id', { count: 'exact' }).eq('club_id', clubId).eq('date', date).limit(1),
+      supabase.from('products').select('id', { count: 'exact' }).eq('club_id', clubId).eq('is_active', true).eq('is_deleted', false).limit(1),
+    ]), PARTLY_SAVED_TIMEOUT_MS);
+    if (counts.error || products.error) return false;
+    return (counts.count ?? 0) > 0 && (counts.count ?? 0) <= (products.count ?? 0) / 2;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The bar's flows on one day (205), for the Collect form's Bar row and the close
+ * dialog; null before migration 205. The function calls a day `counted` once one
+ * product has a sale, which a shelf count can save by itself (274): here the day's
+ * sheet has to be saved too.
+ */
 export async function fetchBarDayFlows(
   supabase: SupabaseClient,
   clubId: string,
   date: string,
 ): Promise<BarDayFlows | null> {
-  const { data, error } = await supabase.rpc('get_bar_day_money', { p_club_id: clubId, p_date: date });
+  const [{ data, error }, partlySaved] = await Promise.all([
+    supabase.rpc('get_bar_day_money', { p_club_id: clubId, p_date: date }),
+    isSheetPartlySaved(supabase, clubId, date),
+  ]);
   if (error) {
     if (isMissingDatabaseFunction(error, 'get_bar_day_money')) return null;
     throw new Error(error.message);
   }
-  return parseBarDayFlows(data);
+  const flows = parseBarDayFlows(data);
+  return flows && { ...flows, counted: flows.counted && !partlySaved };
 }
 
 /**

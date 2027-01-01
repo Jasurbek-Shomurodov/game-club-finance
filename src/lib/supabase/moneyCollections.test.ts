@@ -94,6 +94,52 @@ describe('fetchBarDayFlows', () => {
   });
 });
 
+describe('fetchBarDayFlows: a day only partly counted', () => {
+  const read = async (rows: number | null, products: number | null, { counted = true, error = null as { message: string } | null } = {}) => {
+    const filters: unknown[][] = [];
+    const supabase = {
+      rpc: async () => ({ data: { sales: 900, purchases: 0, expenses: 0, reserve: 0, withdrawals: 0, collected: 0, counted }, error: null }),
+      from: (table: string) => {
+        const query: Record<string, unknown> = { limit: async () => ({ data: [], count: table === 'products' ? products : rows, error }) };
+        for (const step of ['select', 'eq']) query[step] = (...args: unknown[]) => { filters.push([table, step, ...args]); return query; };
+        return query;
+      },
+    };
+    const flows = await fetchBarDayFlows(supabase as unknown as SupabaseClient, 'club', '2027-01-01');
+    return { flows, filters };
+  };
+
+  it('is not counted while at most half of the products have a row, whatever one shelf count sold (WO-R48)', async () => {
+    const { flows, filters } = await read(1, 102);
+    expect(flows).toMatchObject({ sales: 900, counted: false });
+    expect(filters.filter(([, step]) => step === 'eq')).toEqual(expect.arrayContaining([
+      ['daily_stock_counts', 'eq', 'club_id', 'club'], ['daily_stock_counts', 'eq', 'date', '2027-01-01'], ['products', 'eq', 'club_id', 'club'],
+    ]));
+    expect((await read(51, 102)).flows?.counted).toBe(false);
+    expect((await read(52, 102)).flows?.counted).toBe(true);
+    expect((await read(102, 102)).flows?.counted).toBe(true);
+  });
+
+  it('does not wait for rows that never come', async () => {
+    vi.useFakeTimers();
+    try {
+      const query: Record<string, unknown> = { limit: () => new Promise(() => undefined) };
+      for (const step of ['select', 'eq']) query[step] = () => query;
+      const supabase = { rpc: async () => ({ data: { sales: 900, counted: true }, error: null }), from: () => query };
+      const flows = fetchBarDayFlows(supabase as unknown as SupabaseClient, 'club', '2027-01-01');
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(await flows).toMatchObject({ sales: 900, counted: true });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps the word of the database when the rows cannot be read, and never turns a day without sales into a counted one', async () => {
+    expect((await read(0, 102)).flows?.counted).toBe(true);
+    expect((await read(null, null)).flows?.counted).toBe(true);
+    expect((await read(1, 102, { error: { message: 'down' } })).flows?.counted).toBe(true);
+    expect((await read(102, 102, { counted: false })).flows?.counted).toBe(false);
+  });
+});
+
 describe('owner actions', () => {
   it('call their RPCs', async () => {
     const { supabase, rpc } = client({ data: true, error: null });
