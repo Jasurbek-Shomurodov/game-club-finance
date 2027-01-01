@@ -29,7 +29,7 @@ export interface ClientErrorRecord {
   frames: string[];
   /** `Chrome 143, Windows`. */
   browser: string;
-  /** Null when the whole page failed. */
+  /** Null when the whole page failed, or a part of it with no name here (the command palette, a search box). */
   section: ClientErrorSection | null;
   /** Null when the message is not one of the browsers' own. */
   reason: ClientErrorReason | null;

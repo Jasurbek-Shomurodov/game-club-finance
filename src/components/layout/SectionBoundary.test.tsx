@@ -1,4 +1,5 @@
 import { Component, act, useEffect, useState, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountFake, stubFakeDom } from '@/components/__tests__/fakeDom';
 
@@ -79,6 +80,21 @@ describe('SectionBoundary', () => {
     expect(drawn).toContain('note');
     expect(mocks.report).toHaveBeenCalledTimes(2);
   });
+
+  it('records a part that has no name in the record, and keeps the rest when the note fails as well', async () => {
+    broken = true;
+    await mountFake(<><SectionBoundary section={null} fallback={<Part />}>{() => <Part />}</SectionBoundary><Draw name="rest" /></>);
+    expect(drawn).toContain('rest');
+    expect(mocks.report.mock.calls).toEqual([['page', failure, null]]);
+  });
+
+  it('has the placeholder in a page drawn by the server, and nothing where there is no section', () => {
+    const html = (children: (() => ReactNode) | null) => renderToStaticMarkup(
+      <SectionBoundary section={null} className="sm:w-56" placeholder={<i />}>{children}</SectionBoundary>,
+    );
+    expect(html(() => <b />)).toBe('<div class="section-box empty:hidden sm:w-56"><i></i></div>');
+    expect(html(null)).toBe('<div class="section-box empty:hidden sm:w-56"></div>');
+  });
 });
 
 /** The route's error card: an error it gets has taken the page down. */
@@ -92,18 +108,26 @@ describe('SectionBoundary, when the page itself refuses the nodes', () => {
   /** Tags whose nodes cannot be put into, or taken out of, the page. */
   let refused: { put: string[]; take: string[] };
   type Box = { tagName: string; className?: string; textContent: string };
-  let boxes: Box[];
+  /** The box each tag was last put into, and how often it was tried. */
+  let holder: Record<string, Box>;
+  let tries: Record<string, number>;
 
   beforeEach(() => {
     refused = { put: [], take: [] };
-    boxes = [];
+    holder = {};
+    tries = {};
     const create = document.createElement.bind(document);
     (document as { createElement: unknown }).createElement = (tag: string) => {
-      const put = (child: Box) => { if (refused.put.includes(child.tagName)) throw failure; return child; };
-      const take = (child: Box) => { if (refused.take.includes(child.tagName)) throw failure; return child; };
-      const node = Object.assign(create(tag), { appendChild: put, insertBefore: put, removeChild: take });
-      if (tag === 'div') boxes.push(node as unknown as Box);
-      return node;
+      const node = create(tag);
+      const put = (child: Box) => {
+        tries[child.tagName] = (tries[child.tagName] ?? 0) + 1;
+        if (refused.put.includes(child.tagName)) throw failure;
+        holder[child.tagName] = node as unknown as Box;
+        return child;
+      };
+      // Who refuses a node refuses the box that holds it too.
+      const take = (child: Box) => { if (refused.take.some((name) => name === child.tagName || holder[name] === child)) throw failure; return child; };
+      return Object.assign(node, { appendChild: put, insertBefore: put, removeChild: take });
     };
   });
 
@@ -147,15 +171,29 @@ describe('SectionBoundary, when the page itself refuses the nodes', () => {
     expect(sections()).toEqual(['cards', 'table']);
   });
 
+  it('puts a note the page refuses in once, and leaves nothing in its place', async () => {
+    refused.put = ['TABLE', 'B'];
+    await mountFake(
+      <Route>
+        <SectionBoundary section="table" fallback={<b />}>{() => <table />}</SectionBoundary>
+        <Draw name="rest" />
+      </Route>,
+    );
+    expect(tries.B).toBe(1);
+    expect(drawn).not.toContain('route error card');
+    expect(sections()).toEqual(['table']);
+  });
+
   it('catches a skeleton that cannot be taken out, and empties its box', async () => {
     await mountFake(<Page start="loading" />);
-    for (const box of boxes) box.textContent = 'left behind';
+    const failed = holder.I;
+    failed.textContent = 'left behind';
     refused.take = ['I'];
     show('cards');
     expect(drawn).toContain('table');
     expect(drawn).not.toContain('route error card');
     expect(sections()).toEqual(['cards']);
-    expect(boxes.filter((box) => box.textContent === '')).toHaveLength(1);
+    expect(failed.textContent).toBe('');
   });
 
   it('catches a section that cannot be taken out, and tries it when it is shown again', async () => {

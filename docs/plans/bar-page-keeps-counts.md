@@ -35,8 +35,8 @@ Today typed counts live only in `ClosingStockPage` state; "Save draft" is manual
 
 ## Slice 2: no zero day by accident
 
-- Save from the page (`handleSubmitStockCounts`) on a day with **no saved counts** whose rows have no sold unit and no giveaway asks first (`useConfirm`): nothing sold on this date, save anyway?
-  Cancelling saves nothing and keeps the sheet. Write-offs, bulk update and days already saved do not ask. A real day with no sales can still be saved.
+- Save from the page (`handleSubmitStockCounts`) that gives some product its **first count of the day** (also after a write-off alone was saved), with no sold unit and no giveaway on the whole sheet, asks first (`useConfirm`): nothing sold on this date, save anyway?
+  Cancelling saves nothing and keeps the sheet. Write-offs, bulk update and days whose products all have a saved count do not ask. A real day with no sales can still be saved.
 - When the products could not be drawn (the `table` boundary failed while it is the view shown) and nothing was typed, both Save buttons and "Save draft" are disabled.
   With typed counts they stay enabled. Beware of the order: the boundary's `onError` runs in the commit, before the parent's effects; tie the flag to the loaded day's identity instead of resetting it in an effect.
 - Tests: page tests for both; e2e only where an existing case saves a zero day. Module file updated.

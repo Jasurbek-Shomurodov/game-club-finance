@@ -208,6 +208,10 @@ function withKeptEdit(row: ClosingStockRowData, edit: ClosingStockKeptEdit, { so
     : withClosingStock(given, edit.closingStock);
 }
 
+const changesRow = (row: ClosingStockRowData, edit: ClosingStockKeptEdit, entry: KeptCountsEntry) => (
+  changedClosingStockRows([withKeptEdit(row, edit, entry)], [row]).length > 0
+);
+
 /** The kept edits worth offering: those of products on the sheet that would change their row. */
 export function keptEditsToOffer(
   edits: ClosingStockKeptEdit[],
@@ -217,7 +221,23 @@ export function keptEditsToOffer(
   const rowById = new Map(rows.map((row) => [row.product.id, row]));
   return edits.filter((edit) => {
     const row = rowById.get(edit.productId);
-    return row !== undefined && changedClosingStockRows([withKeptEdit(row, edit, entry)], [row]).length > 0;
+    return row !== undefined && changesRow(row, edit, entry);
+  });
+}
+
+/**
+ * The kept edits without those the sheet already holds, such as after a save whose answer was lost. Kept on, they
+ * would be offered as unsaved as soon as somebody changes the count.
+ */
+export function keptEditsNotOnSheet(
+  edits: ClosingStockKeptEdit[],
+  rows: ClosingStockRowData[],
+  entry: KeptCountsEntry,
+): ClosingStockKeptEdit[] {
+  const rowById = new Map(rows.map((row) => [row.product.id, row]));
+  return edits.filter((edit) => {
+    const row = rowById.get(edit.productId);
+    return row === undefined || changesRow(row, edit, entry);
   });
 }
 

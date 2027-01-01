@@ -1,22 +1,27 @@
 'use client';
 
-import { Component, createRef, type ReactNode } from 'react';
+import { Component, type ReactNode } from 'react';
 import type { ClientErrorSection } from '@/lib/clientErrors';
 import { reportClientError } from '@/lib/supabase/clientErrors';
+import { cn } from '@/lib/utils';
 
 export interface SectionBoundaryProps {
-  /** The section's name in the error record (`client_errors.section`). */
-  section: ClientErrorSection;
+  /** The section's name in the error record (`client_errors.section`); null for a part that has none there. */
+  section: ClientErrorSection | null;
   /** A section that failed is tried again when this changes, and when the page shows it anew after not showing it. */
   resetKey?: unknown;
   /** The section's skeleton while it loads; anything else shows the section. */
   loading?: ReactNode;
+  /** Stands in the section's place until the boundary is on the page: on a page the server drew, until its scripts run. */
+  placeholder?: ReactNode;
   /** Stands where the section would; nothing by default. */
   fallback?: ReactNode;
   /** Runs after a failure was recorded, for what the page has to do about it. */
   onError?: () => void;
   /** A dialog: it draws into the document's body, so it has no box of its own in the page. */
   dialog?: boolean;
+  /** Lays out the section's box where the page would lay out the section itself. */
+  className?: string;
   /**
    * A function, called inside the boundary: what it works out for the section may fail too.
    * Null while the page does not show the section. Keep the boundary itself on the page then.
@@ -26,6 +31,27 @@ export interface SectionBoundaryProps {
 
 function Content({ render }: { render: () => ReactNode }) {
   return render();
+}
+
+/**
+ * The fallback, put into the page one step after this boundary of its own. One that the page refuses as well leaves
+ * nothing in the section's place; without this it would fail the section again, which puts it in again. The section's
+ * own error is the record.
+ */
+class Fallback extends Component<{ children: ReactNode }, { failed: boolean; ready: boolean }> {
+  state = { failed: false, ready: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidMount() {
+    this.setState({ ready: true });
+  }
+
+  render() {
+    return this.state.ready && !this.state.failed ? this.props.children : null;
+  }
 }
 
 /**
@@ -41,7 +67,11 @@ export class SectionBoundary extends Component<SectionBoundaryProps, { failed: b
    * arrives with them. So a section waits until its boundary is on the page: one step, before anything is painted.
    */
   state = { failed: false, ready: false };
-  private box = createRef<HTMLDivElement>();
+  /** The section's boxes that may be on the page, the one in use last: React draws a new one when the section fails. */
+  private boxes: HTMLDivElement[] = [];
+  private keepBox = (box: HTMLDivElement | null) => {
+    if (box) this.boxes.push(box);
+  };
   /** One failure can reach `componentDidCatch` several times (each part that failed, then taking them out); the first is the record. */
   private recorded = false;
 
@@ -54,15 +84,17 @@ export class SectionBoundary extends Component<SectionBoundaryProps, { failed: b
   }
 
   componentDidCatch(error: unknown) {
+    // A failed box that could not be taken out of the page would stand beside the fallback and take clicks for nothing.
+    // React has nothing in it any more.
+    for (const failed of this.boxes.splice(0, this.boxes.length - 1)) {
+      try {
+        failed.textContent = '';
+      } catch {
+        // It stays on screen; the fallback works all the same.
+      }
+    }
     if (this.recorded) return;
     this.recorded = true;
-    try {
-      // What could not be taken out of the page would stand beside the fallback and take clicks for nothing.
-      // React has nothing in the box now.
-      if (this.box.current) this.box.current.textContent = '';
-    } catch {
-      // It stays on screen; the fallback works all the same.
-    }
     reportClientError('page', error, this.props.section);
     this.props.onError?.();
   }
@@ -76,13 +108,13 @@ export class SectionBoundary extends Component<SectionBoundaryProps, { failed: b
   }
 
   render() {
-    const { loading, fallback, dialog, children } = this.props;
+    const { loading, placeholder, fallback, dialog, className, children } = this.props;
     const { failed, ready } = this.state;
-    const shown = failed ? null : loading || (ready && children && <Content render={children} />);
+    const shown = failed ? null : loading || (children && (ready ? <Content render={children} /> : placeholder));
     return (
       <>
-        {dialog ? shown : <div ref={this.box} className="section-box empty:hidden">{shown}</div>}
-        {failed && (loading || children) ? fallback : null}
+        {dialog ? shown : <div ref={this.keepBox} className={cn('section-box empty:hidden', className)}>{shown}</div>}
+        {failed && fallback && (loading || children) ? <Fallback>{fallback}</Fallback> : null}
       </>
     );
   }

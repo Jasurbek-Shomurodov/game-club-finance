@@ -4,6 +4,7 @@ import { savedCountFingerprints, withClosingStock, withGiveaway, withSoldQuantit
 import {
   clearKeptCounts,
   keptCountsKey,
+  keptEditsNotOnSheet,
   keptEditsOf,
   keptEditsToOffer,
   oldestTypedAt,
@@ -138,6 +139,14 @@ describe('keptEditsToOffer', () => {
     const rows = [row('cola'), row('water', {}, { closingStock: '9', soldQuantity: '3' })];
     const edits = [edit('cola', { closingStock: '7' }), edit('water', { closingStock: '9', soldQuantity: '3' }), edit('gone', { closingStock: '1' })];
     expect(keptEditsToOffer(edits, rows, closingEntry).map((kept) => kept.productId)).toEqual(['cola']);
+  });
+});
+
+describe('keptEditsNotOnSheet', () => {
+  it('drops only what the sheet already holds', () => {
+    const rows = [row('cola'), row('water', {}, { closingStock: '9', soldQuantity: '3' })];
+    const edits = [edit('cola', { closingStock: '7' }), edit('water', { closingStock: '9', soldQuantity: '3', savedFingerprint: 'older' }), edit('gone', { closingStock: '1' })];
+    expect(keptEditsNotOnSheet(edits, rows, closingEntry).map((kept) => kept.productId)).toEqual(['cola', 'gone']);
   });
 });
 

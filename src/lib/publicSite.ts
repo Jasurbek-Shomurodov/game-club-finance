@@ -55,6 +55,11 @@ const PUBLIC_PREFIXES = ['/club/', '/brand/'];
 /** Standalone public pages and the search-engine files, matched exactly. */
 export const PUBLIC_PAGES = ['/prices', '/privacy', '/robots.txt', '/sitemap.xml', '/sitemap.xsl', '/indexnow-key.txt'];
 
+/** Whether a path is a page of the public site; every other one is the admin app's or the sign-in's. */
+export function isPublicPath(pathname: string): boolean {
+  return pathname === '/' || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || PUBLIC_PAGES.includes(pathname);
+}
+
 /** Whether a request host is one of the public site hosts. */
 export function isPublicHost(host: string | null | undefined, config: PublicSiteConfig): boolean {
   return config.hosts.includes(normalizeHost(host));
@@ -100,7 +105,7 @@ export function routePublicSite(host: string, pathname: string, search: string, 
     const isAdminHost = config.adminUrl !== null && normalizeHost(host) === normalizeHost(new URL(config.adminUrl).host);
     return isAdminHost && pathname === '/' ? { kind: 'redirect', url: DASHBOARD_PATH } : null;
   }
-  const isPublicPage = pathname === '/' || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || PUBLIC_PAGES.includes(pathname);
+  const isPublicPage = isPublicPath(pathname);
   const cleanSearch = isPublicPage ? searchWithoutStrayLang(search) : null;
   // Defence only: a public page's path has one leading slash, so the target stays on this host.
   if (cleanSearch !== null) return { kind: 'redirect', url: `${pathname.replace(/^[/\\]+/, '/')}${cleanSearch}`, permanent: true };

@@ -412,7 +412,8 @@ export async function startFakeSupabase({ port = 5157, db, origin: givenOrigin, 
     const url = new URL(req.url, origin);
     if (req.method === 'OPTIONS') { res.writeHead(204, cors); res.end(); return; }
     const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
+    // A page that is left drops its requests half sent: nobody waits for an answer, and the next test needs this server.
+    try { for await (const chunk of req) chunks.push(chunk); } catch { res.destroy(); return; }
     const text = Buffer.concat(chunks).toString();
     let reply;
     try {

@@ -11,6 +11,7 @@ import { Sidebar } from './Sidebar';
 import { BottomNav, useTypingInField } from './BottomNav';
 import { usePendingTeamCount } from './usePendingTeamCount';
 import { CommandPalette, QuickAddSheet } from './CommandPalette';
+import { SectionBoundary } from './SectionBoundary';
 import { LeaveGuardProvider, useLeaveGuardRegistry } from './LeaveGuard';
 import { quickActions } from '@/lib/commands';
 import { Button, Card, EmptyState, IconButton, InlineAlert, PageSkeleton, PickerTodayProvider, ThemeToggle, TopBarSlotProvider, useTopBarSlot } from '@/components/PresentationFoundation';
@@ -671,12 +672,17 @@ export function DashboardShell({
             onNavigate={handleNavigate}
           />
         )}
-        {shellReady && (
-          <>
+        {/* They open over any page from a shortcut or a button, so one that fails closes and leaves the page (SHELL-R67). */}
+        <SectionBoundary dialog section={null} resetKey={paletteOpen} onError={() => setPaletteOpen(false)}>
+          {shellReady ? () => (
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={role} featureAccess={featureAccess} clubId={selectedClubId} onNavigate={handleNavigate} />
+          ) : null}
+        </SectionBoundary>
+        <SectionBoundary dialog section={null} resetKey={quickAddOpen} onError={() => setQuickAddOpen(false)}>
+          {shellReady ? () => (
             <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} role={role} featureAccess={featureAccess} onNavigate={handleNavigate} />
-          </>
-        )}
+          ) : null}
+        </SectionBoundary>
       </div>
       </TopBarSlotProvider>
       </PickerTodayProvider>

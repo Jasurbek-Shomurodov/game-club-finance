@@ -1595,6 +1595,13 @@ for (const [when, patch] of [
   ['putting them into the page', insertCards],
   ['taking their skeleton out of the page', removeCards],
   ['putting them in and taking anything of theirs out', insertCards + removeCards],
+  // The products' own box as well, so it stays on the page with the skeleton in it.
+  ['taking out their skeleton or anything that holds it', `
+    const remove = Node.prototype.removeChild;
+    Node.prototype.removeChild = function (child) {
+      if (this.isConnected && this.closest('section') && holds(child, '.aspect-square')) wrapAgain(child);
+      return remove.call(this, child);
+    };`],
 ]) {
   test(`STOCK-020 code from outside the app that breaks the picture cards when ${when} leaves the count table, and the day saves`, async ({ page }) => {
     await patchPage(page, patch);
@@ -1636,6 +1643,75 @@ test('STOCK-020 when the count table cannot be put into the page either, the hea
   // Nothing was typed and nobody can see the products, so there is nothing to save.
   await expect(page.getByRole('button', { name: 'Save Stock Counts' }).first()).toBeDisabled();
   await expect(page.getByText('Best sellers today')).toBeVisible();
+});
+
+test('STOCK-025 when the date picker, the search box and the category chips cannot be shown, the day stays in sight and the count saves', async ({ page }) => {
+  await patchPage(page, `wrapInsert('button[aria-label="Date"], input[type="search"], [role="radiogroup"][aria-label="Category"]');`);
+  const sent = [];
+  page.on('request', request => { if (request.url().endsWith('/rest/v1/rpc/record_browser_error')) sent.push(request.postDataJSON()); });
+  await page.goto('/closing-stock');
+  await expect(page.locator('[data-view="cards"]')).toBeVisible();
+  await expect(page.getByText(/^Date: \d/)).toBeVisible();
+  await expect(page.getByText('This part could not be shown. The rest of the page works.')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Date', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Category' })).toHaveCount(0);
+  // A product looked up from the glance hides no other: the search that would bring them back is not there.
+  await page.locator('ol').getByRole('button', { name: products.cola.name }).click();
+  await expect(page.getByRole('button', { name: `Open ${products.snickers.name}` })).toBeVisible();
+  await page.getByRole('textbox', { name: `Closing Stock · ${products.snickers.name}` }).fill('17');
+  await page.getByRole('button', { name: 'Save Stock Counts' }).first().click();
+  await expect(page.getByText('Stock counts saved')).toBeVisible();
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+  expect(sent).toEqual([expect.objectContaining({ p_source: 'page', p_page: '/closing-stock', p_section: null, p_reason: 'stack_overflow' })]);
+});
+
+test('CMD-002 a command palette that cannot be shown closes and leaves the page with its count, and opens once it can', async ({ page }) => {
+  await patchPage(page, `
+    for (const name of ['appendChild', 'insertBefore']) {
+      const original = Node.prototype[name];
+      Node.prototype[name] = function (child, ...rest) {
+        if (window.breakPalette && this.isConnected && holds(child, '[role="combobox"]')) wrapAgain(child);
+        return original.call(this, child, ...rest);
+      };
+    }`);
+  await page.goto('/closing-stock');
+  const count = page.getByRole('textbox', { name: `Closing Stock · ${products.snickers.name}` });
+  await count.fill('17');
+  // The shortcut works by now; then it is broken.
+  await openCommandPalette(page);
+  await page.keyboard.press('Escape');
+  const palette = page.getByRole('dialog', { name: 'Search and commands' });
+  await expect(palette).toHaveCount(0);
+  await page.evaluate(() => { window.breakPalette = true; });
+  const recorded = page.waitForRequest(request => request.url().endsWith('/rest/v1/rpc/record_browser_error'));
+  await page.keyboard.press('Control+k');
+  expect((await recorded).postDataJSON()).toMatchObject({ p_source: 'page', p_page: '/closing-stock', p_section: null, p_reason: 'stack_overflow' });
+  await page.keyboard.press('Control+k');
+  await expect(palette).toHaveCount(0);
+  await expect(count).toHaveValue('17');
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+  await expect(page.getByText('Unsaved changes').first()).toBeVisible();
+  await page.evaluate(() => { window.breakPalette = false; });
+  await openCommandPalette(page);
+});
+
+test('SYS-003 when the shell itself fails, the page says so in three languages, reloads and leads to the dashboard', async ({ page }) => {
+  // The shell asks for the width of the screen while it is drawn, outside every page's own error card.
+  await page.addInitScript(() => {
+    const original = window.matchMedia;
+    window.matchMedia = query => { if (query === '(min-width: 1024px)' && !sessionStorage.getItem('mended')) throw new TypeError('broken'); return original.call(window, query); };
+  });
+  const recorded = page.waitForRequest(request => request.url().endsWith('/rest/v1/rpc/record_browser_error'));
+  await page.goto('/closing-stock');
+  const alert = page.getByRole('alert').filter({ hasText: 'The page did not open. Reload it.' });
+  await expect(alert).toContainText('Страница не открылась. Обновите её.');
+  await expect(alert).toContainText('Sahifa ochilmadi. Uni yangilang.');
+  expect((await recorded).postDataJSON()).toMatchObject({ p_source: 'page', p_page: '/closing-stock', p_name: 'TypeError', p_section: null });
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard');
+  await page.evaluate(() => sessionStorage.setItem('mended', '1'));
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.getByRole('heading', { name: 'Closing Stock', level: 1 })).toBeVisible();
+  await expect(alert).toHaveCount(0);
 });
 
 test('STOCK-021 changing the view keeps the scroll position, also when the cards fail', async ({ page }) => {
@@ -2968,6 +3044,24 @@ test.describe('a visitor of the public site', () => {
     // A visitor is never pointed at the admin app.
     await expect(page.getByRole('link', { name: 'Back to dashboard' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /login|sign in/i })).toHaveCount(0);
+  });
+
+  test('PUB-006 a public page whose root fails says so with a reload button, and nothing of the admin app', async ({ page }) => {
+    // The root reads the page's language while it is drawn, outside the public site's own error card.
+    await page.addInitScript(() => {
+      const original = Array.prototype.includes;
+      Array.prototype.includes = function (...args) {
+        if (this.length === 3 && ['ru', 'uz', 'en'].every(locale => original.call(this, locale))) throw new TypeError('broken');
+        return original.apply(this, args);
+      };
+    });
+    const sent = [];
+    page.on('request', request => { if (request.url().includes('record_browser_error')) sent.push(request.url()); });
+    await page.goto('/privacy');
+    await expect(page.getByRole('alert').filter({ hasText: 'The page did not open. Reload it.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+    await expect(page.getByRole('link')).toHaveCount(0);
+    expect(sent).toEqual([]);
   });
 
   test.describe('on a phone', () => {

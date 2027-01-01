@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { searchWithoutStrayLang, isPublicHost, normalizeHost, publicSiteOrigin, readPublicSiteConfig, routePublicSite } from './publicSite';
+import { searchWithoutStrayLang, isPublicHost, isPublicPath, normalizeHost, publicSiteOrigin, readPublicSiteConfig, routePublicSite } from './publicSite';
 
 const config = readPublicSiteConfig({
   PUBLIC_SITE_HOSTS: 'pixelgaming.uz, WWW.pixelgaming.uz',
@@ -57,6 +57,11 @@ describe('public site routing', () => {
     expect(routePublicSite('game-club-finance.vercel.app', '/reports', '', config)).toBeNull();
     expect(routePublicSite('pixelgaming.uz', '/', '', readPublicSiteConfig({}))).toBeNull();
   });
+});
+
+it('tells public pages from admin and sign-in ones by the path alone', () => {
+  for (const path of ['/', '/club/pixel', '/brand/pixel-gaming', '/prices', '/privacy']) expect(isPublicPath(path), path).toBe(true);
+  for (const path of ['/dashboard', '/closing-stock', '/login', '/clubs', '/prices/old']) expect(isPublicPath(path), path).toBe(false);
 });
 
 describe('stray ?lang= addresses on the public site', () => {

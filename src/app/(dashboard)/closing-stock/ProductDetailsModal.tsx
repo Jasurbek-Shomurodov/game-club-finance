@@ -19,6 +19,8 @@ export interface ProductDetailsModalProps {
   isOwner: boolean;
   /** The member may open Products. */
   canOpenProducts: boolean;
+  /** An upload of the picture started; `onPictureResult` says how it ended. */
+  onPictureUpload: () => void;
   onPictureResult: (result: ProductPictureUploadResult) => void;
 }
 
@@ -26,7 +28,7 @@ export interface ProductDetailsModalProps {
  * The product behind a Closing Stock card, opened over the sheet so the counts
  * typed so far stay as they are. It reads nothing: every figure is the row's own.
  */
-export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, onPictureResult }: ProductDetailsModalProps) {
+export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, onPictureUpload, onPictureResult }: ProductDetailsModalProps) {
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -51,7 +53,10 @@ export function ProductDetailsModal({ row, onClose, isOwner, canOpenProducts, on
               large
               name={product.name}
               category={product.category}
-              onUploadingChange={setUploading}
+              onUploadingChange={(busy) => {
+                setUploading(busy);
+                if (busy) onPictureUpload();
+              }}
               onResult={onPictureResult}
             />
           ) : (

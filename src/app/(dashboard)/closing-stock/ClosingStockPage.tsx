@@ -36,6 +36,7 @@ import {
   SectionHeading,
   SegmentedControl,
   Select,
+  Skeleton,
   SkeletonStatus,
   Stepper,
   TableSkeleton,
@@ -105,6 +106,7 @@ import {
 } from '@/lib/closingStock';
 import {
   clearKeptCounts,
+  keptEditsNotOnSheet,
   keptEditsOf,
   keptEditsToOffer,
   oldestTypedAt,
@@ -218,6 +220,12 @@ const TABLE_COLUMN_COUNT = 11;
 const KPI_GRID = `${metricGridClassName} sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-5`;
 const addedTodayHeaderCellClass = stickyHeaderCellClass;
 
+/** In the date picker's place when it failed: the day that is being counted must stay in sight. */
+function ShownDate({ label, date }: { label: string; date: string }) {
+  const { locale } = useAppLocale();
+  return <p className="flex min-h-11 items-center text-sm font-semibold text-gray-950">{label}: {formatDateOnly(date, locale)}</p>;
+}
+
 function rowSummary(row: RowData) {
   return summarizeStockRow(closingStockRowTotalsInput(row));
 }
@@ -317,6 +325,8 @@ export default function ClosingStockPage() {
   const [writeOffOpen, setWriteOffOpen] = useState(false);
   /** Something was saved since a dialog that saves was opened: its failure must not ask to enter it again. */
   const savedSinceOpened = useRef(false);
+  /** The opened product's picture was sent: from then on the upload says how it went, also when the window fails before it is done. */
+  const pictureSent = useRef(false);
   const [viewedWriteOff, setViewedWriteOff] = useState<StockWriteOffEntry | null>(null);
   // The product opened from its card, by id: the modal shows its row as it stands on the sheet (CLS-R62).
   const [openedProductId, setOpenedProductId] = useState<string | null>(null);
@@ -432,7 +442,12 @@ export default function ClosingStockPage() {
   /** The day on screen by now: a save can return after another day or club was opened. */
   const shownDay = useLatestRef(loadedDay);
   /** The sheet on screen by now, for a question asked about it. */
-  const shownSheet = useLatestRef({ rows, loading });
+  const shownSheet = useLatestRef({ rows, loading, clubId: selectedClubId, date });
+  /** The day a save was sent from is still the one on screen: no other club or day was opened, or is being opened. */
+  const isStillShown = () => {
+    const sheet = shownSheet.current;
+    return shownDay.current === loadedDay && !sheet.loading && sheet.clubId === selectedClubId && sheet.date === date;
+  };
   const keptEntry: KeptCountsEntry = {
     soldEntry: usesSoldEntry,
     promotionIds: promotionsFailed ? null : new Set(promotions.map((promotion) => promotion.id)),
@@ -461,6 +476,10 @@ export default function ClosingStockPage() {
       typedAt.current.clear();
       const kept = loadedDay && canEditStockCounts ? readKeptCounts(getBrowserStorage(), loadedDay) : null;
       const edits = kept ? keptEditsToOffer(kept.edits, dayQuery.data.rows, keptEntry) : [];
+      if (kept && loadedDay) {
+        const open = keptEditsNotOnSheet(kept.edits, dayQuery.data.rows, keptEntry);
+        if (open.length < kept.edits.length) writeKeptCounts(getBrowserStorage(), loadedDay, open);
+      }
       offerAsMade.current = kept && edits.length > 0 ? { edits } : null;
       setKeptOffer(offerAsMade.current);
     }
@@ -502,10 +521,20 @@ export default function ClosingStockPage() {
     setKeptOffer(null);
   }, [loadedDay, shownDay]);
 
-  /** What was typed this time is discarded. An offer not answered yet is not part of that: it stays kept as it was made. */
+  /**
+   * What was typed this time is discarded, from the sheet too: the page may stay open, as for a link back to it. An
+   * offer not answered yet is not part of that: it stays kept, and is shown, as it was made.
+   */
   const discardTypedCounts = useCallback(() => {
     if (loadedDay) writeKeptCounts(getBrowserStorage(), loadedDay, offerAsMade.current?.edits ?? []);
     typedSinceLoad.current = false;
+    typedAt.current.clear();
+    setRows(keptBase.current);
+    setDirty(false);
+    setKeptOffer(offerAsMade.current);
+    setError('');
+    setInvalidProductId(null);
+    setNotRestoredIds([]);
   }, [loadedDay]);
 
   function handleRestoreKept() {
@@ -743,6 +772,10 @@ export default function ClosingStockPage() {
     category: productCategory(row.product.category),
     input: closingStockRowTotalsInput(row, purchaseCostsByProduct[row.product.id] ?? 0),
   })), [locale, rows, purchaseCostsByProduct]);
+  // A search box or category chips that failed are tried again when the day is read again or the glance picks for them.
+  // Failing again, they clear what was picked: nothing stays hidden by a filter that cannot be changed.
+  const searchTry = useMemo(() => ({ day: dayQuery.data, query }), [dayQuery.data, query]);
+  const categoryTry = useMemo(() => ({ day: dayQuery.data, selectedCategory }), [dayQuery.data, selectedCategory]);
   const findProduct = useCallback((name: string) => {
     setSelectedCategory('');
     setQuery(name);
@@ -922,7 +955,7 @@ export default function ClosingStockPage() {
         current.data,
       );
       if (staleIds.length > 0) {
-        setStaleProductIds(staleIds);
+        if (isStillShown()) setStaleProductIds(staleIds);
         return { ok: false, stale: true, message: t('staleCounts', { products: productNames(staleIds) }) };
       }
 
@@ -965,8 +998,8 @@ export default function ClosingStockPage() {
       .finally(() => { submitting.current = false; });
     if (!result.ok && !result.cancelled) {
       const message = result.message ?? tc('error');
-      // A stale sheet has its own alert with a Reload action.
-      if (!result.stale) setError(message);
+      // A stale sheet has its own alert with a Reload action. A sheet opened since has nothing to do with this save.
+      if (!result.stale && isStillShown()) setError(message);
       // The alert sits near the top of a long list; the toast is seen from the phone's bottom Save bar too.
       showToast(message, 'error');
     }
@@ -1206,6 +1239,11 @@ export default function ClosingStockPage() {
     ? (isHistoricalDate ? t('readOnlyBody') : t('viewerReadOnlyBody'))
     : t('ownerHistoricalEditBody');
 
+  function openProduct(productId: string) {
+    pictureSent.current = false;
+    setOpenedProductId(productId);
+  }
+
   const partFailed = <InlineAlert variant="warning" size="sm">{t('sectionFailed.part')}</InlineAlert>;
   /**
    * A dialog that failed is closed, so that it can be opened again. It says so only when it was lost while open:
@@ -1229,13 +1267,14 @@ export default function ClosingStockPage() {
           />
         )}
       </SectionBoundary>
-      <SectionBoundary dialog section="product" resetKey={openedProductId} onError={() => dialogFailed(openedProductId !== null, () => setOpenedProductId(null))}>
+      <SectionBoundary dialog section="product" resetKey={openedProductId} onError={() => dialogFailed(openedProductId !== null && !pictureSent.current, () => setOpenedProductId(null))}>
         {() => (
           <ProductDetailsModal
             row={rows.find((row) => row.product.id === openedProductId) ?? null}
             onClose={() => setOpenedProductId(null)}
             isOwner={isOwner}
             canOpenProducts={currentRole !== null && canAccessPath(currentRole, featureAccess, productsHref())}
+            onPictureUpload={() => { pictureSent.current = true; }}
             onPictureResult={(result) => showToast(tPicture(result), result === 'saved' ? undefined : 'error')}
           />
         )}
@@ -1271,14 +1310,23 @@ export default function ClosingStockPage() {
         action={(
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <div className="flex flex-wrap items-center gap-2">
-              <DatePicker
-                ariaLabel={t('date')}
-                value={date}
-                max={today}
-                disabled={saving}
+              <SectionBoundary
+                section={null}
                 className="w-full sm:w-56"
-                onChange={(value) => { void handleDateChange(value); }}
-              />
+                resetKey={dayQuery.data}
+                placeholder={<Skeleton className="h-11 rounded-xl" />}
+                fallback={<ShownDate label={t('date')} date={date} />}
+              >
+                {() => (
+                  <DatePicker
+                    ariaLabel={t('date')}
+                    value={date}
+                    max={today}
+                    disabled={saving}
+                    onChange={(value) => { void handleDateChange(value); }}
+                  />
+                )}
+              </SectionBoundary>
               {!isReadOnly && (
                 <Button
                   className="hidden sm:inline-flex"
@@ -1458,32 +1506,44 @@ export default function ClosingStockPage() {
                       value={shownView}
                       onChange={changeView}
                     />
-                    <ProductSearchBox
+                    <SectionBoundary
+                      section={null}
                       className="w-full md:w-auto"
-                      inputClassName="md:w-72 md:flex-none"
-                      value={query}
-                      onChange={setQuery}
-                      placeholder={t('searchPlaceholder')}
-                      count={filteredRows.length}
-                      total={productRows.length}
-                    />
+                      resetKey={searchTry}
+                      placeholder={<Skeleton className="h-10 rounded-xl md:w-72" />}
+                      fallback={partFailed}
+                      onError={() => setQuery('')}
+                    >
+                      {() => (
+                        <ProductSearchBox
+                          inputClassName="md:w-72 md:flex-none"
+                          value={query}
+                          onChange={setQuery}
+                          placeholder={t('searchPlaceholder')}
+                          count={filteredRows.length}
+                          total={productRows.length}
+                        />
+                      )}
+                    </SectionBoundary>
                   </div>
                 )}
               />
             </CardHeader>
 
-            {categoryOptions.length > 0 && (
-              <div className="border-b border-gray-100 px-4 py-3 sm:px-5">
-                <SegmentedControl
-                  variant="chips"
-                  label={t('category')}
-                  className="flex-nowrap overflow-x-auto pb-1"
-                  options={categoryChipOptions}
-                  value={selectedCategory}
-                  onChange={setSelectedCategory}
-                />
-              </div>
-            )}
+            <SectionBoundary section={null} resetKey={categoryTry} onError={() => setSelectedCategory('')}>
+              {categoryOptions.length === 0 ? null : () => (
+                <div className="border-b border-gray-100 px-4 py-3 sm:px-5">
+                  <SegmentedControl
+                    variant="chips"
+                    label={t('category')}
+                    className="flex-nowrap overflow-x-auto pb-1"
+                    options={categoryChipOptions}
+                    value={selectedCategory}
+                    onChange={setSelectedCategory}
+                  />
+                </div>
+              )}
+            </SectionBoundary>
 
             <div ref={productsRef}>
             <SectionBoundary
@@ -1517,7 +1577,7 @@ export default function ClosingStockPage() {
                   onSoldQuantityStep={stepSoldQuantity}
                   onGiveawayChange={updateGiveaway}
                   onPromotionChange={updatePromotion}
-                  onOpenProduct={setOpenedProductId}
+                  onOpenProduct={openProduct}
                   onViewWriteOff={viewWriteOff}
                 />
               )}
@@ -1845,7 +1905,7 @@ export default function ClosingStockPage() {
                 rows={filteredIngredientRows}
                 busy={refreshing}
                 isOwner={isOwner}
-                onOpenProduct={setOpenedProductId}
+                onOpenProduct={openProduct}
               />
             )}
           </SectionBoundary>

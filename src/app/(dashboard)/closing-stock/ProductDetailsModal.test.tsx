@@ -40,6 +40,7 @@ function render(shown: ClosingStockRowData | null, access: { isOwner?: boolean; 
         isOwner={access.isOwner ?? true}
         canOpenProducts={access.canOpenProducts ?? true}
         onClose={() => undefined}
+        onPictureUpload={() => undefined}
         onPictureResult={() => undefined}
       />
     </NextIntlClientProvider>,
