@@ -2,11 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadNamedClubs } from '../clubWords';
 import { fetchOwnerBotClubs, isOwnerBotTelegramLinked } from '../ownerBot/accounts';
 import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
-import { answerOwnerBotCallback, editOwnerBotMessage, isTelegramChatAdmin, setTelegramReaction } from '../ownerBot/telegramApi';
+import { answerOwnerBotCallback, editOwnerBotMessage, isTelegramChatAdmin, sendTelegramTyping, setTelegramReaction } from '../ownerBot/telegramApi';
 import { sendTelegramMessage, TelegramSendError } from '../sendDailyFinanceReport';
 import { paymentsAdminUserId } from './config';
 import { foundSourceText, newServiceText } from './texts';
-import type { BotMessage, GroupPaymentsCommand, LinkCommand, TerminalDecision } from './update';
+import type { BotMessage, GroupPaymentsCommand, LinkCommand, TerminalDecision, TerminalPhoto } from './update';
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
 
@@ -114,6 +114,40 @@ export async function reactInGroup({ chatId, messageId }: LinkCommand | GroupPay
     // The transport takes the token out of its errors.
     console.warn('[telegram/payments-bot] reaction not set:', describe(error));
   }
+}
+
+/** Telegram shows "typing" for about five seconds. */
+const TYPING_EVERY_MS = 4_000;
+
+/** Waits this long, or until the signal is aborted. */
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) { resolve(); return; }
+  const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve(); };
+  const timer = setTimeout(finish, ms);
+  signal.addEventListener('abort', finish);
+});
+
+/**
+ * 👀 on a photo, once, and "typing" in its group until `read` is aborted or the deadline, so that nobody thinks the bot
+ * is stuck. The reaction stays, as "seen". Side by side, and never throws: a group may not allow the emoji, and the
+ * answer comes anyway. The first "typing" that fails is the last one.
+ */
+export async function showReadingInGroup({ chatId, messageId }: Pick<TerminalPhoto, 'chatId' | 'messageId'>, deadlineAt: number, read: AbortSignal): Promise<void> {
+  const attempt = async (name: string, call: (options: { botToken: string; timeoutMs: number }) => Promise<void>) => {
+    try {
+      await call({ botToken: paymentsBotToken(), timeoutMs: callTimeoutMs(deadlineAt) });
+      return true;
+    } catch (error) {
+      console.warn(`[telegram/payments-bot] ${name} not set:`, describe(error));
+      return false;
+    }
+  };
+  const keepTyping = async () => {
+    while (!read.aborted && await attempt('typing', (options) => sendTelegramTyping({ ...options, chatId })) && Date.now() + TYPING_EVERY_MS < deadlineAt) {
+      await pause(TYPING_EVERY_MS, read);
+    }
+  };
+  await Promise.all([attempt('reaction', (options) => setTelegramReaction({ ...options, chatId, messageId, emoji: '👀' })), keepTyping()]);
 }
 
 /** A row of `payments_bot_claim_service_notices` (238): with a chat id, the bot that became that group's awaited source. */

@@ -5,7 +5,7 @@ import type { OwnerBotKeyboard } from './keyboard';
  * The Bot API calls that send no message: answerCallbackQuery (a button
  * press's toast or alert, which also stops its spinner), editMessageText (the
  * message redrawn in place), setMessageReaction (the payments bot's answer in a
- * group) and getChatMember (whether a person runs a group). One attempt each. Errors never carry the bot token.
+ * group), sendChatAction ("typing" while it reads a photo there) and getChatMember (whether a person runs a group). One attempt each. Errors never carry the bot token.
  */
 
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
@@ -26,7 +26,7 @@ interface CallOptions {
 }
 
 async function callTelegram(
-  method: 'answerCallbackQuery' | 'editMessageText' | 'setMessageReaction' | 'getChatMember',
+  method: 'answerCallbackQuery' | 'editMessageText' | 'setMessageReaction' | 'sendChatAction' | 'getChatMember',
   body: Record<string, unknown>,
   { botToken, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch }: CallOptions,
 ): Promise<TelegramAnswer | null> {
@@ -60,7 +60,7 @@ export async function answerOwnerBotCallback(
 }
 
 /** Among the emoji Telegram lets a bot react with; a group's admins may still allow fewer. */
-export type TelegramReaction = '👍' | '👎';
+export type TelegramReaction = '👍' | '👎' | '👀';
 
 /** Sets the bot's one reaction on a message, in place of its earlier one. The bot has to be in the chat, not an admin of it. */
 export async function setTelegramReaction(
@@ -71,6 +71,11 @@ export async function setTelegramReaction(
     message_id: messageId,
     reaction: [{ type: 'emoji', emoji }],
   }, options);
+}
+
+/** Shows the bot as typing in the chat: for five seconds, or until its next message there. */
+export async function sendTelegramTyping({ chatId, ...options }: CallOptions & { chatId: number }): Promise<void> {
+  await callTelegram('sendChatAction', { chat_id: chatId, action: 'typing' }, options);
 }
 
 /** Whether the person is the group's creator or one of its administrators now, whatever their title and rights. The bot has to be an administrator to be sure of an answer. */

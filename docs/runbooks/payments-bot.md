@@ -149,9 +149,12 @@ be a photo, not a file, forwarded or edited. An anonymous administrator's photo 
 group's name) is read too, and only an administrator can approve it. Of an
 album only the photo with the caption is read. Any other photo is ignored.
 
-The bot replies to the photo within about 25 seconds:
+As soon as the bot starts on a photo it puts 👀 on it and shows "typing" in the group until it has read it; the 👀 stays, as "seen". A photo it
+does not read (a wrong date, a day before the start, the day's limit) gets only the answer. A group that does not allow
+the emoji only lacks it (`reaction not set` in the log). It replies to the photo within about 25 seconds, usually sooner:
 
-- the amount for that date and one line per report, with **✅ Верно** and **❌ Неверно**. A
+- the amount for that date and one line per report with its cash, card and total, to compare with the report before pressing,
+  with **✅ Верно** and **❌ Неверно**. `⚠️ Необычно большая сумма` is shown from 5 000 000 by card in one report: check for two zeros too many. A
   report that an approved photo had already is named and not counted again, and so is one seen
   on the photo but cut off;
 - or that the shift is still open: close it on the terminal (Z report) and send the photo again.
@@ -219,16 +222,27 @@ A day saved without an approved photo has Terminal **missing**: Daily Cash, Repo
   are of typed days. To fill a missing day then, check its reports before approving.
 - Switched on again later, the club needs a new date after its last typed day.
 
-The photo to send is the **list of Z reports**, where
-each report shows its cash and card sales. The lower part of one report's screen has no card
-sales line, so the bot says that the card sales are not on it and asks for the list.
+The photo to send is the **list of Z reports** on the screen, where each report shows its cash and
+card sales, or the **printed Z report** (Uzbek: `Z-hisobotni yopish`) with the sales block (`Naqd` cash,
+`Naqdsiz` card) and both times visible; it may be photographed sideways. The lower part of one report's screen has no card
+sales line, so unless the counter of the report before it is known from an approved photo, the bot says that the
+card sales are not on it and asks for the list or the paper.
 
-- Read in both clubs' groups (`TERMINAL_REPORT_TARGETS` in `config.ts`). The prompt was written for
-  Square's screens; Algoritm's printed slips have not been seen by it yet, so watch its first
-  answers. A photo it does not understand is answered with what to send, and to write to the owner if a second one fails too. A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
+- On paper the terminal is `Terminal S/R`, the same number as in the header of its screens (checked on one report
+  photographed both ways), not `STIR/JSHSHR` or `FM ID`. So a report sent from the screen and on paper is counted once.
+- Paper prints two decimals. Only `.00` is taken; an amount with another fraction is refused, not rounded, and the
+  bot asks for a new photo. Its last lines (`Jami naqd gross`, `Jami naqdsiz gross`) are often torn off or faded and are never read; the
+  amount does not need them.
+- A receipt, a bank's reconciliation slip or a QR slip is not a Z report.
+
+- Read in both clubs' groups (`TERMINAL_REPORT_TARGETS` in `config.ts`). The prompt knows the
+  two screens and the printed slip in Uzbek; one real slip has been tried, so watch the first answers to others. A photo it does not understand is answered with what to send, and to write to the owner if a second one fails too. A club's group is known by `TELEGRAM_*_CHAT_ID`; the bot has to be its
   administrator to know who the others are.
-- The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`): one
-  model reads the photo twice and both must agree. At most 40 photos a club in one business
+- The models are the assistant's (`ASSISTANT_PROVIDER`, `ASSISTANT_ALLOW_FREE_GEMINI`), but the lite ones are asked first,
+  then the full ones (the assistant's chat keeps its own order): one
+  model reads the photo twice and both must agree. A model gets 12 seconds and all together 20 from the webhook's call, the
+  download included, so two that hang use it up; one that answers at once with an error costs no time. `no model answered:` in the log
+  names each model tried and why (`timeout`, `rate`, `daily`, `unavailable`). At most 40 photos a club in one business
   day, whatever dates they are for. The picture is not stored.
 - The buttons need `callback_query` among the webhook's updates. **After the deploy that brings
   them run `npm run payments-bot:webhook -- set` once** and look at `-- info`: until

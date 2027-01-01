@@ -20,7 +20,7 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
  * (`paymentsBot/privateChat.ts`), and in a group only its answer to an
  * administrator's `/payments` there (`paymentsBot/groupPayments.ts`) and to a
  * terminal report's photo sent with `/terminal` (`terminalReports/intake.ts`),
- * beside 👍 or 👎 on its admin's own commands. In the clubs' own groups it knows
+ * beside 👍 or 👎 on its admin's own commands and 👀 on a photo it is reading. In the clubs' own groups it knows
  * nothing but these three commands and the photo's two buttons: whatever else
  * is written there is dropped.
  *

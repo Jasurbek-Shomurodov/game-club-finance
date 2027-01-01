@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { providerFromEnv } from 'hoggish-assistant/server';
 import type { TerminalReportPhoto } from './prompt';
 import { createTerminalReportReader } from './read';
 
@@ -123,12 +124,43 @@ describe('createTerminalReportReader', () => {
       .toMatchObject({ reports: [{ reportNumber: 12, openedAt: null, closedAt: null }] });
   });
 
+  it('turns around the day-first dates of a printed report, and takes none that cannot be', async () => {
+    const read = (openedAt: string, closedAt: string) => {
+      const slip = answer([card({ openedAt, closedAt })]);
+      return createTerminalReportReader(FREE, answers(slip, slip))!(IMAGE, 'image/jpeg');
+    };
+    expect(await read('01-02-2026 17:20:05', '02-02-2026T11:05:40')).toMatchObject({ reports: [{ openedAt: '2026-02-01T17:20:05', closedAt: '2026-02-02T11:05:40' }] });
+    // A month that is not one, a day that is not in the month, and a date without its clock time.
+    for (const time of ['01-13-2026 11:05:40', '31-02-2026 11:05:40', '02-02-2026']) expect(await read('17:20:05', time), time).toMatchObject({ reports: [{ closedAt: null }] });
+  });
+
+  it('takes the whole sums of a printed report, and refuses one with a fraction instead of rounding it', async () => {
+    const read = (cardSales: number) => {
+      const slip = answer([card({ cardSales, totalReceived: cardSales })]);
+      return createTerminalReportReader(FREE, answers(slip, slip))!(IMAGE, 'image/jpeg');
+    };
+    expect(await read(Number('40000.00'))).toMatchObject({ reports: [{ cardSales: 40_000 }], confirmed: true });
+    expect(await read(40_000.5)).toMatchObject({ unsure: 'readings_differ', droppedReports: [12] });
+  });
+
   it('starts over with the next model when one fails, and never tells what the error said', async () => {
     const generate = answers(answer([card({ cardSales: 1 })]), new Error('Value: secret'), answer([card()]), answer([card()]));
     const reading = await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');
     expect(reading).toMatchObject({ reports: [{ cardSales: 40_000 }], failures: [{ model: modelOf(generate, 0), reason: 'error' }] });
     expect(modelOf(generate, 2)).not.toBe(modelOf(generate, 0));
     expect(JSON.stringify(reading)).not.toContain('secret');
+  });
+
+  it('asks the lite models first, then the full ones, each in their own order', async () => {
+    const generate = answers();
+    await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');
+    const asked = generate.mock.calls.map((_, call) => modelOf(generate, call));
+    const chain = providerFromEnv(FREE).models.map(({ model }) => model);
+    const lite = chain.filter((model) => model.endsWith('-lite'));
+    expect(lite.length).toBeGreaterThan(1);
+    expect(asked).toEqual([...lite, ...chain.filter((model) => !lite.includes(model))]);
+    // The shared chain itself, which the assistant's chat uses, starts with a full one.
+    expect(lite).not.toContain(chain[0]);
   });
 
   it('moves on when a model runs out of time', async () => {

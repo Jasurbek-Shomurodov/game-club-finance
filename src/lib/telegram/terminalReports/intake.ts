@@ -10,7 +10,7 @@ import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
 import { ownGroupOf } from '../clubChat';
 import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
 import { PAYMENTS_BOT_USERNAME } from '../paymentsBot/config';
-import { answerPress, errorCode, isWrittenByGroupAdmin, paymentsBotToken, redrawInGroup, replyInGroup } from '../paymentsBot/notices';
+import { answerPress, errorCode, isWrittenByGroupAdmin, paymentsBotToken, redrawInGroup, replyInGroup, showReadingInGroup } from '../paymentsBot/notices';
 import { canAnswer } from '../paymentsBot/privateChat';
 import type { TerminalDecision, TerminalPhoto } from '../paymentsBot/update';
 import { BOT_MODEL_TIMEOUT_MS, MAX_PHOTOS_A_DAY, readsTerminalReports, REPLY_RESERVE_MS } from './config';
@@ -41,6 +41,7 @@ export interface TerminalTools {
   createReader: () => ReturnType<typeof createTerminalReportReader>;
   download: (fileId: string, timeoutMs: number) => Promise<Uint8Array>;
   reply: typeof replyInGroup;
+  showReading: typeof showReadingInGroup;
   isGroupAdmin: typeof isWrittenByGroupAdmin;
   answerPress: typeof answerPress;
   redraw: typeof redrawInGroup;
@@ -50,6 +51,7 @@ const TOOLS: TerminalTools = {
   createReader: () => createTerminalReportReader(process.env, undefined, BOT_MODEL_TIMEOUT_MS),
   download: (fileId, timeoutMs) => downloadTelegramPhoto({ botToken: paymentsBotToken(), fileId, timeoutMs }),
   reply: replyInGroup,
+  showReading: showReadingInGroup,
   isGroupAdmin: isWrittenByGroupAdmin,
   answerPress,
   redraw: redrawInGroup,
@@ -109,23 +111,56 @@ async function readAndReply(db: SupabaseClient, clubId: string, photo: TerminalP
     await finishPhoto(db, clubId, photoId, { unsure: reason, model });
     await say(text);
   };
-  const askAgain = (reason: AskAgainReason, model: string | null) => unsure(reason, model, unsureText(businessDate, reason));
   // Counted with this one in it, so that two at once cannot both be the last.
   if (await countReportPhotosSince(db, clubId, businessRangeInstants({ from: today, to: today }, startHour).start) > MAX_PHOTOS_A_DAY) {
     await unsure('too_many', null, limitText());
     return;
   }
 
+  // Side by side: a group that does not take the reaction does not hold up the reading.
+  const isRead = new AbortController();
+  await Promise.all([
+    tools.showReading(photo, deadlineAt, isRead.signal),
+    readClaimedPhoto(db, { clubId, photo, photoId, businessDate, start, now, read, unsure }, deadlineAt, tools, isRead),
+  ]);
+}
+
+/** A photo whose row is taken and that will be read now. */
+interface ClaimedPhoto {
+  clubId: string;
+  photo: TerminalPhoto;
+  photoId: string;
+  businessDate: string;
+  /** The first moment the club's Terminal comes from reports; null while it is typed. */
+  start: Date | null;
+  now: Date;
+  read: NonNullable<ReturnType<TerminalTools['createReader']>>;
+  /** Keeps why there is no amount, and says it. */
+  unsure: (reason: PhotoUnsureReason, model: string | null, text: string) => Promise<void>;
+}
+
+/** `isRead` is aborted once the reading has ended, in whatever way: what follows it is short. */
+async function readClaimedPhoto(
+  db: SupabaseClient, { clubId, photo, photoId, businessDate, start, now, read, unsure }: ClaimedPhoto, deadlineAt: number, tools: TerminalTools, isRead: AbortController,
+): Promise<void> {
+  const askAgain = (reason: AskAgainReason, model: string | null) => unsure(reason, model, unsureText(businessDate, reason));
   const readUntil = deadlineAt - REPLY_RESERVE_MS;
-  let image: Uint8Array;
-  try {
-    image = await tools.download(photo.fileId, Math.min(DOWNLOAD_TIMEOUT_MS, readUntil - Date.now()));
-  } catch (error) {
-    console.error('[telegram/terminal-reports] photo not downloaded:', error instanceof TelegramFileError ? error.reason : errorCode(error));
+  /** Null when Telegram did not give the photo. */
+  const downloadAndRead = async () => {
+    let image: Uint8Array;
+    try {
+      image = await tools.download(photo.fileId, Math.min(DOWNLOAD_TIMEOUT_MS, readUntil - Date.now()));
+    } catch (error) {
+      console.error('[telegram/terminal-reports] photo not downloaded:', error instanceof TelegramFileError ? error.reason : errorCode(error));
+      return null;
+    }
+    return read(image, PHOTO_TYPE, { deadlineAt: readUntil });
+  };
+  const reading = await downloadAndRead().finally(() => isRead.abort());
+  if (reading === null) {
     await askAgain('no_file', null);
     return;
   }
-  const reading = await read(image, PHOTO_TYPE, { deadlineAt: readUntil });
   if (reading.unsure) {
     if (reading.unsure === 'no_answer') {
       console.error('[telegram/terminal-reports] no model answered:', reading.failures.map(({ model, reason }) => `${model} ${reason}`).join(', ') || 'no time left');

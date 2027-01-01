@@ -1,6 +1,6 @@
 # Terminal amount from X/Z report photos
 
-Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c built (1 January 2027, migration 267 switches both clubs on); 4 and 5 not started.
+Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c shipped (5e2bb5c2, migration 267 switched both clubs on); the printed report ("Paper reports" below) built 1 January 2027, no migration; 4 and 5 not started.
 
 The owner, 31 December 2026: "Can we create a new feature in the bot where admins send the
 screenshot of the x otchet or z otchet like I sent to you. And the app will pick up from that and
@@ -52,6 +52,25 @@ which is free", "Yes" to the other choices, and "Yes go ahead" for slice 1.
 - The lifetime card counter of a report equals the previous report's counter plus its card sales
   minus card returns. Checked on 21 consecutive reports of December 2026.
 - The terminal's card figure has no QR payments in it.
+
+## Paper reports (1 January 2027)
+
+Algoritm's terminal also prints its Z report, in Uzbek; the bot answered "no report" to the first one. It is the third layout of
+the prompt (TG-R91). What was decided:
+
+- **Terminal number**: `Terminal S/R`. The same report photographed on the screen has that number in its header, so the
+  rules against counting a report twice work across both.
+- **Times** are printed day first. The model copies them as printed and `read.ts` turns them around, so that it cannot swap day and month.
+- **Decimals**: only `.00`. A fraction is a misread point or digit; the report is refused, as `acceptReading` already did.
+- **Lifetime counters** are the last lines, by the torn edge, and are not read from paper: a wrong digit would make the next
+  report's amount wrong when that one is sent as the lower part of the screen. In the code a counter is kept only together with the other one.
+- **The reply** shows cash, card and total of each report (TG-R93), and a caution from 5 000 000 by card: with a faint decimal
+  point every line can be read 100 times too large, and then they still add up. 30 000 000 was considered, but would miss every report under 300 000.
+- **Models**: the reader asks the lite models first, then the full ones; the assistant's chat keeps its order. Two full ones did
+  not finish the slip in 25 s each and a third was unavailable, while the lite ones read photos in 2 to 6 s. With 12 s a model and
+  20 s for everything a lite model is always the first asked.
+- **Waiting**: 👀 on the photo and "typing" while it is read (owner: "it looks like stuck"), TG-R92.
+- One slip was tried, on the two lite models. A slip of Square's terminal and a printed X report have not been seen.
 
 ## Placement
 
@@ -283,7 +302,10 @@ reads it with `createTerminalReportReader` under one overall deadline of 20 s (t
   shift, one would keep the closed report of the same number from being counted. Accepting them
   needs the growth rule of "A day's amount". A club that keeps the shift open at the cash close
   has no terminal amount from the bot until then.
-- Algoritm's reports look different (seen in a screenshot, 31 December 2026): printed paper slips, not a screen, with card and QR on separate slips (one titled "Краткий отчет сверки итогов (QR)"). Slice 5 needs its own prompt and samples.
+- Algoritm's reports look different (seen in a screenshot, 31 December 2026): printed paper slips, not a screen, with card and QR on separate slips (one titled "Краткий отчет сверки итогов (QR)"). The Z report is read since 1 January 2027 (see "Paper reports"); the QR slip (slice 5) still needs its own prompt and samples.
+- Open from the review of the paper reports (1 January 2027): the same report read with a misread terminal number would be counted
+  twice; a printed X report whose title cannot be read, but with a closing time, would be taken for a closed one;
+  gemini-2.5-flash-lite, the third model asked, has not been tried on paper.
 - A photo of a screen is not proof of a payment: the bank statement stays the final check.
 
 ## Slice 3 in detail (nobody types Terminal)
@@ -504,7 +526,7 @@ if the owner chooses otherwise.
 - The month glance and the Reports day header and income entry have the "Terminal missing" badge before any
   club is switched on; of the list above that waits for slice 4 these two are done.
 - A missing Terminal shows a dash with a badge, not a 0 with one.
-- Algoritm's group is read too (`TERMINAL_REPORT_TARGETS`), with Square's prompt; its slips are still to be seen.
+- Algoritm's group is read too (`TERMINAL_REPORT_TARGETS`), at first with Square's prompt (its slips: see "Paper reports").
 
 ## Slice 3c in detail: switch both clubs on (owner, 1 January 2027)
 

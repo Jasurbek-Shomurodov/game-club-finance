@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { answerOwnerBotCallback, editOwnerBotMessage, isTelegramChatAdmin, setTelegramReaction } from './telegramApi';
+import { answerOwnerBotCallback, editOwnerBotMessage, isTelegramChatAdmin, sendTelegramTyping, setTelegramReaction } from './telegramApi';
 
 const TOKEN = 'test-owner-bot-token';
 const KEYBOARD = { inline_keyboard: [[{ text: '✅ Да', callback_data: 'v1:yes:x' }]] };
@@ -43,6 +43,12 @@ describe('owner bot Telegram calls', () => {
     const refused = answering(400, { ok: false, description: `Bad Request: REACTION_INVALID (${TOKEN})` });
     await expect(setTelegramReaction({ botToken: TOKEN, chatId: -5, messageId: 7, emoji: '👎', fetchImpl: refused }))
       .rejects.toThrow('Telegram setMessageReaction failed: Bad Request: REACTION_INVALID ([REDACTED])');
+  });
+
+  it('shows the bot as typing', async () => {
+    const fetchImpl = answering(200, { ok: true, result: true });
+    await sendTelegramTyping({ botToken: TOKEN, chatId: -5, fetchImpl });
+    expect(sent(fetchImpl)).toEqual({ url: `https://api.telegram.org/bot${TOKEN}/sendChatAction`, body: { chat_id: -5, action: 'typing' } });
   });
 
   it.each([['creator', true], ['administrator', true], ['member', false], ['restricted', false], ['left', false], ['kicked', false], [undefined, false]])('a group\'s "%s" is an administrator: %s', async (status, expected) => {

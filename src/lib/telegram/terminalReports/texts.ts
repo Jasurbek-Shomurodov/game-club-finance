@@ -2,7 +2,7 @@ import type { PhotoReportAmount } from '@/lib/calculations/terminalReports';
 import type { DayTerminal } from '@/lib/repositories/dailyCash';
 import type { TerminalChange } from '@/lib/repositories/terminalReports';
 import { formatClubTime, formatCurrency, formatDateDigits } from '@/lib/formatters';
-import { isTerminalMissing } from '@/lib/calculations/terminalReports';
+import { isHighCardAmount, isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { serverTodayIso } from '@/lib/utils';
 import { terminalPhotoCaption } from '@/lib/terminalField';
 import { lines } from '../messageParts';
@@ -53,13 +53,33 @@ function openedBeforeLine(reports: readonly PhotoReportAmount[], start: Date | n
     : null;
 }
 
+/** The figures to compare with the report: also those that are not in the amount, so that cash read as card is seen. */
+function reportLine({ report, amount }: PhotoReportAmount): string | null {
+  if (amount === null) return null;
+  const { cashSales, cardSales, cardReturns, totalReceived } = report;
+  return `🧾 Отчёт № ${report.reportNumber}: ${[
+    cashSales !== null && `наличные ${sums(cashSales)}`,
+    // Without the sales line it is the growth of the counter.
+    `безналичные ${sums(cardSales ?? amount)}`,
+    cardSales !== null && cardReturns !== null && cardReturns > 0 && `возврат безналичных ${sums(cardReturns)}`,
+    totalReceived !== null && `всего ${sums(totalReceived)}`,
+  ].filter(Boolean).join(', ')}`;
+}
+
+/** An amount no shift has had: the decimals of a printed report may have been read as two more digits. */
+function highAmountLine(reports: readonly PhotoReportAmount[], start: Date | null): string | null {
+  const numbers = reports.filter((item) => leftOutLine(item, start) === null && isHighCardAmount(item.amount)).map(({ report }) => report.reportNumber);
+  return numbers.length > 0 ? `⚠️ Необычно большая сумма: ${numbersText(numbers)}. Сверьте с отчётом, нет ли лишних нулей, и только потом нажимайте «Верно».` : null;
+}
+
 /** What was read, what was seen but left out, and the question the two buttons answer. `start`: the first moment the club's Terminal comes from reports. */
 export function amountText(businessDate: string, amount: number, reports: readonly PhotoReportAmount[], dropped: readonly number[], start: Date | null = null): string {
   return lines(
     headingText(businessDate, amount),
-    ...reports.map((item) => leftOutLine(item, start) ?? (item.amount !== null && `🧾 Отчёт № ${item.report.reportNumber}: ${sums(item.amount)}`)),
+    ...reports.map((item) => leftOutLine(item, start) ?? reportLine(item)),
     ...droppedLines(dropped),
     openedBeforeLine(reports, start),
+    highAmountLine(reports, start),
     '❓ Сумма верна?',
   );
 }
@@ -91,12 +111,16 @@ export function nothingNewText(reports: readonly PhotoReportAmount[], dropped: r
 /** Why the photo has no amount, and what to send instead. The reasons with a text of their own are not among them. */
 export type AskAgainReason = Exclude<PhotoUnsureReason, 'not_finished' | 'shift_open' | 'already_counted' | 'before_start' | 'too_many'>;
 
+/** A terminal shows its reports on the screen or only prints them; the labels in brackets are those of the paper, which is in Uzbek. */
+const Z_REPORT = 'список Z-отчётов на экране или бумажный Z-отчёт';
+const SALES = 'наличные (Naqd), безналичные (Naqdsiz) и время';
+
 const ASK_AGAIN: Readonly<Record<AskAgainReason, readonly [what: string, fix: string]>> = {
-  no_report: ['На фото не видно отчёта терминала', 'Отправьте новое фото: список Z-отчётов на терминале, где видны продажи наличными и безналичными.'],
-  readings_differ: ['Цифры на фото читаются неуверенно', 'Отправьте новое фото списка Z-отчётов: ближе, резко и без бликов, чтобы были видны продажи наличными и безналичными.'],
-  not_confirmed: ['Виден не весь отчёт или его номер', 'Отправьте новое фото: список Z-отчётов, где у каждого видны номер, продажи наличными и безналичными.'],
-  no_amount: ['На фото не видно, сколько оплатили безналичными', 'Отправьте новое фото: список Z-отчётов, где видны продажи наличными и безналичными.'],
-  no_close_date: ['Непонятно, какого числа закрыт отчёт', 'Отправьте новое фото: список Z-отчётов, где над отчётом видна дата, а в нём время закрытия.'],
+  no_report: ['На фото не видно отчёта терминала', `Отправьте новое фото: ${Z_REPORT}, где видны ${SALES}.`],
+  readings_differ: ['Цифры на фото читаются неуверенно', `Отправьте новое фото ближе, резко и без бликов: ${Z_REPORT}, где видны ${SALES}.`],
+  not_confirmed: ['Виден не весь отчёт или его номер', `Отправьте новое фото: ${Z_REPORT}, где видны номер, ${SALES}.`],
+  no_amount: ['На фото не видно, сколько оплатили безналичными', `Отправьте новое фото: ${Z_REPORT}, где видны ${SALES}.`],
+  no_close_date: ['Непонятно, какого числа закрыт отчёт', 'Отправьте новое фото: список Z-отчётов, где над отчётом видна дата, а в нём время закрытия, или бумажный Z-отчёт с датой и временем «Vaqt yopilish».'],
   no_file: ['Telegram не отдал фото', 'Отправьте его ещё раз, как фото, а не файлом.'],
   no_answer: ['Сейчас не получилось прочитать фото', 'Отправьте его ещё раз через пару минут.'],
 };
@@ -115,7 +139,7 @@ export function shiftOpenText(businessDate: string, reportNumbers: readonly numb
     ...reportNumbers.map((number) => `🔓 Отчёт № ${number}: смена ещё открыта или не видно время закрытия.`),
     '⚠️ Сумма не записана.',
     '🧾 Закройте смену на терминале (Z-отчёт) и отправьте фото ещё раз.',
-    '📷 Если она уже закрыта, отправьте фото, где видны дата и время закрытия.',
+    '📷 Если она уже закрыта, отправьте фото, где видны дата и время закрытия (на бумаге «Vaqt yopilish»).',
     sameCaption(businessDate),
   );
 }

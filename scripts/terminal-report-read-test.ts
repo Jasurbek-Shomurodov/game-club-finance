@@ -5,7 +5,8 @@
 //
 // The folder has the photos and expected.json, the amounts a person read from
 // them, and must be outside any git checkout: this repository is public.
-// Without --model the chain runs as the app would run it. --limit takes photos
+// Without --model the chain runs as the bot runs it: the lite models first, with
+// the bot's time for each. --limit takes photos
 // spread evenly over the folder. --pause is the wait for each request made;
 // raise it when the answers are "rate". It opens no database, and prints no key
 // and no seller's name. Exit code 1 when any amount was read wrong.
@@ -15,6 +16,7 @@ import { extname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { gitCheckoutOf } from '../src/lib/telegram/paymentsBot/historyImport';
 import { parseExpected, parseMeasureArgs, scorePhoto, spread, type PhotoScore } from '../src/lib/telegram/terminalReports/measure';
+import { BOT_MODEL_TIMEOUT_MS } from '../src/lib/telegram/terminalReports/config';
 import { createTerminalReportReader, type TerminalPhotoReading } from '../src/lib/telegram/terminalReports/read';
 import { isClosed } from '../src/lib/calculations/terminalReports';
 import { loadFromEnvLocal } from './telegramWebhookScript';
@@ -61,7 +63,7 @@ async function main() {
   if (photos.length === 0) throw new Error(`No photos in ${args.folder}`);
 
   loadFromEnvLocal(['ASSISTANT_PROVIDER', 'ASSISTANT_MODEL', 'ASSISTANT_ALLOW_FREE_GEMINI', ...KEYS]);
-  const read = createTerminalReportReader();
+  const read = createTerminalReportReader(process.env, undefined, args.model === null ? BOT_MODEL_TIMEOUT_MS : undefined);
   if (!read) throw new Error('No model may be used: check ASSISTANT_PROVIDER, its key and ASSISTANT_ALLOW_FREE_GEMINI in .env.local.');
   console.log(`${photos.length} photos, ${args.reads} reading(s) each, ${args.model ?? 'the whole chain'}\n`);
 

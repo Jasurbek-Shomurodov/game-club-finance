@@ -1,11 +1,12 @@
 /**
- * Card terminal reports read from a photo of the terminal's screen
+ * Card terminal reports read from a photo of the terminal's screen or of its printed report
  * (docs/plans/terminal-report-photos.md). Pure: what a reading must have to be
  * used, when two readings of one photo agree, and the card money of a report.
  *
- * The terminal shows a report in two ways, and neither has everything: the
+ * The screen shows a report in two ways, and neither has everything: the
  * list has card sales and returns but no counter, and the lower part of one
- * report has the lifetime counters but no card sales. `totalReceived` is cash
+ * report has the lifetime counters but no card sales. The printed one
+ * has the sales, and its counters are not read. `totalReceived` is cash
  * and card together, so it is never taken for the card amount.
  */
 
@@ -23,6 +24,7 @@ export const isTerminalMissing = (row: TerminalKindRow): boolean => row.terminal
 
 /** One report as it was read. A field is null when it is not clearly on the photo. */
 export interface TerminalReportReading {
+  /** The terminal's serial number, the same in the header of its screens and after "Terminal S/R" on paper: a report sent both ways is one report. */
   terminalNumber: string | null;
   reportNumber: number | null;
   kind: TerminalReportKind | null;
@@ -46,6 +48,7 @@ export type ReadingRejection = 'no_terminal_number' | 'no_report_number' | 'no_c
 
 const AMOUNTS = ['cardSales', 'cardReturns', 'cashSales', 'cashReturns', 'totalReceived', 'grossCash', 'grossCard'] as const;
 
+/** Only whole sums: the clubs take no tiyin, so a fraction is a misread digit or point, and it is refused, never rounded. */
 const isWhole = (value: number) => Number.isSafeInteger(value) && value >= 0;
 
 /** A terminal counts its reports one by one, so a longer number is a misread one (and may not fit the database's integer). */
@@ -126,8 +129,18 @@ export function sameReading(first: readonly TerminalReportReading[], second: rea
 }
 
 /**
+ * The screen shows both lifetime counters or none. One alone is a line that is
+ * hard to read, and the card amount of the next report may be counted from it: a
+ * wrong digit there would make that amount wrong, with no cash counter to show it.
+ */
+const withBothCounters = (report: TerminalReportReading): TerminalReportReading => (
+  report.grossCash !== null && report.grossCard !== null ? report : { ...report, grossCash: null, grossCard: null }
+);
+
+/**
  * The reports two readings of one photo agree on, with only the values both of
- * them saw, or null when they do not agree or too little is left of a report.
+ * them saw, or null when they do not agree or too little is left of a report. A
+ * lifetime counter stays only together with the other one.
  */
 export function confirmedReports(first: readonly TerminalReportReading[], second: readonly TerminalReportReading[]): AcceptedTerminalReport[] | null {
   const pairs = pairReports(first, second);
@@ -135,7 +148,7 @@ export function confirmedReports(first: readonly TerminalReportReading[], second
   const reports: AcceptedTerminalReport[] = [];
   for (const [a, b] of pairs) {
     const common = commonReport(a, b);
-    const accepted = common && acceptReading(common);
+    const accepted = common && acceptReading(withBothCounters(common));
     if (!accepted?.ok) return null;
     reports.push(accepted.report);
   }
@@ -218,6 +231,16 @@ export function reportCardAmount(report: AcceptedTerminalReport, previous: Accep
   return fits ? card : null;
 }
 
+/**
+ * A card amount from here on is shown with a caution: well above any report seen so
+ * far, and what a small report becomes with two zeros too many, the decimals of a
+ * printed report whose point is faint.
+ */
+const HIGH_CARD_AMOUNT = 5_000_000;
+
+/** Whether a report's card money is too much to be believed without a second look. */
+export const isHighCardAmount = (amount: number | null): boolean => amount !== null && amount >= HIGH_CARD_AMOUNT;
+
 /** A reading of a report on a photo a person approved. */
 export type ApprovedReading = AcceptedTerminalReport & {
   /** Whether that photo's amount has this report; false when an earlier photo's had it already. */
@@ -266,7 +289,7 @@ const CLOCK_DRIFT_MS = 5 * 60 * 1_000;
 const FULL_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
 const CLOCK_TIME = /^\d{2}:\d{2}:\d{2}$/;
 
-/** The instant of a time on the terminal's screen, which shows Tashkent time; null unless both its date and its clock time were read. */
+/** The instant of a time on the terminal's screen or paper, which have Tashkent time; null unless both its date and its clock time were read. */
 function screenInstant(time: string | null): Date | null {
   const [, date, ...clock] = FULL_TIME.exec(time ?? '') ?? [];
   if (!date) return null;

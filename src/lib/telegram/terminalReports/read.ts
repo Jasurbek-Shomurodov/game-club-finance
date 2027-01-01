@@ -16,7 +16,7 @@ type Generate = (options: {
   abortSignal: AbortSignal;
 }) => Promise<{ output: TerminalReportPhoto; usage: { inputTokens?: number; outputTokens?: number } }>;
 
-/** Longest one model may take for all its readings of a photo before the next one takes over. */
+/** Longest one model may take for all its readings of a photo before the next one takes over; the bot gives less (`BOT_MODEL_TIMEOUT_MS`). */
 export const MODEL_TIMEOUT_MS = 25_000;
 /** A photo is used only when this many readings of it agree. */
 const READINGS = 2;
@@ -24,6 +24,7 @@ const READINGS = 2;
 export type UnsureReason =
   /** No complete report on the photo: another picture, or too blurred. */
   | 'no_report'
+  /** Two readings are not the same, or a figure of the only reports is no whole sum: a misread digit or point. */
   | 'readings_differ'
   /** No model of the chain answered; `failures` says why. */
   | 'no_answer';
@@ -63,9 +64,14 @@ export interface ReadOptions {
   deadlineAt?: number;
 }
 
-/** `2026-01-05T14:03:09` or `14:03:09`, else null. A report whose closing time is null is treated as an open shift by the bot. */
+/**
+ * `2026-01-05T14:03:09` or `14:03:09`, else null. The printed report has the day
+ * first (`05-01-2026 14:03:09`), which is turned around here and not by the model.
+ * A report whose closing time is null is treated as an open shift by the bot.
+ */
 function reportTime(text: string | null): string | null {
-  const match = /^(?:(\d{4}-\d{2}-\d{2})[T ])?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)$/.exec(text?.trim() ?? '');
+  const written = text?.trim().replace(/^(\d{2})-(\d{2})-(\d{4})(?=[T ])/, '$3-$2-$1') ?? '';
+  const match = /^(?:(\d{4}-\d{2}-\d{2})[T ])?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)$/.exec(written);
   if (!match) return null;
   const [, date, clock] = match;
   if (!date) return clock;
@@ -73,22 +79,31 @@ function reportTime(text: string | null): string | null {
   return Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date ? null : `${date}T${clock}`;
 }
 
-/** The usable reports of one answer; the rest (a card cut off by the edge) is left out. */
-function acceptedReports({ terminalNumber, reports }: TerminalReportPhoto): AcceptedTerminalReport[] {
-  return reports.flatMap((report) => {
-    const accepted = acceptReading({
-      ...report,
-      terminalNumber: terminalNumber?.replace(/\s/g, '') ?? null,
-      openedAt: reportTime(report.openedAt),
-      closedAt: reportTime(report.closedAt),
-    });
-    return accepted.ok ? [accepted.report] : [];
-  });
+/** The usable reports of one answer; the rest (a card cut off by the edge, an amount that cannot be) is left out. */
+function acceptedReports({ terminalNumber, reports }: TerminalReportPhoto): { reports: AcceptedTerminalReport[]; hasBadAmount: boolean } {
+  const readings = reports.map((report) => acceptReading({
+    ...report,
+    terminalNumber: terminalNumber?.replace(/\s/g, '') ?? null,
+    openedAt: reportTime(report.openedAt),
+    closedAt: reportTime(report.closedAt),
+  }));
+  return {
+    reports: readings.flatMap((reading) => (reading.ok ? [reading.report] : [])),
+    hasBadAmount: readings.some((reading) => !reading.ok && reading.reason === 'bad_amount'),
+  };
 }
+
+/** The lite models first, each group in its own order. Nothing but its name says that a model is a lite one. */
+const liteFirst = <T extends { model: string }>(models: readonly T[]): T[] => {
+  const isLite = ({ model }: T) => /-lite\b/.test(model);
+  return [...models.filter(isLite), ...models.filter((entry) => !isLite(entry))];
+};
 
 /**
  * Reads the X and Z reports on a photo of a card terminal with the assistant's
- * configured models. One model reads the photo twice and both readings must
+ * configured models, the lite ones first: they read these photos right in a few
+ * seconds, and two slow full models would use up the bot's time before a lite one is
+ * asked. One model reads the photo twice and both readings must
  * agree, else the photo is unsure; when a model fails or runs out of time the
  * next one starts over. Null when no model may be used: no key, or the free
  * Gemini tier without its opt-in (as `assistantProvider` in
@@ -111,7 +126,7 @@ export function createTerminalReportReader(
   }
 
   return async (image: Uint8Array, mediaType: string, options: ReadOptions = {}): Promise<TerminalPhotoReading> => {
-    const models = options.model === undefined ? provider.models : provider.models.filter(({ model }) => model === options.model);
+    const models = options.model === undefined ? liteFirst(provider.models) : provider.models.filter(({ model }) => model === options.model);
     if (models.length === 0) throw new Error(`Unknown model. Configured: ${provider.models.map(({ model }) => model).join(', ')}`);
     const asked = options.reads ?? READINGS;
     const reads = Number.isFinite(asked) ? Math.max(1, Math.floor(asked)) : 1;
@@ -164,11 +179,12 @@ export function createTerminalReportReader(
       });
 
       try {
-        let reports = await readOnce();
-        // A second look at a photo without a report would only use up the day's requests.
-        if (reports.length === 0) return { unsure: 'no_report', ...cost() };
+        const first = await readOnce();
+        let { reports } = first;
+        // A second look at a photo without a usable report would only use up the day's requests.
+        if (reports.length === 0) return { unsure: first.hasBadAmount ? 'readings_differ' : 'no_report', ...cost() };
         for (let read = 1; read < reads; read += 1) {
-          const confirmed = confirmedReports(reports, await readOnce());
+          const confirmed = confirmedReports(reports, (await readOnce()).reports);
           if (!confirmed) return { unsure: 'readings_differ', ...cost() };
           reports = confirmed;
         }

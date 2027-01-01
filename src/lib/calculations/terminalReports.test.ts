@@ -5,6 +5,7 @@ import {
   confirmedReports,
   counterChainBreaks,
   isClosed,
+  isHighCardAmount,
   photoCardAmount,
   reportCardAmount,
   sameReading,
@@ -95,6 +96,28 @@ describe('sameReading and confirmedReports', () => {
     }
     expect(confirmedReports([x], [listed(12, 40_000)])).toBeNull();
     expect([listed(12, 40_000), unknown, listed(12, 40_000, { closedAt: null })].map(isClosed)).toEqual([true, true, false]);
+  });
+
+  it('keep a lifetime counter only together with the other one', () => {
+    const both = lower(12, 900_000);
+    expect(confirmedReports([both], [both])).toEqual([both]);
+    for (const one of [{ grossCash: null }, { grossCard: null }]) {
+      const slip = listed(12, 40_000, { grossCash: 5_000, grossCard: 900_000, ...one });
+      expect(confirmedReports([slip], [slip])).toEqual([{ ...slip, grossCash: null, grossCard: null }]);
+      // Also when only one of the readings saw the other counter.
+      expect(confirmedReports([slip], [{ ...slip, grossCash: 5_000, grossCard: 900_000 }])).toEqual([{ ...slip, grossCash: null, grossCard: null }]);
+    }
+    // Without the sales lines nothing is left of it.
+    expect(confirmedReports([lower(12, 900_000, { grossCash: null })], [lower(12, 900_000)])).toBeNull();
+  });
+
+  it('do not let a misread counter of a printed report into the amount of the next one', () => {
+    // Its counter is 900 000, and the cash one beside it was not read.
+    const slip = listed(12, 40_000, { totalReceived: 40_000, grossCard: 840_000 });
+    const screen = lower(13, 1_000_000, { totalReceived: 180_000 });
+    const approved = (report: AcceptedTerminalReport): ApprovedReading => ({ ...report, counted: true, businessDate: '2026-01-05' });
+    expect(photoCardAmount([screen], [approved(slip)]).amount).toBe(160_000);
+    expect(photoCardAmount([screen], confirmedReports([slip], [slip])!.map(approved)).amount).toBeNull();
   });
 
   it('do not confirm a report when its card figure was seen only once', () => {
@@ -385,6 +408,11 @@ describe('photoCardAmount', () => {
       }
     });
   });
+});
+
+it('an amount with the decimals of a printed report read as two more digits is a high one, a usual one is not', () => {
+  expect([null, 0, 1_600_000, 4_999_999].some(isHighCardAmount)).toBe(false);
+  expect([50_000, 240_000].map((amount) => isHighCardAmount(amount * 100))).toEqual([true, true]);
 });
 
 describe('counterChainBreaks', () => {
