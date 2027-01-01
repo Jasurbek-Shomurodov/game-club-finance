@@ -110,7 +110,7 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import { defaultPaymentMethod, isTerminalOwnerOnlyError, spendablePaymentMethods } from '@/lib/paymentMethods';
+import { isBarMoneyOnlyError } from '@/lib/paymentMethods';
 import { closingStockHref } from '@/lib/detailLinks';
 import { productDisplayName } from '@/lib/productNames';
 import {
@@ -129,7 +129,7 @@ import {
 } from '@/lib/calculations/purchaseHistory';
 import { PurchaseHistoryFilterBar } from '@/components/stock-purchase/PurchaseHistoryFilters';
 import { PurchaseSpendingSummary } from '@/components/stock-purchase/PurchaseSpendingSummary';
-import { PAYMENT_METHODS, type EntryPaymentMethod, type Product } from '@/types';
+import { PAYMENT_METHODS, type Product } from '@/types';
 import { scrollBehavior } from '@/lib/scroll';
 import { useIngredientUnits, useIngredientUse } from '@/components/bar/useIngredients';
 import { PurchasePaidFrom } from './PurchasePaidFrom';
@@ -172,6 +172,9 @@ interface SpendingRows {
 }
 const EMPTY_SPENDING: SpendingRows = { clubId: null, rows: [] };
 
+/** Bar money is cash, and only bar money buys bar items (276): every purchase is paid this way. */
+const PURCHASE_METHOD = 'cash';
+
 interface PurchaseForm {
   date: string;
   product_id: string;
@@ -180,7 +183,6 @@ interface PurchaseForm {
   sale_price: string;
   /** What the whole quantity cost: asked in place of a unit cost for an ingredient in grams or millilitres (263). */
   total_paid: string;
-  payment_method: EntryPaymentMethod;
   paid_from: PaidFrom;
   comment: string;
   /** Catalog prices copied in on product selection; untouched means "keep". */
@@ -199,11 +201,6 @@ const emptyItemFields = {
   sale_prefill: null,
 } satisfies Partial<PurchaseForm>;
 
-/** The form paid from another source: collected bar money is the bar's cash, so paying from it pays in cash. */
-function withPaidFrom(form: PurchaseForm, paidFrom: PaidFrom): PurchaseForm {
-  return { ...form, paid_from: paidFrom, ...(paidFrom === 'collected' ? { payment_method: 'cash' as const } : {}) };
-}
-
 /** The form on another day: unless the user picked "Paid from", it starts on the till again and that day's balances decide. */
 function onDate(form: PurchaseForm, date: string, sourceTouched: boolean): PurchaseForm {
   return { ...form, date, ...(sourceTouched ? {} : { paid_from: 'till' as const }) };
@@ -220,8 +217,6 @@ export default function StockPurchasePage() {
   const tc = useTranslations('common');
   const { selectedClubId, businessDayStartHour, enabledPaymentMethods, role, featureAccess } = useClub();
   const canWrite = role === 'owner' || role === 'admin';
-  // Terminal money is the owner's to spend (262): the form does not offer it to anyone else.
-  const spendableMethods = useMemo(() => spendablePaymentMethods(enabledPaymentMethods, role === 'owner'), [enabledPaymentMethods, role]);
   const { locale } = useAppLocale();
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
@@ -257,7 +252,6 @@ export default function StockPurchasePage() {
   const [form, setForm] = useState<PurchaseForm>(() => ({
     date: businessToday,
     ...emptyItemFields,
-    payment_method: defaultPaymentMethod(spendableMethods),
     paid_from: 'till',
   }));
 
@@ -432,12 +426,6 @@ export default function StockPurchasePage() {
     setForm((prev) => (prev.date === businessToday ? prev : onDate(prev, businessToday, sourceTouched.current)));
   }, [businessToday, selectedClubId]);
 
-  useEffect(() => {
-    setForm((prev) => (spendableMethods.some((method) => method === prev.payment_method)
-      ? prev
-      : { ...prev, payment_method: defaultPaymentMethod(spendableMethods) }));
-  }, [spendableMethods]);
-
   // What to buy: only for someone who records purchases and may read the counts
   // the pace comes from. A failed sales read just leaves the suggestions out.
   const canSuggest = canWrite && canReadStockCounts(role, featureAccess);
@@ -471,7 +459,7 @@ export default function StockPurchasePage() {
   // The till holds nothing and collected bar money does (PUR-R50). Not while the balances are re-read
   // after a save, so it never acts on old ones.
   const suggestedCollected = balancesQuery.refreshing ? null : suggestedCollectedPurchase({
-    paidFrom: form.paid_from, paymentMethod: form.payment_method, canPayFromCollected, date: form.date, balances,
+    paidFrom: form.paid_from, paymentMethod: PURCHASE_METHOD, canPayFromCollected, date: form.date, balances,
   });
   const moveToCollected = suggestedCollected !== null;
   useEffect(() => {
@@ -481,7 +469,7 @@ export default function StockPurchasePage() {
       // A request id exists only once an attempt was sent with it (`handleSubmit`): its retry stays that purchase.
       { touched: sourceTouched.current, busy: saving, requestSent: purchaseRequestId.current !== null },
     );
-    if (move) setForm((prev) => withPaidFrom(prev, 'collected'));
+    if (move) setForm((prev) => ({ ...prev, paid_from: 'collected' }));
   }, [moveToCollected, saving]);
 
   const selectedProduct = products.find((product) => product.id === form.product_id) ?? null;
@@ -547,7 +535,7 @@ export default function StockPurchasePage() {
 
   function choosePaidFrom(paidFrom: PaidFrom) {
     sourceTouched.current = true;
-    setForm((prev) => withPaidFrom(prev, paidFrom));
+    setForm((prev) => ({ ...prev, paid_from: paidFrom }));
     setFormError('');
   }
 
@@ -555,7 +543,7 @@ export default function StockPurchasePage() {
   const shortText = () => (fromCollected ? t('collectedBarInsufficient') : te(barTillShortKey(canPayFromCollected)));
 
   function writeErrorMessage(writeError: StockWriteErrorLike, fallback: string) {
-    if (isTerminalOwnerOnlyError(writeError)) return tc('terminalOwnerOnly');
+    if (isBarMoneyOnlyError(writeError)) return tc('barMoneyOnly');
     switch (classifyStockWriteError(writeError)) {
       case 'permission':
       case 'adminPastDate':
@@ -572,7 +560,7 @@ export default function StockPurchasePage() {
     }
   }
 
-  /** Clears the item fields after a save but keeps the date and payment method. */
+  /** Clears the item fields after a save but keeps the date and "Paid from". */
   function clearItemFields() {
     setForm((prev) => ({ ...prev, ...emptyItemFields }));
     setFormError('');
@@ -584,7 +572,6 @@ export default function StockPurchasePage() {
     setForm({
       date: businessToday,
       ...emptyItemFields,
-      payment_method: defaultPaymentMethod(spendableMethods),
       paid_from: 'till',
     });
     setFormError('');
@@ -682,7 +669,7 @@ export default function StockPurchasePage() {
         quantity,
         costPrice,
         salePrice: requestedSalePrice,
-        paymentMethod: fromCollected ? 'cash' : form.payment_method,
+        paymentMethod: PURCHASE_METHOD,
         comment: form.comment.trim() || null,
         paidFromCollected: fromCollected,
       });
@@ -874,19 +861,16 @@ export default function StockPurchasePage() {
             <Field
               label={t('paymentMethod')}
               htmlFor="purchase-payment"
-              hint={!fromCollected && spendableMethods.length < enabledPaymentMethods.length ? tc('terminalOwnerOnly') : undefined}
-              required
+              hint={tc('barMoneyOnly')}
             >
               <Select
                 id="purchase-payment"
                 className="font-semibold"
-                value={fromCollected ? 'cash' : form.payment_method}
-                disabled={formDisabled || fromCollected}
-                onChange={(event) => set('payment_method', event.target.value as EntryPaymentMethod)}
+                value={PURCHASE_METHOD}
+                disabled
+                onChange={() => undefined}
               >
-                {(fromCollected ? ['cash' as const] : spendableMethods).map((method) => (
-                  <option key={method} value={method}>{tc(`paymentMethods.${method}`)}</option>
-                ))}
+                <option value={PURCHASE_METHOD}>{tc(`paymentMethods.${PURCHASE_METHOD}`)}</option>
               </Select>
             </Field>
 

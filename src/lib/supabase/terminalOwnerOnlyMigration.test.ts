@@ -43,22 +43,15 @@ const salary = (kind: string) => (user: string, method: string) => {
 const exchange = (user: string, from: string, to: string) => as(user, 'select * from public.record_money_exchange($1, $2, $3, $4, $5, $6, $7, $8)',
   [newId(), club, day, from, to, from === 'usd' ? 1 : 12_000, from === 'usd' || to === 'usd' ? 12_000 : null, note]);
 
-/** Every way money leaves by a method, as (who, method). */
+/** Every way money leaves by a method, as (who, method). Bar purchases and bar expenses are cash only, for the owner too, since 276 (barItemsBarMoneyMigration.test.ts). */
 const SPENDING: [string, (user: string, method: string) => Promise<unknown>][] = [
   ['an expense from the till', (user, method) => expense(user, method)],
   ['an expense from collected money', (user, method) => expense(user, method, { collected: true })],
-  ['a bar expense', (user, method) => expense(user, method, { source: 'bar' })],
   ['a salary payment', salary('payment')],
   ['a salary advance', salary('advance')],
   ['an employee loan', salary('loan')],
   ['a salary payment from collected money', (user, method) => as(user,
     `select * from public.record_salary_payment_paid_from_with_status($1, $2, $3, $4, 'payment', 1000, $5, $6, 'game_club', 'collected')`, [club, employee, newId(), day, note, method])],
-  ['a purchase with a request id', (user, method) => as(user, `select public.record_stock_purchase(p_request_id => $1, p_club_id => $2, p_date => $3, p_product_id => $4,
-    p_quantity => 1, p_cost_price => 1000, p_payment_method => $5)`, [newId(), club, day, cola, method])],
-  ['a purchase without a request id', (user, method) => as(user, `select public.record_stock_purchase(p_club_id => $1, p_date => $2, p_product_id => $3,
-    p_quantity => 1, p_cost_price => 1000, p_payment_method => $4)`, [club, day, cola, method])],
-  ['a delivery saved together', (user, method) => as(user, 'select public.record_stock_purchases($1, $2, $3, $4::jsonb, $5, $6, false)',
-    [newId(), club, day, JSON.stringify([{ product_id: cola, quantity: 1, cost_price: 1000 }]), method, note])],
   ['an exchange into another method', (user, method) => exchange(user, method, 'card')],
   ['an exchange into dollars', (user, method) => exchange(user, method, 'usd')],
 ];

@@ -8808,5 +8808,28 @@
         "signature": "public.prevent_collected_entry_changes()"
       }
     ]
+  },
+  {
+    "file": "276_bar_items_bar_money_only.sql",
+    "probes": [
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "a_bar_money_only"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.expenses",
+        "name": "a_bar_money_only"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_bar_purchase_money()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.guard_bar_expense_money()"
+      }
+    ]
   }
 ]

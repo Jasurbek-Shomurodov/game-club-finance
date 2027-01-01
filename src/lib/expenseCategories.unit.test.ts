@@ -34,6 +34,10 @@ describe('categories by money source', () => {
       expect(manualExpenseCategoriesFor(source)).toContain('food_drinks');
     }
   });
+  it('never offers hot dogs, a bar item, from Game Club money (276)', () => {
+    expect(manualExpenseCategoriesFor('game_club')).not.toContain('hotdog');
+    expect(manualExpenseCategoriesFor('reserve')).toContain('hotdog');
+  });
   it('offers Game Club money and the reserve everything else', () => {
     expect(manualExpenseCategoriesFor('game_club')).toContain('cleaning');
     expect(isExpenseCategoryAllowedForSource('rent', 'reserve')).toBe(true);

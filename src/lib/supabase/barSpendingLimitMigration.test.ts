@@ -103,13 +103,13 @@ describe('the bar till is never overspent (255, rule 1)', () => {
     await as(owner, () => db.query(`insert into public.stock_purchases (club_id, date, product_id, quantity, cost_price) values ($1, '2026-12-03', $2, 5, 0)`, [club, chipsOf(club)]));
   });
 
-  it('takes a bar expense up to the whole till and refuses one sum more, by any method of the one till', async () => {
+  it('takes a bar expense up to the whole till and refuses one sum more', async () => {
     const club = await newClub(2);
     await sell(club, '2026-12-02', 300_000);
     for (const user of [owner, admin]) await expect(spend(club, '2026-12-02', 300_001, { user })).rejects.toMatchObject(tillShort);
     await spend(club, '2026-12-02', 100_000, { user: admin });
-    await expect(spend(club, '2026-12-02', 200_001, { method: 'terminal' })).rejects.toMatchObject(tillShort);
-    await spend(club, '2026-12-02', 200_000, { method: 'card' });
+    await expect(spend(club, '2026-12-02', 200_001)).rejects.toMatchObject(tillShort);
+    await spend(club, '2026-12-02', 200_000);
     expect(await tillNow(club)).toBe(0);
   });
 
@@ -153,7 +153,6 @@ describe('the bar till is never overspent (255, rule 1)', () => {
     expect(await tillNow(club)).toBe(-50_000);
     await setCost(190_000);
     await setExpense('amount', 95_000);
-    await setExpense('payment_method', 'card');
     await as(owner, () => db.query('select update_expense_date($1, $2, $3)', [club, expense, '2026-12-05']));
     await expect(setCost(190_001)).rejects.toMatchObject(tillShort);
     await expect(setExpense('amount', 95_001)).rejects.toMatchObject(tillShort);

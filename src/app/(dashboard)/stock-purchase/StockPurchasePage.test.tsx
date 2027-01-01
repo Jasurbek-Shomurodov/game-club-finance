@@ -261,25 +261,18 @@ describe('buying an ingredient (263, PUR-R54, PUR-R55)', () => {
   });
 });
 
-describe('only the owner buys by Terminal (PUR-R56)', () => {
+describe('only bar money, in cash, buys bar items (PUR-R57)', () => {
   const methods = ['terminal', 'cash', 'card'];
-  const payment = () => (page.fields as Record<string, { value: string; children: { key: string }[] }>)['purchase-payment'];
-  const offered = () => payment().children.map((option) => option.key);
+  const payment = () => (page.fields as Record<string, { value: string; disabled: boolean }>)['purchase-payment'];
 
-  it('starts an admin on cash, offers no Terminal and says whose it is; a refusal says the same', async () => {
-    await open({ role: 'admin', featureAccess: ['stock_purchase'], methods, saveError: { code: '42501', hint: 'terminal_owner_only', message: 'Only a club owner can spend Terminal money.' } });
-    expect([payment().value, offered()]).toEqual(['cash', ['cash', 'card']]);
-    expect(page.hints['purchase-payment']).toBe(messages.common.terminalOwnerOnly);
+  it.each(['owner', 'admin'])('fixes cash for %s, says why, and shows the database refusal', async (role) => {
+    await open({ role, featureAccess: ['stock_purchase'], methods, saveError: { code: '23514', hint: 'bar_money_only', message: 'Bar items are bought only with bar money, in cash.' } });
+    expect(payment()).toMatchObject({ value: 'cash', disabled: true });
+    expect(page.hints['purchase-payment']).toBe(messages.common.barMoneyOnly);
     await fill('6 000');
     await submit();
     expect(page.saves).toEqual([expect.objectContaining({ paymentMethod: 'cash' })]);
-    expect(page.alerts).toContain(messages.common.terminalOwnerOnly);
-  });
-
-  it('is as it was for the owner', async () => {
-    await open({ methods });
-    expect([payment().value, offered()]).toEqual(['terminal', methods]);
-    expect(page.hints['purchase-payment']).toBeUndefined();
+    expect(page.alerts).toContain(messages.common.barMoneyOnly);
   });
 });
 

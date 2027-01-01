@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, isTerminalOwnerOnlyError, normalizePaymentMethods, spendablePaymentMethods } from './paymentMethods';
+import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, isBarMoneyOnlyError, isTerminalOwnerOnlyError, normalizePaymentMethods, spendablePaymentMethods } from './paymentMethods';
 
 describe('payment method settings', () => {
   it('defaults legacy clubs to every supported method', () => {
@@ -20,6 +20,13 @@ describe('expensePaymentMethods', () => {
   it('adds PlayStation money and US dollars to Game Club expenses only', () => {
     expect(expensePaymentMethods(['cash'], 'game_club')).toEqual(['cash', 'playstation', 'usd']);
     expect(expensePaymentMethods(['cash'], 'bar')).toEqual(['cash']);
+  });
+
+  it('pays from bar money in cash only (276)', () => {
+    expect(expensePaymentMethods(['terminal', 'cash', 'card'], 'bar')).toEqual(['cash']);
+    expect(expensePaymentMethods(['terminal'], 'bar')).toEqual([]);
+    expect(isBarMoneyOnlyError({ hint: 'bar_money_only' })).toBe(true);
+    expect(isBarMoneyOnlyError(null)).toBe(false);
   });
 });
 

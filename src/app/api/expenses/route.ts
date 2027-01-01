@@ -102,7 +102,7 @@ function isValidBody(body: ExpenseRequestBody): body is ValidExpenseRequestBody 
     // Bar money pays only for cleaning and food/drinks; a chosen
     // planned expense keeps the category the owner set on it (091 checks the match).
     && (isId(body.presetId)
-      || isExpenseCategoryAllowedForSource(body.category.trim(), body.fromReserve === true ? 'reserve' : body.paymentSource as 'game_club' | 'bar'))
+      || isExpenseCategoryAllowedForSource(body.category.trim(), body.fromReserve === true || body.paymentMethod === 'usd' ? 'reserve' : body.paymentSource as 'game_club' | 'bar'))
     && EXPENSE_PAYMENT_METHODS.includes(body.paymentMethod as ExpensePaymentMethod)
     && PAYMENT_SOURCES.includes(body.paymentSource as (typeof PAYMENT_SOURCES)[number])
     && (body.comment === null || body.comment === undefined || (typeof body.comment === 'string' && body.comment.length <= 300))
@@ -383,7 +383,10 @@ export async function PATCH(request: Request) {
   if (salaryPayment && paymentMethod && !SALARY_PAYMENT_METHODS.includes(paymentMethod)) {
     return expenseErrorResponse('INVALID_REQUEST');
   }
-  if (paymentMethod && !expensePaymentMethods(normalizePaymentMethods(club.enabled_payment_methods), expense.payment_source).includes(paymentMethod)) {
+  // A bar expense is paid in cash (276); a salary from bar money keeps every method of the club.
+  const clubMethods = normalizePaymentMethods(club.enabled_payment_methods);
+  const allowedMethods: ExpensePaymentMethod[] = salaryPayment ? clubMethods : expensePaymentMethods(clubMethods, expense.payment_source);
+  if (paymentMethod && !allowedMethods.includes(paymentMethod)) {
     return expenseErrorResponse('PAYMENT_METHOD_DISABLED');
   }
   const changeMethod = paymentMethod !== null && expense.payment_method !== paymentMethod;

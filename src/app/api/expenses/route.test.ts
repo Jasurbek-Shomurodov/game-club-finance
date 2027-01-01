@@ -412,6 +412,22 @@ describe('expense creation route', () => {
     expect((await create({ ...body, category: 'repair', paymentSource: 'bar' })).status).toBe(400);
   });
 
+  it('takes hot dogs from bar money, the reserve and dollars, never from Game Club money (276)', async () => {
+    const hotdog = { ...body, category: 'hotdog' };
+    for (const payload of [{}, { fromCollected: true }, { paymentMethod: 'terminal' }]) {
+      const { writeQuery } = mockCreate();
+      expect((await create({ ...hotdog, ...payload })).status).toBe(400);
+      expect(writeQuery.insert).not.toHaveBeenCalled();
+    }
+    for (const payload of [{ paymentSource: 'bar' }, { fromReserve: true }, { amount: undefined, paymentMethod: 'usd', usdAmount: 10 }]) {
+      mockCreate();
+      expect((await create({ ...hotdog, ...payload })).status).toBe(201);
+    }
+    mockCreate({ insertError: { message: 'Bar money is cash: a bar expense is paid in cash.', code: '23514', hint: 'bar_money_only' } });
+    const refusal = await create({ ...hotdog, paymentSource: 'bar' });
+    expect([refusal.status, (await refusal.json()).code]).toEqual([409, 'BAR_MONEY_ONLY']);
+  });
+
   it('pays a Bar expense from collected bar money in cash only (201)', async () => {
     const { writeQuery } = mockCreate();
     expect((await create({ ...body, category: 'cleaning', paymentSource: 'bar', fromCollected: true })).status).toBe(201);
@@ -566,7 +582,7 @@ describe('expense payment method route', () => {
   });
 
   it('changes the method through the RPC and edits the group message', async () => {
-    const { rpc } = mockPatchSupabase(baseExpense);
+    const { rpc } = mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' });
     const response = await patch('terminal');
     expect(response.status).toBe(200);
     expect((await response.json()).expense.payment_method).toBe('terminal');
@@ -602,6 +618,15 @@ describe('expense payment method route', () => {
     const bar = mockPatchSupabase(baseExpense);
     expect((await (await patch('playstation')).json()).code).toBe('PAYMENT_METHOD_DISABLED');
     expect(bar.rpc).not.toHaveBeenCalled();
+  });
+
+  it('keeps a Bar expense in cash, while a salary from bar money may move to Terminal (276)', async () => {
+    const bar = mockPatchSupabase(baseExpense);
+    expect((await (await patch('terminal')).json()).code).toBe('PAYMENT_METHOD_DISABLED');
+    expect(bar.rpc).not.toHaveBeenCalled();
+    const salary = mockPatchSupabase({ ...baseExpense, category: 'salary', salary_entry_id: 'salary-entry' } as typeof baseExpense);
+    expect((await patch('terminal')).status).toBe(200);
+    expect(salary.rpc).toHaveBeenCalledWith('update_salary_payment_method', expect.objectContaining({ p_payment_method: 'terminal' }));
   });
 
   it('never moves an expense into or out of dollars', async () => {
@@ -648,10 +673,10 @@ describe('expense payment method route', () => {
   });
 
   it('never edits a message outside the club group, nor after a refused write', async () => {
-    mockPatchSupabase({ ...baseExpense, telegram_chat_id: '-1009' });
+    mockPatchSupabase({ ...baseExpense, payment_source: 'game_club', telegram_chat_id: '-1009' });
     expect((await patch('terminal')).status).toBe(200);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    mockPatchSupabase(baseExpense, { message: 'Only a club owner can change an expense.', code: '42501' });
+    mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' }, { message: 'Only a club owner can change an expense.', code: '42501' });
     expect((await patch('terminal')).status).toBe(403);
     expect(mocks.editTelegramMessage).not.toHaveBeenCalled();
   });
@@ -687,7 +712,7 @@ describe('expense payment method route', () => {
     });
 
     it('changes the method and the date together, and skips unchanged values', async () => {
-      const both = mockPatchSupabase(baseExpense);
+      const both = mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' });
       expect((await patchBody({ date: '2026-10-20', paymentMethod: 'terminal' })).status).toBe(200);
       expect(both.rpc.mock.calls.map(([name]) => name)).toEqual(['update_expense_payment_method', 'update_expense_date']);
       const same = mockPatchSupabase(baseExpense);

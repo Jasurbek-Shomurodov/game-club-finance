@@ -1,5 +1,5 @@
 import { isNoteRequiredError } from '@/lib/entryNote';
-import { isTerminalOwnerOnlyError } from '@/lib/paymentMethods';
+import { isBarMoneyOnlyError, isTerminalOwnerOnlyError } from '@/lib/paymentMethods';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
 
 /**
@@ -12,6 +12,7 @@ export const EXPENSE_ERROR_CODES = [
   'NOTE_REQUIRED',
   'FORBIDDEN',
   'TERMINAL_OWNER_ONLY',
+  'BAR_MONEY_ONLY',
   'PAYMENT_METHOD_DISABLED',
   'CHECK_FAILED',
   'REQUEST_CONFLICT',
@@ -36,6 +37,7 @@ const ERRORS: Record<ExpenseErrorCode, { status: number; text: string }> = {
   NOTE_REQUIRED: { status: 400, text: 'The note must have at least 3 words' },
   FORBIDDEN: { status: 403, text: 'Forbidden' },
   TERMINAL_OWNER_ONLY: { status: 403, text: 'Only a club owner can spend Terminal money' },
+  BAR_MONEY_ONLY: { status: 409, text: 'Bar items are bought only with bar money, in cash' },
   PAYMENT_METHOD_DISABLED: { status: 400, text: 'Payment method is not enabled for this club' },
   CHECK_FAILED: { status: 400, text: 'The values were rejected' },
   REQUEST_CONFLICT: { status: 409, text: 'This request was already used for a different expense' },
@@ -74,6 +76,8 @@ export function expenseErrorCode(error: { code?: string | null; message?: string
   if (error.hint === 'INSUFFICIENT_BALANCE' || /insufficient payment method balance/i.test(message)) return 'INSUFFICIENT_BALANCE';
   // The 262 trigger: only an owner of the club spends Terminal money.
   if (isTerminalOwnerOnlyError(error)) return 'TERMINAL_OWNER_ONLY';
+  // The 276 trigger: Game Club money, or anything but cash, for the bar.
+  if (isBarMoneyOnlyError(error)) return 'BAR_MONEY_ONLY';
   if (error.code === '42501') return 'FORBIDDEN';
   if (error.code === '23514') return 'CHECK_FAILED';
   if (error.code === '23505') return 'REQUEST_CONFLICT';

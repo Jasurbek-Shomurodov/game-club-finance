@@ -32,12 +32,16 @@ export function isManualExpenseCategory(category: string): boolean {
  */
 const BAR_EXPENSE_CATEGORIES: readonly string[] = ['cleaning', 'food_drinks', 'hotdog'];
 
+/** Hot dog ingredients are bar items, so Game Club money never pays for them (owner, 2 Jan 2027; migration 276). */
+const BAR_ONLY_CATEGORIES: readonly string[] = ['hotdog'];
+
 /** Whether a manual expense of this category may be paid from this source. */
 export function isExpenseCategoryAllowedForSource(
   category: string,
   source: 'game_club' | 'bar' | 'reserve',
 ): boolean {
-  return source !== 'bar' || BAR_EXPENSE_CATEGORIES.includes(category);
+  if (source === 'bar') return BAR_EXPENSE_CATEGORIES.includes(category);
+  return source === 'reserve' || !BAR_ONLY_CATEGORIES.includes(category);
 }
 
 /** The manual categories offered when paying from this source. */

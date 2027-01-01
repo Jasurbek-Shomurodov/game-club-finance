@@ -126,14 +126,15 @@ describe('Terminal money in the expense form (REP-R101)', () => {
     await open(till, { role: 'admin', featureAccess: ['expenses', 'collection'], methods: all });
     expect([method().value, offered()]).toEqual(['cash', ['cash', 'card', 'playstation']]);
     expect(form.hints[METHOD]).toContain(messages.common.terminalOwnerOnly);
-    for (const [from, methods] of [['collected', ['cash', 'card', 'playstation']], ['bar', ['cash', 'card']]] as const) {
+    await act(async () => source().onChange('collected'));
+    expect(offered()).toEqual(['cash', 'card', 'playstation']);
+    expect(form.hints[METHOD]).toContain(messages.common.terminalOwnerOnly);
+    // Bar money is cash for everyone (276): Terminal is not missing there.
+    for (const from of ['bar', 'collected_bar']) {
       await act(async () => source().onChange(from));
-      expect(offered()).toEqual(methods);
-      expect(form.hints[METHOD]).toContain(messages.common.terminalOwnerOnly);
+      expect(offered()).toEqual(['cash']);
+      expect(form.hints[METHOD]).not.toContain(messages.common.terminalOwnerOnly);
     }
-    // Collected bar money is cash for everyone: Terminal is not missing there.
-    await act(async () => source().onChange('collected_bar'));
-    expect(form.hints[METHOD]).not.toContain(messages.common.terminalOwnerOnly);
   });
 
   it('never moves an admin to Terminal on its own, nor by a plan paid by Terminal', async () => {
@@ -142,6 +143,14 @@ describe('Terminal money in the expense form (REP-R101)', () => {
     await act(async () => (form.controls[messages.expenses.preset] as Control).onChange('plan'));
     expect((form.controls[messages.expenses.preset] as Control).value).toBe('plan');
     expect(method().value).toBe('cash');
+  });
+
+  it('pays from bar money in cash only for the owner too, also by a plan that says Terminal (REP-R102)', async () => {
+    await open(till, { methods: all, presets: [{ ...plan, category: 'hotdog', payment_source: 'bar' }] });
+    await act(async () => source().onChange('bar'));
+    expect([method().value, offered()]).toEqual(['cash', ['cash']]);
+    await act(async () => (form.controls[messages.expenses.preset] as Control).onChange('plan'));
+    expect([source().value, method().value, offered()]).toEqual(['bar', 'cash', ['cash']]);
   });
 
   it('is as it was for the owner', async () => {

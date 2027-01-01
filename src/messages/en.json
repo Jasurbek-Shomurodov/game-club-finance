@@ -2489,6 +2489,7 @@
       "system": "System"
     },
     "terminalOwnerOnly": "Only the owner can spend Terminal money.",
+    "barMoneyOnly": "Bar items are bought only with bar money, in cash.",
     "dayClosed": "The money for this day was collected, so the day is closed. No income or expense can be added, changed or deleted. Only an owner can reopen it in Reports.",
     "aboutSection": "About {title}",
     "entryNote": {

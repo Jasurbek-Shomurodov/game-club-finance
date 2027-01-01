@@ -14,12 +14,12 @@ export function normalizePaymentMethods(value: unknown): EntryPaymentMethod[] {
   return methods.length > 0 ? methods : [...PAYMENT_METHODS];
 }
 
-/** The club's enabled methods, plus PlayStation money and US dollars when Game Club money pays the expense. */
+/** How an expense entered by hand may be paid: bar money is cash only (276); Game Club money by the club's enabled methods, plus PlayStation money and US dollars. */
 export function expensePaymentMethods(
   enabled: readonly EntryPaymentMethod[],
   source: ExpensePaymentSource,
 ): ExpensePaymentMethod[] {
-  return source === 'game_club' ? [...enabled, 'playstation', 'usd'] : [...enabled];
+  return source === 'game_club' ? [...enabled, 'playstation', 'usd'] : enabled.filter((method) => method === 'cash');
 }
 
 /** The methods a member may spend: Terminal money is the owner's to spend (migration 262). An owner gets the same list back. */
@@ -30,6 +30,11 @@ export function spendablePaymentMethods<M extends string>(methods: readonly M[],
 /** Migration 262: someone who is not an owner of the club tried to spend Terminal money. */
 export function isTerminalOwnerOnlyError(error: { hint?: string | null } | null | undefined): boolean {
   return error?.hint === 'terminal_owner_only';
+}
+
+/** Migration 276: bar items were to be paid with Game Club money, or bar money by anything but cash. */
+export function isBarMoneyOnlyError(error: { hint?: string | null } | null | undefined): boolean {
+  return error?.hint === 'bar_money_only';
 }
 
 /** Expense amount in sums for dollars at a rate, as the 124 constraint stores it. */

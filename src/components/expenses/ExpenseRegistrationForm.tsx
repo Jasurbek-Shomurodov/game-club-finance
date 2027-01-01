@@ -264,6 +264,7 @@ export default function ExpenseRegistrationForm({
     // The bar till: say how its sales get into it (255).
     if (code === 'INSUFFICIENT_BALANCE' && form.payment_source === 'bar') return t(barTillShortKey(canPayFromCollected));
     if (code === 'TERMINAL_OWNER_ONLY') return tc('terminalOwnerOnly');
+    if (code === 'BAR_MONEY_ONLY') return tc('barMoneyOnly');
     const key = code ? EXPENSE_ERROR_KEYS[code] : undefined;
     return key ? t(`errors.${key}`) : t('saveError');
   }
@@ -358,6 +359,7 @@ export default function ExpenseRegistrationForm({
           : preset.payment_source,
         // The plan's usual method is a default the person can still change.
         ...(preset.payment_method && spendableMethods.includes(preset.payment_method)
+          && (preset.payment_source !== 'bar' || preset.payment_method === 'cash')
           ? { payment_method: preset.payment_method }
           : {}),
       }
@@ -518,7 +520,7 @@ export default function ExpenseRegistrationForm({
     : form.payment_source === 'game_club' ? t('balancesHelp')
     : form.payment_source === 'bar' ? t('barTillHint') : undefined;
   // Says why Terminal is missing, where the source would offer it to the owner.
-  const terminalHint = spendableMethods.length < enabledPaymentMethods.length && !onReserve && form.payment_source !== 'collected_bar'
+  const terminalHint = spendableMethods.length < enabledPaymentMethods.length && !onReserve && categorySource(form.payment_source) !== 'bar'
     ? tc('terminalOwnerOnly') : undefined;
 
   const submitDisabled = enabledPaymentMethods.length === 0 || dayClosed || overBalance || dollarCostUnknown || !form.category;

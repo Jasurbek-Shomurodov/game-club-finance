@@ -164,7 +164,7 @@ describe('payment methods outside the club subset', () => {
 
   it('offers only the enabled methods for a Bar expense and adds PlayStation and dollars for Game Club', () => {
     expect(expensePaymentMethods(['terminal', 'card'], 'game_club')).toEqual(['terminal', 'card', 'playstation', 'usd']);
-    expect(expensePaymentMethods(['terminal', 'card'], 'bar')).toEqual(['terminal', 'card']);
+    expect(expensePaymentMethods(['terminal', 'cash', 'card'], 'bar')).toEqual(['cash']);
     const enabled = ['cash'] as const;
     expect(expensePaymentMethods(enabled, 'bar')).not.toBe(enabled);
   });

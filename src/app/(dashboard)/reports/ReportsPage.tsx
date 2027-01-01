@@ -1035,6 +1035,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           ? t('salaryPaymentMethodProtected')
           : result?.code === 'DAY_COLLECTED'
             ? tc('dayClosed')
+            : result?.code === 'BAR_MONEY_ONLY'
+            ? tc('barMoneyOnly')
             : result?.code === 'INSUFFICIENT_BALANCE'
             ? tex(activity.paymentSource === 'bar' ? 'barTillInsufficient' : 'errors.insufficientBalance')
             : response.status === 401 || response.status === 403
@@ -1223,7 +1225,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
    */
   function categoryOptions(activity: MoneyReportActivity): string[] {
     const current = activity.category;
-    const categories = manualExpenseCategoriesFor(activity.paymentSource ?? 'game_club');
+    // The owner reserve and its dollars are neither side's money.
+    const reservePaid = activity.paidFromReserve === true || activity.paymentMethod === 'usd';
+    const categories = manualExpenseCategoriesFor(reservePaid ? 'reserve' : activity.paymentSource ?? 'game_club');
     return current && !categories.includes(current) ? [current, ...categories] : categories;
   }
 
@@ -1243,8 +1247,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     const current = activity.paymentMethod;
     // Dollars are converted at their own rate when spent, so no expense moves into them later.
     // A salary entry records only cash, terminal or card.
-    const methods: string[] = expensePaymentMethods(enabledPaymentMethods, activity.paymentSource === 'bar' ? 'bar' : 'game_club')
-      .filter((method) => method !== 'usd' && (activity.category !== 'salary' || method !== 'playstation'));
+    // A bar expense is paid in cash (276), a salary from bar money by any of them.
+    const methods: string[] = activity.category === 'salary' ? [...enabledPaymentMethods]
+      : expensePaymentMethods(enabledPaymentMethods, activity.paymentSource === 'bar' ? 'bar' : 'game_club').filter((method) => method !== 'usd');
     return current && !methods.includes(current) ? [current, ...methods] : methods;
   }
 

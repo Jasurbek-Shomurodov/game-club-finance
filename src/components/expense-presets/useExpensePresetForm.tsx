@@ -195,7 +195,8 @@ export function useExpensePresetForm({ clubId, presets, enabled, onSaved }: {
               onChange={(source) => setForm({
                 ...form,
                 payment_source: source,
-                // Bar money pays only for cleaning and food/drinks.
+                // Bar money is cash (276), and pays only for cleaning, food/drinks and hot dogs, which Game Club money never pays for.
+                payment_method: source === 'bar' && form.payment_method !== 'cash' ? '' : form.payment_method,
                 category: isExpenseCategoryAllowedForSource(form.category, source) ? form.category : '',
               })}
               options={SOURCES.map((source) => ({ value: source, label: tExpenses(`paymentSources.${source}`) }))}
@@ -211,7 +212,8 @@ export function useExpensePresetForm({ clubId, presets, enabled, onSaved }: {
                 { value: '' as const, label: t('paymentMethodAny') },
                 // A method the club has since switched off stays visible while the plan still uses it.
                 ...PAYMENT_METHODS
-                  .filter((method) => enabledPaymentMethods.includes(method) || method === form.saved_payment_method)
+                  .filter((method) => (enabledPaymentMethods.includes(method) && (form.payment_source !== 'bar' || method === 'cash'))
+                    || method === form.saved_payment_method)
                   .map((method) => ({ value: method, label: tc(`paymentMethods.${method}`), icon: paymentMethodIcon(method) })),
               ]}
             />

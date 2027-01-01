@@ -2489,6 +2489,7 @@
       "system": "Tizimdagidek"
     },
     "terminalOwnerOnly": "Terminal pulini faqat klub egasi sarflashi mumkin.",
+    "barMoneyOnly": "Bar mahsulotlari faqat bar puliga, naqd pulda olinadi.",
     "dayClosed": "Bu kunning puli olindi, kun yopilgan. Daromad yoki xarajat qo‘shib, o‘zgartirib yoki o‘chirib bo‘lmaydi. Kunni faqat egasi Hisobotlarda qayta ochishi mumkin.",
     "aboutSection": "Batafsil: {title}",
     "entryNote": {
