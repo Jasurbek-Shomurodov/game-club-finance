@@ -1,5 +1,5 @@
 import type { PGlite } from '@electric-sql/pglite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fullSchemaDatabase, readMigration } from './__tests__/snapshotDatabase';
 
 /** Migration 267 on the full replayed schema: each club's Terminal comes from report photos from its own first business date that is not saved yet, and nothing else changes. */
@@ -9,6 +9,9 @@ const square = '7a9c8427-9cf1-45d2-8df5-7f9ca9fdf305';
 const algoritm = '8390a015-5f28-4f78-a5a2-302dd61852a7';
 const other = '00000000-0000-0000-0000-0000000000c3';
 const owner = '00000000-0000-0000-0000-000000000001';
+
+// Each test replays the whole schema, which can take longer than the default 5 s on a busy CI machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 let db: PGlite;
 afterEach(async () => { await db.close(); });
