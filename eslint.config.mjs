@@ -61,6 +61,28 @@ const BAR_PRIMITIVES_PATTERN = {
   message: 'Bar figures come from buildBarSummary (src/lib/calculations/barSummary.ts), not the primitives in barMoney.ts.',
 };
 
+// Figure formulas belong to use cases (guard R3).
+const FIGURE_FUNCTIONS_PATTERN = {
+  regex: '(^|/)calculations/',
+  importNamePattern: `^(${FIGURE_FUNCTIONS.join('|')}|calculateInventoryValue\\w*)$`,
+  message:
+    'Figure formulas are called by use cases (src/lib/usecases): read the figure through its use case or hook instead.',
+};
+
+// A bar day is read and built by usecases/barDay.ts and saved by barDaySave.ts (guard R6,
+// docs/plans/bar-day-use-case.md); pages and components never take its steps themselves.
+const BAR_DAY_PATTERN = {
+  regex: '(^|/)(closingStock|closingStockRecipes|closingStockQueries|barDayView)$',
+  importNamePattern:
+    '^(loadClosingStockDay|buildEditableClosingStockRows|buildClosingDayRecipes|buildSavedBarDayRows|buildBarDay|savedCountFingerprints|calculatePurchaseCostsByProduct|applyClosingStockDraft|closingStockRowsToSave|validateClosingStockRows|fetchSavedCountValues|staleClosingStockProductIds|buildClosingStockUpserts)$',
+  message:
+    'A bar day comes from loadBarDay or loadWriteOffRows (src/lib/usecases/barDay.ts) and is saved with planBarDaySave and saveBarDay (src/lib/barDaySave.ts).',
+};
+const BAR_DAY_SAVE_RULE = {
+  selector: "CallExpression[callee.property.name='rpc'][arguments.0.value='save_closing_stock_counts']",
+  message: 'Save a bar day with saveBarDay (src/lib/barDaySave.ts).',
+};
+
 export default defineConfig([
   ...nextVitals,
   ...nextTypescript,
@@ -92,6 +114,13 @@ export default defineConfig([
       'src/lib/googleBusiness/server.ts',
     ],
     rules: {
+      'no-restricted-syntax': ['error', TEXT_ENTRY_RULE, ...DATABASE_READ_RULES, BAR_DAY_SAVE_RULE],
+    },
+  },
+  {
+    // The one place that saves a bar day.
+    files: ['src/lib/barDaySave.ts'],
+    rules: {
       'no-restricted-syntax': ['error', TEXT_ENTRY_RULE, ...DATABASE_READ_RULES],
     },
   },
@@ -105,10 +134,10 @@ export default defineConfig([
     },
   },
   {
-    // The two files the figure rule below leaves out still never take a bar primitive.
+    // The two files the figure rule below leaves out still never take a bar primitive or a step of the bar day.
     files: ['src/app/(dashboard)/daily-cash/DailyCashPage.tsx', 'src/app/(dashboard)/test-checklist/TestChecklistPage.tsx'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [BAR_PRIMITIVES_PATTERN] }],
+      'no-restricted-imports': ['error', { patterns: [BAR_PRIMITIVES_PATTERN, BAR_DAY_PATTERN] }],
     },
   },
   {
@@ -124,20 +153,19 @@ export default defineConfig([
       'src/app/(dashboard)/test-checklist/TestChecklistPage.tsx',
     ],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: '(^|/)calculations/',
-              importNamePattern: `^(${FIGURE_FUNCTIONS.join('|')}|calculateInventoryValue\\w*)$`,
-              message:
-                'Figure formulas are called by use cases (src/lib/usecases): read the figure through its use case or hook instead.',
-            },
-            BAR_PRIMITIVES_PATTERN,
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [FIGURE_FUNCTIONS_PATTERN, BAR_PRIMITIVES_PATTERN] }],
+    },
+  },
+  {
+    // The same in pages and components, which also never take a step of the bar day. The guard checks every other file.
+    files: ['src/app/**/*.ts', 'src/app/**/*.tsx', 'src/components/**/*.ts', 'src/components/**/*.tsx'],
+    ignores: [
+      ...TESTS,
+      'src/app/(dashboard)/daily-cash/DailyCashPage.tsx',
+      'src/app/(dashboard)/test-checklist/TestChecklistPage.tsx',
+    ],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [FIGURE_FUNCTIONS_PATTERN, BAR_PRIMITIVES_PATTERN, BAR_DAY_PATTERN] }],
     },
   },
   {

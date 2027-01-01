@@ -241,6 +241,7 @@ file imports anything from a `__tests__` folder):
 | R3 | a figure function (`calculateSalaries`, `calculateDashboardTotals`, `calculateFinancialReportTotals`, `buildClubMoney`, `buildMoneyReport`, `buildPeriodMoneyReport`, `buildDailyReport`, `buildMonthlyReport`, `reserveBalances`, `reserveHoldingsOn`, `collectedHeldNow`, `collectedOutOfTillOn`, `calculateAvailableMoneyByMonth`, `debtsOpenAsOf`, `debtsStillOwed`, `calculateOutstandingDebtsAsOf`, `buildInventoryValue`, `lowStockAlertCount`, `buildOwnerProfitBalances`, `buildMoneyWhereabouts`, `calculateInventoryValue*`) is imported outside `src/lib/usecases` and `src/lib/calculations` |
 | R4 | a file in `src/lib/usecases` or `src/lib/repositories` imports a Supabase client factory (no allowance) |
 | R5 | a bar primitive (`calculateBarMoney`, `calculateBarMoneyLeft`, `sumBarSales`, `sumStockPurchaseCost`) is imported anywhere but `src/lib/calculations/barSummary.ts` (no allowance) |
+| R6 | a step of reading, building or saving a bar day (`loadClosingStockDay`, `buildEditableClosingStockRows`, `buildClosingDayRecipes`, `buildSavedBarDayRows`, `buildBarDay`, `savedCountFingerprints`, `calculatePurchaseCostsByProduct`, `applyClosingStockDraft`, `closingStockRowsToSave`, `validateClosingStockRows`, `fetchSavedCountValues`, `staleClosingStockProductIds`, `buildClosingStockUpserts`) is imported outside the files of the bar day, or any file but `src/lib/barDaySave.ts` calls `save_closing_stock_counts` (no allowance) |
 
 Slice 9 closed the ratchet. Writes stay where they are: `R1_WRITES` lists
 each page's or module's own saves (inserts, updates, upserts, deletes and
@@ -270,7 +271,8 @@ guard's exceptions: a `.from(...).select(...)` chain or a read RPC
 (`get_*`, `count_*`, `list_*`, `current_*`) outside the repository layer
 (`no-restricted-syntax`), an import of an R3 figure function from a
 `calculations/` module outside the use cases and formulas, and an import of
-an R5 bar primitive anywhere but `barSummary.ts` (`no-restricted-imports`). The guard stays the full check (it also sees
+an R5 bar primitive anywhere but `barSummary.ts` (`no-restricted-imports`); in pages and
+components also an R6 step of the bar day, and its save anywhere but `barDaySave.ts`. The guard stays the full check (it also sees
 reads the lint selectors cannot, such as a query built over several
 statements).
 
@@ -574,9 +576,26 @@ Purchase's `loadPurchasePage`, `loadPurchaseSpendingRows`,
 `loadPurchaseFilterProducts`. The closing sheet, the opening balances and the
 catalog lists keep their readers in `src/lib/supabase`
 (`closingStockQueries.ts`, `stockOpeningBalances.ts`, `products.ts`,
-`commandSearch.ts`). No write moved: `save_closing_stock_counts`,
-`record_stock_write_off`, `record_stock_purchase`, `delete_stock_purchase` and
-the product edits stay where they are.
+`commandSearch.ts`). No write moved here: `record_stock_write_off`,
+`record_stock_purchase`, `delete_stock_purchase` and the product edits stay
+where they are; `save_closing_stock_counts` is called by `barDaySave.ts` (below).
+
+**The bar day.** `src/lib/usecases/barDay.ts` is the one way to one date's
+stock sheet (`docs/plans/bar-day-use-case.md`): `loadBarDay` (Closing Stock)
+gives the rows as saved and as the sheet shows them with the tech cards applied,
+the cards, the saved counts' fingerprints, promotions, purchase costs, who was
+charged and the day's totals; `loadWriteOffRows` (Write-offs) the saved rows a
+count or a write-off may be recorded for. Both read through
+`supabase/closingStockQueries.ts` and build with
+`src/lib/calculations/barDayView.ts` (`buildBarDay`, `barDayTotals`,
+`writeOffRowsOf`). What is typed in the browser is not the day's: the page puts
+a draft on it with `applyBarDayDraft` and works the cards out again after an
+edit with `deriveRecipeRows`. `src/lib/barDaySave.ts` saves it in two steps, so
+the page can ask in between: `planBarDaySave` (which rows, validation, whether
+nothing was sold) and `saveBarDay` (a fresh read of the saved counts, then
+`save_closing_stock_counts`), each with a typed result and no words.
+`useClosingSheet` beside the page holds the sheet's state and turns the results
+into messages.
 
 **Telegram report and owner money bot.** Nothing in `src/lib/telegram` reads a
 table or calls a read RPC itself any more. The daily report's reads are

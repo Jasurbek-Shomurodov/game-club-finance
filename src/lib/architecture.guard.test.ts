@@ -16,8 +16,10 @@ import { describe, expect, it } from 'vitest';
  * or a new file that breaks it, fails; a file that breaks it less often fails
  * too until its allowance is lowered (or removed at zero). R5 has no
  * allowance: the bar's primitives are imported only by the one bar function,
- * calculations/barSummary.ts. The ESLint rules in eslint.config.mjs flag the
- * same reads, figure imports and bar primitives in the editor.
+ * calculations/barSummary.ts. R6 has none either: a bar day is read, built and
+ * saved only through usecases/barDay.ts and barDaySave.ts. The ESLint rules in
+ * eslint.config.mjs flag the same reads, figure imports, bar primitives and
+ * steps of the bar day in the editor.
  */
 const SRC = join(__dirname, '..');
 
@@ -131,8 +133,6 @@ function isWrite(call: string): boolean {
  * allowance except the few kept below.
  */
 const R1_WRITES: Record<string, string[]> = {
-  // save_closing_stock_counts (the day's count, CLS); a write-off from the sheet is saved by lib/stockWriteOffs.ts.
-  'app/(dashboard)/closing-stock/ClosingStockPage.tsx': ['rpc save_closing_stock_counts'],
   // The new day's insert (CASH-R26); the day's entry is read through repositories/dailyCash.ts.
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': ['daily_cash_entries.insert'],
   // A new debt and a debt payment (DEBT-R07, DEBT-R08); every read goes through usecases/debts.ts.
@@ -161,6 +161,8 @@ const R1_WRITES: Record<string, string[]> = {
   'app/(dashboard)/team/useTeamMembers.ts': ['club_memberships.insert', 'club_memberships.update', 'club_memberships.delete', 'club_memberships.update'],
   // An expense plan's edit and insert; its terms lock is read through supabase/expensePresets.ts.
   'components/expense-presets/useExpensePresetForm.tsx': ['expense_presets.update', 'expense_presets.insert'],
+  // save_closing_stock_counts (the day's count, CLS-R30); a count or write-off of one product is saved by lib/stockWriteOffs.ts.
+  'lib/barDaySave.ts': ['rpc save_closing_stock_counts'],
   // collect_day_money for a closed day; the till and the closed days are read through the repositories.
   'lib/closedDayCollect.ts': ['rpc collect_day_money'],
   // The review digest's completion, resend and release marks.
@@ -331,6 +333,25 @@ function countBarPrimitiveImports(text: string): number {
     .reduce((sum, entry) => sum + entry.names.filter((name) => BAR_PRIMITIVES.has(name)).length, 0);
 }
 
+// R6: a bar day's rows are built, and what a save sends is worked out, in one place (docs/plans/bar-day-use-case.md).
+// Pages take the day from loadBarDay or loadWriteOffRows and save it with planBarDaySave and saveBarDay. No allowance.
+const BAR_DAY_STEPS = new Set([
+  'loadClosingStockDay', 'buildEditableClosingStockRows', 'buildClosingDayRecipes', 'buildSavedBarDayRows', 'buildBarDay',
+  'savedCountFingerprints', 'calculatePurchaseCostsByProduct', 'applyClosingStockDraft',
+  'closingStockRowsToSave', 'validateClosingStockRows', 'fetchSavedCountValues', 'staleClosingStockProductIds', 'buildClosingStockUpserts',
+]);
+const R6_HOMES = [
+  'lib/closingStock.ts', 'lib/closingStockRecipes.ts', 'lib/supabase/closingStockQueries.ts',
+  'lib/calculations/barDayView.ts', 'lib/usecases/barDay.ts', 'lib/barDaySave.ts',
+];
+
+/** Steps of the bar day a file imports (or re-exports) by name. */
+function countBarDayStepImports(text: string): number {
+  return importsOf(text)
+    .filter((entry) => !entry.typeOnly)
+    .reduce((sum, entry) => sum + entry.names.filter((name) => BAR_DAY_STEPS.has(name)).length, 0);
+}
+
 // R4: use cases and repositories take the client as an argument; they never build one. No allowance.
 const R4_SCOPE = ['lib/usecases/', 'lib/repositories/'];
 
@@ -386,6 +407,12 @@ const RULES = [
     counts: countsOver({ exempt: R5_HOME }, countBarPrimitiveImports),
     allowed: {} as Record<string, number>,
   },
+  {
+    id: 'R6',
+    what: 'a step of building or saving a bar day imported outside usecases/barDay.ts and barDaySave.ts',
+    counts: countsOver({ exempt: R6_HOMES }, countBarDayStepImports),
+    allowed: {} as Record<string, number>,
+  },
 ];
 
 /** Imports of a test-only helper (a path through a `__tests__` folder), which the scan above skips. */
@@ -429,6 +456,11 @@ describe('repositories and use cases', () => {
       expect(ratchet(rule.counts, rule.allowed).stale).toEqual([]);
     });
   }
+
+  it('R6: only barDaySave.ts calls save_closing_stock_counts, API routes and repositories included', () => {
+    const callers = FILES.filter(({ text }) => databaseCalls(text).includes('rpc save_closing_stock_counts')).map(({ file }) => file);
+    expect(callers).toEqual(['lib/barDaySave.ts']);
+  });
 
   it('R4: use cases and repositories never import a Supabase client factory', () => {
     const offenders = FILES
@@ -498,6 +530,21 @@ describe('architecture guard matchers', () => {
       "import type { calculateBarMoney } from './barMoney';",
     ].join('\n');
     expect(countBarPrimitiveImports(text)).toBe(2);
+  });
+
+  it('R6 counts the steps of the bar day a file imports, not types or what a sheet does after an edit', () => {
+    const text = [
+      'import {',
+      '  buildEditableClosingStockRows,',
+      '  buildClosingStockUpserts as upserts,',
+      '  type ClosingStockRowData,',
+      '  withClosingStock,',
+      "} from '@/lib/closingStock';",
+      "import { deriveRecipeRows } from '@/lib/closingStockRecipes';",
+      "import type { loadClosingStockDay } from '@/lib/supabase/closingStockQueries';",
+      "import { loadBarDay } from '@/lib/usecases/barDay';",
+    ].join('\n');
+    expect(countBarDayStepImports(text)).toBe(2);
   });
 
   it('the ratchet fails a rise, a new offender and an allowance left higher than the tree', () => {

@@ -407,7 +407,7 @@ never change; it refuses the change (23514, hint `later_stock_below_zero`,
 detail `{"date", "product_id"}`) when a later closing would go below 0. Write-offs
 go through the same save, so a past write-off follows the same rule. The chain runs for every product in the payload, so
 a past date that already has saved counts sends only the rows that differ from
-the loaded snapshot (`changedClosingStockRows`); with no difference nothing is
+the loaded snapshot (`planBarDaySave`, `changedClosingStockRows`); with no difference nothing is
 saved. A past date with no saved counts is saved whole, because that page lists
 only saved rows afterwards.
 
@@ -421,7 +421,11 @@ closing, leaves live stock alone. This writes `products` only, never saved count
 
 - `src/app/(dashboard)/products/page.tsx`: product catalog and soft deletion.
 - `src/app/(dashboard)/stock-purchase/StockPurchasePage.tsx`: purchase UI/RPCs.
-- `src/app/(dashboard)/closing-stock/ClosingStockPage.tsx`: closing workflow.
+- `src/app/(dashboard)/closing-stock/`: closing workflow. `ClosingStockPage.tsx` lays it out,
+  `useClosingSheet.ts` holds the sheet, `useSheetWriteOff.ts` saves the write-off dialog's record.
+- `src/lib/usecases/barDay.ts`, `src/lib/calculations/barDayView.ts`: the day's sheet, read and built
+  once for Closing Stock and Write-offs.
+- `src/lib/barDaySave.ts`: the day's save, the only caller of `save_closing_stock_counts`.
 - `src/lib/closingStock.ts`: editable rows, drafts, validation and save payloads.
 - `src/lib/closingStockKept.ts`: counts typed and not saved, kept in the browser and offered back.
 - `src/lib/supabase/stockOpeningBalances.ts`: opening read RPC and paginated fallback.

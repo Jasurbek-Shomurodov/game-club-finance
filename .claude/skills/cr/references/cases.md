@@ -95,7 +95,7 @@ run; `Fixed YYYY-MM-DD` plus the guarding test closes it.
 | ID | Sev | Case | Check | Expect |
 |---|---|---|---|---|
 | RPC-001 | S0 | Inventory purchases use the atomic RPC | Read `src/app/(dashboard)/stock-purchase` and `src/lib/supabase/*stock*` | One `.rpc(` call per purchase; no insert-then-update pair from the browser |
-| RPC-002 | S0 | Closing stock uses the atomic RPC | Read `src/app/(dashboard)/closing-stock` and `closingStockQueries.ts` | Counts are saved through the RPC; saved snapshots are never recomputed from later purchase edits |
+| RPC-002 | S0 | Closing stock uses the atomic RPC | Read `src/lib/barDaySave.ts`, `src/lib/usecases/barDay.ts` and `closingStockQueries.ts` | Counts are saved through the RPC; saved snapshots are never recomputed from later purchase edits |
 | RPC-003 | S0 | Club creation and owner withdrawals use their RPCs | `grep -rn "\.rpc('" src \| grep -i "club\|withdraw\|owner"` | Both flows call the established RPC; no multi-table browser writes |
 | RPC-004 | S0 | Debts and payments are append-only | `grep -rn "\.update(\|\.delete(" src \| grep -i debt` | No update or delete on `debts` or debt payments from the app; a payment insert updates the parent in the database |
 | RPC-005 | S0 | Retired tables have no live writers | `grep -rn "income_transactions\|expense_transactions\|cash_movements" src scripts` | Only reads for history; no `.insert`, `.update` or `.delete` |
@@ -103,7 +103,7 @@ run; `Fixed YYYY-MM-DD` plus the guarding test closes it.
 | RPC-007 | S1 | RPCs share the sibling shapes and hardening | `grep -n "security definer\|search_path" migrations/*.sql` | New RPCs take `p_club_id`, set `search_path`, and check membership like the existing ones |
 | RPC-008 | S1 | Append-only inserts are idempotent on retry | Read every browser insert into new_debts, debt_payments | A client id reused across retries; 23505 on it counts as saved. Found: DebtsPage [cr 2026-10-21]. Fixed 2026-10-21 (DebtsPage `??= crypto.randomUUID()`) |
 | RPC-009 | S1 | Stock purchases are idempotent on retry | Read `record_stock_purchase` and its caller | A client request id makes a repeated call return the first result. Found: no key, so a lost response then Save doubles the purchase and stock [cr 2026-11-02]. Fixed 2026-11-02: migration 119, `stockSyncAndPurchaseRequestMigration.test.ts`, `stockPurchases.test.ts` |
-| RPC-010 | S1 | A historical closing save touches only the edited products | Read the payload in `ClosingStockPage.tsx` against the forward chain in `save_closing_stock_counts` | Unedited products are left out, so their later snapshots are not recomputed (invariant 6). Found: every editable row is sent [cr 2026-11-02]. Fixed 2026-11-02: `changedClosingStockRows`, `closingStock.test.ts` |
+| RPC-010 | S1 | A historical closing save touches only the edited products | Read `planBarDaySave` in `src/lib/barDaySave.ts` against the forward chain in `save_closing_stock_counts` | Unedited products are left out, so their later snapshots are not recomputed (invariant 6). Found: every editable row is sent [cr 2026-11-02]. Fixed 2026-11-02: `changedClosingStockRows`, `closingStock.test.ts` |
 | RPC-011 | S1 | `products.current_stock` follows the latest count | Read `update_stock_on_closing_count` and `save_closing_stock_counts` | Correcting the latest count on a past date updates `current_stock`. Found: the trigger fires only for the business date [cr 2026-11-02]. Fixed 2026-11-02: migration 118, `stockSyncAndPurchaseRequestMigration.test.ts` |
 
 ## MIG — migrations and schema

@@ -27,12 +27,8 @@ import {
 } from '@/components/PresentationFoundation';
 import { createClient } from '@/lib/supabase/client';
 import { announceActivity } from '@/lib/activityNotices';
-import { loadClosingStockDay } from '@/lib/supabase/closingStockQueries';
-import {
-  buildEditableClosingStockRows,
-  isReadOnlyClosingStockProduct,
-  type ClosingStockRowData,
-} from '@/lib/closingStock';
+import type { ClosingStockRowData } from '@/lib/closingStock';
+import { loadWriteOffRows } from '@/lib/usecases/barDay';
 import {
   applyStockWriteOff,
   countTakesNoSales,
@@ -98,16 +94,7 @@ export default function WriteOffsPage() {
 
   const load = useCallback(async () => {
     if (!selectedClubId) return EMPTY_ROWS;
-    const { data: day } = await loadClosingStockDay(createClient(), {
-      clubId: selectedClubId,
-      date: today,
-      today,
-      isOwner,
-      unknownProductName: tcsRef.current('unknownProduct'),
-    });
-    if (!day) throw new Error('Write-off day failed to load');
-    return buildEditableClosingStockRows(day)
-      .filter((row) => row.product.tracks_inventory !== false && !isReadOnlyClosingStockProduct(row.product));
+    return loadWriteOffRows(createClient(), selectedClubId, { today, isOwner, unknownProductName: tcsRef.current('unknownProduct') });
   }, [isOwner, selectedClubId, tcsRef, today]);
   const query = useClubQuery(selectedClubId ? load : null, EMPTY_ROWS);
   const rows = query.data;

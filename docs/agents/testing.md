@@ -112,7 +112,7 @@ its catalog case is tagged `[e2e]` in `.claude/skills/qa/references/cases.md`.
 | Change | Minimum focused coverage | Full checks? |
 |---|---|---|
 | Pure calculation | Matching calculation test | Yes for financial formulas |
-| Closing stock/import | `stock.test.ts`, `closingStock.test.ts` | Yes |
+| Closing stock/import | `stock.test.ts`, `closingStock.test.ts`, `barDayView.test.ts`, `barDaySave.test.ts`, `ClosingStockPage.test.tsx` | Yes |
 | Product purchase/write | `productWrites.test.ts`, stock tests | Yes |
 | Dashboard range/totals | dashboard calculation/snapshot tests | Yes |
 | Debt validation | debt and validation tests | Yes |
