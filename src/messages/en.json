@@ -1221,6 +1221,14 @@
       "cards": "Cards",
       "table": "Table"
     },
+    "keptCounts": {
+      "title": "{count, plural, one {# product has a count that was typed but not saved} other {# products have counts that were typed but not saved}}",
+      "body": "Typed on this device: {time}. Restore puts them back on the sheet; they are recorded only when you save.",
+      "restore": "Restore",
+      "discard": "Discard",
+      "answerFirst": "First choose Restore or Discard for the counts typed last time, then try again. Nothing has been saved yet.",
+      "notRestored": "Not restored: {products}. Their opening stock, deliveries or saved count changed since, or they can no longer be counted. Count them again and enter them if needed."
+    },
     "sectionFailed": {
       "part": "This part could not be shown. The rest of the page works.",
       "cards": "The picture cards could not be shown, so this is the table. Anything you entered is kept.",
@@ -2392,7 +2400,7 @@
     "uncategorized": "Uncategorized",
     "productCount": "{count, plural, one {# product} other {# products}}",
     "pageErrorTitle": "Something went wrong",
-    "pageErrorDescription": "This page could not be displayed. Your data is safe; try again.",
+    "pageErrorDescription": "This page could not be displayed. What was already saved is safe; try again.",
     "notFoundTitle": "Page not found",
     "notFoundDescription": "The page you opened does not exist or was moved.",
     "backToDashboard": "Back to dashboard",

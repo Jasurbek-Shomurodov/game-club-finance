@@ -64,7 +64,7 @@ import { dayRange, financialAnalysisHref, moneyDetailsHref, productsHref, purcha
 import { canAccessPath } from '@/lib/permissions';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
-import { formatCurrency, formatDateOnly, formatNumber, formatUnitCurrency } from '@/lib/formatters';
+import { formatCurrency, formatDateOnly, formatDateTime, formatNumber, formatUnitCurrency } from '@/lib/formatters';
 import { summarizeStockRow, summarizeStockRows, sumStockUnitsLeft } from '@/lib/calculations/stock';
 import { DEFAULT_CLOSING_STOCK_VIEW, readClosingStockView, saveClosingStockView, type ClosingStockView } from '@/lib/closingStockView';
 import { deriveRecipeRows, unitsLeftToMake, type ClosingDayRecipes } from '@/lib/closingStockRecipes';
@@ -101,8 +101,21 @@ import {
   type ClosingStockRowData,
   type BulkStockOrderItem,
   type BulkStockOrderSummary,
-  type StorageLike,
 } from '@/lib/closingStock';
+import {
+  clearKeptCounts,
+  keptEditsOf,
+  keptEditsToOffer,
+  oldestTypedAt,
+  readKeptCounts,
+  removeOldKeptCounts,
+  restoreKeptEdits,
+  writeKeptCounts,
+  type ClosingStockDayKey,
+  type ClosingStockKeptEdit,
+  type KeptCountsEntry,
+  type ListableStorage,
+} from '@/lib/closingStockKept';
 import { applyStockWriteOff, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, saveStockAdjustment, shouldNotifyStockAdjustment, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry, type StockWriteOffInput } from '@/lib/stockWriteOffs';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
@@ -133,14 +146,10 @@ function parseNum(value: string | undefined): number {
   return normalizeStockCount(value);
 }
 
-function getBrowserStorage(): StorageLike | null {
-  return typeof window === 'undefined' ? null : window.localStorage;
-}
-
-/** Storage for the view choice: a browser that refuses access simply keeps the default view. */
-function getViewStorage(): StorageLike | null {
+/** Null where a browser refuses access: the page works without the view choice, drafts and kept counts. */
+function getBrowserStorage(): ListableStorage | null {
   try {
-    return getBrowserStorage();
+    return typeof window === 'undefined' ? null : window.localStorage;
   } catch {
     return null;
   }
@@ -208,6 +217,8 @@ function rowStockValue(row: RowData): number {
 
 /** One loaded day: the editable rows plus what the page shows around them. */
 interface ClosingStockDayData {
+  /** The club and date the rows belong to, whatever is picked by now; null before a day has loaded. */
+  key: ClosingStockDayKey | null;
   rows: RowData[];
   /** The same day with each ingredient's stock as saved, not worked out again by today's tech cards: what a count is compared with. */
   savedRows: RowData[];
@@ -226,7 +237,7 @@ interface ClosingStockDayData {
   recipes: ClosingDayRecipes | null;
 }
 
-const EMPTY_DAY: ClosingStockDayData = { rows: [], savedRows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null, recipes: null };
+const EMPTY_DAY: ClosingStockDayData = { key: null, rows: [], savedRows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null, recipes: null };
 
 /** `null` date means "follow the club's current business day". */
 interface DateSelection {
@@ -264,7 +275,7 @@ export default function ClosingStockPage() {
   // mount, so the server's markup and the first client render agree.
   const [view, setView] = useState<ClosingStockView>(DEFAULT_CLOSING_STOCK_VIEW);
   useEffect(() => {
-    setView(readClosingStockView(getViewStorage()));
+    setView(readClosingStockView(getBrowserStorage()));
   }, []);
   // The cards failed: the table takes their place until Cards is picked again or the page is left (CLS-R73).
   // The saved choice stays as it is.
@@ -281,7 +292,7 @@ export default function ClosingStockPage() {
     }
     setCardsFailed(false);
     setView(next);
-    saveClosingStockView(getViewStorage(), next);
+    saveClosingStockView(getBrowserStorage(), next);
   }, []);
   const [saving, setSaving] = useState(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
@@ -297,6 +308,19 @@ export default function ClosingStockPage() {
   // Set by Reload after a refused save: the edits to put back on the reloaded sheet.
   const pendingEdits = useRef<{ clubId: string | null; date: string; edited: RowData[]; loaded: RowData[]; staleIds: string[] } | null>(null);
   const [invalidProductId, setInvalidProductId] = useState<string | null>(null);
+  // Counts typed before a crash or a reload, offered back: only those of products not edited since (CLS-R75).
+  // `answerFirst`: something was to be saved meanwhile, so the page asks for an answer.
+  const [keptOffer, setKeptOffer] = useState<{ edits: ClosingStockKeptEdit[]; answerFirst?: boolean } | null>(null);
+  const keptOfferRef = useRef<HTMLDivElement>(null);
+  /** The offer as it was made, until it is answered: what stays kept when only this time's typing is discarded. */
+  const offerAsMade = useRef<{ edits: ClosingStockKeptEdit[] } | null>(null);
+  const [notRestoredIds, setNotRestoredIds] = useState<string[]>([]);
+  /** The rows the day would load with again, which the kept counts are told apart from: as it loaded, or as last drafted. */
+  const keptBase = useRef<RowData[]>([]);
+  /** Something was typed since the day loaded: until then the kept counts are left alone. */
+  const typedSinceLoad = useRef(false);
+  /** When each product on the sheet was typed, kept with its count. */
+  const typedAt = useRef(new Map<string, string>());
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog, confirming, cancelConfirm } = useConfirm();
   const dirtyRef = useRef(false);
@@ -370,6 +394,7 @@ export default function ClosingStockPage() {
       draftMode,
     ), recipes) : editableRows;
     return {
+      key: { clubId: selectedClubId, date },
       rows,
       savedRows,
       recipes,
@@ -385,7 +410,13 @@ export default function ClosingStockPage() {
   }, [buildEditableRows, businessDayStartHour, currentRole, date, selectedClubId, today, usesSoldEntry, tRef]);
   const dayQuery = useClubQuery(loadDay, EMPTY_DAY);
   const { loading, refreshing, error: loadError, reload } = dayQuery;
-  const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff, recipes } = dayQuery.data;
+  const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff, recipes, key: loadedDay } = dayQuery.data;
+  /** The day on screen by now: a save can return after another day or club was opened. */
+  const shownDay = useLatestRef(loadedDay);
+  const keptEntry: KeptCountsEntry = {
+    soldEntry: usesSoldEntry,
+    promotionIds: promotionsFailed ? null : new Set(promotions.map((promotion) => promotion.id)),
+  };
 
   // Each landed load replaces the editable rows. Inputs are hidden while a
   // full load runs and disabled while a silent one runs, so no unsaved edit
@@ -393,6 +424,7 @@ export default function ClosingStockPage() {
   useEffect(() => {
     const pending = pendingEdits.current;
     pendingEdits.current = null;
+    keptBase.current = dayQuery.data.rows;
     if (pending && pending.clubId === selectedClubId && pending.date === date) {
       // Only the stale products take the saved values; every other edit stays.
       const next = deriveRecipeRows(
@@ -401,15 +433,94 @@ export default function ClosingStockPage() {
       );
       setRows(next);
       setDirty(changedClosingStockRows(next, dayQuery.data.rows).length > 0);
+      typedSinceLoad.current = true;
     } else {
       setRows(dayQuery.data.rows);
       setDirty(false);
+      typedSinceLoad.current = false;
+      typedAt.current.clear();
+      const kept = loadedDay && canEditStockCounts ? readKeptCounts(getBrowserStorage(), loadedDay) : null;
+      const edits = kept ? keptEditsToOffer(kept.edits, dayQuery.data.rows, keptEntry) : [];
+      offerAsMade.current = kept && edits.length > 0 ? { edits } : null;
+      setKeptOffer(offerAsMade.current);
     }
     setInvalidProductId(null);
     setStaleProductIds([]);
+    setNotRestoredIds([]);
     // Runs once per landed load; the club and date are read only to match a pending reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dayQuery.data]);
+
+  useEffect(() => {
+    if (selectedClubId) removeOldKeptCounts(getBrowserStorage(), selectedClubId);
+  }, [selectedClubId]);
+
+  /** Keeps what is typed on the sheet, together with the counts still offered back (CLS-R74). */
+  function keepTypedCounts(sheet: RowData[], offered: ClosingStockKeptEdit[]) {
+    if (!loadedDay) return;
+    writeKeptCounts(getBrowserStorage(), loadedDay, [
+      ...offered,
+      ...keptEditsOf(sheet, keptBase.current, dayQuery.data.savedFingerprints, typedAt.current),
+    ]);
+  }
+
+  // Every edit is kept as soon as it is on the sheet. A day that loads also replaces the rows, and must
+  // leave what was kept for it alone: that is when it is needed.
+  useEffect(() => {
+    if (typedSinceLoad.current) keepTypedCounts(rows, keptOffer?.edits ?? []);
+    // Runs once per change of the rows; the offer changes together with them, or is answered by its own buttons.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+
+  /** The typed counts were saved or drafted: nothing of them is offered again. */
+  const forgetKeptCounts = useCallback(() => {
+    if (loadedDay) clearKeptCounts(getBrowserStorage(), loadedDay);
+    // What is typed and offered on a day opened since is not this day's.
+    if (shownDay.current !== loadedDay) return;
+    typedSinceLoad.current = false;
+    offerAsMade.current = null;
+    setKeptOffer(null);
+  }, [loadedDay, shownDay]);
+
+  /** What was typed this time is discarded. An offer not answered yet is not part of that: it stays kept as it was made. */
+  const discardTypedCounts = useCallback(() => {
+    if (loadedDay) writeKeptCounts(getBrowserStorage(), loadedDay, offerAsMade.current?.edits ?? []);
+    typedSinceLoad.current = false;
+  }, [loadedDay]);
+
+  function handleRestoreKept() {
+    if (!keptOffer) return;
+    const restored = restoreKeptEdits(rows, keptOffer.edits, dayQuery.data.savedFingerprints, keptEntry);
+    const next = deriveRecipeRows(restored.rows, recipes);
+    if (restored.restoredIds.length > 0) {
+      typedSinceLoad.current = true;
+      for (const edit of keptOffer.edits) typedAt.current.set(edit.productId, edit.typedAt);
+      setRows(next);
+      setDirty(true);
+    }
+    keepTypedCounts(next, []);
+    offerAsMade.current = null;
+    setKeptOffer(null);
+    setNotRestoredIds(restored.skippedIds);
+  }
+
+  function handleDeclineKept() {
+    keepTypedCounts(rows, []);
+    offerAsMade.current = null;
+    setKeptOffer(null);
+  }
+
+  /**
+   * Nothing is saved while typed counts are offered back (CLS-R76): a save would record the sheet without them,
+   * and they could not be restored over it. Says so, brings the offer into view and returns true when it is open.
+   */
+  function stopForKeptOffer(): boolean {
+    if (!keptOffer) return false;
+    setKeptOffer({ ...keptOffer, answerFirst: true });
+    showToast(t('keptCounts.answerFirst'), 'error');
+    keptOfferRef.current?.scrollIntoView?.({ block: 'center' });
+    return true;
+  }
 
   // A full load (new date, club or role) starts from a clean slate.
   useEffect(() => {
@@ -447,12 +558,17 @@ export default function ClosingStockPage() {
 
 
   /** Asks to discard unsaved counts; resolves true when there are none or the user discards them. */
-  const confirmDiscard = useCallback(async () => (!dirtyRef.current || confirm({
-    title: t('unsavedChangesTitle'),
-    description: t('unsavedChangesBody'),
-    confirmLabel: t('discardChanges'),
-    tone: 'danger',
-  })), [confirm, t]);
+  const confirmDiscard = useCallback(async () => {
+    if (!dirtyRef.current) return true;
+    const discarded = await confirm({
+      title: t('unsavedChangesTitle'),
+      description: t('unsavedChangesBody'),
+      confirmLabel: t('discardChanges'),
+      tone: 'danger',
+    });
+    if (discarded) discardTypedCounts();
+    return discarded;
+  }, [confirm, discardTypedCounts, t]);
 
   // Leaving inside the app (a link, a section tab, the command palette, a club switch) asks the same (CLS-R23).
   useLeaveGuard(dirty, confirmDiscard);
@@ -469,6 +585,14 @@ export default function ClosingStockPage() {
     // Every edit works the ingredients and the carded products' cost out again (263).
     setRows((prev) => deriveRecipeRows(prev.map((row) => (row.product.id === productId ? transform(row) : row)), recipes));
     setDirty(true);
+    typedSinceLoad.current = true;
+    typedAt.current.set(productId, new Date().toISOString());
+    // What is typed now replaces what is offered for the same product, and only for it.
+    setKeptOffer((offer) => {
+      if (!offer?.edits.some((edit) => edit.productId === productId)) return offer;
+      const edits = offer.edits.filter((edit) => edit.productId !== productId);
+      return edits.length > 0 ? { ...offer, edits } : null;
+    });
     if (invalidProductId === productId) setInvalidProductId(null);
   }
 
@@ -622,6 +746,7 @@ export default function ClosingStockPage() {
       return;
     }
 
+    if (stopForKeptOffer()) return;
     setError('');
 
     if (!selectedClubId || !saveClosingStockDraft(getBrowserStorage(), date, rows, undefined, selectedClubId)) {
@@ -630,6 +755,8 @@ export default function ClosingStockPage() {
     }
 
     setDirty(false);
+    forgetKeptCounts();
+    keptBase.current = rows;
     showToast(t('draftSaved'));
   }
 
@@ -697,10 +824,12 @@ export default function ClosingStockPage() {
   async function persistStockCounts(
     nextRows: RowData[],
     successMessage: string,
+    { isWriteOff = false }: { isWriteOff?: boolean } = {},
   ): Promise<{ ok: boolean; message: string | null; stale?: boolean }> {
     if (isReadOnly) return { ok: false, message: t('readOnlyBody') };
     // A failed reload leaves stale rows (one may predate a write-off): never re-send them.
     if (loadError) return { ok: false, message: t('loadFailed') };
+    if (keptOffer) return { ok: false, message: t('keptCounts.answerFirst') };
 
     // Inactive and archived rows stay on screen but the save RPC rejects
     // them; it leaves their saved rows untouched when they are omitted.
@@ -773,7 +902,9 @@ export default function ClosingStockPage() {
       savedSinceOpened.current = true;
       announceActivity(selectedClubId);
       clearClosingStockDraft(getBrowserStorage(), date, selectedClubId);
-      setDirty(false);
+      // A write-off is never saved with typed counts on the sheet, so it does not answer for any that are kept.
+      if (!isWriteOff) forgetKeptCounts();
+      if (shownDay.current === loadedDay) setDirty(false);
       showToast(successMessage);
       void reload({ silent: true });
       return { ok: true, message: null };
@@ -785,6 +916,7 @@ export default function ClosingStockPage() {
   }
 
   async function handleSubmitStockCounts() {
+    if (stopForKeptOffer()) return;
     const result = await persistStockCounts(rows, t('success'));
     if (!result.ok) {
       const message = result.message ?? tc('error');
@@ -840,6 +972,8 @@ export default function ClosingStockPage() {
     const row = savedRows.find((candidate) => candidate.product.id === writeOff.productId);
     if (!row) return tc('error');
     if (loadError) return t('loadFailed');
+    // It changes the saved count the offered ones were typed on, or saves a past day whole without them.
+    if (keptOffer) return t('keptCounts.answerFirst');
     // The write-off saves this product from its saved count and the day is
     // reloaded, so counts on screen that are not saved yet must be saved first.
     if (hasUnsavedSheetCounts(rows, dayQuery.data.rows, dayQuery.data.draftApplied)) {
@@ -896,6 +1030,7 @@ export default function ClosingStockPage() {
         const result = await persistStockCounts(
           deriveRecipeRows(rows.map((candidate) => (candidate.product.id === writeOff.productId ? nextRow : candidate)), recipes),
           successMessage,
+          { isWriteOff: true },
         );
         if (result.ok) notify();
         return result.ok ? null : result.message ?? tc('error');
@@ -1008,6 +1143,7 @@ export default function ClosingStockPage() {
       icon: <ShoppingCart size={16} aria-hidden="true" />,
       disabled: saving || saveDisabled || bulkRows.length === 0,
       onSelect: () => {
+        if (stopForKeptOffer()) return;
         setError('');
         savedSinceOpened.current = false;
         setBulkUpdateOpen(true);
@@ -1114,6 +1250,7 @@ export default function ClosingStockPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => {
+                      if (stopForKeptOffer()) return;
                       setError('');
                       savedSinceOpened.current = false;
                       setWriteOffOpen(true);
@@ -1221,6 +1358,21 @@ export default function ClosingStockPage() {
             >
               {t('staleCounts', { products: productNames(staleProductIds) })}
             </InlineAlert>
+          )}
+          {keptOffer && canSave && !loading && (
+            <div ref={keptOfferRef} className="space-y-3">
+              {keptOffer.answerFirst && <InlineAlert variant="danger">{t('keptCounts.answerFirst')}</InlineAlert>}
+              <InlineAlert variant="info" title={t('keptCounts.title', { count: keptOffer.edits.length })}>
+                <p>{t('keptCounts.body', { time: formatDateTime(oldestTypedAt(keptOffer.edits), locale) })}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={handleRestoreKept} disabled={saving || refreshing}>{t('keptCounts.restore')}</Button>
+                  <Button variant="ghost" size="sm" onClick={handleDeclineKept} disabled={saving || refreshing}>{t('keptCounts.discard')}</Button>
+                </div>
+              </InlineAlert>
+            </div>
+          )}
+          {notRestoredIds.length > 0 && !loading && (
+            <InlineAlert variant="warning">{t('keptCounts.notRestored', { products: productNames(notRestoredIds) })}</InlineAlert>
           )}
 
           <SectionBoundary

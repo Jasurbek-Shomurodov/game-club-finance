@@ -1221,6 +1221,14 @@
       "cards": "Kartochkalar",
       "table": "Jadval"
     },
+    "keptCounts": {
+      "title": "{count, plural, other {# ta mahsulotga kiritilgan son saqlanmagan}}",
+      "body": "Shu qurilmada kiritilgan: {time}. “Tiklash” sonlarni varaqqa qaytaradi, ular faqat saqlaganingizdan keyin yoziladi.",
+      "restore": "Tiklash",
+      "discard": "Oʻchirish",
+      "answerFirst": "Avval oldingi safar kiritilgan sonlar uchun “Tiklash” yoki “Oʻchirish”ni tanlang, keyin qayta urinib koʻring. Hozircha hech narsa saqlanmadi.",
+      "notRestored": "Tiklanmadi: {products}. Shundan keyin bu mahsulotlarning boshlangʻich qoldigʻi, kirimi yoki saqlangan soni oʻzgargan yoki ularni endi sanab boʻlmaydi. Qayta sanang va kerak boʻlsa, qaytadan kiriting."
+    },
     "sectionFailed": {
       "part": "Bu qismni ko'rsatib bo'lmadi. Sahifaning qolgan qismi ishlaydi.",
       "cards": "Kartochkalarni ko'rsatib bo'lmadi, shuning uchun jadval ochildi. Kiritganlaringiz joyida.",
@@ -2392,7 +2400,7 @@
     "uncategorized": "Kategoriyasiz",
     "productCount": "{count} ta mahsulot",
     "pageErrorTitle": "Nimadir noto'g'ri ketdi",
-    "pageErrorDescription": "Sahifani ko'rsatib bo'lmadi. Ma'lumotlaringiz xavfsiz, qayta urinib ko'ring.",
+    "pageErrorDescription": "Sahifani ko'rsatib bo'lmadi. Avval saqlangan ma'lumotlar xavfsiz, qayta urinib ko'ring.",
     "notFoundTitle": "Sahifa topilmadi",
     "notFoundDescription": "Siz ochgan sahifa mavjud emas yoki ko'chirilgan.",
     "backToDashboard": "Bosh sahifaga qaytish",

@@ -2886,6 +2886,54 @@ test('STOCK-011 leaving Closing Stock inside the app with unsaved counts asks fi
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
 });
 
+test('STOCK-023 counts typed on a saved day survive a reload: they are offered back, restored and saved', async ({ page }) => {
+  const count = name => page.getByRole('textbox', { name: `Closing Stock · ${name}` });
+  const offer = page.getByRole('status').filter({ hasText: 'typed but not saved' });
+  // The browser asks before a page with unsaved counts is reloaded.
+  page.on('dialog', dialog => dialog.accept());
+  await page.goto('/closing-stock');
+  // The fixture's saved counts.
+  await expect(count(products.cola.name)).toHaveValue('62');
+  await expect(offer).toHaveCount(0);
+  await count(products.cola.name).fill('60');
+  await count(products.snickers.name).fill('17');
+  await page.reload();
+
+  // Offered, not applied: the sheet shows what is saved.
+  await expect(offer).toContainText('2 products have counts that were typed but not saved');
+  await expect(count(products.cola.name)).toHaveValue('62');
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  // Nothing is saved until they are answered.
+  const answerFirst = page.getByText('First choose Restore or Discard for the counts typed last time');
+  const saves = [];
+  page.on('request', request => { if (request.url().endsWith('/rest/v1/rpc/save_closing_stock_counts')) saves.push(request.url()); });
+  await page.getByRole('button', { name: 'Save Stock Counts' }).first().click();
+  await expect(answerFirst.first()).toBeVisible();
+  // From the phone's Save bar, at the end of the list, the question comes into view.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(offer).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Save Stock Counts' }).filter({ visible: true }).click();
+  await expect(offer.getByRole('button', { name: 'Restore' })).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(saves).toEqual([]);
+  await offer.getByRole('button', { name: 'Restore' }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(count(products.cola.name)).toHaveValue('60');
+  await expect(count(products.snickers.name)).toHaveValue('17');
+  await expect(page.getByText('Unsaved changes').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Save Stock Counts' }).first().click();
+  await expect(page.getByText('Stock counts saved')).toBeVisible();
+  const counts = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=product_id,closing_stock&club_id=eq.${clubs.arcade.id}&date=eq.${today}`)).json();
+  expect(Object.fromEntries(counts.map(row => [row.product_id, Number(row.closing_stock)]))).toEqual({ [products.cola.id]: 60, [products.snickers.id]: 17 });
+
+  // Saved, so there is nothing to offer any more.
+  await page.reload();
+  await expect(count(products.cola.name)).toHaveValue('60');
+  await expect(offer).toHaveCount(0);
+});
+
 test.describe('as a viewer', () => {
   test.use({ storageState: storageStatePath('viewer') });
 

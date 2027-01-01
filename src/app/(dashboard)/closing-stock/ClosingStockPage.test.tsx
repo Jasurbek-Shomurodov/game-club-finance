@@ -1,4 +1,4 @@
-import { act, type ReactNode } from 'react';
+import { act, Children, isValidElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import messages from '@/messages/en.json';
 import type { ClosingStockGalleryProps } from './ClosingStockGallery';
 import type { ProductDetailsModalProps } from './ProductDetailsModal';
 import type { ClosingStockRowData } from '@/lib/closingStock';
+import { formatDateTime } from '@/lib/formatters';
 import type { StockWriteOffInput } from '@/lib/stockWriteOffs';
 
 /**
@@ -38,8 +39,14 @@ const page = vi.hoisted(() => ({
   /** The day in the address (`?date=`); none is the open day. */
   date: null as string | null,
   alerts: [] as unknown[],
+  /** The paragraphs inside the alerts. */
+  lines: [] as unknown[],
   toasts: [] as unknown[][],
   leaveGuards: [] as boolean[],
+  leave: null as (() => Promise<boolean>) | null,
+  /** What is answered to the discard question, and how a date is picked. */
+  discards: true,
+  pickDate: null as ((value: string) => void) | null,
   /** The section that throws while it is drawn, and what was recorded of it. */
   broken: null as string | null,
   failure: new RangeError('Maximum call stack size exceeded'),
@@ -48,10 +55,16 @@ const page = vi.hoisted(() => ({
   pictures: 0,
   views: null as unknown,
   /** What the page keeps in the browser. */
-  stored: [] as string[][],
+  stored: {} as Record<string, string>,
+  /** Every button on the page by its label, the alerts' own included. */
+  buttons: {} as Record<string, (() => void) | undefined>,
+  storageRefused: false,
+  clubId: 'club-1',
   bulk: null as unknown,
   /** Runs as the database answers a save. */
   saveDone: null as (() => void) | null,
+  /** Holds the answer to a save back until it settles. */
+  saveGate: null as Promise<void> | null,
   menu: [] as { onSelect: () => void }[],
   openWriteOff: null as (() => void) | null,
 }));
@@ -61,12 +74,12 @@ vi.mock('@/lib/supabase/clientErrors', () => ({ reportClientError: (...args: unk
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(page.date ? { date: page.date } : {}) }));
 vi.mock('@/components/layout/DashboardShell', () => ({
-  useClub: () => ({ selectedClubId: 'club-1', selectedClub: { id: 'club-1', name: 'Arena', stock_entry_mode: 'closing' }, role: page.role, featureAccess: page.featureAccess, businessDayStartHour: 0 }),
+  useClub: () => ({ selectedClubId: page.clubId, selectedClub: { id: page.clubId, name: 'Arena', stock_entry_mode: 'closing' }, role: page.role, featureAccess: page.featureAccess, businessDayStartHour: 0 }),
 }));
 vi.mock('@/components/layout/SectionTabs', () => ({ useSectionTabs: () => [] }));
-vi.mock('@/components/layout/LeaveGuard', () => ({ useLeaveGuard: (active: boolean) => { page.leaveGuards.push(active); } }));
+vi.mock('@/components/layout/LeaveGuard', () => ({ useLeaveGuard: (active: boolean, ask: () => Promise<boolean>) => { page.leaveGuards.push(active); page.leave = ask; } }));
 vi.mock('@/components/layout/BottomNav', () => ({ useTypingInField: () => false }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (name: string, args: never) => { page.rpcs.push(name); page.saved.push(args); page.saveDone?.(); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (name: string, args: never) => { page.rpcs.push(name); page.saved.push(args); await page.saveGate; page.saveDone?.(); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
 vi.mock('@/lib/supabase/promotions', () => ({ fetchPromotions: async () => ({ data: [], error: null }) }));
 vi.mock('@/lib/supabase/shortageCharges', () => ({ fetchShortageChargesOfDay: async () => null }));
 vi.mock('@/lib/supabase/closingStockQueries', () => ({
@@ -112,13 +125,13 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     Stepper: (props: { label: string }) => { breaks('table'); page.steppers[props.label] = props; return null; },
     ProductImage: () => { page.pictures += 1; return null; },
     EmptyState: (props: unknown) => { page.empty = props; return null; },
-    PageHeader: ({ action }: { action?: ReactNode }) => action ?? null, DatePicker: nothing, ActionMenu: (props: { items: { onSelect: () => void }[] }) => { page.menu = props.items; return null; },
+    PageHeader: ({ action }: { action?: ReactNode }) => action ?? null, DatePicker: (props: { onChange: (value: string) => void }) => { page.pickDate = props.onChange; return null; }, ActionMenu: (props: { items: { onSelect: () => void }[] }) => { page.menu = props.items; return null; },
     MetricCard: () => { breaks('figures'); return null; }, MetricGridSkeleton: nothing,
-    InlineAlert: (props: { children?: ReactNode }) => { page.alerts.push(props.children); return null; }, SkeletonStatus: nothing,
+    InlineAlert: (props: { title?: ReactNode; children?: ReactNode; action?: ReactNode }) => { page.alerts.push(props.title ?? props.children); Children.forEach(props.children, (child) => { if (isValidElement<{ children?: ReactNode }>(child) && child.type === 'p') page.lines.push(child.props.children); }); return <>{props.children}{props.action}</>; }, SkeletonStatus: nothing,
     // Both Save buttons, the header's and the phone's, save the same way.
-    Button: (props: { onClick?: () => Promise<void>; children?: ReactNode }) => { if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; if (props.children === messages.closingStock.writeOffButton) page.openWriteOff = props.onClick ?? null; return null; },
+    Button: (props: { onClick?: () => Promise<void>; children?: ReactNode }) => { page.buttons[String(props.children)] = props.onClick; if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; if (props.children === messages.closingStock.writeOffButton) page.openWriteOff = props.onClick ?? null; return null; },
     useToast: () => ({ showToast: (...args: unknown[]) => { page.toasts.push(args); }, toastElement: null }),
-    useConfirm: () => ({ confirm: async () => true, confirmDialog: null }),
+    useConfirm: () => ({ confirm: async () => page.discards, confirmDialog: null }),
   };
 });
 
@@ -150,14 +163,25 @@ const fakeDocument = {
   createTextNode: (): FakeNode => new FakeNode('#text', fakeDocument),
 };
 
+const storage = {
+  get length() { return Object.keys(page.stored).length; },
+  key: (index: number) => Object.keys(page.stored)[index] ?? null,
+  getItem: (key: string) => page.stored[key] ?? null,
+  setItem: (key: string, value: string) => { page.stored[key] = value; },
+  removeItem: (key: string) => { delete page.stored[key]; },
+};
+
 let unmount: (() => void) | undefined;
+/** Draws the page again as it is, as when the shell changes the club. */
+let redraw: (() => Promise<void>) | undefined;
 async function open() {
   const root = createRoot(new FakeNode('DIV', fakeDocument) as unknown as Element);
-  await act(async () => root.render(
+  redraw = () => act(async () => root.render(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages}><ClosingStockPage /></NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   ));
+  await redraw();
   unmount = () => act(() => root.unmount());
 }
 const gallery = () => page.gallery as ClosingStockGalleryProps;
@@ -167,10 +191,10 @@ const typed = (id: string) => gallery().sections.flatMap((section) => section.it
 describe('ClosingStockPage: a product opened from its card', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, localStorage: { getItem: () => null, setItem: (key: string, value: string) => { page.stored.push([key, value]); }, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
+    vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, get localStorage() { if (page.storageRefused) throw new Error('refused'); return storage; }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
     vi.stubGlobal('document', fakeDocument);
     vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 0));
-    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], toasts: [], leaveGuards: [], broken: null, reported: [], steppers: {}, pictures: 0, views: null, stored: [], bulk: null, saveDone: null, menu: [], openWriteOff: null });
+    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], lines: [], toasts: [], leaveGuards: [], broken: null, reported: [], steppers: {}, pictures: 0, views: null, stored: {}, buttons: {}, storageRefused: false, clubId: 'club-1', leave: null, discards: true, pickDate: null, bulk: null, saveDone: null, saveGate: null, menu: [], openWriteOff: null });
   });
   afterEach(() => {
     unmount?.();
@@ -320,7 +344,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
       await saveDay();
       expect(savedCounts()).toEqual([[['cola', 38], ['water', 9]]]);
       // The choice kept in the browser was not touched, and the table stays after the day is read again.
-      expect(page.stored).toEqual([]);
+      expect(page.stored).toEqual({});
       expect(page.views).toMatchObject({ value: 'table' });
       expect(page.reported).toHaveLength(1);
     });
@@ -418,6 +442,376 @@ describe('ClosingStockPage: a product opened from its card', () => {
       expect(said).toBeNull();
       expect(page.reported).toEqual([['page', page.failure, 'write_off']]);
       expect(page.toasts).toEqual([[messages.closingStock.writeOffSaved]]);
+    });
+  });
+
+  describe('counts typed and not saved (CLS-R74, CLS-R75)', () => {
+    const words = messages.closingStock.keptCounts;
+    const offerFor = (count: number) => (count === 1 ? '1 product has a count that was typed but not saved' : `${count} products have counts that were typed but not saved`);
+    /** What the page says as it stands, without what it said before. */
+    const said = () => { page.alerts = []; page.buttons = {}; act(() => gallery().onOpenProduct('water')); act(() => modal().onClose()); return page.alerts; };
+    const offered = () => said().some((text) => /typed but not saved/.test(String(text)));
+    const kept = (date?: string) => Object.entries(page.stored).filter(([key]) => key.startsWith('closing-stock-unsaved:') && (!date || key.endsWith(date)))
+      .flatMap(([, value]) => (JSON.parse(value) as { edits: { productId: string; closingStock: string }[] }).edits.map((edit) => [edit.productId, edit.closingStock]));
+    const type = (id: string, value: string) => act(() => gallery().onClosingStockChange(id, value));
+    const press = (label: string) => act(() => page.buttons[label]?.());
+    const saveDay = () => act(async () => { await page.save?.(); });
+    /** The page gone without a goodbye, as after a crash or a reload, and opened again. */
+    const reopen = async () => { unmount?.(); page.gallery = null; page.alerts = []; page.leaveGuards = []; await open(); };
+    const item = (id: string, name: string, overrides: object = {}) => ({
+      id, club_id: 'club-1', name, category: null, sale_price: 12_000, cost_price: 7_500, current_stock: 65, tracks_inventory: true,
+      low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '', ...overrides,
+    });
+    const count = (id: string, previous: number, closing: number) => ({ product_id: id, previous_stock: previous, added_today: 0, closing_stock: closing, sold_quantity: previous - closing, sale_price: 12_000, cost_price: 7_500 });
+    const savedDay = (cola = 60, water = 8) => ({
+      products: [item('cola', 'Coca-Cola'), item('water', 'Water')], counts: [count('cola', 65, cola), count('water', 10, water)], purchases: [],
+      previousClosings: { cola: 65, water: 10 }, isCurrentDate: true, hasSavedCounts: true, draftEligible: false,
+    });
+
+    it('are offered after the page was lost, and put back only when asked to', async () => {
+      page.day = savedDay();
+      await open();
+      expect(offered()).toBe(false);
+      type('cola', '5');
+      type('cola', '50');
+      type('water', '7');
+      expect(kept()).toEqual([['cola', '50'], ['water', '7']]);
+
+      await reopen();
+      expect(said()).toContain(offerFor(2));
+      expect(typed('cola')).toBe('60');
+      expect(page.leaveGuards.at(-1)).toBe(false);
+      // Loading the day left the record alone: lost again before an answer, it is offered again.
+      await reopen();
+      expect(said()).toContain(offerFor(2));
+
+      press(words.restore);
+      expect([typed('cola'), typed('water')]).toEqual(['50', '7']);
+      expect(page.leaveGuards.at(-1)).toBe(true);
+      expect(offered()).toBe(false);
+      expect(kept()).toEqual([['cola', '50'], ['water', '7']]);
+
+      await saveDay();
+      expect(page.saved.at(-1)?.p_counts.map((row) => row.product_id)).toEqual(['cola', 'water']);
+      expect(page.stored).toEqual({});
+      expect(offered()).toBe(false);
+    });
+
+    it('are not kept once typed back, nor offered when the day already holds them', async () => {
+      page.day = savedDay();
+      await open();
+      type('cola', '50');
+      type('cola', '60');
+      expect(page.stored).toEqual({});
+      type('cola', '50');
+      page.day = savedDay(50);
+      await reopen();
+      expect(offered()).toBe(false);
+    });
+
+    it('stay as they are for a product counted elsewhere since, which is named', async () => {
+      page.day = savedDay();
+      await open();
+      type('cola', '50');
+      type('water', '7');
+      page.day = savedDay(58);
+      await reopen();
+      expect(said()).toContain(offerFor(2));
+      press(words.restore);
+      expect([typed('cola'), typed('water')]).toEqual(['58', '7']);
+      expect(said()).toContain(words.notRestored.replace('{products}', 'Coca-Cola'));
+      expect(kept()).toEqual([['water', '7']]);
+    });
+
+    it('are not turned into sales by a delivery since, and the product is named', async () => {
+      const unsavedDay = (purchased: number) => ({
+        products: [item('cola', 'Coca-Cola', { current_stock: 65 + purchased }), item('water', 'Water')], counts: [], purchases: purchased ? [{ product_id: 'cola', quantity: purchased }] : [],
+        previousClosings: { cola: 65, water: 10 }, isCurrentDate: true, hasSavedCounts: false, draftEligible: false,
+      });
+      page.day = unsavedDay(0);
+      await open();
+      type('cola', '50');
+      type('water', '7');
+      page.day = unsavedDay(24);
+      await reopen();
+      expect(said()).toContain(offerFor(2));
+      press(words.restore);
+      expect([typed('cola'), typed('water')]).toEqual(['89', '7']);
+      expect(said()).toContain(words.notRestored.replace('{products}', 'Coca-Cola'));
+    });
+
+    it('are gone when declined', async () => {
+      await open();
+      type('cola', '50');
+      await reopen();
+      expect(said()).toContain(offerFor(1));
+      press(words.discard);
+      expect(page.stored).toEqual({});
+      expect(offered()).toBe(false);
+      expect(typed('cola')).toBe('65');
+      await reopen();
+      expect(offered()).toBe(false);
+    });
+
+    it('join what is typed while they are offered, which wins for its own product only', async () => {
+      page.day = savedDay();
+      await open();
+      type('cola', '50');
+      type('water', '7');
+      await reopen();
+      type('water', '5');
+      expect(said()).toContain(offerFor(1));
+      expect(kept()).toEqual([['cola', '50'], ['water', '5']]);
+      // Typed back to the saved count is an answer too.
+      type('water', '8');
+      expect(kept()).toEqual([['cola', '50']]);
+      said();
+      press(words.restore);
+      expect([typed('cola'), typed('water')]).toEqual(['50', '8']);
+    });
+
+    it('are forgotten when the user discards them, not when they stay', async () => {
+      await open();
+      type('cola', '50');
+      page.discards = false;
+      await act(async () => { await page.leave?.(); });
+      expect(kept()).toEqual([['cola', '50']]);
+      page.discards = true;
+      await act(async () => { await page.leave?.(); });
+      expect(page.stored).toEqual({});
+
+      // A date picked: the rows of the day left are not kept for the day opened.
+      type('cola', '40');
+      await act(async () => { page.pickDate?.('2026-12-20'); });
+      expect(page.loads).toBe(2);
+      expect(page.stored).toEqual({});
+      type('cola', '30');
+      expect(kept('2026-12-20')).toEqual([['cola', '30']]);
+    });
+
+    it.each([['another product', 'water', '5'], ['the offered product', 'cola', '40']])('stay as they were when only what was typed on %s this time is discarded', async (_name, id, value) => {
+      await open();
+      type('cola', '50');
+      const before = { ...page.stored };
+      await reopen();
+      type(id, value);
+      expect(page.stored).not.toEqual(before);
+      await act(async () => { page.pickDate?.('2026-12-20'); });
+      expect(page.loads).toBe(3);
+      expect(page.stored).toEqual(before);
+    });
+
+    it('go with the discarded sheet once they were restored to it', async () => {
+      await open();
+      type('cola', '50');
+      await reopen();
+      said();
+      press(words.restore);
+      await act(async () => { await page.leave?.(); });
+      expect(page.stored).toEqual({});
+    });
+
+    it('keep the time each was typed, and the alert shows the first', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const at = (time: string) => vi.setSystemTime(new Date(time));
+        const times = () => Object.values(page.stored).flatMap((value) => (JSON.parse(value) as { edits: { productId: string; typedAt: string }[] }).edits.map((edit) => [edit.productId, edit.typedAt]));
+        const typedLine = (time: string) => words.body.replace('{time}', formatDateTime(time, 'en'));
+        const [two, eight, nine] = ['2027-01-01T09:00:00.000Z', '2027-01-01T15:00:00.000Z', '2027-01-01T16:00:00.000Z'];
+        at(two);
+        await open();
+        type('cola', '50');
+        await reopen();
+        at(eight);
+        type('water', '7');
+        expect(times()).toEqual([['cola', two], ['water', eight]]);
+        await reopen();
+        said();
+        expect(page.lines).toContain(typedLine(two));
+        // Restored, a count is still from when it was typed; typed again, it is new.
+        press(words.restore);
+        expect(times()).toEqual([['cola', two], ['water', eight]]);
+        at(nine);
+        type('cola', '49');
+        expect(times()).toEqual([['cola', nine], ['water', eight]]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('of a club opened while another’s save was on its way are left alone by it', async () => {
+      page.clubId = 'club-2';
+      await open();
+      type('cola', '30');
+      page.clubId = 'club-1';
+      await reopen();
+      type('water', '7');
+      expect(Object.keys(page.stored)).toHaveLength(2);
+
+      let answer = () => {};
+      page.saveGate = new Promise((resolve) => { answer = resolve; });
+      let saving: Promise<void> | undefined;
+      await act(async () => { saving = page.save?.(); });
+      expect(page.rpcs).toEqual(['save_closing_stock_counts']);
+      page.clubId = 'club-2';
+      await redraw?.();
+      expect(said()).toContain(offerFor(1));
+      type('water', '5');
+      await act(async () => { answer(); await saving; });
+
+      // The saved club's record is gone; this one's offer, typing and unsaved mark stay.
+      expect(Object.keys(page.stored).map((key) => key.split(':')[1])).toEqual(['club-2']);
+      expect(said()).toContain(offerFor(1));
+      expect(page.leaveGuards.at(-1)).toBe(true);
+      type('water', '4');
+      expect(kept()).toEqual([['cola', '30'], ['water', '4']]);
+    });
+
+    it('survive a failed save', async () => {
+      await open();
+      type('cola', '50');
+      page.saveError = { code: '42501', message: 'no' };
+      await saveDay();
+      expect(kept()).toEqual([['cola', '50']]);
+    });
+
+    const stopped = [[words.answerFirst, 'error']];
+    it.each<[string, () => unknown]>([
+      // Both Save buttons share one handler.
+      ['Save', () => page.save?.()],
+      ['Save draft', () => page.buttons[messages.closingStock.saveDraft]?.()],
+      ['Bulk Update', () => page.menu[0].onSelect()],
+      ['Write-off', () => page.openWriteOff?.()],
+    ])('stop %s until they are answered, and nothing is saved or lost', async (_name, tap) => {
+      await open();
+      type('cola', '50');
+      await reopen();
+      type('water', '7');
+      const before = { ...page.stored };
+      await act(async () => { await tap(); });
+      expect(page.toasts).toEqual(stopped);
+      expect(said()).toEqual(expect.arrayContaining([words.answerFirst, offerFor(1)]));
+      expect(page.rpcs).toEqual([]);
+      expect(page.stored).toEqual(before);
+      expect(typed('water')).toBe('7');
+      expect([(page.bulk as { open: boolean }).open, (page.writeOff as { open: boolean }).open]).toEqual([false, false]);
+    });
+
+    it.each([[words.restore, '50'], [words.discard, '65']])('let the same button save after %s', async (answer, cola) => {
+      await open();
+      type('cola', '50');
+      await reopen();
+      type('water', '7');
+      await saveDay();
+      expect(page.saved).toEqual([]);
+      said();
+      press(answer);
+      expect(said()).not.toContain(words.answerFirst);
+      await saveDay();
+      expect(page.saved.map((call) => call.p_counts.map((row) => [row.product_id, String((row as unknown as { closing_stock: number }).closing_stock)]))).toEqual([[['cola', cola], ['water', '7']]]);
+      expect(page.stored).toEqual({});
+    });
+
+    it('let the draft be saved and the dialogs open once answered', async () => {
+      await open();
+      type('cola', '50');
+      await reopen();
+      said();
+      press(words.restore);
+      press(messages.closingStock.saveDraft);
+      expect(page.toasts).toEqual([[messages.closingStock.draftSaved]]);
+      expect(Object.keys(page.stored).map((key) => key.split(':')[0])).toEqual(['closing-stock-draft']);
+      act(() => page.menu[0].onSelect());
+      act(() => page.openWriteOff?.());
+      expect([(page.bulk as { open: boolean }).open, (page.writeOff as { open: boolean }).open]).toEqual([true, true]);
+    });
+
+    it.each(['expired', 'correction'] as const)('are never written over by a dialog already open (%s), on a past day with nothing saved', async (kind) => {
+      page.date = '2026-12-20';
+      await open();
+      type('water', '7');
+      await reopen();
+      const before = { ...page.stored };
+      const input: StockWriteOffInput = { productId: 'cola', kind, quantity: 2, note: '', ...(kind === 'correction' ? { count: { counted: 67, expected: 65 } } : {}) };
+      await act(async () => {
+        expect(await (page.writeOff as { onSave: (input: StockWriteOffInput) => Promise<string | null> }).onSave(input)).toBe(words.answerFirst);
+        expect(await (page.bulk as { onSave: (items: object[], summary: object) => Promise<string | null> }).onSave([{ productId: 'cola', quantity: 1 }], { totalQuantity: 1, totalPrice: 1 })).toBe(words.answerFirst);
+      });
+      expect(page.rpcs).toEqual([]);
+      expect(page.stored).toEqual(before);
+    });
+
+    it('stay when a sheet with nothing typed is left, which asks nothing', async () => {
+      await open();
+      type('cola', '50');
+      await reopen();
+      const before = { ...page.stored };
+      page.discards = false;
+      await act(async () => { expect(await page.leave?.()).toBe(true); });
+      await act(async () => { page.pickDate?.('2026-12-20'); });
+      expect(page.loads).toBe(3);
+      expect(page.stored).toEqual(before);
+    });
+
+    it('give way to a saved draft, and what is typed after it is kept and compared with it', async () => {
+      page.day = { products: [item('cola', 'Coca-Cola'), item('water', 'Water')], counts: [], purchases: [], previousClosings: { cola: 65, water: 10 }, isCurrentDate: true, hasSavedCounts: false, draftEligible: true };
+      await open();
+      type('cola', '50');
+      press(messages.closingStock.saveDraft);
+      expect(kept()).toEqual([]);
+      type('water', '7');
+      expect(kept()).toEqual([['water', '7']]);
+      // Back to what loaded is a change of the draft.
+      type('cola', '65');
+      expect(kept()).toEqual([['cola', '65'], ['water', '7']]);
+      type('cola', '50');
+
+      await reopen();
+      expect([typed('cola'), typed('water')]).toEqual(['50', '10']);
+      expect(said()).toContain(offerFor(1));
+      press(words.restore);
+      expect([typed('cola'), typed('water')]).toEqual(['50', '7']);
+    });
+
+    it('are kept with the counts a stale save left on the sheet', async () => {
+      page.day = savedDay();
+      await open();
+      type('cola', '50');
+      type('water', '7');
+      page.day = savedDay(58);
+      await saveDay();
+      await act(async () => { page.buttons[messages.closingStock.reloadCounts]?.(); });
+      expect([typed('cola'), typed('water')]).toEqual(['58', '7']);
+      expect(offered()).toBe(false);
+      expect(kept()).toEqual([['water', '7']]);
+    });
+
+    it('are not offered to a member who may not edit the day, nor another club’s', async () => {
+      await open();
+      type('cola', '50');
+      const before = { ...page.stored };
+      Object.assign(page, { role: 'viewer', featureAccess: ['closing_stock'] });
+      await reopen();
+      expect(offered()).toBe(false);
+      Object.assign(page, { role: 'owner', featureAccess: null, clubId: 'club-2' });
+      await reopen();
+      expect(offered()).toBe(false);
+      expect(page.stored).toEqual(before);
+    });
+
+    it('of more than a week ago are removed when the page opens', async () => {
+      const old = 'closing-stock-unsaved:club-1:2026-11-01';
+      page.stored[old] = JSON.stringify({ version: 1, clubId: 'club-1', date: '2026-11-01', edits: [{ productId: 'cola', typedAt: '2026-11-01T10:00:00.000Z', soldQuantity: '15', closingStock: '50', giveawayQuantity: '0', promotionId: null, savedFingerprint: null, previousStock: '65', addedToday: '0' }] });
+      await open();
+      expect(page.stored).toEqual({});
+    });
+
+    it('are simply not kept where the browser refuses storage, and the day saves', async () => {
+      page.storageRefused = true;
+      await open();
+      type('cola', '50');
+      await saveDay();
+      expect(page.toasts).toEqual([[messages.closingStock.success]]);
     });
   });
 

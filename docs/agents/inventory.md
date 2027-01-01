@@ -408,6 +408,7 @@ closing, leaves live stock alone. This writes `products` only, never saved count
 - `src/app/(dashboard)/stock-purchase/StockPurchasePage.tsx`: purchase UI/RPCs.
 - `src/app/(dashboard)/closing-stock/ClosingStockPage.tsx`: closing workflow.
 - `src/lib/closingStock.ts`: editable rows, drafts, validation and save payloads.
+- `src/lib/closingStockKept.ts`: counts typed and not saved, kept in the browser and offered back.
 - `src/lib/supabase/stockOpeningBalances.ts`: opening read RPC and paginated fallback.
 - `src/lib/calculations/stock.ts`: pure formulas.
 - `src/lib/calculations/barMoney.ts`: bar cash and purchase cutoff.
