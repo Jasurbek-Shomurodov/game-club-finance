@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { PackageMinus, PackagePlus, Trash2 } from 'lucide-react';
 import {
@@ -16,30 +16,38 @@ import {
   Select,
   Stepper,
   Textarea,
+  useConfirm,
 } from '@/components/PresentationFoundation';
-import { formatNumber } from '@/lib/formatters';
+import { formatDateOnly, formatNumber } from '@/lib/formatters';
 import { productDisplayName } from '@/lib/productNames';
 import { isWholeNumberInput, type ClosingStockRowData } from '@/lib/closingStock';
+import { fetchDayBeforeCounts } from '@/lib/repositories/inventory';
 import {
+  currentRowStock,
+  hasSavedSales,
   isWriteOffAddition,
   maxWriteOffQuantity,
   rowStockAdjustment,
-  STOCK_ADJUSTMENT_KINDS,
+  stockCountOutcome,
+  unsavedDayBefore,
   writeOffKindVariant,
+  type DayBeforeCounts,
   type StockAdjustmentKind,
+  type StockWriteOffInput,
 } from '@/lib/stockWriteOffs';
+import { createClient } from '@/lib/supabase/client';
+import { useClubQuery } from '@/lib/useClubQuery';
 
-export interface StockWriteOffInput {
-  productId: string;
-  /** "correction" adds units counted above the expected stock; the others remove them. */
-  kind: StockAdjustmentKind;
-  /** 0 removes the product's write-off or correction for the day. */
-  quantity: number;
-  note: string;
-}
+/** What is entered: how many units there are, or how many were thrown away. Nobody picks "missing" or "extra". */
+const ENTRY_MODES = ['count', 'expired'] as const;
+type EntryMode = (typeof ENTRY_MODES)[number];
 
 interface StockWriteOffModalProps {
   open: boolean;
+  clubId: string | null;
+  /** The day the record is for, and the club's open business day. */
+  date: string;
+  today: string;
   /** Tracked, writable rows of the selected day. */
   rows: ClosingStockRowData[];
   saving: boolean;
@@ -56,18 +64,29 @@ interface StockWriteOffModalProps {
 }
 
 /**
- * Records units that went missing (kamomad) or spoiled (eskirgan) on the
- * selected day, or a correction when more units were counted than expected.
+ * Records what was counted on the shelf on the selected day, which the app
+ * turns into a shortage (kamomad) or a correction, or the units that spoiled
+ * (eskirgan).
  */
-export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, showCost, onClose, onSave }: StockWriteOffModalProps) {
+export function StockWriteOffModal({ open, clubId, date, today, rows, saving, canChangeRecorded, showCost, onClose, onSave }: StockWriteOffModalProps) {
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
   const locale = useLocale();
   const [productId, setProductId] = useState('');
-  const [kind, setKind] = useState<StockAdjustmentKind>('shortage');
+  const [mode, setMode] = useState<EntryMode>('count');
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const { confirm, confirmDialog } = useConfirm();
+
+  // Only the open day: sales of the day before that are entered later come off today's count too.
+  // A failed read only drops the warning.
+  const loadDayBefore = useCallback(
+    () => fetchDayBeforeCounts(createClient(), clubId ?? '', date),
+    [clubId, date],
+  );
+  const { data: dayBefore } = useClubQuery<DayBeforeCounts | null>(open && clubId && date === today ? loadDayBefore : null, null);
+  const unsavedDay = unsavedDayBefore(dayBefore, rows.length);
 
   const rowsById = useMemo(() => new Map(rows.map((row) => [row.product.id, row])), [rows]);
   const sortedRows = useMemo(
@@ -82,7 +101,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
   useEffect(() => {
     if (!open) return;
     setProductId('');
-    setKind('shortage');
+    setMode('count');
     setQuantity('');
     setNote('');
     setError('');
@@ -91,26 +110,92 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
   const selectedRow = rowsById.get(productId) ?? null;
   const existing = selectedRow ? rowStockAdjustment(selectedRow) : null;
   const available = selectedRow ? maxWriteOffQuantity(selectedRow) : 0;
-  const isCorrection = kind === 'correction';
   const quantityValue = Number(quantity || 0);
-  // A correction adds units, so the stock on hand does not cap it.
-  const exceeds = selectedRow !== null && !isCorrection && quantityValue > available;
-  // A member who cannot change a recorded write-off may only add to it.
-  const ownerOnlyChange = selectedRow !== null && !canChangeRecorded && quantityValue > 0
-    && !isWriteOffAddition(existing, { kind, quantity: quantityValue });
   const unitLabel = (row: ClosingStockRowData | null) => tc(`productUnits.${row?.product.unit ?? 'pcs'}`);
-  const ownerOnlyMessage = existing ? t('writeOffOwnerOnlyChange', { quantity: formatNumber(existing.quantity), unit: unitLabel(selectedRow) }) : '';
+  /** What a count is compared with, and what can be thrown away: two numbers once the row carries a record. */
+  const stockLabel = (row: ClosingStockRowData) => t('countStockNow', { count: formatNumber(currentRowStock(row)), unit: unitLabel(row) });
   const leftLabel = (row: ClosingStockRowData) => t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)), unit: unitLabel(row) });
+
+  // An empty count is not 0: nothing is worked out until a number is entered.
+  const outcome = selectedRow && mode === 'count' && quantity !== '' ? stockCountOutcome(selectedRow, quantityValue) : null;
+  const recordedCount = existing?.kind === 'shortage' || existing?.kind === 'correction' ? existing : null;
+  /** What saving would leave recorded for the day; quantity 0 removes the record, null saves nothing. */
+  const entry: { kind: StockAdjustmentKind; quantity: number } | null = mode === 'expired'
+    ? (quantityValue > 0 ? { kind: 'expired', quantity: quantityValue } : null)
+    : outcome?.kind ? outcome.total
+      // The count matches: what is recorded stays, and its note may still be changed.
+      : outcome && recordedCount && note.trim() !== recordedCount.note ? { kind: recordedCount.kind as StockAdjustmentKind, quantity: recordedCount.quantity } : null;
+  const savesNoteOnly = mode === 'count' && entry !== null && !outcome?.kind;
+  const exceeds = selectedRow !== null && mode === 'expired' && quantityValue > available;
+  // One row holds one adjustment: a count cannot join an expired or free-text one (migration 269).
+  const countRefused = mode === 'count' && existing !== null && !recordedCount;
+  // A member who cannot change a recorded write-off may only add to it.
+  const ownerOnlyChange = entry !== null && !canChangeRecorded && !isWriteOffAddition(existing, entry);
+  const canSave = selectedRow !== null && entry !== null && !exceeds && !countRefused && !ownerOnlyChange;
+  const fieldError = !selectedRow ? undefined
+    : exceeds ? t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), unit: unitLabel(selectedRow), available: formatNumber(available) })
+      : countRefused ? t('countHasWriteOff', { product: productDisplayName(selectedRow.product, locale) })
+        : ownerOnlyChange && existing ? t('writeOffOwnerOnlyChange', { quantity: formatNumber(existing.quantity), unit: unitLabel(selectedRow) })
+          : undefined;
+  const quantityLabel = t(mode === 'count' ? 'countQuantity' : 'writeOffQuantity', { unit: unitLabel(selectedRow) });
+  const lostUnits = outcome ? outcome.newlyMissing : mode === 'expired' ? quantityValue : 0;
+
+  // Sales entered after the count come off it, and until then look like missing units (WO-R47).
+  const todayWarning = mode === 'count' && date === today && selectedRow && !countRefused && !hasSavedSales(selectedRow)
+    ? t('countTodayUnsaved') : null;
+  const salesWarning = mode !== 'count' ? '' : [
+    unsavedDay && t('countDayBeforeUnsaved', { date: formatDateOnly(unsavedDay, locale) }),
+    todayWarning,
+  ].filter(Boolean).join(' ');
+
+  const outcomeValues = outcome && {
+    expected: formatNumber(outcome.expected), counted: formatNumber(quantityValue), quantity: formatNumber(outcome.quantity),
+  };
+  const outcomeLine = !outcomeValues ? null
+    : outcome.kind === 'shortage' ? t('countMissing', outcomeValues)
+      : outcome.kind === 'correction' ? t('countExtra', outcomeValues)
+        : t('countMatches', outcomeValues);
+  const saveLabel = mode === 'expired' ? (existing ? t('writeOffUpdate') : t('writeOffSave'))
+    : !outcomeValues ? t('countSave')
+      : outcome.kind === 'shortage' ? t('countSaveMissing', outcomeValues)
+        : outcome.kind === 'correction' ? t('countSaveExtra', outcomeValues)
+          : savesNoteOnly ? t('countSaveNote') : t('countSaveMatches');
+
+  // A reload behind the dialog can bring a record saved elsewhere to the chosen product. The
+  // entry then goes to where that record is changed: a member who is not the owner cannot switch.
+  const recordedKind = existing?.kind ?? null;
+  const [known, setKnown] = useState<{ productId: string; kind: typeof recordedKind }>({ productId: '', kind: null });
+  if (known.productId !== productId || known.kind !== recordedKind) {
+    setKnown({ productId, kind: recordedKind });
+    if (known.productId === productId && existing) {
+      if (recordedKind === 'expired' && mode === 'count') {
+        setMode('expired');
+        setQuantity(String(existing.quantity));
+        setNote(existing.note);
+      } else if (recordedCount && mode === 'expired' && !canChangeRecorded) {
+        setMode('count');
+        setQuantity('');
+        setNote(existing.note);
+      }
+    }
+  }
 
   function selectProduct(value: string) {
     setProductId(value);
     setError('');
     const row = rowsById.get(value);
     const current = row ? rowStockAdjustment(row) : null;
-    // Editing a product that already has a write-off today starts from it.
-    setKind(current && current.kind !== 'other' ? current.kind : 'shortage');
-    setQuantity(current ? String(current.quantity) : '');
+    // Expired units already recorded today are edited from their number. A count always starts
+    // empty: the recorded difference is not a count.
+    setMode(current?.kind === 'expired' ? 'expired' : 'count');
+    setQuantity(current?.kind === 'expired' ? String(current.quantity) : '');
     setNote(current?.note ?? '');
+  }
+
+  function changeMode(next: EntryMode) {
+    setError('');
+    setMode(next);
+    setQuantity(next === 'expired' && existing?.kind === 'expired' ? String(existing.quantity) : '');
   }
 
   function updateQuantity(value: string) {
@@ -131,23 +216,33 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedRow) {
-      setError(t('writeOffProductRequired'));
+    // The button is disabled then and the field says why.
+    if (!canSave || !selectedRow || !entry) return;
+    // What is saved is what was on screen, whatever loads behind the question.
+    const input: StockWriteOffInput = {
+      productId, ...entry, note, ...(outcome ? { count: { counted: quantityValue, expected: outcome.expected } } : {}),
+    };
+    if (!outcome?.kind) {
+      if (await submit(input)) onClose();
       return;
     }
-    if (quantityValue <= 0) {
-      setError(t('writeOffQuantityRequired'));
-      return;
-    }
-    if (exceeds) {
-      setError(t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), unit: unitLabel(selectedRow), available: formatNumber(available) }));
-      return;
-    }
-    if (ownerOnlyChange) {
-      setError(ownerOnlyMessage);
-      return;
-    }
-    if (await submit({ productId, kind, quantity: quantityValue, note })) onClose();
+    const unit = unitLabel(selectedRow);
+    const amount = { quantity: formatNumber(outcome.quantity), unit };
+    const confirmed = await confirm({
+      title: t(outcome.kind === 'shortage' ? 'countConfirmMissing' : 'countConfirmExtra', amount),
+      description: [
+        t('countConfirmBody', {
+          product: productDisplayName(selectedRow.product, locale), unit, expected: formatNumber(outcome.expected), counted: formatNumber(quantityValue),
+        }),
+        // With something recorded already, the day's total is not this difference.
+        recordedCount && (outcome.total.quantity === 0 ? t('countConfirmRemoved')
+          : t(outcome.total.kind === 'shortage' ? 'countConfirmTotalMissing' : 'countConfirmTotalExtra', { quantity: formatNumber(outcome.total.quantity), unit })),
+        outcome.kind === 'shortage' && todayWarning,
+      ].filter(Boolean).join(' '),
+      confirmLabel: saveLabel,
+      tone: 'primary',
+    });
+    if (confirmed && await submit(input)) onClose();
   }
 
   function kindLabel(value: string) {
@@ -157,6 +252,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
   }
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
@@ -172,12 +268,10 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
             form="stock-write-off-form"
             loading={saving}
             loadingLabel={tc('saving')}
-            disabled={!selectedRow || quantityValue <= 0 || exceeds || ownerOnlyChange}
-            icon={isCorrection ? <PackagePlus size={16} aria-hidden="true" /> : <PackageMinus size={16} aria-hidden="true" />}
+            disabled={!canSave}
+            icon={outcome?.kind === 'correction' ? <PackagePlus size={16} aria-hidden="true" /> : <PackageMinus size={16} aria-hidden="true" />}
           >
-            {isCorrection
-              ? (existing ? t('correctionUpdate') : t('correctionSave'))
-              : (existing ? t('writeOffUpdate') : t('writeOffSave'))}
+            {saveLabel}
           </Button>
         </div>
       )}
@@ -201,7 +295,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
                     // An older free-text correction can only be changed by the owner.
                     disabled={!canChangeRecorded && rowStockAdjustment(row)?.kind === 'other'}
                   >
-                    {productDisplayName(row.product, locale)} · {leftLabel(row)}
+                    {productDisplayName(row.product, locale)} · {mode === 'count' ? stockLabel(row) : leftLabel(row)}
                   </option>
                 ))}
               </Select>
@@ -209,47 +303,61 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
           </div>
         </Field>
 
-        <Field label={t('writeOffKind')}>
+        <Field label={t('writeOffMode')}>
           <SegmentedControl
-            label={t('writeOffKind')}
-            options={STOCK_ADJUSTMENT_KINDS.map((value) => ({ value, label: kindLabel(value) }))}
-            value={kind}
+            label={t('writeOffMode')}
+            options={ENTRY_MODES.map((value) => ({ value, label: t(`writeOffModes.${value}`) }))}
+            value={mode}
             disabled={saving || (!canChangeRecorded && existing !== null)}
-            onChange={setKind}
+            onChange={changeMode}
           />
         </Field>
 
+        {salesWarning && <InlineAlert variant="warning" size="sm">{salesWarning}</InlineAlert>}
+
+        {selectedRow && recordedCount && (
+          <InlineAlert size="sm">
+            {t(mode === 'count'
+              ? (recordedCount.kind === 'shortage' ? 'countRecordedMissing' : 'countRecordedExtra')
+              : (recordedCount.kind === 'shortage' ? 'countRecordedMissingReplaced' : 'countRecordedExtraReplaced'), {
+              quantity: formatNumber(recordedCount.quantity), unit: unitLabel(selectedRow),
+            })}
+          </InlineAlert>
+        )}
+
         <Field
-          label={t('writeOffQuantity', { unit: unitLabel(selectedRow) })}
-          hint={isCorrection
-            ? t('correctionHint')
-            : selectedRow ? leftLabel(selectedRow) : undefined}
-          error={exceeds && selectedRow
-            ? t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), unit: unitLabel(selectedRow), available: formatNumber(available) })
-            : ownerOnlyChange ? ownerOnlyMessage : undefined}
+          label={quantityLabel}
+          hint={mode === 'expired' && selectedRow ? leftLabel(selectedRow) : undefined}
+          error={fieldError}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Stepper
-              label={t('writeOffQuantity', { unit: unitLabel(selectedRow) })}
-              decreaseLabel={t('writeOffDecrease')}
-              increaseLabel={t('writeOffIncrease')}
+              label={quantityLabel}
+              decreaseLabel={t(mode === 'count' ? 'countDecrease' : 'writeOffDecrease')}
+              increaseLabel={t(mode === 'count' ? 'countIncrease' : 'writeOffIncrease')}
               value={quantity}
-              max={selectedRow && !isCorrection ? available : null}
-              disabled={saving || !selectedRow}
+              max={selectedRow && mode === 'expired' ? available : null}
+              disabled={saving || !selectedRow || countRefused}
               invalid={exceeds}
               onChange={updateQuantity}
               onStep={(delta) => updateQuantity(String(Math.max(0, quantityValue + delta)))}
             />
-            {showCost && selectedRow && quantityValue > 0 && !isCorrection && (
+            {showCost && selectedRow && lostUnits > 0 && (
               <span className="text-sm text-gray-500">
                 {t('writeOffLoss')}{' '}
                 <span className="font-semibold text-danger-600">
-                  <Money amount={quantityValue * Number(selectedRow.product.cost_price ?? 0)} />
+                  <Money amount={lostUnits * Number(selectedRow.product.cost_price ?? 0)} />
                 </span>
               </span>
             )}
           </div>
         </Field>
+
+        {outcome && !countRefused && (
+          <InlineAlert size="sm" variant={outcome.kind === 'shortage' ? 'warning' : outcome.kind === 'correction' ? 'success' : 'info'}>
+            {outcomeLine}
+          </InlineAlert>
+        )}
 
         <Field label={t('writeOffNote')} htmlFor="write-off-note">
           <Textarea
@@ -311,5 +419,7 @@ export function StockWriteOffModal({ open, rows, saving, canChangeRecorded, show
         )}
       </form>
     </Modal>
+    {confirmDialog}
+    </>
   );
 }

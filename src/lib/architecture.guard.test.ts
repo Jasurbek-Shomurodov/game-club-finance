@@ -131,8 +131,8 @@ function isWrite(call: string): boolean {
  * allowance except the few kept below.
  */
 const R1_WRITES: Record<string, string[]> = {
-  // save_closing_stock_counts (the day's count, CLS) and record_stock_write_off (a write-off from the sheet).
-  'app/(dashboard)/closing-stock/ClosingStockPage.tsx': ['rpc save_closing_stock_counts', 'rpc record_stock_write_off'],
+  // save_closing_stock_counts (the day's count, CLS); a write-off from the sheet is saved by lib/stockWriteOffs.ts.
+  'app/(dashboard)/closing-stock/ClosingStockPage.tsx': ['rpc save_closing_stock_counts'],
   // The new day's insert (CASH-R26); the day's entry is read through repositories/dailyCash.ts.
   'app/(dashboard)/daily-cash/DailyCashPage.tsx': ['daily_cash_entries.insert'],
   // A new debt and a debt payment (DEBT-R07, DEBT-R08); every read goes through usecases/debts.ts.
@@ -159,14 +159,14 @@ const R1_WRITES: Record<string, string[]> = {
   'app/(dashboard)/stock-purchase/StockPurchasePage.tsx': ['rpc delete_stock_purchase'],
   // Granting access, changing a role, removing access and saving page access; the rows are read through repositories/team.ts.
   'app/(dashboard)/team/useTeamMembers.ts': ['club_memberships.insert', 'club_memberships.update', 'club_memberships.delete', 'club_memberships.update'],
-  // record_stock_write_off (WO); the ledger is read through usecases/inventory.ts.
-  'app/(dashboard)/write-offs/WriteOffsPage.tsx': ['rpc record_stock_write_off'],
   // An expense plan's edit and insert; its terms lock is read through supabase/expensePresets.ts.
   'components/expense-presets/useExpensePresetForm.tsx': ['expense_presets.update', 'expense_presets.insert'],
   // collect_day_money for a closed day; the till and the closed days are read through the repositories.
   'lib/closedDayCollect.ts': ['rpc collect_day_money'],
   // The review digest's completion, resend and release marks.
   'lib/googleBusiness/reviewDigestRows.ts': ['google_review_digests.update', 'google_review_digests.update', 'google_review_digests.update'],
+  // The write-off dialog's save (WO-R20), shared by Write-offs and Closing Stock: a count, or an expired item or a removal.
+  'lib/stockWriteOffs.ts': ['rpc record_stock_write_off', 'rpc record_stock_count'],
   // The notice queue (release, claim and expire: TG-R38, TG-R43); the names it mentions are read through repositories/telegram.ts.
   'lib/telegram/activityDelivery.ts': ['rpc release_activity_notices', 'rpc claim_activity_notices', 'rpc expire_activity_notices'],
   // The exchange's message id.

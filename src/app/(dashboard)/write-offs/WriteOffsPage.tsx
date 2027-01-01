@@ -38,11 +38,12 @@ import {
   notifyStockWriteOff,
   readSavedStockAdjustment,
   rowStockAdjustment,
+  saveStockAdjustment,
   shouldNotifyStockAdjustment,
-  stockWriteOffRpcArgs,
   StockWriteOffError,
   writeOffKindVariant,
   type RowStockAdjustment,
+  type StockWriteOffInput,
 } from '@/lib/stockWriteOffs';
 import { classifyStockWriteError, laterStockBelowZeroDay, writeOffAvailableQuantity, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
@@ -54,7 +55,7 @@ import { AdjustmentCost, AdjustmentQuantity, StockAdjustmentsLedger } from '@/co
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useLatestRef } from '@/components/i18n/useLatestRef';
-import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
+import { StockWriteOffModal } from '@/components/stock-adjustments/StockWriteOffModal';
 
 interface RecordedWriteOff {
   row: ClosingStockRowData;
@@ -122,6 +123,9 @@ export default function WriteOffsPage() {
       case 'writeOffExceedsStock':
         return tcs('writeOffExceedsStock', { product: productName, unit, available: formatNumber(writeOffAvailableQuantity(error) ?? 0) });
       case 'writeOffHasAdjustment': return tcs('writeOffHasAdjustment', { product: productName });
+      case 'countHasWriteOff': return tcs('countHasWriteOff', { product: productName });
+      case 'stockChangedSinceCount': return tcs('countStockChanged', { product: productName });
+      case 'shortageCharged': return tcs('errorShortageCharged');
       case 'permission': return tcs('errorPermission');
       case 'adminPastDate': return tcs('errorAdminPastDate');
       case 'adjustmentOwnerOnly': return tcs('errorAdjustmentOwnerOnly');
@@ -135,8 +139,8 @@ export default function WriteOffsPage() {
     }
   }
 
-  // Records only this product's write-off for the day. The database applies
-  // it to the saved count (migration 188), so sales saved on another device
+  // Records only this product's count or write-off for the day. The database applies
+  // it to the saved count (migrations 188 and 269), so sales saved on another device
   // since this page loaded are kept; the other products are left as they are.
   async function handleSave(input: StockWriteOffInput): Promise<string | null> {
     const row = rows.find((candidate) => candidate.product.id === input.productId);
@@ -161,7 +165,7 @@ export default function WriteOffsPage() {
       // What the database held before this save, so the notice is not sent twice for one write-off (WO-R24).
       const willNotify = shouldNotifyStockAdjustment(rowStockAdjustment(row), input);
       const before = willNotify ? await readSavedStockAdjustment(supabase, selectedClubId, today, input.productId) : null;
-      const { error } = await supabase.rpc('record_stock_write_off', stockWriteOffRpcArgs(selectedClubId, today, input));
+      const { error } = await saveStockAdjustment(supabase, selectedClubId, today, input);
       if (error) {
         // A refused write-off may mean the day changed elsewhere: show the saved count.
         void query.reload({ silent: true });
@@ -169,7 +173,8 @@ export default function WriteOffsPage() {
       }
       // A correction of a saved count is an activity notice; a write-off has its own below.
       announceActivity(selectedClubId);
-      showToast(input.quantity > 0 ? tcs('writeOffSaved') : tcs('writeOffRemoved'));
+      showToast(input.count ? tcs('countSaved', { quantity: formatNumber(input.count.counted), unit: unitLabel(row) })
+        : input.quantity > 0 ? tcs('writeOffSaved') : tcs('writeOffRemoved'));
       if (willNotify) void notifyStockWriteOff(selectedClubId, today, input.productId, before);
       void query.reload({ silent: true });
       setSavedCount((count) => count + 1);
@@ -311,6 +316,9 @@ export default function WriteOffsPage() {
       {canRecord && (
         <StockWriteOffModal
           open={open}
+          clubId={selectedClubId}
+          date={today}
+          today={today}
           rows={rows}
           saving={saving}
           canChangeRecorded={isOwner}

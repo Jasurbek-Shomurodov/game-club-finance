@@ -35,7 +35,7 @@ export interface InventoryCatalogRow {
   deleted_at?: string | null;
 }
 
-function dayBefore(date: string): string {
+export function dayBefore(date: string): string {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() - 1);
   return day.toISOString().slice(0, 10);

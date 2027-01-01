@@ -33,6 +33,7 @@ The bar's catalog: what each product sells and costs, how much is on the shelf, 
 | PROD-R07 | "Days counted" and the pace use the days the club saved a count (`countedDays`), not 30; days left = floor(current stock / (sold / counted days)) for tracked products that sold; none for made-to-order, unsold or out-of-stock products. Days left of 3 or fewer show in the warning tone. | `buildProductSalesSummary`, `ProductsPage.tsx` | `src/lib/calculations/productSales.test.ts` |
 | PROD-R08 | Top product = the product with the highest 30-day income (none when nothing sold). | `bestSeller` in `ProductsPage.tsx` | gap |
 | PROD-R09 | Stock badge level from `stockLevel(current_stock, low_stock_threshold)`: out (danger), low (warning, at or under the threshold, default 5 via `resolveLowStockThreshold`), otherwise neutral; shown with "N pcs". | `src/lib/calculations/stock.ts` | `src/lib/calculations/stock.test.ts`, `qa: STOCK-005` |
+| PROD-R45 | Live stock is never below zero: the database refuses it, whoever writes (`products_current_stock_nonnegative`). Added 1 Jan 2027. | migration 269 | `src/lib/supabase/recordStockCountMigration.test.ts` |
 | PROD-R10 | Unit cost is shown with fractions (`formatUnitCurrency`); stock value is not a column here (Closing Stock and Dashboard own it). | `ProductsPage.tsx` | `qa: STOCK-003`, `qa: STOCK-004` |
 
 ### Period, filters and search

@@ -4,11 +4,11 @@ import { fetchAllRows, type PagedQueryResult } from '@/lib/supabase/pagination';
 import type { NamedProduct } from '@/lib/productNames';
 import { isMissingSortOrder, withProductNameColumns } from '@/lib/supabase/products';
 import type { InventorySnapshotRow, ProductValueRow } from '@/lib/calculations/dashboardMetrics';
-import type { InventoryCatalogRow } from '@/lib/calculations/inventoryView';
+import { dayBefore, type InventoryCatalogRow } from '@/lib/calculations/inventoryView';
 import type { LowStockProductInput } from '@/lib/calculations/stock';
 import type { DeliveryLine } from '@/lib/calculations/barDelivery';
 import type { PurchaseFilterProduct, PurchaseSpendingRow } from '@/lib/calculations/purchaseHistory';
-import type { StockWriteOffCountRow } from '@/lib/stockWriteOffs';
+import type { DayBeforeCounts, StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import type { Product, StockPurchase } from '@/types';
 
 /**
@@ -304,6 +304,22 @@ export async function fetchSavedAdjustment(
     .eq('product_id', productId)
     .maybeSingle();
   return { data: (data ?? null) as SavedAdjustmentRow | null, error };
+}
+
+/**
+ * How many products have a saved count on the day before `date`, and whether
+ * the club has any earlier count: the write-off dialog warns while that day's
+ * sheet is not saved (WO-R47, `unsavedDayBefore`). Throws on a failed read.
+ */
+export async function fetchDayBeforeCounts(db: InventoryDb, clubId: string, date: string): Promise<DayBeforeCounts> {
+  const previous = dayBefore(date);
+  const [day, earlier] = await Promise.all([
+    db.from('daily_stock_counts').select('product_id', { count: 'exact' }).eq('club_id', clubId).eq('date', previous).limit(1),
+    db.from('daily_stock_counts').select('date').eq('club_id', clubId).lt('date', previous).limit(1),
+  ]);
+  const error = day.error ?? earlier.error;
+  if (error) throw error;
+  return { date: previous, counted: day.count ?? 0, hasEarlier: (earlier.data ?? []).length > 0 };
 }
 
 // ---- Stock purchases: Stock Purchase's history, spending and filter catalog --------------------

@@ -6,6 +6,8 @@ import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
 import type { ClosingStockGalleryProps } from './ClosingStockGallery';
 import type { ProductDetailsModalProps } from './ProductDetailsModal';
+import type { ClosingStockRowData } from '@/lib/closingStock';
+import type { StockWriteOffInput } from '@/lib/stockWriteOffs';
 
 /**
  * Opening a product from its card (CLS-R62) over a sheet with unsaved counts,
@@ -30,19 +32,24 @@ const page = vi.hoisted(() => ({
   save: null as (() => Promise<void>) | null,
   saveError: null as unknown,
   saved: [] as { p_counts: { product_id: string }[] }[],
+  /** The write-off dialog's props, and the name of every RPC sent. */
+  writeOff: null as unknown,
+  rpcs: [] as string[],
+  /** The day in the address (`?date=`); none is the open day. */
+  date: null as string | null,
   alerts: [] as unknown[],
   toasts: [] as unknown[][],
   leaveGuards: [] as boolean[],
 }));
 
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(page.date ? { date: page.date } : {}) }));
 vi.mock('@/components/layout/DashboardShell', () => ({
   useClub: () => ({ selectedClubId: 'club-1', selectedClub: { id: 'club-1', name: 'Arena', stock_entry_mode: 'closing' }, role: page.role, featureAccess: page.featureAccess, businessDayStartHour: 0 }),
 }));
 vi.mock('@/components/layout/SectionTabs', () => ({ useSectionTabs: () => [] }));
 vi.mock('@/components/layout/LeaveGuard', () => ({ useLeaveGuard: (active: boolean) => { page.leaveGuards.push(active); } }));
 vi.mock('@/components/layout/BottomNav', () => ({ useTypingInField: () => false }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (_name: string, args: never) => { page.saved.push(args); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ rpc: async (name: string, args: never) => { page.rpcs.push(name); page.saved.push(args); return { error: page.saveError }; } }), invalidateReadCache: () => undefined }));
 vi.mock('@/lib/supabase/promotions', () => ({ fetchPromotions: async () => ({ data: [], error: null }) }));
 vi.mock('@/lib/supabase/shortageCharges', () => ({ fetchShortageChargesOfDay: async () => null }));
 vi.mock('@/lib/supabase/closingStockQueries', () => ({
@@ -74,7 +81,7 @@ vi.mock('@/lib/activityNotices', () => ({ announceActivity: () => undefined }));
 vi.mock('./ProductDetailsModal', () => ({ ProductDetailsModal: (props: unknown) => { page.modal = props; return null; } }));
 vi.mock('./BulkStockUpdateModal', () => ({ BulkStockUpdateModal: () => null }));
 vi.mock('./StockGlance', () => ({ StockGlance: () => null, StockGlanceSkeleton: () => null }));
-vi.mock('@/components/stock-adjustments/StockWriteOffModal', () => ({ StockWriteOffModal: () => null }));
+vi.mock('@/components/stock-adjustments/StockWriteOffModal', () => ({ StockWriteOffModal: (props: unknown) => { page.writeOff = props; return null; } }));
 vi.mock('@/components/stock-adjustments/WriteOffDetailsModal', () => ({ WriteOffDetailsModal: () => null }));
 vi.mock('@/components/PresentationFoundation', async (original) => {
   const nothing = () => null;
@@ -141,7 +148,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
     vi.stubGlobal('document', fakeDocument);
-    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], alerts: [], toasts: [], leaveGuards: [] });
+    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], toasts: [], leaveGuards: [] });
   });
   afterEach(() => {
     unmount?.();
@@ -209,6 +216,62 @@ describe('ClosingStockPage: a product opened from its card', () => {
     expect(page.empty).toMatchObject({ title: messages.closingStock.noMatchTitle, description: messages.closingStock.noMatchBody });
   });
 
+  describe('a count from the write-off dialog (CLS-R37)', () => {
+    const dialog = () => page.writeOff as { rows: ClosingStockRowData[]; date: string; today: string; clubId: string; onSave: (input: StockWriteOffInput) => Promise<string | null> };
+    const counted: StockWriteOffInput = { productId: 'cola', kind: 'correction', quantity: 2, note: '', count: { counted: 67, expected: 65 } };
+    const record = async (input = counted) => {
+      let said: string | null = null;
+      await act(async () => { said = await dialog().onSave(input); });
+      return said;
+    };
+
+    it('is sent as the count, and not while the sheet has unsaved counts', async () => {
+      await open();
+      expect(dialog()).toMatchObject({ clubId: 'club-1', date: dialog().today });
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      expect(await record()).toBe(messages.closingStock.writeOffSaveCountFirst);
+      // The dialog still counts against the saved stock, not the unsaved one.
+      expect(dialog().rows.find((row) => row.product.id === 'cola')?.closingStock).toBe('65');
+      act(() => gallery().onClosingStockChange('cola', '65'));
+      expect(await record()).toBeNull();
+      expect(page.rpcs).toEqual(['record_stock_count']);
+      expect(page.saved).toEqual([{ p_club_id: 'club-1', p_date: dialog().date, p_product_id: 'cola', p_counted: 67, p_expected: 65, p_note: null }]);
+      // Never "Write-off saved": nothing was written off.
+      expect(page.toasts).toEqual([['Count saved: 67 pcs in stock']]);
+    });
+
+    it('reloads the day when the stock changed meanwhile, and asks to check the count', async () => {
+      await open();
+      page.saveError = { code: '23514', message: 'changed', hint: 'stock_changed_since_count' };
+      expect(await record()).toBe(messages.closingStock.countStockChanged.replace('{product}', 'Coca-Cola'));
+      expect(page.loads).toBe(2);
+      page.saveError = { code: '23514', message: 'taken', hint: 'count_has_write_off' };
+      expect(await record()).toBe(messages.closingStock.countHasWriteOff.replace('{product}', 'Coca-Cola'));
+      // The record in the way is loaded too.
+      expect(page.loads).toBe(3);
+      page.saveError = { code: '23514', message: 'charged', hint: 'shortage_charged' };
+      expect(await record()).toBe(messages.closingStock.errorShortageCharged);
+    });
+
+    it('of a past day with nothing saved goes with the whole sheet, for the database to check', async () => {
+      page.date = '2026-12-20';
+      await open();
+      expect(dialog().date).toBe('2026-12-20');
+      expect(await record()).toBeNull();
+      expect(page.rpcs).toEqual(['record_stock_count']);
+      const [{ p_sheet: sheet }] = page.saved as unknown as { p_sheet: object[] }[];
+      expect(sheet).toEqual([
+        expect.objectContaining({ product_id: 'cola', closing_stock: 65, sold_quantity: 0, adjustment_quantity: 0 }),
+        expect.objectContaining({ product_id: 'water', closing_stock: 10, sold_quantity: 0, adjustment_quantity: 0 }),
+      ]);
+      // Another product on the sheet changed elsewhere: the day is read again, not only refused.
+      const loads = page.loads;
+      page.saveError = { code: '23514', message: 'Sold quantity does not match the stock movement.' };
+      expect(await record()).toBe(messages.closingStock.countDayChanged);
+      expect(page.loads).toBe(loads + 1);
+    });
+  });
+
   describe('with tech cards (263)', () => {
     const item = (id: string, overrides: object) => ({
       id, club_id: 'club-1', name: id, category: null, sale_price: 0, cost_price: 0, current_stock: 0, tracks_inventory: true,
@@ -253,7 +316,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
       act(() => gallery().onSoldQuantityChange('coffee', '13'));
       await act(async () => { await page.save?.(); });
       expect(sent()).toEqual([]);
-      expect(String(page.toasts.at(-1)?.[0]).replace(/\s/g, ' ')).toContain('Not enough sugar for these sales: 1 040 g needed, 1 000 g left. Lower the sold quantity to what there is and save, so nothing you entered is lost. Then record a purchase or a correction');
+      expect(String(page.toasts.at(-1)?.[0]).replace(/\s/g, ' ')).toContain('Not enough sugar for these sales: 1 040 g needed, 1 000 g left. Lower the sold quantity to what there is and save, so nothing you entered is lost. Then record a purchase of sugar, or count it through Write-off,');
       // What was typed is still there, and lowering it saves, as the message says.
       act(() => gallery().onSoldQuantityChange('coffee', '12'));
       await act(async () => { await page.save?.(); });
@@ -276,6 +339,13 @@ describe('ClosingStockPage: a product opened from its card', () => {
       Object.assign(page, { role: 'viewer', featureAccess: ['closing_stock'], alerts: [] });
       await open();
       expect(page.alerts).not.toContain(said);
+    });
+
+    it('counts an ingredient against its saved stock, though a card changed since the sales were saved (WO-R45)', async () => {
+      page.day = { ...day(true), recipes: { ...day(true).recipes, book: { coffee: [{ ingredientId: 'sugar', quantity: 100 }] }, refreshIds: ['coffee'] } };
+      await open();
+      expect(ingredient()).toMatchObject({ closingStock: '900' });
+      expect((page.writeOff as { rows: ClosingStockRowData[] }).rows.map((row) => [row.product.id, row.closingStock])).toEqual([['sugar', '920']]);
     });
 
     it('names a deleted ingredient the database will not move', async () => {

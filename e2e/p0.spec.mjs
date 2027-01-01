@@ -528,11 +528,14 @@ test('STOCK-008 a write-off removes units from closing stock without a sale, kee
   });
   expect(later.status).toBe(200);
   const rpcs = [];
-  page.on('request', request => { if (request.method() === 'POST' && /\/rest\/v1\/rpc\/(record_stock_write_off|save_closing_stock_counts)$/.test(request.url())) rpcs.push(request.url().split('/').pop()); });
+  page.on('request', request => { if (request.method() === 'POST' && /\/rest\/v1\/rpc\/(record_stock_write_off|record_stock_count|save_closing_stock_counts)$/.test(request.url())) rpcs.push(request.url().split('/').pop()); });
   await page.getByRole('button', { name: 'Write-off' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.locator('#write-off-product').selectOption(products.cola.id);
-  await dialog.getByRole('radio', { name: 'Expired' }).click();
+  // The dialog asks what was counted; only expired units are entered as a number taken off.
+  await expect(dialog.getByRole('textbox', { name: 'How many are there now (pcs)' })).toHaveValue('');
+  await expect(dialog.getByRole('radio')).toHaveText(['Counted stock', 'Expired or spoiled']);
+  await dialog.getByRole('radio', { name: 'Expired or spoiled' }).click();
   await dialog.getByRole('textbox', { name: 'Quantity (pcs)' }).fill('3');
   await dialog.locator('#write-off-note').fill('E2E sour');
   await dialog.getByRole('button', { name: 'Write off' }).click();
@@ -1235,16 +1238,29 @@ test.describe('as an admin', () => {
     expect(writeOffsText).not.toContain('Value at cost');
 
     await page.getByRole('button', { name: 'Write off bar stock' }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: 'Write off bar stock' });
     await dialog.locator('#write-off-product').selectOption(products.cola.id);
-    // Reducing the owner's write-off is refused before it reaches the database.
-    await dialog.getByRole('textbox', { name: 'Quantity (pcs)' }).fill('1');
-    await expect(dialog.getByRole('button', { name: 'Update write-off' })).toBeDisabled();
+    const counted = dialog.getByRole('textbox', { name: 'How many are there now (pcs)' });
+    // What is recorded is shown and never filled in as the count.
+    await expect(counted).toHaveValue('');
+    await expect(dialog).toContainText('Recorded on this day: 2 pcs missing. The stock in the app already counts it.');
+    const shown = expected.colaStock - 2;
+    await counted.fill(String(shown));
+    await expect(dialog.getByRole('button', { name: 'Nothing to record' })).toBeDisabled();
+    // A count that reduces the owner's write-off is refused before it reaches the database.
+    await counted.fill(String(shown + 1));
+    await expect(dialog.getByRole('button', { name: 'Record 1 extra' })).toBeDisabled();
+    await expect(dialog).toContainText('the owner can reduce, replace or remove it');
     await expect(dialog.getByRole('button', { name: /^Remove write-off/ })).toHaveCount(0);
-    await dialog.getByRole('textbox', { name: 'Quantity (pcs)' }).fill('3');
+    await counted.fill(String(shown - 1));
+    await expect(dialog).toContainText(`In the app ${shown}, counted ${shown - 1}: 1 missing`);
     await dialog.locator('#write-off-note').fill('E2E one more missing');
-    await dialog.getByRole('button', { name: 'Update write-off' }).click();
-    await expect(page.getByText('Write-off saved')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Record 1 missing' }).click();
+    // It asks once more, with both numbers and the day's total.
+    const question = page.getByRole('dialog', { name: 'Record 1 pcs missing?' });
+    await expect(question).toContainText(`in the app ${shown} pcs, you counted ${shown - 1} pcs. Recorded for the day in total: 3 pcs missing.`);
+    await question.getByRole('button', { name: 'Record 1 missing' }).click();
+    await expect(page.getByText(`Count saved: ${shown - 1} pcs in stock`)).toBeVisible();
 
     const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=adjustment_quantity,adjustment_reason,closing_stock,sold_quantity,writeoff_cost&club_id=eq.${clubs.arcade.id}&product_id=eq.${products.cola.id}&date=eq.${today}`)).json();
     expect({ ...count, adjustment_quantity: Number(count.adjustment_quantity), closing_stock: Number(count.closing_stock), sold_quantity: Number(count.sold_quantity), writeoff_cost: Number(count.writeoff_cost) }).toEqual({

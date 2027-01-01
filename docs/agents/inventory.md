@@ -234,12 +234,35 @@ write-off as cost, so the period's profit equals the Dashboard's; its pace comes
 
 ## Write-offs (kamomad / eskirgan)
 
-The closing page has no per-row adjustment column. Missing (`shortage`) or
-spoiled (`expired`) bar units are recorded through the Write-off dialog, opened
+The closing page has no per-row adjustment column. What was counted on the
+shelf, and spoiled (`expired`) bar units, are recorded through the Write-off dialog, opened
 from Closing Stock or from the bar section's own `/write-offs` page,
 which stores them in the existing adjustment fields of that day's count, so no
-schema change was needed. Since migration 188 both pages call
-`record_stock_write_off` for one product: it locks and reads the **saved** row
+schema change was needed.
+
+Nobody enters a shortage or a correction (1 January 2027: 11 counted packs were
+saved as 2 missing). The dialog takes the count; `stockCountOutcome` says what it
+means, and `saveStockAdjustment` sends the count itself to `record_stock_count`
+(migration 269) with the stock the screen showed, the row's own shortage or
+correction included:
+
+```text
+total = saved adjustment + (counted - stock shown)
+total < 0  -> shortage of -total;  total > 0 -> correction of total;  0 -> no record
+counted = stock shown  -> nothing is saved but a changed note, a record stays
+after the save closing_stock must equal counted, else nothing is saved; it does
+only when the stock shown was the stock there is
+```
+
+Never compare a count with the stock without the record: once sales used up what a
+correction added, that is below 0. The function saves through `record_stock_write_off`, and
+refuses a screen that was out of date (`stock_changed_since_count`) and a row that
+holds an expired or free-text adjustment (`count_has_write_off`). Sales entered
+after a count still come off it, and until then look like missing units, so the
+dialog warns while the day before's sheet is not saved or the product has no sales
+saved today. Never send the difference as if it were counted, and never prefill a
+count with it. An expired item, and a removal from the list, call
+`record_stock_write_off` directly for one product: it locks and reads the **saved** row
 (or builds the open-day row the save path would), sets the adjustment to the
 requested total, moves closing stock by the difference and keeps the saved
 `sold_quantity`, then saves that one row through `save_closing_stock_counts`.
@@ -275,7 +298,7 @@ The Telegram daily report sends the report date's write-offs and corrections
 as one extra image after the main report (see the Telegram runbook).
 
 Corrections (migration 167): when more units are counted than expected, the
-same dialog's "Correction" reason saves a positive adjustment with reason
+count saves a positive adjustment with reason
 `correction` [`: note`]. The units join closing stock; sales, bar cost and bar
 profit are unchanged (`stock_write_off_quantity` ignores positive adjustments).
 `applyStockWriteOff` handles both signs from the unadjusted closing stock, and
@@ -373,7 +396,8 @@ the loaded snapshot (`changedClosingStockRows`); with no difference nothing is
 saved. A past date with no saved counts is saved whole, because that page lists
 only saved rows afterwards.
 
-`products.current_stock` follows the product's latest count (migration 118): when
+`products.current_stock` is never below zero (a check since migration 269) and
+follows the product's latest count (migration 118): when
 the written row has no later count, live stock becomes its closing plus receipts
 dated after it. Saving an older date, or updating a past row without changing its
 closing, leaves live stock alone. This writes `products` only, never saved counts.

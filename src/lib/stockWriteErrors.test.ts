@@ -28,6 +28,12 @@ describe('classifyStockWriteError', () => {
     expect(writeOffAvailableQuantity(null)).toBeNull();
   });
 
+  it('recognises the refusals of record_stock_count by their hint (269)', () => {
+    expect(classifyStockWriteError({ code: '23514', message: 'This product already carries another write-off.', hint: 'count_has_write_off' })).toBe('countHasWriteOff');
+    expect(classifyStockWriteError({ code: '23514', message: 'The stock of this product has changed.', hint: 'stock_changed_since_count' })).toBe('stockChangedSinceCount');
+    expect(classifyStockWriteError({ code: '23514', message: 'This shortage is charged to an employee: reverse the charge first.', hint: 'shortage_charged' })).toBe('shortageCharged');
+  });
+
   it('recognises the sold-entry refusal of a change that takes a later day below zero (223)', () => {
     const refusal = {
       code: '23514',

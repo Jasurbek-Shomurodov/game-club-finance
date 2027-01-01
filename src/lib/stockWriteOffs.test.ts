@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { describe, expect, it, vi } from 'vitest';
 import type { Product } from '@/types';
 import { summarizeStockRow } from './calculations/stock';
 import { buildClosingStockUpserts, closingStockRowTotalsInput, validateClosingStockRows, type ClosingStockRowData } from './closingStock';
@@ -8,16 +9,20 @@ import {
   rowStockAdjustment,
   shouldNotifyStockAdjustment,
   formatWriteOffReason,
+  hasSavedSales,
   isWriteOffAddition,
   maxWriteOffQuantity,
   parseSavedStockAdjustmentState,
   parseWriteOffReason,
   savedStockAdjustmentState,
+  saveStockAdjustment,
   stockAdjustmentStateChanged,
+  stockCountOutcome,
   StockWriteOffError,
   stockWriteOffRpcArgs,
   summarizeStockAdjustments,
   summarizeStockWriteOffs,
+  unsavedDayBefore,
   writeOffEntryKey,
   writeOffKindVariant,
   writeOffUnitCost,
@@ -350,6 +355,93 @@ describe('shouldNotifyStockAdjustment', () => {
     expect(shouldNotifyStockAdjustment(null, { kind: 'correction', quantity: 3 })).toBe(false);
     expect(shouldNotifyStockAdjustment({ sign: 1 }, { kind: 'correction', quantity: 5 })).toBe(false);
     expect(shouldNotifyStockAdjustment({ sign: 1 }, { kind: 'correction', quantity: 0 })).toBe(false);
+  });
+});
+
+describe('stockCountOutcome (WO-R45)', () => {
+  const carrying = (adjustment: number, closing: number, sold = 3) => row({
+    previousStock: '9', addedToday: '0', soldQuantity: String(sold), closingStock: String(closing),
+    adjustmentQuantity: String(adjustment), adjustmentReason: adjustment < 0 ? 'shortage' : 'correction',
+  });
+
+  it('reads what was counted against what the app shows', () => {
+    // Algoritm, 1 January 2027: 9 shown and 11 counted are 2 extra, never 2 missing.
+    expect(stockCountOutcome(row(), 11)).toEqual({ expected: 9, difference: 2, kind: 'correction', quantity: 2, total: { kind: 'correction', quantity: 2 }, newlyMissing: 0 });
+    expect(stockCountOutcome(row(), 7)).toEqual({ expected: 9, difference: -2, kind: 'shortage', quantity: 2, total: { kind: 'shortage', quantity: 2 }, newlyMissing: 2 });
+    expect(stockCountOutcome(row(), 9)).toMatchObject({ expected: 9, difference: 0, kind: null, quantity: 0, total: { quantity: 0 } });
+    expect(stockCountOutcome(row(), 0)).toMatchObject({ difference: -9, kind: 'shortage', quantity: 9 });
+  });
+
+  it('adds the difference to what the row already carries', () => {
+    // +2 recorded, 8 shown, 7 counted: 1 missing, and +1 stays on record.
+    expect(stockCountOutcome(carrying(2, 8), 7)).toEqual({ expected: 8, difference: -1, kind: 'shortage', quantity: 1, total: { kind: 'correction', quantity: 1 }, newlyMissing: 0 });
+    expect(stockCountOutcome(carrying(2, 8), 6)).toMatchObject({ kind: 'shortage', quantity: 2, total: { quantity: 0 } });
+    expect(stockCountOutcome(carrying(2, 8), 5)).toMatchObject({ quantity: 3, total: { kind: 'shortage', quantity: 1 }, newlyMissing: 1 });
+    // 2 missing recorded and 11 on the shelf: 4 more than the 7 shown, so 2 extra in all.
+    expect(stockCountOutcome(carrying(-2, 7, 0), 11)).toMatchObject({ expected: 7, kind: 'correction', quantity: 4, total: { kind: 'correction', quantity: 2 } });
+    expect(stockCountOutcome(carrying(-2, 7, 0), 6)).toMatchObject({ kind: 'shortage', quantity: 1, total: { kind: 'shortage', quantity: 3 }, newlyMissing: 1 });
+    // A matching count leaves the record as it is.
+    expect(stockCountOutcome(carrying(-2, 7, 0), 7)).toMatchObject({ kind: null, total: { kind: 'shortage', quantity: 2 }, newlyMissing: 0 });
+  });
+
+  it('counts a row whose sales used up what was found: it is below 0 without the record', () => {
+    const soldOut = carrying(2, 1, 10);
+    expect(stockCountOutcome(soldOut, 1)).toMatchObject({ expected: 1, kind: null });
+    expect(stockCountOutcome(soldOut, 0)).toMatchObject({ kind: 'shortage', quantity: 1, total: { kind: 'correction', quantity: 1 } });
+    expect(stockCountOutcome(soldOut, 2)).toMatchObject({ kind: 'correction', quantity: 1, total: { kind: 'correction', quantity: 3 } });
+    // Nothing of it can be thrown away as if the found units were not there.
+    expect(maxWriteOffQuantity(soldOut)).toBe(0);
+    expect(() => applyStockWriteOff(soldOut, { kind: 'correction', quantity: 0 })).toThrow(StockWriteOffError);
+  });
+
+  it('makes the row close with exactly what was counted, sales kept', () => {
+    for (const current of [row(), carrying(2, 8), carrying(-2, 4), carrying(2, 1, 10)]) {
+      for (const counted of [0, 1, 7, 11]) {
+        expect(applyStockWriteOff(current, stockCountOutcome(current, counted).total)).toMatchObject({ closingStock: String(counted), soldQuantity: current.soldQuantity });
+      }
+    }
+  });
+});
+
+describe('hasSavedSales (WO-R47)', () => {
+  it('reads sold units, and what tech cards used of an ingredient', () => {
+    expect(hasSavedSales(row())).toBe(true);
+    expect(hasSavedSales(row({ soldQuantity: '0' }))).toBe(false);
+    expect(hasSavedSales(row({ soldQuantity: '0', recipeUsed: 80 }))).toBe(true);
+  });
+});
+
+describe('unsavedDayBefore (WO-R47)', () => {
+  const day = (counted: number, hasEarlier = true) => ({ date: '2026-12-31', counted, hasEarlier });
+  it('tells a saved sheet from a few products recorded one by one', () => {
+    expect(unsavedDayBefore(day(0), 40)).toBe('2026-12-31');
+    // Write-offs recorded, or recorded and removed again, on a day whose sales were never entered.
+    expect(unsavedDayBefore(day(3), 40)).toBe('2026-12-31');
+    expect(unsavedDayBefore(day(1), 2)).toBe('2026-12-31');
+    expect(unsavedDayBefore(day(40), 40)).toBeNull();
+    // Products added since, or deleted since, do not make a saved day look unsaved.
+    expect(unsavedDayBefore(day(30), 40)).toBeNull();
+    expect(unsavedDayBefore(day(45), 40)).toBeNull();
+  });
+  it('says nothing for a club without earlier counts or before the read lands', () => {
+    expect(unsavedDayBefore(day(0, false), 40)).toBeNull();
+    expect(unsavedDayBefore(null, 40)).toBeNull();
+  });
+});
+
+describe('saveStockAdjustment (WO-R20)', () => {
+  it('sends a count as the count and everything else as a write-off', async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    const client = { rpc } as unknown as SupabaseClient;
+    await saveStockAdjustment(client, 'club-1', '2027-01-01', { productId: 'lays', kind: 'correction', quantity: 2, note: ' behind the fridge ', count: { counted: 11, expected: 9 } });
+    await saveStockAdjustment(client, 'club-1', '2027-01-01', { productId: 'lays', kind: 'correction', quantity: 0, note: ' ', count: { counted: 9, expected: 11 } }, [{ product_id: 'lays' }]);
+    await saveStockAdjustment(client, 'club-1', '2027-01-01', { productId: 'lays', kind: 'expired', quantity: 3, note: '' });
+    const day = { p_club_id: 'club-1', p_date: '2027-01-01', p_product_id: 'lays' };
+    expect(rpc.mock.calls).toEqual([
+      ['record_stock_count', { ...day, p_counted: 11, p_expected: 9, p_note: 'behind the fridge' }],
+      ['record_stock_count', { ...day, p_counted: 9, p_expected: 11, p_note: null, p_sheet: [{ product_id: 'lays' }] }],
+      ['record_stock_write_off', { ...day, p_kind: 'expired', p_quantity: 3, p_note: null }],
+    ]);
   });
 });
 

@@ -54,7 +54,7 @@ import { BulkStockUpdateModal } from './BulkStockUpdateModal';
 import { ClosingStockIngredients } from './ClosingStockIngredients';
 import { ClosingStockGallery, ClosingStockGallerySkeleton, SOLD_OUT_PICTURE, preventNonSignedIntegerNumberInput, type ClosingStockGallerySection } from './ClosingStockGallery';
 import { ProductDetailsModal } from './ProductDetailsModal';
-import { StockWriteOffModal, type StockWriteOffInput } from '@/components/stock-adjustments/StockWriteOffModal';
+import { StockWriteOffModal } from '@/components/stock-adjustments/StockWriteOffModal';
 import { groupByCategory } from '@/lib/productSections';
 import { productDisplayName, productLanguageNames, productSearchNames } from '@/lib/productNames';
 import { matchesProductSearch } from '@/lib/productSearch';
@@ -102,7 +102,7 @@ import {
   type BulkStockOrderSummary,
   type StorageLike,
 } from '@/lib/closingStock';
-import { applyStockWriteOff, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, shouldNotifyStockAdjustment, stockWriteOffRpcArgs, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry } from '@/lib/stockWriteOffs';
+import { applyStockWriteOff, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, saveStockAdjustment, shouldNotifyStockAdjustment, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry, type StockWriteOffInput } from '@/lib/stockWriteOffs';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
 import { ProductSearchBox } from '@/components/bar/ProductSearchBox';
@@ -208,6 +208,8 @@ function rowStockValue(row: RowData): number {
 /** One loaded day: the editable rows plus what the page shows around them. */
 interface ClosingStockDayData {
   rows: RowData[];
+  /** The same day with each ingredient's stock as saved, not worked out again by today's tech cards: what a count is compared with. */
+  savedRows: RowData[];
   hasSavedCounts: boolean;
   promotions: Promotion[];
   /** Promotions failed to load: giveaways stay enterable, just without a label. */
@@ -223,7 +225,7 @@ interface ClosingStockDayData {
   recipes: ClosingDayRecipes | null;
 }
 
-const EMPTY_DAY: ClosingStockDayData = { rows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null, recipes: null };
+const EMPTY_DAY: ClosingStockDayData = { rows: [], savedRows: [], hasSavedCounts: false, promotions: [], promotionsFailed: false, purchaseCostsByProduct: {}, draftApplied: false, savedFingerprints: new Map(), chargedToStaff: null, recipes: null };
 
 /** `null` date means "follow the club's current business day". */
 interface DateSelection {
@@ -336,13 +338,14 @@ export default function ClosingStockPage() {
     if (!day) throw new Error('Closing stock day failed to load');
 
     const recipes = (canUseDraft && day.recipes) || null;
-    const editableRows = deriveRecipeRows(buildEditableRows(
+    const savedRows = buildEditableRows(
       day.products,
       day.counts,
       day.purchases,
       day.previousClosings,
       day.isCurrentDate,
-    ), recipes);
+    );
+    const editableRows = deriveRecipeRows(savedRows, recipes);
     const rows = canUseDraft && day.draftEligible ? deriveRecipeRows(applyBrowserDraft(
       date,
       selectedClubId,
@@ -352,6 +355,7 @@ export default function ClosingStockPage() {
     ), recipes) : editableRows;
     return {
       rows,
+      savedRows,
       recipes,
       hasSavedCounts: day.hasSavedCounts,
       draftApplied: changedClosingStockRows(rows, editableRows).length > 0,
@@ -551,7 +555,11 @@ export default function ClosingStockPage() {
   const bulkRows = useMemo(() => writableRows.filter((row) => !isIngredientRow(row)), [writableRows]);
   // Write-offs remove tracked stock. Anyone who saves the day's counts records
   // them; only owners reduce or remove one (migration 164).
-  const writeOffRows = useMemo(() => writableRows.filter((row) => row.product.tracks_inventory !== false), [writableRows]);
+  // The dialog counts against the day as saved; counts not saved yet are refused first (CLS-R37).
+  const savedRows = dayQuery.data.savedRows;
+  const writeOffRows = useMemo(() => savedRows.filter((row) => (
+    row.product.tracks_inventory !== false && !isReadOnlyClosingStockProduct(row.product)
+  )), [savedRows]);
   const canWriteOff = (isOwner || isAdmin) && canSave;
 
   // Promotions active on the selected date, so staff see what to give away.
@@ -651,6 +659,7 @@ export default function ClosingStockPage() {
         const short = ingredientShortage(saveError);
         return short ? ingredientShortMessage(short.ingredientId, short.needed, short.available) : t('errorInvalid');
       }
+      case 'shortageCharged': return t('errorShortageCharged');
       case 'permission': return t('errorPermission');
       case 'adminPastDate': return t('errorAdminPastDate');
       case 'adjustmentOwnerOnly': return t('errorAdjustmentOwnerOnly');
@@ -811,7 +820,7 @@ export default function ClosingStockPage() {
   }
 
   async function handleWriteOffSave(writeOff: StockWriteOffInput): Promise<string | null> {
-    const row = rows.find((candidate) => candidate.product.id === writeOff.productId);
+    const row = savedRows.find((candidate) => candidate.product.id === writeOff.productId);
     if (!row) return tc('error');
     if (loadError) return t('loadFailed');
     // The write-off saves this product from its saved count and the day is
@@ -840,7 +849,8 @@ export default function ClosingStockPage() {
     }
 
     const previous = rowStockAdjustment(row);
-    const successMessage = writeOff.quantity > 0 ? t('writeOffSaved') : t('writeOffRemoved');
+    const successMessage = writeOff.count ? t('countSaved', { quantity: formatNumber(writeOff.count.counted), unit: unitLabel(writeOff.productId) })
+      : writeOff.quantity > 0 ? t('writeOffSaved') : t('writeOffRemoved');
     const willNotify = Boolean(selectedClubId) && shouldNotifyStockAdjustment(previous, writeOff);
     // Saving starts before the first await, so a second tap on the modal's
     // save button finds it disabled and the write-off is sent and announced once.
@@ -862,7 +872,10 @@ export default function ClosingStockPage() {
       // before: saving one product alone would turn the day into a snapshot of
       // that product only (the day then lists saved products only). The sheet is
       // clean and loaded, so this sends the defaults that loaded plus the write-off.
-      if (isHistoricalDate && !hasSavedCounts) {
+      // A count goes with the same sheet through record_stock_count below, which
+      // checks that the product then has what was counted.
+      const wholeDay = isHistoricalDate && !hasSavedCounts;
+      if (wholeDay && !writeOff.count) {
         const result = await persistStockCounts(
           deriveRecipeRows(rows.map((candidate) => (candidate.product.id === writeOff.productId ? nextRow : candidate)), recipes),
           successMessage,
@@ -873,21 +886,36 @@ export default function ClosingStockPage() {
 
       if (isReadOnly) return t('readOnlyBody');
       if (!selectedClubId || isReadOnlyClosingStockProduct(row.product)) return tc('error');
-      // Only this product: the database applies the write-off to its saved
-      // count (migration 188), so sales saved elsewhere since the sheet
+      // Only this product: the database applies the count or write-off to its
+      // saved row (migrations 188 and 269), so sales saved elsewhere since the sheet
       // loaded are kept and the other products are not re-sent.
-      const { error: err } = await createClient().rpc('record_stock_write_off', stockWriteOffRpcArgs(selectedClubId, date, writeOff));
+      const sheet = wholeDay ? buildClosingStockUpserts({ date, rows, createdBy: null }).upserts : undefined;
+      const { error: err } = await saveStockAdjustment(createClient(), selectedClubId, date, writeOff, sheet);
       if (err) {
         switch (classifyStockWriteError(err)) {
           case 'writeOffExceedsStock':
             return t('writeOffExceedsStock', { product: productNames([writeOff.productId]), unit: unitLabel(writeOff.productId), available: formatNumber(writeOffAvailableQuantity(err) ?? 0) });
           case 'writeOffHasAdjustment':
             return t('writeOffHasAdjustment', { product: productNames([writeOff.productId]) });
+          case 'countHasWriteOff':
+            // Shows the record that stands in the way; the dialog then opens it for editing.
+            void reload({ silent: true });
+            return t('countHasWriteOff', { product: productNames([writeOff.productId]) });
+          case 'stockChangedSinceCount':
+            // The sheet is clean, so the reload only shows the numbers the count is checked against.
+            void reload({ silent: true });
+            return t('countStockChanged', { product: productNames([writeOff.productId]) });
+          case 'invalid':
+            if (!sheet) return saveErrorMessage(err);
+            // The whole day was sent as it loaded and no longer adds up: a product on it changed elsewhere.
+            void reload({ silent: true });
+            return t('countDayChanged');
           default:
             return saveErrorMessage(err);
         }
       }
       announceActivity(selectedClubId);
+      if (sheet) clearClosingStockDraft(getBrowserStorage(), date, selectedClubId);
       showToast(successMessage);
       notify();
       // The sheet is clean, so the reload simply shows the saved day. If it
@@ -993,6 +1021,9 @@ export default function ClosingStockPage() {
       {canWriteOff && (
         <StockWriteOffModal
           open={writeOffOpen}
+          clubId={selectedClubId}
+          date={date}
+          today={today}
           rows={writeOffRows}
           canChangeRecorded={isOwner}
           showCost={isOwner}

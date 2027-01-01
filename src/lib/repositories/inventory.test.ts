@@ -11,6 +11,7 @@ import {
   fetchPurchaseFilterProducts,
   fetchPurchasePage,
   fetchPurchaseSpendingRows,
+  fetchDayBeforeCounts,
   fetchSavedAdjustment,
   fetchStockAdjustmentRows,
   fetchStockProductRows,
@@ -42,6 +43,7 @@ function fakeDb(answer: (read: Read) => Answer = () => ({ data: [], error: null 
       chain[method] = (...args: unknown[]) => { read.calls.push([method, args]); return chain; };
     }
     chain.range = (...args: unknown[]) => { read.calls.push(['range', args]); return Promise.resolve(answer(read)); };
+    chain.limit = (...args: unknown[]) => { read.calls.push(['limit', args]); return Promise.resolve(answer(read)); };
     chain.maybeSingle = (...args: unknown[]) => { read.calls.push(['maybeSingle', args]); return Promise.resolve(answer(read)); };
     return chain;
   });
@@ -253,6 +255,21 @@ describe('a day\'s giveaways and adjustments, the write-off ledger', () => {
     await expect(fetchSavedAdjustment(fakeDb(() => ({ data: null, error: null })).db, 'club-1', { date: '2026-11-20', productId: 'cola' }))
       .resolves.toEqual({ data: null, error: null });
     await expect(fetchSavedAdjustment(failing(), 'club-1', { date: '2026-11-20', productId: 'cola' })).resolves.toEqual({ data: null, error: FAILURE });
+  });
+});
+
+describe('fetchDayBeforeCounts (WO-R47)', () => {
+  it('counts the products with a row on the day before and looks for an earlier one, in the club', async () => {
+    const { db, reads } = fakeDb((read) => (read.calls.some(([method]) => method === 'lt')
+      ? { data: [{ date: '2026-12-30' }], error: null } : { data: [{ product_id: 'a' }], error: null, count: 3 }));
+    await expect(fetchDayBeforeCounts(db, 'club-1', '2027-01-01')).resolves.toEqual({ date: '2026-12-31', counted: 3, hasEarlier: true });
+    expect(reads).toEqual([
+      { table: 'daily_stock_counts', calls: [['select', ['product_id', { count: 'exact' }]], ['eq', ['club_id', 'club-1']], ['eq', ['date', '2026-12-31']], ['limit', [1]]] },
+      { table: 'daily_stock_counts', calls: [['select', ['date']], ['eq', ['club_id', 'club-1']], ['lt', ['date', '2026-12-31']], ['limit', [1]]] },
+    ]);
+    await expect(fetchDayBeforeCounts(fakeDb(() => ({ data: [], error: null, count: 0 })).db, 'club-1', '2027-01-01'))
+      .resolves.toEqual({ date: '2026-12-31', counted: 0, hasEarlier: false });
+    await expect(fetchDayBeforeCounts(failing(), 'club-1', '2027-01-01')).rejects.toEqual(FAILURE);
   });
 });
 

@@ -4,6 +4,7 @@ import type { ProductUnit } from '../types';
 import { measuredIn } from './calculations/units';
 import { productLanguageNames, type ProductLanguageNames } from './productNames';
 import { fetchSavedAdjustment } from './repositories/inventory';
+import type { StockWriteErrorLike } from './stockWriteErrors';
 import {
   normalizeStockAdjustment,
   normalizeStockCount,
@@ -28,18 +29,20 @@ import {
  * "correction" [": note"] (migration 167). The units join the closing balance;
  * sales, bar cost and bar profit are unchanged.
  *
- * Pages save a write-off or correction through record_stock_write_off
- * (migration 188), which applies it to the product's saved count, so the
- * day's saved sales always win over the copy the page loaded.
- * `applyStockWriteOff` only checks the request against that copy first.
+ * Nobody enters a shortage or a correction: the dialog takes what was counted
+ * and `stockCountOutcome` says what it means (migration 269). Pages save through
+ * `saveStockAdjustment`: a count through record_stock_count, which works the
+ * direction out again and refuses a result other than the count; an expired item
+ * or a removal through record_stock_write_off (migration 188). Both apply to the
+ * product's saved count, so the day's saved sales always win over the copy the
+ * page loaded. `applyStockWriteOff` only checks the request against that copy first.
  */
 export const STOCK_WRITE_OFF_KINDS = ['shortage', 'expired'] as const;
 export type StockWriteOffKind = (typeof STOCK_WRITE_OFF_KINDS)[number];
 /** A negative adjustment saved before write-offs existed, with a free-text reason. */
 export type StockWriteOffReportKind = StockWriteOffKind | 'other';
-/** The kinds the write-off dialog records: the two losses and a surplus correction. */
-export const STOCK_ADJUSTMENT_KINDS = [...STOCK_WRITE_OFF_KINDS, 'correction'] as const;
-export type StockAdjustmentKind = (typeof STOCK_ADJUSTMENT_KINDS)[number];
+/** The kinds the write-off dialog saves: the two losses and a surplus correction. */
+export type StockAdjustmentKind = StockWriteOffKind | 'correction';
 export type StockAdjustmentReportKind = StockAdjustmentKind | 'other';
 
 export function formatWriteOffReason(kind: StockAdjustmentKind, note = ''): string {
@@ -106,14 +109,88 @@ export class StockWriteOffError extends Error {
   }
 }
 
-/** Closing stock the row would have without its current adjustment (never below 0). */
+/**
+ * Closing stock the row would have without its current adjustment. Below 0
+ * once the day's sales used units a correction had added.
+ */
 function unadjustedClosingStock(row: ClosingStockRowData): number {
-  return Math.max(0, normalizeStockCount(row.closingStock) - normalizeStockAdjustment(row.adjustmentQuantity));
+  return normalizeStockCount(row.closingStock) - normalizeStockAdjustment(row.adjustmentQuantity);
 }
 
-/** Most units a row can write off: what is left once its current adjustment is taken back. */
+/** Most units a row can write off: what is left once its current adjustment is taken back (never below 0). */
 export function maxWriteOffQuantity(row: ClosingStockRowData): number {
-  return unadjustedClosingStock(row);
+  return Math.max(0, unadjustedClosingStock(row));
+}
+
+/** The stock the app shows for a row now, its recorded adjustment included: what a count is compared with. */
+export function currentRowStock(row: ClosingStockRowData): number {
+  return normalizeStockCount(row.closingStock);
+}
+
+export interface StockCountOutcome {
+  /** The stock the app shows now, the row's own shortage or correction included. */
+  expected: number;
+  /** counted - expected: below 0 units are missing, above 0 there are extra ones. */
+  difference: number;
+  /** What the count found; null when it matches, and then nothing is saved. */
+  kind: 'shortage' | 'correction' | null;
+  /** Units missing or extra, never negative. */
+  quantity: number;
+  /** The day's total with what is already recorded: what is stored. 0 units remove the record. */
+  total: { kind: 'shortage' | 'correction'; quantity: number };
+  /** Units this count adds to the day's shortage, or 0: what it costs. */
+  newlyMissing: number;
+}
+
+/**
+ * What `counted` units on the shelf mean for a row: the difference from the
+ * stock the app shows joins what the row already carries (+2 recorded, 8 shown
+ * and 7 counted are 1 missing, and +1 stays). `record_stock_count` (269) works
+ * out the same.
+ */
+export function stockCountOutcome(row: ClosingStockRowData, counted: number): StockCountOutcome {
+  const expected = currentRowStock(row);
+  const difference = normalizeStockCount(counted) - expected;
+  const recorded = normalizeStockAdjustment(row.adjustmentQuantity);
+  const total = recorded + difference;
+  return {
+    expected,
+    difference,
+    kind: difference === 0 ? null : difference < 0 ? 'shortage' : 'correction',
+    quantity: Math.abs(difference),
+    total: { kind: total < 0 ? 'shortage' : 'correction', quantity: Math.abs(total) },
+    newlyMissing: Math.max(0, Math.max(0, -total) - Math.max(0, -recorded)),
+  };
+}
+
+/**
+ * Whether the day's saved count has sales of the row's product (for an
+ * ingredient, units tech cards used). Without them, units sold today and not
+ * entered yet cannot be told from missing ones.
+ */
+export function hasSavedSales(row: ClosingStockRowData): boolean {
+  return normalizeStockCount(row.soldQuantity) > 0 || normalizeStockCount(row.recipeUsed ?? 0) > 0;
+}
+
+/** What the club's saved counts say about the day before the open one (`fetchDayBeforeCounts`). */
+export interface DayBeforeCounts {
+  date: string;
+  /** Products with a row on that day. */
+  counted: number;
+  /** The club saved counts before that day. */
+  hasEarlier: boolean;
+}
+
+/**
+ * The day before when its sheet is not saved though the club has earlier
+ * counts, else null. A saved sheet has a row for every product; write-offs and
+ * counts recorded one by one on a day whose sheet was never saved leave a few
+ * (also after one is removed). So the sheet is saved when more than half as
+ * many products as the club tracks now have a row, which leaves room for
+ * products added since.
+ */
+export function unsavedDayBefore(day: DayBeforeCounts | null, trackedProducts: number): string | null {
+  return day && day.hasEarlier && day.counted <= trackedProducts / 2 ? day.date : null;
 }
 
 /**
@@ -136,11 +213,10 @@ export function applyStockWriteOff(
 
   const quantity = normalizeStockCount(writeOff.quantity);
   const base = unadjustedClosingStock(row);
-  const isCorrection = writeOff.kind === 'correction';
-  if (!isCorrection && quantity > base) {
-    throw new StockWriteOffError('exceeds_stock', row.product.name, base);
+  const signed = writeOff.kind === 'correction' ? quantity : -quantity;
+  if (base + signed < 0) {
+    throw new StockWriteOffError('exceeds_stock', row.product.name, Math.max(0, base));
   }
-  const signed = isCorrection ? quantity : -quantity;
 
   return {
     ...row,
@@ -148,6 +224,47 @@ export function applyStockWriteOff(
     adjustmentReason: quantity > 0 ? formatWriteOffReason(writeOff.kind, writeOff.note) : '',
     closingStock: String(base + (quantity > 0 ? signed : 0)),
   };
+}
+
+/** What the write-off dialog asks a page to save for one product. */
+export interface StockWriteOffInput {
+  productId: string;
+  /** "correction" adds units counted above the expected stock; the others remove them. */
+  kind: StockAdjustmentKind;
+  /** 0 removes the product's write-off or correction for the day. */
+  quantity: number;
+  note: string;
+  /**
+   * Set when units were counted: `kind` and `quantity` are then the day's total this
+   * makes (`stockCountOutcome`), and `expected` is the stock that was on screen.
+   */
+  count?: { counted: number; expected: number };
+}
+
+/**
+ * Saves the dialog's record for one product and day: a count as the count
+ * itself, so the database works out the direction and checks the result
+ * (record_stock_count, 269); an expired item or a removal through
+ * record_stock_write_off. `sheet` is every product's count of a day that has
+ * none saved, saved together with the count. Gives the database's `{ error }`.
+ */
+export async function saveStockAdjustment(
+  client: SupabaseClient,
+  clubId: string,
+  date: string,
+  input: StockWriteOffInput,
+  sheet?: readonly object[],
+): Promise<{ error: StockWriteErrorLike | null }> {
+  if (!input.count) return client.rpc('record_stock_write_off', stockWriteOffRpcArgs(clubId, date, input));
+  return client.rpc('record_stock_count', {
+    p_club_id: clubId,
+    p_date: date,
+    p_product_id: input.productId,
+    p_counted: input.count.counted,
+    p_expected: input.count.expected,
+    p_note: input.note.trim() || null,
+    ...(sheet ? { p_sheet: sheet } : {}),
+  });
 }
 
 /**

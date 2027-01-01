@@ -8620,5 +8620,19 @@
   {
     "file": "268_algoritm_lays_140_recount.sql",
     "probes": []
+  },
+  {
+    "file": "269_record_stock_count.sql",
+    "probes": [
+      {
+        "kind": "constraint",
+        "table": "public.products",
+        "name": "products_current_stock_nonnegative"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_stock_count(uuid,date,uuid,numeric,numeric,text,jsonb)"
+      }
+    ]
   }
 ]
