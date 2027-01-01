@@ -50,6 +50,21 @@ const figuresOf = ({ cash, card, total }: { cash: number; card: number; total: n
 const PAPER_TIME = /(\d{2}-\d{2}-\d{4}) (\d{2})[ :.](\d{2})[ :.](\d{2})(?!\d)/g;
 
 /**
+ * When the shift was opened and closed: the two times between the receipts' numbers
+ * and the lifetime counters. Below those a slip can go on with the day's statistics,
+ * which have a time of their own, the moment of printing: it is never the closing.
+ * Both are null unless two are there. A third before any amount is that moment, when
+ * the counters were not copied; one that repeats another is a line read twice.
+ */
+function shiftTimes(below: readonly string[]): [string, string] | [null, null] {
+  const amount = below.findIndex((value) => paperAmount(value) !== null);
+  const lines = amount === -1 ? below : below.slice(0, amount);
+  const times = [...lines.join(' ').matchAll(PAPER_TIME)].map(([, date, ...clock]) => `${date} ${clock.join(':')}`);
+  const isPair = times.length === 2 || (times.length === 3 && new Set(times).size === 3);
+  return isPair ? [times[0], times[1]] : [null, null];
+}
+
+/**
  * The report on the slip. It is used only when every value is of the kind that
  * stands in its place and cash and card together are the total printed below them,
  * in both blocks and in the total received, which has VAT and the numbers of the first
@@ -98,8 +113,7 @@ export function paperReport({ kind, values }: PaperSlip): SeenReport {
   // An X report has the same lines, and its figures still grow: without the title it cannot be told from a closed one.
   if (kind === null) return refused({ cause: 'paper_kind', reportNumber });
 
-  const times = [...figures.slice(end).join(' ').matchAll(PAPER_TIME)].map(([, date, ...clock]) => `${date} ${clock.join(':')}`);
-  const [openedAt, closedAt] = times.length === 2 ? times : [null, null];
+  const [openedAt, closedAt] = shiftTimes(figures.slice(receipts + 2));
   return {
     report: {
       ...NOT_READ, kind, terminalNumber: column[at], reportNumber, openedAt, closedAt,

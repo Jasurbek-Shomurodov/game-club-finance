@@ -652,3 +652,11 @@ about closing and replaces the block of 265. Requirements: `daily-cash.md` CASH-
   day among those not collected, with its Terminal alone (TG-R57).
 - Accepted: a day with two terminals gets only the first late photo without reopening. A collection made by hand pays off the oldest days first
   (COL-R57), so one made between the closing and the late photo may be counted against the late day; the till's total is right all the same.
+
+### A slip with the statistics below (2 January 2027)
+
+A terminal can print the day's statistics ("Статистика", payments by card type) under the Z report on
+the same paper, with the moment of printing. The third time on the slip made the app read none, and a
+closed shift was refused as open. The two times now come only from between the receipt numbers and
+the lifetime counters (`shiftTimes` in `paper.ts`), and the prompt tells the model to stop after the
+counters.

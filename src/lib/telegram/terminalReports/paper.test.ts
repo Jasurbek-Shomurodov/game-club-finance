@@ -37,6 +37,19 @@ describe('the column of values of a printed report', () => {
     expect(slip({ times: ['31-12-2026', '17:20:05', '01-01-2027', '?'] })).toMatchObject({ reportNumber: 12, openedAt: null, closedAt: null });
   });
 
+  it('takes the times above the counters, not the moment the statistics below them were printed', () => {
+    const counters = ['5 000.00', '900 000.00'];
+    const statistics = ['01-01-2027 11:05:52', '1 000 000.00', '1 340 000.00', '2 340 000.00', '1000000001', 'AB000000000001'];
+    const long = (times: string[], middle = counters) => paperReport({ kind: 'z', values: [...HEAD, ...SALES, ...RETURNS, '2 343 000.00', '0.00', '100', '103', ...times, ...middle, ...statistics] });
+    const closed = { openedAt: '31-12-2026 17:20:05', closedAt: '01-01-2027 11:05:40', cardSales: 2_340_000, reportNumber: 12 };
+    expect(long(TIMES)).toMatchObject({ problem: null, report: closed });
+    expect(long(TIMES, [])).toMatchObject({ problem: null, report: closed });
+    // One of the two is not read: the printing is not put in its place.
+    for (const times of [TIMES.slice(2), TIMES.slice(0, 2), [...TIMES.slice(0, 3), '?'], [...TIMES, ...TIMES.slice(2)], [...TIMES.slice(0, 2), ...TIMES]]) {
+      expect(long(times).report, times.join()).toMatchObject({ openedAt: null, closedAt: null });
+    }
+  });
+
   it('does not mind how many of the equal zeros were copied when there was no return', () => {
     for (const zeros of [2, 3, 4, 5, 7]) {
       expect(slip({ returns: ['0', ...Array<string>(zeros).fill('0.00')] })).toMatchObject({ cardSales: 2_340_000, cashReturns: 0, cardReturns: 0, totalReceived: 2_343_000, closedAt: '01-01-2027 11:05:40' });

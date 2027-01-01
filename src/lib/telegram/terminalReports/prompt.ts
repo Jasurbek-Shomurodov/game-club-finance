@@ -31,7 +31,7 @@ A report has one of three layouts: 1 and 2 are screens, 3 is paper.
 3. One report printed on a paper slip in Uzbek, titled "Z-hisobotni yopish". The paper may be photographed sideways or upside down: find the direction of the text first.
 - Do not put it in "reports", which stays empty, and terminalNumber is null. Fill in "paper" instead; "paper" is null for a screen.
 - paper.kind: "z" when the title says "Z-hisobot", "x" when it says "X-hisobot", else null.
-- paper.values: every value of the right-hand column, one item for each printed line, from the top to the bottom, exactly as printed, with its spaces and decimals ("2 340 000.00", "0.00"). Do not pair the values with the labels: they are not at the same height. Leave out no line and repeat none: equal values on lines below each other are separate items.
+- paper.values: every value of the right-hand column, one item for each printed line, from the top to the bottom, exactly as printed, with its spaces and decimals ("2 340 000.00", "0.00"). Do not pair the values with the labels: they are not at the same height. Leave out no line and repeat none: equal values on lines below each other are separate items. Stop after the line "Jami naqdsiz gross": what is printed below it ("Статистика", payments by card type) is another report and is not copied.
 - The column begins with the numbers under the address (14 digits, then one of letters and digits), then a short number, then one of 10 digits. Below "Savdo" and below "QAYTARISH" come five values each, then two, then two receipt numbers, then dates and clock times. Write "?" for a line you cannot read.`;
 
 export const TERMINAL_REPORT_REQUEST = 'Copy the card terminal reports on this photo.';
