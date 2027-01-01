@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), cacheOptions: [] as unknown[], cacheArgs: [] as unknown[][] }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), cacheOptions: [] as unknown[], cacheArgs: [] as unknown[][], headers: new Headers() }));
 vi.mock('server-only', () => ({}));
+vi.mock('next/headers', () => ({ headers: async () => mocks.headers }));
 // Run the cached function directly and record how it was cached.
 vi.mock('next/cache', () => ({
   unstable_cache: (fn: (...args: unknown[]) => unknown, _keys: unknown, options: unknown) => {
@@ -20,7 +21,10 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon';
 const { PUBLIC_SHOWCASE_TAG, fetchPublicBrand, fetchPublicShowcase } = await import('./publicShowcase');
 
 describe('public showcase reads', () => {
-  beforeEach(() => mocks.rpc.mockReset());
+  beforeEach(() => {
+    mocks.rpc.mockReset();
+    mocks.headers = new Headers();
+  });
 
   it('caches for a minute under the tag the refresh route clears', () => {
     expect(mocks.cacheOptions).toEqual([{ revalidate: 60, tags: [PUBLIC_SHOWCASE_TAG] }]);
@@ -51,5 +55,16 @@ describe('public showcase reads', () => {
   it('reads a failed call as not found', async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } });
     await expect(fetchPublicBrand('pixel-gaming', 'en')).resolves.toBeNull();
+  });
+
+  it('asks the database itself for a stored copy of a page, and fails it when the read fails (PUB-R48)', async () => {
+    mocks.headers = new Headers({ 'x-page-copy': 'dpl_1' });
+    mocks.cacheArgs.length = 0;
+    mocks.rpc.mockResolvedValue({ data: { slug: 'real', name: 'Real', clubs: [{ club_name: 'Neon', slug: 'neon' }] }, error: null });
+    await expect(fetchPublicBrand('real', 'en')).resolves.toMatchObject({ slug: 'real' });
+    expect(mocks.cacheArgs).toEqual([]);
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } });
+    await expect(fetchPublicBrand('real', 'en')).rejects.toThrow('boom');
+    await expect(fetchPublicShowcase('neon', 'en')).rejects.toThrow('boom');
   });
 });

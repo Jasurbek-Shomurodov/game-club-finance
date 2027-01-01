@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { safeRedirectPath } from './lib/validation';
 import { PUBLIC_PAGES, readPublicSiteConfig, routePublicSite } from './lib/publicSite';
 import { DASHBOARD_PATH } from '@/lib/routes';
-import { PAGE_COPY_HEADER, hasPageCopy, isCrawler, pageCopyPath } from './lib/crawlerCopy';
+import { FRESH_PAGE_PARAM, PAGE_COPY_HEADER, hasPageCopy, isCrawler, pageCopyPath } from './lib/crawlerCopy';
 import { LOCALE_HEADER, LOCALE_PARAM, PUBLIC_SITE_SECTION, SITE_SECTION_HEADER, isSupportedLocale } from '@/lib/locale';
 
 const publicSite = readPublicSiteConfig(process.env);
@@ -12,6 +12,19 @@ function hasSupabaseAuthCookie(request: NextRequest) {
   return request.cookies
     .getAll()
     .some(({ name, value }) => name.startsWith('sb-') && name.includes('-auth-token') && Boolean(value));
+}
+
+/**
+ * Whether a person needs the page itself and not the stored copy: a language
+ * picked with the switcher or a session (the page may differ for them), a
+ * retry after the copy could not be read, or a fetch by Next's router, which
+ * reads page data and not HTML.
+ */
+function needsFreshPage(request: NextRequest) {
+  return request.cookies.has('locale')
+    || hasSupabaseAuthCookie(request)
+    || request.nextUrl.searchParams.has(FRESH_PAGE_PARAM)
+    || request.headers.get('sec-fetch-dest') === 'empty';
 }
 
 /** Sends an anonymous visitor to /login, remembering the page they asked for. */
@@ -40,12 +53,14 @@ function publicRequestHeaders(request: NextRequest) {
 export async function proxy(request: NextRequest) {
   // The public domain shows the brand and club pages only; see src/lib/publicSite.ts.
   const publicRoute = routePublicSite(request.headers.get('host') ?? request.nextUrl.host, request.nextUrl.pathname, request.nextUrl.search, publicSite);
-  // A crawler reads a stored copy of the page, so its visits cost almost no server time; people get a fresh page.
+  // Crawlers, and people with no language picked and not signed in, read a stored copy of the page, so
+  // their visits cost a fraction of a render ("open now" is worked out again in the browser, OpenStatusBadge).
+  // Someone who picked a language with the switcher (locale cookie) or is signed in gets a fresh page.
   if (
     (publicRoute?.kind === 'rewrite' || publicRoute?.kind === 'pass')
     && (request.method === 'GET' || request.method === 'HEAD')
     && hasPageCopy(request.nextUrl.pathname)
-    && isCrawler(request.headers.get('user-agent'))
+    && (isCrawler(request.headers.get('user-agent')) || !needsFreshPage(request))
     && !request.headers.has(PAGE_COPY_HEADER)
   ) {
     const url = request.nextUrl.clone();

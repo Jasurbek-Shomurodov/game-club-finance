@@ -1,9 +1,11 @@
 /**
- * Stored copies of the public pages for crawlers. A public page is rendered on
- * every visit (language, "open now"), about a quarter of a second of server
- * CPU, and AI and search crawlers come back all day. They get the same page
- * from a stored copy instead (src/app/api/page-copy/route.ts); people always
- * get a fresh one. Saving a public page clears the copies (PUBLIC_SHOWCASE_TAG).
+ * Stored copies of the public pages. A public page rendered on a visit costs
+ * up to half a second of server CPU (billed as Vercel Active CPU), and AI and
+ * search crawlers come back all day. Crawlers, and people who picked no
+ * language and are not signed in, get the same page from a stored copy
+ * instead (src/app/api/page-copy/route.ts); "open now" is worked out again in
+ * the browser (OpenStatusBadge). Someone with a language cookie or a session
+ * gets a fresh render. Saving a public page clears the copies (PUBLIC_SHOWCASE_TAG).
  */
 import { PRICES_PATH } from '@/lib/pricesPage';
 import { LOCALE_PARAM, isSupportedLocale, localeFromAcceptLanguage, type SupportedLocale } from '@/lib/locale';
@@ -11,6 +13,8 @@ import { LOCALE_PARAM, isSupportedLocale, localeFromAcceptLanguage, type Support
 export const PAGE_COPY_PATH = '/api/page-copy';
 /** Marks the copy's own read of the page, so the proxy renders it instead of answering with a copy again. */
 export const PAGE_COPY_HEADER = 'x-page-copy';
+/** On the address a person is sent to when the copy cannot be read: the proxy renders the page itself. */
+export const FRESH_PAGE_PARAM = 'fresh';
 /** Seconds a copy is reused when no save clears it sooner. */
 export const PAGE_COPY_TTL = 6 * 60 * 60;
 

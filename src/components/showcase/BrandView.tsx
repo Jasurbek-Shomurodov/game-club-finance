@@ -10,6 +10,7 @@ import { BookingButton, type BookingClub } from './BookingButton';
 import { ClubTabs } from './ClubTabs';
 import { GameBrowser } from './GameBrowser';
 import { MapChooser } from './MapChooser';
+import { OpenStatusBadge } from './OpenStatusBadge';
 import { PhotoGallery } from './PhotoGallery';
 import { ShimmerImage } from './ShimmerImage';
 import { ShowcaseActionBar } from './ShowcaseActionBar';
@@ -35,7 +36,7 @@ export async function BrandView({ brand, pricesHref = null }: {
   const totals = brandInsights(brand);
   const booking = bookingClubs(brand.clubs, brand.name);
   const hasFaq = brandFaqFacts(brand).length > 0;
-  // Rendered per request, so "open now" reflects the visit.
+  // The HTML's own "open now"; OpenStatusBadge works it out again in the browser, so a stored copy stays right.
   const now = new Date();
 
   const facts = [
@@ -178,12 +179,7 @@ async function QuickClubCard({ club, now, booking }: { club: PublicShowcase; now
         <span className="sc-location-fade absolute inset-0" />
         <span className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
           <RatingBadge club={club} />
-          {status && (
-            <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${status === 'open' ? 'bg-black/55 text-lime-200 ring-1 ring-lime-300/50' : 'bg-black/55 text-white/75 ring-1 ring-white/15'}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${status === 'open' ? 'sc-pulse-dot bg-lime-400' : 'bg-white/50'}`} aria-hidden="true" />
-              {status === 'open' ? t('openNow') : t('closedNow')}
-            </span>
-          )}
+          {status && <OpenStatusBadge hours={club.opening_hours} initial={status} openLabel={t('openNow')} closedLabel={t('closedNow')} variant="chip" />}
         </span>
         {club.logo_url && (
           // Owner-supplied links may point at any host, so next/image's allow-list does not fit.
@@ -293,12 +289,7 @@ async function ClubPanel({ club, booking, now }: { club: PublicShowcase; booking
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-white/75">
             {club.branch_name && <span className="sc-eyebrow">{club.club_name}</span>}
-            {status && (
-              <span className={`inline-flex items-center gap-1.5 ${status === 'open' ? 'text-lime-200' : 'text-white/70'}`}>
-                <span className={`h-1.5 w-1.5 rounded-full ${status === 'open' ? 'bg-lime-400' : 'bg-white/50'}`} aria-hidden="true" />
-                {status === 'open' ? t('openNow') : t('closedNow')}
-              </span>
-            )}
+            {status && <OpenStatusBadge hours={club.opening_hours} initial={status} openLabel={t('openNow')} closedLabel={t('closedNow')} variant="inline" />}
           </p>
           <p className="sc-display mt-1 text-3xl font-bold text-white sm:text-5xl">{clubLabel(club)}</p>
           {club.headline && <p className="mt-2 text-base font-medium text-white/80 sm:text-lg">{club.headline}</p>}

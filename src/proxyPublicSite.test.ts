@@ -12,13 +12,15 @@ async function loadProxy() {
 }
 
 const request = (url: string) => new NextRequest(url);
+/** A person who picked a language with the switcher: always a fresh page, never the stored copy. */
+const withLanguage = (url: string) => new NextRequest(url, { headers: { cookie: 'locale=ru' } });
 
 describe('public site host in the proxy', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it('rewrites the public root to the brand page without asking for login', async () => {
     const proxy = await loadProxy();
-    const response = await proxy(request('https://pixelgaming.uz/'));
+    const response = await proxy(withLanguage('https://pixelgaming.uz/'));
     expect(response.headers.get('x-middleware-rewrite')).toBe('https://pixelgaming.uz/brand/pixel-gaming');
     expect(response.headers.get('location')).toBeNull();
   });
@@ -32,7 +34,7 @@ describe('public site host in the proxy', () => {
 
   it('serves the prices page on the public host and to signed-out visitors of the admin host', async () => {
     const proxy = await loadProxy();
-    const response = await proxy(request('https://pixelgaming.uz/prices?lang=uz'));
+    const response = await proxy(withLanguage('https://pixelgaming.uz/prices?lang=uz'));
     expect(response.headers.get('location')).toBeNull();
     expect(response.headers.get('x-middleware-rewrite')).toBeNull();
     // The page's language reaches src/i18n.ts as a request header, and only the public messages are sent.
@@ -42,7 +44,7 @@ describe('public site host in the proxy', () => {
     expect(admin.headers.get('location')).toBeNull();
   });
 
-  it('gives a crawler the stored copy of a public page, and a person or the copy itself the page (PUB-R48)', async () => {
+  it('gives a crawler or a person with no language picked and no session the stored copy, and anyone else or the copy itself the page (PUB-R48)', async () => {
     const proxy = await loadProxy();
     const ask = (url: string, headers: Record<string, string>) => proxy(new NextRequest(url, { headers }));
     const gptBot = { 'user-agent': 'Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)' };
@@ -50,7 +52,15 @@ describe('public site host in the proxy', () => {
     expect(await rewritten('https://pixelgaming.uz/', gptBot)).toBe('https://pixelgaming.uz/api/page-copy/auto-ru');
     expect(await rewritten('https://pixelgaming.uz/club/x?lang=uz&utm_source=a', gptBot)).toBe('https://pixelgaming.uz/api/page-copy/uz/club/x');
     expect(await rewritten('https://pixelgaming.uz/club/x', { ...gptBot, 'x-page-copy': '1' })).toBeNull();
-    expect(await rewritten('https://pixelgaming.uz/club/x', { 'user-agent': 'Mozilla/5.0 (iPhone) Safari/604.1' })).toBeNull();
+    const iphone = { 'user-agent': 'Mozilla/5.0 (iPhone) Safari/604.1', 'accept-language': 'uz' };
+    expect(await rewritten('https://pixelgaming.uz/club/x', iphone)).toBe('https://pixelgaming.uz/api/page-copy/auto-uz/club/x');
+    expect(await rewritten('https://pixelgaming.uz/club/x', { ...iphone, cookie: 'locale=en' })).toBeNull();
+    expect(await rewritten('https://pixelgaming.uz/club/x', { ...iphone, cookie: 'sb-abc-auth-token=x' })).toBeNull();
+    expect(await rewritten('https://pixelgaming.uz/club/x', { ...iphone, 'x-page-copy': '1' })).toBeNull();
+    // A retry after the copy could not be read, and Next's router asking for page data.
+    expect(await rewritten('https://pixelgaming.uz/club/x?fresh=1', iphone)).toBeNull();
+    expect(await rewritten('https://pixelgaming.uz/club/x', { ...iphone, 'sec-fetch-dest': 'empty' })).toBeNull();
+    expect(await rewritten('https://pixelgaming.uz/club/x', { ...iphone, 'sec-fetch-dest': 'document' })).toBe('https://pixelgaming.uz/api/page-copy/auto-uz/club/x');
     expect(await rewritten('https://pixelgaming.uz/robots.txt', gptBot)).toBeNull();
     expect(await rewritten('https://admin.pixelgaming.uz/club/x', gptBot)).toBeNull();
   });
