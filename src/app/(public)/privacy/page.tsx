@@ -2,7 +2,7 @@
 // from the Google OAuth consent screen (docs/runbooks/google-business-profile.md).
 
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { ArrowLeft } from 'lucide-react';
 import { LanguageSwitcher } from '@/components/PresentationFoundation';

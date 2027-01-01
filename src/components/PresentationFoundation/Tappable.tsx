@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import { IntentLink as Link } from './IntentLink';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { IntentLink as Link } from './IntentLink';
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ElementType, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 

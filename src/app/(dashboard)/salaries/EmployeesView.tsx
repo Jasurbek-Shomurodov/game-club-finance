@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { ChevronRight, History, Pencil, Power, Trash2, UserPlus, Users } from 'lucide-react';
 import { SIDE_ICONS } from '@/components/sideIcons';
 import { employeeSalaryHref } from '@/lib/detailLinks';

@@ -1,7 +1,7 @@
 // Shown for an unknown or unpublished /club/<slug> or /brand/<slug>, in the
 // public site's own look: a visitor is never sent to the admin sign-in.
 
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { getTranslations } from 'next-intl/server';
 import { ArrowLeft, Compass } from 'lucide-react';
 import { localizedHref } from '@/lib/seoServer';

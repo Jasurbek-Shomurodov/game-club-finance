@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { useSignOut } from './useSignOut';
 import {
@@ -81,8 +81,6 @@ function NavLink({
   badge?: number;
   onNavigate?: (href: string) => void;
 }) {
-  const [prefetchOnIntent, setPrefetchOnIntent] = useState(false);
-
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     if (
       event.defaultPrevented ||
@@ -101,13 +99,9 @@ function NavLink({
   return (
     <Link
       href={href}
-      // A hover, focus or touch prefetches this one route in full; nothing is
-      // prefetched in bulk (each prefetch is a server render billed as Active CPU).
-      prefetch={prefetchOnIntent}
+      // IntentLink: a hover, focus or touch prefetches this one route in full;
+      // nothing is prefetched in bulk (each prefetch is billed as Active CPU).
       onClick={handleClick}
-      onMouseEnter={() => setPrefetchOnIntent(true)}
-      onFocus={() => setPrefetchOnIntent(true)}
-      onTouchStart={() => setPrefetchOnIntent(true)}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500',

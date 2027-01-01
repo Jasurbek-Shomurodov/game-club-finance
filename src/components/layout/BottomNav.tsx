@@ -102,7 +102,7 @@ export function BottomNav({ role, featureAccess, activePathname, menuOpen, onOpe
           <NavTab
             key={item.key}
             href={item.href}
-            // The dashboard embeds live totals in its server response, so it is never prefetched; other tabs keep Link's default prefetch.
+            // The dashboard embeds live totals in its server response, so it is never prefetched; other tabs prefetch on intent (IntentLink).
             prefetch={item.href === DASHBOARD_PATH ? false : undefined}
             onClick={(event) => handleClick(event, item.href)}
             active={isPrimaryNavItemActive(item, activePathname)}

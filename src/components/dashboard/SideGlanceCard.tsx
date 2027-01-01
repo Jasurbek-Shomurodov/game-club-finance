@@ -3,7 +3,7 @@
 import { useId, useMemo } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Card, EmptyState, IconChip, SectionHeading, Skeleton, TappableSurface, focusRingClassName, type Tone } from '@/components/PresentationFoundation';

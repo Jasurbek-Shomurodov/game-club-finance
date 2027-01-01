@@ -61,7 +61,7 @@ import { loadDebtPaidDates, loadDebtPayments, loadDebtPaymentsAfter } from '@/li
 import { usePageSearch, useQuickAction } from '@/lib/quickActions';
 import { formatCurrency, formatDate, formatDateTime, formatNumber, parseCurrencyInput } from '@/lib/formatters';
 import { dayRange, reportsHref } from '@/lib/detailLinks';
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import {
   calculateRemainingDebt,
   canManageDebts,

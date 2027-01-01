@@ -1,7 +1,8 @@
 'use client';
 
 import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributeAnchorTarget, type ReactNode } from 'react';
-import Link, { type LinkProps } from 'next/link';
+import type { LinkProps } from 'next/link';
+import { IntentLink as Link } from './IntentLink';
 import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Spinner } from './Spinner';

@@ -139,12 +139,13 @@ tab href may carry a query) and switch in place through `SectionTabs`'
 `reports/ReportsTabs.tsx` and `showcase/ShowcaseTabs.tsx` only translate a
 page's own view name into the tab href.
 
-A sidebar link prefetches its route in full only on hover, focus or touch.
+An in-app link (`IntentLink`, used instead of `next/link`) prefetches its route in full only on
+hover, focus or touch, never because it is on screen.
 Never prefetch routes in bulk, not even when idle: each prefetch is a server
 render billed as Vercel Active CPU, and the Hobby plan pauses
 the site when its monthly allowance runs out. During an uncached navigation the current page remains
 visible with a slim progress indicator instead of a full-page loading skeleton.
-The bottom bar never prefetches the dashboard (`/dashboard`), and the sidebar does so only on
+The bottom bar never prefetches the dashboard (`/dashboard`), and every other link to it does so only on
 intent, because its server response embeds live financial totals that can change while the user
 edits another screen.
 The month picker in the dashboard header loads an earlier month

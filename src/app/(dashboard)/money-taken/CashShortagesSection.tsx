@@ -2,7 +2,7 @@
 
 import { ChevronRight, Clock, MessageSquareText, Plus, TriangleAlert, Trash2, Undo2, UserRound } from 'lucide-react';
 import { useState } from 'react';
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { Badge, Button, ButtonLink, EmptyState, HeadingSkeleton, IconButton, IconChip, Modal, SectionHeading, Skeleton, SkeletonCard, TappableSurface } from '@/components/PresentationFoundation';

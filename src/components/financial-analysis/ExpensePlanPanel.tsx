@@ -1,7 +1,7 @@
 'use client';
 
 import { Plus, type LucideIcon } from 'lucide-react';
-import Link from 'next/link';
+import { IntentLink as Link } from '@/components/PresentationFoundation/IntentLink';
 import { useTranslations } from 'next-intl';
 import { Button, CategoryIcon, IconChip, TappableSurface, focusRingClassName, type Tone } from '@/components/PresentationFoundation';
 import { ChartCard } from '@/components/dashboard/ChartCard';
