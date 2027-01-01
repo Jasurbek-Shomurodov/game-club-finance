@@ -21,7 +21,7 @@ import { webhookAuthStatus } from '@/lib/telegram/webhookSecret';
  * administrator's `/payments` there (`paymentsBot/groupPayments.ts`) and to a
  * terminal report's photo sent with `/terminal` (`terminalReports/intake.ts`),
  * beside 👍 or 👎 on its admin's own commands and 👀 on a photo it is reading. In the clubs' own groups it knows
- * nothing but these three commands and the photo's two buttons: whatever else
+ * nothing but these three commands and the photo's three buttons (approve, deny, cancel): whatever else
  * is written there is dropped.
  *
  * Telegram resends an update until it gets a 2xx, and holds back the ones after

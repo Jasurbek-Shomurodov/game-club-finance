@@ -128,11 +128,14 @@ photos below, everything else written in any of these groups is dropped: never r
 `/start` there links nothing (👎, and the reason in private).
 
 When Telegram gives a club's group a new id (it becomes a supergroup), put the new one in
-`TELEGRAM_*_CHAT_ID` in Vercel, for the 08:00 report as well.
+`TELEGRAM_*_CHAT_ID` in Vercel, for the 08:00 report as well. The buttons under terminal report photos sent before that
+may stop working (`❓ Этого фото больше нет`), as a photo is known by the chat it was sent in: send one that waits again,
+and take an approved one back with a migration that calls `terminal_report_withdraw_photo` with the photo's id, the `chat_id`
+of its row, the owner's Telegram id and name (the group then gets no message).
 
 ## Terminal report photos
 
-`docs/plans/terminal-report-photos.md`, migrations 261, 265 and 267. From the club's start date
+`docs/plans/terminal-report-photos.md`, migrations 261, 265, 267 and 272. From the club's start date
 (`clubs.terminal_reports_from`) the approved photos **are** Terminal in Daily Cash and nobody types it
 (`docs/modules/daily-cash.md` CASH-R79 to R83). Without a start date they are for checking only and
 Terminal is typed. The date is set by a migration, never in the app: `select name,
@@ -155,8 +158,13 @@ the emoji only lacks it (`reaction not set` in the log). It replies to the photo
 
 - the amount for that date and one line per report with its cash, card and total, to compare with the report before pressing,
   with **✅ Верно** and **❌ Неверно**. `⚠️ Необычно большая сумма` is shown from 5 000 000 by card in one report: check for two zeros too many. A
-  report that an approved photo had already is named and not counted again, and so is one seen
-  on the photo but cut off;
+  report that an approved photo had already is named and not counted again, also when its own or its terminal's number was read
+  differently but it was closed at the same moment (TG-R97; two terminals closed in the same second look the same: the owner has the
+  second amount written by a migration). One seen on the photo but cut off, or beside a printed one, is named too;
+- above the question, `⚠️ … смена открыта …, закрыта …, а фото за …. Проверьте дату.` when the shift was opened on another
+  business date than the photo is for, as after a photo without a date was sent the next morning. If the date is wrong, press
+  **❌ Неверно** and send the photo again with the right one; if it is meant (a shift opened after midnight, or open for days), approve
+  it. `⚠️ Отчёт № … не подтверждён`: the terminal has a report before this one that no approved photo has; send its photo with its own date;
 - or that the shift is still open: close it on the terminal (Z report) and send the photo again.
   An X report, or one whose closing time cannot be read, is refused until a real X photo has been
   seen: its figures still grow, and counted once it would keep the closed report out;
@@ -185,7 +193,8 @@ business day start hour, Tashkent time:
 - a photo with a caption date before the start date is not read.
 
 The person who sent the photo and the group's administrators may press; anybody else is told
-so. The first press decides and the message shows who it was. Until then the amount counts for nothing.
+so. The first press decides and the message shows who it was, without the question; a denied one begins with
+`❌ Отклонено, в кассу не записано`, a cancelled one with `↩️ Отменено, сумма не считается`. Until then the amount counts for nothing.
 
 After an approval the message says what became of the amount and keeps one button:
 
@@ -204,10 +213,18 @@ After an approval the message says what became of the amount and keeps one butto
   and the new amount, and who pressed. It is not sent again if Telegram did not take it (`group not
   answered` in the log); the change itself is saved, and History on the Team page has it.
 - `🔒 День закрыт`: the owner reopens the day in Reports, then the button is pressed again. `⛔ Деньги
-  терминала … уже потрачены или собраны`: a cancel would leave Terminal below what was spent.
+  терминала … уже потрачены или собраны`: a cancel would leave Terminal below what was spent. To cancel it all the same, the
+  owner first moves that expense to another payment method (or deletes it, or takes the collection back), then
+  the button is pressed again; afterwards the right photo is approved and the expense can be moved back.
 
 A day saved without an approved photo has Terminal **missing**: Daily Cash, Reports, the group's messages and the
 08:00 report say so, and the day cannot be closed. Send its photo with that day's date and approve it.
+
+**A report that cannot be read at all** (a torn or faded slip, a screen the bot does not know): nobody can type the amount, the owner
+included. Try the other form first, the list on the screen or the printed report. If neither works, only a maintenance
+migration helps: it writes `terminal_income` of that day's entry (`update public.daily_cash_entries set terminal_income = <amount>
+where club_id = '<club>' and date = '<date>';`, the day saved and not closed). The day is then `maintenance`, can be closed, and photos
+change it no more.
 
 **To switch a club off quickly**, ship a migration that sets its date back to null:
 `update public.clubs set terminal_reports_from = null where id = '<club>';`. What follows from 265:
@@ -225,14 +242,14 @@ A day saved without an approved photo has Terminal **missing**: Daily Cash, Repo
 The photo to send is the **list of Z reports** on the screen, where each report shows its cash and
 card sales, or the **printed Z report** (Uzbek: `Z-hisobotni yopish`) with the sales block (`Naqd` cash,
 `Naqdsiz` card) and both times visible; it may be photographed sideways. The lower part of one report's screen has no card
-sales line, so unless the counter of the report before it is known from an approved photo, the bot says that the
+sales line, so unless the counter of the report before it is known from an approved photo and the total received is read too, the bot says that the
 card sales are not on it and asks for the list or the paper.
 
 - On paper the terminal is `Terminal S/R`, the same number as in the header of its screens (checked on one report
   photographed both ways), not `STIR/JSHSHR` or `FM ID`. So a report sent from the screen and on paper is counted once.
 - Paper prints two decimals. Only `.00` is taken; an amount with another fraction is refused, not rounded, and the
   bot asks for a new photo. Its last lines (`Jami naqd gross`, `Jami naqdsiz gross`) are often torn off or faded and are never read; the
-  amount does not need them.
+  amount does not need them. The title has to be readable: without it the slip may be an X report, and it is refused.
 - The values may be printed a line higher or lower than their labels: the app goes by their order. Cash and card must add up to the
   printed totals, else the report is refused and the reply shows the figures. A photo where every line is visible, top to bottom, is what helps.
 - A receipt, a bank's reconciliation slip or a QR slip is not a Z report.
@@ -572,8 +589,10 @@ are deleted afterwards.
   прочитать": `no model is configured` in the log (`GEMINI_API_KEY` is
   missing; a key of Groq does not help, as no photo goes to it) or `photo not handled` with the database's code.
   Otherwise `unsure_reason` of the photo's row says why: `no_report`, `readings_differ`,
-  `no_answer` (the log names the models that failed), `not_confirmed`, `shift_open`, `no_amount`, `no_file`
-  (`photo not downloaded` in the log), `already_counted`, `too_many`, or `not_finished` when the run was cut off.
+  `no_answer` (the log names the models that failed), `not_confirmed`, `shift_open`, `no_amount`, `no_close_date` (it is not known
+  whether the report was closed before the club's start), `no_file`
+  (`photo not downloaded` in the log), `already_counted`, `before_start` (its reports are of the days typed by hand), `too_many`, `cut_off` when the run
+  was cut off and the group was told so, or `not_finished` when it was cut off or failed and the message did not come again.
 - **A button does nothing**: the webhook does not ask for `callback_query` yet; run `-- set`.
 - **No payments at all**: `-- info` shows the address and Telegram's last error.
   Then check that the bot is an admin and Bot-to-Bot mode is on.

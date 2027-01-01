@@ -13,6 +13,8 @@ import type { UnsureReason } from './read';
 export type PhotoUnsureReason = UnsureReason
   /** Taken, and not read to the end (yet). */
   | 'not_finished'
+  /** The run that read it was cut off, and the group was told so. */
+  | 'cut_off'
   /** Telegram did not give the file. */
   | 'no_file'
   /** Fewer than two readings, or a report without a readable number. */
@@ -93,6 +95,14 @@ export async function finishPhoto(db: SupabaseClient, clubId: string, photoId: s
       : { status: 'read', unsure_reason: null, card_amount: outcome.cardAmount }),
   }).eq('club_id', clubId).eq('id', photoId);
   if (error) throw error;
+}
+
+/** Notes that the reading of a photo was cut off; false when it has ended by now, or somebody noted it first. Only who gets true tells the group. */
+export async function markCutOff(db: SupabaseClient, clubId: string, photoId: string): Promise<boolean> {
+  const { data, error } = await db.from('terminal_report_photos').update({ unsure_reason: 'cut_off' satisfies PhotoUnsureReason })
+    .eq('club_id', clubId).eq('id', photoId).eq('unsure_reason', 'not_finished' satisfies PhotoUnsureReason).select('id');
+  if (error) throw error;
+  return (data ?? []).length > 0;
 }
 
 export async function saveReplyId(db: SupabaseClient, clubId: string, photoId: string, replyMessageId: number): Promise<void> {

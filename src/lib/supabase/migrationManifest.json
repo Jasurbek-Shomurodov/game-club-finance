@@ -8571,11 +8571,6 @@
         "md5": "05dc4ff9e4822a533355613f9424355b"
       },
       {
-        "kind": "functionBody",
-        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)",
-        "md5": "1cdff85eead89c13b42d9568815d605e"
-      },
-      {
         "kind": "function",
         "signature": "public.guard_terminal_reports_from()"
       },
@@ -8723,6 +8718,16 @@
       {
         "kind": "function",
         "signature": "public.record_browser_error(text,text,text,text,text,text[],text,text,text,text[])"
+      }
+    ]
+  },
+  {
+    "file": "272_terminal_report_same_closing.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)",
+        "md5": "61d437cda116db78558eb7fc0a38dad5"
       }
     ]
   }

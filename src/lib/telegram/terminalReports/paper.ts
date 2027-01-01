@@ -55,7 +55,7 @@ const PAPER_TIME = /(\d{2}-\d{2}-\d{4}) (\d{2})[ :.](\d{2})[ :.](\d{2})(?!\d)/g;
  * in both blocks and in the total received, which has VAT and the numbers of the first
  * and the last receipt below it: a line left out or read twice moves all values after
  * it, and then these do not fit. A block has an amount only when it has operations.
- * What does not fit is refused, never repaired. Its lifetime counters, the faint last lines, are not read.
+ * What does not fit is refused, never repaired, and so is a slip whose title was not read. Its lifetime counters, the faint last lines, are not read.
  */
 export function paperReport({ kind, values }: PaperSlip): SeenReport {
   const column = values.map((value) => value.trim().replace(/\s+/g, ' ')).filter(Boolean);
@@ -94,6 +94,9 @@ export function paperReport({ kind, values }: PaperSlip): SeenReport {
   const receipts = isAmongZeros ? end : end + 2;
   const hasTail = (isAmongZeros || paperAmount(figures[end + 1]) !== null) && isCount(figures[receipts]) && isCount(figures[receipts + 1]) && !isCount(figures[receipts + 2]);
   if (!hasTail) return refused({ cause: 'paper_lines', block: 'total', reportNumber });
+
+  // An X report has the same lines, and its figures still grow: without the title it cannot be told from a closed one.
+  if (kind === null) return refused({ cause: 'paper_kind', reportNumber });
 
   const times = [...figures.slice(end).join(' ').matchAll(PAPER_TIME)].map(([, date, ...clock]) => `${date} ${clock.join(':')}`);
   const [openedAt, closedAt] = times.length === 2 ? times : [null, null];

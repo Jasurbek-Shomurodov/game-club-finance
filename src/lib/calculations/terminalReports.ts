@@ -48,7 +48,7 @@ export type ReadingRejection = 'no_terminal_number' | 'no_report_number' | 'no_c
 
 /** What was wrong with a report that was seen but not used, to be told to the people who sent its photo. */
 export type ReportProblem = { reportNumber: number | null } & (
-  | { cause: Exclude<ReadingRejection, 'bad_amount'> | 'no_cash_figure' | 'no_returns' | 'returns_above_sales' | 'counter' | 'paper_head' | 'paper_unread' | 'two_papers' | 'unknown_layout' | 'times_differ' }
+  | { cause: Exclude<ReadingRejection, 'bad_amount'> | 'no_cash_figure' | 'no_returns' | 'returns_above_sales' | 'counter' | 'paper_head' | 'paper_kind' | 'paper_unread' | 'two_papers' | 'unknown_layout' | 'times_differ' }
   | { cause: 'bad_amount'; amount: number }
   /** Cash and card together are not the total beside them: of sales or of returns. */
   | { cause: 'sums'; of: 'sales' | 'returns'; cash: number; card: number; total: number }
@@ -195,6 +195,37 @@ export type ReportId = Pick<AcceptedTerminalReport, 'terminalNumber' | 'reportNu
 
 const isSameReport = (one: ReportId, other: ReportId) => one.terminalNumber === other.terminalNumber && one.reportNumber === other.reportNumber;
 
+/** To the minute: `2026-01-05T14:03`. */
+const MINUTE_LENGTH = 16;
+
+/**
+ * Whether two readings with different numbers are one report, one of the numbers
+ * misread: both closed in the same second, or in the same minute under the same report
+ * number, as the seconds of a faint slip are misread too. Without the date of either
+ * closing it cannot be told. Two terminals closed in the same second look the same and
+ * are taken for one: the second is then refused, and never counted twice. The approval
+ * has the same rule (272).
+ */
+function hasSameClosing(one: ReportToMatch, other: ReportToMatch): boolean {
+  if (!one.closedAt || !other.closedAt || !FULL_TIME.test(one.closedAt) || !FULL_TIME.test(other.closedAt)) return false;
+  return one.closedAt === other.closedAt
+    || (one.reportNumber === other.reportNumber && one.closedAt.slice(0, MINUTE_LENGTH) === other.closedAt.slice(0, MINUTE_LENGTH));
+}
+
+/** What tells whether a report was counted already; the terminal's number is null in a row without one. */
+export interface ReportToMatch {
+  terminalNumber: string | null;
+  reportNumber: number;
+  closedAt: string | null;
+}
+
+/** The approved reading that counts this report already: by its numbers, else by its closing (`hasSameClosing`). */
+export const countedReadingOf = (report: ReportToMatch, approved: readonly ApprovedReading[]): ApprovedReading | null => {
+  const counted = approved.filter((reading) => reading.counted);
+  return counted.find((reading) => reading.terminalNumber === report.terminalNumber && reading.reportNumber === report.reportNumber)
+    ?? counted.find((reading) => hasSameClosing(reading, report)) ?? null;
+};
+
 /** Why `reportCardAmount` gives nothing for a report: the first of its rules that it does not keep. */
 export function amountProblem({ reportNumber, cardSales, cardReturns, cashSales, cashReturns, totalReceived }: AcceptedTerminalReport): ReportProblem {
   if (cardSales === null) return { cause: 'no_card_figure', reportNumber };
@@ -251,7 +282,8 @@ function netMoney(sales: number | null, returns: number | null, growth: number |
  *
  * When both are known they must agree, and cash and card together must be the
  * total received. It has not been seen yet whether the terminal prints that
- * total before or after returns, so either fits.
+ * total before or after returns, so either fits. Growth alone needs the total: a
+ * misread digit of the counter has nothing else against it.
  */
 export function reportCardAmount(report: AcceptedTerminalReport, previous: AcceptedTerminalReport | null): number | null {
   const { cardSales, cardReturns, cashSales, cashReturns, totalReceived } = report;
@@ -266,7 +298,7 @@ export function reportCardAmount(report: AcceptedTerminalReport, previous: Accep
   const cash = netMoney(cashSales, cashReturns, growthOf('grossCash'));
   if (card === undefined || cash === undefined || card === null || card < 0 || (cash !== null && cash < 0)) return null;
   if (cardGrowth === null && cashSales === null) return null;
-  if (totalReceived === null) return card;
+  if (totalReceived === null) return cardSales !== null && cardReturns !== null ? card : null;
 
   const afterReturns = cash !== null ? card + cash : null;
   let beforeReturns: number | null = null;
@@ -407,7 +439,7 @@ function placeAtStart({ start, now }: ReportsSince, reports: readonly AcceptedTe
  * refuses a photo with a report that is not closed (`isClosed`): its figures
  * still grow, and once counted it would keep the final ones out. `approved` are
  * the club's approved readings of these reports and of the ones right before
- * them, the newest first, and with `since` also the last dated one before those.
+ * them, the newest first, those closed at the same moment, and with `since` also the last dated one before those.
  */
 export function photoCardAmount(
   reports: readonly AcceptedTerminalReport[], approved: readonly ApprovedReading[], since: ReportsSince | null = null,
@@ -417,7 +449,7 @@ export function photoCardAmount(
     const readingsOf = (reportNumber: number) => approved.filter((reading) => reading.terminalNumber === report.terminalNumber && reading.reportNumber === reportNumber);
     // Only the lower part of a report has the counter, so not every reading of the one before will do.
     const previous = readingsOf(report.reportNumber - 1).find((reading) => isClosed(reading) && reading.grossCard !== null) ?? null;
-    const countedBefore = readingsOf(report.reportNumber).find(({ counted }) => counted) ?? null;
+    const countedBefore = countedReadingOf(report, approved);
     return { report, amount: reportCardAmount(report, previous), countedBefore, atStart: placeOf && !countedBefore ? placeOf(report) : 'after' };
   });
   const amount = amounts.reduce<number | null>((sum, item) => {
@@ -425,6 +457,51 @@ export function photoCardAmount(
     return sum === null || item.amount === null || item.atStart === 'unknown' ? null : sum + (item.countedBefore ? 0 : item.amount);
   }, 0);
   return { amount, reports: amounts };
+}
+
+/** Whether the photo's amount has this report. */
+export const isInAmount = ({ countedBefore, atStart }: PhotoReportAmount): boolean => countedBefore === null && !isOfTypedDays(atStart);
+
+/** A report in a photo's amount whose shift was opened on another business date than the photo is for. */
+export interface OtherDateShift {
+  reportNumber: number;
+  opened: Date;
+  /** False when only the clock time of the opening was read: it can have been opened earlier still. */
+  isOpeningDated: boolean;
+  closedAt: string | null;
+}
+
+/**
+ * The reports in the amount whose shift does not belong to `businessDate`: a shift is
+ * of the business date it was opened on, as it closes the next morning. Without the date of
+ * the opening it is the last time it was that o'clock before the closing; when that is
+ * not known either, nothing is said. Only to be asked about: a shift opened after
+ * midnight or open for days can be meant for another date.
+ */
+export function otherDateShifts(reports: readonly PhotoReportAmount[], businessDate: string, businessDayStartHour: number): OtherDateShift[] {
+  return reports.filter(isInAmount).flatMap(({ report: { reportNumber, openedAt, closedAt } }) => {
+    const closed = screenInstant(closedAt);
+    const opened = closed ? latestOpening(openedAt, closed) : screenInstant(openedAt);
+    return opened && serverTodayIso(opened, businessDayStartHour) !== businessDate
+      ? [{ reportNumber, opened, isOpeningDated: screenInstant(openedAt) !== null, closedAt }]
+      : [];
+  });
+}
+
+/**
+ * The numbers between the terminal's latest counted report and the ones in this
+ * photo's amount that are not on the photo, as ranges: a terminal numbers its reports one by
+ * one, so their photos were not approved. `seen`: the numbers on the photo that are
+ * in no figure of it. Empty when this photo is of an older report.
+ */
+export function skippedReports(reports: readonly PhotoReportAmount[], seen: readonly number[], latestCounted: number | null): Array<[from: number, to: number]> {
+  if (latestCounted === null) return [];
+  const last = Math.max(...reports.filter(isInAmount).map(({ report }) => report.reportNumber));
+  const shown = [...new Set([...reports.map(({ report }) => report.reportNumber), ...seen])].filter((number) => number > latestCounted && number <= last).sort((a, b) => a - b);
+  return shown.flatMap((number, index): Array<[number, number]> => {
+    const before = index === 0 ? latestCounted : shown[index - 1];
+    return number - before > 1 ? [[before + 1, number - 1]] : [];
+  });
 }
 
 export interface CounterChainBreak {

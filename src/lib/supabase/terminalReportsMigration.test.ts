@@ -580,7 +580,8 @@ describe('the database objects', () => {
         (select jsonb_agg(proname || coalesce(proacl::text, '') || md5(prosrc) order by proname, oid) from pg_proc where pronamespace = 'public'::regnamespace) as functions,
         (select count(*) from entry_audit_logs) as history`)).rows[0];
     const before = await state();
-    await db.exec(`begin; ${readMigration(MIGRATION)}; commit;`);
+    // With 272, which has replaced one of its functions since.
+    await db.exec(`begin; ${readMigration(MIGRATION)}; ${readMigration('272_terminal_report_same_closing.sql')}; commit;`);
     expect(await state()).toEqual(before);
     await edit(owner, 'cash_income = 5');
     expect([await day(), await day(NEXT)]).toEqual([{ kind: 'report', amount: 900 }, { kind: 'missing', amount: 0 }]);

@@ -1,9 +1,11 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { amountProblem, isClosed, isOfTypedDays, photoCardAmount, uncountedReports, type ReportProblem } from '@/lib/calculations/terminalReports';
+import { amountProblem, countedReadingOf, isClosed, isInAmount, isOfTypedDays, otherDateShifts, photoCardAmount, skippedReports, uncountedReports, type PhotoReportAmount, type ReportProblem } from '@/lib/calculations/terminalReports';
 import { fetchClubBusinessDayStartHour, fetchTerminalReportsFrom } from '@/lib/repositories/clubs';
 import { fetchDayTerminal } from '@/lib/repositories/dailyCash';
 import {
-  countReportPhotosSince, fetchApprovedReadings, fetchLastDatedReading, fetchPhotoReports, fetchPhotosWithdrawnAt, fetchReportPhoto, fetchReportsWithdrawnAt, fetchTerminalChange,
+  countReportPhotosSince, fetchApprovedReadings, fetchCountedReadingsClosedAt, fetchLastDatedReading, fetchLatestCountedNumber, fetchPhotoReports, fetchPhotosWithdrawnAt, fetchReportPhoto,
+  fetchReportsWithdrawnAt, fetchTerminalChange, fetchUnfinishedPhoto,
   type ReportPhoto, type WithdrawnPhoto,
 } from '@/lib/repositories/terminalReports';
 import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
@@ -13,10 +15,10 @@ import { PAYMENTS_BOT_USERNAME } from '../paymentsBot/config';
 import { answerPress, errorCode, isWrittenByGroupAdmin, paymentsBotToken, redrawInGroup, replyInGroup, showReadingInGroup } from '../paymentsBot/notices';
 import { canAnswer } from '../paymentsBot/privateChat';
 import type { TerminalDecision, TerminalPhoto } from '../paymentsBot/update';
-import { BOT_MODEL_TIMEOUT_MS, MAX_PHOTOS_A_DAY, readsTerminalReports, REPLY_RESERVE_MS } from './config';
+import { BOT_MODEL_TIMEOUT_MS, CUT_OFF_AFTER_MS, CUT_OFF_WAIT_MS, MAX_PHOTOS_A_DAY, readsTerminalReports, REPLY_RESERVE_MS } from './config';
 import { photoDate } from './photoDate';
 import { createTerminalReportReader, type Look } from './read';
-import { approvePhoto, claimPhoto, denyPhoto, finishPhoto, saveReadings, saveReplyId, withdrawPhoto, type ApprovalResult, type PhotoUnsureReason } from './save';
+import { approvePhoto, claimPhoto, denyPhoto, finishPhoto, markCutOff, saveReadings, saveReplyId, withdrawPhoto, type ApprovalResult, type PhotoUnsureReason } from './save';
 import { downloadTelegramPhoto, TelegramFileError } from './telegramFile';
 import {
   amountText, beforeStartText, cancelKeyboard, cancelledTogetherText, dateHelpText, dayAfterCancelLine, DAY_LINES, decidedText, decisionKeyboard, failedText, limitText, nothingNewText, PRESS_TEXTS,
@@ -45,6 +47,7 @@ export interface TerminalTools {
   isGroupAdmin: typeof isWrittenByGroupAdmin;
   answerPress: typeof answerPress;
   redraw: typeof redrawInGroup;
+  wait: (ms: number) => Promise<unknown>;
 }
 
 const TOOLS: TerminalTools = {
@@ -55,6 +58,7 @@ const TOOLS: TerminalTools = {
   isGroupAdmin: isWrittenByGroupAdmin,
   answerPress,
   redraw: redrawInGroup,
+  wait,
 };
 
 const DOWNLOAD_TIMEOUT_MS = 8_000;
@@ -106,7 +110,10 @@ async function readAndReply(db: SupabaseClient, clubId: string, photo: TerminalP
   }
 
   const photoId = await claimPhoto(db, clubId, photo, businessDate);
-  if (photoId === null) return;
+  if (photoId === null) {
+    if (await wasCutOff(db, clubId, photo, tools)) await say(failedText());
+    return;
+  }
   const unsure = async (reason: PhotoUnsureReason, model: string | null, text: string) => {
     await finishPhoto(db, clubId, photoId, { unsure: reason, model });
     await say(text);
@@ -121,9 +128,33 @@ async function readAndReply(db: SupabaseClient, clubId: string, photo: TerminalP
   const isRead = new AbortController();
   await Promise.all([
     tools.showReading(photo, deadlineAt, isRead.signal),
-    readClaimedPhoto(db, { clubId, photo, photoId, businessDate, start, now, read, unsure }, deadlineAt, tools, isRead),
+    readClaimedPhoto(db, { clubId, photo, photoId, businessDate, startHour, startsOn, start, now, read, unsure }, deadlineAt, tools, isRead),
   ]);
 }
+
+/**
+ * Whether Telegram sent this message again because the run that was reading its
+ * photo was cut off without an answer. True once for a photo, for the caller that
+ * tells the group; never while that run can still be alive, and false when it is
+ * too early to wait for that.
+ */
+async function wasCutOff(db: SupabaseClient, clubId: string, photo: TerminalPhoto, { wait: waitFor }: TerminalTools): Promise<boolean> {
+  const unfinished = await fetchUnfinishedPhoto(db, clubId, photo);
+  if (!unfinished) return false;
+  const left = unfinished.createdAt.getTime() + CUT_OFF_AFTER_MS - Date.now();
+  if (left > CUT_OFF_WAIT_MS) return false;
+  if (left > 0) await waitFor(left);
+  return markCutOff(db, clubId, unfinished.id);
+}
+
+/**
+ * A report as it is kept: one that is counted already goes by the numbers it is counted
+ * with. Left under a misread one, no photo would count it in the database's eyes, and its
+ * photo could never be approved (`needs_reread`, 265) nor be cancelled with the other.
+ */
+const asCounted = ({ report, countedBefore }: PhotoReportAmount) => (
+  countedBefore ? { ...report, terminalNumber: countedBefore.terminalNumber, reportNumber: countedBefore.reportNumber } : report
+);
 
 /** A photo whose row is taken and that will be read now. */
 interface ClaimedPhoto {
@@ -131,7 +162,9 @@ interface ClaimedPhoto {
   photo: TerminalPhoto;
   photoId: string;
   businessDate: string;
-  /** The first moment the club's Terminal comes from reports; null while it is typed. */
+  startHour: number;
+  /** The business date the club's Terminal comes from reports from, and its first moment; null while it is typed. */
+  startsOn: string | null;
   start: Date | null;
   now: Date;
   read: NonNullable<ReturnType<TerminalTools['createReader']>>;
@@ -147,7 +180,7 @@ function lookText({ model, reports, paperValues, rejected }: Look): string {
 
 /** `isRead` is aborted once the reading has ended, in whatever way: what follows it is short. */
 async function readClaimedPhoto(
-  db: SupabaseClient, { clubId, photo, photoId, businessDate, start, now, read, unsure }: ClaimedPhoto, deadlineAt: number, tools: TerminalTools, isRead: AbortController,
+  db: SupabaseClient, { clubId, photo, photoId, businessDate, startHour, startsOn, start, now, read, unsure }: ClaimedPhoto, deadlineAt: number, tools: TerminalTools, isRead: AbortController,
 ): Promise<void> {
   const askAgain = (reason: AskAgainReason, model: string | null, problems: readonly ReportProblem[] = []) => unsure(reason, model, unsureText(businessDate, reason, problems));
   const readUntil = deadlineAt - REPLY_RESERVE_MS;
@@ -179,7 +212,12 @@ async function readClaimedPhoto(
 
   const numbers = reading.reports.flatMap(({ reportNumber }) => [reportNumber, reportNumber - 1]);
   const first = reading.reports.reduce((lowest, report) => (report.reportNumber < lowest.reportNumber ? report : lowest));
-  const approved = await Promise.all([fetchApprovedReadings(db, clubId, numbers), start ? fetchLastDatedReading(db, clubId, first) : []]);
+  const [approved, latestCounted] = await Promise.all([
+    Promise.all([
+      fetchApprovedReadings(db, clubId, numbers), fetchCountedReadingsClosedAt(db, clubId, reading.reports.map(({ closedAt }) => closedAt)), start ? fetchLastDatedReading(db, clubId, first) : [],
+    ]),
+    startsOn ? fetchLatestCountedNumber(db, clubId, first.terminalNumber, startsOn) : null,
+  ]);
   const { amount, reports } = photoCardAmount(reading.reports, approved.flat(), start && { start, now });
   const hasTypedDays = reports.some(({ atStart }) => isOfTypedDays(atStart));
   const nothingNew = reports.every(({ countedBefore, atStart }) => countedBefore !== null || isOfTypedDays(atStart));
@@ -188,19 +226,22 @@ async function readClaimedPhoto(
   const cardAmount = reading.confirmed && open.length === 0 && !nothingNew ? amount : null;
   // A photo with a report that no approved photo counts cannot be approved (`needs_reread`, 265), so one that waits is kept without those of the typed days.
   await saveReadings(db, clubId, photoId, reports.filter(({ atStart }) => cardAmount === null || !isOfTypedDays(atStart)).map((item) => ({
-    report: item.report, amount: item.amount, counted: cardAmount !== null && item.countedBefore === null,
+    report: asCounted(item), amount: item.amount, counted: cardAmount !== null && isInAmount(item),
   })));
+  const notes = { dropped: reading.droppedReports, besidePaper: reading.besidePaper, start };
   if (cardAmount === null) {
     if (!reading.confirmed) await askAgain('not_confirmed', reading.model);
     else if (open.length > 0) await unsure('shift_open', reading.model, shiftOpenText(businessDate, open));
-    else if (nothingNew) await unsure(hasTypedDays ? 'before_start' : 'already_counted', reading.model, nothingNewText(reports, reading.droppedReports, start));
+    else if (nothingNew) await unsure(hasTypedDays ? 'before_start' : 'already_counted', reading.model, nothingNewText(reports, notes));
     else if (reports.some(({ atStart }) => atStart === 'unknown')) await askAgain('no_close_date', reading.model);
     else await askAgain('no_amount', reading.model, reports.filter((item) => item.amount === null && !item.countedBefore && !isOfTypedDays(item.atStart)).map(({ report }) => amountProblem(report)));
     return;
   }
 
   await finishPhoto(db, clubId, photoId, { cardAmount, model: reading.model });
-  const replyId = await tools.reply(photo, amountText(businessDate, cardAmount, reports, reading.droppedReports, start), deadlineAt, decisionKeyboard(photoId));
+  const replyId = await tools.reply(photo, amountText(businessDate, cardAmount, reports, {
+    ...notes, otherDates: otherDateShifts(reports, businessDate, startHour), skipped: skippedReports(reports, reading.droppedReports, latestCounted),
+  }), deadlineAt, decisionKeyboard(photoId));
   if (replyId === null) return;
   try {
     await saveReplyId(db, clubId, photoId, replyId);
@@ -386,8 +427,8 @@ async function changeNotice(db: SupabaseClient, press: TerminalDecision, photo: 
 /** Which report of this photo's amount another photo's approval has counted since it was read. */
 async function countedMeanwhile(db: SupabaseClient, photo: ReportPhoto) {
   const own = (await fetchPhotoReports(db, photo.clubId, photo.id)).filter(({ counted }) => counted);
-  const approved = await fetchApprovedReadings(db, photo.clubId, own.map(({ reportNumber }) => reportNumber));
-  return approved.find((reading) => reading.counted && own.some((report) => (
-    report.reportNumber === reading.reportNumber && report.terminalNumber === reading.terminalNumber
-  ))) ?? null;
+  const approved = (await Promise.all([
+    fetchApprovedReadings(db, photo.clubId, own.map(({ reportNumber }) => reportNumber)), fetchCountedReadingsClosedAt(db, photo.clubId, own.map(({ closedAt }) => closedAt)),
+  ])).flat();
+  return own.map((report) => countedReadingOf(report, approved)).find((reading) => reading !== null) ?? null;
 }

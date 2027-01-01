@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DayTerminal } from '@/lib/repositories/dailyCash';
-import type { ApprovedReading, ReportId, TerminalReportKind } from '@/lib/calculations/terminalReports';
+import type { ApprovedReading, ReportId, ReportToMatch, TerminalReportKind } from '@/lib/calculations/terminalReports';
 
 /**
  * Photos of card terminal reports sent to the clubs' groups, and what was read
@@ -144,20 +144,18 @@ export async function countReportPhotosSince(db: TerminalReportsDb, clubId: stri
 }
 
 /** A report's place on a photo: which report it is and whether the photo's amount has it. */
-export interface PhotoReport {
-  terminalNumber: string | null;
-  reportNumber: number;
+export interface PhotoReport extends ReportToMatch {
   counted: boolean;
 }
 
 /** The reports read from one photo of the club. */
 export async function fetchPhotoReports(db: TerminalReportsDb, clubId: string, photoId: string): Promise<PhotoReport[]> {
   const { data, error } = await db.from('terminal_report_readings')
-    .select('terminal_number,report_number,counted')
+    .select('terminal_number,report_number,closed_at,counted')
     .eq('club_id', clubId)
     .eq('photo_id', photoId);
   if (error) throw error;
-  return (data ?? []).map((row) => ({ terminalNumber: row.terminal_number, reportNumber: row.report_number, counted: row.counted }));
+  return (data ?? []).map((row) => ({ terminalNumber: row.terminal_number, reportNumber: row.report_number, closedAt: row.closed_at, counted: row.counted }));
 }
 
 interface ReadingRow {
@@ -215,6 +213,48 @@ export async function fetchApprovedReadings(db: TerminalReportsDb, clubId: strin
     .order('created_at', { ascending: false });
   if (error) throw error;
   return toApprovedReadings(data);
+}
+
+/** The approved readings that are in an amount and closed at one of these moments, whatever their numbers; only of closings read with their date. */
+export async function fetchCountedReadingsClosedAt(db: TerminalReportsDb, clubId: string, closings: ReadonlyArray<string | null>): Promise<ApprovedReading[]> {
+  const dated = closings.filter((closing) => closing?.includes('T'));
+  if (dated.length === 0) return [];
+  const { data, error } = await approvedReadings(db, clubId)
+    .eq('counted', true)
+    .in('closed_at', [...new Set(dated)]);
+  if (error) throw error;
+  return toApprovedReadings(data);
+}
+
+/** The highest number of the terminal's counted reports on approved photos for the club's first day of reports or a later one; null when there is none. */
+export async function fetchLatestCountedNumber(db: TerminalReportsDb, clubId: string, terminalNumber: string, startsOn: string): Promise<number | null> {
+  const { data, error } = await approvedReadings(db, clubId)
+    .eq('counted', true)
+    .eq('terminal_number', terminalNumber)
+    .gte('terminal_report_photos.business_date', startsOn)
+    .order('report_number', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return toApprovedReadings(data)[0]?.reportNumber ?? null;
+}
+
+/** A photo's row whose reading has not ended. */
+export interface UnfinishedPhoto {
+  id: string;
+  createdAt: Date;
+}
+
+/** The row of this message while its reading has not ended; null once it has. */
+export async function fetchUnfinishedPhoto(db: TerminalReportsDb, clubId: string, { chatId, messageId }: { chatId: number; messageId: number }): Promise<UnfinishedPhoto | null> {
+  const { data, error } = await db.from('terminal_report_photos')
+    .select('id,created_at')
+    .eq('club_id', clubId)
+    .eq('chat_id', chatId)
+    .eq('message_id', messageId)
+    .eq('unsure_reason', 'not_finished')
+    .maybeSingle();
+  if (error) throw error;
+  return data && { id: data.id, createdAt: new Date(data.created_at) };
 }
 
 /**

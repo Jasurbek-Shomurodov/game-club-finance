@@ -7,7 +7,7 @@ type Row = Record<string, unknown>;
  * the bot makes: insert, update and select with eq/gte/lt/like/in/order/limit, the unique
  * message, the count, and a reading's photo joined to it, the saved days with
  * their history, and the database functions that approve a photo and take it
- * back (261, 265; what they really do is tested on the schema). `failing` names the calls that fail
+ * back (261, 265, 272; what they really do is tested on the schema). `failing` names the calls that fail
  * ("table.insert", "table.update", "table.select", "rpc name").
  */
 export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 }], photos = [], readings = [], entries = [] }: { clubs?: Row[]; photos?: Row[]; readings?: Row[]; entries?: Row[] } = {}) {
@@ -81,7 +81,12 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
   const moment = () => new Date(Date.now() + moments++).toISOString();
   const isLive = (row: Row) => row.status === 'approved' && !row.withdrawn_at;
   const sameReport = (one: Row, other: Row) => one.report_number === other.report_number && one.terminal_number === other.terminal_number;
-  const isCounted = (report: Row, exceptPhoto?: unknown) => readings.some((row) => row.counted && row.photo_id !== exceptPhoto && sameReport(row, report)
+  /** What an approval also takes for one report (272). */
+  const sameClosing = (one: Row, other: Row) => {
+    const [first, second] = [one, other].map(({ closed_at: closedAt }) => String(closedAt ?? ''));
+    return first.includes('T') && second.includes('T') && (first === second || (one.report_number === other.report_number && first.slice(0, 16) === second.slice(0, 16)));
+  };
+  const isCounted = (report: Row, exceptPhoto?: unknown, isSame = sameReport) => readings.some((row) => row.counted && row.photo_id !== exceptPhoto && isSame(row, report)
     && photos.some((photo) => photo.id === row.photo_id && photo.club_id === report.club_id && isLive(photo)));
   const leavesOneOut = (photoId: unknown) => readings.some((row) => row.photo_id === photoId && !row.counted && !isCounted(row));
   const dayOf = (photo: Row) => {
@@ -103,7 +108,7 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     const photo = photos.find((row) => row.id === id && row.chat_id === chatId);
     if (!photo || photo.status === 'unsure') return 'unknown';
     if (photo.status !== 'read') return 'already_decided';
-    if (readings.some((row) => row.photo_id === id && row.counted && isCounted(row, id))) return 'already_counted';
+    if (readings.some((row) => row.photo_id === id && row.counted && isCounted(row, id, (one, other) => sameReport(one, other) || sameClosing(one, other)))) return 'already_counted';
     if (leavesOneOut(id)) return 'needs_reread';
     const { entry, isOn, isFromReports } = dayOf(photo);
     if (entry?.collected && isFromReports) return 'day_collected';

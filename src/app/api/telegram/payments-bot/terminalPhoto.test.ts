@@ -9,7 +9,8 @@ vi.mock('@/lib/telegram/sendDailyFinanceReport', async (importOriginal) => ({
 }));
 
 import { fakeReportsDb } from '@/lib/telegram/terminalReports/__tests__/fakeReportsDb';
-import { POST } from './route';
+import { WEBHOOK_MAX_MS } from '@/lib/telegram/terminalReports/config';
+import { maxDuration, POST } from './route';
 
 /** A terminal report's photo in a club's own group and its buttons, from Telegram's update to the calls to Telegram. */
 
@@ -44,7 +45,7 @@ beforeEach(() => {
   mocks.createServiceClient.mockReturnValue(fake.db);
   mocks.sendTelegramMessage.mockReset().mockResolvedValue({ ok: true, result: { message_id: 900 } });
   mocks.createTerminalReportReader.mockReset().mockReturnValue(async () => ({
-    model: 'flash', seconds: 1, usage: {}, failures: [], droppedReports: [], unnumberedReports: 0, confirmed: true,
+    model: 'flash', seconds: 1, usage: {}, failures: [], droppedReports: [], besidePaper: [], unnumberedReports: 0, confirmed: true,
     reports: [{
       terminalNumber: '1000000001', reportNumber: 12, kind: 'z', openedAt: null, closedAt: '23:00:00', cardSales: 40_000, cardReturns: 0, cashSales: 0, cashReturns: 0,
       totalReceived: null, grossCash: null, grossCard: null,
@@ -70,6 +71,10 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('a terminal report photo through the webhook', () => {
+  it('has a run that lives as long as the bot waits for before it says that one was cut off', () => {
+    expect(maxDuration * 1_000).toBe(WEBHOOK_MAX_MS);
+  });
+
   it('is answered below it with two buttons, once, and a press redraws the answer', async () => {
     expect([await call(photoUpdate()), await call(photoUpdate())]).toEqual([200, 200]);
     const id = fake.photos[0].id;
@@ -105,7 +110,7 @@ describe('a terminal report photo through the webhook', () => {
     expect(telegram.splice(0)).toEqual([
       ['answerCallbackQuery', { callback_query_id: 'q', text: '↩️ Отменено' }],
       // No reply_markup: the button goes.
-      ['editMessageText', { chat_id: SQUARE_GROUP, message_id: 900, text: 'Сумма\n✅ Подтвердил(а): Али\n↩️ Отменил(а): Гость' }],
+      ['editMessageText', { chat_id: SQUARE_GROUP, message_id: 900, text: '↩️ Отменено, сумма не считается\nСумма\n✅ Подтвердил(а): Али\n↩️ Отменил(а): Гость' }],
     ]);
     expect(mocks.sendTelegramMessage).toHaveBeenCalledTimes(1);
     expect(logged).toEqual([]);

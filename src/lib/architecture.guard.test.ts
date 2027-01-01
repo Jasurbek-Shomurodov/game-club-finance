@@ -199,7 +199,7 @@ const R1_WRITES: Record<string, string[]> = {
   // denied or took it back (docs/plans/terminal-report-photos.md); it is read through repositories/terminalReports.ts.
   'lib/telegram/terminalReports/save.ts': [
     'terminal_report_photos.insert', 'terminal_report_readings.insert', 'terminal_report_photos.update',
-    'terminal_report_photos.update', 'rpc terminal_report_approve_photo', 'terminal_report_photos.update',
+    'terminal_report_photos.update', 'terminal_report_photos.update', 'rpc terminal_report_approve_photo', 'terminal_report_photos.update',
     'rpc terminal_report_withdraw_photo',
   ],
   // The delivery ledger (begin, claim and complete a delivery: TG-R07 to TG-R09); its settled dates are read through repositories/telegram.ts.

@@ -1,8 +1,8 @@
-import type { PhotoReportAmount, ReportAmountField, ReportProblem } from '@/lib/calculations/terminalReports';
+import type { OtherDateShift, PhotoReportAmount, ReportAmountField, ReportProblem } from '@/lib/calculations/terminalReports';
 import type { DayTerminal } from '@/lib/repositories/dailyCash';
 import type { TerminalChange } from '@/lib/repositories/terminalReports';
 import { formatClubTime, formatCurrency, formatDateDigits, formatUnitCurrency } from '@/lib/formatters';
-import { isHighCardAmount, isTerminalMissing } from '@/lib/calculations/terminalReports';
+import { isHighCardAmount, isInAmount, isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { serverTodayIso } from '@/lib/utils';
 import { terminalPhotoCaption } from '@/lib/terminalField';
 import { lines } from '../messageParts';
@@ -24,8 +24,22 @@ const countedLine = (reportNumber: number, businessDate: string) => (
   `♻️ Отчёт № ${reportNumber} уже подтверждён за ${formatDateDigits(businessDate)}, второй раз не считаю`
 );
 
-/** Reports seen on the photo that are in no figure of the answer: a card cut off by its edge. */
-const droppedLines = (reportNumbers: readonly number[]) => reportNumbers.map((number) => `⚠️ Не посчитан отчёт № ${number}: виден не полностью`);
+/** What else is on the photo, or is missing between it and the approved ones. */
+export interface AmountNotes {
+  /** Reports seen on it that are in no figure of the answer. */
+  dropped?: readonly number[];
+  /** Those of them beside a printed report, which is read alone; the others were cut off by the photo's edge. */
+  besidePaper?: readonly number[];
+  /** The first moment the club's Terminal comes from reports. */
+  start?: Date | null;
+  otherDates?: readonly OtherDateShift[];
+  /** Ranges of numbers no approved photo has. */
+  skipped?: ReadonlyArray<readonly [from: number, to: number]>;
+}
+
+const droppedLines = ({ dropped = [], besidePaper = [] }: AmountNotes) => dropped.map((number) => (besidePaper.includes(number)
+  ? `⚠️ Отчёт № ${number} не посчитан, отправьте его отдельным фото`
+  : `⚠️ Не посчитан отчёт № ${number}: виден не полностью`));
 
 /** With the hour: a night shift of the last typed day closes on the start date itself. */
 const momentText = (start: Date) => `${formatDateDigits(serverTodayIso(start))} ${formatClubTime(start)}`;
@@ -36,9 +50,20 @@ const screenTimeText = (time: string | null) => {
   return [date && formatDateDigits(date), clock.slice(0, 5)].filter(Boolean).join(' ');
 };
 
+/** The report was counted with another number, its own or its terminal's: one of the two was misread. */
+const sameClosingLine = (reportNumber: number, { reportNumber: countedNumber, businessDate }: { reportNumber: number; businessDate: string }) => `${
+  countedNumber === reportNumber
+    ? `♻️ Отчёт № ${reportNumber} уже подтверждён за ${formatDateDigits(businessDate)} с тем же временем закрытия, но с другим номером терминала`
+    : `♻️ Отчёт № ${reportNumber} закрыт в то же время, что и отчёт № ${countedNumber}, подтверждённый за ${formatDateDigits(businessDate)}`
+}: второй раз не считаю. Если это разные отчёты, напишите владельцу.`;
+
 /** A report that is in no amount, and why; null for one that is counted. */
 function leftOutLine({ report, countedBefore, atStart }: PhotoReportAmount, start: Date | null): string | null {
-  if (countedBefore) return countedLine(report.reportNumber, countedBefore.businessDate);
+  if (countedBefore) {
+    return countedBefore.terminalNumber === report.terminalNumber && countedBefore.reportNumber === report.reportNumber
+      ? countedLine(report.reportNumber, countedBefore.businessDate)
+      : sameClosingLine(report.reportNumber, countedBefore);
+  }
   if (atStart === 'typed_shift') {
     return `✍️ Отчёт № ${report.reportNumber} не считаю: это смена дня, введённого вручную (открыта ${screenTimeText(report.openedAt)}, закрыта ${screenTimeText(report.closedAt)})`;
   }
@@ -51,6 +76,31 @@ function openedBeforeLine(reports: readonly PhotoReportAmount[], start: Date | n
   return start && numbers.length > 0
     ? `⚠️ Смена могла начаться раньше ${momentText(start)}: ${numbersText(numbers)}. Если в ней есть продажи за дни, введённые вручную, нажмите «Неверно» и напишите владельцу.`
     : null;
+}
+
+/** More lines than this would hide the question under a photo of the list. */
+const MAX_DATE_LINES = 3;
+
+/** The reports whose shift was opened on another business date than the caption's, as when a photo is sent without a date after the day rolled over. */
+function otherDateLines(shifts: readonly OtherDateShift[], businessDate: string): string[] {
+  /** `01.01`; with the year when it is not the photo's, as it may have been misread. */
+  const dayText = (date: string) => formatDateDigits(date).slice(0, date.slice(0, 4) === businessDate.slice(0, 4) ? 5 : undefined);
+  const lineOf = ({ reportNumber, opened, isOpeningDated, closedAt }: OtherDateShift) => {
+    const [openedDay, openedClock] = [dayText(serverTodayIso(opened)), formatClubTime(opened)];
+    const [closedClock, closedDate] = (closedAt ?? '').split('T').reverse();
+    return `⚠️ Отчёт № ${reportNumber}: смена открыта ${isOpeningDated ? `${openedDay} ${openedClock}` : `${openedClock} (вероятно, ${openedDay})`}, закрыта ${
+      [closedDate && dayText(closedDate), closedClock.slice(0, 5)].filter(Boolean).join(' ')}, а фото за ${formatDateDigits(businessDate)}. Проверьте дату.`;
+  };
+  const more = shifts.length - MAX_DATE_LINES;
+  return [...shifts.slice(0, MAX_DATE_LINES).map(lineOf), ...(more > 0 ? [`⚠️ И ещё отчётов с другой датой: ${more}`] : [])];
+}
+
+/** Numbers between the last approved report of the terminal and this one: a photo was forgotten, or a number misread. */
+function skippedLine(ranges: ReadonlyArray<readonly [number, number]>): string | null {
+  if (ranges.length === 0) return null;
+  const isOne = ranges.length === 1 && ranges[0][0] === ranges[0][1];
+  const numbers = ranges.map(([from, to]) => (from === to ? `№ ${from}` : `№ ${from}–${to}`)).join(', ');
+  return isOne ? `⚠️ Отчёт ${numbers} не подтверждён` : `⚠️ Отчёты ${numbers} не подтверждены`;
 }
 
 /** The figures to compare with the report: also those that are not in the amount, so that cash read as card is seen. */
@@ -67,19 +117,22 @@ function reportLine({ report, amount }: PhotoReportAmount): string | null {
 }
 
 /** An amount no shift has had: the decimals of a printed report may have been read as two more digits. */
-function highAmountLine(reports: readonly PhotoReportAmount[], start: Date | null): string | null {
-  const numbers = reports.filter((item) => leftOutLine(item, start) === null && isHighCardAmount(item.amount)).map(({ report }) => report.reportNumber);
+function highAmountLine(reports: readonly PhotoReportAmount[]): string | null {
+  const numbers = reports.filter((item) => isInAmount(item) && isHighCardAmount(item.amount)).map(({ report }) => report.reportNumber);
   return numbers.length > 0 ? `⚠️ Необычно большая сумма: ${numbersText(numbers)}. Сверьте с отчётом, нет ли лишних нулей, и только потом нажимайте «Верно».` : null;
 }
 
-/** What was read, what was seen but left out, and the question the two buttons answer. `start`: the first moment the club's Terminal comes from reports. */
-export function amountText(businessDate: string, amount: number, reports: readonly PhotoReportAmount[], dropped: readonly number[], start: Date | null = null): string {
+/** What was read, what was seen but left out, what to check, and the question the two buttons answer. What stays once one is pressed: `decidedText`. */
+export function amountText(businessDate: string, amount: number, reports: readonly PhotoReportAmount[], notes: AmountNotes = {}): string {
+  const { start = null, otherDates = [], skipped = [] } = notes;
   return lines(
     headingText(businessDate, amount),
     ...reports.map((item) => leftOutLine(item, start) ?? reportLine(item)),
-    ...droppedLines(dropped),
+    ...droppedLines(notes),
+    skippedLine(skipped),
     openedBeforeLine(reports, start),
-    highAmountLine(reports, start),
+    highAmountLine(reports),
+    ...otherDateLines(otherDates, businessDate),
     '❓ Сумма верна?',
   );
 }
@@ -100,16 +153,16 @@ export function cancelKeyboard(photoId: string): OwnerBotKeyboard {
 }
 
 /** Every report on the photo was counted before or is of the typed days, so there is no amount to ask about. */
-export function nothingNewText(reports: readonly PhotoReportAmount[], dropped: readonly number[], start: Date | null = null): string {
+export function nothingNewText(reports: readonly PhotoReportAmount[], notes: Pick<AmountNotes, 'dropped' | 'besidePaper' | 'start'> = {}): string {
   return lines(
-    ...reports.map((item) => leftOutLine(item, start)),
-    ...droppedLines(dropped),
+    ...reports.map((item) => leftOutLine(item, notes.start ?? null)),
+    ...droppedLines(notes),
     '📷 Если нужен другой отчёт, отправьте его фото.',
   );
 }
 
 /** Why the photo has no amount, and what to send instead. The reasons with a text of their own are not among them. */
-export type AskAgainReason = Exclude<PhotoUnsureReason, 'not_finished' | 'shift_open' | 'already_counted' | 'before_start' | 'too_many'>;
+export type AskAgainReason = Exclude<PhotoUnsureReason, 'not_finished' | 'cut_off' | 'shift_open' | 'already_counted' | 'before_start' | 'too_many'>;
 
 /** A terminal shows its reports on the screen or only prints them; the labels in brackets are those of the paper, which is in Uzbek. */
 const Z_REPORT = 'список Z-отчётов на экране или бумажный Z-отчёт';
@@ -140,7 +193,8 @@ function problemText(problem: ReportProblem): string {
     case 'no_terminal_number': return 'не виден номер терминала';
     case 'no_report_number': return 'не виден номер отчёта';
     case 'paper_head': return 'не видны номер отчёта и номер терминала вверху чека';
-    case 'paper_unread': return 'строки бумажного отчёта прочитаны не по порядку';
+    case 'paper_kind': return 'не видно название отчёта вверху чека (Z-hisobot), а X-отчёт не считаю';
+    case 'paper_unread': return 'строки отчёта прочитаны не по порядку';
     case 'two_papers': return 'на фото два бумажных отчёта, отправьте каждый отдельно';
     case 'unknown_layout': return 'непонятно, экран это или бумажный отчёт';
     case 'no_card_figure': return 'не видна сумма безналичных';
@@ -240,9 +294,12 @@ export const uncountedLine = ({ businessDate, reportNumbers }: { businessDate: s
   + `Если относится к ${formatDateDigits(businessDate)}, отправьте то фото ещё раз: ${terminalPhotoCaption(businessDate)}`
 );
 
+const CANCELLED_HEAD = '↩️ Отменено, сумма не считается';
+
 /** The bot's message under a photo that was taken back together with the one whose button was pressed. */
 export function cancelledTogetherText(photo: { businessDate: string; cardAmount: number | null }, dayLine: string | null, name: string): string {
   return lines(
+    CANCELLED_HEAD,
     headingText(photo.businessDate, photo.cardAmount ?? 0),
     '♻️ Отменено вместе с другим фото этого дня: у них был общий отчёт',
     dayLine,
@@ -262,14 +319,22 @@ export interface PhotoFate {
 }
 
 const APPROVED = '✅ Подтвердил(а): ';
-/** The lines the bot added to its message itself: they are written anew, not kept. */
-const FATE_LINES = [APPROVED, '📥', '📝', '🛠'];
+/** The lines the bot added to its message itself once it was decided: they are written anew, not kept. */
+const FATE_LINES = [APPROVED, '❌', '↩️', '📥', '📝', '🛠', '⚠️ Терминал за', '📷 С ним отменены', '⚠️ На подтверждённом фото'];
+/** What only helped to decide: the question, and a caution that names one of the two buttons, which are gone. */
+const isForDecision = (line: string) => line.startsWith('❓') || /«(Верно|Неверно)»/.test(line);
 
-/** The bot's message once somebody pressed a button: `shown` as it was, or its heading when Telegram did not send it, then what became of the photo. */
+/**
+ * The bot's message once somebody pressed a button: what it showed without what was for
+ * the decision, or its heading when Telegram did not send it, then what became of the
+ * photo. An amount that does not count says so above it. It is made from the text as it
+ * stands in the group, which may have been written by an earlier version of the bot.
+ */
 export function decidedText(shown: string | null, photo: { businessDate: string; cardAmount: number | null }, { status, name, day = [], cancelledBy }: PhotoFate): string {
   return lines(
-    ...(shown?.split('\n').filter((line) => !FATE_LINES.some((start) => line.startsWith(start))) ?? [headingText(photo.businessDate, photo.cardAmount ?? 0)]),
-    status === 'approved' ? `${APPROVED}${name}` : `❌ Отклонено: ${name}. Отправьте новое фото.`,
+    status === 'denied' ? '❌ Отклонено, в кассу не записано' : cancelledBy !== undefined && CANCELLED_HEAD,
+    ...(shown?.split('\n').filter((line) => !isForDecision(line) && !FATE_LINES.some((start) => line.startsWith(start))) ?? [headingText(photo.businessDate, photo.cardAmount ?? 0)]),
+    status === 'approved' ? `${APPROVED}${name}` : `❌ Отклонил(а): ${name}. Отправьте новое фото.`,
     ...day,
     cancelledBy !== undefined && `↩️ Отменил(а): ${cancelledBy}`,
   );

@@ -48,6 +48,14 @@ describe('the column of values of a printed report', () => {
     expect(read({ sales: nothing, returns: nothing, total: ['?', '0.00'] }).problem).toMatchObject({ cause: 'paper_lines', block: 'total' });
   });
 
+  it('is refused when its title was not read: an X report looks the same, and its figures still grow', () => {
+    const values = [...HEAD, ...SALES, ...RETURNS, '2 343 000.00', '0.00', '100', '103', ...TIMES];
+    expect(paperReport({ kind: null, values })).toMatchObject({ report: { reportNumber: 12, cardSales: null }, problem: { cause: 'paper_kind', reportNumber: 12 } });
+    for (const kind of ['x', 'z'] as const) expect(paperReport({ kind, values })).toMatchObject({ report: { kind, cardSales: 2_340_000 }, problem: null });
+    // What is wrong with its figures is said first.
+    expect(paperReport({ kind: null, values: values.slice(0, -6) }).problem).toMatchObject({ cause: 'paper_lines' });
+  });
+
   it('is refused when a block has an amount without operations, or operations without an amount', () => {
     const zeros = (count: string) => [count, '0.00', '0.00', '0.00', '0.00'];
     const nothing = zeros('0');

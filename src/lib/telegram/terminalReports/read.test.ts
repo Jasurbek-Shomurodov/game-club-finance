@@ -122,6 +122,8 @@ describe('createTerminalReportReader', () => {
       // The dates turned around by the model, or left out.
       [answer([{ ...moved, openedAt: '2026-01-05T14:00:05' }]), 'paper_unread'],
       [answer([{ ...moved, openedAt: '2026-01-05T14:00:05', totalReceived: null }]), 'paper_unread'],
+      // Written in some other way, without anything else that a screen does not show.
+      ...['31.12.26', '31.12.26 14:00:05', '2026/12/31', '2026/12/31 14:00', '31 12 2026', '5 января 14:00'].map((openedAt) => [answer([card({ openedAt })]), 'paper_unread'] as const),
       [answer([{ ...moved, closedAt: '03:10:20' }]), 'paper_unread'],
       [answer([{ ...moved, openedAt: null, closedAt: null, grossCash: 5_000, grossCard: 900_000 }]), 'paper_unread'],
       [unsaid({ ...moved, openedAt: '2026-01-05T14:00:05' }), 'paper_unread'],
@@ -131,6 +133,12 @@ describe('createTerminalReportReader', () => {
       const reading = await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg');
       expect(reading).toMatchObject({ unsure: 'no_report', problems: [{ cause }] });
       expect(generate).toHaveBeenCalledTimes(3);
+    }
+  });
+
+  it('takes a card of the list with any clock time of its opening, or none', async () => {
+    for (const openedAt of ['14:00:05', ' 9:05 ', '14:0', '', ' ', null]) {
+      expect(await createTerminalReportReader(FREE, answers(answer([card({ openedAt })]), answer([card({ openedAt })])))!(IMAGE, 'image/jpeg'), String(openedAt)).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true });
     }
   });
 
@@ -145,7 +153,18 @@ describe('createTerminalReportReader', () => {
   it('names the other reports a model saw beside a slip', async () => {
     const values = ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103'];
     const look = paper({ reports: [card({ reportNumber: 12 }), card({ reportNumber: 11 }), card({ reportNumber: 1_000_000_001 })], paper: { kind: 'z', values } });
-    expect(await createTerminalReportReader(FREE, answers(look, look))!(IMAGE, 'image/jpeg')).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true, droppedReports: [11] });
+    expect(await createTerminalReportReader(FREE, answers(look, look))!(IMAGE, 'image/jpeg')).toMatchObject({ reports: [{ reportNumber: 12 }], confirmed: true, droppedReports: [11], besidePaper: [11] });
+    // One cut off by the edge of a screen is not beside anything.
+    const cut = answer([card(), card({ reportNumber: 11, cardSales: null })]);
+    expect(await createTerminalReportReader(FREE, answers(cut, cut))!(IMAGE, 'image/jpeg')).toMatchObject({ droppedReports: [11], besidePaper: [] });
+  });
+
+  it('does not offer a slip whose title no model read', async () => {
+    const slip = (kind: 'z' | null) => paper({ paper: { kind, values: ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103'] } });
+    const read = (...kinds: Array<'z' | null>) => createTerminalReportReader(FREE, answers(...kinds.map(slip)))!(IMAGE, 'image/jpeg');
+    expect(await read(null, null, null)).toMatchObject({ unsure: 'no_report', problems: [{ cause: 'paper_kind', reportNumber: 12 }] });
+    // The next model read it.
+    expect(await read(null, 'z', 'z')).toMatchObject({ reports: [{ reportNumber: 12, kind: 'z' }], confirmed: true });
   });
 
   it('keeps the reports of a screen beside an empty printed one', async () => {

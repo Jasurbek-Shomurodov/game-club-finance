@@ -14,6 +14,12 @@ export const MAX_DAYS_BACK = 35;
 export const BOT_MODEL_TIMEOUT_MS = 12_000;
 /** Of the webhook's time, what is kept after the reading for saving it and replying. */
 export const REPLY_RESERVE_MS = 5_000;
+/** The webhook's `maxDuration`: no run that reads a photo lives longer. */
+export const WEBHOOK_MAX_MS = 30_000;
+/** A reading that has not ended this long after its photo was taken was cut off with its run; 2 seconds for the difference between the database's clock and ours. */
+export const CUT_OFF_AFTER_MS = WEBHOOK_MAX_MS + 2_000;
+/** Telegram sends the message again as soon as the run was cut off, which can be a moment too early to be sure: it is waited for at most this long. */
+export const CUT_OFF_WAIT_MS = 5_000;
 
 export function readsTerminalReports(clubId: string): boolean {
   return TELEGRAM_REPORT_TARGET_ENV.some(({ key, clubEnvName }) => TERMINAL_REPORT_TARGETS.includes(key) && process.env[clubEnvName]?.trim() === clubId);

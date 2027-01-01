@@ -7,12 +7,15 @@ import {
   counterChainBreaks,
   isClosed,
   isHighCardAmount,
+  otherDateShifts,
   photoCardAmount,
   reportCardAmount,
   sameReading,
+  skippedReports,
   uncountedReports,
   type AcceptedTerminalReport,
   type ApprovedReading,
+  type PhotoReportAmount,
   type TerminalReportReading,
 } from './terminalReports';
 
@@ -25,13 +28,15 @@ const NOTHING: TerminalReportReading = {
 const report = (fields: Partial<AcceptedTerminalReport> = {}): AcceptedTerminalReport => ({
   ...NOTHING, terminalNumber: '1000000001', reportNumber: 12, ...fields,
 });
+/** Each report was closed at a moment of its own: two closed in the same second are one report. */
+const closingOf = (reportNumber: number) => `2026-01-06T03:10:${String(reportNumber % 60).padStart(2, '0')}`;
 /** A card of the list screen. */
 const listed = (reportNumber: number, cardSales: number, fields: Partial<AcceptedTerminalReport> = {}) => report({
-  reportNumber, kind: 'z', openedAt: '14:00:05', closedAt: '2026-01-06T03:10:20', cardSales, cardReturns: 0, cashSales: 0, cashReturns: 0, ...fields,
+  reportNumber, kind: 'z', openedAt: '14:00:05', closedAt: closingOf(reportNumber), cardSales, cardReturns: 0, cashSales: 0, cashReturns: 0, ...fields,
 });
 /** The lower part of one report's screen. By default each report has 40 000 by card and 50 000 in cash, so the card counter should grow by 40 000. */
 const lower = (reportNumber: number, grossCard: number, fields: Partial<AcceptedTerminalReport> = {}) => report({
-  reportNumber, openedAt: '2026-01-05T14:00:05', closedAt: '2026-01-06T03:10:20', cardReturns: 0, cashReturns: 0, totalReceived: 90_000, grossCash: 50_000 * reportNumber, grossCard, ...fields,
+  reportNumber, openedAt: '2026-01-05T14:00:05', closedAt: closingOf(reportNumber), cardReturns: 0, cashReturns: 0, totalReceived: 90_000, grossCash: 50_000 * reportNumber, grossCard, ...fields,
 });
 
 describe('acceptReading', () => {
@@ -84,7 +89,7 @@ describe('sameReading and confirmedReports', () => {
   });
 
   it('keep only what both readings saw', () => {
-    const one = listed(12, 40_000, { closedAt: '03:10:20', cashSales: null });
+    const one = listed(12, 40_000, { closedAt: '03:10:12', cashSales: null });
     expect(sameReading([one], [listed(12, 40_000)])).toBe(true);
     expect(confirmedReports([listed(12, 40_000)], [one])).toEqual([one]);
   });
@@ -137,9 +142,20 @@ describe('reportCardAmount', () => {
     expect(reportCardAmount(lower(12, 5_040_000), lower(11, 5_000_000))).toBe(40_000);
   });
 
-  it('uses the counter when the returns are not on the photo', () => {
+  it('uses the counter when the returns are not on the photo, and the total is', () => {
     expect(reportCardAmount(report({ cardSales: 40_000 }), null)).toBeNull();
-    expect(reportCardAmount(report({ cardSales: 40_000, grossCard: 5_030_000 }), lower(11, 5_000_000))).toBe(30_000);
+    expect(reportCardAmount(report({ cardSales: 40_000, grossCard: 5_030_000, totalReceived: 30_000 }), lower(11, 5_000_000))).toBe(30_000);
+  });
+
+  it('does not go by the counter alone without the total, as a misread digit of it would not be seen', () => {
+    const before = lower(11, 5_000_000);
+    const grown = { grossCard: 5_040_000, totalReceived: null };
+    for (const fields of [{}, { cardSales: 40_000 }, { cardReturns: 0 }, { cardSales: 40_000, cashSales: 0 }]) {
+      expect(reportCardAmount(report({ ...grown, ...fields }), before), JSON.stringify(fields)).toBeNull();
+    }
+    // Both lines were read, and the counter agrees with them.
+    expect(reportCardAmount(report({ ...grown, cardSales: 45_000, cardReturns: 5_000 }), before)).toBe(40_000);
+    expect(reportCardAmount(lower(12, 5_040_000), before)).toBe(40_000);
   });
 
   it('is unknown without an earlier counter, never the total received', () => {
@@ -243,9 +259,9 @@ describe('reportCardAmount', () => {
   });
 });
 
-describe('photoCardAmount', () => {
-  const approved = (reading: AcceptedTerminalReport, over: Partial<ApprovedReading> = {}): ApprovedReading => ({ ...reading, counted: true, businessDate: '2026-01-05', ...over });
+const approved = (reading: AcceptedTerminalReport, over: Partial<ApprovedReading> = {}): ApprovedReading => ({ ...reading, counted: true, businessDate: '2026-01-05', ...over });
 
+describe('photoCardAmount', () => {
   it('is the sum of the photo\'s reports, and nothing when one of them is not certain', () => {
     expect(photoCardAmount([listed(12, 40_000), listed(11, 30_000, { cardReturns: 5_000 })], [])).toMatchObject({
       amount: 65_000, reports: [{ amount: 40_000, countedBefore: null }, { amount: 25_000, countedBefore: null }],
@@ -257,8 +273,27 @@ describe('photoCardAmount', () => {
     const before = approved(listed(11, 30_000));
     expect(photoCardAmount([listed(12, 40_000), listed(11, 30_000)], [before])).toMatchObject({ amount: 40_000, reports: [{ countedBefore: null }, { countedBefore: before }] });
     expect(photoCardAmount([listed(11, 30_000)], [before]).amount).toBe(0);
-    expect(photoCardAmount([listed(11, 30_000)], [{ ...before, terminalNumber: '2' }]).amount).toBe(30_000);
+    expect(photoCardAmount([listed(11, 30_000)], [{ ...before, terminalNumber: '2', closedAt: '2026-01-06T05:00:00' }]).amount).toBe(30_000);
     expect(photoCardAmount([listed(11, 30_000)], [{ ...before, counted: false }, before]).reports[0].countedBefore).toBe(before);
+  });
+
+  it('leaves out a report that is counted with another number when both were closed at the same moment', () => {
+    const closed = (closedAt: string | null, fields: Partial<AcceptedTerminalReport> = {}) => listed(11, 30_000, { closedAt, ...fields });
+    const other = { terminalNumber: '2' };
+    const before = approved(closed('2026-01-06T03:10:18', other));
+    const isLeftOut = (report: AcceptedTerminalReport, known = before) => photoCardAmount([report], [known]).reports[0].countedBefore === known;
+    expect(isLeftOut(closed('2026-01-06T03:10:18'))).toBe(true);
+    // The report's own number misread: the second has to be the same.
+    expect(isLeftOut(closed('2026-01-06T03:10:18', { reportNumber: 17 }))).toBe(true);
+    expect(isLeftOut(closed('2026-01-06T03:10:16', { reportNumber: 17 }))).toBe(false);
+    // The seconds as well as the terminal: the same number in the same minute.
+    expect(isLeftOut(closed('2026-01-06T03:10:16'))).toBe(true);
+    for (const closedAt of ['2026-01-06T03:11:18', '2026-01-07T03:10:18', '03:10:18', null]) expect(isLeftOut(closed(closedAt)), String(closedAt)).toBe(false);
+    expect(isLeftOut(closed('03:10:18'), approved(closed('03:10:18', other)))).toBe(false);
+    expect(isLeftOut(closed('2026-01-06T03:10:18'), { ...before, counted: false })).toBe(false);
+    // The one with its own numbers comes first, wherever it stands.
+    const own = approved(closed('03:10:18'));
+    expect(photoCardAmount([closed('2026-01-06T03:10:18')], [before, own]).reports[0].countedBefore).toBe(own);
   });
 
   it('counts on from whichever approved reading of the report before has the counter of its end', () => {
@@ -408,6 +443,49 @@ describe('photoCardAmount', () => {
         expect(judged([report], [approved(report)]), closedAt).toEqual([0, 'after']);
       }
     });
+  });
+});
+
+describe('what to check about a photo\'s reports', () => {
+  const item = (report: AcceptedTerminalReport, over: Partial<PhotoReportAmount> = {}): PhotoReportAmount => ({ report, amount: 1, countedBefore: null, atStart: 'after', ...over });
+  const shift = (openedAt: string | null, closedAt: string | null) => listed(12, 1, { openedAt, closedAt });
+
+  it('is a shift that was opened on another business date than the photo is for', () => {
+    const dated = shift('2027-01-01T16:30:00', '2027-01-02T09:00:00');
+    expect(otherDateShifts([item(dated)], '2027-01-01', 8)).toEqual([]);
+    expect(otherDateShifts([item(dated)], '2027-01-02', 8)).toEqual([
+      { reportNumber: 12, opened: new Date('2027-01-01T16:30:00+05:00'), isOpeningDated: true, closedAt: '2027-01-02T09:00:00' },
+    ]);
+    // The list: the last time it was 16:30 before the closing.
+    const clock = shift('16:30:00', '2027-01-02T09:00:00');
+    expect(otherDateShifts([item(clock)], '2027-01-01', 8)).toEqual([]);
+    expect(otherDateShifts([item(clock)], '2027-01-02', 8)).toMatchObject([{ opened: new Date('2027-01-01T16:30:00+05:00'), isOpeningDated: false }]);
+    // The closing has no date, the opening has.
+    expect(otherDateShifts([item(shift('2027-01-01T16:30:00', '09:00:00'))], '2027-01-02', 8)).toHaveLength(1);
+    // After midnight it is still the business day before.
+    expect(otherDateShifts([item(shift('2027-01-02T07:59:00', '2027-01-02T12:00:00'))], '2027-01-01', 8)).toEqual([]);
+    expect(otherDateShifts([item(shift('2027-01-02T08:00:00', '2027-01-02T12:00:00'))], '2027-01-01', 8)).toHaveLength(1);
+  });
+
+  it('says nothing when no date is known, or about a report that is not in the amount', () => {
+    const other = shift('16:30:00', '2027-01-02T09:00:00');
+    for (const unknown of [shift('16:30:00', '09:00:00'), shift(null, '2027-01-02T09:00:00'), shift('2027-01-03T16:30:00', '2027-01-02T09:00:00')]) expect(otherDateShifts([item(unknown)], '2026-12-20', 8)).toEqual([]);
+    expect(otherDateShifts([item(other, { countedBefore: approved(other) }), item(other, { atStart: 'typed_shift' }), item(other, { atStart: 'before' })], '2026-12-20', 8)).toEqual([]);
+  });
+
+  it('is the numbers between the last counted report and this photo\'s', () => {
+    const skipped = (numbers: number[], latest: number | null, seen: number[] = []) => skippedReports(numbers.map((number) => item(listed(number, 1))), seen, latest);
+    expect(skipped([13], 12)).toEqual([]);
+    expect(skipped([14], 12)).toEqual([[13, 13]]);
+    expect(skipped([19, 16], 12)).toEqual([[13, 15], [17, 18]]);
+    // Seen on the photo and said to be left out.
+    expect(skipped([14], 12, [13])).toEqual([]);
+    expect(skipped([14], 12, [1_000, 13])).toEqual([]);
+    // Nothing is counted yet, or this photo is of an older report.
+    expect(skipped([14], null)).toEqual([]);
+    expect(skipped([11], 12)).toEqual([]);
+    // One counted before is no end of a gap.
+    expect(skippedReports([item(listed(14, 1)), item(listed(12, 1), { countedBefore: approved(listed(12, 1)) })], [], 12)).toEqual([[13, 13]]);
   });
 });
 

@@ -12,7 +12,7 @@ const EXPECTED = parseExpected(JSON.stringify({
   photos: { 'a.jpg': [12] },
 }));
 
-const COST = { model: 'm', seconds: 1, usage: { inputTokens: 1, outputTokens: 1 }, failures: [], droppedReports: [], unnumberedReports: 0, looks: [], problems: [] };
+const COST = { model: 'm', seconds: 1, usage: { inputTokens: 1, outputTokens: 1 }, failures: [], droppedReports: [], besidePaper: [], unnumberedReports: 0, looks: [], problems: [] };
 const listed = (fields: Partial<AcceptedTerminalReport> = {}): AcceptedTerminalReport => ({
   terminalNumber: '1000000001', reportNumber: 12, kind: 'z', openedAt: '14:00:05', closedAt: '2026-01-06T03:10:20',
   cardSales: 40_000, cardReturns: 0, cashSales: 0, cashReturns: 0, totalReceived: null, grossCash: null, grossCard: null, ...fields,

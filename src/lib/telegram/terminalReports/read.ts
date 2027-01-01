@@ -58,6 +58,8 @@ interface ReadingCost {
   failures: ModelFailure[];
   /** Numbers of the reports that were seen on the photo but are not in the result: cut off, or read differently. */
   droppedReports: number[];
+  /** Those of `droppedReports` that are beside a printed report, which is read alone. */
+  besidePaper: number[];
   /** Reports seen on the photo without a readable number: the most in one reading. They are not in the result either. */
   unnumberedReports: number;
   /** Every answer that came, in order, to tell why a photo was not read. */
@@ -99,17 +101,19 @@ function reportTime(text: string | null): string | null {
 
 /** A date as only the printed report has it. */
 const isDayFirst = (time: string | null) => /^\s*\d{1,2}[-./]\d{1,2}[-./]\d{4}/.test(time ?? '');
+/** Nothing, or a clock time, also one that was not read to its end: all the list shows of an opening. */
+const isBareClock = (time: string | null) => /^\s*(\d{1,2}:\d{0,2}(:\d{0,2})?\s*)?$/.test(time ?? '');
 
 /**
  * Whether a report has together what only paper shows together. On a screen the sales
- * lines are in the list, beside the times but without a total, a counter or the date
- * of the opening; or at the top of one report, whose closing time and counters are a
+ * lines are in the list, beside the times but without a total, a counter or anything but
+ * the clock time of the opening, however a date there is written; or at the top of one report, whose closing time and counters are a
  * screen further down.
  */
 function isSlipShaped({ cashSales, cardSales, totalReceived, openedAt, closedAt, grossCash, grossCard }: TerminalReportPhoto['reports'][number]): boolean {
   if (isDayFirst(openedAt) || isDayFirst(closedAt)) return true;
   if (cashSales === null || cardSales === null) return false;
-  return (totalReceived !== null && closedAt !== null) || grossCash !== null || grossCard !== null || /\d{4}-\d{2}-\d{2}/.test(openedAt ?? '');
+  return (totalReceived !== null && closedAt !== null) || grossCash !== null || grossCard !== null || !isBareClock(openedAt);
 }
 
 /**
@@ -200,6 +204,7 @@ export function createTerminalReportReader(
       const abortSignal = AbortSignal.timeout(left);
       cutByDeadline = untilDeadline <= timeoutMs ? abortSignal : null;
       const seen = new Set<number>();
+      const beside = new Set<number>();
       let unnumberedReports = 0;
       // A slip is one report: what an earlier look took for its number is no other one.
       let isPaper = false;
@@ -227,22 +232,27 @@ export function createTerminalReportReader(
         isPaper ||= isPaperLook;
         const numbers = given.flatMap(({ report: { reportNumber } }) => (isReportNumber(reportNumber) ? [reportNumber] : []));
         for (const number of [...numbers, ...others]) seen.add(number);
+        for (const number of others) beside.add(number);
         unnumberedReports = Math.max(unnumberedReports, given.length - numbers.length);
         const { reports, rejected } = acceptedReports(given);
         looks.push({ model: entry.model, reports: given.length, paperValues: isPaperLook ? result.output.paper?.values.length ?? 0 : null, rejected });
         return { reports, rejected };
       };
       const unnumberedInAll = () => Math.max(unnumberedReports, isPaper ? 0 : before.unnumbered);
-      const cost = (kept: readonly AcceptedTerminalReport[] = [], problems: ReportProblem[] = []) => ({
-        model: entry.model,
-        seconds: (Date.now() - started) / 1_000,
-        usage,
-        failures,
-        droppedReports: [...new Set([...(isPaper ? [] : before.numbers), ...seen])].filter((number) => !kept.some(({ reportNumber }) => reportNumber === number)),
-        unnumberedReports: unnumberedInAll(),
-        looks,
-        problems,
-      });
+      const cost = (kept: readonly AcceptedTerminalReport[] = [], problems: ReportProblem[] = []) => {
+        const droppedReports = [...new Set([...(isPaper ? [] : before.numbers), ...seen])].filter((number) => !kept.some(({ reportNumber }) => reportNumber === number));
+        return {
+          model: entry.model,
+          seconds: (Date.now() - started) / 1_000,
+          usage,
+          failures,
+          droppedReports,
+          besidePaper: droppedReports.filter((number) => beside.has(number)),
+          unnumberedReports: unnumberedInAll(),
+          looks,
+          problems,
+        };
+      };
 
       try {
         let reports: AcceptedTerminalReport[] | null = null;
@@ -275,6 +285,6 @@ export function createTerminalReportReader(
     }
     const seconds = (Date.now() - started) / 1_000;
     if (unread) return { ...unread, seconds };
-    return { unsure: 'no_answer', model: null, seconds, usage, failures, droppedReports: [], unnumberedReports: 0, looks, problems: [] };
+    return { unsure: 'no_answer', model: null, seconds, usage, failures, droppedReports: [], besidePaper: [], unnumberedReports: 0, looks, problems: [] };
   };
 }

@@ -1,6 +1,6 @@
 # Terminal amount from X/Z report photos
 
-Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c shipped (5e2bb5c2, migration 267 switched both clubs on); the printed report ("Paper reports" below) built 1 January 2027, no migration; 4 and 5 not started.
+Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c shipped (5e2bb5c2, migration 267 switched both clubs on); the printed report ("Paper reports" below) built 1 January 2027, no migration; the fixes of the audit of 1 January 2027 (last section, migration 272) built; 4 and 5 not started.
 
 The owner, 31 December 2026: "Can we create a new feature in the bot where admins send the
 screenshot of the x otchet or z otchet like I sent to you. And the app will pick up from that and
@@ -30,10 +30,10 @@ which is free", "Yes" to the other choices, and "Yes go ahead" for slice 1.
 
 | Question | Decided |
 |---|---|
-| A day with no approved photo | Nobody but the owner may write Terminal (owner, 31 December 2026: "only bot should approve it or owner should write it"). Enforced in the database, not only on the page. The admin gets a clear message at save; a missing Terminal never passes silently as 0; the owner can enter it also after the day is saved. Switched on per club only once that club's photos are read (Algoritm later) |
+| A day with no approved photo | Nobody types Terminal once a club has started, the owner included (slice 3, which replaced the first answer of 31 December 2026, that the owner may write it). Enforced in the database, not only on the page. The day is saved as missing, never silently as 0, and a later approval fills it; otherwise only maintenance (a migration) writes it. Both clubs are on since migration 267 |
 | Where the photo goes | The club's own group (the one of `TELEGRAM_*_CHAT_ID`) |
 | What the bot does there | Replies to the photo with what it read |
-| Who may change an amount set from a report | The owner only, with history |
+| Who may change an amount set from a report | Nobody by typing, the owner included: cancel the photo in the group and approve the right one, or a migration. With history |
 | Routine | Z report at every cash close. The owner decided an X report is accepted too; for now it is REFUSED, a temporary safety limit to be reported to the owner (1 January 2027): a report that is not closed (X, or no closing time read) is never counted or offered for approval until a real X photo has been seen, and the bot asks to close the shift and send the photo again |
 | Before the amount counts | An admin approves the bot's reading with a button; deny discards it (owner, 31 December 2026) |
 | How a photo is marked | A caption that calls the bot with `terminal` and the business date (owner, 31 December 2026) |
@@ -96,9 +96,8 @@ the prompt (TG-R91). What was decided:
   reports new since the last close.
 - `src/lib/telegram/terminalReports/`: `read.ts` (the model call, two readings that must agree),
   `prompt.ts`; later `intake.ts`, `texts.ts`, `save.ts`.
-- Models: `providerFromEnv` of `hoggish-assistant/server`, as `googleBusiness/replyWriter.ts`,
-  with the free tier's opt-in (`ASSISTANT_ALLOW_FREE_GEMINI`) as on the assistant page: a
-  report photo is club finance. Each model gets a time limit and the next takes over. Which
+- Models: `assistantModels` of `hoggish-assistant/server` for the task `photos`, which chooses
+  them from the API keys (since 75177dd7; no opt-in setting) and sends no photo to Groq. Each model gets a time limit and the next takes over. Which
   models, and in which order, is what slice 1 measures.
 - Webhook (slice 2): `src/app/api/telegram/payments-bot/route.ts` gets a `photo` kind from
   `paymentsBot/update.ts` for a person's own photo in a club's own group; the file is fetched
@@ -304,16 +303,13 @@ reads it with `createTerminalReportReader` under one overall deadline of 20 s (t
 
 - No Gemini model has read these photos yet: slice 1 answers it.
 - Google may use free-tier content and can change the tier; the owner accepted this.
-- Whether production's `ASSISTANT_PROVIDER` is the free Gemini chain, as on the owner's Mac, is
-  still to be confirmed in Vercel.
 - An X report from Square's terminal and any report from Algoritm's have not been seen. Until a
   real X photo has been seen, X reports are refused (`shift_open`): approved in the middle of a
   shift, one would keep the closed report of the same number from being counted. Accepting them
   needs the growth rule of "A day's amount". A club that keeps the shift open at the cash close
   has no terminal amount from the bot until then.
 - Algoritm's reports look different (seen in a screenshot, 31 December 2026): printed paper slips, not a screen, with card and QR on separate slips (one titled "Краткий отчет сверки итогов (QR)"). The Z report is read since 1 January 2027 (see "Paper reports"); the QR slip (slice 5) still needs its own prompt and samples.
-- Open from the review of the paper reports (1 January 2027): the same report read with a misread terminal number would be counted
-  twice; a printed X report whose title cannot be read, but with a closing time, would be taken for a closed one;
+- Open from the review of the paper reports (1 January 2027; the misread terminal number and the slip without a readable title are solved, see "Fixes after the audit"):
   the free key has no gemini-2.5-flash-lite and no gemini-2.5-flash any more (404), so the third model is a full one, untried on paper. Two
   neighbouring values of a slip copied in each other's place, cash and card, would still add up: only the two readings and the person who compares the reply's cash and card stand against that.
 - A photo of a screen is not proof of a payment: the bank statement stays the final check.
@@ -603,3 +599,24 @@ some minutes after the start instant. For a report closed at or after the start:
 
 The list has no date of the opening, so a shift of several days that closes after the start looks like one of its last day.
 Such a report keeps the caution line until a report of the terminal with a lower number is known closed since the start.
+
+## Fixes after the audit (1 January 2027)
+
+Requirements: `docs/modules/telegram-report.md` TG-R87, R89, R91, R93 to R97.
+
+- **The caption's date against the shift's.** A photo without a date sent after the business day rolled over was offered for the
+  new day without a word. Now the reply has a line with both times when the business date of the shift's opening is not the
+  caption's. It only asks: shifts opened after midnight or open for days are real. In the December reports (21), with the business
+  date of the opening as the caption, no one-night shift gets it; from the list, which shows only the clock time of the opening,
+  the 8 shifts that were open for more than a day do. So the date taken from a clock time is written as `вероятно`.
+- **One report, two numbers** (migration 272). The same report read with a wrong digit in its terminal's number was counted twice. An
+  approval and the bot now also compare the closing: the same second, whatever the numbers, or the same minute under the same
+  report number. The minute, because the seconds of a faint slip are misread (`:16` for `:18` on a real one), and one report number
+  on two terminals closed in one minute is far less likely than one report read twice. Two terminals that close in the same
+  second are taken for one report: accepted, it is a refusal that says what to do, never money counted twice. Not caught: a
+  misread terminal number together with a closing whose date or minute was misread, or was not read with its date.
+  A report left out by its closing is kept under the numbers it is counted with: under its misread ones
+  `terminal_report_leaves_one_out` (265) would refuse the rest of its photo for ever, and a cancel would not find it.
+- **A slip without a readable title** is refused: it may be an X report. In 6 paced requests to the two lite models on the
+  three photos of the one real slip, all 4 that were answered (2 were `unavailable`) gave the title, and no X.
+- **Growth of the counter alone** is no amount without the total received.
