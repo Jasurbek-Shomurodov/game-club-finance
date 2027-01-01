@@ -326,7 +326,9 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
     setInvalidProductId(null);
   }
 
-  function editRow(productId: string, transform: (row: RowData) => RowData) {
+  // The handlers below go to memoised cards and rows (CLS-R79): each takes the sheet as it is when it runs, never as it
+  // was when the card was drawn, and becomes a new function only with the day or the way counts are entered.
+  const editRow = useCallback((productId: string, transform: (row: RowData) => RowData) => {
     // Every edit works the ingredients and the carded products' cost out again (263).
     setRows((prev) => deriveRecipeRows(prev.map((row) => (row.product.id === productId ? transform(row) : row)), recipes));
     setDirty(true);
@@ -338,28 +340,28 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
       const edits = offer.edits.filter((edit) => edit.productId !== productId);
       return edits.length > 0 ? { ...offer, edits } : null;
     });
-    if (invalidProductId === productId) setInvalidProductId(null);
-  }
+    setInvalidProductId((current) => (current === productId ? null : current));
+  }, [recipes]);
 
-  function updateClosingStock(productId: string, value: string) {
+  const updateClosingStock = useCallback((productId: string, value: string) => {
     if (!isWholeNumberInput(value)) return;
     editRow(productId, (row) => withClosingStock(row, value));
-  }
+  }, [editRow]);
 
-  function stepClosingStock(productId: string, amount: number) {
+  const stepClosingStock = useCallback((productId: string, amount: number) => {
     editRow(productId, (row) => withClosingStock(row, String(Math.max(0, normalizeStockCount(row.closingStock) + amount))));
-  }
+  }, [editRow]);
 
-  function updateSoldQuantity(productId: string, value: string) {
+  const updateSoldQuantity = useCallback((productId: string, value: string) => {
     if (!isWholeNumberInput(value)) return;
     editRow(productId, (row) => withSoldQuantity(row, value));
-  }
+  }, [editRow]);
 
-  function stepSoldQuantity(productId: string, amount: number) {
+  const stepSoldQuantity = useCallback((productId: string, amount: number) => {
     editRow(productId, (row) => withSoldQuantity(row, String(Math.max(0, normalizeStockCount(row.soldQuantity) + amount))));
-  }
+  }, [editRow]);
 
-  function updateGiveaway(productId: string, value: string) {
+  const updateGiveaway = useCallback((productId: string, value: string) => {
     if (!isWholeNumberInput(value)) return;
     editRow(productId, (row) => {
       const next = withGiveaway(row, value, usesSoldEntry);
@@ -370,11 +372,11 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
       }
       return next;
     });
-  }
+  }, [date, editRow, promotions, usesSoldEntry]);
 
-  function updatePromotion(productId: string, value: string) {
+  const updatePromotion = useCallback((productId: string, value: string) => {
     editRow(productId, (row) => ({ ...row, promotionId: value || null }));
-  }
+  }, [editRow]);
 
   /** The sheet holds counts the database does not: typed ones, or a draft's. */
   const holdsUnsavedCounts = () => hasUnsavedSheetCounts(rows, day.rows, day.draftApplied);

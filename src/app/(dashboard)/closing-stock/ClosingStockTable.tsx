@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { Gift, Info, PackageMinus, PackagePlus } from 'lucide-react';
 import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
@@ -20,7 +20,7 @@ import { groupByCategory } from '@/lib/productSections';
 import { promotionsForProduct } from '@/lib/promotions';
 import { rowStockAdjustment, writeOffKindVariant } from '@/lib/stockWriteOffs';
 import { cn } from '@/lib/utils';
-import { SOLD_OUT_PICTURE, preventNonSignedIntegerNumberInput, type ClosingStockGalleryProps } from './ClosingStockGallery';
+import { SOLD_OUT_PICTURE, preventNonSignedIntegerNumberInput, type ClosingStockGalleryProps, type ProductRowProps } from './ClosingStockGallery';
 
 const stickyHeaderCellClass = 'sticky top-0 z-30 border-b border-gray-100 bg-gray-50 px-4 py-3 align-bottom';
 // The row number stays visible next to the product while the wide table scrolls horizontally.
@@ -47,27 +47,36 @@ interface ClosingStockTableProps extends SharedWithGallery {
   withPictures: boolean;
 }
 
-/** The count table: the products' other view beside the picture cards (CLS-R08). */
-export function ClosingStockTable({
-  rows,
-  showSections,
-  rowNumberById,
-  productNameById,
+/** Names for the cells when a phone shows each product as a card (.stack-table in globals.css). */
+type CellLabels = Record<'salePrice' | 'costBasis' | 'previousStock' | 'addedToday' | 'giveaway' | 'closingStock' | 'soldQty' | 'barIncome' | 'barProfit', string>;
+
+interface ProductTableRowProps extends ProductRowProps {
+  query: string;
+  /** In the app's language. */
+  name: string | undefined;
+  labels: CellLabels;
+  withPictures: boolean;
+}
+
+/** One product's row, memoised as its card is (CLS-R79). */
+const ProductTableRow = memo(function ProductTableRow({
+  row,
+  rowNumber,
+  unitsLeftToMake,
+  flagged,
+  name,
+  labels,
+  withPictures,
   query,
-  totals,
   rowSummary,
   rowStockValue,
-  leftToMake,
   promotions,
   promotionsFailed,
   date,
   canSave,
   usesSoldEntry,
   isOwner,
-  busy,
   inputsDisabled,
-  invalidProductId,
-  withPictures,
   onClosingStockChange,
   onClosingStockStep,
   onSoldQuantityChange,
@@ -75,14 +84,210 @@ export function ClosingStockTable({
   onGiveawayChange,
   onPromotionChange,
   onViewWriteOff,
+}: ProductTableRowProps) {
+  const t = useTranslations('closingStock');
+  const tc = useTranslations('common');
+  // The count steppers are wider than half a phone card, so their cells take a full line while the day is editable.
+  const stepperCell = canSave ? 'full' : undefined;
+  const productId = row.product.id;
+  const rowReadOnly = !canSave || isReadOnlyClosingStockProduct(row.product);
+  const summary = rowSummary(row);
+  const tracksInventory = row.product.tracks_inventory !== false;
+  const soldOut = isSoldOutRow(row);
+  const rowPromotions = promotionsForProduct(promotions, productId, date);
+  const giveawayQuantity = normalizeStockCount(row.giveawayQuantity);
+  const writeOff = isOwner ? rowStockAdjustment(row) : null;
+  const selectedPromotion = row.promotionId
+    ? promotions.find((promotion) => promotion.id === row.promotionId) ?? null
+    : null;
+  return (
+    <tr className="group hover:bg-gray-50">
+      <td data-stack="hidden" className={`${stickyIndexCellClass} text-gray-500 tabular-nums`}>{rowNumber}</td>
+      <td data-stack="title" className={stickyProductCellClass}>
+        <div className="flex items-center gap-3 sm:gap-4">
+          {/* The pictures may be what failed on the cards. */}
+          {withPictures && <ProductImage name={row.product.name} category={row.product.category} className={cn('max-sm:hidden', soldOut && SOLD_OUT_PICTURE)} />}
+          <div className="min-w-0">
+            <p className={cn('font-semibold', soldOut ? 'text-gray-500' : 'text-gray-900')}>{name}</p>
+            <ProductAlsoNamed product={row.product} query={query} />
+            {!tracksInventory && (
+              <Badge variant="purple" size="sm" className="mt-1">{t('madeToOrder')}</Badge>
+            )}
+            {rowPromotions.length > 0 && (
+              <Badge variant="primary" size="sm" className="mt-1" icon={<Gift size={12} aria-hidden="true" />}>
+                {rowPromotions.map((promotion) => promotion.name).join(', ')}
+              </Badge>
+            )}
+            {writeOff && writeOff.sign === 1 && (
+              <Badge
+                variant={writeOffKindVariant(writeOff.kind)}
+                size="sm"
+                className="mt-1"
+                icon={<PackagePlus size={12} aria-hidden="true" />}
+                title={writeOff.note || undefined}
+              >
+                {t(`writeOffKinds.${writeOff.kind}`)} +{formatNumber(writeOff.quantity)}
+              </Badge>
+            )}
+            {writeOff && writeOff.sign === -1 && (
+              <TappableSurface
+                chevron={false}
+                fit
+                className="mt-1 rounded-full max-sm:py-2"
+                onClick={() => onViewWriteOff(row)}
+              >
+                <Badge
+                  variant={writeOffKindVariant(writeOff.kind)}
+                  size="sm"
+                  icon={<PackageMinus size={12} aria-hidden="true" />}
+                  title={writeOff.note || undefined}
+                >
+                  {t(`writeOffKinds.${writeOff.kind}`)} −{formatNumber(writeOff.quantity)}
+                </Badge>
+              </TappableSurface>
+            )}
+            <p className="mt-1 text-xs text-gray-500 max-sm:hidden">{t('costLabel')} {formatUnitCurrency(row.product.cost_price)} {tc('currency')}</p>
+          </div>
+        </div>
+      </td>
+      <td data-label={labels.salePrice} className="whitespace-nowrap px-4 py-4 text-right font-medium tabular-nums text-gray-900">{formatCurrency(row.product.sale_price)}</td>
+      <td data-label={labels.costBasis} className="px-4 py-4 text-right">
+        <p className="whitespace-nowrap font-medium tabular-nums text-gray-900">{formatUnitCurrency(row.product.cost_price)}</p>
+        <p className="mt-1 text-xs text-gray-500 max-sm:whitespace-nowrap">
+          {!tracksInventory
+            ? unitsLeftToMake !== undefined
+              ? t('ingredientsFor', { count: formatNumber(unitsLeftToMake) })
+              : t('notIncludedInStockValue')
+            : `${t('valueLabel')} ${formatCurrency(rowStockValue(row))}`}
+        </p>
+      </td>
+      <td data-label={labels.previousStock} className="px-4 py-4 text-center font-medium tabular-nums text-gray-900">
+        {!tracksInventory ? '—' : formatNumber(normalizeStockCount(row.previousStock))}
+      </td>
+      <td data-label={labels.addedToday} className="px-4 py-4 text-center font-medium tabular-nums text-success-600">
+        {!tracksInventory ? '—' : (
+          <div className="flex flex-col items-center gap-1">
+            <span>{formatNumber(normalizeStockCount(row.addedToday))}</span>
+            {row.hasPurchaseMismatch && (
+              <Badge
+                variant="warning"
+                size="sm"
+                icon={<Info size={12} aria-hidden="true" />}
+                title={t('purchaseMismatch', {
+                  purchased: formatNumber(row.purchaseQuantity ?? 0),
+                  saved: formatNumber(normalizeStockCount(row.addedToday)),
+                })}
+              >
+                {t('purchasesBadge', { purchased: formatNumber(row.purchaseQuantity ?? 0) })}
+              </Badge>
+            )}
+          </div>
+        )}
+      </td>
+      <td data-label={labels.giveaway} className="px-4 py-4">
+        {rowPromotions.length === 0 && giveawayQuantity === 0 && !promotionsFailed ? (
+          <p className="text-center font-semibold text-gray-500">—</p>
+        ) : !rowReadOnly ? (
+          <div className="mx-auto w-32 space-y-2">
+            <Input
+              type="text"
+              inputMode="numeric"
+              controlSize="sm"
+              className="text-center text-base font-semibold sm:text-sm"
+              value={row.giveawayQuantity ?? '0'}
+              aria-label={`${t('giveaway')} · ${name}`}
+              disabled={inputsDisabled}
+              invalid={flagged && giveawayQuantity > 0}
+              onKeyDown={preventNonSignedIntegerNumberInput}
+              onWheel={(event) => event.currentTarget.blur()}
+              onChange={(event) => onGiveawayChange(productId, event.target.value)}
+            />
+            {giveawayQuantity > 0 && rowPromotions.length > 0 && (
+              <Select
+                controlSize="sm"
+                className="text-base sm:text-xs"
+                value={row.promotionId ?? ''}
+                aria-label={`${t('promotion')} · ${name}`}
+                disabled={inputsDisabled}
+                onChange={(event) => onPromotionChange(productId, event.target.value)}
+              >
+                <option value="">{t('promotionUnspecified')}</option>
+                {rowPromotions.map((promotion) => (
+                  <option key={promotion.id} value={promotion.id}>{promotion.name}</option>
+                ))}
+              </Select>
+            )}
+          </div>
+        ) : (
+          <div className="text-center">
+            <p className={`font-semibold ${giveawayQuantity > 0 ? 'text-gray-900' : 'text-gray-500'}`}>
+              {giveawayQuantity > 0 ? formatNumber(giveawayQuantity) : '—'}
+            </p>
+            {selectedPromotion && giveawayQuantity > 0 && (
+              <p className="mt-1 text-xs text-gray-500">{selectedPromotion.name}</p>
+            )}
+          </div>
+        )}
+      </td>
+      <td data-stack={stepperCell} data-label={labels.closingStock} className="px-4 py-4">
+        {!tracksInventory ? (
+          <p className="text-center font-semibold text-gray-500">—</p>
+        ) : rowReadOnly || usesSoldEntry ? (
+          <p className="text-center font-semibold text-gray-900">{formatNumber(normalizeStockCount(row.closingStock))}</p>
+        ) : (
+          <Stepper
+            className="mx-auto flex w-fit"
+            label={`${t('closingStock')} · ${name}`}
+            decreaseLabel={t('decreaseClosingStock')}
+            increaseLabel={t('increaseClosingStock')}
+            value={row.closingStock}
+            disabled={inputsDisabled}
+            invalid={row.closingStock.trim() === '' || flagged}
+            onChange={(value) => onClosingStockChange(productId, value)}
+            onStep={(delta) => onClosingStockStep(productId, delta)}
+          />
+        )}
+      </td>
+      <td data-stack={stepperCell} data-label={labels.soldQty} className="px-4 py-4">
+        {!rowReadOnly && (usesSoldEntry || !tracksInventory) ? (
+          <Stepper
+            className="mx-auto flex w-fit"
+            label={`${t('soldQty')} · ${name}`}
+            decreaseLabel={t('decreaseSoldQty')}
+            increaseLabel={t('increaseSoldQty')}
+            value={row.soldQuantity}
+            disabled={inputsDisabled}
+            invalid={(tracksInventory && row.soldQuantity.trim() === '') || flagged}
+            onChange={(value) => onSoldQuantityChange(productId, value)}
+            onStep={(delta) => onSoldQuantityStep(productId, delta)}
+          />
+        ) : (
+          <p className="text-center font-semibold text-gray-900">{formatNumber(summary.soldQuantity)}</p>
+        )}
+      </td>
+      <td data-label={labels.barIncome} className="whitespace-nowrap px-4 py-4 text-right font-medium tabular-nums text-success-600">{formatCurrency(summary.barIncome)}</td>
+      <td data-label={labels.barProfit} className={`whitespace-nowrap px-5 py-4 text-right font-medium tabular-nums ${summary.barProfit < 0 ? 'text-danger-600' : 'text-success-600'}`}>{formatCurrency(summary.barProfit)}</td>
+    </tr>
+  );
+});
+
+/** The count table: the products' other view beside the picture cards (CLS-R08). */
+export function ClosingStockTable({
+  rows,
+  showSections,
+  rowNumberById,
+  productNameById,
+  totals,
+  leftToMake,
+  busy,
+  invalidProductId,
+  ...product
 }: ClosingStockTableProps) {
+  const { canSave, usesSoldEntry } = product;
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
   const [tableHeadRef, tableHeadHeight] = useElementHeight<HTMLTableSectionElement>();
-  // The count steppers are wider than half a phone card, so their cells take a full line while the day is editable.
-  const stepperCell = canSave ? 'full' : undefined;
-  // Names for the cells when a phone shows each product as a card (.stack-table in globals.css).
-  const labels = {
+  const labels = useMemo<CellLabels>(() => ({
     salePrice: `${t('salePrice')} (${tc('currency')})`,
     costBasis: `${t('costBasis')} (${tc('currency')})`,
     previousStock: `${t('previousStock')} (${t('pcs')})`,
@@ -92,7 +297,7 @@ export function ClosingStockTable({
     soldQty: `${t('soldQty')} (${t('pcs')})`,
     barIncome: `${t('barIncome')} (${tc('currency')})`,
     barProfit: `${t('barProfit')} (${tc('currency')})`,
-  };
+  }), [t, tc]);
   const sections = useMemo(
     () => (showSections ? groupByCategory(rows, (row) => row.product.category) : [{ category: '', items: rows }]),
     [rows, showSections],
@@ -162,185 +367,17 @@ export function ClosingStockTable({
               )}
               {section.items.map((row) => {
                 const productId = row.product.id;
-                const rowReadOnly = !canSave || isReadOnlyClosingStockProduct(row.product);
-                const summary = rowSummary(row);
-                const tracksInventory = row.product.tracks_inventory !== false;
-                const rowFlagged = invalidProductId === productId;
-                const soldOut = isSoldOutRow(row);
-                const rowPromotions = promotionsForProduct(promotions, productId, date);
-                const giveawayQuantity = normalizeStockCount(row.giveawayQuantity);
-                const writeOff = isOwner ? rowStockAdjustment(row) : null;
-                const selectedPromotion = row.promotionId
-                  ? promotions.find((promotion) => promotion.id === row.promotionId) ?? null
-                  : null;
                 return (
-                  <tr key={productId} className="group hover:bg-gray-50">
-                    <td data-stack="hidden" className={`${stickyIndexCellClass} text-gray-500 tabular-nums`}>{rowNumberById.get(productId)}</td>
-                    <td data-stack="title" className={stickyProductCellClass}>
-                      <div className="flex items-center gap-3 sm:gap-4">
-                        {/* The pictures may be what failed on the cards. */}
-                        {withPictures && <ProductImage name={row.product.name} category={row.product.category} className={cn('max-sm:hidden', soldOut && SOLD_OUT_PICTURE)} />}
-                        <div className="min-w-0">
-                          <p className={cn('font-semibold', soldOut ? 'text-gray-500' : 'text-gray-900')}>{productNameById.get(productId)}</p>
-                          <ProductAlsoNamed product={row.product} query={query} />
-                          {!tracksInventory && (
-                            <Badge variant="purple" size="sm" className="mt-1">{t('madeToOrder')}</Badge>
-                          )}
-                          {rowPromotions.length > 0 && (
-                            <Badge variant="primary" size="sm" className="mt-1" icon={<Gift size={12} aria-hidden="true" />}>
-                              {rowPromotions.map((promotion) => promotion.name).join(', ')}
-                            </Badge>
-                          )}
-                          {writeOff && writeOff.sign === 1 && (
-                            <Badge
-                              variant={writeOffKindVariant(writeOff.kind)}
-                              size="sm"
-                              className="mt-1"
-                              icon={<PackagePlus size={12} aria-hidden="true" />}
-                              title={writeOff.note || undefined}
-                            >
-                              {t(`writeOffKinds.${writeOff.kind}`)} +{formatNumber(writeOff.quantity)}
-                            </Badge>
-                          )}
-                          {writeOff && writeOff.sign === -1 && (
-                            <TappableSurface
-                              chevron={false}
-                              fit
-                              className="mt-1 rounded-full max-sm:py-2"
-                              onClick={() => onViewWriteOff(row)}
-                            >
-                              <Badge
-                                variant={writeOffKindVariant(writeOff.kind)}
-                                size="sm"
-                                icon={<PackageMinus size={12} aria-hidden="true" />}
-                                title={writeOff.note || undefined}
-                              >
-                                {t(`writeOffKinds.${writeOff.kind}`)} −{formatNumber(writeOff.quantity)}
-                              </Badge>
-                            </TappableSurface>
-                          )}
-                          <p className="mt-1 text-xs text-gray-500 max-sm:hidden">{t('costLabel')} {formatUnitCurrency(row.product.cost_price)} {tc('currency')}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label={labels.salePrice} className="whitespace-nowrap px-4 py-4 text-right font-medium tabular-nums text-gray-900">{formatCurrency(row.product.sale_price)}</td>
-                    <td data-label={labels.costBasis} className="px-4 py-4 text-right">
-                      <p className="whitespace-nowrap font-medium tabular-nums text-gray-900">{formatUnitCurrency(row.product.cost_price)}</p>
-                      <p className="mt-1 text-xs text-gray-500 max-sm:whitespace-nowrap">
-                        {!tracksInventory
-                          ? leftToMake.has(productId)
-                            ? t('ingredientsFor', { count: formatNumber(leftToMake.get(productId) ?? 0) })
-                            : t('notIncludedInStockValue')
-                          : `${t('valueLabel')} ${formatCurrency(rowStockValue(row))}`}
-                      </p>
-                    </td>
-                    <td data-label={labels.previousStock} className="px-4 py-4 text-center font-medium tabular-nums text-gray-900">
-                      {!tracksInventory ? '—' : formatNumber(normalizeStockCount(row.previousStock))}
-                    </td>
-                    <td data-label={labels.addedToday} className="px-4 py-4 text-center font-medium tabular-nums text-success-600">
-                      {!tracksInventory ? '—' : (
-                        <div className="flex flex-col items-center gap-1">
-                          <span>{formatNumber(normalizeStockCount(row.addedToday))}</span>
-                          {row.hasPurchaseMismatch && (
-                            <Badge
-                              variant="warning"
-                              size="sm"
-                              icon={<Info size={12} aria-hidden="true" />}
-                              title={t('purchaseMismatch', {
-                                purchased: formatNumber(row.purchaseQuantity ?? 0),
-                                saved: formatNumber(normalizeStockCount(row.addedToday)),
-                              })}
-                            >
-                              {t('purchasesBadge', { purchased: formatNumber(row.purchaseQuantity ?? 0) })}
-                            </Badge>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td data-label={labels.giveaway} className="px-4 py-4">
-                      {rowPromotions.length === 0 && giveawayQuantity === 0 && !promotionsFailed ? (
-                        <p className="text-center font-semibold text-gray-500">—</p>
-                      ) : !rowReadOnly ? (
-                        <div className="mx-auto w-32 space-y-2">
-                          <Input
-                            type="text"
-                            inputMode="numeric"
-                            controlSize="sm"
-                            className="text-center text-base font-semibold sm:text-sm"
-                            value={row.giveawayQuantity ?? '0'}
-                            aria-label={`${t('giveaway')} · ${productNameById.get(productId)}`}
-                            disabled={inputsDisabled}
-                            invalid={rowFlagged && giveawayQuantity > 0}
-                            onKeyDown={preventNonSignedIntegerNumberInput}
-                            onWheel={(event) => event.currentTarget.blur()}
-                            onChange={(event) => onGiveawayChange(productId, event.target.value)}
-                          />
-                          {giveawayQuantity > 0 && rowPromotions.length > 0 && (
-                            <Select
-                              controlSize="sm"
-                              className="text-base sm:text-xs"
-                              value={row.promotionId ?? ''}
-                              aria-label={`${t('promotion')} · ${productNameById.get(productId)}`}
-                              disabled={inputsDisabled}
-                              onChange={(event) => onPromotionChange(productId, event.target.value)}
-                            >
-                              <option value="">{t('promotionUnspecified')}</option>
-                              {rowPromotions.map((promotion) => (
-                                <option key={promotion.id} value={promotion.id}>{promotion.name}</option>
-                              ))}
-                            </Select>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="text-center">
-                          <p className={`font-semibold ${giveawayQuantity > 0 ? 'text-gray-900' : 'text-gray-500'}`}>
-                            {giveawayQuantity > 0 ? formatNumber(giveawayQuantity) : '—'}
-                          </p>
-                          {selectedPromotion && giveawayQuantity > 0 && (
-                            <p className="mt-1 text-xs text-gray-500">{selectedPromotion.name}</p>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td data-stack={stepperCell} data-label={labels.closingStock} className="px-4 py-4">
-                      {!tracksInventory ? (
-                        <p className="text-center font-semibold text-gray-500">—</p>
-                      ) : rowReadOnly || usesSoldEntry ? (
-                        <p className="text-center font-semibold text-gray-900">{formatNumber(normalizeStockCount(row.closingStock))}</p>
-                      ) : (
-                        <Stepper
-                          className="mx-auto flex w-fit"
-                          label={`${t('closingStock')} · ${productNameById.get(productId)}`}
-                          decreaseLabel={t('decreaseClosingStock')}
-                          increaseLabel={t('increaseClosingStock')}
-                          value={row.closingStock}
-                          disabled={inputsDisabled}
-                          invalid={row.closingStock.trim() === '' || rowFlagged}
-                          onChange={(value) => onClosingStockChange(productId, value)}
-                          onStep={(delta) => onClosingStockStep(productId, delta)}
-                        />
-                      )}
-                    </td>
-                    <td data-stack={stepperCell} data-label={labels.soldQty} className="px-4 py-4">
-                      {!rowReadOnly && (usesSoldEntry || !tracksInventory) ? (
-                        <Stepper
-                          className="mx-auto flex w-fit"
-                          label={`${t('soldQty')} · ${productNameById.get(productId)}`}
-                          decreaseLabel={t('decreaseSoldQty')}
-                          increaseLabel={t('increaseSoldQty')}
-                          value={row.soldQuantity}
-                          disabled={inputsDisabled}
-                          invalid={(tracksInventory && row.soldQuantity.trim() === '') || rowFlagged}
-                          onChange={(value) => onSoldQuantityChange(productId, value)}
-                          onStep={(delta) => onSoldQuantityStep(productId, delta)}
-                        />
-                      ) : (
-                        <p className="text-center font-semibold text-gray-900">{formatNumber(summary.soldQuantity)}</p>
-                      )}
-                    </td>
-                    <td data-label={labels.barIncome} className="whitespace-nowrap px-4 py-4 text-right font-medium tabular-nums text-success-600">{formatCurrency(summary.barIncome)}</td>
-                    <td data-label={labels.barProfit} className={`whitespace-nowrap px-5 py-4 text-right font-medium tabular-nums ${summary.barProfit < 0 ? 'text-danger-600' : 'text-success-600'}`}>{formatCurrency(summary.barProfit)}</td>
-                  </tr>
+                  <ProductTableRow
+                    key={productId}
+                    {...product}
+                    row={row}
+                    rowNumber={rowNumberById.get(productId)}
+                    unitsLeftToMake={leftToMake.get(productId)}
+                    flagged={invalidProductId === productId}
+                    name={productNameById.get(productId)}
+                    labels={labels}
+                  />
                 );
               })}
             </Fragment>

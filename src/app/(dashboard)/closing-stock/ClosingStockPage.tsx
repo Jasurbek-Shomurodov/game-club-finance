@@ -322,7 +322,7 @@ export default function ClosingStockPage() {
   }
 
   /** Opens the details of the write-off a row carries (owners, CLS-R45). */
-  function viewWriteOff(row: RowData) {
+  const viewWriteOff = useCallback((row: RowData) => {
     const writeOff = rowStockAdjustment(row);
     if (!writeOff || writeOff.sign !== -1) return;
     setViewedWriteOff({
@@ -337,7 +337,7 @@ export default function ClosingStockPage() {
       quantity: writeOff.quantity,
       cost: writeOff.quantity * Number(row.product.cost_price),
     });
-  }
+  }, [date]);
 
   const range = dayRange(date);
   const dayMoneyHref = moneyDetailsHref('bar', range);
@@ -402,10 +402,10 @@ export default function ClosingStockPage() {
     ? (isHistoricalDate ? t('readOnlyBody') : t('viewerReadOnlyBody'))
     : t('ownerHistoricalEditBody');
 
-  function openProduct(productId: string) {
+  const openProduct = useCallback((productId: string) => {
     pictureSent.current = false;
     setOpenedProductId(productId);
-  }
+  }, []);
 
   const partFailed = <InlineAlert variant="warning" size="sm">{t('sectionFailed.part')}</InlineAlert>;
   /**
@@ -417,7 +417,10 @@ export default function ClosingStockPage() {
     if (open) showToast(t('sectionFailed.dialog'), 'error');
   }
 
-  /** What the cards and the table are both given: the same rows' figures and the same handlers. */
+  /**
+   * What the cards and the table are both given: the same rows' figures and the same handlers. Each card and row is
+   * memoised on these (CLS-R79): a function made anew by every render of the page would redraw all of them.
+   */
   const viewProps = {
     rowNumberById,
     query,

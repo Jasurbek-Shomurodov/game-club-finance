@@ -52,7 +52,7 @@ export interface BarDay {
   purchaseCostsByProduct: Readonly<Record<string, number>>;
   /** Owner only: who live charges put this day's shortages on (migration 215), null when none or unreadable. */
   chargedToStaff: { amount: number; names: string[] } | null;
-  /** The whole day's totals over `rows`. */
+  /** The whole day's totals over `rows` as loaded, not as typed: a page with editable rows works out its own with `barDayTotals`. */
   totals: StockTotals;
 }
 
