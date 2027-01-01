@@ -8634,5 +8634,72 @@
         "signature": "public.record_stock_count(uuid,date,uuid,numeric,numeric,text,jsonb)"
       }
     ]
+  },
+  {
+    "file": "270_client_errors.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.client_errors"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "id"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "created_at"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "source"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "page"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "name"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "digest"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "chunk"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "frames"
+      },
+      {
+        "kind": "column",
+        "table": "public.client_errors",
+        "column": "browser"
+      },
+      {
+        "kind": "constraint",
+        "table": "public.client_errors",
+        "name": "client_errors_source"
+      },
+      {
+        "kind": "relation",
+        "name": "public.client_errors_created"
+      },
+      {
+        "kind": "function",
+        "signature": "public.record_client_error(text,text,text,text,text,text[],text)"
+      }
+    ]
   }
 ]

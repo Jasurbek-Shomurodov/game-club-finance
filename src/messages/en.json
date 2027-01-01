@@ -4176,6 +4176,7 @@
     }
   },
   "charts": {
+    "loadFailed": "The chart did not load. Reload the page to try again.",
     "openFullScreen": "Open in full screen",
     "exitFullScreen": "Exit full screen",
     "zoomIn": "Zoom in",

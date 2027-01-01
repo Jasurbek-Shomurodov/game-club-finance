@@ -5,13 +5,19 @@ import { TriangleAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Button, ButtonLink, Card, EmptyState } from '@/components/PresentationFoundation';
 import { DASHBOARD_PATH } from '@/lib/routes';
+import { reportClientError } from '@/lib/supabase/clientErrors';
 
-/** Route-level error boundary: keeps the shell and navigation usable. */
-export default function DashboardError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+/**
+ * Route-level error boundary: keeps the shell and navigation usable. Retry
+ * reloads the page: rendering it again in place would fail the same way after a
+ * script that did not load, which React remembers.
+ */
+export default function DashboardError({ error }: { error: Error & { digest?: string } }) {
   const tc = useTranslations('common');
 
   useEffect(() => {
     console.error(error);
+    reportClientError('page', error);
   }, [error]);
 
   return (
@@ -22,7 +28,7 @@ export default function DashboardError({ error, reset }: { error: Error & { dige
         description={tc('pageErrorDescription')}
         action={(
           <>
-            <Button onClick={reset}>{tc('retry')}</Button>
+            <Button onClick={() => window.location.reload()}>{tc('retry')}</Button>
             <ButtonLink href={DASHBOARD_PATH} variant="outline">{tc('backToDashboard')}</ButtonLink>
           </>
         )}

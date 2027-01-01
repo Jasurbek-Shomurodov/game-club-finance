@@ -11,16 +11,17 @@ import { ShareBar } from '@/components/charts/ShareBar';
 import { GlanceStat } from '@/components/charts/GlanceStat';
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { toDonutSlices } from '@/components/charts/donutSlices';
+import { loadChart } from '@/components/charts/lazyChart';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { salaryEmployeeFigures, type SalaryOverview } from '@/lib/calculations/salaryOverview';
 import { monthlyPairs, recentYearMonths } from '@/lib/calculations/pageGlance';
 import { formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';
 
-const DailyInOutChart = dynamic(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart), {
+const DailyInOutChart = dynamic(() => loadChart(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart)), {
   ssr: false,
   loading: () => <InOutChartSkeleton height={200} />,
 });
-const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown), {
+const DonutBreakdown = dynamic(() => loadChart(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown)), {
   ssr: false,
   loading: () => <DonutSkeleton />,
 });

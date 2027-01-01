@@ -4176,6 +4176,7 @@
     }
   },
   "charts": {
+    "loadFailed": "Grafik yuklanmadi. Sahifani yangilang.",
     "openFullScreen": "To‘liq ekranda ochish",
     "exitFullScreen": "To‘liq ekrandan chiqish",
     "zoomIn": "Yaqinlashtirish",

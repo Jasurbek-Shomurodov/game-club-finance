@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Card, DonutCardSkeleton, DonutSkeleton, InOutChartCardSkeleton, InOutChartSkeleton, SectionHeading, Skeleton, SkeletonCard } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
 import { toDonutSlices, toPaymentMethodSlices } from '@/components/charts/donutSlices';
+import { loadChart } from '@/components/charts/lazyChart';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import {
   COLLECTED_TAKEN_KEY,
@@ -18,11 +19,11 @@ import {
 import { collectedFlowByDay } from '@/lib/calculations/pageGlance';
 import { formatDateShort } from '@/lib/formatters';
 
-const DailyInOutChart = dynamic(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart), {
+const DailyInOutChart = dynamic(() => loadChart(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart)), {
   ssr: false,
   loading: () => <InOutChartSkeleton height={200} />,
 });
-const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown), {
+const DonutBreakdown = dynamic(() => loadChart(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown)), {
   ssr: false,
   loading: () => <DonutSkeleton />,
 });

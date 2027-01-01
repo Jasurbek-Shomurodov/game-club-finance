@@ -56,6 +56,7 @@ import {
 import { ShareBar } from '@/components/charts/ShareBar';
 import { PAYMENT_METHOD_ICONS } from '@/components/paymentMethodIcons';
 import { chartColors, paymentMethodColor } from '@/components/dashboard/ChartCard';
+import { loadChart } from '@/components/charts/lazyChart';
 import { MoneyDetailsSkeleton } from './MoneyDetailsSkeleton';
 import { BarBridge } from '@/components/bar/BarBridge';
 import { BarTillBridge, BarTillBridgeSkeleton } from '@/components/bar/BarTillBridge';
@@ -124,7 +125,7 @@ function validDate(value: string | undefined): value is string {
 
 // The recharts chunk loads beside the rows, not with the page shell.
 const DailyInOutChart = dynamic(
-  () => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart),
+  () => loadChart(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart)),
   { ssr: false, loading: () => <InOutChartSkeleton height={200} /> },
 );
 

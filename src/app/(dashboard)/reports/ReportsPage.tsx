@@ -169,16 +169,17 @@ import { collectedHref, dayRange, debtsHref, employeeSalaryHref, moneyDetailsHre
 import dynamic from 'next/dynamic';
 import { ChartCard, ChartEmpty } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
+import { loadChart } from '@/components/charts/lazyChart';
 import { BAR_STOCK_PURCHASES_KEY, barSpendingByCategory, expenseTotalsByCategory } from '@/lib/calculations/insights';
 import { scrollBehavior } from '@/lib/scroll';
 
 // The recharts chunk loads only on the closeout view, beside the report data.
 const DonutBreakdown = dynamic(
-  () => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown),
+  () => loadChart(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown)),
   { ssr: false, loading: () => <DonutSkeleton rows={3} chevron /> },
 );
 const DailyInOutChart = dynamic(
-  () => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart),
+  () => loadChart(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart)),
   { ssr: false, loading: () => <InOutChartSkeleton /> },
 );
 

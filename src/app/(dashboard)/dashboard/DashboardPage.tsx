@@ -75,6 +75,7 @@ import { ChartDayDetails } from '@/components/charts/ChartDayDetails';
 import { buildDashboardDaySummary } from '@/lib/calculations/dashboardDay';
 import { SALARY_REPAID_SHORTAGES_KEY } from '@/lib/calculations/financialAnalysis';
 import { chartColors } from '@/components/dashboard/ChartCard';
+import { loadChart } from '@/components/charts/lazyChart';
 import { BarLeftModal } from './BarLeftModal';
 import { FlowCardSkeleton, HEADLINE_GRID_CLASS, HEADLINE_GRID_FOUR_CLASS, TrendChartSkeleton } from './DashboardSkeleton';
 
@@ -88,11 +89,11 @@ function IncomeTrendLoading() {
 }
 
 const IncomeTrendChart = dynamic(
-  () => import('@/components/dashboard/IncomeTrendChart').then((module) => module.IncomeTrendChart),
+  () => loadChart(() => import('@/components/dashboard/IncomeTrendChart').then((module) => module.IncomeTrendChart)),
   { ssr: false, loading: IncomeTrendLoading },
 );
 const DailySalesLineChart = dynamic(
-  () => import('@/components/dashboard/DailySalesLineChart').then((module) => module.DailySalesLineChart),
+  () => loadChart(() => import('@/components/dashboard/DailySalesLineChart').then((module) => module.DailySalesLineChart)),
   { ssr: false, loading: DailySalesLoading },
 );
 

@@ -118,6 +118,7 @@ What is left in the bar at the end of a business day, and therefore what sold, w
 | CLS-R53 | A failed load replaces the page body with `LoadErrorAlert` and a Retry; a failed promotions read only shows a warning and leaves giveaways enterable. | `ClosingStockPage.tsx` | gap |
 | CLS-R54 | Empty states: a non-owner on a past date with no saved counts sees "No snapshot for <date>"; no products sees "No products" (with the products link, CLS-R46); no filter match sees "No match" (with a search and no other filter on, "Nothing matches" and the query) with Clear filters. | `ClosingStockPage.tsx` | `src/lib/supabase/closingStockQueries.test.ts` (non-owner empty day), `ClosingStockPage.test.tsx` (no match) |
 | CLS-R55 | Money uses `formatCurrency` with thousands separators (KPIs through `MetricMoney`), unit cost uses `formatUnitCurrency` to keep fractions, quantities use `formatNumber`, the date in messages uses `formatDateOnly` in the app locale. All copy comes from `closingStock`, `glance.stock` and `common` messages in en/ru/uz. | `ClosingStockPage.tsx`, `StockGlance.tsx` | `src/lib/formatters.test.ts` |
+| CLS-R71 | When the file of the glance's donut (CLS-R06) does not load, a short note stands in its place; the products, the other glance cards and saving work as usual (SHELL-R63). Added 1 Jan 2027. | `StockGlance.tsx`, `src/components/charts/lazyChart.tsx` | `e2e: STOCK-019` |
 
 ## Links into this page
 

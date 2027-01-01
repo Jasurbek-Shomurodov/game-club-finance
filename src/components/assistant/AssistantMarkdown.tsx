@@ -2,13 +2,14 @@
 
 import { cloneElement, Fragment, isValidElement, useMemo, type ReactElement, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
+import { loadChart } from '@/components/charts/lazyChart';
 import { AssistantMarkdown as SafeMarkdown, type MarkdownComponents } from 'hoggish-assistant/react';
 import { Skeleton, TextLink } from '@/components/PresentationFoundation';
 import { isChartLanguage, parseChartSpec, withoutOpenChartFence } from '@/lib/assistant/chartSpec';
 import { splitMarkdownLinks, type CanOpenPath } from '@/lib/assistant/markdownLinks';
 
 // Recharts loads only when an answer has a chart; the placeholder keeps the chart's footprint.
-const AssistantChart = dynamic(() => import('./AssistantChart'), {
+const AssistantChart = dynamic(() => loadChart(() => import('./AssistantChart')), {
   ssr: false,
   loading: () => <Skeleton className="h-48 w-full rounded-xl sm:h-56" />,
 });

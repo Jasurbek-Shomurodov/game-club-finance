@@ -29,6 +29,7 @@ import {
   useToast,
 } from '@/components/PresentationFoundation';
 import { ChartCard, ChartEmpty, chartColors } from '@/components/dashboard/ChartCard';
+import { loadChart } from '@/components/charts/lazyChart';
 import {
   gameClubIncomeParts,
   getDashboardComparisonRange,
@@ -89,15 +90,15 @@ import { scrollBehavior } from '@/lib/scroll';
 // While it loads, each card stands in its own shape (PlayStation's with its three figures).
 const loadTimeCharts = () => import('@/components/financial-analysis/AnalysisTimeCharts');
 const DailyFlowChart = dynamic(
-  () => loadTimeCharts().then((module) => module.DailyFlowChart),
+  () => loadChart(() => loadTimeCharts().then((module) => module.DailyFlowChart)),
   { ssr: false, loading: () => <AnalysisChartCardSkeleton chart="dailyFlow" /> },
 );
 const PlaystationDailyChart = dynamic(
-  () => loadTimeCharts().then((module) => module.PlaystationDailyChart),
+  () => loadChart(() => loadTimeCharts().then((module) => module.PlaystationDailyChart)),
   { ssr: false, loading: () => <AnalysisChartCardSkeleton chart="playstationDaily"><PlaystationFiguresSkeleton /></AnalysisChartCardSkeleton> },
 );
 const MonthlyTrendChart = dynamic(
-  () => loadTimeCharts().then((module) => module.MonthlyTrendChart),
+  () => loadChart(() => loadTimeCharts().then((module) => module.MonthlyTrendChart)),
   { ssr: false, loading: () => <AnalysisChartCardSkeleton chart="monthlyTrend" /> },
 );
 
@@ -219,7 +220,7 @@ function MonthlyAnalysis({ range, businessToday }: { range: Range; businessToday
 
   useEffect(() => {
     void loadTimeCharts().catch(() => {
-      // dynamic() retries and shows its own fallback when the chart renders.
+      // loadChart asks again and leaves a note when the chart renders.
     });
   }, []);
 

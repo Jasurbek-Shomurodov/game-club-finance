@@ -1534,6 +1534,29 @@ test('DASH-012 the bar\'s money left and its till line each open one dialog with
   expect(await page.evaluate(() => window.sameDocument)).toBe(true);
 });
 
+test('STOCK-019 a chart whose file does not load leaves a note in its place, and Closing Stock works', async ({ page }) => {
+  // The donut's own file: the one of its files that no page loads from the start (`<id>.<hash>.js`).
+  const manifest = JSON.parse(await readFile('.next/react-loadable-manifest.json', 'utf8'));
+  const { files } = manifest['app/(dashboard)/closing-stock/StockGlance.tsx -> @/components/charts/DonutBreakdown'];
+  const donut = files.find(file => /\/\d+\.[0-9a-f]+\.js$/.test(file)).split('/').pop();
+  let asked = 0;
+  await page.route(`**/${donut}*`, route => { asked += 1; return route.abort(); });
+  const recorded = page.waitForResponse(response => response.url().endsWith('/rest/v1/rpc/record_client_error'));
+
+  await page.goto('/closing-stock');
+  await expect(page.getByText('The chart did not load. Reload the page to try again.')).toBeVisible();
+  expect(asked).toBe(2);
+  await expect(page.getByRole('button', { name: `Open ${products.cola.name}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Open ${products.snickers.name}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Stock Counts' }).first()).toBeVisible();
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+
+  // The database took the record: the file, and nothing of who or where beyond the page.
+  const response = await recorded;
+  expect(response.status()).toBe(204);
+  expect(response.request().postDataJSON()).toMatchObject({ p_source: 'chart', p_page: '/closing-stock', p_name: 'ChunkLoadError', p_digest: null, p_chunk: donut });
+});
+
 test('NET-001 losing the connection is said on the page, and the notice leaves when it returns', async ({ page, context }) => {
   await page.goto('/debts');
   await expect(page.getByRole('heading', { name: 'Debts', level: 1 })).toBeVisible();

@@ -136,7 +136,7 @@ an owner ticks it on Team.
 |---|---|---|---|
 | SHELL-R53 | While the layout's bootstrap is pending, `ShellSkeleton` draws the same frame (sidebar, phone top bar, paddings) with a `PageSkeleton` | `(dashboard)/layout.tsx` | gap |
 | SHELL-R54 | Route `loading.tsx` shows `PageSkeleton` inside the shell; pages with their own layout must ship their own skeleton | `(dashboard)/loading.tsx` | `src/app/(dashboard)/loadingSkeletons.test.tsx` |
-| SHELL-R55 | Route error boundary keeps the shell: a card with "Retry" (`reset`) and "Back to dashboard" | `(dashboard)/error.tsx` | gap |
+| SHELL-R55 | Route error boundary keeps the shell: a card with "Retry" and "Back to dashboard". Retry reloads the page (`window.location.reload()`): rendering it again in place never recovers from a script that did not load, because React keeps the failed import. The error is recorded once (source `page`, SHELL-R64). Changed 1 Jan 2027: Retry was `reset`. | `(dashboard)/error.tsx` | `src/app/(dashboard)/error.test.tsx` |
 | SHELL-R56 | When the browser goes offline a warning alert (`nav.offlineTitle`/`offlineBody`) shows above the page and leaves when the connection returns | `DashboardShell.tsx` (`useOnline`) | `e2e: NET-001` |
 | SHELL-R57 | A client-side membership load failure shows a danger alert with a Retry button that reloads the page | `DashboardShell.tsx` | gap |
 | SHELL-R58 | Removed (2026-12-24, the bulk prefetch cost about thirty server renders on every app open, billed against the Vercel Hobby Active CPU allowance; replaced by SHELL-R62) | | |
@@ -144,6 +144,8 @@ an owner ticks it on Team.
 | SHELL-R60 | Every date and month picker takes "today" from the club's business date (`PickerTodayProvider` in the shell, fed by `useBusinessToday(businessDayStartHour)`; a picker's own `today` prop wins; outside the shell the device's date): the ring on today's cell, the Today / This week / This month presets (never past `max`), and the month or year an empty picker opens on (qa 2026-12-12) | `DashboardShell.tsx`, `PresentationFoundation/CalendarPicker.tsx` | gap |
 | SHELL-R61 | A page holding unsaved work can ask before it is left inside the app (`LeaveGuardProvider` in the shell, `useLeaveGuard` on the page): the club switcher, section tabs and the command palette await it, and a click on any in-app link is held until the page answers; declining keeps the page and the club. Only one page guards at a time; with none, nothing is asked (qa 2026-12-12). | `LeaveGuard.tsx`, `DashboardShell.tsx`, `SectionTabs.tsx`, `CommandPalette.tsx` | `e2e: STOCK-011` |
 | SHELL-R62 | The sidebar never prefetches routes in bulk: a link is prefetched in full only on intent (hover, focus or touch), because each prefetch is a server render billed as Active CPU; `/dashboard` is never prefetched by the bottom bar | `Sidebar.tsx`, `BottomNav.tsx` | `src/components/layout/sidebarPrefetch.test.ts` |
+| SHELL-R63 | A chart loaded on demand whose file does not load never takes the page down: the file is asked for once more after a second, then a short note (`charts.loadFailed`) stands in the chart's place, the error is recorded (source `chart`, SHELL-R64) and the rest of the page works. Every `dynamic()` chart loads through `loadChart` (the reserve explorer and the assistant's chart included). Added 1 Jan 2027. | `src/components/charts/lazyChart.tsx` | `src/components/charts/lazyChart.test.tsx`, `e2e: STOCK-019` |
+| SHELL-R64 | Errors in the admin app's browsers are recorded in `client_errors` (migration 270), the same one once per page load, without waiting and without ever throwing. Kept: `page` or `chart`, the path with ids masked (`/salaries/employees/:id`), the error's class name, Next.js's digest, our own script file names with line and column, and the browser's name, major version and system. Never kept: the error's message, a query string, a person, a club, an amount or anything typed; both the app and the database take only values of the expected shape. At most 200 in 24 hours for the whole app, deleted after 90 days; no browser can read them. Added 1 Jan 2027. | `src/lib/clientErrors.ts`, `src/lib/supabase/clientErrors.ts`, migration 270 | `src/lib/clientErrors.test.ts`, `src/lib/supabase/clientErrors.test.ts`, `src/lib/supabase/clientErrorsMigration.test.ts`, `e2e: STOCK-019` |
 
 ## Entry points
 
@@ -160,7 +162,7 @@ an owner ticks it on Team.
 3. SHELL-R26 role fallback and SHELL-R28 access-denied card without fallback: a DashboardShell component test.
 4. SHELL-R12 sign out: an e2e that signs out and checks Back does not show cached totals (the order and the failures have a unit test).
 5. SHELL-R50, SHELL-R51 password reset flow: component tests for validation (8 characters, mismatch) and the cookie.
-6. SHELL-R57, SHELL-R55 error states: component tests for the membership-load alert and the route error boundary.
+6. SHELL-R57 error state: a component test for the membership-load alert.
 7. SHELL-R03, SHELL-R05 sidebar collapse and top-bar crowding: an e2e at 1280 px pressing Ctrl+B.
 8. SHELL-R11, SHELL-R17, SHELL-R18 profile link, skip link and drawer closing on navigation: extend `e2e: NAV-002`.
 9. SHELL-R62 prefetch policy: a network check that opening the app fully prefetches none of the sidebar's nav links until one is hovered, focused or touched.

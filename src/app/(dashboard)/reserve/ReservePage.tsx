@@ -12,6 +12,7 @@ import { useClub } from '@/components/layout/DashboardShell';
 import { ChartCard, ChartEmpty, categoricalColors, chartColors } from '@/components/dashboard/ChartCard';
 import { rankShares } from '@/lib/calculations/insights';
 import { formatPercentShare } from '@/components/charts/chartFormat';
+import { loadChart } from '@/components/charts/lazyChart';
 import {
   AmountCard,
   Badge,
@@ -66,12 +67,12 @@ import { ReserveDepositModal } from '@/components/owner-reserve/ReserveDepositMo
 import { scrollBehavior } from '@/lib/scroll';
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 
-const ReserveExplorer = dynamic(() => import('./ReserveExplorer').then((module) => module.ReserveExplorer), {
+const ReserveExplorer = dynamic(() => loadChart(() => import('./ReserveExplorer').then((module) => module.ReserveExplorer)), {
   ssr: false,
   // The wrapper it renders into already carries the card's top margin.
   loading: () => <ReserveExplorerSkeleton />,
 });
-const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown), {
+const DonutBreakdown = dynamic(() => loadChart(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown)), {
   ssr: false,
   loading: () => <DonutSkeleton stacked />,
 });

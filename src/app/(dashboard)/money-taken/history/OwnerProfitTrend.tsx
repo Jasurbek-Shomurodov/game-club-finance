@@ -10,9 +10,10 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { changeRatio, monthlyPairs, recentYearMonths } from '@/lib/calculations/pageGlance';
 import { formatCurrency, formatMonthShort, formatYearMonth } from '@/lib/formatters';
 import { formatPercentShare } from '@/components/charts/chartFormat';
+import { loadChart } from '@/components/charts/lazyChart';
 import { previousYearMonth } from '@/lib/utils';
 
-const DailyInOutChart = dynamic(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart), {
+const DailyInOutChart = dynamic(() => loadChart(() => import('@/components/charts/DailyInOutChart').then((module) => module.DailyInOutChart)), {
   ssr: false,
   loading: () => <InOutChartSkeleton height={200} />,
 });

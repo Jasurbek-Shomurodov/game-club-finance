@@ -10,6 +10,7 @@ import { WeekdayBars } from '@/components/charts/WeekdayBars';
 import { ChangeHint, GlanceStat } from '@/components/charts/GlanceStat';
 import { toPaymentMethodSlices } from '@/components/charts/donutSlices';
 import { chartColors } from '@/components/dashboard/ChartCard';
+import { loadChart } from '@/components/charts/lazyChart';
 import { averageByWeekday } from '@/lib/calculations/insights';
 import {
   changeRatio,
@@ -26,7 +27,7 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { formatCurrency, formatDateShort, formatYearMonth } from '@/lib/formatters';
 import { monthRange, previousYearMonth } from '@/lib/utils';
 
-const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown), {
+const DonutBreakdown = dynamic(() => loadChart(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown)), {
   ssr: false,
   loading: () => <DonutSkeleton />,
 });

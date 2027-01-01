@@ -7,12 +7,13 @@ import { PackageX } from 'lucide-react';
 import { Disclosure, DonutSkeleton, ProductImage, ProductImageSkeleton, Skeleton, SkeletonCard, StatTile, focusRingClassName, type MetricTone } from '@/components/PresentationFoundation';
 import { ChartCard, colorWithAlpha, chartColors } from '@/components/dashboard/ChartCard';
 import { toDonutSlices } from '@/components/charts/donutSlices';
+import { loadChart } from '@/components/charts/lazyChart';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { stockGlance, type StockGlanceRow } from '@/lib/calculations/pageGlance';
 import { formatCurrency, formatNumber } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 
-const DonutBreakdown = dynamic(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown), {
+const DonutBreakdown = dynamic(() => loadChart(() => import('@/components/charts/DonutBreakdown').then((module) => module.DonutBreakdown)), {
   ssr: false,
   loading: () => <DonutSkeleton />,
 });
