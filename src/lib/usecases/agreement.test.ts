@@ -961,9 +961,11 @@ describe('one club, every surface (level 2)', () => {
           figure: `Owner profit left to take in the month: ${source}`,
           values: {
             ownerProfitBalance: s.ownerMonth[side].available,
-            // The side card and the breakdown split it into collected money and the rest.
-            ownerProfitCardParts: card.available! + card.collected!,
-            ownerProfitBreakdownParts: line.available! + line.collected!,
+            // The side card and the breakdown show the whole of it, collected money included.
+            ownerProfitCard: card.available,
+            ownerProfitBreakdown: line.available!,
+            // The part already collected and what a Month profit withdrawal counts out of it split it.
+            ownerProfitSplitParts: s.ownerProfit.split![source].collected + s.ownerProfit.split![source].left,
             financialAnalysisSeries: seriesMonth![`${side}Left`],
             financialAnalysisAllTime: s.analysisOwner.totals[side].available,
             assistant: outlook(`${side}LeftAfterWithdrawals`),
@@ -971,6 +973,13 @@ describe('one club, every surface (level 2)', () => {
         },
       ];
     }).flat(),
+    {
+      figure: 'Owner profit left to take in the month, both sides',
+      values: {
+        ownerProfitMonthProfit: s.ownerProfit.profitPool.leftToTake,
+        ownerProfitCards: s.ownerProfit.sideCards.reduce((sum, card) => sum + Math.max(0, card.available), 0),
+      },
+    },
     {
       figure: 'Owner profit taken in the month, both sides',
       values: {
@@ -1144,6 +1153,7 @@ describe('one club, every surface (level 2)', () => {
       'Owner profit earned in the month: bar': 144_000.1,
       'Owner profit taken in the month: bar': 40_000,
       'Owner profit left to take in the month: bar': 104_000.1,
+      'Owner profit left to take in the month, both sides': 1_614_000.1,
       'Owner profit taken in the month, both sides': 240_000,
       'The KPI profit base against Owner Profit: Game Club earned before the reserve paid anything': 1_930_000,
       'The KPI profit base against Owner Profit: Game Club earned with what the reserve paid': 2_470_000,

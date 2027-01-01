@@ -913,20 +913,21 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await page.goto('/money-taken');
   const row = name => ownerMethodRow(page, name);
   const methods = page.getByRole('region', { name: 'By payment method' }).getByRole('table');
-  // Month profit (the month card, OWN-R61) and collected money never show the same sums (OWN-R10).
+  // Month profit's left to take (the month card, OWN-R61) holds collected money: collecting is not withdrawing (OWN-R10).
   // Month profit left: Game Club 2 650 000 (cash 1 280 000, terminal 850 000, card 270 000, PlayStation 250 000) + Bar 48 000.
   const monthProfit = page.getByRole('region', { name: 'Month profit', exact: true });
   const collectedHeld = page.getByRole('region', { name: 'Collected money', exact: true });
   const gameClubHeld = collectedHeld.getByRole('link', { name: /^Game Club/ });
   const barLeft = expected.barSales - expected.stockPurchaseCost;
-  // (Earned is the same 2 698 000 before any withdrawal, so the figure is read after the collection below.)
+  // (Earned is the same 2 698 000 before any withdrawal, so the figure itself is read after the withdrawal below.)
   await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft));
   await expect(monthProfit).not.toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
   await expect(gameClubHeld).not.toContainText(uzs(1_000_000));
   await expect(await row('Cash')).toContainText(uzs(1_280_000));
-  await expect(methods.getByRole('columnheader', { name: 'In collected money' })).toHaveCount(0);
-  // Nothing is collected yet: the subtitle is the plain one and "All" is offered.
-  await expect(monthProfit).not.toContainText('Not yet collected');
+  await expect(methods.getByRole('columnheader', { name: 'Of it, collected' })).toHaveCount(0);
+  await expect(monthProfit).toContainText('Left to take · ');
+  // Nothing is collected yet: no row names a collected part, and "All" is offered.
+  await expect(monthProfit).not.toContainText('already collected');
   let form = await openWithdrawDialog(page);
   const allSource = form.getByRole('radiogroup', { name: 'Profit source' }).getByRole('radio', { name: 'All', exact: true });
   await expect(allSource).toBeEnabled();
@@ -937,22 +938,25 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   expect(collected.ok).toBe(true);
   await page.reload();
 
-  // Collecting moves the money from one card to the other: Month profit drops by it, Collected money rises by it.
-  await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
-  await expect(monthProfit).toContainText('Not yet collected');
+  // Collected money rises by what was collected; what is left to take stays the same.
   await expect(gameClubHeld).toContainText(uzs(1_000_000));
+  await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft));
+  await expect(monthProfit).not.toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
+  await expect(monthProfit).toContainText('Left to take · ');
   await expect(gameClubHeld).toHaveAttribute('href', /^\/collected\?from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}$/);
-  // The Game Club panel and its payment methods say the same: of cash's 1 280 000, 1 000 000 is in collected money, 280 000 is left.
-  const gameClubCard = ownerSidePanel(page, 'Game Club').getByRole('link', { name: /^In collected money/ });
+  // The Game Club panel and its payment methods say the same: 1 280 000 of cash is left, 1 000 000 of it already collected.
+  await expect(ownerSidePanel(page, 'Game Club')).not.toContainText(uzs(expected.gameClubMoneyLeft - 1_000_000));
+  const gameClubCard = ownerSidePanel(page, 'Game Club').getByRole('link', { name: /^Of what's left, already collected/ });
   await expect(gameClubCard).toContainText(uzs(1_000_000));
   await expect(gameClubCard).toHaveAttribute('href', /^\/collected\?from=/);
+  await expect(await row('Cash')).toContainText(uzs(1_280_000));
   await expect(await row('Cash')).toContainText(uzs(1_000_000));
-  await expect(await row('Cash')).toContainText(uzs(280_000));
-  await expect(methods.getByRole('columnheader', { name: 'In collected money' })).toBeVisible();
-  await expect(methods.getByRole('columnheader', { name: 'Left, not yet collected' })).toBeVisible();
+  await expect(methods.getByRole('columnheader', { name: 'Remaining after owner withdrawals' })).toBeVisible();
+  await expect(methods.getByRole('columnheader', { name: 'Of it, collected' })).toBeVisible();
   // Month profit's picker offers only what is not collected, and "All" (which would walk every line's whole balance) is off.
   form = await openWithdrawDialog(page);
   await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(280_000));
+  await expect(form.getByText('Only money not yet collected is here.')).toBeVisible();
   await expect(allSource).toBeDisabled();
   await expect(form.getByText('“All” is off while some of this month\'s money is collected')).toBeVisible();
 
@@ -966,10 +970,10 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await expect(page.getByText('Profit withdrawal recorded.')).toBeVisible();
   await expect(form).toBeHidden();
 
-  // It is this month's withdrawal and it left collected money; the till is not touched, so cash outside collected money stays 280 000.
+  // It is this month's withdrawal and it left collected money: 880 000 of cash is left, 600 000 of it collected.
   await expect(await row('Cash')).toContainText(uzs(400_000));
+  await expect(await row('Cash')).toContainText(uzs(880_000));
   await expect(await row('Cash')).toContainText(uzs(600_000));
-  await expect(await row('Cash')).toContainText(uzs(280_000));
   // The dialog keeps its choices between openings: still collected money, now with 600 000 of cash.
   form = await openWithdrawDialog(page);
   await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(600_000));
@@ -978,7 +982,9 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await expect(gameClubHeld).toContainText(uzs(600_000));
   await expect(gameClubHeld).toContainText(`Taken by the owner in`);
   await expect(gameClubHeld).toContainText(uzs(400_000));
-  await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
+  // Left to take drops by the withdrawal, once.
+  await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 400_000));
+  await expect(ownerSidePanel(page, 'Game Club')).toContainText(uzs(expected.gameClubMoneyLeft - 400_000));
   const [saved] = await (await restAs(accounts.owner, 'GET', `owner_withdrawals?select=id,source,payment_method,amount,paid_from_collected,taken_on&club_id=eq.${clubs.arcade.id}`)).json();
   expect(saved).toMatchObject({ source: 'game_club', payment_method: 'cash', amount: 400000, paid_from_collected: true, taken_on: today });
   // The history is its own tab (OWN-R64).
@@ -996,10 +1002,11 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   const removed = await restAs(accounts.owner, 'DELETE', `owner_withdrawals?id=eq.${saved.id}&club_id=eq.${clubs.arcade.id}`);
   expect(removed.ok).toBe(true);
   await page.goto('/money-taken');
+  await expect(await row('Cash')).toContainText(uzs(1_280_000));
   await expect(await row('Cash')).toContainText(uzs(1_000_000));
-  await expect(await row('Cash')).toContainText(uzs(280_000));
   await expect(gameClubHeld).toContainText(uzs(1_000_000));
-  await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 1_000_000));
+  await expect(monthProfit).toContainText(uzs(expected.gameClubMoneyLeft + barLeft));
+  await expect(monthProfit).not.toContainText(uzs(expected.gameClubMoneyLeft + barLeft - 400_000));
   form = await openWithdrawDialog(page);
   await form.getByRole('radio', { name: 'Collected money', exact: true }).click();
   await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));

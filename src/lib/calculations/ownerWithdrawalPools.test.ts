@@ -7,6 +7,7 @@ import {
   gameClubCollectedPart,
   monthHoldsCollected,
   visibleCollected,
+  collectedPartShown,
   collectedHeldBySide,
   collectedWithdrawalDate,
   collectedWithdrawalLimit,
@@ -471,5 +472,19 @@ describe('visibleCollected', () => {
   it('hides collected amounts from whoever cannot open /collected', () => {
     expect(visibleCollected(1_000_000, true)).toBe(1_000_000);
     expect(visibleCollected(1_000_000, false)).toBeNull();
+  });
+});
+
+describe('collectedPartShown', () => {
+  it('is the known amount, zero included', () => {
+    expect(collectedPartShown({ left: 500, collected: 300, unknown: 'error' })).toBe(300);
+    expect(collectedPartShown({ left: 500, collected: 0, unknown: 'error' })).toBe(0);
+  });
+
+  it('is unknown only for a line that can hold collected money: something left, on a day it can be collected', () => {
+    expect(collectedPartShown({ left: 500, collected: null, unknown: 'loading' })).toBe('loading');
+    expect(collectedPartShown({ left: 500, collected: null, unknown: 'error' })).toBe('error');
+    for (const left of [0, -500]) expect(collectedPartShown({ left, collected: null, unknown: 'loading' })).toBe(0);
+    expect(collectedPartShown({ left: 500, collected: null, unknown: 'loading', canHold: false })).toBe(0);
   });
 });

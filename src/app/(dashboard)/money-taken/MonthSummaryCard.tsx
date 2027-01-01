@@ -23,46 +23,36 @@ import { SOURCE_ICONS, SOURCE_TINTS, SOURCE_TONES } from '@/components/owner-mon
 import { formatPercentShare } from '@/components/charts/chartFormat';
 import { formatCurrency } from '@/lib/formatters';
 import { ownerProfitHistoryHref } from '@/lib/detailLinks';
+import type { CollectedPart } from '@/lib/calculations/ownerWithdrawalPools';
 import { cn } from '@/lib/utils';
 import { OWNER_WITHDRAWAL_SOURCES, type OwnerWithdrawalSource } from '@/types';
 
 /**
  * The month's owner profit of both sides together, the one figure the owner
- * approved adding up (OWN-R02, OWN-R10, OWN-R11): what is left to take outside
- * collected money, earned and withdrawn.
+ * approved adding up (OWN-R02, OWN-R10, OWN-R11): what is left to take
+ * (collected money included), earned and withdrawn.
  */
 export interface ProfitPool {
-  /**
-   * What is left to take outside collected money (`monthProfitOutsideCollected`).
-   * Null while collected money loads or after its read failed: never the figure
-   * with collected money still in it.
-   */
-  leftToTake: number | null;
+  /** What is left to take (`ownerLeftToTake`): the two panels' figures together, each from zero. */
+  leftToTake: number;
   earned: number;
   withdrawn: number;
   /** Withdrawn as a share of earned, 0-1. */
   withdrawnShare: number;
-  /** How what is left splits between the sides (`monthProfitOutsideCollected(...).shares`). */
+  /** How what is left splits between the sides (`ownerLeftToTake(...).shares`). */
   shares: Record<OwnerWithdrawalSource, number>;
-  /** The club has collected money on the day, so what is left counts it out: the subtitle says so. */
-  outsideCollected: boolean;
-  /** The collected read failed: a retry in place of the figure. */
-  collectedError: { retrying: boolean; onRetry: () => void } | null;
 }
 
 /** One side's month (OWN-R05, OWN-R06). Optional facts are null when they are not shown. */
 export interface ProfitSide {
   source: OwnerWithdrawalSource;
+  /** Left to take: the side's month balance, signed, collected money included (the owner, 2 Jan 2027). */
+  available: number;
   /**
-   * Left to take outside collected money: the side's month balance less the
-   * part of it that sits in collected money (`collected`). Null while collected
-   * money loads or after its read failed: never the figure with it still in.
+   * The part of `available` already collected from the admins (`collectedPartShown`); never taken off it.
+   * Zero, or null for whoever may not open /collected, leaves the row out.
    */
-  available: number | null;
-  /** Collected money is still loading (`available` null shows a placeholder, not a dash). */
-  availablePending: boolean;
-  /** The part of what was left that sits in collected money (its own pool); null when unknown, hidden or zero. */
-  collected: number | null;
+  collected: CollectedPart;
   earned: number;
   withdrawn: number;
   /** Withdrawn as a share of earned, 0-1. */
@@ -75,28 +65,26 @@ export interface ProfitSide {
   writeOffs: number | null;
   /** Carried in (+) or on (−); null when the month has no carryovers or this side none. */
   carried: number | null;
-  /** The PlayStation line inside the Game Club panel; null when it has nothing to show. `withdrawable` null while unknown. */
-  playstation: { withdrawable: number | null; withdrawn: number; earned: number } | null;
+  /** The PlayStation line inside the Game Club panel; null when it has nothing to show. */
+  playstation: { withdrawable: number; withdrawn: number; earned: number } | null;
 }
 
 /** Colour keys tying the split bar to its rows. */
 const SPLIT_DOTS: Record<string, string> = {
   withdrawn: toneClasses.bar.solid,
   reserved: toneClasses.reserve.solid,
-  collected: toneClasses.warning.solid,
   left: toneClasses.success.solid,
 };
 
 /**
- * One side's month as a bar: what was withdrawn, what went into the reserve,
- * what sits in collected money and what is still left to take. The figures
+ * One side's month as a bar: what was withdrawn, what went into the reserve
+ * and what is still left to take (collected money included). The figures
  * themselves are in the rows below; the bar shows their proportions.
  */
-function ProfitSplitBar({ withdrawn, reserved, collected, left, label }: { withdrawn: number; reserved: number; collected: number; left: number; label: string }) {
+function ProfitSplitBar({ withdrawn, reserved, left, label }: { withdrawn: number; reserved: number; left: number; label: string }) {
   const parts = [
     { key: 'withdrawn', value: withdrawn },
     { key: 'reserved', value: reserved },
-    { key: 'collected', value: collected },
     { key: 'left', value: left },
   ].filter((part) => part.value > 0);
   const whole = parts.reduce((sum, part) => sum + part.value, 0);
@@ -131,7 +119,7 @@ export function MonthSummaryCard({
   loading,
   monthLabel,
   profit,
-  collectedRetryElsewhere,
+  collectedRetry,
   sides,
   sideHref,
   collectedHref,
@@ -144,8 +132,8 @@ export function MonthSummaryCard({
   /** The selected month, e.g. "December 2026". */
   monthLabel: string;
   profit: ProfitPool;
-  /** "Where the money is now" already offers the retry for collected money: a dash here instead of a second one. */
-  collectedRetryElsewhere: boolean;
+  /** The collected parts could not be read and nothing else on the page offers the retry; null otherwise. */
+  collectedRetry: { retrying: boolean; onRetry: () => void } | null;
   sides: readonly ProfitSide[];
   /** Each panel opens its side's money details for the month (OWN-R38). */
   sideHref: (source: OwnerWithdrawalSource) => string;
@@ -164,7 +152,6 @@ export function MonthSummaryCard({
   // The Game Club's payment methods open under both panels, at the card's full width, so their columns fit.
   const [methodsOpen, setMethodsOpen] = useState(false);
   const methodsId = useId();
-  const subtitle = t(profit.outsideCollected ? 'poolRow.profitNotCollected' : 'hero.leftToTake', { month: monthLabel });
 
   return (
     <Card as="section" aria-label={t('pools.profit')} padding="none" className="overflow-hidden">
@@ -172,18 +159,12 @@ export function MonthSummaryCard({
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 items-start gap-3">
             <IconChip icon={Wallet} tone="neutral" />
-            <SectionHeading title={t('pools.profit')} description={subtitle} />
+            <SectionHeading title={t('pools.profit')} description={t('hero.leftToTake', { month: monthLabel })} />
           </div>
 
           {/* The approved both-sides figure, once, and how it splits (OWN-R02, OWN-R10). */}
           <div className="min-w-[min(100%,15rem)] sm:text-right">
-            {!loading && profit.collectedError && !collectedRetryElsewhere ? (
-              <LoadErrorAlert retrying={profit.collectedError.retrying} onRetry={profit.collectedError.onRetry}>
-                {t('collectedLoadError')}
-              </LoadErrorAlert>
-            ) : !loading && profit.collectedError ? (
-              <p className="display-tight text-2xl leading-none text-gray-400">—</p>
-            ) : loading || profit.leftToTake === null ? (
+            {loading ? (
               <div role="status" aria-label={tc('loading')} className="flex sm:justify-end">
                 <Skeleton className="h-7 w-40 max-w-full" />
               </div>
@@ -193,7 +174,7 @@ export function MonthSummaryCard({
                 <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
               </p>
             )}
-            {!loading && profit.leftToTake !== null && profit.leftToTake > 0 ? (
+            {!loading && profit.leftToTake > 0 ? (
               <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 sm:justify-end">
                 {OWNER_WITHDRAWAL_SOURCES.map((source) => (
                   <li key={source} className="flex items-center gap-1.5">
@@ -218,6 +199,11 @@ export function MonthSummaryCard({
             </p>
           </div>
         </div>
+        {!loading && collectedRetry ? (
+          <LoadErrorAlert className="mt-4" retrying={collectedRetry.retrying} onRetry={collectedRetry.onRetry}>
+            {t('collectedLoadError')}
+          </LoadErrorAlert>
+        ) : null}
       </div>
 
       <div className="grid divide-gray-100 max-md:divide-y md:grid-cols-2 md:divide-x">
@@ -257,10 +243,10 @@ function SidePanel({ side, loading, href, collectedHref, carriedCell, methodsTog
   const tc = useTranslations('common');
   const { locale } = useAppLocale();
   const sideName = t(`sources.${side.source}`);
-  const collected = side.collected !== null && side.collected > 0 ? side.collected : null;
   const reserved = side.reserved;
 
-  // Earned, then what moved it, in the order the money went: carried, reserve, withdrawn, collected.
+  // Earned, then what moved it, in the order the money went: carried, reserve, withdrawn. That gives
+  // left to take; the last row only names the part of it already collected, and takes nothing off.
   const flow: FlowRow[] = [
     { key: 'earned', icon: TrendingUp, iconClassName: 'text-gray-500', label: t('hero.earned'), value: <span className="tabular-nums text-gray-900">{formatCurrency(side.earned)}</span> },
   ];
@@ -282,13 +268,19 @@ function SidePanel({ side, loading, href, collectedHref, carriedCell, methodsTog
       </span>
     ),
   });
-  if (collected !== null) {
+  if (side.collected !== null && side.collected !== 0) {
     flow.push({
       key: 'collected',
       icon: Wallet,
       iconClassName: toneClasses.warning.text,
       label: t('hero.collected'),
-      value: <span className="tabular-nums text-gray-900">{formatCurrency(collected)}</span>,
+      value: side.collected === 'loading' ? (
+        <span role="status" aria-label={tc('loading')}><Skeleton className="h-4 w-20" /></span>
+      ) : side.collected === 'error' ? (
+        <span className="text-gray-400">—</span>
+      ) : (
+        <span className="tabular-nums text-gray-900">{formatCurrency(side.collected)}</span>
+      ),
       href: collectedHref ?? undefined,
     });
   }
@@ -301,15 +293,7 @@ function SidePanel({ side, loading, href, collectedHref, carriedCell, methodsTog
     losses.push({ key: 'writeOffs', icon: PackageMinus, iconClassName: 'text-danger-500', label: t('heroWriteOffs'), value: <span className="tabular-nums text-danger-600">{formatCurrency(side.writeOffs)}</span> });
   }
 
-  const amount = side.available === null ? (
-    side.availablePending ? (
-      <div className="mt-3" role="status" aria-label={tc('loading')}>
-        <Skeleton className="h-8 w-40 max-w-full" />
-      </div>
-    ) : (
-      <p className="display-tight mt-3 text-[length:var(--type-stat)] leading-none text-gray-400">—</p>
-    )
-  ) : (
+  const amount = (
     <p className={cn('display-tight mt-3 break-words text-[length:var(--type-stat)] leading-none tabular-nums', metricToneClassName[toneForAmount(side.available)])}>
       {formatCurrency(side.available)}
       <span className="ml-1.5 text-sm font-medium tracking-normal text-gray-500">{tc('currency')}</span>
@@ -362,20 +346,16 @@ function SidePanel({ side, loading, href, collectedHref, carriedCell, methodsTog
         </div>
       ) : (
         <>
-          {side.available !== null ? (
-            <ProfitSplitBar
-              withdrawn={side.withdrawn}
-              reserved={Math.max(0, reserved)}
-              collected={collected ?? 0}
-              left={Math.max(0, side.available)}
-              label={[
-                `${t('hero.withdrawn')} ${formatCurrency(side.withdrawn)}`,
-                `${t('hero.reserved')} ${formatCurrency(Math.max(0, reserved))}`,
-                ...(collected ? [`${t('hero.collected')} ${formatCurrency(collected)}`] : []),
-                `${t('hero.leftToTakeShort')} ${formatCurrency(Math.max(0, side.available))}`,
-              ].join(', ')}
-            />
-          ) : null}
+          <ProfitSplitBar
+            withdrawn={side.withdrawn}
+            reserved={Math.max(0, reserved)}
+            left={Math.max(0, side.available)}
+            label={[
+              `${t('hero.withdrawn')} ${formatCurrency(side.withdrawn)}`,
+              `${t('hero.reserved')} ${formatCurrency(Math.max(0, reserved))}`,
+              `${t('hero.leftToTakeShort')} ${formatCurrency(Math.max(0, side.available))}`,
+            ].join(', ')}
+          />
 
           <FlowList rows={flow} label={t('summary.flowLabel', { side: sideName })} />
           {losses.length > 0 ? <FlowList rows={losses} /> : null}
@@ -395,15 +375,9 @@ function SidePanel({ side, loading, href, collectedHref, carriedCell, methodsTog
                   </p>
                 </div>
               </div>
-              {side.playstation.withdrawable === null ? (
-                side.availablePending
-                  ? <Skeleton className="h-5 w-20 shrink-0" />
-                  : <p className="whitespace-nowrap text-base font-bold text-gray-400">—</p>
-              ) : (
-                <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(side.playstation.withdrawable)])}>
-                  {formatCurrency(side.playstation.withdrawable)}
-                </p>
-              )}
+              <p className={cn('whitespace-nowrap text-base font-bold tabular-nums', metricToneClassName[toneForAmount(side.playstation.withdrawable)])}>
+                {formatCurrency(side.playstation.withdrawable)}
+              </p>
             </div>
           ) : null}
 
@@ -447,7 +421,7 @@ function FlowList({ rows, label }: { rows: readonly FlowRow[]; label?: string })
           <span className="flex items-center justify-between gap-3 py-2">
             <span className="flex min-w-0 items-center gap-2 text-gray-500">
               <RowIcon size={14} aria-hidden="true" className={cn('shrink-0', row.iconClassName)} />
-              <span className="truncate">{row.label}</span>
+              <span className="min-w-0 break-words">{row.label}</span>
               {dot ? <span aria-hidden="true" className={cn('h-2 w-2 shrink-0 rounded-sm', dot)} /> : null}
             </span>
             <span className="whitespace-nowrap text-right font-semibold">{row.value}</span>

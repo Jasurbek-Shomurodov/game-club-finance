@@ -2242,7 +2242,6 @@
       "heldNow": "Hozir",
       "heldOn": "{date} oxirida · {month} uchun hali olish mumkin",
       "takenInMonth": "{month} oyida egasi olgan: {amount}",
-      "profitNotCollected": "Hali yig‘ilmagan · {month} uchun olish uchun qolgan",
       "title": "Pul hozir qayerda"
     },
     "summary": {
@@ -2252,13 +2251,14 @@
       "flowLabel": "{side}: daromaddan qoldiqqacha",
       "dialogNote": "{month} uchun, yuqorida tanlangan oy. Bu operatsion xarajat emas."
     },
+    "poolProfitHint": "Bu yerda faqat hali yig‘ilmagan pul. Yig‘ilganini «Yig‘ilgan pul» orqali oling.",
     "poolCollectedHint": "Kassadan allaqachon olingan pul. Bu oy foydasidan yechish hisoblanadi va yig‘ilgan pulni kamaytiradi.",
     "poolReserveHint": "Jamg'armadagi pul. Hech bir oy foydasi o'zgarmaydi, shuning uchun yuqoridagi oy ahamiyatsiz.",
     "collectedLine": "Yig‘ilgan pul turi",
     "collectedLoadError": "Yig‘ilgan pulni yuklab bo‘lmadi. Qayta urinib ko‘ring.",
-    "profitCollectedLoadError": "Yig‘ilgan pulni yuklab bo‘lmadi, shuning uchun oy foydasi noma’lum. Qayta urinib ko‘ring.",
+    "profitCollectedLoadError": "Yig‘ilgan pulni yuklab bo‘lmadi, shuning uchun oy foydasidan qancha olish mumkinligi noma’lum. Qayta urinib ko‘ring.",
     "allNotWithCollected": "Oy pulining bir qismi yig‘ilgan ekan, «Barchasi» o‘chiq: klubdan to‘lov usuli bo‘yicha yoki bardan oling.",
-    "collectedColumn": "Yig‘ilgan pulda",
+    "collectedColumn": "Shundan yig‘ilgani",
     "availableForLine": "Olish mumkin: {line}",
     "noLineAvailable": "Yig‘ilgan pulda bu oy bera oladigan summa yo‘q.",
     "reserveAvailable": "Jamg'armada",
@@ -2276,7 +2276,6 @@
     "playstation": "PlayStation",
     "monthlyWithdrawn": "Shu oyda yechilgan",
     "monthlyRemaining": "Egasi pul yechganidan keyingi qoldiq",
-    "monthlyRemainingOutsideCollected": "Qolgan, hali yig‘ilmagan",
     "migrationRequired": "Ixtiyoriy summani olish uchun ma’lumotlar bazasining 051 migratsiyasi talab qilinadi.",
     "allAllocation": "Avval o‘yin klubi, keyin bar foydasi ishlatiladi. Har bir qism alohida qayd etiladi.",
     "amount": "Olinadigan summa",
@@ -2310,6 +2309,7 @@
     "paymentMethod": "Qayerdan olinadi",
     "availableForMethod": "Mavjud: {method}",
     "noMethodAvailable": "Bu oy uchun hech bir to‘lov usulida o‘yin klubi foydasi qolmagan.",
+    "noMethodNotCollected": "Hech bir to‘lov usulida hali yig‘ilmagan pul yo‘q.",
     "dollars": "AQSH dollari",
     "dollarsHint": "Jamg'armada {held}",
     "unassignedMethod": "To‘lov usulisiz",
@@ -2381,7 +2381,7 @@
       "reserved": "Zaxiraga qo‘yilgan",
       "lost": "Kamomadlarda yo‘qotilgan",
       "playstationTaken": "Klub qismi · {earned} dan {withdrawn} yechilgan",
-      "collected": "Yig‘ilgan pulda"
+      "collected": "Qolganidan yig‘ilgani"
     }
   },
   "calendar": {
@@ -3990,7 +3990,7 @@
       "note_required": "Kamida 3 so'zdan iborat izoh yozing.",
       "method_disabled": "Bu to'lov turi klub uchun yoqilmagan."
     },
-    "leftInMonth": "{month} dan qolgan: {amount}",
+    "notCollectedInMonth": "{month} uchun hali yig‘ilmagan: {amount}",
     "depositAllShort": "Hammasini qo'yish · {amount}",
     "depositAllTitle": "Hammasini jamg'armaga qo'yish",
     "depositAllButton": "Jamg'armaga qo'yish",

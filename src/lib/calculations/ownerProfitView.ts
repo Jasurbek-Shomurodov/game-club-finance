@@ -31,6 +31,7 @@ import {
   carryoversForMonth,
   gameClubMoneyLeftByPaymentMethodByMonth,
   gameClubWithdrawalsByMethod,
+  ownerLeftToTake,
   sumOwnerBalances,
   type GameClubWithdrawalsByMethod,
   type MonthCarryovers,
@@ -68,8 +69,8 @@ import { buildOwnerMonthSeries, type OwnerMonthRow } from './analysisSeries';
  * slice 5a), computed once from what the owner profit repository read:
  * `buildOwnerProfitBalances` turns the read into every month's balances (the
  * Owner Profit page, Financial Analysis' owner money, the assistant's outlook),
- * `buildOwnerProfitMonth` gives one month as Owner Profit shows it (the pool
- * row's Month profit, the side cards, the breakdown, the form's limits and
+ * `buildOwnerProfitMonth` gives one month as Owner Profit shows it (the month
+ * card's top line, the side cards, the breakdown, the form's limits and
  * "Put all in"), and `buildOwnerProfitHistory` the all-time totals and months
  * Financial Analysis shows. Pure, so a page re-derives a month after picking
  * another one without reading anything again.
@@ -204,9 +205,9 @@ export function ownerProfitCollected(input: {
 /** One side's month as its card shows it (OWN-R05, OWN-R06), before the page adds what other reads give. */
 export interface OwnerProfitSideFigures {
   source: OwnerWithdrawalSource;
-  /** Left outside collected money; null while collected money is unknown. */
-  available: number | null;
-  /** The part of what was left that sits in collected money; null while unknown. Shown only to whoever may open /collected. */
+  /** Left to take: the side's month balance, collected money included (the owner, 2 Jan 2027). Never waits for collected money. */
+  available: number;
+  /** The part of `available` already in collected money; null while unknown. Shown only to whoever may open /collected. */
   collected: number | null;
   earned: number;
   withdrawn: number;
@@ -215,8 +216,8 @@ export interface OwnerProfitSideFigures {
   reserved: number;
   /** Carried in (+) or on (−); null when the month has no carryovers or this side none. */
   carried: number | null;
-  /** The PlayStation strip of the Game Club card; null when it has nothing to show. `withdrawable` null while unknown. */
-  playstation: { withdrawable: number | null; withdrawn: number; earned: number } | null;
+  /** The PlayStation strip of the Game Club card; null when it has nothing to show. `withdrawable` is `methodWithdrawable.playstation`. */
+  playstation: { withdrawable: number; withdrawn: number; earned: number } | null;
 }
 
 /** One line of the breakdown table's figures (OWN-R07); the page adds labels and icons by `kind`. */
@@ -231,9 +232,9 @@ export interface OwnerProfitBreakdownLine {
   carried: number;
   reserved: number;
   withdrawn: number;
-  /** The part of what is left that sits in collected money; null on lines collected money has no line for, or while unknown. */
+  /** The part of `available` already in collected money; null on lines collected money has no line for, or while unknown. */
   collected: number | null;
-  /** What is left outside collected money; null while unknown or when the line has none of its own. */
+  /** The line's own remaining, collected money included; null when the line has none of its own. */
   available: number | null;
   nested: boolean;
   /** Show "—" instead of 0 in the money cells. */
@@ -260,16 +261,16 @@ export interface OwnerProfitMonth {
   methodWithdrawable: Record<OwnerWithdrawalPaymentMethod, number>;
   /** What collected money holds for the month's lines; null while unknown. */
   collected: CollectedHeldByLine | null;
-  /** Some line of the month really holds collected money (OWN-R61's subtitle, the table column, "All" blocked). */
+  /** Some line of the month really holds collected money (the table column, "All" blocked, the form's Month profit hint). */
   holdsCollected: boolean;
-  /** Month profit outside collected money (OWN-R10); null while collected money is unknown. */
+  /** What a withdrawal from Month profit can give: money not collected (OWN-R25); null while collected money is unknown. */
   outside: MonthProfitOutsideCollected | null;
   /** What the month-profit method picker offers per method, in whole sums; 0 while unknown. */
   outsideMethodWithdrawable: Record<OwnerWithdrawalPaymentMethod, number>;
-  /** Each line split into its collected part and the rest (OWN-R05, OWN-R07); null while unknown. */
+  /** Each line split into its collected part (shown as a part of what is left, OWN-R05, OWN-R07) and the rest; null while unknown. */
   split: { methods: Record<OwnerWithdrawalPaymentMethod, CollectedSplit>; game_club: CollectedSplit; bar: CollectedSplit } | null;
-  /** The pool row's Month profit card (OWN-R10, OWN-R11, OWN-R61). */
-  profitPool: { leftToTake: number | null; earned: number; withdrawn: number; withdrawnShare: number; shares: Record<OwnerWithdrawalSource, number>; outsideCollected: boolean };
+  /** The month card's top line (OWN-R10, OWN-R11, OWN-R61): `ownerLeftToTake` of the two side cards' figures. */
+  profitPool: { leftToTake: number; earned: number; withdrawn: number; withdrawnShare: number; shares: Record<OwnerWithdrawalSource, number> };
   sideCards: OwnerProfitSideFigures[];
   breakdown: OwnerProfitBreakdownLine[];
   /** The reserve card's "Put all in" per side (OWN-R31): month profit outside collected money; nothing while unknown. */
@@ -290,10 +291,12 @@ const methodRecord = (value: (method: OwnerWithdrawalPaymentMethod) => number) =
 /**
  * One month of Owner Profit from the owner profit use case's result and what
  * collected money holds for the month's lines (`ownerProfitCollected`; null
- * while unknown, so every figure that counts it out is unknown too). The
- * accounting figures (earned, withdrawn, available) are the month's balance;
- * what the page offers from month profit is what is left outside collected
- * money (`monthProfitOutsideCollected`).
+ * while unknown). What is shown as left to take (the top line, the side cards,
+ * the breakdown) is the month's balance with collected money in it: money
+ * collected from the admins is not money the owner took (the owner, 2 Jan
+ * 2027), so it never waits for the collected read. What a withdrawal from month
+ * profit offers, and "Put all in", stay what is left outside collected money
+ * (`monthProfitOutsideCollected`), unknown while collected money is.
  */
 export function buildOwnerProfitMonth(
   data: OwnerProfitMonthData,
@@ -351,11 +354,11 @@ export function buildOwnerProfitMonth(
   const overallEarned = sides.game_club.earned + sides.bar.earned;
   const overallWithdrawn = sides.game_club.withdrawn + sides.bar.withdrawn;
   const playstation: PaymentMethodWithdrawalBalance | null = methods.methods.find((row) => row.method === 'playstation') ?? null;
-  const playstationWithdrawable = outside === null ? null : outsideMethodWithdrawable.playstation;
+  const leftToTake = ownerLeftToTake({ gameClub: gameClubLeft, bar: barLeft });
 
   const sideCards: OwnerProfitSideFigures[] = (['game_club', 'bar'] as const).map((source) => ({
     source,
-    available: split ? split[source].left : null,
+    available: sides[source].available,
     collected: split ? split[source].collected : null,
     earned: sides[source].earned,
     withdrawn: sides[source].withdrawn,
@@ -364,7 +367,7 @@ export function buildOwnerProfitMonth(
     carried: hasCarryovers && sides[source].carried !== 0 ? sides[source].carried : null,
     playstation: source === 'game_club' && playstation
       && (playstation.earned !== 0 || playstation.withdrawn !== 0 || playstation.available !== 0)
-      ? { withdrawable: playstationWithdrawable, withdrawn: playstation.withdrawn, earned: playstation.earned }
+      ? { withdrawable: methodWithdrawable.playstation, withdrawn: playstation.withdrawn, earned: playstation.earned }
       : null,
   }));
 
@@ -378,7 +381,7 @@ export function buildOwnerProfitMonth(
       reserved: reservedNet(reserve.bySource.game_club),
       withdrawn: sides.game_club.withdrawn,
       collected: split?.game_club.collected ?? null,
-      available: split?.game_club.left ?? null,
+      available: sides.game_club.available,
       nested: false,
       dashZeros: false,
     },
@@ -391,7 +394,7 @@ export function buildOwnerProfitMonth(
       reserved: row.reserved,
       withdrawn: row.withdrawn,
       collected: split?.methods[row.method].collected ?? null,
-      available: split?.methods[row.method].left ?? null,
+      available: row.available,
       nested: true,
       dashZeros: false,
     })),
@@ -429,7 +432,7 @@ export function buildOwnerProfitMonth(
       reserved: reservedNet(reserve.bySource.bar),
       withdrawn: sides.bar.withdrawn,
       collected: split?.bar.collected ?? null,
-      available: split?.bar.left ?? null,
+      available: sides.bar.available,
       nested: false,
       dashZeros: false,
     },
@@ -465,12 +468,11 @@ export function buildOwnerProfitMonth(
     outsideMethodWithdrawable,
     split,
     profitPool: {
-      leftToTake: outside?.total ?? null,
+      leftToTake: leftToTake.total,
       earned: overallEarned,
       withdrawn: overallWithdrawn,
       withdrawnShare: withdrawnShare(overallWithdrawn, overallEarned),
-      shares: { game_club: outside?.shares[0] ?? 0, bar: outside?.shares[1] ?? 0 },
-      outsideCollected: holdsCollected,
+      shares: { game_club: leftToTake.shares[0], bar: leftToTake.shares[1] },
     },
     sideCards,
     breakdown,

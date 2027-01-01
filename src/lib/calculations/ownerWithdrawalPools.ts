@@ -60,8 +60,9 @@ export function collectedWithdrawalLines(
  * own limit; the bar's less what the bar till is short by, 255), never more than the month still lets the owner take from that
  * method or the bar, in whole sums: exactly what migration 218 enforces. The
  * bar is not capped by the month's share of collected bar money
- * (`barCollectedShareForMonth`): that share only decides what Month profit
- * shows as in collected money, and the page offers what the database accepts
+ * (`barCollectedShareForMonth`): that share only decides what the month
+ * card names as already collected and what Month profit's limit counts out, and
+ * the page offers what the database accepts
  * (qa 2026-12-12). Each withdrawal is still one month's: the database refuses one
  * above the month's left, and once it is booked the month's left, and with it
  * both pools' offers, goes down. Unknown balances give nothing.
@@ -136,9 +137,9 @@ function nextMonth(month: string): string {
 }
 
 /**
- * The part of collected bar money that belongs to `month` (what Month profit
- * shows as in collected money; never the collected bar limit,
- * `collectedWithdrawalLimit`). The bar's collected money is one running balance
+ * The part of collected bar money that belongs to `month` (what the month card
+ * names as already collected and Month profit's limit counts out; never the
+ * collected bar limit, `collectedWithdrawalLimit`). The bar's collected money is one running balance
  * that never starts again on the 1st (204), so it is counted once, oldest month
  * first: walking the months from the first one bar money can be collected in
  * (`BAR_COLLECTED_START`) up to `month`,
@@ -209,9 +210,9 @@ export interface BarShareReads {
 }
 
 /**
- * What collected money holds for one month's lines (Owner Profit's month
- * profit, side cards and breakdown; not the collected limits,
- * `collectedWithdrawalLimit`): each Game Club method as read on the month's own
+ * What collected money holds for one month's lines (what Owner Profit's
+ * Month profit withdrawal counts out, and the collected part its side cards and
+ * breakdown name; not the collected limits, `collectedWithdrawalLimit`): each Game Club method as read on the month's own
  * day (`onDay`, on `collectedWithdrawalDate`: its collected money starts each
  * month at zero), and the bar's share of its running balance
  * (`barCollectedShareForMonth`), from the month's own read (its takeable, and
@@ -238,8 +239,8 @@ export function collectedHeldForMonth(input: {
 
 /**
  * The part of the Game Club's month left that sits in collected money, counted
- * once for every figure (Month profit, the side card, the breakdown row, the
- * picker): min(max(0, the side's left), the sum over its methods of
+ * once for every figure (what Month profit offers, the side card's and the
+ * breakdown's collected part, the picker): min(max(0, the side's left), the sum over its methods of
  * min(max(0, the method's left), what collected money holds for it)). An
  * overdrawn method lends nothing and takes nothing, and the part is never more
  * than the side has left, so the side's left less it is never made negative
@@ -277,10 +278,11 @@ export interface CollectedSplit {
  * per Game Club method, collected = min(max(0, the method's own left), its
  * collected money) and left = its left − collected; the Game Club row's
  * collected is `gameClubCollectedPart` (its methods' collected figures, never
- * more than the side has left), so its left is never pushed below zero and is
- * the same figure Month profit counts (qa 2026-12-12); the bar likewise against
- * its own month's share. An overdrawn side keeps its own figure and loses
- * nothing. The method picker keeps its capped limit (`monthProfitOutsideCollected`).
+ * more than the side has left), so its left is never pushed below zero
+ * (qa 2026-12-12); the bar likewise against its own month's share. An overdrawn
+ * side keeps its own figure and loses nothing. Since 2 Jan 2027 the page shows
+ * each line's whole remaining (`collected` + `left`) and names `collected` as
+ * the part of it already collected; `left` alone is no longer shown. The method picker keeps its capped limit (`monthProfitOutsideCollected`).
  */
 export function collectedBreakdown(input: {
   /** Each Game Club method's own month left (`gameClubWithdrawalsByMethod`); null before migration 142. */
@@ -309,18 +311,37 @@ export function collectedBreakdown(input: {
   };
 }
 
-/** Collected amounts are shown only to whoever may open /collected; others see month profit already without them. */
+/** The collected part of a line as the page shows it: the amount (zero shows nothing), a placeholder or a dash; null when hidden. */
+export type CollectedPart = number | 'loading' | 'error' | null;
+
+/**
+ * The part of a line's left to take that is already collected, as its row or
+ * cell shows it. Known: the amount. Not known yet (or its read failed): that
+ * state, unless it can only be zero, because the line has nothing left or
+ * cannot hold collected money that day (the bar before `BAR_BALANCE_START`).
+ */
+export function collectedPartShown(input: {
+  left: number;
+  collected: number | null;
+  unknown: 'loading' | 'error';
+  canHold?: boolean;
+}): number | 'loading' | 'error' {
+  if (input.collected !== null) return input.collected;
+  return input.left > 0 && (input.canHold ?? true) ? input.unknown : 0;
+}
+
+/** Collected amounts are shown only to whoever may open /collected; others see only the whole left to take, which holds them. */
 export function visibleCollected<T>(value: T, canSeeCollected: boolean): T | null {
   return canSeeCollected ? value : null;
 }
 
-/** Month profit net of collected money: what the "Month profit" pool holds and lets the owner take. */
+/** Month profit net of collected money: what a withdrawal from the "Month profit" pool lets the owner take. */
 export interface MonthProfitOutsideCollected {
   /** Per Game Club method: what the method can give outside collected money, never more than `gameClub`. */
   methods: Record<OwnerWithdrawalPaymentMethod, number>;
   /**
    * What the Game Club side can give: its left less its collected part (`gameClubCollectedPart`),
-   * never more than its methods' figures together (OWN-R10).
+   * never more than its methods' figures together (OWN-R25).
    */
   gameClub: number;
   bar: number;
@@ -333,13 +354,16 @@ export interface MonthProfitOutsideCollected {
 }
 
 /**
- * The month's profit that is NOT in collected money, so Month profit and
- * Collected money never show the same sums (owner, 12 Dec 2026). Per line:
+ * The month's profit that is NOT in collected money, so a withdrawal from Month
+ * profit and one from Collected money never offer the same sums (owner, 12 Dec
+ * 2026). It is the withdrawal form's limit and "Put all in", not the left to
+ * take the page shows: that one holds collected money since 2 Jan 2027
+ * (`buildOwnerProfitMonth`). Per line:
  * `profitLeftOutsideCollected(line left, collected held for the line)`; each
  * Game Club method against the same method's collected money, the bar against
  * its month's share (`collectedHeldForMonth`). The Game Club side is its left
- * less its collected part counted once (`gameClubCollectedPart`, the figure its
- * card and breakdown row show, never below zero), still limited the way OWN-R10
+ * less its collected part counted once (`gameClubCollectedPart`, the part its
+ * card names, never more than it has left), still limited the way OWN-R25
  * limits it (`allSourcesWithdrawable` of the reduced methods), and no method
  * offers more than the side (qa 2026-12-12). The total is what the reduced lines
  * can give together. `inCollected.methods` is each method's own collected
@@ -366,8 +390,8 @@ export function monthProfitOutsideCollected(input: {
   const methodsInCollected = zeroMethods();
   let gameClubBefore: number;
   let gameClub: number;
-  // The side's left less its collected part, counted once (`gameClubCollectedPart`): the same
-  // figure the Game Club card and the breakdown row show, never below zero (qa 2026-12-12).
+  // The side's left less its collected part, counted once (`gameClubCollectedPart`, the part the
+  // Game Club card names), never below zero (qa 2026-12-12).
   const sideOutside = profitLeftOutsideCollected(input.gameClub, gameClubCollectedPart({ gameClub: input.gameClub, methods: input.methods, held }));
   if (input.methods) {
     for (const method of OWNER_WITHDRAWAL_PAYMENT_METHODS) {

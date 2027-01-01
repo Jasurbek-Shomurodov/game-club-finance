@@ -17,6 +17,7 @@ import {
   availableForPaymentMethod,
   carryoversForMonth,
   gameClubWithdrawalsByMethod,
+  ownerLeftToTake,
   sumOwnerBalances,
 } from './ownerProfitSnapshot';
 import {
@@ -41,6 +42,7 @@ import {
   type CollectedHeldByLine,
 } from './ownerWithdrawalPools';
 import {
+  buildOwnerProfitBalances,
   buildOwnerProfitHistory,
   buildOwnerProfitMonth,
   collectedLineLimits,
@@ -64,6 +66,11 @@ import {
  * result. The view must give every one of them, to the last bit, on generated
  * months: with and without methods (066), with collected money unknown, none
  * or some, carryovers, the reserve, dollars and pool withdrawals.
+ *
+ * Changed on purpose on 2 January 2027 (docs/plans/owner-profit-left-includes-collected.md):
+ * what is shown as left to take (the side cards, the top line, the PlayStation
+ * strip and the breakdown's remaining) holds collected money, so those lines of
+ * the oracle are the new rule. Every limit and "Put all in" is still the old code.
  */
 
 // --- The oracles: verbatim copies of the old surface code. ---
@@ -143,7 +150,6 @@ function oldMonth(
     held: monthCollected,
   });
   const allBlocked = monthHasCollected;
-  const profitUnknown = profitOutside === null;
   const profitMethodWithdrawable = Object.fromEntries(OWNER_WITHDRAWAL_PAYMENT_METHODS.map((method) => [
     method,
     profitOutside ? wholeSumLimit(profitOutside.methods[method]) : 0,
@@ -176,7 +182,7 @@ function oldMonth(
     (sum, side) => ({ ...sum, earned: sum.earned + side.earned, withdrawn: sum.withdrawn + side.withdrawn }),
     { earned: 0, withdrawn: 0 },
   );
-  const playstationWithdrawable = profitUnknown ? null : profitMethodWithdrawable.playstation;
+  const playstationWithdrawable = methodWithdrawable.playstation;
   const collectedSplit = monthCollected ? collectedBreakdown({
     methods: methodsSupported ? methodBreakdown.methods : null,
     gameClub: monthlyBalance?.gameClub.available ?? 0,
@@ -191,7 +197,7 @@ function oldMonth(
       reserved: reservedNet(monthReserve.bySource.game_club),
       withdrawn: monthlyBalance?.gameClub.withdrawn ?? 0,
       collected: collectedSplit?.game_club.collected ?? null,
-      available: collectedSplit?.game_club.left ?? null,
+      available: monthlyBalance?.gameClub.available ?? 0,
     },
     ...methodBreakdown.methods.map((row) => ({
       key: `method:${row.method}`,
@@ -200,7 +206,7 @@ function oldMonth(
       reserved: row.reserved,
       withdrawn: row.withdrawn,
       collected: collectedSplit?.methods[row.method].collected ?? null,
-      available: collectedSplit?.methods[row.method].left ?? null,
+      available: row.available,
       nested: true,
     })),
     ...(methodBreakdown.unassignedWithdrawn > 0 ? [{
@@ -231,7 +237,7 @@ function oldMonth(
       reserved: reservedNet(monthReserve.bySource.bar),
       withdrawn: monthlyBalance?.bar.withdrawn ?? 0,
       collected: collectedSplit?.bar.collected ?? null,
-      available: collectedSplit?.bar.left ?? null,
+      available: monthlyBalance?.bar.available ?? 0,
     },
   ];
   const depositAllPlan = {
@@ -249,7 +255,7 @@ function oldMonth(
   };
   const sideCards = headlineSources.map((side) => ({
     source: side.source,
-    available: collectedSplit ? collectedSplit[side.source].left : null,
+    available: side.available,
     collected: collectedSplit ? collectedSplit[side.source].collected : null,
     earned: side.earned,
     withdrawn: side.withdrawn,
@@ -261,13 +267,13 @@ function oldMonth(
       ? { withdrawable: playstationWithdrawable, withdrawn: playstationProfit.withdrawn, earned: playstationProfit.earned }
       : null,
   }));
+  const left = ownerLeftToTake({ gameClub: headlineSources[0].available, bar: headlineSources[1].available });
   const profit = {
-    leftToTake: profitOutside?.total ?? null,
+    leftToTake: left.total,
     earned: overall.earned,
     withdrawn: overall.withdrawn,
     withdrawnShare: oldWithdrawnShare(overall.withdrawn, overall.earned),
-    shares: { game_club: profitOutside?.shares[0] ?? 0, bar: profitOutside?.shares[1] ?? 0 },
-    outsideCollected: monthHasCollected,
+    shares: { game_club: left.shares[0], bar: left.shares[1] },
   };
   return {
     monthReserve, monthHasReserve, methodBreakdown, monthDollars, monthCarried, monthHasCarryovers, methodAvailable, methodWithdrawable,
@@ -459,6 +465,59 @@ describe('Owner Profit month (golden against MoneyTakenPage at HEAD 20db3f8)', (
     for (const [withdrawn, earned] of [[0, 0], [50, 100], [150, 100], [10, -5], [3, 7]]) {
       expect(withdrawnShare(withdrawn, earned)).toBe(oldWithdrawnShare(withdrawn, earned));
     }
+  });
+});
+
+describe('left to take holds collected money (the owner, 2 January 2027)', () => {
+  const MONTH = '2026-12';
+  const withdrawal = (amount: number, fromCollected: boolean): OwnerWithdrawal => ({
+    id: `w-${amount}`, club_id: 'club-1', period_month: `${MONTH}-01`, source: 'game_club', payment_method: 'cash', amount, comment: null,
+    created_by: 'u1', created_at: '2026-12-31T10:00:00Z', updated_at: '2026-12-31T10:00:00Z', paid_from_collected: fromCollected, taken_on: '2026-12-31',
+  });
+  /** December 2026 from its ledgers: the Game Club earned 29 339 575, all in cash. */
+  const december = (withdrawalRows: OwnerWithdrawal[] = []): OwnerProfitMonthData => ({
+    ...buildOwnerProfitBalances({
+      balances: { kind: 'ledgers', rows: {
+        cashRows: [{ date: '2026-12-20', cash_income: 29_339_575, terminal_income: 0, card_income: 0 }],
+        stockRows: [], purchaseRows: [], expenseRows: [], debtPaymentRows: [], withdrawalRows,
+      } },
+      withdrawalMethods: null, carryovers: [], reserveEntries: [], reserveExpenses: [], exchangeRows: [], throughDate: '2027-01-02',
+    }),
+    carryovers: [], exchangeRows: [], dollarExpenses: [], reserveEntries: [], reserveExpenses: [], reserveWithdrawals: [], methodsSupported: true,
+  });
+  const month = (data: OwnerProfitMonthData, cash: number | null) => buildOwnerProfitMonth(data, {
+    month: MONTH, collected: cash === null ? null : { ...NOTHING_COLLECTED, cash },
+  });
+  const cashRow = (view: ReturnType<typeof month>) => view.breakdown.find((row) => row.key === 'method:cash')!;
+
+  it('shows the whole 29 339 575 as left, 25 287 100 of it already collected, and offers only the rest from month profit', () => {
+    const view = month(december(), 25_287_100);
+    expect(view.profitPool).toMatchObject({ leftToTake: 29_339_575, earned: 29_339_575, withdrawn: 0, shares: { game_club: 1, bar: 0 } });
+    expect(view.sideCards[0]).toMatchObject({ available: 29_339_575, collected: 25_287_100 });
+    expect(cashRow(view)).toMatchObject({ available: 29_339_575, collected: 25_287_100 });
+    // The withdrawal form's limits and "Put all in" do not change.
+    expect(view.outside).toMatchObject({ gameClub: 4_052_475, total: 4_052_475 });
+    expect(view.outsideMethodWithdrawable.cash).toBe(4_052_475);
+    expect(view.depositAll.amounts).toEqual({ game_club: 4_052_475, bar: 0 });
+    expect(view.holdsCollected).toBe(true);
+  });
+
+  it('a withdrawal from collected money lowers what is left exactly once', () => {
+    const view = month(december([withdrawal(5_000_000, true)]), 20_287_100);
+    expect(view.profitPool).toMatchObject({ leftToTake: 24_339_575, withdrawn: 5_000_000 });
+    expect(view.sideCards[0]).toMatchObject({ available: 24_339_575, collected: 20_287_100, withdrawn: 5_000_000 });
+    expect(cashRow(view)).toMatchObject({ available: 24_339_575, collected: 20_287_100, withdrawn: 5_000_000 });
+    expect(view.outside?.total).toBe(4_052_475);
+    expect(view.collectedTaken.game_club).toBe(5_000_000);
+  });
+
+  it('shows the same left while collected money is unknown, with only its part and the limits unknown', () => {
+    const view = month(december(), null);
+    expect(view.profitPool.leftToTake).toBe(29_339_575);
+    expect(view.sideCards[0]).toMatchObject({ available: 29_339_575, collected: null });
+    expect(cashRow(view)).toMatchObject({ available: 29_339_575, collected: null });
+    expect(view.outside).toBeNull();
+    expect(view.depositAll.amounts).toEqual({ game_club: 0, bar: 0 });
   });
 });
 

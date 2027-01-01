@@ -70,6 +70,7 @@ import {
   WITHDRAWAL_POOLS,
   barShareReadDates,
   visibleCollected,
+  collectedPartShown,
   collectedHeldBySide,
   collectedWithdrawalDate,
   collectedWithdrawalLines,
@@ -275,9 +276,10 @@ export default function MoneyTakenPage() {
     isOwner,
     enabled: isOwner && pool === 'reserve',
   });
-  // Collected money on that day (169, 201): Month profit counts it out for everyone with the page
-  // (any club member may read the balances); the pool row's Collected card (whoever may open
-  // /collected) and the form's collected lines (owners) read the same balances.
+  // Collected money on that day (169, 201): the Withdraw dialog's Month profit counts it out, the
+  // month card and the method table name it as a part of what is left and the pool row's Collected
+  // card shows it (both for whoever may open /collected), and the form's collected lines (owners)
+  // read the same balances. What is shown as left to take never waits for it.
   const canSeeCollected = canAccessPath(role, featureAccess, '/collected');
   const loadCollected = useCallback(async (): Promise<CollectionBalances | null> => (
     selectedClubId && collectedDate ? fetchCollectionBalances(createClient(), selectedClubId, collectedDate) : null
@@ -285,8 +287,9 @@ export default function MoneyTakenPage() {
   const collectedQuery = useClubQuery<CollectionBalances | null>(loadCollected, null);
   // The bar's share of its running collected balance (`barCollectedShareForMonth`) also needs what
   // each earlier month could take from Collected (its own withdrawal day's read) and, for a past
-  // month, today's balance: read together, in parallel (qa 2026-12-12). Only Month profit's figures
-  // wait for these; the Collected card and the collected lines need the month's own read alone.
+  // month, today's balance: read together, in parallel (qa 2026-12-12). Only Month profit's limits
+  // and the collected parts wait for these; the Collected card and the collected lines need the
+  // month's own read alone.
   // One read per month since December 2026 (`BAR_COLLECTED_START`): a candidate for one RPC later.
   const barShareDates = useMemo(() => barShareReadDates(form.month, businessToday), [businessToday, form.month]);
   const loadBarShare = useMemo(() => {
@@ -303,10 +306,11 @@ export default function MoneyTakenPage() {
     [reloadBarShare, reloadCollected, reloadReserveHoldings],
   );
   const collectedBalances = collectedDate ? collectedQuery.data : null;
-  // Month profit is what is NOT in collected money (the owner, 12 Dec 2026): the two pools never
-  // show the same sums. Until collected money is known (the month's own read and the bar share's
-  // reads: loading, or one failed) month profit is unknown too; with no collected money to read
-  // (before 169) it stays what it was.
+  // A withdrawal from Month profit offers only what is NOT in collected money (the owner, 12 Dec
+  // 2026): the two pools never offer the same sums. Until collected money is known (the month's
+  // own read and the bar share's reads: loading, or one failed) that limit is unknown too; with no
+  // collected money to read (before 169) it stays what it was. The left to take on screen holds
+  // collected money (the owner, 2 Jan 2027) and does not depend on any of this.
   const collectedStatus: 'none' | 'loading' | 'error' | 'ready' = !collectedDate
     ? 'none'
     : collectedQuery.loading || barShareQuery.loading
@@ -325,7 +329,7 @@ export default function MoneyTakenPage() {
     month: form.month,
   }), [balancesByMonth, barShareReads, collectedBalances, collectedStatus, form.month]);
   // Every figure of the month, computed once (`buildOwnerProfitMonth`): the side cards, the
-  // breakdown, Month profit outside collected money (OWN-R10), the form's per-method limits
+  // breakdown, the top line (OWN-R10), the form's limits outside collected money (OWN-R25)
   // and "Put all in". The accounting figures are the month's balance; the database's own
   // limits are unchanged (`availableMoney.ts`).
   const monthView = useMemo(
@@ -354,6 +358,8 @@ export default function MoneyTakenPage() {
   const allBlocked = monthHasCollected;
   /** Month profit is waiting for collected money, or could not count it out: nothing is offered from it. */
   const profitUnknown = profitOutside === null;
+  /** Why what is collected is not known, for whatever shows it as a placeholder or a dash; null once it is. */
+  const collectedGap = !profitUnknown ? null : collectedStatus === 'loading' ? 'loading' : 'error';
   /**
    * Per collected line: what collected money holds on the day, never more than the month lets the
    * owner take (the database's own limit, 218). The bar is not capped by the month's share: that
@@ -690,8 +696,8 @@ export default function MoneyTakenPage() {
     if (key === 'method:unassigned') return ownerProfitHistoryHref();
     return sideDetailsHref('game_club');
   };
-  // Each line's figures come from the month view (`buildOwnerProfitMonth`, OWN-R07): each row split
-  // from its own left (`collectedBreakdown`), unknown while collected money is. The side lines are
+  // Each line's figures come from the month view (`buildOwnerProfitMonth`, OWN-R07): each row's own
+  // whole remaining, and the part of it already collected (`collectedBreakdown`). The side lines are
   // the panels' own figures, so only the Game Club's methods, unassigned and dollars are listed here.
   const breakdownRows: BreakdownRow[] = monthView.breakdown.filter((line) => line.kind !== 'side').map((line) => {
     if (line.kind === 'method' && line.method) return { ...line, label: methodLabel(line.method), icon: METHOD_ICONS[line.method] };
@@ -703,9 +709,13 @@ export default function MoneyTakenPage() {
       reserveBadge: t('dollarsHint', { held: formatDollars(monthDollars.heldUsd) }),
     };
   });
-  // The Collected column shows once some line holds collected money, to whoever may open
-  // /collected; the last column is then what is left outside it, as the cards above say.
-  const showCollectedColumn = monthHasCollected && canSeeCollected;
+  // The collected column follows the remaining one it is a part of, for whoever may open /collected:
+  // once some method's money is collected, and while that is not known for a method with money left
+  // (placeholders, or dashes after a failed read), so it never goes missing silently.
+  const methodCollectedPart = (row: BreakdownRow) => (row.kind === 'method'
+    ? collectedPartShown({ left: row.available ?? 0, collected: row.collected, unknown: collectedGap ?? 'error' })
+    : null);
+  const showCollectedColumn = canSeeCollected && breakdownRows.some((row) => (methodCollectedPart(row) ?? 0) !== 0);
 
   const emptyCell = <span className="text-gray-300">—</span>;
   const amountCell = (amount: number, className: string) => (
@@ -786,19 +796,9 @@ export default function MoneyTakenPage() {
         row.withdrawn > 0 ? 'text-gray-900' : 'text-gray-500',
       ))),
     },
-    ...(showCollectedColumn ? [{
-      key: 'collected',
-      header: t('collectedColumn'),
-      align: 'right' as const,
-      className: moneyColumnClassName,
-      render: (row: BreakdownRow) => (row.collected === null ? emptyCell : amountCell(row.collected, cn(
-        !row.nested && 'font-semibold',
-        row.collected > 0 ? toneClasses.warning.text : 'text-gray-500',
-      ))),
-    }] : []),
     {
       key: 'available',
-      header: t(monthHasCollected ? 'monthlyRemainingOutsideCollected' : 'monthlyRemaining'),
+      header: t('monthlyRemaining'),
       align: 'right',
       className: moneyColumnClassName,
       render: (row) => (row.available === null || (row.dashZeros && row.available === 0)
@@ -808,6 +808,17 @@ export default function MoneyTakenPage() {
           metricToneClassName[toneForAmount(row.available)],
         ))),
     },
+    ...(showCollectedColumn ? [{
+      key: 'collected',
+      header: t('collectedColumn'),
+      align: 'right' as const,
+      className: moneyColumnClassName,
+      render: (row: BreakdownRow) => {
+        const part = methodCollectedPart(row);
+        if (part === 'loading') return <><Skeleton className="ml-auto h-4 w-16" /><span className="sr-only">{tc('loading')}</span></>;
+        return part === null || part === 'error' ? emptyCell : amountCell(part, part > 0 ? toneClasses.warning.text : 'text-gray-500');
+      },
+    }] : []),
   ];
 
   // The Reserve card's figures, from the reserve ledgers Owner Profit's own read already carries (RES-R06, R07).
@@ -877,18 +888,25 @@ export default function MoneyTakenPage() {
   const shortageSummaries = summarizeCashShortages(shortages.shortages, shortages.recoveries);
   const monthShortages = cashShortageTotalsForMonth(shortageSummaries, form.month);
 
+  /** Bar money can be in collected money on the month's day (from 1 December 2026, 230). */
+  const barHoldsCollected = collectedDate !== null && collectedDate >= BAR_BALANCE_START;
   // Each side's card (OWN-R05): the month view's figures; the optional facts are null when they are not shown.
   const sideCards: ProfitSide[] = monthView.sideCards.map((side) => ({
     ...side,
-    availablePending: collectedStatus === 'loading',
-    // The part of what was left that sits in collected money, only for whoever may open /collected.
-    collected: side.collected === null ? null : visibleCollected(side.collected, canSeeCollected),
+    // The part of what is left that is already collected, only for whoever may open /collected;
+    // the bar holds none before its collected money starts.
+    collected: visibleCollected(collectedPartShown({
+      left: side.available,
+      collected: side.collected,
+      unknown: collectedGap ?? 'error',
+      canHold: side.source !== 'bar' || barHoldsCollected,
+    }), canSeeCollected),
     lost: monthShortages[side.source].amount > 0 ? monthShortages[side.source].lost : null,
     writeOffs: side.source === 'bar' && writeOffSummary.total.cost > 0 ? writeOffSummary.total.cost : null,
   }));
 
-  // One retry for every figure that waits on collected money: whichever read failed (the month's
-  // own, which the Collected card also shows, or the bar share's, which only Month profit needs).
+  // One retry for everything that waits on collected money: whichever read failed (the month's own,
+  // which the Collected card also shows, or the bar share's, which the form's Month profit needs).
   const collectedRetry = {
     retrying: collectedQuery.refreshing || collectedQuery.loading || barShareQuery.refreshing || barShareQuery.loading,
     onRetry: () => {
@@ -909,7 +927,7 @@ export default function MoneyTakenPage() {
           ? {
             status: 'ready',
             held: collectedHeld,
-            showBar: collectedDate >= BAR_BALANCE_START,
+            showBar: barHoldsCollected,
             taken: poolWithdrawalsSupported ? monthView.collectedTaken : null,
             heldOn: collectedDate === businessToday ? null : { date: formatDateOnly(collectedDate, locale), month: formatYearMonth(form.month, locale) },
             href: collectedHref(monthBounds),
@@ -995,7 +1013,7 @@ export default function MoneyTakenPage() {
   }
 
   // The Game Club's payment methods with their own figures, under its panel (OWN-R07, OWN-R40).
-  const methodsList = !methodsSupported || breakdownRows.length === 0 ? null : loading || collectedStatus === 'loading' ? (
+  const methodsList = !methodsSupported || breakdownRows.length === 0 ? null : loading ? (
     <TableSkeleton bare rows={Math.max(breakdownRows.length, 2)} columns={breakdownColumns.length} />
   ) : (
     <DataTable
@@ -1060,11 +1078,9 @@ export default function MoneyTakenPage() {
           <MonthSummaryCard
             loading={loading}
             monthLabel={formatYearMonth(form.month, locale)}
-            profit={{
-              ...monthView.profitPool,
-              collectedError: collectedStatus === 'error' ? collectedRetry : null,
-            }}
-            collectedRetryElsewhere={collectedPool?.status === 'error'}
+            profit={monthView.profitPool}
+            // One retry on the page: the Collected money tiles show it when their own read failed.
+            collectedRetry={canSeeCollected && collectedStatus === 'error' && collectedPool?.status !== 'error' ? collectedRetry : null}
             sides={sideCards}
             sideHref={sideDetailsHref}
             collectedHref={canSeeCollected ? collectedHref(monthBounds) : null}
@@ -1096,6 +1112,7 @@ export default function MoneyTakenPage() {
                 <Card as="section" padding="none" className="h-full overflow-hidden">
                   <ReserveSection
                     depositAllAmounts={depositAllAmounts}
+                    amountsUnknown={collectedGap}
                     monthLabel={formatYearMonth(form.month, locale)}
                     busyId={reserveBusy}
                     disabled={reserveActionsDisabled}
@@ -1174,7 +1191,7 @@ export default function MoneyTakenPage() {
           {poolWithdrawalsSupported ? (
             <Field
               label={t('takenFrom')}
-              hint={pool === 'collected' ? t('poolCollectedHint') : pool === 'reserve' ? t('poolReserveHint') : undefined}
+              hint={pool === 'collected' ? t('poolCollectedHint') : pool === 'reserve' ? t('poolReserveHint') : monthHasCollected ? t('poolProfitHint') : undefined}
             >
               <SegmentedControl label={t('takenFrom')} options={poolOptions} value={pool} onChange={(value) => setField('pool', value)} disabled={loading} />
             </Field>
@@ -1261,7 +1278,7 @@ export default function MoneyTakenPage() {
                   {t('availableForMethod', { method: methodLabel(form.paymentMethod) })}:{' '}
                   <span className="font-semibold tabular-nums text-success-600">{currency(withdrawable)}</span>
                 </>
-              ) : t('noMethodAvailable')}
+              ) : t(monthHasCollected ? 'noMethodNotCollected' : 'noMethodAvailable')}
             >
               <SegmentedControl
                 label={t('paymentMethod')}

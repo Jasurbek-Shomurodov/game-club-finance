@@ -9,8 +9,10 @@ import { OWNER_WITHDRAWAL_SOURCES, type OwnerWithdrawalSource } from '@/types';
 import { SOURCE_ICONS, SOURCE_TONES } from '@/components/owner-money/profitIcons';
 
 interface ReserveSectionProps {
-  /** What "put all into reserve" would move from the selected month, per side. */
+  /** What "put all into reserve" would move from the selected month, per side: what is not collected yet. */
   depositAllAmounts: Record<OwnerWithdrawalSource, number>;
+  /** Collected money is loading or its read failed, so those amounts are not known: never shown as zero. */
+  amountsUnknown: 'loading' | 'error' | null;
   /** The selected month, e.g. "November 2026". */
   monthLabel: string;
   busyId: string | null;
@@ -24,8 +26,10 @@ interface ReserveSectionProps {
  * it holds (its UZS and USD accounts) is the Reserve card of the pool row
  * (`OwnerMoneyPools`, OWN-R61). Returning, paying, charts and history live on /reserve.
  */
-export function ReserveSection({ depositAllAmounts, monthLabel, busyId, disabled, onDepositAll }: ReserveSectionProps) {
+export function ReserveSection({ depositAllAmounts, amountsUnknown, monthLabel, busyId, disabled, onDepositAll }: ReserveSectionProps) {
   const t = useTranslations('ownerReserve');
+  const tc = useTranslations('common');
+  const amountLabel = (source: OwnerWithdrawalSource) => (amountsUnknown ? '—' : formatCurrency(depositAllAmounts[source]));
 
   return (
     <>
@@ -46,18 +50,22 @@ export function ReserveSection({ depositAllAmounts, monthLabel, busyId, disabled
               <IconChip icon={SOURCE_ICONS[source]} tone={SOURCE_TONES[source]} size="sm" />
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-gray-900">{t(`sources.${source}`)}</p>
-                <p className="text-xs text-gray-500">{t('leftInMonth', { month: monthLabel, amount: formatCurrency(depositAllAmounts[source]) })}</p>
+                {amountsUnknown === 'loading' ? (
+                  <div role="status" aria-label={tc('loading')}><Skeleton className="mt-1 h-3 w-40 max-w-full bg-gray-100" /></div>
+                ) : (
+                  <p className="text-xs text-gray-500">{t('notCollectedInMonth', { month: monthLabel, amount: amountLabel(source) })}</p>
+                )}
               </div>
             </div>
             <Button
               variant="outline"
               size="sm"
-              disabled={disabled || depositAllAmounts[source] <= 0}
+              disabled={disabled || amountsUnknown !== null || depositAllAmounts[source] <= 0}
               loading={busyId === `all:${source}`}
               onClick={() => onDepositAll(source)}
               icon={<ArrowDownToLine size={15} aria-hidden="true" />}
             >
-              {t('depositAllShort', { amount: formatCurrency(depositAllAmounts[source]) })}
+              {t('depositAllShort', { amount: amountLabel(source) })}
             </Button>
           </li>
         ))}

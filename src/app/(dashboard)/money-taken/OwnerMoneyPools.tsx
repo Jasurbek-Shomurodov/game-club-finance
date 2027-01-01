@@ -54,7 +54,7 @@ export interface ReservePool {
  * reserve, four compact tiles in one card (one column on phones, two from `sm`,
  * one row of four from `lg`). They are places the same money can sit, so they are never added
  * together, and month profit is not among them (it is the month card above,
- * already net of collected money). Collected money shows for whoever may open
+ * whose left to take holds collected money and names that part). Collected money shows for whoever may open
  * /collected and is left out when its balances are unknown (`collected` null);
  * the reserve is the owner's only (`reserve` null otherwise). With neither, the
  * card is left out.

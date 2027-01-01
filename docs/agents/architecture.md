@@ -488,9 +488,9 @@ write-offs the page lists. `src/lib/calculations/ownerProfitView.ts` computes
 every owner profit figure once: `buildOwnerProfitBalances` (each month's
 balances with carryovers then the reserve applied, the method balances with
 exchanges, month-profit withdrawals with their methods), `buildOwnerProfitMonth`
-(one month as Owner Profit shows it: the side cards, the breakdown, Month
-profit outside collected money, "Put all in", what was taken from collected
-money and the reserve), `profitWithdrawable` and `collectedLineLimits` (the
+(one month as Owner Profit shows it: left to take, the side cards, the
+breakdown, what Month profit offers outside collected money, "Put all in", what
+was taken from collected money and the reserve), `profitWithdrawable` and `collectedLineLimits` (the
 form's limits), `ownerProfitCollected` (what collected money holds for the
 month's lines), `buildOwnerProfitHistory` (Financial Analysis' all-time totals,
 month series and withdrawals) and `ownerProfitMonthBalance` (the assistant's

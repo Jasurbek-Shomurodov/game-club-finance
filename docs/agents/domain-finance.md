@@ -365,11 +365,17 @@ Migration 218 lets the owner say where a withdrawal physically comes from
   (`buildOwnerProfitBalances` keeps it out of `withdrawals`; the database's month and
   method limits skip it), and lowers only the reserve (see Owner reserve).
 
-The three pools never show the same money. Owner Profit offers month profit
+What Owner Profit shows as left to take (its month card's top line, side panels
+and payment methods, `buildOwnerProfitMonth`) is the month's balance with
+collected money in it: money collected from the admins is not money the owner
+took (the owner, 2 January 2027, for that page only). The collected part is
+named beside it as a part of it, never subtracted.
+
+The three pools never offer the same money. A withdrawal from month profit is
 net of collected money (`monthProfitOutsideCollected`): per line, `max(0, the
 month's withdrawable for the method or the bar - collected held for that line)`
 in whole sums. The Game Club side is its left less its collected part, counted
-once for Month profit, its side card, its breakdown row and the picker
+once for that limit, its side card's collected row and the picker
 (`gameClubCollectedPart` = `min(max(0, side left), sum over methods of
 min(max(0, method left), method held))`), never below zero, and no method
 offers more than that. Game Club collected money starts each month at zero and
@@ -387,22 +393,22 @@ take (a collected withdrawal is dated inside its month and
 `unassigned` is the balance on the business today less the shares already
 given. The page reads each earlier month's withdrawal day and today
 (`barShareReadDates`) in parallel beside the month's own read; only Month
-profit's figures wait for those reads. With October 2 000 000, November
+profit's limit and the collected parts wait for those reads. With October 2 000 000, November
 1 000 000 and December 3 000 000 left and 3 000 000 collected on 10 December,
-the takeables are 0, 0 and 3 000 000, so October and November show 2 000 000
-and 1 000 000 of Month profit with nothing in collected money and December
-shows 0 with 3 000 000 in Collected: nothing shown twice, nothing hidden.
+the takeables are 0, 0 and 3 000 000, so October and November offer 2 000 000
+and 1 000 000 from Month profit with nothing in collected money and December
+offers 0 with 3 000 000 in Collected: nothing offered twice, nothing hidden.
 Money collected in October and still held is October's share, and a later
 month's takeable less that share leaves nothing to count again. The share only
-decides what Month profit shows as in collected money; a collected bar
+decides what the page names as already collected and Month profit counts out; a collected bar
 withdrawal keeps the database's limit. December may take the 3 000 000 from
 Collected; afterwards the bar holds nothing collected, December has nothing
 left, and October and November still offer 2 000 000 and 1 000 000 from month
 profit. Each offer is at most the month's left and the
 database refuses a withdrawal above it, so one withdrawal never takes more than
 the month's left; once booked, the month's left (and both pools' offers) goes
-down. The side cards, method picker, "Take all", carry, the single "Put into
-reserve" and "Put all in" use that figure, while collected money is its own
+down. The method picker, "Take all", carry, the single "Put into reserve" and
+"Put all in" use that figure, while collected money is its own
 pool. "All" is not offered while any line of the month holds collected money:
 its RPCs walk each line's whole balance and would book collected money as
 month profit. Earned, withdrawn, `available` and every database limit are
