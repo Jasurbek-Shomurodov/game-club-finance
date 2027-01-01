@@ -14,6 +14,7 @@ import {
   closingStockRowTotalsInput,
   closingStockRowsToSave,
   isReadOnlyClosingStockProduct,
+  hasNoSales,
   hasUnsavedSheetCounts,
   normalizeStockAdjustment,
   normalizeStockCount,
@@ -972,6 +973,18 @@ describe('closing stock row edits', () => {
     closingStock: '10',
     soldQuantity: '0',
     ...overrides,
+  });
+
+  it('finds a sheet without a sale or a giveaway, however it is entered', () => {
+    const coffee = row({ product: { ...row().product, id: 'coffee', tracks_inventory: false }, previousStock: '0', closingStock: '0' });
+    expect(hasNoSales([row(), coffee])).toBe(true);
+    // A write-off is not a sale.
+    expect(hasNoSales([row({ adjustmentQuantity: '-2', adjustmentReason: 'expired', closingStock: '8' })])).toBe(true);
+    expect(hasNoSales([withClosingStock(row(), '9'), coffee])).toBe(false);
+    expect(hasNoSales([withSoldQuantity(row(), '1'), coffee])).toBe(false);
+    expect(hasNoSales([row(), withSoldQuantity(coffee, '1')])).toBe(false);
+    // Given away, none sold.
+    expect(hasNoSales([withGiveaway(row({ closingStock: '8', soldQuantity: '2' }), '2', false)])).toBe(false);
   });
 
   it('takes giveaways out of closing stock in sold entry and out of sold in count entry', () => {

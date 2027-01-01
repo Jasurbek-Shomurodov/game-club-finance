@@ -1633,7 +1633,8 @@ test('STOCK-020 when the count table cannot be put into the page either, the hea
   await expect(page.getByText(cardsNote)).toHaveCount(0);
   await expect(page.getByText('Something went wrong')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Closing Stock', level: 1 })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save Stock Counts' }).first()).toBeEnabled();
+  // Nothing was typed and nobody can see the products, so there is nothing to save.
+  await expect(page.getByRole('button', { name: 'Save Stock Counts' }).first()).toBeDisabled();
   await expect(page.getByText('Best sellers today')).toBeVisible();
 });
 

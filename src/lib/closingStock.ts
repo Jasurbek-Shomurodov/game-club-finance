@@ -6,6 +6,7 @@ import {
   calculateClosingStockFromSold,
   calculateDirectSalesSummary,
   calculateStockCountSummary,
+  summarizeStockRows,
   validateStockAvailability,
   type StockTotalsRowInput,
 } from './calculations/stock';
@@ -231,6 +232,12 @@ export function closingStockRowTotalsInput(
     purchaseCost,
     chargeCredit: row.chargeCredit ?? 0,
   };
+}
+
+/** Nothing sold and nothing given away on the whole sheet: a day without sales, or one nobody has filled in yet. */
+export function hasNoSales(rows: ClosingStockRowData[]): boolean {
+  const { sold, giveaways } = summarizeStockRows(rows.map((row) => closingStockRowTotalsInput(row)));
+  return sold === 0 && giveaways === 0;
 }
 
 /** Sold quantity derived from the row's stock movement, including promo giveaways. */

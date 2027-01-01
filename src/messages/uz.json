@@ -1221,6 +1221,11 @@
       "cards": "Kartochkalar",
       "table": "Jadval"
     },
+    "zeroDay": {
+      "title": "Savdosiz kun saqlansinmi?",
+      "body": "{date} uchun sotilgan yoki bepul berilgan mahsulot kiritilmagan. Agar savdo boʻlgan boʻlsa, “Bekor qilish”ni bosing va avval sonlarni kiriting.",
+      "confirm": "Baribir saqlash"
+    },
     "keptCounts": {
       "title": "{count, plural, other {# ta mahsulotga kiritilgan son saqlanmagan}}",
       "body": "Shu qurilmada kiritilgan: {time}. “Tiklash” sonlarni varaqqa qaytaradi, ular faqat saqlaganingizdan keyin yoziladi.",

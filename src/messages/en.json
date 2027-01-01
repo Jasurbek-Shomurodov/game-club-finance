@@ -1221,6 +1221,11 @@
       "cards": "Cards",
       "table": "Table"
     },
+    "zeroDay": {
+      "title": "Save a day with no sales?",
+      "body": "No sold or free units are entered for {date}. If something was sold, press Cancel and enter the counts first.",
+      "confirm": "Save anyway"
+    },
     "keptCounts": {
       "title": "{count, plural, one {# product has a count that was typed but not saved} other {# products have counts that were typed but not saved}}",
       "body": "Typed on this device: {time}. Restore puts them back on the sheet; they are recorded only when you save.",

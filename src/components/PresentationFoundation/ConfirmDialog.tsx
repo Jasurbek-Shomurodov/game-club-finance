@@ -109,6 +109,7 @@ export function useConfirm() {
     resolver.current = null;
     setOptions(null);
   }, []);
+  const cancelConfirm = useCallback(() => settle(false), [settle]);
 
   const confirmDialog = (
     <ConfirmDialog
@@ -123,6 +124,6 @@ export function useConfirm() {
     />
   );
 
-  /** `confirming` and `cancelConfirm` let a page close a question that could not be drawn. */
-  return { confirm, confirmDialog, confirming: options !== null, cancelConfirm: () => settle(false) };
+  /** `confirming` and `cancelConfirm` let a page close a question that could not be drawn, or no longer applies. */
+  return { confirm, confirmDialog, confirming: options !== null, cancelConfirm };
 }

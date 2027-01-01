@@ -84,6 +84,7 @@ import {
   isReadOnlyClosingStockProduct,
   isSoldOutRow,
   isWholeNumberInput,
+  hasNoSales,
   hasUnsavedSheetCounts,
   normalizeStockCount,
   reapplyClosingStockEdits,
@@ -141,6 +142,17 @@ import { useLatestRef } from '@/components/i18n/useLatestRef';
 import { StockGlance, StockGlanceSkeleton, type StockGlanceFigure } from './StockGlance';
 
 type RowData = ClosingStockRowData;
+
+/** A "yes" this soon after a question came up is the second tap of a double tap on Save, not an answer. */
+const DOUBLE_TAP_MS = 500;
+
+/** Asks until the answer is one: on a phone the question's own button comes up where the Save bar was. */
+async function answerToQuestion(ask: () => Promise<boolean>): Promise<boolean> {
+  const askedAt = Date.now();
+  let confirmed = await ask();
+  while (confirmed && Date.now() - askedAt < DOUBLE_TAP_MS) confirmed = await ask();
+  return confirmed;
+}
 
 function parseNum(value: string | undefined): number {
   return normalizeStockCount(value);
@@ -281,6 +293,8 @@ export default function ClosingStockPage() {
   // The saved choice stays as it is.
   const [cardsFailed, setCardsFailed] = useState(false);
   const shownView: ClosingStockView = cardsFailed ? 'table' : view;
+  /** The loaded day whose products the table failed to draw: that day's own, so another one starts without it. */
+  const [tableFailedOn, setTableFailedOn] = useState<ClosingStockDayData | null>(null);
   const productsRef = useRef<HTMLDivElement>(null);
   const changeView = useCallback((next: ClosingStockView) => {
     // Cards that fail leave the page short until the table is in, and a browser that measures it then loses the
@@ -291,10 +305,14 @@ export default function ClosingStockPage() {
       requestAnimationFrame(() => { products.style.minHeight = ''; });
     }
     setCardsFailed(false);
+    // The table is tried again when it is next shown.
+    if (next !== shownView) setTableFailedOn(null);
     setView(next);
     saveClosingStockView(getBrowserStorage(), next);
-  }, []);
+  }, [shownView]);
   const [saving, setSaving] = useState(false);
+  /** A save from the page is under way, from the tap on: it may be waiting for an answer before `saving` is set. */
+  const submitting = useRef(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
   const [writeOffOpen, setWriteOffOpen] = useState(false);
   /** Something was saved since a dialog that saves was opened: its failure must not ask to enter it again. */
@@ -413,6 +431,8 @@ export default function ClosingStockPage() {
   const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff, recipes, key: loadedDay } = dayQuery.data;
   /** The day on screen by now: a save can return after another day or club was opened. */
   const shownDay = useLatestRef(loadedDay);
+  /** The sheet on screen by now, for a question asked about it. */
+  const shownSheet = useLatestRef({ rows, loading });
   const keptEntry: KeptCountsEntry = {
     soldEntry: usesSoldEntry,
     promotionIds: promotionsFailed ? null : new Set(promotions.map((promotion) => promotion.id)),
@@ -522,13 +542,14 @@ export default function ClosingStockPage() {
     return true;
   }
 
-  // A full load (new date, club or role) starts from a clean slate.
+  // A full load (new date, club or role) starts from a clean slate, and a question about the sheet that goes is closed.
   useEffect(() => {
     if (!loading) return;
     pendingEdits.current = null;
     setDirty(false);
     setError('');
-  }, [loading]);
+    cancelConfirm();
+  }, [cancelConfirm, loading]);
 
   useEffect(() => {
     dirtyRef.current = dirty;
@@ -821,16 +842,32 @@ export default function ClosingStockPage() {
     }
   }
 
+  /**
+   * Asks before a day with nothing sold is recorded (CLS-R77). True only for an answer about the sheet still on screen:
+   * another day, club or reload since then has other counts.
+   */
+  async function confirmZeroDay(): Promise<boolean> {
+    const confirmed = await answerToQuestion(() => confirm({
+      title: t('zeroDay.title'),
+      description: t('zeroDay.body', { date: formatDateOnly(date, locale) }),
+      confirmLabel: t('zeroDay.confirm'),
+      tone: 'primary',
+    }));
+    return confirmed && shownSheet.current.rows === rows && !shownSheet.current.loading;
+  }
+
   async function persistStockCounts(
     nextRows: RowData[],
     successMessage: string,
-    { isWriteOff = false }: { isWriteOff?: boolean } = {},
-  ): Promise<{ ok: boolean; message: string | null; stale?: boolean }> {
+    { isWriteOff = false, asksZeroDay = false }: { isWriteOff?: boolean; asksZeroDay?: boolean } = {},
+  ): Promise<{ ok: boolean; message: string | null; stale?: boolean; cancelled?: boolean }> {
     if (isReadOnly) return { ok: false, message: t('readOnlyBody') };
     // A failed reload leaves stale rows (one may predate a write-off): never re-send them.
     if (loadError) return { ok: false, message: t('loadFailed') };
     if (keptOffer) return { ok: false, message: t('keptCounts.answerFirst') };
 
+    // Every row on screen, as the day's totals count them.
+    const sheet = nextRows;
     // Inactive and archived rows stay on screen but the save RPC rejects
     // them; it leaves their saved rows untouched when they are omitted.
     const nextIngredients = nextRows.filter(isIngredientRow);
@@ -860,6 +897,12 @@ export default function ClosingStockPage() {
     if (validationError) {
       setInvalidProductId(validationError.productId);
       return { ok: false, message: validationMessage(validationError) };
+    }
+
+    // A write-off or a shelf count saves one product's row before the day's sales are entered: the others still get their first count here.
+    const firstCounts = nextRows.some((row) => !dayQuery.data.savedFingerprints.has(row.product.id));
+    if (asksZeroDay && firstCounts && hasNoSales(sheet) && !(await confirmZeroDay())) {
+      return { ok: false, message: null, cancelled: true };
     }
 
     setSaving(true);
@@ -916,9 +959,11 @@ export default function ClosingStockPage() {
   }
 
   async function handleSubmitStockCounts() {
-    if (stopForKeptOffer()) return;
-    const result = await persistStockCounts(rows, t('success'));
-    if (!result.ok) {
+    if (stopForKeptOffer() || submitting.current) return;
+    submitting.current = true;
+    const result = await persistStockCounts(rows, t('success'), { asksZeroDay: true })
+      .finally(() => { submitting.current = false; });
+    if (!result.ok && !result.cancelled) {
       const message = result.message ?? tc('error');
       // A stale sheet has its own alert with a Reload action.
       if (!result.stale) setError(message);
@@ -1135,7 +1180,11 @@ export default function ClosingStockPage() {
   // keyboard up, iOS floats it mid-screen over the fields being edited.
   const typingInField = useTypingInField();
   const saveDisabled = loading || refreshing || isReadOnly || Boolean(loadError) || rows.length === 0;
-  const draftDisabled = saving || loading || refreshing || isReadOnly || Boolean(loadError) || hasSavedCounts;
+  // Nobody can have checked products that are not on screen, so without a count on the sheet there is nothing to save (CLS-R78).
+  const nothingToSave = shownView === 'table' && tableFailedOn === dayQuery.data
+    && !dirty && !hasUnsavedSheetCounts(rows, dayQuery.data.rows, dayQuery.data.draftApplied);
+  const submitDisabled = saveDisabled || nothingToSave;
+  const draftDisabled = saving || loading || refreshing || isReadOnly || Boolean(loadError) || hasSavedCounts || nothingToSave;
   // The header shows Submit, Write-off and Save draft; bulk update sits behind "more".
   const moreActions: ActionMenuItem[] = [
     {
@@ -1234,7 +1283,7 @@ export default function ClosingStockPage() {
                 <Button
                   className="hidden sm:inline-flex"
                   onClick={handleSubmitStockCounts}
-                  disabled={saveDisabled}
+                  disabled={submitDisabled}
                   loading={saving || loading}
                   loadingLabel={saving ? tc('saving') : tc('loading')}
                   icon={<Package size={16} aria-hidden="true" />}
@@ -1479,6 +1528,7 @@ export default function ClosingStockPage() {
               resetKey={dayQuery.data}
               loading={loading && shownView === 'table' && <TableSkeleton bare rows={8} columns={10} />}
               fallback={<InlineAlert variant="danger" className="m-3 sm:m-4">{t('sectionFailed.table')}</InlineAlert>}
+              onError={() => setTableFailedOn(dayQuery.data)}
             >
               {loading || (shownView === 'cards' && filteredRows.length > 0) ? null : () => (rows.length === 0 ? (
               showsSavedSnapshotOnly ? (
@@ -1805,7 +1855,7 @@ export default function ClosingStockPage() {
               <Button
                 fullWidth
                 onClick={handleSubmitStockCounts}
-                disabled={saveDisabled}
+                disabled={submitDisabled}
                 loading={saving}
                 loadingLabel={tc('saving')}
                 icon={<Package size={16} aria-hidden="true" />}

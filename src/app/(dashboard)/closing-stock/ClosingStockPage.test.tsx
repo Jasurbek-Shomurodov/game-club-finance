@@ -7,7 +7,7 @@ import messages from '@/messages/en.json';
 import type { ClosingStockGalleryProps } from './ClosingStockGallery';
 import type { ProductDetailsModalProps } from './ProductDetailsModal';
 import type { ClosingStockRowData } from '@/lib/closingStock';
-import { formatDateTime } from '@/lib/formatters';
+import { formatDateOnly, formatDateTime } from '@/lib/formatters';
 import type { StockWriteOffInput } from '@/lib/stockWriteOffs';
 
 /**
@@ -67,6 +67,13 @@ const page = vi.hoisted(() => ({
   saveGate: null as Promise<void> | null,
   menu: [] as { onSelect: () => void }[],
   openWriteOff: null as (() => void) | null,
+  /** The zero-day question waits for its answer; `asked` has every question's title and text. */
+  asked: [] as unknown[][],
+  answer: null as ((value: boolean) => void) | null,
+  /** What a question that no longer applies is closed with. */
+  cancelConfirm: () => { page.answer?.(false); page.answer = null; },
+  /** Whether each button with a label is disabled: both Save buttons are under one. */
+  off: {} as Record<string, boolean[]>,
 }));
 const breaks = (section: string) => { if (page.broken === section) throw page.failure; };
 
@@ -129,9 +136,15 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     MetricCard: () => { breaks('figures'); return null; }, MetricGridSkeleton: nothing,
     InlineAlert: (props: { title?: ReactNode; children?: ReactNode; action?: ReactNode }) => { page.alerts.push(props.title ?? props.children); Children.forEach(props.children, (child) => { if (isValidElement<{ children?: ReactNode }>(child) && child.type === 'p') page.lines.push(child.props.children); }); return <>{props.children}{props.action}</>; }, SkeletonStatus: nothing,
     // Both Save buttons, the header's and the phone's, save the same way.
-    Button: (props: { onClick?: () => Promise<void>; children?: ReactNode }) => { page.buttons[String(props.children)] = props.onClick; if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; if (props.children === messages.closingStock.writeOffButton) page.openWriteOff = props.onClick ?? null; return null; },
+    Button: (props: { onClick?: () => Promise<void>; disabled?: boolean; children?: ReactNode }) => { page.buttons[String(props.children)] = props.onClick; (page.off[String(props.children)] ??= []).push(Boolean(props.disabled)); if (props.children === messages.closingStock.submit) page.save = props.onClick ?? null; if (props.children === messages.closingStock.writeOffButton) page.openWriteOff = props.onClick ?? null; return null; },
     useToast: () => ({ showToast: (...args: unknown[]) => { page.toasts.push(args); }, toastElement: null }),
-    useConfirm: () => ({ confirm: async () => page.discards, confirmDialog: null }),
+    useConfirm: () => ({
+      confirm: async ({ title, description }: { title: string; description?: string }) => {
+        page.asked.push([title, description]);
+        return title === messages.closingStock.zeroDay.title ? new Promise<boolean>((resolve) => { page.answer = resolve; }) : page.discards;
+      },
+      confirmDialog: null, confirming: false, cancelConfirm: page.cancelConfirm,
+    }),
   };
 });
 
@@ -194,7 +207,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
     vi.stubGlobal('window', { HTMLIFrameElement: class {}, event: undefined, document: fakeDocument, get localStorage() { if (page.storageRefused) throw new Error('refused'); return storage; }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout, setInterval, clearInterval });
     vi.stubGlobal('document', fakeDocument);
     vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 0));
-    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], lines: [], toasts: [], leaveGuards: [], broken: null, reported: [], steppers: {}, pictures: 0, views: null, stored: {}, buttons: {}, storageRefused: false, clubId: 'club-1', leave: null, discards: true, pickDate: null, bulk: null, saveDone: null, saveGate: null, menu: [], openWriteOff: null });
+    Object.assign(page, { gallery: null, modal: null, categories: null, empty: null, category: null, role: 'owner', featureAccess: null, loads: 0, day: null, ingredients: null, save: null, saveError: null, saved: [], writeOff: null, rpcs: [], date: null, alerts: [], lines: [], toasts: [], leaveGuards: [], broken: null, reported: [], steppers: {}, pictures: 0, views: null, stored: {}, buttons: {}, storageRefused: false, clubId: 'club-1', leave: null, discards: true, pickDate: null, bulk: null, saveDone: null, saveGate: null, menu: [], openWriteOff: null, asked: [], answer: null, off: {} });
   });
   afterEach(() => {
     unmount?.();
@@ -442,6 +455,211 @@ describe('ClosingStockPage: a product opened from its card', () => {
       expect(said).toBeNull();
       expect(page.reported).toEqual([['page', page.failure, 'write_off']]);
       expect(page.toasts).toEqual([[messages.closingStock.writeOffSaved]]);
+    });
+  });
+
+  describe('a day with nothing sold (CLS-R77)', () => {
+    const words = messages.closingStock.zeroDay;
+    const cancelConfirm = page.cancelConfirm;
+    const submit = () => act(async () => { void page.save?.(); });
+    /** An answer given after the question could be read, unless said otherwise. */
+    const reply = (value: boolean, after = 2_000) => act(async () => { vi.setSystemTime(Date.now() + after); page.answer?.(value); });
+    const kept = () => Object.keys(page.stored).filter((key) => key.startsWith('closing-stock-unsaved:'));
+    const savedDay = {
+      products: [], purchases: [], previousClosings: {}, isCurrentDate: true, hasSavedCounts: true, draftEligible: false,
+      counts: [{ product_id: 'cola', previous_stock: 65, added_today: 0, closing_stock: 60, sold_quantity: 5, sale_price: 12_000, cost_price: 7_500 }],
+    };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); page.cancelConfirm = cancelConfirm; });
+
+    it('asks first: Cancel saves nothing and keeps the sheet, a yes saves the whole day', async () => {
+      page.date = '2026-12-20';
+      await open();
+      // Typed back to what there was: still a day with no sales, and still unsaved.
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      act(() => gallery().onClosingStockChange('cola', '65'));
+      await submit();
+      expect(page.asked).toEqual([[words.title, words.body.replace('{date}', formatDateOnly('2026-12-20', 'en'))]]);
+      expect(page.rpcs).toEqual([]);
+      await reply(false);
+      expect([page.rpcs, page.toasts, page.loads]).toEqual([[], [], 1]);
+      expect(typed('cola')).toBe('65');
+      expect(page.leaveGuards.at(-1)).toBe(true);
+
+      await submit();
+      await reply(true);
+      expect(page.saved.map((call) => call.p_counts.map((row) => row.product_id))).toEqual([['cola', 'water']]);
+      expect(page.toasts).toEqual([[messages.closingStock.success]]);
+    });
+
+    it('does not ask with a sale or a giveaway on the sheet, nor for a count the save would refuse', async () => {
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '70'));
+      await submit();
+      expect([page.asked, page.rpcs, page.toasts.length]).toEqual([[], [], 1]);
+      act(() => gallery().onClosingStockChange('cola', '64'));
+      await submit();
+      expect([page.asked, page.rpcs.length]).toEqual([[], 1]);
+      act(() => gallery().onGiveawayChange('cola', '1'));
+      act(() => gallery().onClosingStockChange('cola', '64'));
+      await submit();
+      expect([page.asked, page.rpcs.length]).toEqual([[], 2]);
+    });
+
+    it('does not ask for a day already saved', async () => {
+      page.day = { ...savedDay, products: [{ id: 'cola', club_id: 'club-1', name: 'Coca-Cola', category: null, sale_price: 12_000, cost_price: 7_500, current_stock: 60, tracks_inventory: true, low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '' }] };
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '65'));
+      await submit();
+      expect([page.asked, page.rpcs]).toEqual([[], ['save_closing_stock_counts']]);
+    });
+
+    it('asks when only a write-off was saved so far, as every other product would be saved with nothing sold', async () => {
+      const item = (id: string) => ({ id, club_id: 'club-1', name: id, category: null, sale_price: 12_000, cost_price: 7_500, current_stock: 10, tracks_inventory: true, low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '' });
+      page.day = {
+        ...savedDay, products: [item('cola'), item('water')], previousClosings: { water: 10 },
+        counts: [{ product_id: 'cola', previous_stock: 11, added_today: 0, adjustment_quantity: -1, adjustment_reason: 'expired', closing_stock: 10, sold_quantity: 0, sale_price: 12_000, cost_price: 7_500 }],
+      };
+      await open();
+      await submit();
+      expect([page.asked.length, page.rpcs]).toEqual([1, []]);
+      await reply(false);
+      act(() => gallery().onClosingStockChange('water', '9'));
+      await submit();
+      expect([page.asked.length, page.rpcs]).toEqual([1, ['save_closing_stock_counts']]);
+    });
+
+    it('does not ask for a write-off that saves the whole day, nor for Bulk Update', async () => {
+      page.date = '2026-12-20';
+      await open();
+      await act(async () => {
+        expect(await (page.writeOff as { onSave: (input: StockWriteOffInput) => Promise<string | null> }).onSave({ productId: 'cola', kind: 'expired', quantity: 2, note: '' })).toBeNull();
+        expect(await (page.bulk as { onSave: (items: object[], summary: object) => Promise<string | null> }).onSave([], { totalQuantity: 0, totalPrice: 0 })).toBeNull();
+      });
+      expect([page.asked, page.rpcs]).toEqual([[], ['save_closing_stock_counts', 'save_closing_stock_counts']]);
+    });
+
+    it('takes a double tap for one tap, also when the second lands on the answer', async () => {
+      await open();
+      await submit();
+      await submit();
+      expect(page.asked).toHaveLength(1);
+      await reply(true, 200);
+      // Asked again, nothing saved.
+      expect([page.asked.length, page.rpcs]).toEqual([2, []]);
+      // Half a second after it first came up, a yes is an answer.
+      await reply(true, 400);
+      await reply(true);
+      expect(page.rpcs).toEqual(['save_closing_stock_counts']);
+    });
+
+    it.each<[string, () => unknown]>([
+      ['day', () => page.pickDate?.('2026-12-20')],
+      ['club', () => { page.clubId = 'club-2'; return redraw?.(); }],
+    ])('is closed unanswered when the %s changes, and the next sheet can be saved', async (_name, change) => {
+      await open();
+      await submit();
+      await act(async () => { await change(); });
+      expect(page.loads).toBe(2);
+      expect(page.answer).toBeNull();
+      expect([page.rpcs, page.toasts]).toEqual([[], []]);
+      await submit();
+      expect(page.asked).toHaveLength(2);
+      await reply(true);
+      expect(page.rpcs).toEqual(['save_closing_stock_counts']);
+    });
+
+    it('saves nothing for an answer about a sheet that is no longer on screen', async () => {
+      page.cancelConfirm = () => undefined;
+      await open();
+      await submit();
+      await act(async () => { page.pickDate?.('2026-12-20'); });
+      await reply(true);
+      expect([page.rpcs, page.toasts]).toEqual([[], []]);
+    });
+
+    it('comes after the answer about counts typed last time (CLS-R76)', async () => {
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '50'));
+      unmount?.();
+      await open();
+      await submit();
+      expect([page.asked, page.toasts]).toEqual([[], [[messages.closingStock.keptCounts.answerFirst, 'error']]]);
+      act(() => page.buttons[messages.closingStock.keptCounts.discard]?.());
+      await submit();
+      expect(page.asked).toHaveLength(1);
+      await reply(false);
+      // Typed after the question, and lost again: kept as ever.
+      act(() => gallery().onClosingStockChange('cola', '49'));
+      expect(kept()).toHaveLength(1);
+    });
+  });
+
+  describe('products that could not be drawn (CLS-R78)', () => {
+    const { submit, saveDraft } = messages.closingStock;
+    const choose = (view: string) => act(() => (page.views as { onChange: (value: string) => void }).onChange(view));
+    /** Whether Save, in both its places, and Save draft are off as the page stands. */
+    const off = async () => { page.off = {}; await redraw?.(); return [page.off[submit], page.off[saveDraft]]; };
+    const disabled = [[true, true], [true]];
+    const enabled = [[false, false], [false]];
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('cannot be saved with nothing typed, until they are on screen again', async () => {
+      await open();
+      expect(await off()).toEqual(enabled);
+      page.broken = 'table';
+      choose('table');
+      expect(await off()).toEqual(disabled);
+      // The same view picked again tries nothing.
+      choose('table');
+      expect(await off()).toEqual(disabled);
+      choose('cards');
+      expect(await off()).toEqual(enabled);
+      choose('table');
+      expect(await off()).toEqual(disabled);
+      choose('cards');
+      page.broken = null;
+      choose('table');
+      expect(page.steppers['Closing Stock · Coca-Cola']).toBeDefined();
+      expect(await off()).toEqual(enabled);
+    });
+
+    it('are judged by the day on screen: another day that fails is off too, one that works is not', async () => {
+      await open();
+      page.broken = 'table';
+      choose('table');
+      await act(async () => { page.pickDate?.('2026-12-20'); });
+      expect(page.reported).toHaveLength(2);
+      expect(await off()).toEqual(disabled);
+      page.broken = null;
+      await act(async () => { page.pickDate?.('2026-12-21'); });
+      expect(await off()).toEqual(enabled);
+    });
+
+    it('fail when the page opens in the table', async () => {
+      page.stored['closing-stock:view'] = 'table';
+      page.broken = 'table';
+      await open();
+      expect(await off()).toEqual(disabled);
+    });
+
+    it('can be saved with a count on the sheet: typed, put back, or from a draft', async () => {
+      await open();
+      act(() => gallery().onClosingStockChange('cola', '40'));
+      page.broken = 'table';
+      choose('table');
+      expect(await off()).toEqual(enabled);
+
+      unmount?.();
+      await open();
+      choose('table');
+      expect(await off()).toEqual(disabled);
+      act(() => page.buttons[messages.closingStock.keptCounts.restore]?.());
+      expect(await off()).toEqual(enabled);
+      act(() => page.buttons[saveDraft]?.());
+      expect(page.leaveGuards.at(-1)).toBe(false);
+      expect(await off()).toEqual(enabled);
     });
   });
 
