@@ -167,7 +167,7 @@ function terminalDecision(query: Record<string, unknown>): TerminalDecision | nu
 /**
  * What an update means to the payments bot, or null for everything it
  * ignores: private messages, people's own messages (an anonymous admin's, but
- * for `/payments`, and a channel's too, which Telegram sends in a bot's name),
+ * for `/payments` and a `terminal` photo, and a channel's too, which Telegram sends in a bot's name),
  * photos without the `terminal` caption, payments a person forwarded, other
  * bots' buttons, Telegram's notices.
  */
@@ -218,8 +218,8 @@ export function parsePaymentsBotUpdate(update: unknown): PaymentsBotUpdate | nul
   if (Array.isArray(message.photo)) {
     const caption = typeof message.caption === 'string' ? TERMINAL_CAPTION.exec(plainCommand(message.caption)) : null;
     const [messageId, fileId] = [positiveId(message.message_id), largestPhoto(message.photo)];
-    // Only the person who sent it can approve it, besides the administrators, so it has to have a sender.
-    if (!caption || anonymous || messageId === null || fileId === null) return null;
+    // An anonymous administrator's photo carries Telegram's own sender for the group (`from`), which nobody presses as: only an administrator approves it.
+    if (!caption || messageId === null || fileId === null) return null;
     return {
       kind: 'terminalPhoto', chatId, messageId, telegramUserId: senderId, botName: (caption[1] ?? caption[2])?.toLowerCase() ?? null, fileId, words: commandWords(caption[3]),
     };

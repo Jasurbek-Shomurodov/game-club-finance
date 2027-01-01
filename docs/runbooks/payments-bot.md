@@ -145,7 +145,8 @@ caption `/terminal 31.12.2026`, the business date it belongs to. Also read:
 `/terminal@hoggish_hisobchi_bot 31.12.2026`, `@hoggish_hisobchi_bot terminal 31.12.2026`, and
 `вчера` or `сегодня` for the date. Without a date it is the club's current business date; a
 date in the future or more than 35 days back gets a short help and nothing is read. It has to
-be a photo, not a file, forwarded or edited, and not from an anonymous administrator. Of an
+be a photo, not a file, forwarded or edited. An anonymous administrator's photo (sent in the
+group's name) is read too, and only an administrator can approve it. Of an
 album only the photo with the caption is read. Any other photo is ignored.
 
 The bot replies to the photo within about 25 seconds:

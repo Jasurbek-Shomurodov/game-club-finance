@@ -81,7 +81,10 @@ describe('parsePaymentsBotUpdate', () => {
     expect(photo('/terminal', { via_bot: bot })).toBeNull();
     expect(photo('/terminal', { chat: { id: 42, type: 'private' } })).toBeNull();
     expect(photo('/terminal', { photo: [] })).toBeNull();
-    expect(photo('/terminal', { from: { id: 1_087_968_824, is_bot: true, first_name: 'Group' }, sender_chat: group })).toBeNull();
+    // Sent in the group's own name by an anonymous administrator: read, with Telegram's sender for the group, so only an administrator can approve it.
+    const unnamed = { from: { id: 1_087_968_824, is_bot: true, first_name: 'Group' }, sender_chat: group };
+    expect(photo('/terminal 31.12.2026', unnamed)).toMatchObject({ kind: 'terminalPhoto', telegramUserId: 1_087_968_824, words: '31.12.2026' });
+    expect(photo('/terminal', { ...unnamed, sender_chat: { id: -100_9, type: 'channel' } })).toBeNull();
     expect(parse({ from: person, photo: PHOTO, caption: '/terminal', edit_date: 9 }, 'edited_message')).toBeNull();
     expect(parse({ from: person, text: '/terminal 31.12.2026' })).toBeNull();
     // A bot's photo is a service's message as before.
