@@ -119,7 +119,7 @@ import {
   type KeptCountsEntry,
   type ListableStorage,
 } from '@/lib/closingStockKept';
-import { applyStockWriteOff, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, saveStockAdjustment, shouldNotifyStockAdjustment, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry, type StockWriteOffInput } from '@/lib/stockWriteOffs';
+import { applyStockWriteOff, countTakesNoSales, notifyStockWriteOff, readSavedStockAdjustment, rowStockAdjustment, saveStockAdjustment, shouldNotifyStockAdjustment, StockWriteOffError, writeOffKindVariant, type StockWriteOffEntry, type StockWriteOffInput } from '@/lib/stockWriteOffs';
 import { WriteOffDetailsModal } from '@/components/stock-adjustments/WriteOffDetailsModal';
 import { ProductAlsoNamed } from '@/components/bar/ProductAlsoNamed';
 import { ProductSearchBox } from '@/components/bar/ProductSearchBox';
@@ -323,6 +323,8 @@ export default function ClosingStockPage() {
   const submitting = useRef(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
   const [writeOffOpen, setWriteOffOpen] = useState(false);
+  // Off once the database turned out to be older than 274: the dialog then works as it did before it.
+  const [countsSales, setCountsSales] = useState(true);
   /** Something was saved since a dialog that saves was opened: its failure must not ask to enter it again. */
   const savedSinceOpened = useRef(false);
   /** The opened product's picture was sent: from then on the upload says how it went, also when the window fails before it is done. */
@@ -879,11 +881,11 @@ export default function ClosingStockPage() {
    * Asks before a day with nothing sold is recorded (CLS-R77). True only for an answer about the sheet still on screen:
    * another day, club or reload since then has other counts.
    */
-  async function confirmZeroDay(): Promise<boolean> {
+  async function confirmZeroDay(words: 'zeroDay' | 'zeroOthers'): Promise<boolean> {
     const confirmed = await answerToQuestion(() => confirm({
-      title: t('zeroDay.title'),
-      description: t('zeroDay.body', { date: formatDateOnly(date, locale) }),
-      confirmLabel: t('zeroDay.confirm'),
+      title: t(`${words}.title`),
+      description: t(`${words}.body`, { date: formatDateOnly(date, locale) }),
+      confirmLabel: t(`${words}.confirm`),
       tone: 'primary',
     }));
     return confirmed && shownSheet.current.rows === rows && !shownSheet.current.loading;
@@ -932,9 +934,10 @@ export default function ClosingStockPage() {
       return { ok: false, message: validationMessage(validationError) };
     }
 
-    // A write-off or a shelf count saves one product's row before the day's sales are entered: the others still get their first count here.
-    const firstCounts = nextRows.some((row) => !dayQuery.data.savedFingerprints.has(row.product.id));
-    if (asksZeroDay && firstCounts && hasNoSales(sheet) && !(await confirmZeroDay())) {
+    // A write-off or a shelf count, which can bring that product's sales, saves one row before the day's sales are entered: the others
+    // still get their first count here, so what is sent counts, and the sales already saved only change the words. An ingredient is never sold.
+    const firstCounts = nextRows.some((row) => !isIngredientRow(row) && !dayQuery.data.savedFingerprints.has(row.product.id));
+    if (asksZeroDay && firstCounts && hasNoSales(nextRows) && !(await confirmZeroDay(hasNoSales(sheet) ? 'zeroDay' : 'zeroOthers'))) {
       return { ok: false, message: null, cancelled: true };
     }
 
@@ -1117,10 +1120,14 @@ export default function ClosingStockPage() {
       if (isReadOnly) return t('readOnlyBody');
       if (!selectedClubId || isReadOnlyClosingStockProduct(row.product)) return tc('error');
       // Only this product: the database applies the count or write-off to its
-      // saved row (migrations 188 and 269), so sales saved elsewhere since the sheet
+      // saved row (migrations 188, 269 and 274), so sales saved elsewhere since the sheet
       // loaded are kept and the other products are not re-sent.
       const sheet = wholeDay ? buildClosingStockUpserts({ date, rows, createdBy: null }).upserts : undefined;
       const { error: err } = await saveStockAdjustment(createClient(), selectedClubId, date, writeOff, sheet);
+      if (countTakesNoSales(err, writeOff)) {
+        setCountsSales(false);
+        return t('countTodayUnsaved');
+      }
       if (err) {
         switch (classifyStockWriteError(err)) {
           case 'writeOffExceedsStock':
@@ -1295,6 +1302,7 @@ export default function ClosingStockPage() {
               rows={writeOffRows}
               canChangeRecorded={isOwner}
               showCost={isOwner}
+              countsSales={countsSales}
               saving={saving}
               onClose={() => setWriteOffOpen(false)}
               onSave={handleWriteOffSave}

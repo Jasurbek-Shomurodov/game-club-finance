@@ -7,12 +7,12 @@ import type { ClosingStockRowData } from '@/lib/closingStock';
 import type { Product } from '@/types';
 
 /** The write-off dialog read by the props it gives its parts: what was counted goes in, never a difference (WO-R45). */
-interface StepperView { label: string; value: string; max: number | null; disabled: boolean; onChange: (value: string) => void; onStep: (delta: 1 | -1) => void }
+interface StepperView { label: string; value: string; min?: number; max: number | null; invalid?: boolean; disabled: boolean; onChange: (value: string) => void; onStep: (delta: 1 | -1) => void }
 interface ModeView { value: string; disabled: boolean; options: { value: string; label: string }[]; onChange: (value: string) => void }
 interface SaveView { children: string; disabled: boolean }
 const seen = vi.hoisted(() => ({
-  note: null as unknown, choose: null as unknown, stepper: null as unknown, mode: null as unknown, save: null as unknown, footer: null as unknown,
-  error: undefined as unknown, alerts: [] as unknown[], remove: [] as unknown[],
+  note: null as unknown, choose: null as unknown, stepper: null as unknown, sales: null as unknown, mode: null as unknown, save: null as unknown, footer: null as unknown,
+  hints: [] as unknown[], error: undefined as unknown, alerts: [] as unknown[], remove: [] as unknown[],
   asked: [] as Record<string, string>[], answer: true,
   dayBefore: null as unknown, options: [] as string[], dayReads: [] as unknown[][],
 }));
@@ -21,14 +21,15 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
   return {
     ...await original<typeof import('@/components/PresentationFoundation')>(),
     // Everything a render shows is collected anew each time the dialog draws.
-    Modal: ({ footer, children }: { footer: ReactNode; children: ReactNode }) => { seen.alerts = []; seen.error = undefined; seen.remove = []; return <>{footer}{children}</>; },
-    Field: ({ error, children }: { error?: ReactNode; children: ReactNode }) => { if (error) seen.error = error; return children; },
+    Modal: ({ footer, children }: { footer: ReactNode; children: ReactNode }) => { seen.alerts = []; seen.error = undefined; seen.remove = []; seen.sales = null; seen.hints = []; return <>{footer}{children}</>; },
+    Field: ({ error, hint, children }: { error?: ReactNode; hint?: ReactNode; children: ReactNode }) => { if (error) seen.error = error; else if (hint) seen.hints.push(hint); return children; },
     Select: (props: { onChange: unknown; children: unknown }) => {
       seen.choose = props.onChange;
       seen.options = (props.children as [unknown, { props: { children: unknown[] } }[]])[1].map((option) => option.props.children.join(''));
       return null;
     },
-    Stepper: (props: unknown) => { seen.stepper = props; return null; },
+    // The day's sales have a stepper of their own under the count (WO-R48).
+    Stepper: (props: { label: string }) => { if (props.label.startsWith('Sold today')) seen.sales = props; else seen.stepper = props; return null; },
     SegmentedControl: (props: unknown) => { seen.mode = props; return null; },
     Button: (props: { type?: string }) => { if (props.type === 'submit') seen.save = props; return null; },
     InlineAlert: (props: { children: unknown }) => { seen.alerts.push(props.children); return null; },
@@ -49,7 +50,7 @@ import { StockWriteOffModal } from './StockWriteOffModal';
 const row = (id: string, closing: number, adjustment = 0, reason = '', more: Partial<Product> = {}): ClosingStockRowData => ({
   product: { id, club_id: 'c', name: id, category: null, sale_price: 0, cost_price: 10, current_stock: closing, tracks_inventory: true, low_stock_threshold: null, is_active: true, created_at: '', updated_at: '', ...more },
   previousStock: '9', addedToday: '0', adjustmentQuantity: String(adjustment), adjustmentReason: reason, closingStock: String(closing),
-  // Today's sales of it are entered, unless a test says otherwise (WO-R47).
+  // One is saved as sold today, unless a test says otherwise.
   soldQuantity: '1',
 });
 const ROWS = [
@@ -65,19 +66,22 @@ const onClose = vi.fn();
 let unmount: (() => void) | undefined;
 /** Puts other rows behind the open dialog, as a page's reload does. */
 let reloadRows: (rows: ClosingStockRowData[]) => void = () => undefined;
-function Dialog({ owner, date }: { owner: boolean; date: string }) {
+function Dialog({ owner, date, countsSales }: { owner: boolean; date: string; countsSales: boolean }) {
   const [rows, setRows] = useState(ROWS);
   useEffect(() => { reloadRows = setRows; }, []);
   return (
-      <StockWriteOffModal open clubId="club-1" date={date} today="2027-01-01" rows={rows} saving={false} canChangeRecorded={owner} showCost={owner} onClose={onClose} onSave={onSave} />
+      <StockWriteOffModal open clubId="club-1" date={date} today="2027-01-01" rows={rows} saving={false} canChangeRecorded={owner} showCost={owner} countsSales={countsSales} onClose={onClose} onSave={onSave} />
   );
 }
-async function open({ owner = true, date = '2027-01-01' } = {}) {
+async function open({ owner = true, date = '2027-01-01', countsSales = true } = {}) {
   unmount = await mountFake(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent"><Dialog owner={owner} date={date} /></NextIntlClientProvider>,
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="Asia/Tashkent"><Dialog owner={owner} date={date} countsSales={countsSales} /></NextIntlClientProvider>,
   );
 }
 const stepper = () => seen.stepper as StepperView;
+/** The day's sold number; null where it is not asked for. */
+const sales = () => seen.sales as StepperView | null;
+const sell = (value: string) => act(async () => sales()!.onChange(value));
 const mode = () => seen.mode as ModeView;
 const save = () => seen.save as SaveView;
 const choose = (id: string) => act(async () => (seen.choose as (event: unknown) => void)({ target: { value: id } }));
@@ -104,7 +108,7 @@ beforeEach(() => {
       },
     });
   };
-  Object.assign(seen, { choose: null, stepper: null, mode: null, save: null, error: undefined, alerts: [], remove: [], asked: [], answer: true, dayBefore: null, options: [], dayReads: [] });
+  Object.assign(seen, { choose: null, stepper: null, sales: null, hints: [], mode: null, save: null, error: undefined, alerts: [], remove: [], asked: [], answer: true, dayBefore: null, options: [], dayReads: [] });
   onSave.mockClear();
   onSave.mockResolvedValue(null);
   onClose.mockClear();
@@ -138,7 +142,7 @@ describe('StockWriteOffModal: a count', () => {
     expect(save()).toMatchObject({ children: button, disabled: false });
     await submit();
     expect(seen.asked).toEqual([expect.objectContaining({ title, description: `lays: in the app 9 pcs, you counted ${counted} pcs.`, confirmLabel: button })]);
-    expect(onSave.mock.calls).toEqual([[{ productId: 'lays', ...meaning, note: '', count: { counted: Number(counted), expected: 9 } }]]);
+    expect(onSave.mock.calls).toEqual([[{ productId: 'lays', ...meaning, note: '', count: { counted: Number(counted), expected: 9, sold: { total: 1, shown: 1 } } }]]);
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -198,7 +202,7 @@ describe('StockWriteOffModal: a count', () => {
     expect(save()).toMatchObject({ children: `Record ${found}`, disabled: false });
     await submit();
     expect(seen.asked[0].description).toBe(`${id}: in the app ${shown} pcs, you counted ${counted} pcs. ${total}`);
-    expect(onSave.mock.calls).toEqual([[expect.objectContaining({ productId: id, ...stored, count: { counted: Number(counted), expected: shown } })]]);
+    expect(onSave.mock.calls).toEqual([[expect.objectContaining({ productId: id, ...stored, count: { counted: Number(counted), expected: shown, sold: { total: 1, shown: 1 } } })]]);
   });
 
   it.each([
@@ -248,7 +252,7 @@ describe('StockWriteOffModal: a count', () => {
     expect(save()).toMatchObject({ children: 'Save the note', disabled: false });
     await submit();
     expect(seen.asked).toEqual([]);
-    expect(onSave.mock.calls).toEqual([[{ productId: 'short', kind: 'shortage', quantity: 2, note: 'two torn packs', count: { counted: 7, expected: 7 } }]]);
+    expect(onSave.mock.calls).toEqual([[{ productId: 'short', kind: 'shortage', quantity: 2, note: 'two torn packs', count: { counted: 7, expected: 7, sold: { total: 1, shown: 1 } } }]]);
   });
 
   it('has no note to save where nothing is recorded, nor before a count is entered', async () => {
@@ -304,12 +308,155 @@ describe('StockWriteOffModal: expired or spoiled', () => {
   });
 });
 
-describe('StockWriteOffModal: today\'s sales not entered', () => {
+describe('StockWriteOffModal: what was sold up to the count (WO-R48)', () => {
+  it('asks for it on the open day and works nothing out before both numbers are entered, 0 included', async () => {
+    await open();
+    expect(sales()).toBeNull();
+    await choose('unsold');
+    expect(sales()).toMatchObject({ label: 'Sold today so far (pcs)', value: '', min: 0, disabled: false });
+    expect(seen.hints).toContain('Everything sold today up to this count, 0 if nothing. Free units are not included.');
+    // The field takes the place of the warning.
+    expect(text()).toBe('');
+    await type('7');
+    expect(text()).toBe('');
+    expect(save()).toMatchObject({ children: 'Record the count', disabled: true });
+    await submit();
+    expect(onSave).not.toHaveBeenCalled();
+    await sell('0');
+    expect(text()).toBe('In the app 9, counted 7: 2 missing');
+    await submit();
+    expect(onSave.mock.calls).toEqual([[{ productId: 'unsold', kind: 'shortage', quantity: 2, note: '', count: { counted: 7, expected: 9, sold: { total: 0, shown: 0 } } }]]);
+  });
+
+  it.each([
+    ['7', '2 sold, 7 should be left, counted 7: it matches', 'Record 2 sold', 'Record 2 pcs sold?', { kind: 'correction', quantity: 0 }],
+    ['6', '2 sold, 7 should be left, counted 6: 1 missing', 'Record 2 sold, 1 missing', 'Record 2 pcs sold, 1 pcs missing?', { kind: 'shortage', quantity: 1 }],
+    ['8', '2 sold, 7 should be left, counted 8: 1 extra', 'Record 2 sold, 1 extra', 'Record 2 pcs sold, 1 pcs extra?', { kind: 'correction', quantity: 1 }],
+  ])('with 9 in the app and 2 sold, %s counted says and asks about both, for an admin too', async (counted, line, button, title, meaning) => {
+    await open({ owner: false });
+    await choose('unsold');
+    await type(counted);
+    await sell('2');
+    expect(text()).toBe(line);
+    expect(save()).toMatchObject({ children: button, disabled: false });
+    await submit();
+    expect(seen.asked).toEqual([expect.objectContaining({
+      title, confirmLabel: button, description: `unsold: in the app 9 pcs, 2 pcs sold and not entered yet, you counted ${counted} pcs.`,
+    })]);
+    expect(onSave.mock.calls).toEqual([[{ productId: 'unsold', ...meaning, note: '', count: { counted: Number(counted), expected: 9, sold: { total: 2, shown: 0 } } }]]);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('saves nothing when the question about the sales is declined', async () => {
+    await open();
+    await choose('unsold');
+    await type('7');
+    await sell('2');
+    seen.answer = false;
+    await submit();
+    expect(seen.asked).toHaveLength(1);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('starts from the saved number, adds to it, and never goes below it', async () => {
+    await open();
+    await choose('lays');
+    expect(sales()).toMatchObject({ value: '1', min: 1 });
+    expect(seen.hints).toContain('Saved already: 1 pcs. Enter the whole day\'s number up to this count. Free units are not included.');
+    await type('6');
+    await act(async () => sales()!.onStep(1));
+    await act(async () => sales()!.onStep(1));
+    expect(sales()!.value).toBe('3');
+    expect(text()).toBe('2 more sold, 7 should be left, counted 6: 1 missing');
+    await submit();
+    expect(seen.asked[0].description).toBe('lays: in the app 9 pcs, 2 pcs sold and not entered yet, you counted 6 pcs. Sold today in total: 3 pcs.');
+    expect(onSave.mock.calls).toEqual([[expect.objectContaining({ kind: 'shortage', quantity: 1, count: { counted: 6, expected: 9, sold: { total: 3, shown: 1 } } })]]);
+    await sell('0');
+    expect(sales()!.invalid).toBe(true);
+    expect(seen.error).toBe('1 pcs are already saved as sold today. If that is too many, correct it on Closing Stock first.');
+    expect(save().disabled).toBe(true);
+    await sell('');
+    expect(save().disabled).toBe(true);
+  });
+
+  it('says what to check when more was sold than the app had, and still saves it', async () => {
+    await open();
+    await choose('unsold');
+    await type('2');
+    await sell('12');
+    expect(text()).toBe('12 sold, but the app had only 9; counted 2: 5 extra. If a delivery is not entered yet, enter it first, or these units will be added twice.');
+    expect(save()).toMatchObject({ children: 'Record 12 sold, 5 extra', disabled: false });
+    await submit();
+    expect(seen.asked[0].description).toBe('unsold: in the app 9 pcs, 12 pcs sold and not entered yet, you counted 2 pcs. If a delivery is not entered yet, enter it first, or these units will be added twice.');
+    expect(onSave.mock.calls).toEqual([[expect.objectContaining({ kind: 'correction', quantity: 5, count: { counted: 2, expected: 9, sold: { total: 12, shown: 0 } } })]]);
+  });
+
+  it('joins what is recorded: sales that explain the count leave it, and an admin may save them', async () => {
+    await open({ owner: false });
+    await choose('short');
+    await type('5');
+    await sell('3');
+    expect(text()).toContain('2 more sold, 5 should be left, counted 5: it matches');
+    await submit();
+    expect(seen.asked[0].description).not.toContain('Recorded for the day');
+    expect(onSave.mock.calls).toEqual([[{ productId: 'short', kind: 'shortage', quantity: 2, note: 'seen', count: { counted: 5, expected: 7, sold: { total: 3, shown: 1 } } }]]);
+    // 1 extra would take from the 2 missing: the owner's to do.
+    await type('6');
+    expect(seen.error).toContain('You can only add to that record');
+    expect(save().disabled).toBe(true);
+    await type('4');
+    await submit();
+    expect(seen.asked[1].description).toContain('Recorded for the day in total: 3 pcs missing.');
+  });
+
+  it('says that a note has no place with sales alone', async () => {
+    await open();
+    await choose('unsold');
+    await type('7');
+    await sell('2');
+    const dropped = 'Nothing is missing or extra, so the note will not be saved.';
+    expect(seen.hints).not.toContain(dropped);
+    await write('two for the staff');
+    expect(seen.hints).toContain(dropped);
+    await type('6');
+    expect(seen.hints).not.toContain(dropped);
+  });
+
+  it('shows the new saved number after a reload unless another was typed, and forgets it with the product', async () => {
+    await open();
+    await choose('lays');
+    await type('6');
+    await act(async () => reloadRows([{ ...row('lays', 7), soldQuantity: '3' }, { ...row('unsold', 9), soldQuantity: '0' }]));
+    expect(sales()).toMatchObject({ value: '3', min: 3 });
+    expect(text()).toBe('In the app 7, counted 6: 1 missing');
+    await sell('4');
+    await act(async () => reloadRows([{ ...row('lays', 6), soldQuantity: '4' }, { ...row('unsold', 9), soldQuantity: '0' }]));
+    // What was typed is the whole day's number, so what was saved meanwhile is in it.
+    expect(text()).toBe('In the app 6, counted 6: it matches, nothing to record');
+    await choose('unsold');
+    expect(sales()!.value).toBe('');
+  });
+
+  it('asks nothing about sales for expired units or a row that takes no count', async () => {
+    await open();
+    await choose('odd');
+    expect(sales()).toBeNull();
+    await choose('unsold');
+    await sell('2');
+    await switchTo('expired');
+    expect(sales()).toBeNull();
+    await switchTo('count');
+    expect(sales()!.value).toBe('');
+  });
+});
+
+describe('StockWriteOffModal: today\'s sales not entered, where a count cannot take them (an ingredient, a database before 274)', () => {
   const warning = 'Sales made today but not entered yet will look like missing units. Save today\'s sales first.';
 
   it('says so for a product with no sales saved today, and again in the question of a shortage only', async () => {
-    await open();
+    await open({ countsSales: false });
     await choose('unsold');
+    expect(sales()).toBeNull();
     expect(text()).toBe(warning);
     await type('11');
     await submit();
@@ -319,12 +466,24 @@ describe('StockWriteOffModal: today\'s sales not entered', () => {
       'unsold: in the app 9 pcs, you counted 11 pcs.',
       `unsold: in the app 9 pcs, you counted 6 pcs. ${warning}`,
     ]);
+    expect(onSave.mock.calls.map(([input]) => (input as { count: unknown }).count)).toEqual([{ counted: 11, expected: 9 }, { counted: 6, expected: 9 }]);
     await switchTo('expired');
     expect(text()).toBe('');
   });
 
-  it('is quiet once the product has sales saved today, used by tech cards for an ingredient, and on a past day', async () => {
+  it('says so for an ingredient no tech card used today, whose sales are never asked for', async () => {
     await open();
+    await act(async () => reloadRows([{ ...row('milk', 800, 0, '', { is_ingredient: true, unit: 'ml' }), soldQuantity: '0', recipeUsed: 0 }]));
+    await choose('milk');
+    expect(sales()).toBeNull();
+    expect(text()).toBe(warning);
+    await type('700');
+    await submit();
+    expect(onSave.mock.calls).toEqual([[expect.objectContaining({ count: { counted: 700, expected: 800 } })]]);
+  });
+
+  it('is quiet once the product has sales saved today, used by tech cards for an ingredient, and on a past day', async () => {
+    await open({ countsSales: false });
     for (const id of ['lays', 'sugar']) {
       await choose(id);
       expect(text()).not.toContain(warning);
@@ -332,6 +491,7 @@ describe('StockWriteOffModal: today\'s sales not entered', () => {
     unmount?.();
     await open({ date: '2026-12-31' });
     await choose('unsold');
+    expect(sales()).toBeNull();
     await type('6');
     await submit();
     expect(text()).not.toContain(warning);
@@ -340,7 +500,7 @@ describe('StockWriteOffModal: today\'s sales not entered', () => {
 
   it('shares one alert with the day before', async () => {
     seen.dayBefore = { date: '2026-12-31', counted: 1, hasEarlier: true };
-    await open();
+    await open({ countsSales: false });
     await choose('unsold');
     expect(seen.alerts.filter(Boolean)).toEqual([expect.stringMatching(/^Sales of 31.* off this count too\. Sales made today .* first\.$/)]);
   });

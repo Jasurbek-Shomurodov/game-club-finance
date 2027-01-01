@@ -35,6 +35,7 @@ import {
 } from '@/lib/closingStock';
 import {
   applyStockWriteOff,
+  countTakesNoSales,
   notifyStockWriteOff,
   readSavedStockAdjustment,
   rowStockAdjustment,
@@ -86,6 +87,8 @@ export default function WriteOffsPage() {
   const [open, setOpen] = useState(false);
   const [viewed, setViewed] = useState<RecordedWriteOff | null>(null);
   const [saving, setSaving] = useState(false);
+  // Off once the database turned out to be older than 274: the dialog then works as it did before it.
+  const [countsSales, setCountsSales] = useState(true);
   const { showToast, toastElement } = useToast();
   const businessMonth = today.slice(0, 7);
   const [month, setMonth] = useBusinessPeriod(businessMonth, selectedClubId);
@@ -140,7 +143,7 @@ export default function WriteOffsPage() {
   }
 
   // Records only this product's count or write-off for the day. The database applies
-  // it to the saved count (migrations 188 and 269), so sales saved on another device
+  // it to the saved count (migrations 188, 269 and 274), so sales saved on another device
   // since this page loaded are kept; the other products are left as they are.
   async function handleSave(input: StockWriteOffInput): Promise<string | null> {
     const row = rows.find((candidate) => candidate.product.id === input.productId);
@@ -166,6 +169,10 @@ export default function WriteOffsPage() {
       const willNotify = shouldNotifyStockAdjustment(rowStockAdjustment(row), input);
       const before = willNotify ? await readSavedStockAdjustment(supabase, selectedClubId, today, input.productId) : null;
       const { error } = await saveStockAdjustment(supabase, selectedClubId, today, input);
+      if (countTakesNoSales(error, input)) {
+        setCountsSales(false);
+        return tcs('countTodayUnsaved');
+      }
       if (error) {
         // A refused write-off may mean the day changed elsewhere: show the saved count.
         void query.reload({ silent: true });
@@ -323,6 +330,7 @@ export default function WriteOffsPage() {
           saving={saving}
           canChangeRecorded={isOwner}
           showCost={isOwner}
+          countsSales={countsSales}
           onClose={() => setOpen(false)}
           onSave={handleSave}
         />

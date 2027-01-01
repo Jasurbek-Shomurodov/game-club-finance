@@ -1191,6 +1191,26 @@
     "countStockChanged": "The stock of {product} changed while you were counting, so nothing was saved. The new numbers are loaded: check the count and save again.",
     "countDayBeforeUnsaved": "Sales of {date} are not saved yet. If they are saved later, they will be taken off this count too.",
     "countTodayUnsaved": "Sales made today but not entered yet will look like missing units. Save today's sales first.",
+    "countSoldToday": "Sold today so far ({unit})",
+    "countSoldHint": "Everything sold today up to this count, 0 if nothing. Free units are not included.",
+    "countSoldSavedHint": "Saved already: {count} {unit}. Enter the whole day's number up to this count. Free units are not included.",
+    "countSoldBelowSaved": "{count} {unit} are already saved as sold today. If that is too many, correct it on Closing Stock first.",
+    "countSoldDecrease": "One fewer sold",
+    "countSoldIncrease": "One more sold",
+    "countSoldMatches": "{saved, plural, =0 {{sold} sold} other {{sold} more sold}}, {left} should be left, counted {counted}: it matches",
+    "countSoldMissing": "{saved, plural, =0 {{sold} sold} other {{sold} more sold}}, {left} should be left, counted {counted}: {quantity} missing",
+    "countSoldExtra": "{saved, plural, =0 {{sold} sold} other {{sold} more sold}}, {left} should be left, counted {counted}: {quantity} extra",
+    "countSoldOver": "{saved, plural, =0 {{sold} sold} other {{sold} more sold}}, but the app had only {expected}; counted {counted}: {quantity} extra.",
+    "countCheckDelivery": "If a delivery is not entered yet, enter it first, or these units will be added twice.",
+    "countSaveSold": "Record {sold} sold",
+    "countSaveSoldMissing": "Record {sold} sold, {quantity} missing",
+    "countSaveSoldExtra": "Record {sold} sold, {quantity} extra",
+    "countConfirmSold": "Record {sold} {unit} sold?",
+    "countConfirmSoldMissing": "Record {sold} {unit} sold, {quantity} {unit} missing?",
+    "countConfirmSoldExtra": "Record {sold} {unit} sold, {quantity} {unit} extra?",
+    "countConfirmSoldBody": "{product}: in the app {expected} {unit}, {sold} {unit} sold and not entered yet, you counted {counted} {unit}.",
+    "countConfirmSoldTotal": "Sold today in total: {count} {unit}.",
+    "countNoteNotKept": "Nothing is missing or extra, so the note will not be saved.",
     "countSaveNote": "Save the note",
     "countDayChanged": "The numbers of this day changed after it was opened, so nothing was saved. The new numbers are loaded: check the count and save again.",
     "writeOffKinds": {
@@ -1224,6 +1244,11 @@
     "zeroDay": {
       "title": "Save a day with no sales?",
       "body": "No sold or free units are entered for {date}. If something was sold, press Cancel and enter the counts first.",
+      "confirm": "Save anyway"
+    },
+    "zeroOthers": {
+      "title": "Save the other products with no sales?",
+      "body": "Some sales of {date} are saved already, but none are entered for the other products. If something else was sold, press Cancel and enter the counts first.",
       "confirm": "Save anyway"
     },
     "keptCounts": {

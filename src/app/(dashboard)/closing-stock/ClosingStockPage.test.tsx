@@ -146,7 +146,7 @@ vi.mock('@/components/PresentationFoundation', async (original) => {
     useConfirm: () => ({
       confirm: async ({ title, description }: { title: string; description?: string }) => {
         page.asked.push([title, description]);
-        return title === messages.closingStock.zeroDay.title ? new Promise<boolean>((resolve) => { page.answer = resolve; }) : page.discards;
+        return title === messages.closingStock.zeroDay.title || title === messages.closingStock.zeroOthers.title ? new Promise<boolean>((resolve) => { page.answer = resolve; }) : page.discards;
       },
       confirmDialog: null, confirming: false, cancelConfirm: page.cancelConfirm,
     }),
@@ -281,7 +281,7 @@ describe('ClosingStockPage: a product opened from its card', () => {
   });
 
   describe('a count from the write-off dialog (CLS-R37)', () => {
-    const dialog = () => page.writeOff as { rows: ClosingStockRowData[]; date: string; today: string; clubId: string; onSave: (input: StockWriteOffInput) => Promise<string | null> };
+    const dialog = () => page.writeOff as { rows: ClosingStockRowData[]; date: string; today: string; clubId: string; countsSales: boolean; onSave: (input: StockWriteOffInput) => Promise<string | null> };
     const counted: StockWriteOffInput = { productId: 'cola', kind: 'correction', quantity: 2, note: '', count: { counted: 67, expected: 65 } };
     const record = async (input = counted) => {
       let said: string | null = null;
@@ -315,6 +315,23 @@ describe('ClosingStockPage: a product opened from its card', () => {
       expect(page.loads).toBe(3);
       page.saveError = { code: '23514', message: 'charged', hint: 'shortage_charged' };
       expect(await record()).toBe(messages.closingStock.errorShortageCharged);
+    });
+
+    it('goes with the day\'s sales in one save, and the dialog stops asking for them on a database that cannot take them (WO-R48)', async () => {
+      const withSales: StockWriteOffInput = { productId: 'cola', kind: 'correction', quantity: 0, note: '', count: { counted: 60, expected: 65, sold: { total: 5, shown: 0 } } };
+      await open();
+      expect(dialog().countsSales).toBe(true);
+      expect(await record(withSales)).toBeNull();
+      expect(page.rpcs).toEqual(['record_stock_count_with_sales']);
+      expect(page.saved).toEqual([{ p_club_id: 'club-1', p_date: dialog().date, p_product_id: 'cola', p_counted: 60, p_expected: 65, p_sold: 5, p_sold_shown: 0, p_note: null }]);
+      expect(page.toasts).toEqual([['Count saved: 60 pcs in stock']]);
+      // Before migration 274: nothing is saved, and the old warning takes the field's place.
+      page.rpcs = [];
+      page.saveError = { code: 'PGRST202', message: 'Could not find the function public.record_stock_count_with_sales' };
+      expect(await record(withSales)).toBe(messages.closingStock.countTodayUnsaved);
+      expect(page.rpcs).toEqual(['record_stock_count_with_sales']);
+      expect(dialog().countsSales).toBe(false);
+      expect(page.toasts).toHaveLength(1);
     });
 
     it('of a past day with nothing saved goes with the whole sheet, for the database to check', async () => {
@@ -604,6 +621,27 @@ describe('ClosingStockPage: a product opened from its card', () => {
       act(() => gallery().onClosingStockChange('water', '9'));
       await submit();
       expect([page.asked.length, page.rpcs]).toEqual([1, ['save_closing_stock_counts']]);
+    });
+
+    it('does not ask when only an ingredient has no count yet', async () => {
+      const item = (id: string, more = {}) => ({ id, club_id: 'club-1', name: id, category: null, sale_price: 12_000, cost_price: 7_500, current_stock: 10, tracks_inventory: true, low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '', ...more });
+      page.day = { ...savedDay, products: [item('cola'), item('sugar', { is_ingredient: true, unit: 'g', sale_price: 0 })], previousClosings: { cola: 65, sugar: 10 } };
+      await open();
+      await submit();
+      expect([page.asked, page.rpcs]).toEqual([[], ['save_closing_stock_counts']]);
+    });
+
+    it('asks about the other products once a shelf count saved some of the day\'s sales (WO-R48)', async () => {
+      const item = (id: string) => ({ id, club_id: 'club-1', name: id, category: null, sale_price: 12_000, cost_price: 7_500, current_stock: 10, tracks_inventory: true, low_stock_threshold: null, sort_order: null, is_active: true, is_deleted: false, created_at: '', updated_at: '' });
+      page.day = { ...savedDay, products: [item('cola'), item('water')], previousClosings: { cola: 65, water: 10 } };
+      await open();
+      await submit();
+      const others = messages.closingStock.zeroOthers;
+      expect([page.asked.map(([title]) => title), page.rpcs]).toEqual([[others.title], []]);
+      await reply(true);
+      // Only what has no count yet is saved; the counted product stays as it was.
+      expect(page.saved.map((call) => call.p_counts.map((row) => row.product_id))).toEqual([['water']]);
+      expect(page.asked).toHaveLength(1);
     });
 
     it('does not ask for a write-off that saves the whole day, nor for Bulk Update', async () => {

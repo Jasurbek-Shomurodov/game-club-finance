@@ -528,14 +528,19 @@ test('STOCK-008 a write-off removes units from closing stock without a sale, kee
   });
   expect(later.status).toBe(200);
   const rpcs = [];
-  page.on('request', request => { if (request.method() === 'POST' && /\/rest\/v1\/rpc\/(record_stock_write_off|record_stock_count|save_closing_stock_counts)$/.test(request.url())) rpcs.push(request.url().split('/').pop()); });
+  page.on('request', request => { if (request.method() === 'POST' && /\/rest\/v1\/rpc\/(record_stock_write_off|record_stock_count|record_stock_count_with_sales|save_closing_stock_counts)$/.test(request.url())) rpcs.push(request.url().split('/').pop()); });
   await page.getByRole('button', { name: 'Write-off' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.locator('#write-off-product').selectOption(products.cola.id);
   // The dialog asks what was counted; only expired units are entered as a number taken off.
   await expect(dialog.getByRole('textbox', { name: 'How many are there now (pcs)' })).toHaveValue('');
   await expect(dialog.getByRole('radio')).toHaveText(['Counted stock', 'Expired or spoiled']);
+  // A count goes with the day's sales, filled in with the saved ones; units thrown away do not.
+  const soldToday = dialog.getByRole('textbox', { name: 'Sold today so far (pcs)' });
+  // 12 or 15: the sheet may have been read before the later save or after it.
+  await expect(soldToday).toHaveValue(/^1[25]$/);
   await dialog.getByRole('radio', { name: 'Expired or spoiled' }).click();
+  await expect(soldToday).toHaveCount(0);
   await dialog.getByRole('textbox', { name: 'Quantity (pcs)' }).fill('3');
   await dialog.locator('#write-off-note').fill('E2E sour');
   await dialog.getByRole('button', { name: 'Write off' }).click();
@@ -555,6 +560,65 @@ test('STOCK-008 a write-off removes units from closing stock without a sale, kee
   const text = await pageText(page);
   expect(text).toContain(uzs(3 * products.cola.cost_price));
   expect(text).toContain('E2E sour');
+});
+
+test('STOCK-026 a shelf count takes the sales not entered yet with it, so they come off stock once', async ({ page }) => {
+  // The fixture counted 18 snickers with 12 sold. 5 more are sold and not entered; 13 stand on the shelf.
+  await page.goto('/write-offs');
+  await page.getByRole('button', { name: 'Write off bar stock' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Write off bar stock' });
+  await dialog.locator('#write-off-product').selectOption(products.snickers.id);
+  await dialog.getByRole('textbox', { name: 'How many are there now (pcs)' }).fill('13');
+  const soldToday = dialog.getByRole('textbox', { name: 'Sold today so far (pcs)' });
+  await expect(soldToday).toHaveValue('12');
+  await expect(dialog).toContainText('In the app 18, counted 13: 5 missing');
+  // Fewer than what is saved is corrected on Closing Stock, not here.
+  await soldToday.fill('11');
+  await expect(dialog).toContainText('12 pcs are already saved as sold today.');
+  await expect(dialog.getByRole('button', { name: 'Record the count' })).toBeDisabled();
+  await soldToday.fill('17');
+  await expect(dialog).toContainText('5 more sold, 13 should be left, counted 13: it matches');
+  const rpcs = [];
+  page.on('request', request => { if (request.method() === 'POST' && /\/rest\/v1\/rpc\/(record_stock|save_closing)/.test(request.url())) rpcs.push(request.url().split('/').pop()); });
+  await dialog.getByRole('button', { name: 'Record 5 sold' }).click();
+  const question = page.getByRole('dialog', { name: 'Record 5 pcs sold?' });
+  await expect(question).toContainText('in the app 18 pcs, 5 pcs sold and not entered yet, you counted 13 pcs. Sold today in total: 17 pcs.');
+  await question.getByRole('button', { name: 'Record 5 sold' }).click();
+  await expect(page.getByText('Count saved: 13 pcs in stock')).toBeVisible();
+  expect(rpcs).toEqual(['record_stock_count_with_sales']);
+
+  const saved = async () => {
+    const [count] = await (await restAs(accounts.owner, 'GET', `daily_stock_counts?select=adjustment_quantity,closing_stock,sold_quantity,bar_income,bar_cost&club_id=eq.${clubs.arcade.id}&product_id=eq.${products.snickers.id}&date=eq.${today}`)).json();
+    const [product] = await (await restAs(accounts.owner, 'GET', `products?select=current_stock&id=eq.${products.snickers.id}`)).json();
+    return Object.fromEntries(Object.entries({ ...count, ...product }).map(([key, value]) => [key, Number(value)]));
+  };
+  // Nothing is missing, and the sale is worth what it is when entered on Closing Stock.
+  expect(await saved()).toEqual({ adjustment_quantity: 0, closing_stock: 13, sold_quantity: 17, bar_income: 17 * products.snickers.sale_price, bar_cost: 17 * products.snickers.cost_price, current_stock: 13 });
+
+  // The evening count finds 10: only the 3 sold since come off.
+  await openTab(page, 'Closing Stock');
+  const evening = page.getByRole('textbox', { name: `Closing Stock · ${products.snickers.name}` });
+  await expect(evening).toHaveValue('13');
+  await evening.fill('10');
+  await page.getByRole('button', { name: 'Save Stock Counts' }).first().click();
+  await expect(page.getByText('Stock counts saved')).toBeVisible();
+  expect(await saved()).toMatchObject({ adjustment_quantity: 0, closing_stock: 10, sold_quantity: 20, current_stock: 10 });
+
+  // Sales saved on another device while the dialog is open: nothing is saved over them, and the new numbers are shown.
+  await openTab(page, 'Write-offs');
+  await page.getByRole('button', { name: 'Write off bar stock' }).click();
+  await dialog.locator('#write-off-product').selectOption(products.snickers.id);
+  await dialog.getByRole('textbox', { name: 'How many are there now (pcs)' }).fill('7');
+  await soldToday.fill('22');
+  const elsewhere = await restAs(accounts.owner, 'POST', 'rpc/save_closing_stock_counts', {
+    p_club_id: clubs.arcade.id, p_date: today, p_counts: [{ product_id: products.snickers.id, closing_stock: 8, sold_quantity: 22, giveaway_quantity: 0 }],
+  });
+  expect(elsewhere.status).toBe(200);
+  await dialog.getByRole('button', { name: 'Record 2 sold, 1 missing' }).click();
+  await page.getByRole('dialog', { name: 'Record 2 pcs sold, 1 pcs missing?' }).getByRole('button', { name: 'Record 2 sold, 1 missing' }).click();
+  await expect(dialog).toContainText(`The stock of ${products.snickers.name} changed while you were counting, so nothing was saved.`);
+  await expect(dialog).toContainText('In the app 8, counted 7: 1 missing');
+  expect(await saved()).toMatchObject({ adjustment_quantity: 0, closing_stock: 8, sold_quantity: 22, current_stock: 8 });
 });
 
 test('DEBT-001 DEBT-002 a debt and a payment on it update the balance through the ledger', async ({ page }) => {
@@ -1249,6 +1313,8 @@ test.describe('as an admin', () => {
     await expect(counted).toHaveValue('');
     await expect(dialog).toContainText('Recorded on this day: 2 pcs missing. The stock in the app already counts it.');
     const shown = expected.colaStock - 2;
+    // The day's saved sales stand in their own field: with nothing new sold, the count says all there is.
+    await expect(dialog.getByRole('textbox', { name: 'Sold today so far (pcs)' })).toHaveValue('12');
     await counted.fill(String(shown));
     await expect(dialog.getByRole('button', { name: 'Nothing to record' })).toBeDisabled();
     // A count that reduces the owner's write-off is refused before it reaches the database.

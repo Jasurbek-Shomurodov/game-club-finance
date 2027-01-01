@@ -1191,6 +1191,26 @@
     "countStockChanged": "Siz sanayotganda {product} qoldigʻi oʻzgardi, shuning uchun hech narsa saqlanmadi. Yangi raqamlar yuklandi: sanoqni tekshirib, qayta saqlang.",
     "countDayBeforeUnsaved": "{date} sotuvlari hali saqlanmagan. Ular keyinroq saqlansa, shu sanoqdan ham ayriladi.",
     "countTodayUnsaved": "Bugun sotilgan, lekin hali kiritilmagan mahsulotlar kamomad boʻlib koʻrinadi. Avval bugungi sotuvlarni saqlang.",
+    "countSoldToday": "Bugun hozirgacha sotilgani ({unit})",
+    "countSoldHint": "Bugun shu sanoqqacha sotilganlarning hammasi; sotilmagan boʻlsa, 0 kiriting. Bepul berilganlari kirmaydi.",
+    "countSoldSavedHint": "Allaqachon saqlangan: {count} {unit}. Kun boshidan shu sanoqqacha jami nechta sotilganini kiriting. Bepul berilganlari kirmaydi.",
+    "countSoldBelowSaved": "Bugun {count} {unit} sotilgani allaqachon saqlangan. Agar bu koʻp boʻlsa, avval “Ombor yopilishi” sahifasida tuzating.",
+    "countSoldDecrease": "Sotilgani bitta kam",
+    "countSoldIncrease": "Sotilgani bitta koʻp",
+    "countSoldMatches": "{saved, plural, =0 {{sold} ta sotildi} other {Yana {sold} ta sotildi}}, {left} ta qolishi kerak, sanaldi {counted}: toʻgʻri keladi",
+    "countSoldMissing": "{saved, plural, =0 {{sold} ta sotildi} other {Yana {sold} ta sotildi}}, {left} ta qolishi kerak, sanaldi {counted}: kamomad {quantity}",
+    "countSoldExtra": "{saved, plural, =0 {{sold} ta sotildi} other {Yana {sold} ta sotildi}}, {left} ta qolishi kerak, sanaldi {counted}: ortiqcha {quantity}",
+    "countSoldOver": "{saved, plural, =0 {{sold} ta sotildi} other {Yana {sold} ta sotildi}}, ilovada esa faqat {expected} ta bor edi; sanaldi {counted}: ortiqcha {quantity}.",
+    "countCheckDelivery": "Agar kelgan mahsulot hali kiritilmagan boʻlsa, avval uni kiriting, aks holda u ikki marta qoʻshiladi.",
+    "countSaveSold": "Sotuvni yozish: {sold}",
+    "countSaveSoldMissing": "Yozish: sotuv {sold}, kamomad {quantity}",
+    "countSaveSoldExtra": "Yozish: sotuv {sold}, ortiqcha {quantity}",
+    "countConfirmSold": "{sold} {unit} sotuv yozilsinmi?",
+    "countConfirmSoldMissing": "{sold} {unit} sotuv va {quantity} {unit} kamomad yozilsinmi?",
+    "countConfirmSoldExtra": "{sold} {unit} sotuv va {quantity} {unit} ortiqcha yozilsinmi?",
+    "countConfirmSoldBody": "{product}: ilovada {expected} {unit}, {sold} {unit} sotilgan va hali kiritilmagan, siz {counted} {unit} sanadingiz.",
+    "countConfirmSoldTotal": "Bugun jami sotilgani: {count} {unit}.",
+    "countNoteNotKept": "Kamomad ham, ortiqcha ham yoʻq, shuning uchun izoh saqlanmaydi.",
     "countSaveNote": "Izohni saqlash",
     "countDayChanged": "Bu kun ochilganidan keyin undagi raqamlar oʻzgardi, shuning uchun hech narsa saqlanmadi. Yangi raqamlar yuklandi: sanoqni tekshirib, qayta saqlang.",
     "writeOffKinds": {
@@ -1224,6 +1244,11 @@
     "zeroDay": {
       "title": "Savdosiz kun saqlansinmi?",
       "body": "{date} uchun sotilgan yoki bepul berilgan mahsulot kiritilmagan. Agar savdo boʻlgan boʻlsa, “Bekor qilish”ni bosing va avval sonlarni kiriting.",
+      "confirm": "Baribir saqlash"
+    },
+    "zeroOthers": {
+      "title": "Qolgan mahsulotlar savdosiz saqlansinmi?",
+      "body": "{date} uchun savdoning bir qismi saqlangan, lekin qolgan mahsulotlar boʻyicha hech narsa kiritilmagan. Agar yana biror narsa sotilgan boʻlsa, “Bekor qilish”ni bosing va avval sonlarni kiriting.",
       "confirm": "Baribir saqlash"
     },
     "keptCounts": {

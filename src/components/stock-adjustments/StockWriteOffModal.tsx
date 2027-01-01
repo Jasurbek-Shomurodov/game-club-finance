@@ -20,7 +20,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { formatDateOnly, formatNumber } from '@/lib/formatters';
 import { productDisplayName } from '@/lib/productNames';
-import { isWholeNumberInput, type ClosingStockRowData } from '@/lib/closingStock';
+import { isIngredientRow, isWholeNumberInput, type ClosingStockRowData } from '@/lib/closingStock';
 import { fetchDayBeforeCounts } from '@/lib/repositories/inventory';
 import {
   currentRowStock,
@@ -28,6 +28,7 @@ import {
   isWriteOffAddition,
   maxWriteOffQuantity,
   rowStockAdjustment,
+  savedRowSales,
   stockCountOutcome,
   unsavedDayBefore,
   writeOffKindVariant,
@@ -41,6 +42,18 @@ import { useClubQuery } from '@/lib/useClubQuery';
 /** What is entered: how many units there are, or how many were thrown away. Nobody picks "missing" or "extra". */
 const ENTRY_MODES = ['count', 'expired'] as const;
 type EntryMode = (typeof ENTRY_MODES)[number];
+
+/** How what a count found is told: on its own, and together with sales that were not entered yet. */
+const COUNT_COPY = {
+  plain: {
+    line: { shortage: 'countMissing', correction: 'countExtra', matches: 'countMatches' },
+    save: { shortage: 'countSaveMissing', correction: 'countSaveExtra', matches: 'countSaveMatches' },
+  },
+  sales: {
+    line: { shortage: 'countSoldMissing', correction: 'countSoldExtra', matches: 'countSoldMatches' },
+    save: { shortage: 'countSaveSoldMissing', correction: 'countSaveSoldExtra', matches: 'countSaveSold' },
+  },
+} as const;
 
 interface StockWriteOffModalProps {
   open: boolean;
@@ -58,6 +71,8 @@ interface StockWriteOffModalProps {
   canChangeRecorded: boolean;
   /** Cost and loss amounts are shown to owners only. */
   showCost: boolean;
+  /** A count is saved with the day's sales (migration 274). Off, unsaved sales are warned about instead. */
+  countsSales: boolean;
   onClose: () => void;
   /** Resolves to an error message to show in the dialog, or `null` on success. */
   onSave: (writeOff: StockWriteOffInput) => Promise<string | null>;
@@ -66,15 +81,18 @@ interface StockWriteOffModalProps {
 /**
  * Records what was counted on the shelf on the selected day, which the app
  * turns into a shortage (kamomad) or a correction, or the units that spoiled
- * (eskirgan).
+ * (eskirgan). On the open day a count goes with what was sold up to it, so units
+ * sold and not entered yet do not look missing and come off stock once.
  */
-export function StockWriteOffModal({ open, clubId, date, today, rows, saving, canChangeRecorded, showCost, onClose, onSave }: StockWriteOffModalProps) {
+export function StockWriteOffModal({ open, clubId, date, today, rows, saving, canChangeRecorded, showCost, countsSales, onClose, onSave }: StockWriteOffModalProps) {
   const t = useTranslations('closingStock');
   const tc = useTranslations('common');
   const locale = useLocale();
   const [productId, setProductId] = useState('');
   const [mode, setMode] = useState<EntryMode>('count');
   const [quantity, setQuantity] = useState('');
+  /** The day's sold number as typed; null while it is the saved one. */
+  const [typedSales, setTypedSales] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const { confirm, confirmDialog } = useConfirm();
@@ -103,6 +121,7 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
     setProductId('');
     setMode('count');
     setQuantity('');
+    setTypedSales(null);
     setNote('');
     setError('');
   }, [open]);
@@ -116,21 +135,32 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
   const stockLabel = (row: ClosingStockRowData) => t('countStockNow', { count: formatNumber(currentRowStock(row)), unit: unitLabel(row) });
   const leftLabel = (row: ClosingStockRowData) => t('bulkAvailable', { count: formatNumber(maxWriteOffQuantity(row)), unit: unitLabel(row) });
 
-  // An empty count is not 0: nothing is worked out until a number is entered.
-  const outcome = selectedRow && mode === 'count' && quantity !== '' ? stockCountOutcome(selectedRow, quantityValue) : null;
   const recordedCount = existing?.kind === 'shortage' || existing?.kind === 'correction' ? existing : null;
-  /** What saving would leave recorded for the day; quantity 0 removes the record, null saves nothing. */
-  const entry: { kind: StockAdjustmentKind; quantity: number } | null = mode === 'expired'
-    ? (quantityValue > 0 ? { kind: 'expired', quantity: quantityValue } : null)
-    : outcome?.kind ? outcome.total
-      // The count matches: what is recorded stays, and its note may still be changed.
-      : outcome && recordedCount && note.trim() !== recordedCount.note ? { kind: recordedCount.kind as StockAdjustmentKind, quantity: recordedCount.quantity } : null;
-  const savesNoteOnly = mode === 'count' && entry !== null && !outcome?.kind;
   const exceeds = selectedRow !== null && mode === 'expired' && quantityValue > available;
   // One row holds one adjustment: a count cannot join an expired or free-text one (migration 269).
   const countRefused = mode === 'count' && existing !== null && !recordedCount;
+
+  // What was sold up to the count is asked for on the open day, except of an ingredient: tech cards work its use out.
+  const asksSales = countsSales && mode === 'count' && date === today && selectedRow !== null && !countRefused && !isIngredientRow(selectedRow);
+  const savedSales = selectedRow ? savedRowSales(selectedRow) : 0;
+  // Nothing saved yet is not 0 sold: somebody has to say so.
+  const sales = typedSales ?? (savedSales > 0 ? String(savedSales) : '');
+  const salesValue = Number(sales || 0);
+  const salesBelowSaved = asksSales && sales !== '' && salesValue < savedSales;
+
+  // An empty count or sold number is not 0: nothing is worked out until both are entered.
+  const outcome = selectedRow && mode === 'count' && quantity !== '' && (!asksSales || (sales !== '' && !salesBelowSaved))
+    ? stockCountOutcome(selectedRow, quantityValue, asksSales ? salesValue : undefined) : null;
+  const newSales = outcome?.newSales ?? 0;
+  // The count matches: what is recorded stays, and its note may still be changed.
+  const savesNote = outcome !== null && recordedCount !== null && note.trim() !== recordedCount.note;
+  const savesNoteOnly = savesNote && !outcome.kind && newSales === 0;
+  /** What saving would leave recorded for the day; quantity 0 removes or leaves no record, null saves nothing. */
+  const entry: { kind: StockAdjustmentKind; quantity: number } | null = mode === 'expired'
+    ? (quantityValue > 0 ? { kind: 'expired', quantity: quantityValue } : null)
+    : outcome && (outcome.kind || newSales > 0 || savesNote) ? outcome.total : null;
   // A member who cannot change a recorded write-off may only add to it.
-  const ownerOnlyChange = entry !== null && !canChangeRecorded && !isWriteOffAddition(existing, entry);
+  const ownerOnlyChange = entry !== null && existing !== null && !canChangeRecorded && !isWriteOffAddition(existing, entry);
   const canSave = selectedRow !== null && entry !== null && !exceeds && !countRefused && !ownerOnlyChange;
   const fieldError = !selectedRow ? undefined
     : exceeds ? t('writeOffExceedsStock', { product: productDisplayName(selectedRow.product, locale), unit: unitLabel(selectedRow), available: formatNumber(available) })
@@ -138,10 +168,12 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
         : ownerOnlyChange && existing ? t('writeOffOwnerOnlyChange', { quantity: formatNumber(existing.quantity), unit: unitLabel(selectedRow) })
           : undefined;
   const quantityLabel = t(mode === 'count' ? 'countQuantity' : 'writeOffQuantity', { unit: unitLabel(selectedRow) });
+  const salesLabel = t('countSoldToday', { unit: unitLabel(selectedRow) });
   const lostUnits = outcome ? outcome.newlyMissing : mode === 'expired' ? quantityValue : 0;
 
   // Sales entered after the count come off it, and until then look like missing units (WO-R47).
-  const todayWarning = mode === 'count' && date === today && selectedRow && !countRefused && !hasSavedSales(selectedRow)
+  // Where the sales are entered with the count there is nothing to warn about.
+  const todayWarning = mode === 'count' && date === today && selectedRow && !countRefused && !asksSales && !hasSavedSales(selectedRow)
     ? t('countTodayUnsaved') : null;
   const salesWarning = mode !== 'count' ? '' : [
     unsavedDay && t('countDayBeforeUnsaved', { date: formatDateOnly(unsavedDay, locale) }),
@@ -150,16 +182,19 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
 
   const outcomeValues = outcome && {
     expected: formatNumber(outcome.expected), counted: formatNumber(quantityValue), quantity: formatNumber(outcome.quantity),
+    sold: formatNumber(newSales), left: formatNumber(outcome.left), saved: savedSales,
   };
+  // More was sold than the app had: a delivery that is not entered yet would be added on top of the correction.
+  const checkDelivery = outcome && outcome.left < 0 ? t('countCheckDelivery') : null;
+  const found = outcome?.kind ?? 'matches';
+  const copy = newSales > 0 ? COUNT_COPY.sales : COUNT_COPY.plain;
   const outcomeLine = !outcomeValues ? null
-    : outcome.kind === 'shortage' ? t('countMissing', outcomeValues)
-      : outcome.kind === 'correction' ? t('countExtra', outcomeValues)
-        : t('countMatches', outcomeValues);
+    : checkDelivery ? `${t('countSoldOver', outcomeValues)} ${checkDelivery}` : t(copy.line[found], outcomeValues);
   const saveLabel = mode === 'expired' ? (existing ? t('writeOffUpdate') : t('writeOffSave'))
     : !outcomeValues ? t('countSave')
-      : outcome.kind === 'shortage' ? t('countSaveMissing', outcomeValues)
-        : outcome.kind === 'correction' ? t('countSaveExtra', outcomeValues)
-          : savesNoteOnly ? t('countSaveNote') : t('countSaveMatches');
+      : savesNoteOnly ? t('countSaveNote') : t(copy.save[found], outcomeValues);
+  // A note belongs to a shortage or a correction; sales alone have no place for it.
+  const noteHint = newSales > 0 && entry?.quantity === 0 && note.trim() ? t('countNoteNotKept') : undefined;
 
   // A reload behind the dialog can bring a record saved elsewhere to the chosen product. The
   // entry then goes to where that record is changed: a member who is not the owner cannot switch.
@@ -188,6 +223,7 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
     // Expired units already recorded today are edited from their number. A count always starts
     // empty: the recorded difference is not a count.
     setMode(current?.kind === 'expired' ? 'expired' : 'count');
+    setTypedSales(null);
     setQuantity(current?.kind === 'expired' ? String(current.quantity) : '');
     setNote(current?.note ?? '');
   }
@@ -195,6 +231,7 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
   function changeMode(next: EntryMode) {
     setError('');
     setMode(next);
+    setTypedSales(null);
     setQuantity(next === 'expired' && existing?.kind === 'expired' ? String(existing.quantity) : '');
   }
 
@@ -202,6 +239,12 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
     if (!isWholeNumberInput(value)) return;
     setError('');
     setQuantity(value);
+  }
+
+  function updateSales(value: string) {
+    if (!isWholeNumberInput(value)) return;
+    setError('');
+    setTypedSales(value);
   }
 
   async function submit(input: StockWriteOffInput) {
@@ -220,22 +263,29 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
     if (!canSave || !selectedRow || !entry) return;
     // What is saved is what was on screen, whatever loads behind the question.
     const input: StockWriteOffInput = {
-      productId, ...entry, note, ...(outcome ? { count: { counted: quantityValue, expected: outcome.expected } } : {}),
+      productId, ...entry, note, ...(outcome ? {
+        count: { counted: quantityValue, expected: outcome.expected, ...(asksSales ? { sold: { total: salesValue, shown: savedSales } } : {}) },
+      } : {}),
     };
-    if (!outcome?.kind) {
+    if (!outcome || (!outcome.kind && newSales === 0)) {
       if (await submit(input)) onClose();
       return;
     }
     const unit = unitLabel(selectedRow);
-    const amount = { quantity: formatNumber(outcome.quantity), unit };
+    const amount = { quantity: formatNumber(outcome.quantity), sold: formatNumber(newSales), unit };
     const confirmed = await confirm({
-      title: t(outcome.kind === 'shortage' ? 'countConfirmMissing' : 'countConfirmExtra', amount),
+      title: newSales > 0
+        ? t(!outcome.kind ? 'countConfirmSold' : outcome.kind === 'shortage' ? 'countConfirmSoldMissing' : 'countConfirmSoldExtra', amount)
+        : t(outcome.kind === 'shortage' ? 'countConfirmMissing' : 'countConfirmExtra', amount),
       description: [
-        t('countConfirmBody', {
-          product: productDisplayName(selectedRow.product, locale), unit, expected: formatNumber(outcome.expected), counted: formatNumber(quantityValue),
+        t(newSales > 0 ? 'countConfirmSoldBody' : 'countConfirmBody', {
+          product: productDisplayName(selectedRow.product, locale), unit,
+          expected: formatNumber(outcome.expected), sold: formatNumber(newSales), counted: formatNumber(quantityValue),
         }),
+        newSales > 0 && savedSales > 0 && t('countConfirmSoldTotal', { count: formatNumber(salesValue), unit }),
+        checkDelivery,
         // With something recorded already, the day's total is not this difference.
-        recordedCount && (outcome.total.quantity === 0 ? t('countConfirmRemoved')
+        recordedCount && outcome.kind && (outcome.total.quantity === 0 ? t('countConfirmRemoved')
           : t(outcome.total.kind === 'shortage' ? 'countConfirmTotalMissing' : 'countConfirmTotalExtra', { quantity: formatNumber(outcome.total.quantity), unit })),
         outcome.kind === 'shortage' && todayWarning,
       ].filter(Boolean).join(' '),
@@ -327,6 +377,7 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
 
         <Field
           label={quantityLabel}
+          required
           hint={mode === 'expired' && selectedRow ? leftLabel(selectedRow) : undefined}
           error={fieldError}
         >
@@ -353,13 +404,34 @@ export function StockWriteOffModal({ open, clubId, date, today, rows, saving, ca
           </div>
         </Field>
 
+        {asksSales && (
+          <Field
+            label={salesLabel}
+            required
+            hint={savedSales > 0 ? t('countSoldSavedHint', { count: formatNumber(savedSales), unit: unitLabel(selectedRow) }) : t('countSoldHint')}
+            error={salesBelowSaved ? t('countSoldBelowSaved', { count: formatNumber(savedSales), unit: unitLabel(selectedRow) }) : undefined}
+          >
+            <Stepper
+              label={salesLabel}
+              decreaseLabel={t('countSoldDecrease')}
+              increaseLabel={t('countSoldIncrease')}
+              value={sales}
+              min={savedSales}
+              disabled={saving}
+              invalid={salesBelowSaved}
+              onChange={updateSales}
+              onStep={(delta) => updateSales(String(Math.max(savedSales, salesValue + delta)))}
+            />
+          </Field>
+        )}
+
         {outcome && !countRefused && (
           <InlineAlert size="sm" variant={outcome.kind === 'shortage' ? 'warning' : outcome.kind === 'correction' ? 'success' : 'info'}>
             {outcomeLine}
           </InlineAlert>
         )}
 
-        <Field label={t('writeOffNote')} htmlFor="write-off-note">
+        <Field label={t('writeOffNote')} htmlFor="write-off-note" hint={noteHint}>
           <Textarea
             id="write-off-note"
             rows={2}

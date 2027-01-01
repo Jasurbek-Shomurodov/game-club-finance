@@ -8795,5 +8795,14 @@
         "signature": "public.release_page_failure_notice(uuid,text,boolean,date)"
       }
     ]
+  },
+  {
+    "file": "274_record_stock_count_with_sales.sql",
+    "probes": [
+      {
+        "kind": "function",
+        "signature": "public.record_stock_count_with_sales(uuid,date,uuid,numeric,numeric,numeric,numeric,text)"
+      }
+    ]
   }
 ]

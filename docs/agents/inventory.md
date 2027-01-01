@@ -257,10 +257,25 @@ only when the stock shown was the stock there is
 Never compare a count with the stock without the record: once sales used up what a
 correction added, that is below 0. The function saves through `record_stock_write_off`, and
 refuses a screen that was out of date (`stock_changed_since_count`) and a row that
-holds an expired or free-text adjustment (`count_has_write_off`). Sales entered
-after a count still come off it, and until then look like missing units, so the
-dialog warns while the day before's sheet is not saved or the product has no sales
-saved today. Never send the difference as if it were counted, and never prefill a
+holds an expired or free-text adjustment (`count_has_write_off`). Units sold before a
+count and entered after it would come off twice, first as missing and then as sold, so on
+the open day the dialog asks for a sold product's sales up to the count as well and
+`saveStockAdjustment` calls `record_stock_count_with_sales` (migration 274):
+
+```text
+new sales  = sold so far today - saved sold   -- never below 0
+should be left = stock shown - new sales      -- below 0 when the app had too little
+total = saved adjustment + (counted - should be left)
+after the save closing_stock = counted and sold_quantity = sold so far today
+```
+
+It is one save of the row through `save_closing_stock_counts`, never the sales and then
+the count: an activity notice is made from each audit row, and the stock in between
+may be below 0. The adjustment it saves is the one `record_stock_count` makes of
+`counted + new sales`, looked at and undone first. Ingredients, past days and
+databases before 274 use `record_stock_count`. Sales of the day before, and an
+ingredient's use, that are entered later still come off a count, and the dialog warns
+about them. Free units given and not entered look missing, as before. Never send the difference as if it were counted, and never prefill a
 count with it. An expired item, and a removal from the list, call
 `record_stock_write_off` directly for one product: it locks and reads the **saved** row
 (or builds the open-day row the save path would), sets the adjustment to the

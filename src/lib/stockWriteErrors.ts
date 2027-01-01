@@ -1,7 +1,7 @@
 /**
  * Classifies errors raised by the inventory RPCs (`save_closing_stock_counts`,
- * `record_stock_write_off`, `record_stock_count`, `record_stock_purchase`, `record_stock_purchases`,
- * `delete_stock_purchase`)
+ * `record_stock_write_off`, `record_stock_count`, `record_stock_count_with_sales`, `record_stock_purchase`,
+ * `record_stock_purchases`, `delete_stock_purchase`)
  * so pages can show a translated message instead of a raw database string.
  */
 export type StockWriteErrorKind =
@@ -63,7 +63,7 @@ export function classifyStockWriteError(error: StockWriteErrorLike | null | unde
       if (error?.hint === 'write_off_exceeds_stock') return 'writeOffExceedsStock';
       if (error?.hint === 'write_off_has_adjustment') return 'writeOffHasAdjustment';
       // record_stock_count (269): the row holds an expired or free-text adjustment,
-      // or its stock is no longer what the screen showed when it was counted.
+      // or its stock (or its saved sold number, 274) is no longer what the screen showed when it was counted.
       if (error?.hint === 'count_has_write_off') return 'countHasWriteOff';
       if (error?.hint === 'stock_changed_since_count') return 'stockChangedSinceCount';
       // The guard of 215: a shortage may not go below what was charged to staff.

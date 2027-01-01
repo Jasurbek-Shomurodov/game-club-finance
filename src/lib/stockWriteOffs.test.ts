@@ -5,6 +5,7 @@ import { summarizeStockRow } from './calculations/stock';
 import { buildClosingStockUpserts, closingStockRowTotalsInput, validateClosingStockRows, type ClosingStockRowData } from './closingStock';
 import {
   applyStockWriteOff,
+  countTakesNoSales,
   writeOffChargeCredit,
   rowStockAdjustment,
   shouldNotifyStockAdjustment,
@@ -366,15 +367,15 @@ describe('stockCountOutcome (WO-R45)', () => {
 
   it('reads what was counted against what the app shows', () => {
     // Algoritm, 1 January 2027: 9 shown and 11 counted are 2 extra, never 2 missing.
-    expect(stockCountOutcome(row(), 11)).toEqual({ expected: 9, difference: 2, kind: 'correction', quantity: 2, total: { kind: 'correction', quantity: 2 }, newlyMissing: 0 });
-    expect(stockCountOutcome(row(), 7)).toEqual({ expected: 9, difference: -2, kind: 'shortage', quantity: 2, total: { kind: 'shortage', quantity: 2 }, newlyMissing: 2 });
+    expect(stockCountOutcome(row(), 11)).toEqual({ expected: 9, newSales: 0, left: 9, difference: 2, kind: 'correction', quantity: 2, total: { kind: 'correction', quantity: 2 }, newlyMissing: 0 });
+    expect(stockCountOutcome(row(), 7)).toEqual({ expected: 9, newSales: 0, left: 9, difference: -2, kind: 'shortage', quantity: 2, total: { kind: 'shortage', quantity: 2 }, newlyMissing: 2 });
     expect(stockCountOutcome(row(), 9)).toMatchObject({ expected: 9, difference: 0, kind: null, quantity: 0, total: { quantity: 0 } });
     expect(stockCountOutcome(row(), 0)).toMatchObject({ difference: -9, kind: 'shortage', quantity: 9 });
   });
 
   it('adds the difference to what the row already carries', () => {
     // +2 recorded, 8 shown, 7 counted: 1 missing, and +1 stays on record.
-    expect(stockCountOutcome(carrying(2, 8), 7)).toEqual({ expected: 8, difference: -1, kind: 'shortage', quantity: 1, total: { kind: 'correction', quantity: 1 }, newlyMissing: 0 });
+    expect(stockCountOutcome(carrying(2, 8), 7)).toEqual({ expected: 8, newSales: 0, left: 8, difference: -1, kind: 'shortage', quantity: 1, total: { kind: 'correction', quantity: 1 }, newlyMissing: 0 });
     expect(stockCountOutcome(carrying(2, 8), 6)).toMatchObject({ kind: 'shortage', quantity: 2, total: { quantity: 0 } });
     expect(stockCountOutcome(carrying(2, 8), 5)).toMatchObject({ quantity: 3, total: { kind: 'shortage', quantity: 1 }, newlyMissing: 1 });
     // 2 missing recorded and 11 on the shelf: 4 more than the 7 shown, so 2 extra in all.
@@ -398,6 +399,47 @@ describe('stockCountOutcome (WO-R45)', () => {
     for (const current of [row(), carrying(2, 8), carrying(-2, 4), carrying(2, 1, 10)]) {
       for (const counted of [0, 1, 7, 11]) {
         expect(applyStockWriteOff(current, stockCountOutcome(current, counted).total)).toMatchObject({ closingStock: String(counted), soldQuantity: current.soldQuantity });
+      }
+    }
+  });
+});
+
+describe('stockCountOutcome with the day\'s sales (WO-R48)', () => {
+  const shelf = (closing: number, sold: number, adjustment = 0) => row({
+    previousStock: '12', addedToday: '0', soldQuantity: String(sold), closingStock: String(closing),
+    adjustmentQuantity: String(adjustment), adjustmentReason: adjustment < 0 ? 'shortage' : adjustment > 0 ? 'correction' : '',
+  });
+
+  it('takes sales not saved yet off the stock before the count is compared', () => {
+    // Algoritm, 29 December 2026: 12 shown, 5 sold and not entered, 7 counted. Nothing is missing.
+    expect(stockCountOutcome(shelf(12, 0), 7, 5)).toEqual({ expected: 12, newSales: 5, left: 7, difference: 0, kind: null, quantity: 0, total: { kind: 'correction', quantity: 0 }, newlyMissing: 0 });
+    expect(stockCountOutcome(shelf(12, 0), 6, 5)).toMatchObject({ kind: 'shortage', quantity: 1, newlyMissing: 1 });
+    expect(stockCountOutcome(shelf(12, 0), 9, 5)).toMatchObject({ kind: 'correction', quantity: 2, newlyMissing: 0 });
+  });
+
+  it('takes the whole day\'s number: what is saved of it is off the stock already', () => {
+    expect(stockCountOutcome(shelf(9, 3), 7, 5)).toMatchObject({ expected: 9, newSales: 2, left: 7, kind: null });
+    expect(stockCountOutcome(shelf(9, 3), 7, 3)).toEqual(stockCountOutcome(shelf(9, 3), 7));
+    expect(stockCountOutcome(shelf(9, 3), 7, 0)).toMatchObject({ newSales: 0, left: 9 });
+  });
+
+  it('joins what is recorded, and makes up for more sold than the app had', () => {
+    expect(stockCountOutcome(shelf(10, 0, -2), 7, 3)).toMatchObject({ kind: null, total: { kind: 'shortage', quantity: 2 } });
+    expect(stockCountOutcome(shelf(10, 0, -2), 6, 3)).toMatchObject({ kind: 'shortage', total: { kind: 'shortage', quantity: 3 }, newlyMissing: 1 });
+    expect(stockCountOutcome(shelf(12, 0), 2, 15)).toMatchObject({ left: -3, kind: 'correction', quantity: 5 });
+  });
+
+  it('always makes a row the save takes: the stock adds up and nothing is below 0', () => {
+    for (const [closing, sold, adjustment] of [[12, 0, 0], [9, 3, 0], [10, 0, -2], [1, 13, 2]]) {
+      for (const total of [sold, sold + 1, sold + 20]) {
+        for (const counted of [0, 7, 15]) {
+          const current = shelf(closing, sold, adjustment);
+          const outcome = stockCountOutcome(current, counted, total);
+          const signed = outcome.total.kind === 'shortage' ? -outcome.total.quantity : outcome.total.quantity;
+          expect(12 + signed - total).toBe(counted);
+          // The pages' first check never refuses it.
+          expect(() => applyStockWriteOff(current, outcome.total)).not.toThrow();
+        }
       }
     }
   });
@@ -442,6 +484,47 @@ describe('saveStockAdjustment (WO-R20)', () => {
       ['record_stock_count', { ...day, p_counted: 9, p_expected: 11, p_note: null, p_sheet: [{ product_id: 'lays' }] }],
       ['record_stock_write_off', { ...day, p_kind: 'expired', p_quantity: 3, p_note: null }],
     ]);
+  });
+});
+
+describe('saveStockAdjustment with the day\'s sales (WO-R48)', () => {
+  const sale = (total: number, shown: number) => ({ productId: 'lays', kind: 'correction' as const, quantity: 0, note: ' ', count: { counted: 7, expected: 9, sold: { total, shown } } });
+  const args = { p_club_id: 'club-1', p_date: '2027-01-01', p_product_id: 'lays', p_counted: 7, p_expected: 9, p_note: null };
+  const answering = (answers: Record<string, unknown>) => {
+    const rpc = vi.fn(async (name: string) => ({ error: answers[name] ?? null }));
+    return { rpc, client: { rpc } as unknown as SupabaseClient };
+  };
+  const missing = { code: 'PGRST202', message: 'Could not find the function public.record_stock_count_with_sales' };
+
+  it('sends both numbers in one call, also when nothing new was sold', async () => {
+    const { rpc, client } = answering({});
+    for (const input of [sale(5, 3), sale(3, 3)]) expect(await saveStockAdjustment(client, 'club-1', '2027-01-01', input)).toEqual({ error: null });
+    expect(rpc.mock.calls).toEqual([
+      ['record_stock_count_with_sales', { ...args, p_sold: 5, p_sold_shown: 3 }],
+      ['record_stock_count_with_sales', { ...args, p_sold: 3, p_sold_shown: 3 }],
+    ]);
+  });
+
+  it('never saves the count without its sales on a database before 274, and saves one with none as before', async () => {
+    const { rpc, client } = answering({ record_stock_count_with_sales: missing });
+    const { error } = await saveStockAdjustment(client, 'club-1', '2027-01-01', sale(5, 3));
+    expect(countTakesNoSales(error, sale(5, 3))).toBe(true);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['record_stock_count_with_sales']);
+    expect(await saveStockAdjustment(client, 'club-1', '2027-01-01', sale(3, 3))).toEqual({ error: null });
+    expect(rpc.mock.lastCall).toEqual(['record_stock_count', args]);
+  });
+
+  it('passes every other refusal on', async () => {
+    const refusal = { code: '23514', hint: 'stock_changed_since_count' };
+    const { rpc, client } = answering({ record_stock_count_with_sales: refusal });
+    for (const input of [sale(5, 3), sale(3, 3)]) {
+      const { error } = await saveStockAdjustment(client, 'club-1', '2027-01-01', input);
+      expect(error).toEqual(refusal);
+      expect(countTakesNoSales(error, input)).toBe(false);
+    }
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(countTakesNoSales(missing, { ...sale(5, 3), count: { counted: 7, expected: 9 } })).toBe(false);
+    expect(countTakesNoSales(null, sale(5, 3))).toBe(false);
   });
 });
 

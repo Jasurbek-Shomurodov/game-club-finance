@@ -47,7 +47,7 @@ function row(id: string, name: string, category: string | null, adjustment = '0'
   };
 }
 const rows = [row('cola', 'Cola', null), row('xyz', 'Xyz', 'Шоколад и батончики', '-2')];
-const recordModal = <StockWriteOffModal open clubId="club-1" date="2026-12-20" today="2026-12-20" rows={rows} saving={false} canChangeRecorded showCost onClose={nothing} onSave={async () => null} />;
+const recordModal = <StockWriteOffModal open clubId="club-1" date="2026-12-20" today="2026-12-20" rows={rows} saving={false} canChangeRecorded showCost countsSales onClose={nothing} onSave={async () => null} />;
 
 /** Just enough of a document for React DOM to place the modal's plain boxes. */
 class FakeNode {

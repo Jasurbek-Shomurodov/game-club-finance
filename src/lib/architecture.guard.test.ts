@@ -165,8 +165,8 @@ const R1_WRITES: Record<string, string[]> = {
   'lib/closedDayCollect.ts': ['rpc collect_day_money'],
   // The review digest's completion, resend and release marks.
   'lib/googleBusiness/reviewDigestRows.ts': ['google_review_digests.update', 'google_review_digests.update', 'google_review_digests.update'],
-  // The write-off dialog's save (WO-R20), shared by Write-offs and Closing Stock: a count, or an expired item or a removal.
-  'lib/stockWriteOffs.ts': ['rpc record_stock_write_off', 'rpc record_stock_count'],
+  // The write-off dialog's save (WO-R20), shared by Write-offs and Closing Stock: a count, with the day's sales or without, or an expired item or a removal.
+  'lib/stockWriteOffs.ts': ['rpc record_stock_write_off', 'rpc record_stock_count_with_sales', 'rpc record_stock_count'],
   // The notice queue (release, claim and expire: TG-R38, TG-R43); the names it mentions are read through repositories/telegram.ts.
   'lib/telegram/activityDelivery.ts': ['rpc release_activity_notices', 'rpc claim_activity_notices', 'rpc expire_activity_notices'],
   // The exchange's message id.
