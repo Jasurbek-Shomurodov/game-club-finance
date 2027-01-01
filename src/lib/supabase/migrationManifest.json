@@ -3167,11 +3167,6 @@
     "probes": [
       {
         "kind": "trigger",
-        "table": "public.daily_cash_entries",
-        "name": "lock_collected_day"
-      },
-      {
-        "kind": "trigger",
         "table": "public.debt_payments",
         "name": "lock_collected_day"
       },
@@ -7658,11 +7653,6 @@
         "column": "qr_kind"
       },
       {
-        "kind": "trigger",
-        "table": "public.daily_cash_entries",
-        "name": "set_qr_income"
-      },
-      {
         "kind": "functionBody",
         "signature": "public.payments_bot_link_group(bigint,bigint,uuid,text,text)",
         "md5": "68c3a80cc929be8efaf83844600f9b82"
@@ -8584,10 +8574,6 @@
       },
       {
         "kind": "function",
-        "signature": "public.set_terminal_income()"
-      },
-      {
-        "kind": "function",
         "signature": "public.terminal_report_lock_day(uuid,date)"
       },
       {
@@ -8597,10 +8583,6 @@
       {
         "kind": "function",
         "signature": "public.terminal_report_withdraw_photo(uuid,bigint,bigint,text)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.refuse_closing_without_terminal()"
       }
     ]
   },
@@ -8723,13 +8705,7 @@
   },
   {
     "file": "272_terminal_report_same_closing.sql",
-    "probes": [
-      {
-        "kind": "functionBody",
-        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)",
-        "md5": "61d437cda116db78558eb7fc0a38dad5"
-      }
-    ]
+    "probes": []
   },
   {
     "file": "273_page_failure_notices.sql",
@@ -8802,6 +8778,34 @@
       {
         "kind": "function",
         "signature": "public.record_stock_count_with_sales(uuid,date,uuid,numeric,numeric,numeric,numeric,text)"
+      }
+    ]
+  },
+  {
+    "file": "275_close_day_without_terminal.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.terminal_report_approve_photo(uuid,bigint,bigint,text)",
+        "md5": "6b60f9eff353a68b3f6634a1f87ba7d2"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.set_terminal_income()",
+        "md5": "86d2ccf16227bf44bac6afe6bf0909c3"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.refuse_closing_without_terminal()",
+        "md5": "0fe62585ac03f964557c8fd71c74ceb9"
+      },
+      {
+        "kind": "function",
+        "signature": "public.terminal_report_fills_closed_day(daily_cash_entries,daily_cash_entries)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.prevent_collected_entry_changes()"
       }
     ]
   }

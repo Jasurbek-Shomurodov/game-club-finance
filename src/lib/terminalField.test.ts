@@ -63,7 +63,9 @@ it('adds to the form\'s total only an amount that is known', () => {
   expect(terminalFieldAmount({ status: 'typed' }, 5)).toBe(5);
   expect(terminalFieldAmount({ status: 'report', amount: 7 }, 5)).toBe(7);
   expect(terminalFieldAmount({ status: 'preview', amount: 0, photos: 1 }, 5)).toBe(0);
-  for (const status of ['checking', 'unknown', 'missing'] as const) expect(terminalFieldAmount({ status }, 5)).toBeNull();
+  for (const status of ['checking', 'unknown'] as const) expect(terminalFieldAmount({ status }, 5)).toBeNull();
+  // Saved without a report, it counts as 0, which the total has too.
+  expect(terminalFieldAmount({ status: 'missing' }, 5)).toBe(0);
   expect(terminalFieldAmount({ status: 'preview', amount: null, photos: 0 }, 5)).toBeNull();
   expect([isTerminalTyped({ status: 'typed' }), isTerminalTyped({ status: 'missing' })]).toEqual([true, false]);
 });

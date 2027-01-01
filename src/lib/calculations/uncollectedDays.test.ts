@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listUncollectedDays } from './uncollectedDays';
+import { lateTerminalDays, listUncollectedDays } from './uncollectedDays';
 import type { DailyCashRow, ExpenseRow } from './dashboardMetrics';
 import type { MoneyExchangeRow } from './moneyExchanges';
 
@@ -143,5 +143,37 @@ describe('listUncollectedDays', () => {
       tillHeld: { cash: 600_000, terminal: 0, card: 0, playstation: 0 },
     });
     expect(days).toEqual([{ date: '2026-12-11', amount: 600_000, byMethod: { cash: 600_000 } }]);
+  });
+
+  describe('a day closed without a terminal report and filled after that', () => {
+    const own = (date: string, method: 'cash' | 'terminal', amount: number) => ({ kind: 'collect' as const, date, method, amount, ownDay: true });
+    const closed = {
+      ...base,
+      cashRows: [cash('2026-12-09', 400_000, 250_000), cash('2026-12-10', 300_000, 900_000)],
+      // The 9th's close left 250 000 of Terminal and 50 000 of cash, the 10th's 20 000 of cash and the late Terminal.
+      collectedMoves: [own('2026-12-09', 'cash', 350_000), own('2026-12-10', 'cash', 280_000)],
+      collectedDates: ['2026-12-09', '2026-12-10'],
+      tillHeld: { cash: 70_000, terminal: 1_150_000, card: 0, playstation: 0 },
+    };
+
+    it('is listed with its Terminal alone, until it is collected; what an ordinary close left is not', () => {
+      expect(listUncollectedDays(closed)).toEqual([]);
+      const late = { ...closed, lateTerminalDates: ['2026-12-10'] };
+      expect(listUncollectedDays(late)).toEqual([{ date: '2026-12-10', amount: 900_000, byMethod: { terminal: 900_000 } }]);
+      expect(listUncollectedDays({ ...late, collectedMoves: [...closed.collectedMoves, own('2026-12-10', 'terminal', 900_000)] })).toEqual([]);
+      // Never more than the admin holds, and an open day is listed beside it as ever.
+      expect(listUncollectedDays({ ...late, collectedDates: ['2026-12-10'], tillHeld: { ...closed.tillHeld, terminal: 1_000_000 } })).toEqual([
+        { date: '2026-12-09', amount: 150_000, byMethod: { cash: 50_000, terminal: 100_000 } }, { date: '2026-12-10', amount: 900_000, byMethod: { terminal: 900_000 } },
+      ]);
+    });
+
+    it('is known by a change after the tick, of a day of the reports', () => {
+      const entry = (date: string, terminal_kind: 'report' | 'missing' | null, updated_at?: string) => ({ date, terminal_kind, updated_at });
+      const tick = '2026-12-11T04:00:00.5+00:00';
+      expect(lateTerminalDays([
+        entry('2026-12-01', 'report', '2026-12-11T09:00:01+05:00'), entry('2026-12-02', 'report', '2026-12-11T04:00:00.4+00:00'), entry('2026-12-03', 'missing', '2026-12-11T05:00:00+00:00'),
+        entry('2026-12-04', null, '2026-12-11T05:00:00+00:00'), entry('2026-12-05', 'report'), entry('2026-12-06', 'report', '2026-12-11T05:00:00+00:00'),
+      ], ['01', '02', '03', '04', '05'].map((day) => ({ date: `2026-12-${day}`, collected_at: tick })))).toEqual(['2026-12-01']);
+    });
   });
 });

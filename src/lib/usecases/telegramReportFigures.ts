@@ -294,6 +294,7 @@ export function buildDailyFinanceReportInput(rows: DailyFinanceReportRows): Dail
         collectedMoves: rows.collectedMoves,
         reserveMoves: movesIn(monthRange),
         collectedDates: rows.collectedDayDates,
+        lateTerminalDates: rows.lateTerminalDates,
         // What "With the admin" holds per method: the days never add up to more.
         tillHeld: whereabouts.tillByMethod,
       })

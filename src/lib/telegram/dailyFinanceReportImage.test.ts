@@ -497,13 +497,13 @@ describe('payments of the day section', () => {
     { method: 'playstation' as const, moneyIn: 100_000, moneyOut: 300_000, net: -200_000 },
   ];
 
-  it('draws a Terminal without an approved report as missing, not as 0 (265)', () => {
+  it('says on a Terminal tile without an approved report that there is none, with its figures as they are (265)', () => {
     const terminal = { method: 'terminal' as const, moneyIn: 0, moneyOut: 200_000, net: -200_000 };
     const tile = (item: typeof terminal & { missing?: true }) => {
       const svg = buildDailyFinanceReportSvg({ ...reportInput(), dayByMethod: [{ method: 'cash', moneyIn: 5, moneyOut: 0, net: 5 }, item] });
       return svg.slice(svg.indexOf('>ТЕРМИНАЛ<'));
     };
-    expect(tile({ ...terminal, missing: true })).toMatch(/^>ТЕРМИНАЛ<[\s\S]*?>нет отчёта<[\s\S]*?>приход<[\s\S]*?>—<[\s\S]*?>расход<[\s\S]*?200\D000/);
+    expect(tile({ ...terminal, missing: true })).toMatch(/^>ТЕРМИНАЛ<[^>]*>[^>]*>нет отчёта<[\s\S]*?200\D000[\s\S]*?>приход<[\s\S]*?>0\D[\s\S]*?>расход<[\s\S]*?200\D000/);
     expect(tile(terminal)).not.toContain('нет отчёта');
   });
 

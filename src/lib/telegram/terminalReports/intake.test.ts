@@ -538,6 +538,8 @@ describe('a day whose Terminal comes from the reports', () => {
     clubs: [{ id: 'sq', business_day_start_hour: 6, terminal_reports_from: DAY }],
     entries: terminal ? [{ club_id: 'sq', date: DAY, terminal_income: 0, terminal_kind: 'missing', ...terminal }] : [],
   });
+  /** The day was closed a moment ago. */
+  const CLOSING = () => ({ club_id: 'sq', date: DAY, collected_at: new Date(Date.now() - 1).toISOString() });
   /** A waiting photo of this amount and report, and its place among the photos. */
   async function sent(test: ReturnType<typeof setUp>, cardSales: number, reportNumber: number) {
     test.read.mockResolvedValue(seen(report(reportNumber, cardSales)));
@@ -550,7 +552,7 @@ describe('a day whose Terminal comes from the reports', () => {
     const first = await sent(test, 1_200_000, 12);
     expect(await test.press('approved')).toEqual({ answer: '✅ Подтверждено', alert: false, redrawn: [`${HEAD}\n📥 В кассу за 31.12.2026 записано: Терминал 1 200 000 сум`] });
     expect(test.left()).toEqual([['↩️ Отменить']]);
-    expect(test.notices()).toEqual([[first.message_id, '💳 Терминал за 31.12.2026 изменён\n↔️ Было: нет отчёта, стало: 1 200 000 сум\n👤 Али']]);
+    expect(test.notices()).toEqual([[first.message_id, '💳 Терминал за 31.12.2026 изменён\n↔️ Было: 0 (нет отчёта), стало: 1 200 000 сум\n👤 Али']]);
 
     const second = await sent(test, 250_000, 13);
     await test.press('approved', { telegramUserId: ADMIN, personName: 'Иван' });
@@ -596,8 +598,8 @@ describe('a day whose Terminal comes from the reports', () => {
     expect([test.left(), test.notices()]).toEqual([[[]], [[first.message_id, '💳 Терминал за 31.12.2026 изменён\n↔️ Было: 1 450 000 сум, стало: 250 000 сум\n👤 Гость']]]);
 
     await test.press('withdrawn', { ...guest, photoId: second.id });
-    expect(test.tools.redraw.mock.calls[0][1]).toBe(`${CANCELLED}\n⚠️ Терминал за 31.12.2026: нет отчёта, отправьте фото\n↩️ Отменил(а): Гость`);
-    expect(test.notices()[0][1]).toContain('↔️ Было: 250 000 сум, стало: нет отчёта');
+    expect(test.tools.redraw.mock.calls[0][1]).toBe(`${CANCELLED}\n⚠️ Терминал за 31.12.2026: 0, нет отчёта. Отправьте фото\n↩️ Отменил(а): Гость`);
+    expect(test.notices()[0][1]).toContain('↔️ Было: 250 000 сум, стало: 0 (нет отчёта)');
     // Again, by either button: it is told who did it, and nothing changes.
     for (const decision of ['withdrawn', 'approved'] as const) {
       expect(await test.press(decision, { ...guest, telegramUserId: SENDER, personName: 'Али', photoId: second.id })).toMatchObject({
@@ -608,7 +610,7 @@ describe('a day whose Terminal comes from the reports', () => {
     // Its report is counted from another photo now.
     await sent(test, 850_000, 12);
     await test.press('approved');
-    expect(test.notices()[0][1]).toContain('↔️ Было: нет отчёта, стало: 850 000 сум');
+    expect(test.notices()[0][1]).toContain('↔️ Было: 0 (нет отчёта), стало: 850 000 сум');
   });
 
   it('a photo that left a report to the cancelled one goes with it, and both the message and the notice name what to send again', async () => {
@@ -623,8 +625,8 @@ describe('a day whose Terminal comes from the reports', () => {
     await test.send();
     await test.press('withdrawn', { photoId: first.id, personName: 'Гость' });
     const again = '📷 С ним отменены другие фото этого дня. Отправьте ещё раз отчёты: № 12, № 13';
-    expect(test.tools.redraw.mock.calls[0][1]).toContain(`нет отчёта, отправьте фото\n${again}\n↩️ Отменил(а): Гость`);
-    expect(test.notices().map(([, text]) => text)).toEqual([`💳 Терминал за 31.12.2026 изменён\n↔️ Было: 1 000 000 сум, стало: нет отчёта\n👤 Гость\n${again}`]);
+    expect(test.tools.redraw.mock.calls[0][1]).toContain(`0, нет отчёта. Отправьте фото\n${again}\n↩️ Отменил(а): Гость`);
+    expect(test.notices().map(([, text]) => text)).toEqual([`💳 Терминал за 31.12.2026 изменён\n↔️ Было: 1 000 000 сум, стало: 0 (нет отчёта)\n👤 Гость\n${again}`]);
     expect(await test.press('approved')).toEqual({ answer: PRESS_TEXTS.needsReread(), alert: true, redrawn: [] });
     expect([test.photos[2].status, test.notices()]).toEqual(['read', []]);
   });
@@ -645,7 +647,7 @@ describe('a day whose Terminal comes from the reports', () => {
       '↩️ Отменено, сумма не считается',
       '💳 Терминал за 31.12.2026: 100 000 сум',
       '♻️ Отменено вместе с другим фото этого дня: у них был общий отчёт',
-      '⚠️ Терминал за 31.12.2026: нет отчёта, отправьте фото',
+      '⚠️ Терминал за 31.12.2026: 0, нет отчёта. Отправьте фото',
       '↩️ Отменил(а): Гость',
     ].join('\n'), DEADLINE, null]);
 
@@ -675,8 +677,8 @@ describe('a day whose Terminal comes from the reports', () => {
 
     await test.press('withdrawn', { photoId: first.id, personName: 'Гость' });
     const uncounted = '⚠️ На подтверждённом фото за 01.01.2027 есть отчёт № 12: теперь это не посчитано ни за один день. Если относится к 01.01.2027, отправьте то фото ещё раз: /terminal 01.01.2027';
-    expect(test.tools.redraw.mock.calls.map(([, text]) => text)).toEqual([`${CANCELLED}\n⚠️ Терминал за 31.12.2026: нет отчёта, отправьте фото\n${uncounted}\n↩️ Отменил(а): Гость`]);
-    expect(test.notices().map(([, text]) => text)).toEqual([`💳 Терминал за 31.12.2026 изменён\n↔️ Было: 900 000 сум, стало: нет отчёта\n👤 Гость\n${uncounted}`]);
+    expect(test.tools.redraw.mock.calls.map(([, text]) => text)).toEqual([`${CANCELLED}\n⚠️ Терминал за 31.12.2026: 0, нет отчёта. Отправьте фото\n${uncounted}\n↩️ Отменил(а): Гость`]);
+    expect(test.notices().map(([, text]) => text)).toEqual([`💳 Терминал за 31.12.2026 изменён\n↔️ Было: 900 000 сум, стало: 0 (нет отчёта)\n👤 Гость\n${uncounted}`]);
     // The photo of the other date stays, and so does its day.
     expect([test.photos[1].withdrawn_at, test.entries[1].terminal_income]).toEqual([null, 100_000]);
     // A second press, by somebody whose message was not drawn again, says the same.
@@ -697,8 +699,46 @@ describe('a day whose Terminal comes from the reports', () => {
     expect(test.notices()).toHaveLength(1);
   });
 
+  it('that was closed without a report is filled all the same, and the message and the notice say how this money is collected', async () => {
+    const test = setUp(undefined, { ...on({}), collections: [CLOSING()] });
+    const first = await sent(test, 1_200_000, 12);
+    const CLOSED = '🔒 День был закрыт без отчёта. Если эта сумма ещё не собрана, владелец собирает её за этот день в Отчётах: «Дневной доход клуба», затем «Забрать деньги».';
+    const FILLED = `${HEAD}\n📥 В кассу за 31.12.2026 записано: Терминал 1 200 000 сум\n${CLOSED}`;
+    expect(await test.press('approved')).toEqual({ answer: '✅ Подтверждено', alert: false, redrawn: [FILLED] });
+    expect([test.left(), test.notices()]).toEqual([[['↩️ Отменить']], [[first.message_id, `💳 Терминал за 31.12.2026 изменён\n↔️ Было: 0 (нет отчёта), стало: 1 200 000 сум\n👤 Али\n${CLOSED}`]]]);
+    // A second press says the same, once; from a message that has the line already too.
+    for (const text of ['Текст\n❓ Сумма верна?', FILLED]) expect(await test.press('approved', { text })).toMatchObject({ answer: '✅ Уже подтверждено: Али', redrawn: [FILLED] });
+    // The day has a report now: what comes after waits for the owner.
+    expect(await test.press('withdrawn')).toEqual({ answer: PRESS_TEXTS.dayCollected(), alert: true, redrawn: [] });
+    const second = await sent(test, 250_000, 13);
+    expect(await test.press('approved')).toEqual({ answer: PRESS_TEXTS.dayCollected(), alert: true, redrawn: [] });
+    expect([second, test.entries[0]]).toMatchObject([{ status: 'read' }, { terminal_income: 1_200_000, terminal_kind: 'report' }]);
+    // Reopened and cancelled, the line goes with the amount.
+    test.collections.length = 0;
+    expect((await test.press('withdrawn', { photoId: first.id, text: FILLED })).redrawn).toEqual([`${CANCELLED}\n⚠️ Терминал за 31.12.2026: 0, нет отчёта. Отправьте фото\n↩️ Отменил(а): Али`]);
+  });
+
+  it('closed: a report without card money leaves nothing to collect, and one approved before the closing is no late one', async () => {
+    const test = setUp(undefined, { ...on({}), collections: [CLOSING()] });
+    await sent(test, 0, 12);
+    expect((await test.press('approved')).redrawn).toEqual([`${HEAD}\n📥 В кассу за 31.12.2026 записано: Терминал 0 сум`]);
+
+    const before = setUp(undefined, on({}));
+    await sent(before, 900, 12);
+    await before.press('approved');
+    before.collections.push({ ...CLOSING(), collected_at: new Date(Date.now() + 60_000).toISOString() });
+    expect((await before.press('approved')).redrawn).toEqual([`${HEAD}\n📥 В кассу за 31.12.2026 записано: Терминал 900 сум`]);
+
+    // Nor does a closed day that is not of the reports say so, at the first press or the second.
+    const typed = setUp(undefined, { ...on({ terminal_kind: null, terminal_income: 5 }), collections: [CLOSING()] });
+    await sent(typed, 900, 12);
+    for (let press = 1; press <= 2; press += 1) {
+      expect((await typed.press('approved')).redrawn).toEqual([`${HEAD}\n🛠 Терминал за этот день записан вручную, сумма не изменена`]);
+    }
+  });
+
   it('that is closed, or whose money is spent, changes nothing: an alert says why, and the buttons stay', async () => {
-    const closed = setUp(undefined, on({ collected: true }));
+    const closed = setUp(undefined, { ...on({ terminal_kind: 'report' }), collections: [CLOSING()] });
     await closed.send();
     expect(await closed.press('approved')).toEqual({ answer: PRESS_TEXTS.dayCollected(), alert: true, redrawn: [] });
     expect([closed.photos[0].status, closed.notices()]).toEqual(['read', []]);
@@ -708,7 +748,7 @@ describe('a day whose Terminal comes from the reports', () => {
     await test.press('approved');
     test.entries[0].spent = 1;
     expect(await test.press('withdrawn')).toEqual({ answer: PRESS_TEXTS.moneySpent(), alert: true, redrawn: [] });
-    test.entries[0].collected = true;
+    test.collections.push(CLOSING());
     expect(await test.press('withdrawn')).toEqual({ answer: PRESS_TEXTS.dayCollected(), alert: true, redrawn: [] });
     expect([test.photos[0].withdrawn_at, test.notices()]).toEqual([null, []]);
   });
@@ -988,7 +1028,7 @@ describe('the buttons', () => {
       DATE, '❓ Сумма верна?',
     ].join('\n');
     const approved = { status: 'approved', name: 'Али', day: ['📥 В кассу за 31.12.2026 записано: Терминал 24 040 000 сум'] } as const;
-    const cancelled = { ...approved, day: ['⚠️ Терминал за 31.12.2026: нет отчёта, отправьте фото', '📷 С ним отменены другие фото этого дня. Отправьте ещё раз отчёты: № 12'], cancelledBy: 'Гость' };
+    const cancelled = { ...approved, day: ['⚠️ Терминал за 31.12.2026: 0, нет отчёта. Отправьте фото', '📷 С ним отменены другие фото этого дня. Отправьте ещё раз отчёты: № 12'], cancelledBy: 'Гость' };
     const denied = { status: 'denied', name: 'Али' } as const;
     const APPROVED = [...KEPT, DATE, '✅ Подтвердил(а): Али', ...approved.day];
     const CANCELLED = ['↩️ Отменено, сумма не считается', ...KEPT, DATE, '✅ Подтвердил(а): Али', ...cancelled.day, '↩️ Отменил(а): Гость'];

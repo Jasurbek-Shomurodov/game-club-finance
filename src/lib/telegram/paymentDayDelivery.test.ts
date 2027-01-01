@@ -94,7 +94,7 @@ describe('deliverPaymentDayMessages', () => {
     const rows = [message(1, { kind: 'save', services: null, counted_until: null, terminal: 0 })];
     const { supabase } = database(rows, { terminal: { terminal_income: 0, terminal_kind: 'missing' } });
     await deliverPaymentDayMessages(supabase, SQUARE, { now: () => Date.parse('2026-12-25T20:00:00Z') });
-    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('⚠️ Терминал: нет отчёта, отправьте фото с подписью /terminal 25.12.2026');
+    expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toContain('⚠️ Терминал: 0, нет отчёта. Отправьте фото с подписью /terminal 25.12.2026');
   });
 
   it('makes one message of two taps with the same totals, also when two senders run at once', async () => {

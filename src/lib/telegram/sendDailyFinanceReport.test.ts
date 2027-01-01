@@ -292,6 +292,22 @@ describe('buildDailyFinanceTelegramReport where the money is', () => {
     expect(report.caption).not.toContain('Не собрано');
   });
 
+  it('lists a ticked day whose Terminal was approved after the closing, and says that every day is collected once it is', async () => {
+    const caption = async (moves: typeof collectedMoves, updatedAt: string) => {
+      const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, {
+        ...tableRows,
+        daily_cash_entries: [{ date: '2026-09-03', cash_income: 400_000, terminal_income: 600_000, card_income: 0, playstation_income: 0, terminal_kind: 'report', updated_at: updatedAt }],
+        daily_cash_collections: [{ date: '2026-09-03', collected_at: '2026-09-03T18:00:00+00:00' }],
+      }, { get_collected_money_moves: { data: moves, error: null } });
+      return (await buildDailyFinanceTelegramReport(client, { businessDate: '2026-09-03', chatId: '-1001', clubId: 'club' })).caption;
+    };
+    const late = await caption(collectedMoves, '2026-09-03T19:00:00+00:00');
+    expect(late).toContain('⏳ Не собрано: 1 день, 600 000 UZS\n  • 3 сентября: 600 000 UZS');
+    expect(late).not.toContain('Все дни собраны');
+    expect(await caption(collectedMoves, '2026-09-03T17:00:00+00:00')).toContain('✅ Все дни собраны');
+    expect(await caption([...collectedMoves, { ...collectedMoves[0], method: 'terminal', amount: 600_000 }], '2026-09-03T19:00:00+00:00')).toContain('✅ Все дни собраны');
+  });
+
   it('leaves the uncollected days out, never the report, when the ticks cannot be read', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { client } = recordingClient({ id: 'club', name: 'Pixel' }, null, tableRows, {

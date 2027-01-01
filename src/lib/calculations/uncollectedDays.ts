@@ -15,6 +15,10 @@
  * admin"), handed to the newest days first, so the total never exceeds the
  * till. Game Club money starts each month at zero, so the days are those of one
  * business month.
+ * A day ticked collected is not listed, whatever its close left, but for one
+ * that was closed without a terminal report and got one afterwards (275,
+ * `lateTerminalDays`): its close could not take that money, so the day is listed
+ * with its Terminal alone until somebody collects it.
  * The bar's cash is not in it.
  */
 import { calculateGameClubDayByPaymentMethod, type DailyCashRow, type DebtPaymentValueRow, type ExpenseRow } from './dashboardMetrics';
@@ -24,12 +28,30 @@ import { collectedByMethodOn, entryDayMoney } from './entryCollect';
 import type { ReserveMove } from './reserveMoves';
 import { exchangeNetByMethod, type MoneyExchangeRow } from './moneyExchanges';
 
+const LATE_METHODS: readonly CollectedMethod[] = ['terminal'];
+
 export interface UncollectedDay {
   date: string;
   /** Whole sums still due of the day, every Game Club method together. */
   amount: number;
   /** The same per method; methods with nothing due are left out. */
   byMethod: Partial<Record<CollectedMethod, number>>;
+}
+
+/**
+ * The ticked days whose Terminal was filled after they were closed (275): it is
+ * of the reports and the entry's last change is later than the tick. Only
+ * `updated_at` itself can change otherwise on a closed day, and then the day is
+ * listed only for Terminal money that is really still in the till.
+ */
+export function lateTerminalDays(
+  cashRows: readonly Pick<DailyCashRow, 'date' | 'terminal_kind' | 'updated_at'>[],
+  closings: readonly { date: string; collected_at: string }[],
+): string[] {
+  const closedAt = new Map(closings.map((row) => [row.date, Date.parse(row.collected_at)]));
+  return cashRows
+    .filter((row) => row.terminal_kind === 'report' && Date.parse(row.updated_at ?? '') > (closedAt.get(row.date) ?? NaN))
+    .map(({ date }) => date);
 }
 
 export function listUncollectedDays(input: {
@@ -45,6 +67,8 @@ export function listUncollectedDays(input: {
   reserveMoves?: readonly ReserveMove[];
   /** Days ticked collected. */
   collectedDates: readonly string[];
+  /** Those of them whose Terminal was filled after the closing: what is left of it is listed. */
+  lateTerminalDates?: readonly string[];
   /** What the admin still holds per method at the end of `to`; null: no cap. */
   tillHeld: Readonly<Record<CollectedMethod, number>> | null;
 }): UncollectedDay[] {
@@ -95,16 +119,17 @@ export function listUncollectedDays(input: {
     Record<CollectedMethod, Map<string, number>>;
 
   const ticked = new Set(input.collectedDates);
+  const late = new Set(input.lateTerminalDates);
   const cap = Object.fromEntries(COLLECTED_METHODS.map((method) => [
     method,
     input.tillHeld ? Math.max(0, Math.floor(Number(input.tillHeld[method] ?? 0))) : Number.POSITIVE_INFINITY,
   ])) as Record<CollectedMethod, number>;
   const days: UncollectedDay[] = [];
   for (const date of [...closed].sort().reverse()) {
-    if (ticked.has(date)) continue;
+    if (ticked.has(date) && !late.has(date)) continue;
     const byMethod: Partial<Record<CollectedMethod, number>> = {};
     let amount = 0;
-    COLLECTED_METHODS.forEach((method) => {
+    (ticked.has(date) ? LATE_METHODS : COLLECTED_METHODS).forEach((method) => {
       const take = Math.min(due[method].get(date) ?? 0, cap[method]);
       if (take <= 0) return;
       cap[method] -= take;

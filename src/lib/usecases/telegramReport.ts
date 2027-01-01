@@ -11,7 +11,7 @@ import {
   fetchClubInternetPaymentDay,
   fetchClubName,
 } from '@/lib/repositories/clubs';
-import { fetchCollectedDayDateRows } from '@/lib/repositories/dailyCash';
+import { fetchCollectedDayRows, type CollectedDayRow } from '@/lib/repositories/dailyCash';
 import { fetchAdjustmentRowsOn, fetchGiveawayRowsOn, fetchInventoryCatalog, fetchLowStockProductRows } from '@/lib/repositories/inventory';
 import { fetchMonthOwnerWithdrawals } from '@/lib/repositories/ownerProfit';
 import { fetchReportWindowLedgers } from '@/lib/repositories/periodLedgers';
@@ -20,6 +20,7 @@ import { fetchMoneyExchanges } from '@/lib/supabase/moneyExchanges';
 import { fetchCollectedMoneyMovesWithOwnDays } from '@/lib/supabase/moneyCollections';
 import { fetchReserveMoves } from '@/lib/supabase/reserveMoves';
 import type { ShortageSalaryRow } from '@/lib/calculations/shortageCharges';
+import { lateTerminalDays } from '@/lib/calculations/uncollectedDays';
 import { fetchShortageChargesOfDay, fetchShortageSalaryRows } from '@/lib/supabase/shortageCharges';
 import type {
   DailyFinanceGiveawayRow,
@@ -217,18 +218,18 @@ export async function getMoneyWhereaboutsRows(
  * report date, for the uncollected days. A failure drops those lines, never
  * the report, and never lists every day as uncollected.
  */
-export async function getCollectedDayDates(
+export async function getCollectedDays(
   supabase: SupabaseClient,
   clubId: string,
   monthStart: string,
   businessDate: string,
-): Promise<string[] | undefined> {
-  const { data, error } = await fetchCollectedDayDateRows(supabase, clubId, monthStart, businessDate);
+): Promise<CollectedDayRow[] | undefined> {
+  const { data, error } = await fetchCollectedDayRows(supabase, clubId, monthStart, businessDate);
   if (error) {
     console.error('[telegram/daily-finance] collected days unavailable; omitting uncollected days:', error.message);
     return undefined;
   }
-  return (data ?? []).map((row) => row.date);
+  return data ?? [];
 }
 
 /**
@@ -389,6 +390,8 @@ export interface DailyFinanceReportReads {
   enabledPaymentMethods: EntryPaymentMethod[];
   whereaboutsRows: { collectedMoves: CollectedMoneyMove[]; reserveHoldings: { sums: number; usd: number } } | undefined;
   collectedDayDates: string[] | undefined;
+  /** Those of them whose Terminal was filled after the closing. */
+  lateTerminalDates: string[] | undefined;
   /** The month's paid salary and loans (D1); undefined when unreadable. */
   salaryMonth: { paid: number; loans: number } | undefined;
   /** The catalog's stock at its current cost (D3); undefined when unreadable. */
@@ -415,7 +418,7 @@ export async function loadDailyFinanceReportReads(
   const inventoryProductsPromise = getInventoryProductRows(supabase, clubId);
   // The money checks' current day and the warehouse value's deletion days both use it.
   const businessDayStartHourPromise = getClubBusinessDayStartHourOrNull(supabase, clubId);
-  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, shortageSalaryRows, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDayDates, salaryMonth, liveStockProducts, onlinePayments] = await Promise.all([
+  const [club, ledgers, debtsRes, lowStockProductRows, giveawayRows, writeOffRows, shortageCharges, internetPaymentDay, reserveMoves, shortageSalaryRows, monthExchangeRows, withdrawalRows, currentBusinessDate, enabledPaymentMethods, whereaboutsRows, collectedDays, salaryMonth, liveStockProducts, onlinePayments] = await Promise.all([
     fetchClubName(supabase, clubId),
     fetchReportWindowLedgers(supabase, clubId, { from: windowFrom, incomeFrom, to: businessDate }),
     // Debts that can affect the report: those recorded in the comparison window
@@ -435,7 +438,7 @@ export async function loadDailyFinanceReportReads(
     getCurrentBusinessDateOrNull(businessDayStartHourPromise, now),
     getEnabledPaymentMethods(supabase, clubId),
     getMoneyWhereaboutsRows(supabase, clubId, monthStart, businessDate),
-    getCollectedDayDates(supabase, clubId, monthStart, businessDate),
+    getCollectedDays(supabase, clubId, monthStart, businessDate),
     getSalaryMonthPayments(supabase, clubId, businessDate),
     getLiveStockValueProducts(supabase, clubId),
     getOnlinePaymentsOfDay(supabase, clubId, businessDate, businessDayStartHourPromise, now),
@@ -488,7 +491,8 @@ export async function loadDailyFinanceReportReads(
     businessDayStartHour: await businessDayStartHourPromise,
     enabledPaymentMethods,
     whereaboutsRows,
-    collectedDayDates,
+    collectedDayDates: collectedDays?.map(({ date }) => date),
+    lateTerminalDates: collectedDays && lateTerminalDays((ledgers.cash.data ?? []) as DailyCashRow[], collectedDays),
     salaryMonth,
     liveStockProducts,
     onlinePayments,

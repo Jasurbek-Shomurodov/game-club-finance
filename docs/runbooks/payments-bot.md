@@ -228,18 +228,21 @@ After an approval the message says what became of the amount and keeps one butto
 - When a saved day changed, the group gets one new message as a reply to the photo: the date, the old
   and the new amount, and who pressed. It is not sent again if Telegram did not take it (`group not
   answered` in the log); the change itself is saved, and History on the Team page has it.
-- `🔒 День закрыт`: the owner reopens the day in Reports, then the button is pressed again. `⛔ Деньги
+- `🔒 День был закрыт без отчёта …`: the day was closed without a report, and this photo filled it (migration 275). The
+  money was not in the closing: the owner opens that day's income entry in Reports and taps "Collect money". Nothing has to be reopened.
+- `🔒 День закрыт. Владелец должен открыть его`: the closed day has a report already, and another photo or a cancel would change it. The owner reopens the day in Reports, then the button is pressed again. `⛔ Деньги
   терминала … уже потрачены или собраны`: a cancel would leave Terminal below what was spent. To cancel it all the same, the
   owner first moves that expense to another payment method (or deletes it, or takes the collection back), then
   the button is pressed again; afterwards the right photo is approved and the expense can be moved back.
 
-A day saved without an approved photo has Terminal **missing**: Daily Cash, Reports, the group's messages and the
-08:00 report say so, and the day cannot be closed. Send its photo with that day's date and approve it.
+A day saved without an approved photo counts Terminal as **0** (`terminal_kind` `missing`): Daily Cash, Reports, the group's messages and the
+08:00 report say that there is no report. It can be closed like that (the owner, 1 January 2027). Send its photo with that day's date and approve it,
+before or after the closing. A day with two terminals: approve both photos before closing, as after it only the first one gets in without reopening.
 
 **A report that cannot be read at all** (a torn or faded slip, a screen the bot does not know): nobody can type the amount, the owner
 included. Try the other form first, the list on the screen or the printed report. If neither works, only a maintenance
 migration helps: it writes `terminal_income` of that day's entry (`update public.daily_cash_entries set terminal_income = <amount>
-where club_id = '<club>' and date = '<date>';`, the day saved and not closed). The day is then `maintenance`, can be closed, and photos
+where club_id = '<club>' and date = '<date>';`, the day saved and not closed: the owner reopens a closed one first). The day is then `maintenance`, can be closed, and photos
 change it no more.
 
 **To switch a club off quickly**, ship a migration that sets its date back to null:
@@ -247,8 +250,8 @@ change it no more.
 
 - Days not saved yet are typed again, at once. A page that was open asks the database and opens the field.
 - Days saved while it was on **stay with the reports**: they keep `terminal_kind` and their amount, nobody can
-  type them, an approval or a cancel in the group still changes them, and a missing one still cannot be closed
-  before a photo of it is approved. To type such a day, the owner deletes its entry (the day must not be closed, and
+  type them, an approval or a cancel in the group still changes them, and one without a report
+  counts as 0. To type such a day, the owner deletes its entry (the day must not be closed, and
   its money not spent) and saves it again: a new entry is typed. Or a migration writes the amount; the day is then
   `maintenance` and photos change it no more.
 - The bot goes on reading photos, for checking, without the rule above: with no start date it cannot tell which reports

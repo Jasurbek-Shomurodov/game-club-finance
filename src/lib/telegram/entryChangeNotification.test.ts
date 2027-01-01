@@ -18,6 +18,12 @@ const expense = {
   amount: 5_500_000, category: 'electricity', comment: 'Mehrinoz', date: '2026-10-24', payment_method: 'cash', payment_source: 'game_club',
 };
 
+/** The money of a day on which nothing happened. */
+const empty = {
+  received: 0, gameClubExpenses: 0, debtsWritten: 0, total: 0, methods: [],
+  barSales: 0, barPurchases: 0, barExpenses: 0, barLeft: 0, debtPaymentsTotal: 0, debtPayments: [],
+};
+
 describe('entry change notices', () => {
   it('describes a deleted expense with its date, comment and who deleted it', () => {
     expect(buildExpenseDeletedNotice({ ...expense, payment_source: 'bar' }, 'Owner').split('\n')).toEqual([
@@ -122,11 +128,11 @@ describe('entry change notices', () => {
   it('says that Terminal has no report, never that it is 0 (265)', () => {
     const entry = { date: '2026-12-27', cash_income: 100_000, terminal_income: 0, card_income: 0, playstation_income: 0, terminal_kind: 'missing' as const };
     const report = { ...entry, terminal_income: 900_000, terminal_kind: 'report' as const };
-    expect(buildIncomeDeletedNotice(entry, 'Owner').split('\n')[1]).toBe('Наличные 100 000 · Терминал: нет отчёта · 27 декабря');
+    expect(buildIncomeDeletedNotice(entry, 'Owner').split('\n')[1]).toBe('Наличные 100 000 · Терминал: 0, нет отчёта · 27 декабря');
     const changed = (before: typeof entry | typeof report, after: typeof entry | typeof report) => buildIncomeChangedNotice(before, after, 'Admin').split('\n').filter((line) => line.startsWith('Терминал:'));
-    expect(changed(entry, report)).toEqual(['Терминал: нет отчёта → 900 000']);
-    expect(changed(report, entry)).toEqual(['Терминал: 900 000 → нет отчёта']);
-    expect(changed(entry, { ...report, terminal_income: 0 })).toEqual(['Терминал: нет отчёта → 0']);
+    expect(changed(entry, report)).toEqual(['Терминал: 0 (нет отчёта) → 900 000']);
+    expect(changed(report, entry)).toEqual(['Терминал: 900 000 → 0 (нет отчёта)']);
+    expect(changed(entry, { ...report, terminal_income: 0 })).toEqual(['Терминал: 0 (нет отчёта) → 0']);
     expect(changed(entry, { ...entry, cash_income: 5 })).toEqual([]);
     // A typed 0 stays unsaid, and a typed change reads as before.
     const typed = { ...entry, terminal_kind: null };
@@ -155,11 +161,16 @@ describe('entry change notices', () => {
     ]);
   });
 
+  it('says last that a day was closed without a terminal report, and that a photo can still be approved', () => {
+    const MISSING = '⚠️ Терминал: 0, нет отчёта. Фото можно подтвердить и после закрытия: /terminal 27.12.2026';
+    const notice = (money: Parameters<typeof buildDayCollectedNotice>[2], missing?: boolean) => buildDayCollectedNotice('2026-12-27', 'Owner', money, { cash: 5_000 }, missing).split('\n');
+    const read = { ...empty, methods: [{ method: 'cash' as const, amount: 5_000 }] };
+    expect(notice(read, true)).toEqual(['✅ День собран: 27 декабря · Owner', '💵 Наличные: 5 000 UZS', '💼 Собрано: 5 000 UZS', MISSING]);
+    expect(notice(null, true)).toEqual(['✅ День собран: 27 декабря · Owner', '💼 Собрано: 5 000 UZS (Наличные 5 000)', MISSING]);
+    for (const money of [read, null]) expect(notice(money)).toEqual(notice(money, true).slice(0, -1));
+  });
+
   it('announces a collected or reopened day on one line', () => {
-    const empty = {
-      received: 0, gameClubExpenses: 0, debtsWritten: 0, total: 0, methods: [],
-      barSales: 0, barPurchases: 0, barExpenses: 0, barLeft: 0, debtPaymentsTotal: 0, debtPayments: [],
-    };
     expect(buildDayCollectedNotice('2026-11-14', 'Owner')).toBe('✅ День собран: 14 ноября · Owner');
     // Short: each method as Reports shows it (left after the till paid expenses), the bar's money, then the total collected (REP-R90).
     expect(buildDayCollectedNotice('2026-12-18', 'Owner', {

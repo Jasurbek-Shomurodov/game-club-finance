@@ -19,7 +19,7 @@ export interface TerminalKindRow {
   terminal_kind?: 'report' | 'missing' | 'maintenance' | null;
 }
 
-/** A day saved without an approved report: its Terminal is not 0 but not known, and every total is without it. */
+/** A day saved without an approved report: its Terminal counts as 0, also once the day is closed, until a photo is approved (275). Said wherever the 0 is shown. */
 export const isTerminalMissing = (row: TerminalKindRow): boolean => row.terminal_kind === 'missing';
 
 /** One report as it was read. A field is null when it is not clearly on the photo. */

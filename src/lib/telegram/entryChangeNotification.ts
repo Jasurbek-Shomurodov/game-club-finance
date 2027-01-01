@@ -1,4 +1,5 @@
 import { formatCurrency } from '../formatters';
+import { terminalPhotoCaption } from '../terminalField';
 import type { ExchangeMethod } from '../calculations/moneyExchanges';
 import { isTerminalMissing, type TerminalKindRow } from '../calculations/terminalReports';
 import { isQrUncounted, qrIncomeOf, type QrIncomeRow, type ShownMethod } from '../calculations/qrMoney';
@@ -113,8 +114,8 @@ const incomeParts = (entry: IncomeNoticeRow): Array<[string, number]> => [
 const incomeTotal = (entry: IncomeNoticeRow) => incomeParts(entry).reduce((total, [, amount]) => total + amount, 0);
 const incomeDetails = (entry: IncomeNoticeRow) => details(
   ...incomeParts(entry).filter(([, amount]) => amount !== 0).map(([label, amount]) => `${label} ${formatCurrency(amount)}`),
-  // Its total is without them: a missing amount is said, never left to read as 0.
-  isTerminalMissing(entry) && 'Терминал: нет отчёта',
+  // Said, never left to read as an amount of 0.
+  isTerminalMissing(entry) && 'Терминал: 0, нет отчёта',
   isQrUncounted(entry) && 'QR не посчитано',
   noticeDate(entry.date),
 );
@@ -131,7 +132,7 @@ export function buildIncomeDeletedNotice(entry: IncomeNoticeRow, deletedBy: stri
 const qrText = (entry: IncomeNoticeRow) => (isQrUncounted(entry) ? 'не посчитано' : formatCurrency(qrIncomeOf(entry) ?? 0));
 
 /** The same of Terminal on a day without an approved report. */
-const terminalText = (entry: IncomeNoticeRow) => (isTerminalMissing(entry) ? 'нет отчёта' : formatCurrency(Number(entry.terminal_income ?? 0)));
+const terminalText = (entry: IncomeNoticeRow) => (isTerminalMissing(entry) ? '0 (нет отчёта)' : formatCurrency(Number(entry.terminal_income ?? 0)));
 
 /** The corrected income entry, then "Field: old → new" for each field that changed. */
 export function buildIncomeChangedNotice(
@@ -177,22 +178,26 @@ const DAY_METHOD_LINES: Record<ShownMethod, string> = {
  * (`taken`, `collectClosedDay`), and "Собрано из бара" the bar cash it
  * collected, never added in. Both are that day's own money only (owner, 26 Dec
  * 2026), less when part of it was collected or spent before. So a close sends
- * one message (owner's ask, 14 Dec 2026).
+ * one message (owner's ask, 14 Dec 2026). `terminalMissing`: no terminal report
+ * of the day was approved, so its Terminal is 0 (275), which the last line says.
  */
 export function buildDayCollectedNotice(
   isoDate: string,
   collectedBy: string,
   money?: CollectedDayMoney | null,
   taken?: Partial<Record<string, number>> | null,
+  terminalMissing = false,
 ): string {
   const title = `✅ День собран: ${noticeDate(isoDate)} · ${collectedBy}`;
-  if (!money) return lines(title, ...(taken ? collectedLines(taken, true) : []));
+  const missingLine = terminalMissing && `⚠️ Терминал: 0, нет отчёта. Фото можно подтвердить и после закрытия: ${terminalPhotoCaption(isoDate)}`;
+  if (!money) return lines(title, ...(taken ? collectedLines(taken, true) : []), missingLine);
   const takenLines = taken ? collectedLines(taken, false) : [];
   return lines(
     title,
     ...money.methods.filter((line) => line.amount !== 0).map((line) => `${DAY_METHOD_LINES[line.method]}: ${sum(line.amount)}`),
     money.barLeft !== 0 && `🍺 Бар: ${sum(money.barLeft)}`,
     ...takenLines,
+    missingLine,
   );
 }
 

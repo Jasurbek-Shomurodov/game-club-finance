@@ -313,10 +313,10 @@ describe('PATCH /api/daily-cash', () => {
       expect(mocks.paymentDays).not.toHaveBeenCalled();
     });
 
-    it('that is missing is said in the notice, never as 0', async () => {
+    it('without an approved report is said in the notice beside its 0', async () => {
       mockUpdate({ found: { ...reported, terminal_income: 0, terminal_kind: 'missing' } as never, updated: answer(0, 'missing') });
       expect((await patch(withoutTerminal)).status).toBe(200);
-      expect(notice()).toContain('Терминал: нет отчёта');
+      expect(notice()).toContain('Терминал: 0, нет отчёта');
     });
 
     it('has to be there on a typed day, as before, and is written as before', async () => {

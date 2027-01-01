@@ -29,6 +29,7 @@ export interface DailyCashRow extends QrIncomeRow, TerminalKindRow {
   card_income: number;
   playstation_income?: number;
   created_at?: string;
+  updated_at?: string;
   created_by?: string | null;
   creator_name?: string | null;
 }

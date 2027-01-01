@@ -295,6 +295,7 @@ export async function buildDailyFinanceTelegramReport(
     collectedMoves: reads.whereaboutsRows?.collectedMoves,
     reserveHoldings: reads.whereaboutsRows?.reserveHoldings,
     collectedDayDates: reads.collectedDayDates,
+    lateTerminalDates: reads.lateTerminalDates,
     salaryMonth: reads.salaryMonth,
     currentBusinessDate: reads.currentBusinessDate,
     liveStockProducts: reads.liveStockProducts,

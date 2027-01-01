@@ -12,7 +12,9 @@ import {
   type DayCollectionRow,
   type MethodSums,
 } from '@/lib/calculations/dayReopen';
+import { isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { actorName } from '@/lib/telegram/actorName';
+import { fetchDayTerminal } from '@/lib/repositories/dailyCash';
 import { lookupDayCollections } from '@/lib/repositories/entryLookups';
 import { loadCollectedDayMoney } from '@/lib/usecases/dayCollected';
 import {
@@ -32,7 +34,6 @@ const ERRORS = {
   INVALID_REQUEST: 400,
   FORBIDDEN: 403,
   RESERVE_ALREADY_USED: 409,
-  TERMINAL_MISSING: 409,
   SERVER_ERROR: 500,
 } as const;
 
@@ -54,11 +55,19 @@ function rpcFailure(error: { code?: string; message?: string; hint?: string }, c
   // Undoing a collection whose reserve money was already spent or returned (137). Since 148 closing a
   // day never deposits into the reserve, so only a database from before 148 still answers this.
   if (error.hint === 'reserve_already_used') return errorResponse('RESERVE_ALREADY_USED');
-  // The day's Terminal waits for an approved report (265).
-  if (error.hint === 'terminal_missing') return errorResponse('TERMINAL_MISSING');
   if (error.code === '22007') return errorResponse('INVALID_REQUEST');
   console.error('[collections] rpc failed', { ...context, code: error.code, error: error.message });
   return errorResponse('SERVER_ERROR');
+}
+
+/** What the day-closed notice says of the day, read by the service role; what cannot be read is left out of it. */
+async function forNotice<T>(read: () => Promise<T>, context: Record<string, unknown>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (readError) {
+    console.error('[collections] day read failed', { ...context, error: readError instanceof Error ? readError.message : String(readError) });
+    return null;
+  }
 }
 
 /**
@@ -90,12 +99,14 @@ export async function POST(request: Request) {
       if (ticked) {
         // The service role reads the day, so a collector whose role cannot read every ledger still
         // sends the full figures; the RPC above already checked the user may close this club's day.
-        const money = await Promise.resolve().then(() => loadCollectedDayMoney(createServiceClient(), clubId, date)).catch((readError: unknown) => {
-          console.error('[collections] day money read failed', { clubId, date, error: readError instanceof Error ? readError.message : String(readError) });
-          return null;
-        });
+        const [money, terminal] = await Promise.all([
+          forNotice(() => loadCollectedDayMoney(createServiceClient(), clubId, date), { clubId, date, read: 'money' }),
+          forNotice(() => fetchDayTerminal(createServiceClient(), clubId, date), { clubId, date, read: 'terminal' }),
+        ]);
         // One message per close: what was collected ends the day-closed notice.
-        await sendClubNotice(clubId, buildDayCollectedNotice(date, actor, money, taken), { date, action: 'collected' });
+        await sendClubNotice(
+          clubId, buildDayCollectedNotice(date, actor, money, taken, terminal !== null && isTerminalMissing(terminal)), { date, action: 'collected' },
+        );
       } else if (hasMethodSums(taken)) {
         // A day already closed: only the collect happened, told by its own notice.
         await sendClubNotice(clubId, buildMoneyCollectedNotice(date, taken, actor, null), { date, action: 'money_collected' });

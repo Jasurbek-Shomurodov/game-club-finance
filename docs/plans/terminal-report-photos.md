@@ -1,6 +1,6 @@
 # Terminal amount from X/Z report photos
 
-Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c shipped (5e2bb5c2, migration 267 switched both clubs on); the printed report ("Paper reports" below) built 1 January 2027, no migration; the fixes of the audit of 1 January 2027 (last section, migration 272) built; 4 and 5 not started.
+Status: slices 1 and 2 shipped (3588c687, 304e328e). Slice 3: 3a and 3b shipped (9b302e92, 0c26afa3), 3c shipped (5e2bb5c2, migration 267 switched both clubs on); the printed report ("Paper reports" below) built 1 January 2027, no migration; the fixes of the audit of 1 January 2027 (migration 272) built; closing a day without Terminal (last section, migration 275) built; 4 and 5 not started.
 
 The owner, 31 December 2026: "Can we create a new feature in the bot where admins send the
 screenshot of the x otchet or z otchet like I sent to you. And the app will pick up from that and
@@ -30,7 +30,7 @@ which is free", "Yes" to the other choices, and "Yes go ahead" for slice 1.
 
 | Question | Decided |
 |---|---|
-| A day with no approved photo | Nobody types Terminal once a club has started, the owner included (slice 3, which replaced the first answer of 31 December 2026, that the owner may write it). Enforced in the database, not only on the page. The day is saved as missing, never silently as 0, and a later approval fills it; otherwise only maintenance (a migration) writes it. Both clubs are on since migration 267 |
+| A day with no approved photo | Nobody types Terminal once a club has started, the owner included (slice 3, which replaced the first answer of 31 December 2026, that the owner may write it). Enforced in the database, not only on the page. The day is saved as missing, which counts as 0 and says so, and a later approval fills it, also once the day is closed (1 January 2027, last section); otherwise only maintenance (a migration) writes it. Both clubs are on since migration 267 |
 | Where the photo goes | The club's own group (the one of `TELEGRAM_*_CHAT_ID`) |
 | What the bot does there | Replies to the photo with what it read |
 | Who may change an amount set from a report | Nobody by typing, the owner included: cancel the photo in the group and approve the right one, or a migration. With history |
@@ -422,7 +422,7 @@ by a member, can deadlock; the 3 s timeout fails that save with "try again".
 - Missing: a day saved with no approved photo is `missing`: Terminal 0, flagged on the page, in
   the close dialog, the save message, the change notice and the 08:00 report. A later approval
   fills that date in the same transaction.
-- Collected day: an approval or withdrawal that would change the entry is refused and nothing is
+- Collected day (an approval for one closed without a report is not refused since 275, last section): an approval or withdrawal that would change the entry is refused and nothing is
   approved or withdrawn; the reply says the day is closed, the owner reopens it and the button is
   pressed again.
 - Spent money: only a withdrawal lowers Terminal; refused (`money_spent`) when it would leave
@@ -460,7 +460,7 @@ Retry only), `src/lib/terminalField.ts`, `useTerminalReportDay.ts`; `repositorie
 - Bot lines: filled `📥 В кассу за <date> записано: Терминал <sum>`; waiting `📝 Сумма попадёт в
   кассу при сохранении дня`; kept `🛠 Терминал за этот день записан вручную, сумма не изменена`;
   withdrawn `↩️ Отменил(а): <name>` and `📥 Терминал за <date> теперь: <sum>` or `⚠️ Терминал за
-  <date>: нет отчёта, отправьте фото`; collected (alert, buttons stay) `🔒 День закрыт. Владелец
+  <date>: 0, нет отчёта. Отправьте фото` (since 275); closed with a report (alert, buttons stay) `🔒 День закрыт. Владелец
   должен открыть его, затем нажмите ещё раз`; spent (alert) `⛔ Деньги терминала за этот день уже
   потрачены или собраны, отменить нельзя`.
 
@@ -509,6 +509,8 @@ Also `docs/agents/database.md`, `domain-finance.md`, `docs/runbooks/payments-bot
 
 ### Closing a day whose Terminal is missing (default until the owner answers: block)
 
+Replaced on 1 January 2027: see "A day can be closed without Terminal" at the end.
+
 A day whose entry is `missing` cannot be collected: a BEFORE INSERT trigger on
 `daily_cash_collections` (new, additive; no financial RPC is replaced) raises 55000, hint
 `terminal_missing`, for a signed-in user when that date's entry has `terminal_kind = 'missing'`.
@@ -529,9 +531,9 @@ if the owner chooses otherwise.
 - A photo of another date that had left a report to the cancelled one still stays, but it is said (from the
   review of 3b, no new migration): the bot's message and the group's notice name the report and that date.
   The messages of the photos cancelled together are redrawn without their button.
-- The month glance and the Reports day header and income entry have the "Terminal missing" badge before any
+- The month glance and the Reports day header and income entry have the "Terminal missing" badge ("No terminal report" since 275) before any
   club is switched on; of the list above that waits for slice 4 these two are done.
-- A missing Terminal shows a dash with a badge, not a 0 with one.
+- A missing Terminal shows a dash with a badge, not a 0 with one (a 0 with one since 275).
 - Algoritm's group is read too (`TERMINAL_REPORT_TARGETS`), at first with Square's prompt (its slips: see "Paper reports").
 
 ## Slice 3c in detail: switch both clubs on (owner, 1 January 2027)
@@ -629,3 +631,24 @@ Requirements: `docs/modules/telegram-report.md` TG-R87, R89, R91, R93 to R98.
   rule (272) and the other-date caution (TG-R94).
 - **Requests for one photo**: 2 as a rule. Two readings that differ end it, three models that find no report end it, and a model that fails hands over to the
   next, so at most 14 (7 models, each failing at its second reading), within the 20 seconds for all of them and 12 for each.
+
+## A day can be closed without Terminal (owner, 1 January 2027, migration 275)
+
+The owner: "If the terminal is not entered but admins closed the day save the terminal as 0." This answers the open question
+about closing and replaces the block of 265. Requirements: `daily-cash.md` CASH-R81, R82, R84, `reports.md` REP-R46, R90,
+`telegram-report.md` TG-R86 to R88, R99.
+
+- **The close passes.** `refuse_closing_without_terminal` raises nothing any more. Its trigger and locks stay: they keep a first save, an
+  approval and a close from passing each other.
+- **The stored day keeps its shape**, `missing` with 0, so a 0 that only means "no photo" stays recognisable. No row was updated.
+- **A late photo fills a closed day** that is `missing`, and only that: `approved_filled_closed`. It only adds money, so nothing that was
+  collected can be short. A closed day with a report still answers `day_collected`, for an approval and a cancel.
+- **The lock opens for that one update only** (`terminal_report_fills_closed_day`): that entry, from `missing` to `report`, no other column, no lower
+  amount, no signed-in user, and only while the approval's own transaction-local setting holds the entry's id. 097's function is not changed:
+  `daily_cash_entries` has its own, as `expenses` has since 199.
+- **The late money** is the day's own, in its Terminal till. `planDayClose` gives it to that day and to no other day's close. The owner collects it with the
+  income entry's "Collect money"; `POST /api/collections` for the closed day collects it too. A correction that makes the app
+  collect the month's closed days again (`recollectClosedDays`) takes it as well, dated that day. Until then the 08:00 report lists the
+  day among those not collected, with its Terminal alone (TG-R57).
+- Accepted: a day with two terminals gets only the first late photo without reopening. A collection made by hand pays off the oldest days first
+  (COL-R57), so one made between the closing and the late photo may be counted against the late day; the till's total is right all the same.

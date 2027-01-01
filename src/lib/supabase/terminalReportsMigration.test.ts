@@ -424,15 +424,7 @@ describe('beside an automatic QR amount', () => {
 });
 
 describe('closing a day', () => {
-  it('whose Terminal is missing is refused to a member until a report is approved', async () => {
-    await save(admin, START);
-    await expect(close()).rejects.toMatchObject({ code: '55000', hint: 'terminal_missing' });
-    expect((await db.query('select 1 from daily_cash_collections')).rows).toEqual([]);
-    await approved(900);
-    expect(await close()).toBe(true);
-    expect(await close()).toBe(false);
-  });
-
+  // A day whose Terminal is missing, and a photo of it that is approved later: closeDayWithoutTerminalMigration.test.ts (275).
   it('is as before for a day of the reports, a typed one, one without an entry, and maintenance', async () => {
     await save(owner, BEFORE, { terminal_income: 0 });
     expect(await close(BEFORE)).toBe(true);
@@ -562,7 +554,7 @@ describe('the database objects', () => {
     inOrder(await source('terminal_report_approve_photo'), ['terminal_report_lock_day(', 'for update', 'other.counted', 'terminal_report_leaves_one_out(', 'update public.terminal_report_photos', 'update public.daily_cash_entries']);
     inOrder(await source('terminal_report_withdraw_photo'), ['terminal_report_lock_day(', 'for update', 'update public.daily_cash_entries', "'expense_method_balance:'", 'method_daily_lowest_balance(']);
     inOrder(await source('set_terminal_income'), ["'terminal_report_photos:'", 'terminal_report_sum(', 'assert_day_not_collected(']);
-    inOrder(await source('refuse_closing_without_terminal'), ['for share', 'terminal_reports_from', "'terminal_report_photos:'", 'Not held:', 'terminal_missing']);
+    inOrder(await source('refuse_closing_without_terminal'), ['for share', 'terminal_reports_from', "'terminal_report_photos:'"]);
     const { rows } = await db.query<{ tgname: string }>(`select tgname from pg_trigger where tgrelid = 'daily_cash_entries'::regclass and not tgisinternal and tgtype & 2 = 2 order by tgname`);
     expect(rows.at(-1)?.tgname).toBe('set_terminal_income');
   });
@@ -580,8 +572,8 @@ describe('the database objects', () => {
         (select jsonb_agg(proname || coalesce(proacl::text, '') || md5(prosrc) order by proname, oid) from pg_proc where pronamespace = 'public'::regnamespace) as functions,
         (select count(*) from entry_audit_logs) as history`)).rows[0];
     const before = await state();
-    // With 272, which has replaced one of its functions since.
-    await db.exec(`begin; ${readMigration(MIGRATION)}; ${readMigration('272_terminal_report_same_closing.sql')}; commit;`);
+    // With 272 and 275, which have replaced some of its functions since.
+    await db.exec(`begin; ${[MIGRATION, '272_terminal_report_same_closing.sql', '275_close_day_without_terminal.sql'].map(readMigration).join(';\n')}; commit;`);
     expect(await state()).toEqual(before);
     await edit(owner, 'cash_income = 5');
     expect([await day(), await day(NEXT)]).toEqual([{ kind: 'report', amount: 900 }, { kind: 'missing', amount: 0 }]);

@@ -272,6 +272,8 @@ export const DAY_LINES = {
   filled: (businessDate: string, amount: number) => `📥 В кассу за ${formatDateDigits(businessDate)} записано: Терминал ${sums(amount)}`,
   /** The day is saved with it, but its amount could not be read just now. */
   filledUnread: (businessDate: string) => `📥 Записано в кассу за ${formatDateDigits(businessDate)}`,
+  /** The day had been closed without a report. Whether the amount is collected since, or by that very closing, is not known here. */
+  closed: () => '🔒 День был закрыт без отчёта. Если эта сумма ещё не собрана, владелец собирает её за этот день в Отчётах: «Дневной доход клуба», затем «Забрать деньги».',
   waiting: () => '📝 Сумма попадёт в кассу при сохранении дня',
   kept: () => '🛠 Терминал за этот день записан вручную, сумма не изменена',
 };
@@ -279,7 +281,7 @@ export const DAY_LINES = {
 /** What a saved day of the reports has since a photo was taken back; null for a day without them. */
 export function dayAfterCancelLine(businessDate: string, day: DayTerminal | null): string | null {
   if (day?.terminal_kind === 'report') return `📥 Терминал за ${formatDateDigits(businessDate)} теперь: ${sums(day.amount)}`;
-  return day && isTerminalMissing(day) ? `⚠️ Терминал за ${formatDateDigits(businessDate)}: нет отчёта, отправьте фото` : null;
+  return day && isTerminalMissing(day) ? `⚠️ Терминал за ${formatDateDigits(businessDate)}: 0, нет отчёта. Отправьте фото` : null;
 }
 
 const numbersText = (reportNumbers: readonly number[]) => reportNumbers.map((number) => `№ ${number}`).join(', ');
@@ -325,7 +327,7 @@ export interface PhotoFate {
 
 const APPROVED = '✅ Подтвердил(а): ';
 /** The lines the bot added to its message itself once it was decided: they are written anew, not kept. */
-const FATE_LINES = [APPROVED, '❌', '↩️', '📥', '📝', '🛠', '⚠️ Терминал за', '📷 С ним отменены', '⚠️ На подтверждённом фото'];
+const FATE_LINES = [APPROVED, '❌', '↩️', '📥', '📝', '🛠', '🔒', '⚠️ Терминал за', '📷 С ним отменены', '⚠️ На подтверждённом фото'];
 /** What only helped to decide: the question, and a caution that names one of the two buttons, which are gone. */
 const isForDecision = (line: string) => line.startsWith('❓') || /«(Верно|Неверно)»/.test(line);
 
@@ -347,7 +349,7 @@ export function decidedText(shown: string | null, photo: { businessDate: string;
 
 /** The group's notice of a saved day whose Terminal is another one now: an edited message tells nobody. Without the amounts (null) when they could not be read. */
 export function terminalChangedText(businessDate: string, change: TerminalChange | null, name: string, again: ReadonlyArray<string | null> = []): string {
-  const said = (day: DayTerminal) => (isTerminalMissing(day) ? 'нет отчёта' : sums(day.amount));
+  const said = (day: DayTerminal) => (isTerminalMissing(day) ? '0 (нет отчёта)' : sums(day.amount));
   return lines(
     `💳 Терминал за ${formatDateDigits(businessDate)} изменён`,
     change && `↔️ Было: ${said(change.before)}, стало: ${said(change.after)}`,

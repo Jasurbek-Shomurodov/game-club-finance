@@ -18,7 +18,7 @@ import { allServicesLine, momentText, paymentsCount, serviceTotalLine } from './
  * what went into QR, that it could not be counted, or what came too late for it.
  *
  * A Terminal that comes from the approved report photos (265) and has none is
- * said to be missing, never 0 and never compared. Its later changes are the
+ * said to be 0 without a report, and never compared. Its later changes are the
  * payments bot's to tell, with who made them (`terminalReports/intake.ts`).
  */
 
@@ -93,7 +93,7 @@ const shortText = (date: string, terminal: number, online: number, updated: bool
 );
 
 const QR_TITLE = '💳 QR-оплаты';
-const terminalMissingText = (date: string) => `⚠️ Терминал: нет отчёта, отправьте фото с подписью ${terminalPhotoCaption(date)}`;
+const terminalMissingText = (date: string) => `⚠️ Терминал: 0, нет отчёта. Отправьте фото с подписью ${terminalPhotoCaption(date)}`;
 const qrRecorded = (income: number) => `✅ Записано в доход как QR: ${sum(income)}`;
 
 /** A day without a payment from any source: most likely the bot heard nothing. */

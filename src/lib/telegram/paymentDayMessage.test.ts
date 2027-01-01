@@ -116,7 +116,7 @@ describe('what the group is told about a day\'s online payments', () => {
   describe('on a day whose Terminal comes from the approved reports (265)', () => {
     const missing: DayTerminal = { terminal_kind: 'missing', amount: 0 };
     const report: DayTerminal = { terminal_kind: 'report', amount: 650_000 };
-    const MISSING = '⚠️ Терминал: нет отчёта, отправьте фото с подписью /terminal 25.12.2026';
+    const MISSING = '⚠️ Терминал: 0, нет отчёта. Отправьте фото с подписью /terminal 25.12.2026';
 
     it('a save without a report says that Terminal is missing and compares nothing, also on a day without online payments', () => {
       expect(told({ ...save(0), saved: missing })).toEqual([`${FULL}\n${MISSING}`]);

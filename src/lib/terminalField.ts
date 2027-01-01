@@ -20,7 +20,7 @@ export type TerminalField =
   | { status: 'preview'; amount: number | null; photos: number }
   /** Saved from the approved reports. */
   | { status: 'report'; amount: number }
-  /** Saved without an approved report. */
+  /** Saved without an approved report: it counts as 0. */
   | { status: 'missing' }
   /** Saved by maintenance; no report changes it. */
   | { status: 'maintenance'; amount: number };
@@ -96,6 +96,7 @@ export const isTerminalTyped = ({ status }: TerminalField): boolean => status ==
 /** The field's part of the form's total; null when the day has none, or it is not known. */
 export function terminalFieldAmount(field: TerminalField, typed: number): number | null {
   if (field.status === 'typed') return typed;
+  if (field.status === 'missing') return 0;
   return 'amount' in field ? field.amount : null;
 }
 

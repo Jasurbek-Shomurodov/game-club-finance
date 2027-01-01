@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   sendTelegramMessage: vi.fn(),
   loadCollectedDayMoney: vi.fn(),
+  fetchDayTerminal: vi.fn(),
   afterTasks: [] as Promise<unknown>[],
 }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
@@ -12,6 +13,8 @@ vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTas
 vi.mock('@/lib/telegram/sendDailyFinanceReport', () => ({ sendTelegramMessage: mocks.sendTelegramMessage }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ service: true }) }));
 vi.mock('@/lib/usecases/dayCollected', () => ({ loadCollectedDayMoney: mocks.loadCollectedDayMoney }));
+
+vi.mock('@/lib/repositories/dailyCash', () => ({ fetchDayTerminal: mocks.fetchDayTerminal }));
 
 import { DELETE, POST } from './route';
 
@@ -107,14 +110,6 @@ async function call(handler: (request: Request) => Promise<Response>, body: unkn
 }
 
 describe('/api/collections', () => {
-  it('says that a day whose Terminal waits for a report stays open, and tells the group nothing (265)', async () => {
-    const { rpc } = mockSupabase({ rpcResult: { data: null, error: { code: '55000', message: 'Terminal of 2026-12-12 is missing', hint: 'terminal_missing' } } });
-    const response = await call(POST, { clubId: CLUB, date: DATE });
-    expect([response.status, await response.json()]).toEqual([409, { code: 'TERMINAL_MISSING' }]);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();
-  });
-
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'token');
@@ -122,6 +117,7 @@ describe('/api/collections', () => {
     vi.stubEnv('TELEGRAM_MAIN_CHAT_ID', '-1001');
     mocks.sendTelegramMessage.mockResolvedValue({});
     mocks.loadCollectedDayMoney.mockResolvedValue(null);
+    mocks.fetchDayTerminal.mockResolvedValue({ terminal_kind: 'report', amount: 0 });
   });
 
   it('lists the day\'s money by method, the bar and the debts paid in the day-closed notice', async () => {
@@ -154,6 +150,24 @@ describe('/api/collections', () => {
     await call(POST, { clubId: CLUB, date: DATE });
     expect(mocks.sendTelegramMessage.mock.calls[0][0].text).toBe('✅ День собран: 12 декабря · Izzatilla');
     expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('says in the day-closed notice that no terminal report was approved, and leaves it out when that is not known', async () => {
+    const told = async () => {
+      mocks.sendTelegramMessage.mockClear();
+      mockSupabase();
+      await call(POST, { clubId: CLUB, date: DATE });
+      return mocks.sendTelegramMessage.mock.calls[0][0].text as string;
+    };
+    mocks.fetchDayTerminal.mockResolvedValue({ terminal_kind: 'missing', amount: 0 });
+    expect(await told()).toBe('✅ День собран: 12 декабря · Izzatilla\n⚠️ Терминал: 0, нет отчёта. Фото можно подтвердить и после закрытия: /terminal 12.12.2026');
+    expect(mocks.fetchDayTerminal).toHaveBeenCalledWith({ service: true }, CLUB, DATE);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const answer of [Promise.resolve({ terminal_kind: 'report', amount: 0 }), Promise.resolve(null), Promise.reject(new Error('down'))]) {
+      mocks.fetchDayTerminal.mockReturnValue(answer);
+      expect(await told()).toBe('✅ День собран: 12 декабря · Izzatilla');
+    }
     error.mockRestore();
   });
 

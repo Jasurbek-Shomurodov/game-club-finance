@@ -104,10 +104,10 @@ it('every function 243 and 244 replaced keeps its signature, security, settings,
 });
 
 it('no database function or view reads Terminal of the entries without their QR amount', async () => {
-  // These fill or refill the Terminal field itself from report photos, which have no QR money in them (265); no figure is made from it.
+  // These fill or refill the Terminal field itself from report photos, which have no QR money in them (265), or compare it with what it was (275); no figure is made from it.
   const { rows } = await after.query<{ name: string }>(`
     select proname as name from pg_proc where pronamespace = 'public'::regnamespace and prosrc ~ 'terminal_income' and prosrc !~ 'qr_income'
-      and proname not in ('set_terminal_income', 'terminal_report_approve_photo', 'terminal_report_withdraw_photo')
+      and proname not in ('set_terminal_income', 'terminal_report_approve_photo', 'terminal_report_withdraw_photo', 'terminal_report_fills_closed_day', 'prevent_collected_entry_changes')
     union all select viewname from pg_views where schemaname = 'public' and definition ~ 'terminal_income' and definition !~ 'qr_income'`);
   expect(rows).toEqual([]);
 });

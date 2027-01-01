@@ -110,16 +110,17 @@ export async function saveReplyId(db: SupabaseClient, clubId: string, photoId: s
 
 /**
  * What came of approving a photo. Approved: `approved` while Terminal of its date
- * is typed; `approved_filled`, the saved day has it now; `approved_waiting`, the
- * day's first save takes it; `approved_kept`, the saved amount is not the
- * reports'. Not approved: `already_decided` when somebody was first,
+ * is typed; `approved_filled`, the saved day has it now; `approved_filled_closed`,
+ * the same of a day that was closed without a report (275), so that money is not
+ * collected; `approved_waiting`, the day's first save takes it; `approved_kept`,
+ * the saved amount is not the reports'. Not approved: `already_decided` when somebody was first,
  * `already_counted` when another photo's approval has one of its reports,
  * `needs_reread` when it left one to a photo that was taken back since,
- * `day_collected` when the day is closed, `unknown` when this chat has no such
+ * `day_collected` when the day is closed with a report (before 275, closed at all), `unknown` when this chat has no such
  * photo to decide.
  */
 export type ApprovalResult =
-  | 'approved' | 'approved_filled' | 'approved_waiting' | 'approved_kept'
+  | 'approved' | 'approved_filled' | 'approved_filled_closed' | 'approved_waiting' | 'approved_kept'
   | 'already_decided' | 'already_counted' | 'needs_reread' | 'day_collected' | 'unknown';
 
 /**

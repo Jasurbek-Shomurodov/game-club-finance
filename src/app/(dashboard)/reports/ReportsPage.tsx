@@ -105,7 +105,6 @@ import { NO_MONEY_WHEREABOUTS_READS, readMoneyWhereabouts } from '@/lib/usecases
 import { buildPeriodMoneyWhereabouts, periodCollectedMoney } from '@/lib/calculations/moneyWhereaboutsView';
 import type { ReserveMove } from '@/lib/calculations/reserveMoves';
 import { requestDayClose, requestDayReopen } from '@/lib/collectionsApi';
-import { terminalPhotoCaption } from '@/lib/terminalField';
 import { hasMethodSums, type MethodSums } from '@/lib/calculations/dayReopen';
 import { closeoutDayCounts, closeoutDayShown, isMoneyDay } from '@/lib/calculations/closeoutDays';
 import { announceActivity } from '@/lib/activityNotices';
@@ -1132,11 +1131,10 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         }
         return;
       }
-      const { status, taken, collectFailed, barCollectFailed, terminalMissing } = await requestDayClose(clubId, date);
+      const { status, taken, collectFailed, barCollectFailed } = await requestDayClose(clubId, date);
       if (currentClubId.current !== clubId) return;
       if (status !== 200) {
-        setActionError(terminalMissing ? t('collectionMarkTerminalMissing', { date: formatDateOnly(date, locale), caption: terminalPhotoCaption(date) })
-          : status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
+        setActionError(status === 403 ? tc('accessDeniedDescription') : t('collectionError'));
         return;
       }
       showToast(hasMethodSums(taken)
@@ -1529,7 +1527,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
           <span className={closed ? 'text-danger-700' : 'text-gray-900'}>{formatDateOnly(day.date, locale)}</span>
           <Badge variant="outline" size="sm">{entryCount}</Badge>
           {closed && <Badge variant="danger" size="sm" icon={<Lock size={11} aria-hidden="true" />}>{t('dayClosed')}</Badge>}
-          {/* Its figures are without Terminal, never a plain 0 (CASH-R81). */}
+          {/* Its Terminal counts as 0 only because no report was approved (CASH-R81). */}
           {reportRows.terminalMissingDates.includes(day.date) && <Badge variant="warning" size="sm">{tTerminal('missing')}</Badge>}
         </span>
         <span className={cn('whitespace-nowrap tabular-nums', amountToneClassName(figures.total))}>

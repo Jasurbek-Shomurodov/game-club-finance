@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  * Terminal of a day whose amount comes from the approved report photos
  * (docs/plans/terminal-report-photos.md, CASH-R79 to R81): closed for typing for
  * everyone, the owner too, with where the amount comes from under it. A day
- * without an approved report shows a dash and says so, never a 0.
+ * saved without an approved report shows 0 and says why.
  */
 export function TerminalReportField({ field, date, withoutQr, retrying, onRetry }: {
   field: TerminalField;
@@ -72,7 +72,7 @@ export function TerminalReportField({ field, date, withoutQr, retrying, onRetry 
   );
 }
 
-/** A day saved without an approved report: what to send, and who opens the day first when it is closed. */
+/** A day saved without an approved report: it counts as 0, and what to send to fill it, also once it is closed (275). */
 export function TerminalMissingAlert({ date, isCollected }: { date: string; isCollected: boolean }) {
   const t = useTranslations('dailyCash.terminalReport');
   return (

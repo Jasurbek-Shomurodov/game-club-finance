@@ -92,21 +92,27 @@ export async function fetchDailyCashEntryDates(db: DailyCashDb, clubId: string, 
   return (data ?? []).map((row: { date: string }) => String(row.date).slice(0, 10));
 }
 
+/** A day ticked collected, and when. */
+export interface CollectedDayRow {
+  date: string;
+  collected_at: string;
+}
+
 /**
  * The days ticked collected (096) between two dates, oldest first, as the
  * read's result: the Telegram report leaves its uncollected days out when it
- * fails (`getCollectedDayDates`), so the error is given, not thrown, and a
+ * fails (`getCollectedDays`), so the error is given, not thrown, and a
  * database before 096 gives its error too (never "nothing collected").
  */
-export function fetchCollectedDayDateRows(
+export function fetchCollectedDayRows(
   db: DailyCashDb,
   clubId: string,
   from: string,
   to: string,
-): Promise<PagedQueryResult<{ date: string }>> {
-  return fetchAllRows<{ date: string }>(() => db
+): Promise<PagedQueryResult<CollectedDayRow>> {
+  return fetchAllRows<CollectedDayRow>(() => db
     .from('daily_cash_collections')
-    .select('date')
+    .select('date,collected_at')
     .eq('club_id', clubId)
     .gte('date', from)
     .lte('date', to)

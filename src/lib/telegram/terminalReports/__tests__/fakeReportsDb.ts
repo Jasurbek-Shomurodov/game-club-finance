@@ -6,12 +6,12 @@ type Row = Record<string, unknown>;
  * The two terminal report tables and `clubs` in memory, with just the calls
  * the bot makes: insert, update and select with eq/gte/lt/like/in/order/limit, the unique
  * message, the count, and a reading's photo joined to it, the saved days with
- * their history, and the database functions that approve a photo and take it
- * back (261, 265, 272; what they really do is tested on the schema). `failing` names the calls that fail
+ * their history and closings, and the database functions that approve a photo and take it
+ * back (261, 265, 272, 275; what they really do is tested on the schema). `failing` names the calls that fail
  * ("table.insert", "table.update", "table.select", "rpc name").
  */
-export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 }], photos = [], readings = [], entries = [] }: { clubs?: Row[]; photos?: Row[]; readings?: Row[]; entries?: Row[] } = {}) {
-  const tables: Record<string, Row[]> = { clubs, terminal_report_photos: photos, terminal_report_readings: readings, daily_cash_entries: entries, entry_audit_logs: [] };
+export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 }], photos = [], readings = [], entries = [], collections = [] }: { clubs?: Row[]; photos?: Row[]; readings?: Row[]; entries?: Row[]; collections?: Row[] } = {}) {
+  const tables: Record<string, Row[]> = { clubs, terminal_report_photos: photos, terminal_report_readings: readings, daily_cash_entries: entries, entry_audit_logs: [], daily_cash_collections: collections };
   const failingAnswer = { data: null, error: { code: '57P01', message: 'Failing row contains (secret)' } };
   const failing = new Set<string>();
   const calls: string[] = [];
@@ -94,6 +94,7 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     const startsOn = clubs.find(({ id }) => id === photo.club_id)?.terminal_reports_from as string | null | undefined;
     return { entry, isOn: Boolean(entry?.terminal_kind) || Boolean(startsOn && String(photo.business_date) >= startsOn), isFromReports: entry?.terminal_kind === 'report' || entry?.terminal_kind === 'missing' };
   };
+  const closingOf = (entry: Row) => collections.find((row) => row.club_id === entry.club_id && row.date === entry.date);
   /** `set_terminal_income`, and the history row of the same moment. */
   const countDay = (entry: Row, at: string) => {
     const counted = photos.filter((photo) => photo.club_id === entry.club_id && photo.business_date === entry.date && isLive(photo));
@@ -111,14 +112,15 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     if (readings.some((row) => row.photo_id === id && row.counted && isCounted(row, id, (one, other) => sameReport(one, other) || sameClosing(one, other)))) return 'already_counted';
     if (leavesOneOut(id)) return 'needs_reread';
     const { entry, isOn, isFromReports } = dayOf(photo);
-    if (entry?.collected && isFromReports) return 'day_collected';
+    const isClosed = entry ? closingOf(entry) !== undefined : false;
+    if (isClosed && entry?.terminal_kind === 'report') return 'day_collected';
     const at = moment();
     Object.assign(photo, { status: 'approved', decided_by_telegram_user_id: userId, decided_by_name: name, decided_at: at });
     if (!isOn) return 'approved';
     if (!entry) return 'approved_waiting';
     if (!isFromReports) return 'approved_kept';
     countDay(entry, at);
-    return 'approved_filled';
+    return isClosed ? 'approved_filled_closed' : 'approved_filled';
   };
   /** `terminal_report_withdraw_photo`; an entry's `spent` is what of its Terminal is gone. */
   const withdraw = ({ p_photo_id: id, p_chat_id: chatId, p_user_id: userId, p_name: name }: Row) => {
@@ -126,7 +128,7 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     if (!photo) return 'unknown';
     if (!isLive(photo)) return 'not_approved';
     const { entry, isFromReports } = dayOf(photo);
-    if (entry?.collected && isFromReports) return 'day_collected';
+    if (entry && isFromReports && closingOf(entry)) return 'day_collected';
     if (isFromReports && Number(entry!.terminal_income) - Number(photo.card_amount) < Number(entry!.spent ?? 0)) return 'money_spent';
     const at = moment();
     const takeBack = (row: Row) => Object.assign(row, { withdrawn_at: at, withdrawn_by_telegram_user_id: userId, withdrawn_by_name: name });
@@ -145,5 +147,5 @@ export function fakeReportsDb({ clubs = [{ id: 'sq', business_day_start_hour: 6 
     if (!functions[name]) throw new Error(`No function ${name}`);
     return failing.has(`rpc ${name}`) ? failingAnswer : { data: functions[name](args), error: null };
   };
-  return { db: { from, rpc } as unknown as SupabaseClient, photos, readings, entries, calls, failing };
+  return { db: { from, rpc } as unknown as SupabaseClient, photos, readings, entries, collections, calls, failing };
 }

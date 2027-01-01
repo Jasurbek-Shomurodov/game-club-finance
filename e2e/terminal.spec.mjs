@@ -87,7 +87,7 @@ test('CASH-R79 CASH-R80 the owner cannot type Terminal: the save takes the appro
   expect(await entryOf()).toMatchObject({ cash_income: 120_000, terminal_income: 300_000 });
 });
 
-test('CASH-R81 CASH-R82 a day without a report says so and cannot be closed; an approval fills it, a cancel empties it', async ({ page }) => {
+test('CASH-R81 CASH-R82 a day without a report counts as 0 and says so; an approval fills it, a cancel empties it', async ({ page }) => {
   await startOn(yesterday);
   await openYesterday(page);
   await expect(note(page)).toContainText(`with the caption ${caption}`);
@@ -95,15 +95,13 @@ test('CASH-R81 CASH-R82 a day without a report says so and cannot be closed; an 
   await expect(page.getByText('Without Terminal, which is not known yet.')).toBeVisible();
   await save(page, 'Entry saved.');
   expect(await entryOf()).toMatchObject({ terminal_income: 0, terminal_kind: 'missing' });
-  await expect(terminal(page)).toHaveValue('');
-  await expect(note(page)).toContainText('Terminal missing');
+  await expect(terminal(page)).toHaveValue('0');
+  await expect(page.getByText('Without Terminal, which is not known yet.')).toHaveCount(0);
+  await expect(note(page)).toContainText('No terminal report');
   // The month glance names the day too, and reads again when a photo is approved in Telegram.
   const glance = page.locator('section[aria-labelledby="daily-cash-month-glance"]');
-  await expect(glance.getByText('Terminal missing')).toBeVisible();
-  await expect(page.getByText('no report was approved, so the income is without it and the day cannot be closed')).toBeVisible();
-  const closing = () => page.request.post('/api/collections', { data: { clubId: clubs.arcade.id, date: yesterday } });
-  const refused = await closing();
-  expect([refused.status(), await refused.json()]).toEqual([409, { code: 'TERMINAL_MISSING' }]);
+  await expect(glance.getByText('No terminal report', { exact: true })).toBeVisible();
+  await expect(page.getByText('so Terminal counts as 0. The day can be closed like this.')).toBeVisible();
 
   // What is typed meanwhile stays.
   await cash(page).fill('110000');
@@ -112,29 +110,66 @@ test('CASH-R81 CASH-R82 a day without a report says so and cannot be closed; an 
   await lookAgain(page);
   await expect(terminal(page)).toHaveValue(uzs(250_000));
   await expect(cash(page)).toHaveValue(uzs(110_000));
-  await expect(page.getByText('Terminal missing')).toHaveCount(0);
+  await expect(page.getByText('No terminal report', { exact: true })).toHaveCount(0);
   await press('withdraw', id);
   await lookAgain(page);
-  await expect(note(page)).toContainText('Terminal missing');
+  await expect(note(page)).toContainText('No terminal report');
   await press('approve', await photo(260_000));
   await save(page, 'Entry updated.');
   expect(await entryOf()).toMatchObject({ cash_income: 110_000, terminal_income: 260_000, terminal_kind: 'report' });
   await expect(terminal(page)).toHaveValue(uzs(260_000));
-  expect((await closing()).status()).toBe(200);
 });
 
-test('CASH-R81 the close dialog on Reports names the missing report and keeps Close shut', async ({ page }) => {
+test('CASH-R84 a day closed without a report is filled by a photo approved later, without reopening it, and that money is collected for the day then', async ({ page }) => {
+  await startOn(yesterday);
+  await openYesterday(page);
+  await cash(page).fill('100000');
+  await save(page, 'Entry saved.');
+  const closing = async () => {
+    const response = await page.request.post('/api/collections', { data: { clubId: clubs.arcade.id, date: yesterday } });
+    return [response.status(), (await response.json()).taken];
+  };
+  expect(await closing()).toEqual([200, { cash: 100_000 }]);
+  expect(await entryOf()).toMatchObject({ terminal_income: 0, terminal_kind: 'missing' });
+  await openYesterday(page);
+  await expect(page.getByText('The day is closed, but a photo can still fill it')).toBeVisible();
+
+  const id = await photo(250_000);
+  expect(await press('approve', id)).toBe('approved_filled_closed');
+  await lookAgain(page);
+  await expect(terminal(page)).toHaveValue(uzs(250_000));
+  expect(await press('withdraw', id)).toBe('day_collected');
+  expect(await press('approve', await photo(5))).toBe('day_collected');
+  expect(await closing()).toEqual([200, { terminal: 250_000 }]);
+  expect(await closing()).toEqual([200, {}]);
+});
+
+test('CASH-R81 CASH-R84 the close dialog on Reports says that Terminal is saved as 0 and closes the day; a late photo\'s money is collected from the entry', async ({ page }) => {
   // Today's entry, saved anew after the start: yesterday may be another month than the page's.
   await startOn(today);
   await service(`daily_cash_entries?club_id=eq.${clubs.arcade.id}&date=eq.${today}`, { method: 'DELETE' });
-  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: today, cash_income: 5_000_000, card_income: 0, playstation_income: 0, terminal_kind: 'report' })).ok).toBe(true);
+  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: today, cash_income: 5_000_000, card_income: 0, playstation_income: 0, terminal_kind: 'report', comment: 'E2E late' })).ok).toBe(true);
   await page.goto('/reports');
   // The day's header says it before anything is opened.
-  await expect(page.getByText('Terminal missing')).toBeVisible();
+  await expect(page.getByText('No terminal report', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Close the day: / }).click();
   const dialog = page.getByRole('dialog', { name: 'Close the day' });
-  await expect(dialog).toContainText(`with the caption ${captionOf(today)}, approve it there, then close the day.`);
-  await expect(dialog.getByRole('button', { name: 'Close the day' })).toBeDisabled();
+  await expect(dialog).toContainText(`its Terminal will be saved as 0. The day can be closed. A photo of the Z report sent to the club’s Telegram group with the caption ${captionOf(today)}`);
+  await dialog.getByRole('button', { name: 'Close the day' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Closed', { exact: true })).toBeVisible();
+  expect(await entryOf(today)).toMatchObject({ terminal_income: 0, terminal_kind: 'missing' });
+
+  // The bot sends the owner here: the closed day's entry offers only the late money, and takes it without reopening the day.
+  expect(await press('approve', await photo(250_000, today))).toBe('approved_filled_closed');
+  await page.reload();
+  await page.getByText('E2E late').first().click();
+  const details = page.getByRole('dialog', { name: 'Entry details' });
+  await expect(details.getByRole('button', { name: 'Collect Terminal' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: 'Collect Cash' })).toHaveCount(0);
+  await details.getByRole('button', { name: 'Collect money', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Collected: Terminal ${uzs(250_000)} UZS` })).toBeVisible();
+  await expect(details.getByRole('button', { name: 'Collect Terminal' })).toHaveCount(0);
 });
 
 test('CASH-R83 a page opened before the club started gets the closed field, and says that the typed amount is not used', async ({ page }) => {

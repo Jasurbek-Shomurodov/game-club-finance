@@ -44,6 +44,18 @@ export function isDayCollectedError(error: { code?: string | null; message?: str
   return error.hint === 'day_collected' || /this day is closed/i.test(error.message ?? '');
 }
 
+/** When a club's business date was ticked as collected, or null while it is open. */
+export async function fetchDayClosedAt(supabase: SupabaseClient, clubId: string, date: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('daily_cash_collections')
+    .select('collected_at')
+    .eq('club_id', clubId)
+    .eq('date', date)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.collected_at ?? null;
+}
+
 /** Whether a club's business date has been ticked as collected. False before migration 096. */
 export async function fetchIsDateCollected(supabase: SupabaseClient, clubId: string, date: string): Promise<boolean> {
   const { data, error } = await supabase

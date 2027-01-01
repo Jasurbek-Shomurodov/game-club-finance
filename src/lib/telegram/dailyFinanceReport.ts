@@ -191,7 +191,7 @@ export const DAY_METHOD_LABELS: Record<DailyFinanceDayMethodKey, string> = {
 /** A line of the report's "Оплаты за день": a method, or the QR payments beside the one that holds them. */
 export interface DailyFinanceDayLine extends PaymentMethodDayFlow {
   method: ShownMethod;
-  /** Terminal of a day without an approved report: what came in is not known, never 0. */
+  /** Terminal of a day without an approved report: it counts as 0, and the line says that there is no report. */
   missing?: true;
 }
 
@@ -477,6 +477,8 @@ export interface DailyFinanceReportRows {
    * (no uncollected days).
    */
   collectedDayDates?: readonly string[];
+  /** Those of them whose Terminal was filled after the closing (`lateTerminalDays`). */
+  lateTerminalDates?: readonly string[];
   /**
    * The month's salaries and loans as the Salaries page counts them
    * (`loadSalaryMonthPayments`, decision D1); omitted when the salary ledger
@@ -572,7 +574,7 @@ function dayMethodLines(methods: DailyFinanceDayLine[] | undefined): string[] {
   return [
     '',
     '💳 Оплаты за день (клуб, без бара):',
-    ...methods.map((item) => `  • ${DAY_LINE_LABELS[item.method]}: ${item.missing ? 'нет отчёта (' : `${money(item.net)} (приход ${money(item.moneyIn)}, `}расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
+    ...methods.map((item) => `  • ${DAY_LINE_LABELS[item.method]}: ${money(item.net)}${item.missing ? ', нет отчёта' : ''} (приход ${money(item.moneyIn)}, расход ${money(item.moneyOut)}${exchangePart(item.exchanged)})`),
   ];
 }
 
@@ -972,7 +974,7 @@ const qrUncountedLine = (input: DailyFinanceReportInput) => (input.qrUncounted
 
 /** The same of a day without an approved report of the card terminal, with what to send. */
 const terminalMissingLine = ({ terminalMissingDate: date }: DailyFinanceReportInput) => (date
-  ? [`⚠️ Терминал: нет отчёта за день, доход без него. Отправьте фото с подписью ${terminalPhotoCaption(date)}`]
+  ? [`⚠️ Терминал: 0, нет отчёта за день. Отправьте фото с подписью ${terminalPhotoCaption(date)}`]
   : []);
 
 export function formatRussianDailyFinanceReport(input: DailyFinanceReportInput): string {

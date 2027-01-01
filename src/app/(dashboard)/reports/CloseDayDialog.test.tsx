@@ -104,11 +104,11 @@ describe('CloseDayDetails', () => {
     expect(render()).not.toContain('QR payments');
   });
 
-  it('says why a day without an approved terminal report cannot be closed, and what to send', () => {
+  it('warns that Terminal is saved as 0 without an approved report, and that a photo can be approved after closing', () => {
     const html = render({ amounts: { ...both, terminalMissing: true } });
-    expect(html).toContain('22 December 2026 cannot be closed: its Terminal is missing');
-    expect(html).toContain('with the caption /terminal 22.12.2026');
-    expect(render()).not.toContain('Terminal is missing');
+    expect(html).toContain('No terminal report of 22 December 2026 was approved, so its Terminal will be saved as 0. The day can be closed.');
+    expect(html).toContain('with the caption /terminal 22.12.2026 can still be approved there after closing');
+    expect(render()).not.toContain('No terminal report');
   });
 
   it('says the sums are unknown after a failed read, and shows none while loading', () => {
@@ -212,7 +212,7 @@ describe('CloseDayDialog', () => {
     expect(shown()).toEqual({ disabled: false, loading: false, amounts: both });
   });
 
-  it('cannot close a day whose Terminal is missing; a typed, reported or unread one can be', async () => {
+  it('lets a day without an approved terminal report be closed, and says so only of such a day', async () => {
     for (const [entry, terminalMissing] of [
       [{ terminal_kind: 'missing', terminal_income: 0 }, true], [{ terminal_kind: 'report', terminal_income: 0 }, false], [{ terminal_kind: null, terminal_income: 0 }, false], [null, false],
     ] as const) {
@@ -223,7 +223,7 @@ describe('CloseDayDialog', () => {
         mocks.ledgers[length].resolve(LEDGER);
         mocks.flows[length].resolve({ counted: true });
       });
-      expect(shown()).toEqual({ disabled: terminalMissing, loading: false, amounts: { ...both, terminalMissing } });
+      expect(shown()).toEqual({ disabled: false, loading: false, amounts: { ...both, terminalMissing } });
       unmount?.();
     }
   });

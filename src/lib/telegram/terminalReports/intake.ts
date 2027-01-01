@@ -8,6 +8,7 @@ import {
   fetchReportsWithdrawnAt, fetchTerminalChange, fetchUnfinishedPhoto,
   type ReportPhoto, type WithdrawnPhoto,
 } from '@/lib/repositories/terminalReports';
+import { fetchDayClosedAt } from '@/lib/supabase/dailyCashCollections';
 import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
 import { ownGroupOf } from '../clubChat';
 import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
@@ -324,7 +325,9 @@ async function decide(db: SupabaseClient, press: TerminalDecision, deadlineAt: n
     if (result === 'already_counted') return { text: PRESS_TEXTS.countedMeanwhile(await countedMeanwhile(db, photo)) };
     if (result !== 'already_decided') {
       const [day, notice] = await Promise.all([
-        approvedDayLine(db, photo, result), result === 'approved_filled' ? changeNotice(db, press, photo, 'decidedAt') : null,
+        approvedDayLines(db, photo, result),
+        result === 'approved_filled' ? changeNotice(db, press, photo, 'decidedAt')
+          : result === 'approved_filled_closed' ? changeNotice(db, press, photo, 'decidedAt', uncollectedLines(photo)) : null,
       ]);
       return { text: PRESS_TEXTS.saved('approved'), redrawn: approvedMessage(press, photo, press.personName, day), notice };
     }
@@ -344,7 +347,7 @@ async function decidedBefore(db: SupabaseClient, press: TerminalDecision, photo:
     text: PRESS_TEXTS.decidedBefore(photo.status, name),
     redrawn: photo.status === 'denied'
       ? { text: decidedText(press.text, photo, { status: 'denied', name }), keyboard: null }
-      : approvedMessage(press, photo, name, await approvedDayLine(db, photo)),
+      : approvedMessage(press, photo, name, await approvedDayLines(db, photo)),
   };
 }
 
@@ -369,8 +372,8 @@ async function withdraw(db: SupabaseClient, press: TerminalDecision): Promise<Pr
 }
 
 /** An approved photo's message: only the button that takes it back is left. */
-const approvedMessage = (press: TerminalDecision, photo: ReportPhoto, name: string, day: string | null) => ({
-  text: decidedText(press.text, photo, { status: 'approved', name, day: [day] }), keyboard: cancelKeyboard(photo.id),
+const approvedMessage = (press: TerminalDecision, photo: ReportPhoto, name: string, day: readonly string[]) => ({
+  text: decidedText(press.text, photo, { status: 'approved', name, day }), keyboard: cancelKeyboard(photo.id),
 });
 
 const cancelledMessage = (press: TerminalDecision, photo: ReportPhoto, { dayLine, again }: Aftermath) => ({
@@ -411,16 +414,28 @@ async function aftermathOf(db: SupabaseClient, { id, clubId, businessDate, withd
 }
 
 /** What the day has of an approved photo. Without the approval's own answer, as the day is now. */
-async function approvedDayLine(db: SupabaseClient, { clubId, businessDate }: ReportPhoto, result?: ApprovalResult): Promise<string | null> {
-  if (result === 'approved') return null;
-  if (result === 'approved_waiting') return DAY_LINES.waiting();
-  if (result === 'approved_kept') return DAY_LINES.kept();
+async function approvedDayLines(db: SupabaseClient, photo: ReportPhoto, result?: ApprovalResult): Promise<string[]> {
+  const { clubId, businessDate } = photo;
+  if (result === 'approved') return [];
+  if (result === 'approved_waiting') return [DAY_LINES.waiting()];
+  if (result === 'approved_kept') return [DAY_LINES.kept()];
   const day = await told(fetchDayTerminal(db, clubId, businessDate));
-  if (day?.terminal_kind === 'report') return DAY_LINES.filled(businessDate, day.amount);
-  if (result === 'approved_filled') return DAY_LINES.filledUnread(businessDate);
+  if (result || day?.terminal_kind === 'report') {
+    const isLate = result ? result === 'approved_filled_closed' : await wasClosedBefore(db, photo);
+    return [day?.terminal_kind === 'report' ? DAY_LINES.filled(businessDate, day.amount) : DAY_LINES.filledUnread(businessDate), ...(isLate ? uncollectedLines(photo) : [])];
+  }
   const startsOn = await told(fetchTerminalReportsFrom(db, clubId));
-  if (!startsOn || businessDate < startsOn) return null;
-  return day ? DAY_LINES.kept() : DAY_LINES.waiting();
+  if (!startsOn || businessDate < startsOn) return [];
+  return [day ? DAY_LINES.kept() : DAY_LINES.waiting()];
+}
+
+/** How the amount of a day that was closed without a report is collected (275); a report without card money leaves nothing to collect. */
+const uncollectedLines = ({ cardAmount }: ReportPhoto) => (cardAmount ? [DAY_LINES.closed()] : []);
+
+/** Whether a photo of a day of the reports was approved when the day was closed already, as the approval itself had answered. */
+async function wasClosedBefore(db: SupabaseClient, { clubId, businessDate, decidedAt }: ReportPhoto): Promise<boolean> {
+  const closedAt = await told(fetchDayClosedAt(db, clubId, businessDate));
+  return closedAt !== null && decidedAt !== null && Date.parse(closedAt) < Date.parse(decidedAt);
 }
 
 /** The notice of what this press changed in the saved day; null when its Terminal is as it was. */

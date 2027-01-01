@@ -31,19 +31,19 @@ describe('Terminal from the approved reports', () => {
     { status: 'report', amount: 900_000 }, { status: 'missing' }, { status: 'maintenance', amount: 5 },
   ];
 
-  it('is closed for typing in every state, and without a report shows a dash, never a 0', () => {
+  it('is closed for typing in every state, and shows a dash until it is known, and 0 once the day is saved without a report', () => {
     expect(STATES.map((state) => field(state)).map(({ value, placeholder, readOnly }) => [value || placeholder, readOnly])).toEqual([
-      ['—', true], ['—', true], ['1 250 000', true], ['—', true], ['900 000', true], ['—', true], ['5', true],
+      ['—', true], ['—', true], ['1 250 000', true], ['—', true], ['900 000', true], ['0', true], ['5', true],
     ]);
-    // A report of 0 is an amount.
-    expect(field({ status: 'report', amount: 0 }).value).toBe('0');
+    // A report of 0 is said to be one.
+    expect(field({ status: 'report', amount: 0 })).toMatchObject({ value: '0', text: expect.not.stringContaining('No terminal report') });
   });
 
   it('says where the amount comes from, and what to send when there is none', () => {
     expect(field(STATES[2]).text).toContain('From 2 approved report photos.');
     expect(field(STATES[3]).text).toContain('with the caption /terminal 31.12.2026 and approve it there');
     expect(field(STATES[4]).text).toContain('|From the approved report photos.');
-    expect(field(STATES[5]).text).toContain('|Terminal missing|');
+    expect(field(STATES[5]).text).toContain('|No terminal report|');
     expect(field(STATES[6]).text).toContain('Set by maintenance.');
   });
 
@@ -53,11 +53,10 @@ describe('Terminal from the approved reports', () => {
     expect(field(STATES[4]).text).not.toContain(en.dailyCash.qr.terminalWithout);
   });
 
-  it('warns of a day saved without a report, and says who opens a closed one', () => {
+  it('warns that a day saved without a report counts as 0, can be closed, and is filled by a photo also after that', () => {
     const alert = (isCollected: boolean) => render(<TerminalMissingAlert date="2026-12-31" isCollected={isCollected} />).text;
-    expect(alert(false)).toMatch(/the day cannot be closed\. .*\/terminal 31\.12\.2026/);
-    expect(alert(false)).not.toContain('reopen');
-    expect(alert(true)).toMatch(/the owner has to reopen it first\. .*\/terminal 31\.12\.2026/);
+    expect(alert(false)).toMatch(/Terminal counts as 0\. The day can be closed .*\/terminal 31\.12\.2026 .*also after closing/);
+    expect(alert(true)).toMatch(/Terminal counts as 0\. The day is closed, but a photo can still fill it, and the owner does not have to reopen it.*\/terminal 31\.12\.2026/);
   });
 
   it('has its words in every language, with the same values in them', () => {

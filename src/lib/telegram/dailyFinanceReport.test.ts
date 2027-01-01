@@ -1227,7 +1227,7 @@ describe('payments of the day', () => {
     expect(before).not.toContain('QR');
   });
 
-  it('says that the day\'s Terminal has no approved report, in the text, the caption and the methods, never a 0 (265)', () => {
+  it('says that the day\'s Terminal has no approved report, in the text, the caption and the methods, beside its 0 (265)', () => {
     const report = (row: { terminal_kind?: 'report' | 'missing' | 'maintenance' | null }) => buildDailyFinanceReportInput({
       clubName: 'Pixel', businessDate: '2026-12-27', businessDateLabel: '27 декабря 2026',
       cashRows: [{ date: '2026-12-27', cash_income: 100_000, terminal_income: 0, card_income: 0, playstation_income: 0, ...row }],
@@ -1235,11 +1235,9 @@ describe('payments of the day', () => {
     });
     const missing = report({ terminal_kind: 'missing' });
     const text = formatRussianDailyFinanceReport(missing);
-    const WARNING = '⚠️ Терминал: нет отчёта за день, доход без него. Отправьте фото с подписью /terminal 27.12.2026';
+    const WARNING = '⚠️ Терминал: 0, нет отчёта за день. Отправьте фото с подписью /terminal 27.12.2026';
     for (const said of [text, formatRussianDailyFinanceReportCaption(missing)]) expect(said.split('\n')).toContain(WARNING);
-    expect(text).toContain('  • Терминал: нет отчёта (расход 0 UZS)');
-    // The month's money left below is an amount as before.
-    expect(text.slice(0, text.indexOf('🗓'))).not.toContain('Терминал: 0');
+    expect(text).toContain('  • Терминал: 0 UZS, нет отчёта (приход 0 UZS, расход 0 UZS)');
     // It is listed also where the club does not use the method.
     expect(selectReportDayMethods({ cash: flow(5), terminal: zero, card: zero, playstation: zero }, ['cash'], undefined, true).map(({ method, missing: none }) => [method, none])).toEqual([['cash', undefined], ['terminal', true]]);
     // A report of 0 and a typed 0 read as before.
