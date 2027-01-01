@@ -9,7 +9,7 @@ import type { UnsureReason } from './read';
  * database's error.
  */
 
-/** Why a photo has no amount to approve: the reader's own reasons, or one of the bot's. */
+/** Why a photo has no amount to approve: the reader's own reasons, or one of the bot's. `no_close_date` is both: also when it is not known whether a report was closed before the club's Terminal began to come from reports. */
 export type PhotoUnsureReason = UnsureReason
   /** Taken, and not read to the end (yet). */
   | 'not_finished'
@@ -21,10 +21,8 @@ export type PhotoUnsureReason = UnsureReason
   | 'not_confirmed'
   /** The figures of a report do not give its card money for certain. */
   | 'no_amount'
-  /** A report on it is not closed: an X report, or no closing time was read. */
+  /** A report on it is not closed: an X report, or no reading saw a closing time. */
   | 'shift_open'
-  /** It is not known whether a report on it was closed before the club's Terminal began to come from reports. */
-  | 'no_close_date'
   /** Every report on it was counted from an approved photo before. */
   | 'already_counted'
   /** The same, or of the days before the club's Terminal began to come from reports. */

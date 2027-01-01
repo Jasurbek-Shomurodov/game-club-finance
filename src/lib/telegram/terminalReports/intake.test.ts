@@ -25,7 +25,7 @@ const report = (reportNumber: number, cardSales: number | null, over: Partial<Ac
 /** The lower part of a report: its counter and no sales lines. */
 const lowerPart = (reportNumber: number, grossCard: number, over: Partial<AcceptedTerminalReport> = {}) => report(reportNumber, null, { cardReturns: 0, cashSales: null, cashReturns: null, grossCard, ...over });
 const cost = { model: 'flash', seconds: 1, usage: { inputTokens: 1, outputTokens: 1 }, failures: [], droppedReports: [], besidePaper: [], unnumberedReports: 0, looks: [], problems: [] };
-const seen = (...reports: AcceptedTerminalReport[]): TerminalPhotoReading => ({ ...cost, reports, confirmed: true });
+const seen = (...reports: AcceptedTerminalReport[]): TerminalPhotoReading => ({ ...cost, reports, unclearClosings: [], confirmed: true });
 
 let nextMessage = 100;
 const photo = (over: Partial<TerminalPhoto> = {}): TerminalPhoto => ({
@@ -128,7 +128,7 @@ describe('a terminal report photo', () => {
       [{ ...cost, unsure: 'no_report' }, 'no_report'],
       [{ ...cost, unsure: 'readings_differ' }, 'readings_differ'],
       [noAnswer, 'no_answer'],
-      [{ ...cost, reports: [report(12, 40_000)], confirmed: false }, 'not_confirmed'],
+      [{ ...cost, reports: [report(12, 40_000)], unclearClosings: [], confirmed: false }, 'not_confirmed'],
       // One report without a certain amount is enough.
       [seen(report(12, 40_000), lowerPart(13, 900_000)), 'no_amount'],
     ] satisfies Array<[TerminalPhotoReading, AskAgainReason]>) {
@@ -147,9 +147,9 @@ describe('a terminal report photo', () => {
     await setUp({
       ...cost, unsure: 'no_report', failures: [{ model: 'full', reason: 'unavailable' }], droppedReports: [1_000_000_001],
       looks: [
-        { model: 'lite', reports: 1, paperValues: 24, rejected: [{ cause: 'sums', of: 'sales', reportNumber: 12, cash: 777_000, card: 1, total: 2, empty: ['terminalNumber'] }] },
-        { model: 'lite-2', reports: 0, paperValues: null, rejected: [] },
-        { model: 'lite-3', reports: 1, paperValues: null, rejected: [] },
+        { model: 'lite', reports: 1, paperValues: 24, closings: ['none'], rejected: [{ cause: 'sums', of: 'sales', reportNumber: 12, cash: 777_000, card: 1, total: 2, empty: ['terminalNumber'] }] },
+        { model: 'lite-2', reports: 0, paperValues: null, closings: [], rejected: [] },
+        { model: 'lite-3', reports: 1, paperValues: null, closings: ['clock'], rejected: [] },
       ],
     }).send();
     expect(logged).toEqual(['[telegram/terminal-reports] no usable report: lite sums (paper, 24 values), lite-2 no reports, lite-3 usable, full unavailable']);
@@ -191,6 +191,43 @@ describe('a terminal report photo', () => {
     test.read.mockResolvedValue(seen(report(12, 10_000, { terminalNumber: '2', closedAt: '2026-12-31T22:00:00' })));
     await test.send();
     expect(test.photos[3]).toMatchObject({ status: 'read', card_amount: 10_000 });
+  });
+
+  it('is not called an open shift when its closing was seen but not read alike: it says so and asks for the date above the report', async () => {
+    const unclear = (reports: AcceptedTerminalReport[], unclearClosings = [12]): TerminalPhotoReading => ({
+      ...cost, reports, unclearClosings, confirmed: true, looks: (['unreadable', 'dated'] as const).map((closing) => ({ model: 'lite', reports: 1, paperValues: null, closings: [closing], rejected: [] })),
+    });
+    const test = setUp(unclear([report(12, 40_000, { closedAt: null }), report(11, 800_000)]));
+    await test.send();
+    expect(test.texts()).toEqual([[
+      '⚠️ Непонятно, когда закрыт отчёт, сумма не записана.',
+      '🧾 Отчёт № 12: дата и время закрытия читаются неуверенно. Если смена ещё открыта, сначала закройте её (Z-отчёт)',
+      '📷 Отправьте новое фото: список Z-отчётов, где над отчётом видна дата, а в нём время закрытия, или бумажный Z-отчёт с датой и временем «Vaqt yopilish».',
+      '✏️ Подпись та же: /terminal 31.12.2026',
+      '🆘 Если и второе фото не получится, напишите владельцу.',
+    ].join('\n')]);
+    expect(test.tools.reply.mock.calls[0][3]).toBeUndefined();
+    expect(test.photos).toMatchObject([{ status: 'unsure', unsure_reason: 'no_close_date', card_amount: null }]);
+    expect(test.readings.map(({ counted }) => counted)).toEqual([false, false]);
+    expect(logged).toEqual(['[telegram/terminal-reports] closing not read alike: lite unreadable, lite dated']);
+
+    // An X report is open whatever its closing, and so is one beside it that no reading saw closed.
+    for (const reading of [unclear([report(12, 40_000, { kind: 'x', closedAt: null })]), unclear([report(12, 40_000, { closedAt: null }), report(13, 5_000, { closedAt: null })])]) {
+      test.read.mockResolvedValue(reading);
+      await test.send();
+      expect(test.photos.at(-1)).toMatchObject({ status: 'unsure', unsure_reason: 'shift_open', card_amount: null });
+    }
+    expect(test.texts().at(-1)).toMatch(/^🔓 Отчёт № 13: [^№]*$/);
+  });
+
+  it('says in which two ways a closing was read', async () => {
+    const look = { model: 'lite', reports: 1, paperValues: null, closings: ['dated' as const], rejected: [] };
+    const test = setUp({ ...cost, unsure: 'no_close_date', looks: [look, look], problems: [{ cause: 'closings_differ', reportNumber: 12, first: '2026-12-31T03:10:20', second: '2026-12-30T03:10:20' }] });
+    await test.send();
+    expect(test.texts()[0].split('\n').slice(0, 2)).toEqual(['⚠️ Непонятно, когда закрыт отчёт, сумма не записана.', '🧾 Отчёт № 12: закрытие читается то как 31.12.2026 03:10:20, то как 30.12.2026 03:10:20']);
+    expect(test.photos).toMatchObject([{ status: 'unsure', unsure_reason: 'no_close_date' }]);
+    expect(logged).toEqual(['[telegram/terminal-reports] no usable report: lite usable, lite usable', '[telegram/terminal-reports] closing not read alike: lite dated, lite dated']);
+    expect(unsureText('2026-12-31', 'no_close_date', [{ cause: 'closings_differ', reportNumber: 12, first: '03:10:20', second: '03:10:26' }])).toContain('то как 03:10:20, то как 03:10:26');
   });
 
   it('is not counted while the shift of a report on it is open, and the closed report counts in full later', async () => {
@@ -1075,10 +1112,10 @@ it('says each reason a photo was not read with its own words, and ends with what
     expect(fix).toMatch(/^📷 Отправьте /);
     expect(caption).toBe('✏️ Подпись та же: /terminal 31.12.2026');
     // What the terminal shows may be a screen nobody has seen yet; a lost file or a busy model is not that.
-    const isNotUnderstood = index < 4;
+    const isNotUnderstood = index < 5;
     expect(more).toEqual(isNotUnderstood ? ['🆘 Если и второе фото не получится, напишите владельцу.'] : []);
     // A terminal shows its reports on the screen or prints them.
-    if (isNotUnderstood) expect(fix).toMatch(/список Z-отчётов на экране или бумажный Z-отчёт.*наличные \(Naqd\), безналичные \(Naqdsiz\) и время/);
+    if (index < 4) expect(fix).toMatch(/список Z-отчётов на экране или бумажный Z-отчёт.*наличные \(Naqd\), безналичные \(Naqdsiz\) и время/);
     if (reasons[index] === 'no_close_date') expect(fix).toMatch(/список Z-отчётов.*бумажный Z-отчёт.*Vaqt yopilish/);
   }
 });

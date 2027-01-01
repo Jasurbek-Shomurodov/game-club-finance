@@ -3,6 +3,7 @@ import 'server-only';
 import { generateText, Output, type LanguageModel, type ModelMessage } from 'ai';
 import { assistantModels, fallbackReason, type FallbackReason } from 'hoggish-assistant/server';
 import { acceptReading, badAmount, confirmedReports, isReportNumber, type AcceptedTerminalReport, readingDifference, type ReportProblem } from '@/lib/calculations/terminalReports';
+import { formatDateShort } from '@/lib/formatters';
 import { paperReport, type SeenReport } from './paper';
 import { TERMINAL_REPORT_REQUEST, TERMINAL_REPORT_SYSTEM_PROMPT, terminalReportPhotoSchema, type TerminalReportPhoto } from './prompt';
 
@@ -31,6 +32,8 @@ export type UnsureReason =
   | 'no_report'
   /** Two readings are not the same, or a figure of the only reports is no whole sum: a misread digit or point. */
   | 'readings_differ'
+  /** The readings have the same figures but another closing date or time. */
+  | 'no_close_date'
   /** No model of the chain answered; `failures` says why. */
   | 'no_answer';
 
@@ -40,12 +43,17 @@ export interface ModelFailure {
   reason: FallbackReason | 'timeout' | 'error';
 }
 
+/** `unreadable`: something with a digit that is no time `reportTime` knows. */
+export type ClosingSeen = 'none' | 'clock' | 'dated' | 'unreadable';
+
 /** One answer of a model that came: how many reports it gave, and why some of them cannot be used. Of `rejected` only the causes may be logged, as it has figures. */
 export interface Look {
   model: string;
   reports: number;
   /** How many values it copied from a printed report; null for a screen. */
   paperValues: number | null;
+  /** How it gave each report's closing, which may be logged as it has no figure. */
+  closings: ClosingSeen[];
   rejected: Array<ReportProblem & { /** The fields it left empty. */ empty: string[] }>;
 }
 
@@ -70,6 +78,8 @@ interface ReadingCost {
 
 export type TerminalPhotoReading = ReadingCost & ({
   reports: AcceptedTerminalReport[];
+  /** Numbers of those without a closing time although a reading saw one: not known to be open, and not confirmed as closed. */
+  unclearClosings: number[];
   /** Whether enough readings agreed and every report seen had a readable number. The app must refuse the amounts when not. */
   confirmed: boolean;
   unsure?: undefined;
@@ -84,19 +94,34 @@ export interface ReadOptions {
   deadlineAt?: number;
 }
 
+/** `января` to `декабря`, as the headings have them. */
+const MONTHS = Array.from({ length: 12 }, (_, index) => formatDateShort(`2026-${String(index + 1).padStart(2, '0')}-01`, 'ru').split(' ')[1]);
+/** A date heading of the list copied as it stands, with a clock time right behind it: `5 января 2026 14:03:09`, also without the last space, or with `г.` after the year. */
+const HEADING_DATE = new RegExp(`^(\\d{1,2})\\s+(${MONTHS.join('|')})\\s+(\\d{4})(?:\\s*г\\.?)?[T,\\s]*(?=\\d{2}:)`, 'i');
+
 /**
  * `2026-01-05T14:03:09` or `14:03:09`, else null. The printed report has the day
- * first (`05-01-2026 14:03:09`), which is turned around here and not by the model.
- * A report whose closing time is null is treated as an open shift by the bot.
+ * first (`05-01-2026 14:03:09`), which is turned around here and not by the model,
+ * and so is the heading of the list, which a model sometimes copies instead of
+ * writing it in digits. Only a date with its day, month and year: nothing is filled in.
+ * A report whose closing time is null is never taken for a closed one by the bot.
  */
 function reportTime(text: string | null): string | null {
-  const written = text?.trim().replace(/^(\d{2})-(\d{2})-(\d{4})(?=[T ])/, '$3-$2-$1') ?? '';
+  const written = (text?.trim() ?? '')
+    .replace(/^(\d{2})-(\d{2})-(\d{4})(?=[T ])/, '$3-$2-$1')
+    .replace(HEADING_DATE, (_, day: string, month: string, year: string) => `${year}-${String(MONTHS.indexOf(month.toLowerCase()) + 1).padStart(2, '0')}-${day.padStart(2, '0')}T`);
   const match = /^(?:(\d{4}-\d{2}-\d{2})[T ])?((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)$/.exec(written);
   if (!match) return null;
   const [, date, clock] = match;
   if (!date) return clock;
   const day = new Date(`${date}T00:00:00Z`);
   return Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date ? null : `${date}T${clock}`;
+}
+
+function closingSeen(text: string | null): ClosingSeen {
+  const time = reportTime(text);
+  if (time === null) return /\d/.test(text ?? '') ? 'unreadable' : 'none';
+  return time.includes('T') ? 'dated' : 'clock';
 }
 
 /** A date as only the printed report has it. */
@@ -194,6 +219,8 @@ export function createTerminalReportReader(
     let emptyModels = 0;
     /** What the models without a usable report saw on a screen: a later one that misses a report does not make it unseen. */
     const before = { numbers: new Set<number>(), unnumbered: 0 };
+    /** Numbers of the reports any answer, of whichever model, saw a closing of on a screen. */
+    const closedOnScreen = new Set<number>();
     let cutByDeadline: AbortSignal | null = null;
 
     for (const entry of models) {
@@ -205,6 +232,7 @@ export function createTerminalReportReader(
       cutByDeadline = untilDeadline <= timeoutMs ? abortSignal : null;
       const seen = new Set<number>();
       const beside = new Set<number>();
+      const withClosing = new Set<number>();
       let unnumberedReports = 0;
       // A slip is one report: what an earlier look took for its number is no other one.
       let isPaper = false;
@@ -235,7 +263,13 @@ export function createTerminalReportReader(
         for (const number of others) beside.add(number);
         unnumberedReports = Math.max(unnumberedReports, given.length - numbers.length);
         const { reports, rejected } = acceptedReports(given);
-        looks.push({ model: entry.model, reports: given.length, paperValues: isPaperLook ? result.output.paper?.values.length ?? 0 : null, rejected });
+        const closings = given.map(({ report: { closedAt } }) => closingSeen(closedAt));
+        for (const [index, { report: { reportNumber } }] of given.entries()) {
+          if (reportNumber === null || closings[index] === 'none') continue;
+          withClosing.add(reportNumber);
+          if (!isPaperLook) closedOnScreen.add(reportNumber);
+        }
+        looks.push({ model: entry.model, reports: given.length, paperValues: isPaperLook ? result.output.paper?.values.length ?? 0 : null, closings, rejected });
         return { reports, rejected };
       };
       const unnumberedInAll = () => Math.max(unnumberedReports, isPaper ? 0 : before.unnumbered);
@@ -269,11 +303,15 @@ export function createTerminalReportReader(
           const confirmed: AcceptedTerminalReport[] | null = reports === null ? look.reports : confirmedReports(reports, look.reports);
           if (!confirmed) {
             const difference = readingDifference(reports ?? [], look.reports);
-            return { unsure: 'readings_differ', ...cost([], difference ? [difference] : []) };
+            return { unsure: difference?.cause === 'closings_differ' ? 'no_close_date' : 'readings_differ', ...cost([], difference ? [difference] : []) };
           }
           reports = confirmed;
         }
-        if (reports && !isEmpty) return { reports, confirmed: reads >= READINGS && unnumberedInAll() === 0, ...cost(reports) };
+        if (reports && !isEmpty) {
+          const hasClosing = (number: number) => withClosing.has(number) || (!isPaper && closedOnScreen.has(number));
+          const unclearClosings = reports.filter(({ reportNumber, closedAt }) => closedAt === null && hasClosing(reportNumber)).map(({ reportNumber }) => reportNumber);
+          return { reports, unclearClosings, confirmed: reads >= READINGS && unnumberedInAll() === 0, ...cost(reports) };
+        }
         if ((emptyModels += 1) >= MAX_EMPTY_MODELS) break;
         if (!isPaper) {
           for (const number of seen) before.numbers.add(number);

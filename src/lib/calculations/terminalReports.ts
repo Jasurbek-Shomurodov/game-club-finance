@@ -48,7 +48,7 @@ export type ReadingRejection = 'no_terminal_number' | 'no_report_number' | 'no_c
 
 /** What was wrong with a report that was seen but not used, to be told to the people who sent its photo. */
 export type ReportProblem = { reportNumber: number | null } & (
-  | { cause: Exclude<ReadingRejection, 'bad_amount'> | 'no_cash_figure' | 'no_returns' | 'returns_above_sales' | 'counter' | 'paper_head' | 'paper_kind' | 'paper_unread' | 'two_papers' | 'unknown_layout' | 'times_differ' }
+  | { cause: Exclude<ReadingRejection, 'bad_amount'> | 'no_cash_figure' | 'no_returns' | 'returns_above_sales' | 'counter' | 'paper_head' | 'paper_kind' | 'paper_unread' | 'two_papers' | 'unknown_layout' | 'times_differ' | 'closing_unclear' }
   | { cause: 'bad_amount'; amount: number }
   /** Cash and card together are not the total beside them: of sales or of returns. */
   | { cause: 'sums'; of: 'sales' | 'returns'; cash: number; card: number; total: number }
@@ -60,6 +60,8 @@ export type ReportProblem = { reportNumber: number | null } & (
   | { cause: 'paper_lines'; block: 'sales' | 'returns' | 'total' }
   /** Two readings of one photo gave different figures. */
   | { cause: 'differs'; field: ReportAmountField; first: number; second: number }
+  /** Two readings have the same figures but another closing. */
+  | { cause: 'closings_differ'; first: string; second: string }
 );
 
 export type ReportAmountField = (typeof AMOUNTS)[number];
@@ -176,16 +178,24 @@ export function confirmedReports(first: readonly TerminalReportReading[], second
   return reports;
 }
 
-/** The first thing two readings of one photo differ in, where both saw it; null when they do not show the same reports, or one saw less. */
+/**
+ * The first thing two readings of one photo differ in, where both saw it; null when they do not show the same reports, or one saw less.
+ * The amounts of all reports come first and the closings last: a closing is named only when it is all that was seen to differ,
+ * not when a kind or a terminal's number does too, which has no words of its own (null).
+ */
 export function readingDifference(first: readonly TerminalReportReading[], second: readonly TerminalReportReading[]): ReportProblem | null {
-  for (const [a, b] of pairReports(first, second) ?? []) {
-    const { reportNumber } = a;
+  const pairs = pairReports(first, second) ?? [];
+  for (const [a, b] of pairs) {
     for (const field of AMOUNTS) {
       const [one, other] = [a[field], b[field]];
-      if (one !== null && other !== null && one !== other) return { cause: 'differs', reportNumber, field, first: one, second: other };
+      if (one !== null && other !== null && one !== other) return { cause: 'differs', reportNumber: a.reportNumber, field, first: one, second: other };
     }
-    const timeDiffers = (one: string | null, other: string | null) => one !== null && other !== null && commonTime(one, other) === undefined;
-    if (timeDiffers(a.openedAt, b.openedAt) || timeDiffers(a.closedAt, b.closedAt)) return { cause: 'times_differ', reportNumber };
+  }
+  const opening = pairs.find(([a, b]) => a.openedAt !== null && b.openedAt !== null && commonTime(a.openedAt, b.openedAt) === undefined);
+  if (opening) return { cause: 'times_differ', reportNumber: opening[0].reportNumber };
+  if (pairs.some(([a, b]) => (['kind', 'terminalNumber'] as const).some((field) => a[field] !== null && b[field] !== null && a[field] !== b[field]))) return null;
+  for (const [{ reportNumber, closedAt }, { closedAt: other }] of pairs) {
+    if (closedAt !== null && other !== null && commonTime(closedAt, other) === undefined) return { cause: 'closings_differ', reportNumber, first: closedAt, second: other };
   }
   return null;
 }

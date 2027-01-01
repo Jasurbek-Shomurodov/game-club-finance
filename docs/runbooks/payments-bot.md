@@ -166,8 +166,10 @@ the emoji only lacks it (`reaction not set` in the log). It replies to the photo
   **❌ Неверно** and send the photo again with the right one; if it is meant (a shift opened after midnight, or open for days), approve
   it. `⚠️ Отчёт № … не подтверждён`: the terminal has a report before this one that no approved photo has; send its photo with its own date;
 - or that the shift is still open: close it on the terminal (Z report) and send the photo again.
-  An X report, or one whose closing time cannot be read, is refused until a real X photo has been
+  An X report, or one without a closing time, is refused until a real X photo has been
   seen: its figures still grow, and counted once it would keep the closed report out;
+- or `⚠️ Непонятно, когда закрыт отчёт`: a closing time was seen, but the two readings do not have the same date and time (TG-R98).
+  Photograph the list so that the date above the report is visible. The log says how each reading had it (`closing not read alike`);
 - or why it could not read it and what to send instead (closer and sharp, the whole report, the list
   of Z reports, the same photo again). No amount is kept then;
 - or that every report on it was approved before, or closed before the club's start.
@@ -590,7 +592,7 @@ are deleted afterwards.
   missing; a key of Groq does not help, as no photo goes to it) or `photo not handled` with the database's code.
   Otherwise `unsure_reason` of the photo's row says why: `no_report`, `readings_differ`,
   `no_answer` (the log names the models that failed), `not_confirmed`, `shift_open`, `no_amount`, `no_close_date` (it is not known
-  whether the report was closed before the club's start), `no_file`
+  whether the report was closed before the club's start, or its closing was seen but not read alike: then the log has `closing not read alike`), `no_file`
   (`photo not downloaded` in the log), `already_counted`, `before_start` (its reports are of the days typed by hand), `too_many`, `cut_off` when the run
   was cut off and the group was told so, or `not_finished` when it was cut off or failed and the message did not come again.
 - **A button does nothing**: the webhook does not ask for `callback_query` yet; run `-- set`.

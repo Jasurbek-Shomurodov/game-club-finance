@@ -18,7 +18,7 @@ const listed = (fields: Partial<AcceptedTerminalReport> = {}): AcceptedTerminalR
   cardSales: 40_000, cardReturns: 0, cashSales: 0, cashReturns: 0, totalReceived: null, grossCash: null, grossCard: null, ...fields,
 });
 const lower = (fields: Partial<AcceptedTerminalReport> = {}) => listed({ kind: null, cardSales: null, cashSales: null, totalReceived: 40_000, grossCash: 0, grossCard: 5_040_000, ...fields });
-const score = (reports: AcceptedTerminalReport[], photo = 'a.jpg') => scorePhoto(photo, { ...COST, reports, confirmed: true }, EXPECTED);
+const score = (reports: AcceptedTerminalReport[], photo = 'a.jpg') => scorePhoto(photo, { ...COST, reports, unclearClosings: [], confirmed: true }, EXPECTED);
 
 describe('scorePhoto', () => {
   it('is right on both screens', () => {
@@ -66,7 +66,7 @@ describe('scorePhoto', () => {
 
   it('is not sure when a report on the photo has no readable number', () => {
     const notes = ['seen without a readable number: 1'];
-    expect(scorePhoto('a.jpg', { ...COST, reports: [listed()], confirmed: false, unnumberedReports: 1 }, EXPECTED)).toMatchObject({ verdict: 'unsure', notes });
+    expect(scorePhoto('a.jpg', { ...COST, reports: [listed()], unclearClosings: [], confirmed: false, unnumberedReports: 1 }, EXPECTED)).toMatchObject({ verdict: 'unsure', notes });
     expect(scorePhoto('a.jpg', { ...COST, unsure: 'no_report', unnumberedReports: 1 }, EXPECTED)).toMatchObject({ verdict: 'unsure', notes: ['no_report', ...notes] });
   });
 

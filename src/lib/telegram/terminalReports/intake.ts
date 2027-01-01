@@ -178,6 +178,9 @@ function lookText({ model, reports, paperValues, rejected }: Look): string {
   return `${model} ${outcome}${paperValues === null ? '' : ` (paper, ${paperValues} values)`}`;
 }
 
+/** How each answer had the closings, for a photo refused because of them. */
+const logClosings = (looks: readonly Look[]) => console.warn('[telegram/terminal-reports] closing not read alike:', looks.map(({ model, closings }) => `${model} ${closings.join('+')}`).join(', '));
+
 /** `isRead` is aborted once the reading has ended, in whatever way: what follows it is short. */
 async function readClaimedPhoto(
   db: SupabaseClient, { clubId, photo, photoId, businessDate, startHour, startsOn, start, now, read, unsure }: ClaimedPhoto, deadlineAt: number, tools: TerminalTools, isRead: AbortController,
@@ -206,6 +209,7 @@ async function readClaimedPhoto(
     } else {
       console.warn('[telegram/terminal-reports] no usable report:', [...reading.looks.map(lookText), ...reading.failures.map(({ model, reason }) => `${model} ${reason}`)].join(', '));
     }
+    if (reading.unsure === 'no_close_date') logClosings(reading.looks);
     await askAgain(reading.unsure, reading.model, reading.problems);
     return;
   }
@@ -222,8 +226,11 @@ async function readClaimedPhoto(
   const hasTypedDays = reports.some(({ atStart }) => isOfTypedDays(atStart));
   const nothingNew = reports.every(({ countedBefore, atStart }) => countedBefore !== null || isOfTypedDays(atStart));
   // No X report has been seen yet. Counted once, its figures would keep the closed report of the same number out.
-  const open = reading.reports.filter((report) => !isClosed(report)).map(({ reportNumber }) => reportNumber);
-  const cardAmount = reading.confirmed && open.length === 0 && !nothingNew ? amount : null;
+  const notClosed = reading.reports.filter((report) => !isClosed(report));
+  // A closing that a reading saw, but not both alike, does not make a shift open: another photo is asked for, not the end of the shift.
+  const unclear = notClosed.filter(({ kind, reportNumber }) => kind !== 'x' && reading.unclearClosings.includes(reportNumber));
+  const open = notClosed.filter((report) => !unclear.includes(report)).map(({ reportNumber }) => reportNumber);
+  const cardAmount = reading.confirmed && notClosed.length === 0 && !nothingNew ? amount : null;
   // A photo with a report that no approved photo counts cannot be approved (`needs_reread`, 265), so one that waits is kept without those of the typed days.
   await saveReadings(db, clubId, photoId, reports.filter(({ atStart }) => cardAmount === null || !isOfTypedDays(atStart)).map((item) => ({
     report: asCounted(item), amount: item.amount, counted: cardAmount !== null && isInAmount(item),
@@ -232,7 +239,10 @@ async function readClaimedPhoto(
   if (cardAmount === null) {
     if (!reading.confirmed) await askAgain('not_confirmed', reading.model);
     else if (open.length > 0) await unsure('shift_open', reading.model, shiftOpenText(businessDate, open));
-    else if (nothingNew) await unsure(hasTypedDays ? 'before_start' : 'already_counted', reading.model, nothingNewText(reports, notes));
+    else if (unclear.length > 0) {
+      logClosings(reading.looks);
+      await askAgain('no_close_date', reading.model, unclear.map(({ reportNumber }) => ({ cause: 'closing_unclear', reportNumber })));
+    } else if (nothingNew) await unsure(hasTypedDays ? 'before_start' : 'already_counted', reading.model, nothingNewText(reports, notes));
     else if (reports.some(({ atStart }) => atStart === 'unknown')) await askAgain('no_close_date', reading.model);
     else await askAgain('no_amount', reading.model, reports.filter((item) => item.amount === null && !item.countedBefore && !isOfTypedDays(item.atStart)).map(({ report }) => amountProblem(report)));
     return;

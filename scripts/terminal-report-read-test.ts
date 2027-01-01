@@ -76,7 +76,7 @@ async function main() {
     const model = reading.model ?? args.model ?? 'no model';
     byModel.set(model, [...(byModel.get(model) ?? []), { score, reading }]);
     // The bot refuses a report without a closing time as an open shift, so the run shows how often one is not read.
-    const numbers = reading.unsure ? '' : ` № ${reading.reports.map((report) => `${report.reportNumber}${isClosed(report) ? '' : ' (read as open)'}`).join(', ')}`;
+    const numbers = reading.unsure ? '' : ` № ${reading.reports.map((report) => `${report.reportNumber}${isClosed(report) ? '' : report.kind !== 'x' && reading.unclearClosings.includes(report.reportNumber) ? ' (closing unclear)' : ' (read as open)'}`).join(', ')}`;
     const skipped = reading.model && reading.failures.length > 0 ? ` (after ${reading.failures.map(({ model: id, reason }) => `${id}: ${reason}`).join(', ')})` : '';
     console.log(`${photo}  ${VERDICTS[score.verdict]}${numbers}  ${model}  ${reading.seconds.toFixed(1)} s  ${reading.usage.inputTokens}+${reading.usage.outputTokens} tokens${skipped}`);
     for (const note of score.notes) console.log(`    ${note}`);
@@ -84,6 +84,10 @@ async function main() {
       for (const { model: id, reports, paperValues, rejected } of reading.looks) {
         console.log(`    ${id} gave ${reports} report(s)${paperValues === null ? '' : `, ${paperValues} values of a printed one`}${rejected.map(({ cause, empty }) => `; ${cause}, empty: ${empty.join(', ') || 'none'}`).join('')}`);
       }
+    }
+    // Each answer's closings, one word for each report: a date written in another way, or a time only one of them saw.
+    if (reading.unsure === 'no_close_date' || (!reading.unsure && !reading.reports.every(isClosed))) {
+      console.log(`    closings as answered: ${reading.looks.map(({ closings }) => closings.join(' ')).join(' | ')}${reading.unsure ? '' : `; not clear: ${reading.unclearClosings.length}`}`);
     }
     if (reading.droppedReports.length > 0) console.log(`    seen but left out: № ${reading.droppedReports.join(', ')}`);
 

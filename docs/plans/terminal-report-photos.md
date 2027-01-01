@@ -602,7 +602,7 @@ Such a report keeps the caution line until a report of the terminal with a lower
 
 ## Fixes after the audit (1 January 2027)
 
-Requirements: `docs/modules/telegram-report.md` TG-R87, R89, R91, R93 to R97.
+Requirements: `docs/modules/telegram-report.md` TG-R87, R89, R91, R93 to R98.
 
 - **The caption's date against the shift's.** A photo without a date sent after the business day rolled over was offered for the
   new day without a word. Now the reply has a line with both times when the business date of the shift's opening is not the
@@ -620,3 +620,12 @@ Requirements: `docs/modules/telegram-report.md` TG-R87, R89, R91, R93 to R97.
 - **A slip without a readable title** is refused: it may be an X report. In 6 paced requests to the two lite models on the
   three photos of the one real slip, all 4 that were answered (2 were `unavailable`) gave the title, and no X.
 - **Growth of the counter alone** is no amount without the total received.
+- **A closed report refused as an open shift** (TG-R98). On a good photo of the list, whose heading was read right, one of the two
+  answers sometimes had the heading as it stands right before the clock time (`5 января 202603:10:20`) and not in digits. `reportTime`
+  took that for no time, the field was then not confirmed, and a report without a closing is refused as open. Now the app
+  turns such a date around itself, and the prompt asks for digits and says which heading is a card's. A third reading when only the closing differs was considered
+  and left out: no heading was seen to be taken for another, and it would cost a request and 3 to 6 seconds a photo. A date only one
+  reading saw is still not confirmed by a clock time both saw: the closing date decides the start rule (TG-R90), the same-report
+  rule (272) and the other-date caution (TG-R94).
+- **Requests for one photo**: 2 as a rule. Two readings that differ end it, three models that find no report end it, and a model that fails hands over to the
+  next, so at most 14 (7 models, each failing at its second reading), within the 20 seconds for all of them and 12 for each.

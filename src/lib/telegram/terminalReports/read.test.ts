@@ -271,6 +271,64 @@ describe('createTerminalReportReader', () => {
       .toMatchObject({ reports: [{ reportNumber: 12, openedAt: null, closedAt: null }] });
   });
 
+  it('takes the heading\'s date as the list writes it, and is as sure of it as of one in digits', async () => {
+    const read = (first: string | null, second: string | null) => createTerminalReportReader(FREE, answers(answer([card({ closedAt: first })]), answer([card({ closedAt: second })])))!(IMAGE, 'image/jpeg');
+    const inDigits = '2026-01-06T03:10:20';
+    for (const written of ['6 января 202603:10:20', '6 января 2026 03:10:20', '06 Января 2026, 03:10:20', ' 6 января 2026T03:10:20 ', '6 января 2026 г. 03:10:20', '6 января 2026 г 03:10:20', '6 января 2026г.03:10:20']) {
+      for (const other of [inDigits, written]) expect(await read(written, other), written).toMatchObject({ reports: [{ closedAt: inDigits }], unclearClosings: [], confirmed: true });
+    }
+    for (const [index, month] of 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ').entries()) {
+      const date = `2026-${String(index + 1).padStart(2, '0')}-28T03:10:20`;
+      expect(await read(`28 ${month} 202603:10:20`, date), month).toMatchObject({ reports: [{ closedAt: date }], confirmed: true });
+    }
+    // It can differ like any other.
+    expect(await read('7 января 2026 03:10:20', inDigits)).toMatchObject({ unsure: 'no_close_date' });
+    // Nothing is filled in: no year, no clock time, no such day or month.
+    for (const part of ['6 января 03:10:20', '6 января 2603:10:20', '6 января 2026', '31 февраля 2026 03:10:20', '6 янв 2026 03:10:20']) {
+      expect(await read(part, inDigits), part).toMatchObject({ reports: [{ closedAt: null }], unclearClosings: [12], looks: [{ closings: ['unreadable'] }, { closings: ['dated'] }] });
+    }
+  });
+
+  it('tells a closing that only one reading saw from an open shift, and confirms neither', async () => {
+    const read = (...closings: Array<string | null>) => createTerminalReportReader(FREE, answers(...closings.map((closedAt) => answer([card({ closedAt }), card({ reportNumber: 11 })]))))!(IMAGE, 'image/jpeg');
+    for (const [first, second] of [['2026-01-06T03:10:20', null], [null, '2026-01-06T03:10:20'], [null, '03:10:20']]) {
+      expect(await read(first, second)).toMatchObject({ reports: [{ closedAt: null }, { closedAt: '2026-01-06T03:10:20' }], unclearClosings: [12], confirmed: true });
+    }
+    for (const nothing of [null, '', '-', 'нет']) expect(await read(nothing, null)).toMatchObject({ reports: [{ closedAt: null }, {}], unclearClosings: [], looks: [{ closings: ['none', 'dated'] }, {}] });
+    // The clock time was seen twice and its date once: the date is not confirmed.
+    expect(await read('2026-01-06T03:10:20', '03:10:20')).toMatchObject({ reports: [{ closedAt: '03:10:20' }, {}], unclearClosings: [] });
+  });
+
+  it('remembers a closing an earlier model saw on a screen, but not for a printed report', async () => {
+    const read = (...list: Parameters<typeof answers>) => createTerminalReportReader(FREE, answers(...list))!(IMAGE, 'image/jpeg');
+    const open = answer([card({ closedAt: null })]);
+    // The first model found no usable report, or failed at its second reading.
+    for (const first of [[answer([card({ cardSales: null })])], [answer([card()]), new Error('down')]]) {
+      expect(await read(...first, open, open)).toMatchObject({ reports: [{ closedAt: null }], unclearClosings: [12], confirmed: true });
+    }
+    expect(await read(answer([card({ cardSales: null, closedAt: null })]), open, open)).toMatchObject({ unclearClosings: [] });
+    const slip = paper({ paper: { kind: 'z', values: ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103'] } });
+    expect(await read(answer([card({ cardSales: null })]), slip, slip)).toMatchObject({ reports: [{ closedAt: null }], unclearClosings: [], confirmed: true });
+  });
+
+  it('is unsure of the closing alone when two readings have another date or clock time for it, and asks no more', async () => {
+    for (const second of ['2026-01-05T03:10:20', '2026-01-06T03:10:26', '03:10:26']) {
+      const generate = answers(answer([card()]), answer([card({ closedAt: second })]));
+      expect(await createTerminalReportReader(FREE, generate)!(IMAGE, 'image/jpeg')).toMatchObject({
+        unsure: 'no_close_date', problems: [{ cause: 'closings_differ', reportNumber: 12, first: '2026-01-06T03:10:20', second }],
+      });
+      expect(generate).toHaveBeenCalledTimes(2);
+    }
+    // An amount that differs, also of another report, is the cause before a closing.
+    const both = (closedAt: string, cardSales: number) => answer([card({ closedAt }), card({ reportNumber: 11, cardSales })]);
+    expect(await createTerminalReportReader(FREE, answers(both('03:10:20', 5_000), both('03:10:26', 6_000)))!(IMAGE, 'image/jpeg'))
+      .toMatchObject({ unsure: 'readings_differ', problems: [{ cause: 'differs', reportNumber: 11, field: 'cardSales' }] });
+    // So is another kind or terminal, which another photo of the date would not settle.
+    for (const second of [answer([card({ closedAt: '03:10:26', kind: 'x' })]), answer([card({ closedAt: '03:10:26' })], '1000000007')]) {
+      expect(await createTerminalReportReader(FREE, answers(answer([card()]), second))!(IMAGE, 'image/jpeg')).toMatchObject({ unsure: 'readings_differ', problems: [] });
+    }
+  });
+
   it('turns around the day-first dates of a printed report, and takes none that cannot be', async () => {
     const read = (openedAt: string, closedAt: string) => {
       const slip = paper({ paper: { kind: 'z', values: ['12', '1000000001', '4', '0.00', '40 000.00', '40 000.00', '0.00', '0', '0.00', '40 000.00', '0.00', '100', '103', openedAt, closedAt] } });

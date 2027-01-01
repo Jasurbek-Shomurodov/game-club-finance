@@ -173,19 +173,22 @@ const ASK_AGAIN: Readonly<Record<AskAgainReason, readonly [what: string, fix: st
   readings_differ: ['Цифры на фото читаются неуверенно', `Отправьте новое фото ближе, резко и без бликов: ${Z_REPORT}, где видны ${SALES}.`],
   not_confirmed: ['Виден не весь отчёт или его номер', `Отправьте новое фото: ${Z_REPORT}, где видны номер, ${SALES}.`],
   no_amount: ['На фото не видно, сколько оплатили безналичными', `Отправьте новое фото: ${Z_REPORT}, где видны ${SALES}.`],
-  no_close_date: ['Непонятно, какого числа закрыт отчёт', 'Отправьте новое фото: список Z-отчётов, где над отчётом видна дата, а в нём время закрытия, или бумажный Z-отчёт с датой и временем «Vaqt yopilish».'],
+  no_close_date: ['Непонятно, когда закрыт отчёт', 'Отправьте новое фото: список Z-отчётов, где над отчётом видна дата, а в нём время закрытия, или бумажный Z-отчёт с датой и временем «Vaqt yopilish».'],
   no_file: ['Telegram не отдал фото', 'Отправьте его ещё раз, как фото, а не файлом.'],
   no_answer: ['Сейчас не получилось прочитать фото', 'Отправьте его ещё раз через пару минут.'],
 };
 
 /** The photo itself is not understood; a terminal whose reports look different cannot be helped by another photo. */
-const MAY_FAIL_AGAIN: ReadonlySet<AskAgainReason> = new Set(['no_report', 'readings_differ', 'not_confirmed', 'no_amount']);
+const MAY_FAIL_AGAIN: ReadonlySet<AskAgainReason> = new Set(['no_report', 'readings_differ', 'not_confirmed', 'no_amount', 'no_close_date']);
 
 const FIELD_NAMES: Readonly<Record<ReportAmountField, string>> = {
   cardSales: 'безналичные', cardReturns: 'возврат безналичных', cashSales: 'наличные', cashReturns: 'возврат наличных', totalReceived: 'всего',
   grossCash: 'гросс итог наличные', grossCard: 'гросс итог безналичные',
 };
 const PAPER_BLOCKS = { sales: 'продаж (Savdo)', returns: 'возвратов (QAYTARISH)', total: 'итога (Jami olingan)' };
+
+/** With the seconds, as two closings can differ in them alone. */
+const closingText = (time: string) => time.split('T').map((part) => (part.includes(':') ? part : formatDateDigits(part))).join(' ');
 
 /** What was wrong with a report, with the figures that show it; never the terminal's number. */
 function problemText(problem: ReportProblem): string {
@@ -203,6 +206,8 @@ function problemText(problem: ReportProblem): string {
     case 'returns_above_sales': return 'возвратов больше, чем продаж';
     case 'counter': return 'сумма не сходится со счётчиком прошлого отчёта';
     case 'times_differ': return 'время читается то так, то иначе';
+    case 'closings_differ': return `закрытие читается то как ${closingText(problem.first)}, то как ${closingText(problem.second)}`;
+    case 'closing_unclear': return 'дата и время закрытия читаются неуверенно. Если смена ещё открыта, сначала закройте её (Z-отчёт)';
     case 'paper_lines': return `не все строки ${PAPER_BLOCKS[problem.block]} читаются`;
     case 'bad_amount': return `сумма прочитана как ${formatUnitCurrency(problem.amount)}, а должна быть целой`;
     case 'sums': return `${problem.of === 'returns' ? 'возвраты: ' : ''}наличные ${formatUnitCurrency(problem.cash)} + безналичные ${formatUnitCurrency(problem.card)} ≠ всего ${formatUnitCurrency(problem.total)}, суммы не сходятся`;
@@ -223,7 +228,7 @@ export function unsureText(businessDate: string, reason: AskAgainReason, problem
     problems.length > shown.length && `🧾 И ещё отчётов: ${problems.length - shown.length}`, `📷 ${fix}`, sameCaption(businessDate), MAY_FAIL_AGAIN.has(reason) && '🆘 Если и второе фото не получится, напишите владельцу.');
 }
 
-/** An X report, or one whose closing time is not on the photo: its figures may still grow, so it is not counted. */
+/** An X report, or one no reading saw a closing time of: its figures may still grow, so it is not counted. */
 export function shiftOpenText(businessDate: string, reportNumbers: readonly number[]): string {
   return lines(
     ...reportNumbers.map((number) => `🔓 Отчёт № ${number}: смена ещё открыта или не видно время закрытия.`),
