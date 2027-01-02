@@ -864,8 +864,18 @@ date the owner picks (past or future); historical rates stay intact. A
 deactivated employee can be hidden (migration 122): they leave the salary pages
 and totals, including any unpaid balance, but their paid salaries stay in
 expenses and their fixed pay still counts towards their KPI group.
-Same-business-day settings can be corrected. KPI percentages are weighted by
-eligible days over elapsed days in that month.
+Same-business-day settings can be corrected.
+
+From January 2027 (`KPI_BY_DAY_FROM`, owner's rule of 2 January 2027) profit KPI
+is worked out day by day, so a change of KPI, pools, salary or status, or an
+absence, never moves the KPI of an earlier day, the employee's own or a
+colleague's (`profitKpiByDay`, SAL-R87). Each elapsed day earns what the month
+would earn had that day's terms held all month, times the day's part of the
+month's income from the group's pools (Game Club net income, bar sales; an even
+part when there is none), and the month's KPI is the sum of its days. Bar sales
+per day therefore affect money, so a failed read of them fails the page. Months
+through December 2026 keep the old figure (`profitKpiByMonth`): one per group and
+month, with KPI percentages weighted by eligible days over elapsed days.
 
 Each salary rate carries a KPI basis (migration 070) and the pools it draws from
 (`kpi_game_club`, `kpi_bar`; at least one):
@@ -875,8 +885,9 @@ Each salary rate carries a KPI basis (migration 070) and the pools it draws from
   back linked salary payments and `investments` expenses paid from those pools
   (migration 109: KPI profit is net of every expense except investments), then deduct the group's
   fixed pay (base + bonus - fine). With `P` as that remainder and `r` as the sum
-  of weighted KPI fractions of the group, remaining profit is
-  `max(0, P) / (1 + r)`; each employee receives their fraction of it.
+  of the group's KPI fractions, remaining profit is `max(0, P) / (1 + r)`; each
+  employee receives their fraction of it. From January 2027 `r` and the base pay
+  are the day's own, the base pay taken for all elapsed days.
 - `owner_profit`: only money the owner actually withdrew from the ticked pools
   in the month; KPI is the percentage of that amount, with no extra deduction.
 - `game_club_income` (migration 134): the percentage of each active day's Game
@@ -896,8 +907,9 @@ base pay (a monthly rate loses its share of the month) and no KPI on any basis.
 
 Employees sharing a basis and pools form a group; groups are independent, so
 overlapping pools with different groups are not netted against each other.
-A bonus or fine in a month the employee had no active days (after deactivation)
-counts against the group of their last active terms.
+Bonuses and fines count for the whole month. On a day the employee is not active
+(after deactivation) they count against the group of their last active terms, or
+of their first ones when they have not started yet.
 `get_salary_profit_snapshot` therefore exposes monthly withdrawn totals (never
 individual withdrawal rows) to club members. Salary payment timing cannot
 change KPI. Existing manual salary expenses remain ordinary expenses; do not

@@ -92,13 +92,27 @@ describe('fetchSalaryLedger', () => {
   });
 
   it.each([
-    ['an error (no migration 214)', { data: null, error: { code: 'PGRST202', message: 'function not found' } }],
+    ['a missing function (no migration 214)', { data: null, error: { code: 'PGRST202', message: 'function not found' } }],
+    ['a member who may not read bar sales', { data: null, error: { code: '42501', message: 'Not authorized to read this club bar sales.' } }],
     ['no rows', { data: null, error: null }],
     ['a payload that is not a list', { data: { date: '2026-10-05' }, error: null }],
-    ['a thrown request', new Error('network down')],
   ])('has no daily bar income, and still loads the page, on %s', async (_label, result) => {
     fakeDb({ salary_employees: { data: [employee], error: null } }, { data: {}, error: null }, { get_salary_daily_bar_income: result });
     await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).resolves.toMatchObject({ employees: [employee], dailyBarIncome: [] });
+  });
+
+  it.each([
+    ['a database error', { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }],
+    ['an error without a code', { data: null, error: { message: 'Internal Server Error' } }],
+    ['a function missing inside it', { data: null, error: { code: '42883', message: 'function club_business_date(uuid) does not exist' } }],
+  ])('throws on a failed bar sales read, which would move the KPI: %s', async (_label, result) => {
+    fakeDb({ salary_employees: { data: [employee], error: null } }, { data: {}, error: null }, { get_salary_daily_bar_income: result });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).rejects.toBe(result.error);
+  });
+
+  it('throws when the bar sales request itself fails', async () => {
+    fakeDb({}, { data: {}, error: null }, { get_salary_daily_bar_income: new Error('network down') });
+    await expect(fetchSalaryLedger(client(), 'club-1', '2026-10-25')).rejects.toThrow('network down');
   });
 
   it('returns the rows with the RPC month balances and daily income', async () => {

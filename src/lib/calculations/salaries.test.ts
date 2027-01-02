@@ -833,3 +833,184 @@ describe('salary cash out of a month (V1, D1)', () => {
     expect(entries.filter((row) => !row.deleted_at && countsAsSalaryPaid(row)).reduce((sum, row) => sum + row.amount, 0)).toBe(880);
   });
 });
+
+describe('a change counts from its date, from January 2027 (SAL-R87)', () => {
+  const day = (month: string, number: number) => `${month}-${String(number).padStart(2, '0')}`;
+  const staff = [{ ...employee, joined_on: '2026-12-01' }, { ...employee, id: 'two', joined_on: '2026-12-01' }];
+  const terms = (employeeId: string, effectiveDate: string, changes: Partial<SalaryRate> = {}): SalaryRate => ({
+    ...rate, id: `${employeeId}-${effectiveDate}`, employee_id: employeeId, effective_date: effectiveDate, ...changes,
+  });
+  const inMonth = (kind: SalaryEntry['kind'], amount: number, date: string, employeeId = 'one'): SalaryEntry => ({ ...entry(kind, amount, date), id: `${kind}-${employeeId}-${date}`, employee_id: employeeId });
+  const sumOf = (byDay: Record<string, number>) => Math.round(Object.values(byDay).reduce((sum, amount) => sum + amount, 0) * 100) / 100;
+  /** The month's rows through its 10th, by employee: 10% for both staff unless told otherwise, 12 000 earned. */
+  function month(name: string, overrides: Partial<Parameters<typeof calculateSalaries>[0]> = {}) {
+    const rows = calculateSalaries({
+      employees: [staff[0]], rates: [terms('one', '2026-12-01')], entries: [], monthlyProfit: [profit(12000, name)], throughDate: day(name, 10), ...overrides,
+    });
+    return Object.fromEntries(Object.entries(rows).map(([id, months]) => [id, months.find((row) => row.month === name)!]));
+  }
+  const january = (overrides: Partial<Parameters<typeof calculateSalaries>[0]> = {}) => month('2027-01', overrides);
+
+  describe('moves no earlier day, the employee\'s own or a colleague\'s', () => {
+    const changeDay = '2027-01-06';
+    const base = {
+      employees: staff,
+      rates: [terms('one', '2026-12-01'), terms('two', '2026-12-01', { kpi_percent: 5, salary_type: 'monthly' as const, amount: 3100 })],
+      entries: [inMonth('bonus', 300, '2027-01-02'), inMonth('fine', 90, '2027-01-03', 'two')],
+      monthlyProfit: [{ ...profit(1_200_000, '2027-01'), bar_earned: 400_000, game_club_withdrawn: 500_000, bar_withdrawn: 100_000 }],
+      dailyIncome: Array.from({ length: 10 }, (_, index) => ({ date: day('2027-01', index + 1), amount: 50_000 + (index % 4) * 30_000 })),
+      dailyBarIncome: Array.from({ length: 10 }, (_, index) => ({ date: day('2027-01', index + 1), amount: 10_000 + (index % 3) * 20_000 })),
+    };
+    const before = january(base);
+    const off = terms('two', '2026-12-20', { active: false });
+    const newcomer = { ...employee, id: 'three', joined_on: changeDay };
+
+    it.each<[string, Partial<Parameters<typeof calculateSalaries>[0]>, Partial<Parameters<typeof calculateSalaries>[0]>?]>([
+      ['a KPI % raise', { rates: [...base.rates, terms('one', changeDay, { kpi_percent: 20 })] }],
+      ['a salary raise', { rates: [...base.rates, terms('one', changeDay, { amount: 5000 })] }],
+      ['a KPI basis change', { rates: [...base.rates, terms('one', changeDay, { kpi_basis: 'owner_profit' })] }],
+      ['a change to the Game Club income basis', { rates: [...base.rates, terms('one', changeDay, { kpi_basis: 'game_club_income', kpi_bar: false })] }],
+      ['a pool change', { rates: [...base.rates, terms('one', changeDay, { kpi_bar: false })] }],
+      ['a deactivation', { rates: [...base.rates, terms('one', changeDay, { active: false })] }],
+      ['an activation', { rates: [...base.rates, off, terms('two', changeDay)] }, { rates: [...base.rates, off] }],
+      ['a new colleague', { employees: [...staff, newcomer], rates: [...base.rates, terms('three', changeDay, { amount: 2000 })] }],
+      ['an absence', { entries: [...base.entries, inMonth('absence', 0, changeDay)] }],
+    ])('%s', (_label, changes, unchanged) => {
+      const was = unchanged ? january({ ...base, ...unchanged }) : before;
+      const is = january({ ...base, ...changes });
+      for (const id of ['one', 'two']) {
+        for (let number = 1; number < 6; number += 1) {
+          const date = day('2027-01', number);
+          expect(Math.abs((is[id].kpiByDay[date] ?? 0) - (was[id].kpiByDay[date] ?? 0))).toBeLessThan(1);
+        }
+        expect(sumOf(is[id].kpiByDay)).toBe(is[id].kpi);
+      }
+      // The change does count, from its date.
+      expect([is.one.kpi, is.two.kpi]).not.toEqual([was.one.kpi, was.two.kpi]);
+    });
+
+    it('raises every day from the change on', () => {
+      const raised = january({ ...base, rates: [...base.rates, terms('one', changeDay, { kpi_percent: 20 })] });
+      for (let number = 6; number <= 10; number += 1) {
+        const date = day('2027-01', number);
+        expect(raised.one.kpiByDay[date]).toBeGreaterThan(before.one.kpiByDay[date] * 1.5);
+      }
+    });
+  });
+
+  it('pays each day at its own terms', () => {
+    // Days 1-5: (12000 - 10 x 100) / 1.1 x 10% / 10 = 100 a day.
+    // From the 6th at 20%: 11000 / 1.2 x 20% / 10 = 183.33 a day, so 500 + 916.67.
+    const raise = january({ rates: [terms('one', '2026-12-01'), terms('one', '2027-01-06', { kpi_percent: 20 })] }).one;
+    expect(raise).toMatchObject({ base: 1000, kpi: 1416.67, earned: 2416.67, balance: 2416.67, effectiveKpiPercent: 15 });
+    // 5 days of 1000 and 5 of 916.67.
+    expect(raise.kpiProfit).toBe(9583.33);
+    expect(Object.values(raise.kpiByDay).slice(0, 5)).toEqual([100, 100, 100, 100, 100]);
+    expect(sumOf(raise.kpiByDay)).toBe(1416.67);
+    // From the 6th at 200 a day: (12000 - 10 x 200) / 1.1 x 10% / 10 = 90.91 a day, so 500 + 454.55.
+    const salary = january({ rates: [terms('one', '2026-12-01'), terms('one', '2027-01-06', { amount: 200 })] }).one;
+    expect(salary).toMatchObject({ base: 1500, kpi: 954.55 });
+  });
+
+  it('equals the one-figure formula while the terms stay the same and nobody is absent', () => {
+    const data = (name: string) => ({
+      employees: staff,
+      rates: [terms('one', '2026-12-01'), terms('two', '2026-12-01', { kpi_percent: 20 })],
+      entries: [inMonth('bonus', 300, day(name, 4)), inMonth('fine', 80, day(name, 5), 'two')],
+      monthlyProfit: [profit(15220, name)],
+      dailyIncome: [{ date: day(name, 2), amount: 3000 }, { date: day(name, 7), amount: 1000 }, { date: day(name, 8), amount: -500 }],
+    });
+    // (15220 - 2000 base - 300 + 80) / 1.3 = 10000.
+    const rows = january(data('2027-01'));
+    expect(rows.one).toMatchObject({ kpi: 1000, kpiProfit: 10000, kpiByDay: { '2027-01-02': 750, '2027-01-07': 250 } });
+    expect(rows.two).toMatchObject({ kpi: 2000, kpiProfit: 10000 });
+    const december = month('2026-12', data('2026-12'));
+    for (const id of ['one', 'two']) {
+      const { kpiByDay, ...figures } = december[id];
+      expect(rows[id]).toMatchObject({ ...figures, month: '2027-01' });
+      expect(Object.values(rows[id].kpiByDay)).toEqual(Object.values(kpiByDay));
+    }
+  });
+
+  it('keeps December 2026 as it was: a change there still weighs the whole month', () => {
+    const row = month('2026-12', { rates: [terms('one', '2026-12-01'), terms('one', '2026-12-06', { kpi_percent: 20 })] }).one;
+    // 15% weighted over the month: 11000 / 1.15 x 15%.
+    expect(row).toMatchObject({ base: 1000, kpi: 1434.78, kpiProfit: 9565.22, earned: 2434.78, effectiveKpiPercent: 15 });
+    expect(Object.values(row.kpiByDay)).toEqual([96, 95, 96, 96, 95, 192, 191, 191, 191, 191.78]);
+  });
+
+  it('gives a day its part of the month\'s income, so a part month is paid by the days worked', () => {
+    const dailyIncome = [{ date: '2027-01-02', amount: 9000 }, { date: '2027-01-08', amount: 1000 }];
+    // Joined on the 6th: only the 8th's tenth of (12000 - 1000) / 1.1 x 10%.
+    const joined = january({ employees: [{ ...staff[0], joined_on: '2027-01-06' }], rates: [terms('one', '2027-01-06')], dailyIncome }).one;
+    expect(joined).toMatchObject({ base: 500, kpi: 100, kpiByDay: { '2027-01-08': 100 } });
+    // Absent on the busy day: nine tenths of the month's KPI are gone, and the 8th is as before.
+    const absent = january({ dailyIncome, entries: [inMonth('absence', 0, '2027-01-02')] }).one;
+    expect(absent).toMatchObject({ base: 900, kpi: 100, kpiByDay: { '2027-01-08': 100 } });
+  });
+
+  it('splits a month without income evenly and gives no KPI on a loss', () => {
+    expect(Object.values(january().one.kpiByDay)).toEqual(Array(10).fill(100));
+    expect(january({ monthlyProfit: [profit(-2000, '2027-01')] }).one).toMatchObject({ kpi: 0, kpiByDay: {} });
+    expect(january({ monthlyProfit: [] }).one.kpi).toBe(0);
+  });
+
+  it('keeps the earlier days when only the later terms make a loss', () => {
+    // From the 6th: 10 x 2000 of base pay is more than the 12000 earned.
+    const row = january({ rates: [terms('one', '2026-12-01'), terms('one', '2027-01-06', { amount: 2000 })] }).one;
+    expect(row.kpi).toBe(500);
+    expect(row.kpiByDay).toEqual(Object.fromEntries([1, 2, 3, 4, 5].map((number) => [day('2027-01', number), 100])));
+  });
+
+  it('counts a bonus and a fine for the whole month, an absent day too', () => {
+    // (12000 - 1000 + 110) / 1.1 x 10%.
+    expect(january({ entries: [inMonth('fine', 110, '2027-01-09')] }).one.kpi).toBe(1010);
+    expect(january({ entries: [inMonth('bonus', 110, '2027-01-09')] }).one.kpi).toBe(990);
+    // On the absent 9th a colleague's pot still counts the absent employee's fine, but not their base pay.
+    const rows = january({
+      employees: staff, rates: [terms('one', '2026-12-01'), terms('two', '2026-12-01', { amount: 0, kpi_percent: 0 })],
+      entries: [inMonth('fine', 1100, '2027-01-09', 'two'), inMonth('absence', 0, '2027-01-09', 'two')],
+    });
+    expect(rows.one.kpi).toBe(1100);
+  });
+
+  it('counts a deactivated employee\'s fine against their last active group only', () => {
+    const fined = (changes: Partial<SalaryRate>) => january({
+      employees: staff,
+      rates: [terms('one', '2026-12-01'), terms('two', '2026-12-01', { kpi_percent: 0, ...changes }), terms('two', '2026-12-20', { active: false, kpi_percent: 0, ...changes })],
+      entries: [inMonth('fine', 1100, '2027-01-05', 'two')],
+    }).one.kpi;
+    expect(fined({})).toBe(1100);
+    expect(fined({ kpi_game_club: false })).toBe(1000);
+    expect(fined({ kpi_basis: 'game_club_income', kpi_bar: false })).toBe(1000);
+  });
+
+  it('counts a bonus of someone whose terms only start later in their first group', () => {
+    const rows = january({
+      employees: staff,
+      rates: [terms('one', '2026-12-01'), terms('two', '2026-12-01', { active: false }), terms('two', '2027-01-06', { amount: 0, kpi_percent: 0 })],
+      entries: [inMonth('bonus', 1100, '2027-01-07', 'two')],
+    });
+    expect(rows.one.kpi).toBe(900);
+  });
+
+  it('takes an owner-profit change from its date too', () => {
+    const withdrawn = [{ ...profit(12000, '2027-01'), game_club_withdrawn: 4000, bar_withdrawn: 1000 }];
+    const first = terms('one', '2026-12-01', { kpi_basis: 'owner_profit' });
+    // 10% of 5000 is 50 a day, 20% is 100 a day.
+    const row = january({ rates: [first, terms('one', '2027-01-06', { kpi_basis: 'owner_profit', kpi_percent: 20 })], monthlyProfit: withdrawn }).one;
+    expect(row).toMatchObject({ kpi: 750, kpiProfit: 5000 });
+    expect(Object.values(row.kpiByDay)).toEqual([50, 50, 50, 50, 50, 100, 100, 100, 100, 100]);
+    // Game Club withdrawals alone from the 6th: 40 a day.
+    expect(january({ rates: [first, terms('one', '2027-01-06', { kpi_basis: 'owner_profit', kpi_bar: false })], monthlyProfit: withdrawn }).one.kpi).toBe(450);
+  });
+
+  it('applies from the first day of January for a change made in December', () => {
+    const rows = calculateSalaries({
+      employees: [staff[0]], rates: [terms('one', '2026-12-01'), terms('one', '2026-12-20', { kpi_percent: 20 })], entries: [],
+      monthlyProfit: [profit(12000, '2026-12'), profit(13000, '2027-01')], throughDate: '2027-01-10',
+    }).one;
+    // (13000 - 1000) / 1.2 x 20%.
+    expect(rows[1]).toMatchObject({ month: '2027-01', kpi: 2000, effectiveKpiPercent: 20 });
+  });
+});

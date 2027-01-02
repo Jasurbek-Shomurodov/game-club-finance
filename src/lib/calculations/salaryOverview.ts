@@ -53,7 +53,7 @@ export interface SalaryLedger {
   monthlyProfit: SalaryProfitMonth[];
   /** `get_salary_profit_snapshot` `dailyGameClubIncome` (absent before migration 134). */
   dailyIncome: SalaryDailyIncome[];
-  /** `get_salary_daily_bar_income` (migration 214), best effort. */
+  /** `get_salary_daily_bar_income` (migration 214): each day's part of the month's profit KPI. Empty before 214 and for a member who may not read bar sales. */
   dailyBarIncome: SalaryDailyIncome[];
 }
 

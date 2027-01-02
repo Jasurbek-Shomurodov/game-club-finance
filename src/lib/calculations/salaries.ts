@@ -50,6 +50,13 @@ export interface SalaryDailyIncome {
 
 export const DEFAULT_KPI_BASIS: KpiBasis = 'overall_profit';
 
+/**
+ * The first month whose profit KPI is worked out day by day, so a change of
+ * terms or an absence counts from its date (`profitKpiByDay`; owner, 2 January
+ * 2027). Earlier months keep the figures they were paid by (`profitKpiByMonth`).
+ */
+export const KPI_BY_DAY_FROM = '2027-01';
+
 export interface SalaryRate {
   deleted_at?: string | null;
   deleted_by?: string | null;
@@ -125,11 +132,66 @@ export interface SalaryMonth {
   paid: number;
   earned: number;
   balance: number;
+  /** The profit the KPI came from: the group with the employee's largest share, after its fixed pay and KPI. */
   kpiProfit: number;
+  /** The KPI percentage weighted by the days worked at it, over the month's elapsed days. */
   effectiveKpiPercent: number;
   kpiByDay: Record<string, number>;
 }
 
+/** The employees who share a KPI basis and its profit pools. */
+interface KpiGroup {
+  key: string;
+  basis: KpiBasis;
+  gameClub: boolean;
+  bar: boolean;
+}
+
+/** One employee's month before profit KPI. */
+interface PayrollRow {
+  employee: SalaryEmployee;
+  /** Live rates, oldest first. */
+  terms: SalaryRate[];
+  absent: Set<string>;
+  base: number;
+  bonus: number;
+  fine: number;
+  paid: number;
+  /** Base pay + bonus - fine. */
+  fixed: number;
+  activeDays: number;
+  weightedPercent: number;
+  /** KPI on daily Game Club income, credited on the day the income came in. */
+  income: { kpi: number; base: number; share: number; byDay: Record<string, number> };
+  /** Every profit group of the employee's active rates: the time-weighted percentage and the active days in it. */
+  configs: Map<string, { group: KpiGroup; share: number; days: number }>;
+  spans: { key: string; start: string; days: number; percent: number; absent: Set<string>; weight: (date: string) => number }[];
+  /**
+   * The group of the latest active terms started by this month's end; it
+   * carries bonuses and fines of a month the employee was never active in.
+   */
+  lastGroup: string | null;
+}
+
+/** A month's profit KPI: what each group's percentages were taken from, and each employee's KPI by employee id. */
+interface ProfitKpi {
+  groupProfit: Map<string, number>;
+  employees: Map<string, { kpi: number; byDay: Record<string, number> }>;
+}
+
+/** The profit group a rate belongs to; null on `game_club_income`, which forms none. */
+function kpiGroup(rate: SalaryRate): KpiGroup | null {
+  const basis = rate.kpi_basis ?? DEFAULT_KPI_BASIS;
+  if (basis === 'game_club_income') return null;
+  const gameClub = rate.kpi_game_club ?? true;
+  const bar = rate.kpi_bar ?? true;
+  return { key: `${basis}:${gameClub ? 1 : 0}${bar ? 1 : 0}`, basis, gameClub, bar };
+}
+
+/** Base pay of `days` days in a month, not rounded: a monthly rate is split evenly over the month's days. */
+function basePay(rate: SalaryRate, days: number, daysInMonth: number): number {
+  return Number(rate.amount) * days / (rate.salary_type === 'monthly' ? daysInMonth : 1);
+}
 
 /**
  * Each salary rate chooses a KPI basis and the profit pools (Game Club, Bar) it
@@ -138,6 +200,8 @@ export interface SalaryMonth {
  *    linked salary payments and investment expenses paid from those pools (every
  *    other expense still counts), minus the group's fixed pay
  *    (base + bonus - fine): residual = max(0, profit - fixed) / (1 + sum(shares)).
+ *    From January 2027 each day takes its part of that on the day's own terms
+ *    (`profitKpiByDay`), so a change of terms never moves the KPI of earlier days.
  *    Payment timing therefore cannot change KPI or deduct salary twice.
  *  - owner_profit: the amount the owner withdrew from the ticked pools in the
  *    month; KPI is the percentage of that amount.
@@ -145,8 +209,9 @@ export interface SalaryMonth {
  *    less customer discounts and corrections / mistakes, credited on that day. A day below
  *    zero earns nothing. No other expense is deducted and it forms no group.
  * A day marked absent earns neither base pay nor KPI on any basis.
- * `kpiByDay` splits each month's profit KPI over its days by that day's income
- * from the rate's pools (see `spreadKpiOverDays`); monthly totals do not depend on it.
+ * `kpiByDay` is the month's KPI by day, by each day's income from the rate's
+ * pools. From January 2027 the month's KPI is the sum of its days; before, the
+ * month's figure is only split over them (`spreadKpiOverDays`).
  * Groups are independent: overlapping pools are not netted against each other.
  * Current/historical months remain estimates when underlying finance is edited.
  */
@@ -156,11 +221,11 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
   entries: SalaryEntry[];
   monthlyProfit: SalaryProfitMonth[];
   /**
-   * Game Club income per day: the `game_club_income` basis, and the weight of
-   * each day in `kpiByDay` for rates that take KPI from the Game Club.
+   * Game Club income per day: the `game_club_income` basis, and each day's part
+   * of the month's profit KPI for rates that take KPI from the Game Club.
    */
   dailyIncome?: SalaryDailyIncome[];
-  /** Bar sales per day: the weight of each day in `kpiByDay` for rates that take KPI from the bar. */
+  /** Bar sales per day: each day's part of the month's profit KPI for rates that take KPI from the bar. */
   dailyBarIncome?: SalaryDailyIncome[];
   throughDate: string;
 }): Record<string, SalaryMonth[]> {
@@ -171,7 +236,7 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
   };
   const incomeOn = byDate(dailyIncome);
   const barOn = byDate(dailyBarIncome);
-  // A day's weight in a profit KPI's day split: its income from the rate's pools, a loss counting as none.
+  // A day's weight in a month's profit KPI: its income from the rate's pools, a loss counting as none.
   const dayIncome = (gameClub: boolean, bar: boolean) => (date: string) => (
     (gameClub ? Math.max(0, incomeOn.get(date) ?? 0) : 0) + (bar ? Math.max(0, barOn.get(date) ?? 0) : 0)
   );
@@ -186,21 +251,18 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
     const daysInMonth = differenceInCalendarDays(parseISO(to), parseISO(from)) + 1;
     const elapsedDays = differenceInCalendarDays(parseISO(end), parseISO(from)) + 1;
     const monthEntries = entries.filter((e) => !e.deleted_at && e.date >= from && e.date <= end);
-    const rows = employees.map((employee) => {
+    const rows = employees.map((employee): PayrollRow => {
       const absent = absentDates(monthEntries, employee.id);
       let base = 0;
       let weightedPercent = 0;
       let activeDays = 0;
-      // The group of the latest active terms started by this month's end; it
-      // carries bonuses and fines of a month the employee was never active in.
-      let lastGroup = null as string | null;
-      const configs = new Map<string, { basis: KpiBasis; gameClub: boolean; bar: boolean; share: number; days: number }>();
-      const spans: { key: string; start: string; days: number; percent: number; absent: Set<string>; weight: (date: string) => number }[] = [];
-      // KPI on daily Game Club income, credited on the day the income came in.
-      const income = { kpi: 0, base: 0, share: 0, byDay: {} as Record<string, number> };
+      let lastGroup: string | null = null;
+      const configs: PayrollRow['configs'] = new Map();
+      const spans: PayrollRow['spans'] = [];
+      const income: PayrollRow['income'] = { kpi: 0, base: 0, share: 0, byDay: {} };
       const terms = employeeRates.get(employee.id) ?? [];
-      terms.forEach((rate, index) => {
-        if (!rate.active) return;
+      for (const [index, rate] of terms.entries()) {
+        if (!rate.active) continue;
         const start = [from, employee.joined_on, rate.effective_date].sort().at(-1)!;
         const next = terms[index + 1]?.effective_date;
         const inclusiveDays = differenceInCalendarDays(parseISO(end), parseISO(start)) + 1;
@@ -209,13 +271,13 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
         for (let day = 0; day < days && absent.size; day += 1) {
           if (absent.has(format(addDays(parseISO(start), day), 'yyyy-MM-dd'))) paidDays -= 1;
         }
-        base += Number(rate.amount) * paidDays / (rate.salary_type === 'monthly' ? daysInMonth : 1);
+        base += basePay(rate, paidDays, daysInMonth);
         // Absent days earn no KPI: they drop out of the weighted percentage.
         const share = Number(rate.kpi_percent) * paidDays / elapsedDays;
         weightedPercent += share;
         activeDays += days;
-        const basis = rate.kpi_basis ?? DEFAULT_KPI_BASIS;
-        if (basis === 'game_club_income') {
+        const group = kpiGroup(rate);
+        if (!group) {
           if (rate.effective_date <= end) lastGroup = null;
           income.share += share;
           for (let day = 0; day < days; day += 1) {
@@ -227,18 +289,15 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
             income.kpi += amount;
             if (amount > 0) income.byDay[date] = amount;
           }
-          return;
+          continue;
         }
-        const gameClub = rate.kpi_game_club ?? true;
-        const bar = rate.kpi_bar ?? true;
-        const key = `${basis}:${gameClub ? 1 : 0}${bar ? 1 : 0}`;
-        if (rate.effective_date <= end) lastGroup = key;
-        const config = configs.get(key) ?? { basis, gameClub, bar, share: 0, days: 0 };
+        if (rate.effective_date <= end) lastGroup = group.key;
+        const config = configs.get(group.key) ?? { group, share: 0, days: 0 };
         config.share += share;
         config.days += days;
-        configs.set(key, config);
-        if (paidDays > 0) spans.push({ key, start, days, percent: Number(rate.kpi_percent), absent, weight: dayIncome(gameClub, bar) });
-      });
+        configs.set(group.key, config);
+        if (paidDays > 0) spans.push({ key: group.key, start, days, percent: Number(rate.kpi_percent), absent, weight: dayIncome(group.gameClub, group.bar) });
+      }
       const employeeEntries = monthEntries.filter((e) => e.employee_id === employee.id);
       const sum = (kind: SalaryEntry['kind']) => money(employeeEntries.filter((e) => e.kind === kind).reduce((s, e) => s + Number(e.amount), 0));
       const bonus = sum('bonus');
@@ -247,56 +306,160 @@ export function calculateSalaries({ employees, rates, entries, monthlyProfit, da
       // deducted from no profit group.
       // A loan is cash out but not salary; a repayment taken from salary is salary paid without cash.
       const paid = money(employeeEntries.filter(countsAsSalaryPaid).reduce((s, e) => s + Number(e.amount), 0));
-      return { employee, base: money(base), bonus, fine, paid, weightedPercent, activeDays, configs, spans, lastGroup, income, fixed: money(base) + bonus - fine };
+      return { employee, terms, absent, base: money(base), bonus, fine, paid, weightedPercent, activeDays, configs, spans, lastGroup, income, fixed: money(base) + bonus - fine };
     });
 
     const profitRow = profits.get(month);
     const paidFrom = (source: string) => monthEntries.filter((e) => e.kind === 'payment' && e.payment_source === source).reduce((s, e) => s + Number(e.amount), 0);
-    const groups = new Map<string, { basis: KpiBasis; gameClub: boolean; bar: boolean; share: number; fixed: number; base: number }>();
-    for (const row of rows) {
-      for (const [key, config] of row.configs) {
-        const group = groups.get(key) ?? { basis: config.basis, gameClub: config.gameClub, bar: config.bar, share: 0, fixed: 0, base: 0 };
-        group.share += config.share / 100;
-        group.fixed += row.activeDays ? row.fixed * config.days / row.activeDays : key === row.lastGroup ? row.fixed : 0;
-        groups.set(key, group);
+    // What a group's KPI is taken from, before its fixed pay.
+    const poolProfit = ({ basis, gameClub, bar }: KpiGroup) => {
+      if (basis === 'owner_profit') {
+        return (gameClub ? Number(profitRow?.game_club_withdrawn ?? 0) : 0) + (bar ? Number(profitRow?.bar_withdrawn ?? 0) : 0);
       }
-    }
-    for (const group of groups.values()) {
-      if (group.basis === 'owner_profit') {
-        group.base = (group.gameClub ? Number(profitRow?.game_club_withdrawn ?? 0) : 0) + (group.bar ? Number(profitRow?.bar_withdrawn ?? 0) : 0);
-        continue;
-      }
-      const beforePayroll = (group.gameClub
+      return (gameClub
         ? Number(profitRow?.game_club_earned ?? 0) + Number(profitRow?.game_club_investments ?? 0)
           + Number(profitRow?.game_club_reserve_paid ?? 0) + paidFrom('game_club')
         : 0)
-        + (group.bar
+        + (bar
           ? Number(profitRow?.bar_earned ?? 0) + Number(profitRow?.bar_investments ?? 0)
             + Number(profitRow?.bar_reserve_paid ?? 0) + paidFrom('bar')
           : 0);
-      group.base = Math.max(0, beforePayroll - group.fixed) / (1 + group.share);
-    }
+    };
+    const profitKpi = month >= KPI_BY_DAY_FROM
+      ? profitKpiByDay({ rows, poolProfit, dayIncome, from, elapsedDays, daysInMonth })
+      : profitKpiByMonth({ rows, poolProfit, elapsedDays });
 
     for (const row of rows) {
       if (row.employee.joined_on > end) continue;
-      let kpi = 0;
       let primaryBase = 0;
       let primaryShare = -1;
       for (const [key, config] of row.configs) {
-        const base = groups.get(key)?.base ?? 0;
-        kpi += base * config.share / 100;
-        if (config.share > primaryShare) { primaryShare = config.share; primaryBase = base; }
+        if (config.share > primaryShare) { primaryShare = config.share; primaryBase = profitKpi.groupProfit.get(key) ?? 0; }
       }
-      const profitKpi = money(kpi);
       if (row.income.share > primaryShare) primaryBase = row.income.base;
-      kpi = money(profitKpi + row.income.kpi);
+      const { kpi: shared, byDay: kpiByDay } = profitKpi.employees.get(row.employee.id)!;
+      const kpi = money(shared + row.income.kpi);
       const earned = money(row.base + row.bonus - row.fine + kpi);
-      const kpiByDay = spreadKpiOverDays(profitKpi, row.spans.map((span) => ({ ...span, perDay: (groups.get(span.key)?.base ?? 0) * span.percent / elapsedDays / 100 })));
       for (const [date, amount] of Object.entries(row.income.byDay)) kpiByDay[date] = money((kpiByDay[date] ?? 0) + amount);
       result[row.employee.id].push({ month, base: row.base, bonus: row.bonus, fine: row.fine, paid: row.paid, kpi, earned, balance: money(earned - row.paid), kpiProfit: money(primaryBase), effectiveKpiPercent: row.weightedPercent, kpiByDay });
     }
   }
   return result;
+}
+
+/**
+ * Profit KPI of a month before `KPI_BY_DAY_FROM`: one figure per group for the
+ * whole month, with every rate's percentage and fixed pay weighted by its days,
+ * so a change of terms also moves the days before it. Kept as it was, since
+ * those months were paid by it.
+ */
+function profitKpiByMonth({ rows, poolProfit, elapsedDays }: {
+  rows: PayrollRow[];
+  poolProfit: (group: KpiGroup) => number;
+  elapsedDays: number;
+}): ProfitKpi {
+  const groups = new Map<string, { group: KpiGroup; share: number; fixed: number }>();
+  for (const row of rows) {
+    for (const [key, config] of row.configs) {
+      const total = groups.get(key) ?? { group: config.group, share: 0, fixed: 0 };
+      total.share += config.share / 100;
+      total.fixed += row.activeDays ? row.fixed * config.days / row.activeDays : key === row.lastGroup ? row.fixed : 0;
+      groups.set(key, total);
+    }
+  }
+  const groupProfit = new Map([...groups].map(([key, { group, share, fixed }]) => [
+    key,
+    group.basis === 'owner_profit' ? poolProfit(group) : Math.max(0, poolProfit(group) - fixed) / (1 + share),
+  ]));
+  return {
+    groupProfit,
+    employees: new Map(rows.map((row) => {
+      const kpi = money([...row.configs].reduce((sum, [key, config]) => sum + (groupProfit.get(key) ?? 0) * config.share / 100, 0));
+      const byDay = spreadKpiOverDays(kpi, row.spans.map((span) => ({ ...span, perDay: (groupProfit.get(span.key) ?? 0) * span.percent / elapsedDays / 100 })));
+      return [row.employee.id, { kpi, byDay }];
+    })),
+  };
+}
+
+/**
+ * Profit KPI of a month from `KPI_BY_DAY_FROM` on. Each elapsed day earns what
+ * the month would earn had that day's terms held all month, times the day's
+ * part of the month's income from the group's pools (an even part when the
+ * month has none). So a change of KPI, pools, salary or status, or an absence,
+ * moves no day before it, neither the employee's own nor a colleague's; with
+ * the same terms all month it is the one-figure formula of `profitKpiByMonth`.
+ * Bonuses and fines still belong to the whole month: every day deducts them
+ * from the group each employee is attached to on that day (`attachedTerms`).
+ */
+function profitKpiByDay({ rows, poolProfit, dayIncome, from, elapsedDays, daysInMonth }: {
+  rows: PayrollRow[];
+  poolProfit: (group: KpiGroup) => number;
+  dayIncome: (gameClub: boolean, bar: boolean) => (date: string) => number;
+  from: string;
+  elapsedDays: number;
+  daysInMonth: number;
+}): ProfitKpi {
+  const dates = Array.from({ length: elapsedDays }, (_, index) => format(addDays(parseISO(from), index), 'yyyy-MM-dd'));
+  const groups = new Map(rows.flatMap((row) => [...row.configs].map(([key, { group }]) => [key, group] as const)));
+  // Who earns KPI on each day and on which terms, and whose group carries their bonuses and fines.
+  const days = dates.map((date) => rows.map((row) => {
+    const rate = termsOn(row.terms, date);
+    const works = rate?.active && row.employee.joined_on <= date && !row.absent.has(date);
+    const attached = attachedTerms(row.terms, date);
+    return {
+      row,
+      rate: works ? rate : undefined,
+      group: works ? kpiGroup(rate)?.key : undefined,
+      attachedGroup: attached && kpiGroup(attached)?.key,
+    };
+  }));
+
+  // What the group's percentages are taken from on each day.
+  const pots = new Map([...groups].map(([key, group]) => {
+    const profit = poolProfit(group);
+    const incomes = dates.map(dayIncome(group.gameClub, group.bar));
+    const monthIncome = incomes.reduce((sum, income) => sum + income, 0);
+    return [key, days.map((staff, index) => {
+      const dayPart = monthIncome > 0 ? incomes[index] / monthIncome : 1 / elapsedDays;
+      if (group.basis === 'owner_profit') return dayPart * profit;
+      let fixed = 0;
+      let shares = 0;
+      for (const member of staff) {
+        if (member.attachedGroup === key) fixed += member.row.bonus - member.row.fine;
+        if (!member.rate || member.group !== key) continue;
+        fixed += basePay(member.rate, elapsedDays, daysInMonth);
+        shares += Number(member.rate.kpi_percent) / 100;
+      }
+      return dayPart * Math.max(0, profit - fixed) / (1 + shares);
+    })];
+  }));
+
+  return {
+    groupProfit: new Map([...pots].map(([key, pot]) => [key, pot.reduce((sum, amount) => sum + amount, 0)])),
+    employees: new Map(rows.map((row, employeeIndex) => {
+      const earned = days.flatMap((staff, index) => {
+        const { rate, group } = staff[employeeIndex];
+        return rate && group ? [{ date: dates[index], amount: (pots.get(group)?.[index] ?? 0) * Number(rate.kpi_percent) / 100 }] : [];
+      });
+      const kpi = money(earned.reduce((sum, day) => sum + day.amount, 0));
+      return [row.employee.id, { kpi, byDay: wholeSumsByDay(kpi, earned) }];
+    })),
+  };
+}
+
+/** The terms in force on `date` among one employee's live rates, oldest first. */
+function termsOn(terms: SalaryRate[], date: string): SalaryRate | undefined {
+  return terms.filter((rate) => rate.effective_date <= date).at(-1);
+}
+
+/**
+ * The active terms whose group carries an employee's bonuses and fines on
+ * `date`: the ones in force (an absent day too), otherwise their latest active
+ * ones before it, otherwise their first active ones after it.
+ */
+function attachedTerms(terms: SalaryRate[], date: string): SalaryRate | undefined {
+  const active = terms.filter((rate) => rate.active);
+  return termsOn(active, date) ?? active[0];
 }
 
 /** Days an employee is marked as not having come in (live `absence` entries). */
@@ -305,14 +468,12 @@ export function absentDates(entries: SalaryEntry[], employeeId: string): Set<str
 }
 
 /**
- * A month's profit KPI by day. Each span (a rate period) keeps its share of the
- * month, `perDay` x its worked days, so the split between rate periods follows
- * the KPI percent in force. Within a span the share follows each worked day's
- * `weight` (its income from the rate's pools): a busy day earns more, a quiet
- * day less. A span with no income on any worked day is split evenly. Days get
- * whole sums by cumulative rounding, the last day with a share carries the
- * remainder (not a later day with no income, such as today before its income
- * is in) and the days add up exactly to `kpi`; days with nothing are left out.
+ * A month's profit KPI by day, before `KPI_BY_DAY_FROM`. Each span (a rate
+ * period) keeps its share of the month, `perDay` x its worked days, so the
+ * split between rate periods follows the KPI percent in force. Within a span
+ * the share follows each worked day's `weight` (its income from the rate's
+ * pools): a busy day earns more, a quiet day less. A span with no income on
+ * any worked day is split evenly.
  */
 function spreadKpiOverDays(kpi: number, spans: { start: string; days: number; perDay: number; absent: Set<string>; weight: (date: string) => number }[]): Record<string, number> {
   const days = spans.flatMap(({ start, days: count, perDay, absent, weight }) => {
@@ -323,6 +484,16 @@ function spreadKpiOverDays(kpi: number, spans: { start: string; days: number; pe
     const share = perDay * worked.length;
     return worked.map((date, index) => ({ date, amount: totalWeight > 0 ? share * weights[index] / totalWeight : perDay }));
   });
+  return wholeSumsByDay(kpi, days);
+}
+
+/**
+ * Each day's KPI in whole sums by cumulative rounding. The last day with a
+ * share carries the remainder (not a later day with no income, such as today
+ * before its income is in) and the days add up exactly to `kpi`; days with
+ * nothing are left out.
+ */
+function wholeSumsByDay(kpi: number, days: { date: string; amount: number }[]): Record<string, number> {
   const result: Record<string, number> = {};
   if (kpi <= 0) return result;
   // With no positive share anywhere (a zero percent), the last day carries it all, as before.

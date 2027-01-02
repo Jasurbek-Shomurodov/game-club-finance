@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from '@/lib/supabase/pagination';
+import { isMissingDatabaseFunction } from '@/lib/supabase/errors';
 import { fetchProfileNames } from '@/lib/supabase/profileNames';
 import type { SalaryDailyIncome, SalaryEmployee, SalaryEntry, SalaryProfitMonth, SalaryRate } from '@/lib/calculations/salaries';
 import type { SalaryLedger } from '@/lib/calculations/salaryOverview';
@@ -50,23 +51,22 @@ async function loadDeleterNames(db: Db, records: { deleted_by?: string | null }[
 }
 
 /**
- * Bar sales per business date (migration 214). They only weight how a month's
- * profit KPI is split over its days, so the read is best effort: before 214, or
- * on a failed read, there are none and the KPI is split evenly, as before.
+ * Bar sales per business date (migration 214). Since January 2027 they decide
+ * how much of a month's profit KPI each day earns (`profitKpiByDay`), so a
+ * failed read throws like every other payroll read. There are none, and the
+ * days go by Game Club income alone, before 214 and for a member who may not
+ * read bar sales (42501: no dashboard, closing stock, reports or owner profit).
  */
 async function dailyBarIncomeQuery(db: Db, clubId: string, throughDate: string): Promise<SalaryDailyIncome[]> {
-  try {
-    const { data, error } = await db.rpc('get_salary_daily_bar_income', { p_club_id: clubId, p_through_date: throughDate });
-    return !error && Array.isArray(data) ? data as SalaryDailyIncome[] : [];
-  } catch {
-    return [];
-  }
+  const { data, error } = await db.rpc('get_salary_daily_bar_income', { p_club_id: clubId, p_through_date: throughDate });
+  if (error && error.code !== '42501' && !isMissingDatabaseFunction(error, 'get_salary_daily_bar_income')) throw error;
+  return !error && Array.isArray(data) ? data as SalaryDailyIncome[] : [];
 }
 
 /**
  * The whole salary ledger of a club through `throughDate`. Fails closed: a
- * failed employees, rates, entries, profit snapshot or deleter-names read
- * throws instead of showing partial payroll.
+ * failed employees, rates, entries, profit snapshot, bar sales or deleter-names
+ * read throws instead of showing partial payroll.
  */
 export async function fetchSalaryLedger(db: Db, clubId: string, throughDate: string): Promise<SalaryLedger> {
   const [employees, rates, entries, profit, dailyBarIncome] = await Promise.all([
@@ -82,7 +82,7 @@ export async function fetchSalaryLedger(db: Db, clubId: string, throughDate: str
   return {
     employees: employees.data ?? [], rates: rates.data ?? [], entries: entries.data ?? [], deleterNames,
     monthlyProfit: (profit.data as { monthlyBalances?: SalaryProfitMonth[] } | null)?.monthlyBalances ?? [],
-    // Absent before migration 134: the game_club_income KPI basis, and the day split of profit KPI.
+    // Absent before migration 134: the game_club_income KPI basis, and each day's part of the profit KPI.
     dailyIncome: (profit.data as { dailyGameClubIncome?: SalaryDailyIncome[] } | null)?.dailyGameClubIncome ?? [],
     dailyBarIncome,
   };
