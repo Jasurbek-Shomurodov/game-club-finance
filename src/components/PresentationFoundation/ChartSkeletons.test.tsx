@@ -81,7 +81,7 @@ describe('chart skeleton pieces', () => {
   it('draws the donut as a ring with its centre lines and the DonutBreakdown rows', () => {
     const html = render(<DonutSkeleton rows={3} chevron />);
     expect(count(html, 'donut-ring')).toBe(1);
-    expect(html).toContain('inset-[15%]');
+    expect(html).toContain('inset-[11%]');
     expect(count(html, 'donut-row')).toBe(3);
     expect(html).toContain('w-10 shrink-0');
     expect(html).toContain('sm:flex-row');

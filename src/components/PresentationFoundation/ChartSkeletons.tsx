@@ -437,7 +437,7 @@ const DONUT_AMOUNT_WIDTHS = ['w-16', 'w-14', 'w-12', 'w-14', 'w-12', 'w-10', 'w-
 const DONUT_SHARE_WIDTHS = ['85%', '60%', '40%', '25%', '15%', '10%', '6%'];
 
 /**
- * `DonutBreakdown`: the ring (70% hole) with its three centre lines, and its
+ * `DonutBreakdown`: the ring (78% hole) with its three centre lines, and its
  * ranked rows: a swatch, the name and amount, then the share bar and percent.
  * `rowFrom` puts the rows beside the ring from that width, as the chart does;
  * `stacked` is `rowFrom="never"`.
@@ -459,7 +459,7 @@ export function DonutSkeleton({ rows = 4, size = 'sm', stacked = false, rowFrom,
     >
       <div data-skeleton="donut-ring" className={cn('relative shrink-0', size === 'sm' ? 'h-36 w-36' : 'h-44 w-44')}>
         <Skeleton className="h-full w-full rounded-full" />
-        <div className="absolute inset-[15%] flex flex-col items-center justify-center rounded-full bg-surface">
+        <div className="absolute inset-[11%] flex flex-col items-center justify-center rounded-full bg-surface">
           <div className="flex h-4 items-center"><Skeleton className="h-2.5 w-14 bg-gray-100" /></div>
           <div className="mt-0.5 flex h-6 items-center"><Skeleton className="h-4 w-20" /></div>
           <div className="flex h-4 items-center"><Skeleton className="h-2.5 w-8 bg-gray-100" /></div>

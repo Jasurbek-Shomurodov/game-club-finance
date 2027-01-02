@@ -39,6 +39,7 @@ export function DonutBreakdown({ slices, total, totalLabel, currency, locale, si
 }) {
   const [active, setActive] = useState<string | null>(null);
   const activeSlice = slices.find((slice) => slice.key === active) ?? null;
+  const centreAmount = formatCurrency(activeSlice ? activeSlice.value : total);
   const diameter = size === 'sm' ? 'h-36 w-36' : 'h-44 w-44';
   const shareText = (share: number) => (formatShare ? formatShare(share) : formatPercentShare(share, locale));
 
@@ -46,12 +47,12 @@ export function DonutBreakdown({ slices, total, totalLabel, currency, locale, si
     <div className={cn('flex flex-col items-center gap-4', rowFrom === 'xl' ? 'xl:flex-row xl:items-center' : rowFrom === 'sm' && 'sm:flex-row sm:items-center')}>
       <div className={cn('relative shrink-0', diameter)} onMouseLeave={() => setActive(null)}>
         <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
+          <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
             <Pie
               data={slices as DonutSlice[]}
               dataKey="value"
               nameKey="label"
-              innerRadius="70%"
+              innerRadius="78%"
               outerRadius="100%"
               paddingAngle={slices.length > 1 ? 2 : 0}
               cornerRadius={4}
@@ -73,8 +74,9 @@ export function DonutBreakdown({ slices, total, totalLabel, currency, locale, si
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center" aria-live="polite">
           <span className="line-clamp-2 text-xs font-medium leading-4 text-gray-500">{activeSlice ? activeSlice.label : totalLabel}</span>
-          <span className="mt-0.5 text-base font-bold tabular-nums tracking-tight text-gray-950">
-            {formatCurrency(activeSlice ? activeSlice.value : total)}
+          {/* A billion or more takes a smaller size, so the amount stays clear of the ring. */}
+          <span className={cn('mt-0.5 whitespace-nowrap font-bold tabular-nums tracking-tight text-gray-950', centreAmount.length > 11 ? 'text-sm leading-6' : 'text-base')}>
+            {centreAmount}
           </span>
           <span className="text-xs text-gray-500">
             {activeSlice ? shareText(activeSlice.share) : currency}

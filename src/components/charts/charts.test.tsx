@@ -82,6 +82,14 @@ describe('DonutBreakdown', () => {
     expect(html).toContain('Cleaning');
     expect(html.match(/<button/g)).toHaveLength(1);
   });
+
+  it('writes a total of a billion or more smaller, so it stays clear of the ring', () => {
+    const centre = (total: number) => render(
+      <DonutBreakdown total={total} totalLabel="Income" currency="UZS" locale="en" slices={[]} />,
+    ).match(/<span class="([^"]*font-bold[^"]*)"/)?.[1];
+    expect(centre(999_999_999)).toContain('text-base');
+    expect(centre(1_250_142_294)).toContain('text-sm');
+  });
 });
 
 describe('BalanceFlowChart', () => {
