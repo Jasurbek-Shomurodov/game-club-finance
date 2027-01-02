@@ -487,6 +487,7 @@ export async function PATCH(request: Request) {
             paymentSource: updated.payment_source,
             dollars: expenseDollars(updated),
             fromReserve: expenseFromReserve(updated),
+            fromCollected: updated.paid_from_collected === true,
           }),
         });
       } catch (telegramError) {

@@ -60,6 +60,8 @@ export interface EntryDetailsProps {
   error: string;
   /** Who collected the entry's day, when it is closed; null while the day is open. */
   closedBy: string | null;
+  /** The closed day locks this entry: its income, or an expense its tills paid. False for one paid from collected money or the reserve. */
+  lockedByClose: boolean;
   /** The date and category can be changed. */
   canCorrectExpense: boolean;
   canCorrectPaymentMethod: boolean;
@@ -195,6 +197,7 @@ export function EntryDetailsBody({
   entry,
   error,
   closedBy,
+  lockedByClose,
   canCorrectExpense,
   canCorrectPaymentMethod,
   saving,
@@ -310,8 +313,8 @@ export function EntryDetailsBody({
         </InlineAlert>
       )}
       {closedBy !== null && (
-        <InlineAlert variant="danger" title={t('dayClosed')}>
-          {t('dayClosedDetails', { name: closedBy })}
+        <InlineAlert variant={lockedByClose ? 'danger' : 'info'} title={t('dayClosed')}>
+          {t(lockedByClose ? 'dayClosedDetails' : 'dayClosedOtherMoney', { name: closedBy })}
         </InlineAlert>
       )}
       <DetailHero

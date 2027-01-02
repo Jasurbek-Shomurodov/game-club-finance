@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppLocaleContext } from '@/components/i18n/AppLocaleContext';
 import messages from '@/messages/en.json';
 import { parseCollectionBalances } from '@/lib/calculations/collectedMoney';
@@ -27,7 +27,8 @@ vi.mock('@/components/layout/DashboardShell', () => ({
   }),
 }));
 vi.mock('@/lib/useBusinessToday', () => ({ useBusinessToday: () => '2026-12-14' }));
-vi.mock('@/lib/useCollectedDay', () => ({ useCollectedDay: () => false }));
+const day = vi.hoisted(() => ({ closed: false }));
+vi.mock('@/lib/useCollectedDay', () => ({ useCollectedDay: () => day.closed }));
 
 const sources = vi.hoisted(() => ({ holdings: null as unknown as MoneySourceHoldings, loading: false, refreshing: false }));
 vi.mock('@/lib/useMoneySourceHoldings', () => ({
@@ -60,13 +61,15 @@ const OPEN_DAY: MoneySourceHoldings = {
   collected: parseCollectionBalances({ cash: { till: 300_000, collected: 0 }, terminal: { till: 0, collected: 0 }, bar: { till: 0, collected: 0 } }),
 };
 
-function render(holdings: MoneySourceHoldings, { loading = false, refreshing = false, member = {} }: { loading?: boolean; refreshing?: boolean; member?: Partial<typeof club> } = {}) {
+type FormProps = Parameters<typeof ExpenseRegistrationForm>[0];
+
+function render(holdings: MoneySourceHoldings, { loading = false, refreshing = false, member = {}, form = {} }: { loading?: boolean; refreshing?: boolean; member?: Partial<typeof club>; form?: FormProps } = {}) {
   Object.assign(sources, { holdings, loading, refreshing });
   Object.assign(club, { role: 'owner', featureAccess: [] }, member);
   return renderToStaticMarkup(
     <AppLocaleContext.Provider value={{ locale: 'en', setLocale: () => undefined }}>
       <NextIntlClientProvider locale="en" messages={messages}>
-        <ExpenseRegistrationForm />
+        <ExpenseRegistrationForm {...form} />
       </NextIntlClientProvider>
     </AppLocaleContext.Provider>,
   );
@@ -91,5 +94,28 @@ describe('the expense form says where the money is (REP-R91)', () => {
     expect(html).toContain(messages.expenses.heldCollectedNoAccess);
     expect(html).not.toContain(formatCurrency(4_538_000));
     expect(html).not.toContain('>Pay from there<');
+  });
+});
+
+describe('the expense form on a closed day (REP-R103)', () => {
+  beforeEach(() => { day.closed = true; });
+  afterEach(() => { day.closed = false; });
+
+  it('refuses the day\'s till and says that collected money or the reserve can still pay', () => {
+    expect(render(OPEN_DAY)).toContain(messages.expenses.dayClosedTill);
+  });
+
+  it('takes collected money, Game Club\'s and the bar\'s, and the reserve as on an open day', () => {
+    for (const form of [{ defaultFromCollected: true }, { defaultFromCollected: true, defaultCollectedSide: 'bar' as const }, { defaultFromReserve: true }]) {
+      const html = render(CLOSED_DAY, { form });
+      expect(html).not.toContain(messages.expenses.dayClosedTill);
+      expect(html).not.toContain(messages.common.dayClosed);
+    }
+  });
+
+  it('names no other money to a member who may not pay from it', () => {
+    const html = render(OPEN_DAY, { member: { role: 'admin', featureAccess: ['expenses'] } });
+    expect(html).toContain(messages.common.dayClosed);
+    expect(html).not.toContain(messages.expenses.dayClosedTill);
   });
 });

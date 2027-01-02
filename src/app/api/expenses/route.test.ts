@@ -25,6 +25,7 @@ vi.mock('@/lib/telegram/sendDailyFinanceReport', async (importOriginal) => ({
 }));
 vi.mock('@/types', () => ({ PAYMENT_METHODS: ['cash', 'terminal', 'card'], EXPENSE_PAYMENT_METHODS: ['cash', 'terminal', 'card', 'playstation', 'usd'] }));
 
+import { buildExpenseNotification } from '@/lib/telegram/expenseNotification';
 import { DELETE, PATCH, POST } from './route';
 
 const CLUB_ID = '290c5c33-9dfa-464a-a072-ef5a231f5308';
@@ -659,6 +660,8 @@ describe('expense payment method route', () => {
     expect(moved.status).toBe(200);
     expect((await moved.json()).expense).toMatchObject({ payment_method: 'terminal', paid_from_collected: true });
     expect(collected.rpc).toHaveBeenCalledWith('update_salary_payment_method', expect.objectContaining({ p_payment_method: 'terminal' }));
+    // The edited group message still says that collected money paid it.
+    expect(buildExpenseNotification).toHaveBeenLastCalledWith(expect.objectContaining({ paymentMethod: 'terminal', fromCollected: true }));
 
     mocks.editTelegramMessage.mockClear();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

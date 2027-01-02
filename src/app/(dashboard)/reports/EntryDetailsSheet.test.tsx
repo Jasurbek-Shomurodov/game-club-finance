@@ -36,6 +36,7 @@ function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & {
           entry={{ activity, date: '2026-11-20' }}
           error=""
           closedBy={null}
+          lockedByClose={false}
           canCorrectExpense={false}
           canCorrectPaymentMethod={false}
           saving={false}
@@ -143,10 +144,22 @@ describe('EntryDetailsBody', () => {
   });
 
   it('keeps the collect actions on a closed day: closing moves no money, the database checks the till', () => {
-    const html = render({ closedBy: 'Aziz' });
+    const html = render({ closedBy: 'Aziz', lockedByClose: true });
     expect(html).toContain(messages.reports.dayClosed);
+    expect(html).toContain(messages.reports.dayClosedDetails.replace('{name}', 'Aziz'));
     expect(html).toContain('aria-label="Collect Cash"');
     expect(html).toContain('aria-label="Collect Terminal"');
+  });
+
+  it('says an expense the day\'s till did not pay can still be changed on a closed day, and lets it be corrected', () => {
+    const html = render({
+      activity: expense, closedBy: 'Aziz', moneySource: 'collected', canCorrectExpense: true, canCorrectPaymentMethod: true,
+      categoryOptions: ['cleaning', 'repair'], paymentMethodOptions: ['cash', 'terminal'],
+    });
+    expect(html).toContain(messages.reports.dayClosedOtherMoney.replace('{name}', 'Aziz'));
+    expect(html).not.toContain(messages.reports.dayClosedDetails.replace('{name}', 'Aziz'));
+    expect(html).toContain(`aria-label="${messages.reports.category}"`);
+    expect(html).toContain(`aria-label="${messages.reports.paymentMethod}"`);
   });
 
   it('links what was collected that day to the Collected page on that day', () => {

@@ -2308,6 +2308,27 @@ test('REP-019 closing a day names and collects the Game Club money and the bar\'
   expect(new Set(rows.map(row => row.request_id)).size).toBe(2);
   expect(rows.filter(row => row.request_id === rows[0].request_id)).toHaveLength(1);
 
+  // The closed day's till pays nothing more (the form opens where the money is, so the till is picked by hand);
+  // collected money still pays on it, and that row alone can be deleted there (REP-R69, REP-R103).
+  await page.getByRole('button', { name: 'Register Expense' }).click();
+  const expenseForm = page.getByRole('dialog', { name: 'Register Expense' });
+  await expenseForm.getByRole('radio', { name: 'Game Club money' }).click();
+  await expect(expenseForm.getByText('This day is closed: its Game Club and Bar money has been collected.')).toBeVisible();
+  await expect(expenseForm.getByRole('button', { name: 'Save Expense' })).toBeDisabled();
+  await expenseForm.getByRole('radio', { name: 'Collected money', exact: true }).click();
+  await expect(expenseForm.getByText('This day is closed')).toHaveCount(0);
+  await expenseForm.locator('#expense-amount').fill('600000');
+  await expenseForm.locator('#expense-category').selectOption('repair');
+  await expenseForm.locator('#expense-comment').fill('Repaired the broken chairs');
+  await expenseForm.getByRole('button', { name: 'Save Expense' }).click();
+  await expect(page.getByText('Expense registered successfully.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Delete: / })).toHaveCount(1);
+  await page.getByRole('button', { name: /^Delete: Repair/ }).click();
+  await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText(/entry deleted/i)).toBeVisible();
+  // Its money went back to the collector, not into the till: nothing was collected again.
+  expect(await collections()).toEqual(rows);
+
   await page.getByRole('button', { name: /Reopen the day: / }).click();
   const reopening = page.getByRole('dialog', { name: 'Reopen the day' });
   await expect(reopening).toContainText('Game Club’s and the bar’s');

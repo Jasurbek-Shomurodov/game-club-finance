@@ -99,6 +99,8 @@ it('every function 243 and 244 replaced keeps its signature, security, settings,
     'payment_day_counted_end', 'payment_day_limit', 'payments_bot_link_group', 'queue_payment_day_message',
     // 263: ingredients and tech cards.
     'charge_stock_shortage', 'record_stock_write_off', 'save_closing_stock_counts', 'validate_daily_stock_count_integrity',
+    // 277: collected money pays on a closed day.
+    'expenses_never_negative', 'prevent_collected_day_expense_changes',
   ].sort());
   for (const [name, { kept }] of old) expect([name, now.get(name)?.kept]).toEqual([name, kept]);
 });

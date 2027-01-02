@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expenseMoneySource } from './expenseMoneySource';
+import { expenseMoneySource, isDayTillSource } from './expenseMoneySource';
 
 describe('expenseMoneySource', () => {
   it('reads Game Club money when nothing else paid it', () => {
@@ -28,5 +28,11 @@ describe('expenseMoneySource', () => {
 
   it('reads collected bar money for a bar expense collected money paid (201)', () => {
     expect(expenseMoneySource({ paymentMethod: 'cash', paymentSource: 'bar', paidFromCollected: true })).toBe('collected_bar');
+  });
+});
+
+describe('isDayTillSource', () => {
+  it('closes only the tills with their day: collected money and the reserve can still pay', () => {
+    expect((['game_club', 'bar', 'collected', 'collected_bar', 'reserve'] as const).filter(isDayTillSource)).toEqual(['game_club', 'bar']);
   });
 });

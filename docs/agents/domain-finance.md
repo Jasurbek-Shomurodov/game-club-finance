@@ -653,8 +653,10 @@ till, and the method's line says what the exchange moved. Reserve deposits and
 returns are not part of a day: they show on the period's method cards. Owners move collected
 money into the reserve with `move_collected_to_reserve`
 (`owner_reserve_entries.from_collected`); owner profit sees an ordinary
-deposit. `delete_money_collection` (owners) gives a collection back while its
-money is unspent. Money left per method (Reports cards, dashboard, Telegram)
+deposit. A closed day does not lock an expense collected
+money paid (277), as it does not lock the reserve's (199): only what the day's
+tills paid is the day's money. `delete_money_collection` (owners) gives a
+collection back while its money is unspent. Money left per method (Reports cards, dashboard, Telegram)
 is unchanged: it is till + collected. Reports shows the Game Club's With
 the admin and Collected with their total, then the bar's till and collected
 money with theirs (REP-R100); the two totals are never added, and In the

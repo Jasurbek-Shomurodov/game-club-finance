@@ -113,7 +113,7 @@ import {
   whereaboutsDay,
   type CollectedMoneyMove,
 } from '@/lib/calculations/collectedMoney';
-import { expenseMoneySource } from '@/lib/calculations/expenseMoneySource';
+import { expenseMoneySource, isDayTillSource } from '@/lib/calculations/expenseMoneySource';
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { CloseDayDialog } from './CloseDayDialog';
 import { CollectMoneyModal } from './CollectMoneyForm';
@@ -1039,6 +1039,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             ? tc('barMoneyOnly')
             : result?.code === 'INSUFFICIENT_BALANCE'
             ? tex(activity.paymentSource === 'bar' ? 'barTillInsufficient' : 'errors.insufficientBalance')
+            : result?.code === 'COLLECTED_INSUFFICIENT'
+            ? tex('errors.collectedInsufficient')
             : response.status === 401 || response.status === 403
             ? tc('accessDeniedDescription')
             : errorText);
@@ -1232,14 +1234,24 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   }
 
   function canCorrectExpense(activity: MoneyReportActivity, date: string): boolean {
-    // Payroll payments take their date and category from the salary entry; a collected day is closed.
+    // Payroll payments take their date and category from the salary entry.
     return canCorrectPaymentMethod(activity, date) && activity.category !== 'salary';
+  }
+
+  /**
+   * A closed day locks its income and what its tills paid. An expense from the reserve (199) or from
+   * collected money (277) is not the day's money, so it stays as on an open day.
+   */
+  function isLockedByClose(activity: MoneyReportActivity, date: string): boolean {
+    if (!collectionsByDate.has(date)) return false;
+    const source = activityMoneySource(activity);
+    return source === null || isDayTillSource(source);
   }
 
   /** A payroll payment's method can be corrected too: its salary entry changes with it. */
   function canCorrectPaymentMethod(activity: MoneyReportActivity, date: string): boolean {
     // A cash shortage's expense mirrors its shortage (135): it changes and goes only on Owner Profit.
-    return isOwner && activity.source === 'expense' && Boolean(activity.id) && activity.category !== 'shortage' && !collectionsByDate.has(date);
+    return isOwner && activity.source === 'expense' && Boolean(activity.id) && activity.category !== 'shortage' && !isLockedByClose(activity, date);
   }
 
   /** Methods this expense can use, plus the current one so a since-disabled method still displays. */
@@ -1756,7 +1768,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       align: 'right' as const,
       className: 'w-14',
       render: (row: CloseoutRow) => {
-        if (collectionsByDate.has(row.date)) {
+        if (isLockedByClose(row.activity, row.date)) {
           return (
             <span className="inline-flex h-8 w-8 items-center justify-center text-danger-400" title={t('dayClosedHint')}>
               <Lock size={14} aria-label={t('dayClosedHint')} />
@@ -2250,6 +2262,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         closedBy={selectedEntry && collectionsByDate.has(selectedEntry.date)
           ? collectionsByDate.get(selectedEntry.date)?.collector_name || t('unknownCreator')
           : null}
+        lockedByClose={Boolean(selectedEntry && isLockedByClose(selectedEntry.activity, selectedEntry.date))}
         canCorrectExpense={Boolean(selectedEntry && canCorrectExpense(selectedEntry.activity, selectedEntry.date))}
         canCorrectPaymentMethod={Boolean(selectedEntry && canCorrectPaymentMethod(selectedEntry.activity, selectedEntry.date))}
         saving={methodSaving}

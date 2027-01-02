@@ -34,6 +34,7 @@ import { useCollectedDay } from '@/lib/useCollectedDay';
 import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, spendablePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
 import { canAccessFeature } from '@/lib/permissions';
+import { isDayTillSource } from '@/lib/calculations/expenseMoneySource';
 import { autoMoneySourceMove, barTillShortKey, moneySourceHeld, suggestedMoneySource } from '@/lib/calculations/moneySourceHeld';
 import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import type { ExpensePaymentMethod } from '@/types';
@@ -82,7 +83,6 @@ const EXPENSE_ERROR_KEYS: Record<string, string> = {
   INVALID_VALUES: 'invalidValues',
   NOT_FOUND: 'notFound',
   PRESET_UNAVAILABLE: 'presetUnavailable',
-  DAY_COLLECTED: 'dayCollected',
   INSUFFICIENT_BALANCE: 'insufficientBalance',
   RESERVE_INSUFFICIENT: 'reserveInsufficient',
   COLLECTED_INSUFFICIENT: 'collectedInsufficient',
@@ -158,8 +158,10 @@ export default function ExpenseRegistrationForm({
   const reserve = reserveQuery.data;
   const onReserve = form.payment_source === 'reserve';
   const onCollected = isCollectedSource(form.payment_source);
-  // The reserve is not the day's money: a reserve expense may go on a closed day (199).
-  const dayClosed = collectedDay && !onReserve;
+  // Only the day's tills are closed with it: the reserve (199) and collected money (277) can still pay on that day.
+  const dayClosed = collectedDay && isDayTillSource(form.payment_source);
+  // Whoever may pay from collected money is told that it still can.
+  const dayClosedMessage = canPayFromCollected ? t('dayClosedTill') : tc('dayClosed');
   // Collected bar money (201) is offered while it holds something on the day, or once chosen.
   const sources = PAYMENT_SOURCES.filter((source) => {
     if (isCollectedSource(source) && !canPayFromCollected) return false;
@@ -263,6 +265,8 @@ export default function ExpenseRegistrationForm({
   function expenseErrorMessage(code: string | null): string {
     // The bar till: say how its sales get into it (255).
     if (code === 'INSUFFICIENT_BALANCE' && form.payment_source === 'bar') return t(barTillShortKey(canPayFromCollected));
+    // The day was closed meanwhile.
+    if (code === 'DAY_COLLECTED') return dayClosedMessage;
     if (code === 'TERMINAL_OWNER_ONLY') return tc('terminalOwnerOnly');
     if (code === 'BAR_MONEY_ONLY') return tc('barMoneyOnly');
     const key = code ? EXPENSE_ERROR_KEYS[code] : undefined;
@@ -410,7 +414,7 @@ export default function ExpenseRegistrationForm({
       return;
     }
     if (dayClosed) {
-      setError(tc('dayClosed'));
+      setError(dayClosedMessage);
       return;
     }
     if (!note.check(form.comment)) {
@@ -704,7 +708,7 @@ export default function ExpenseRegistrationForm({
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={t('date')} error={dayClosed ? tc('dayClosed') : undefined}>
+        <Field label={t('date')} error={dayClosed ? dayClosedMessage : undefined}>
           <DatePicker ariaLabel={t('date')} value={form.date} max={businessToday} onChange={(value) => set('date', value)} />
         </Field>
         <Field label={t('category')} htmlFor="expense-category" required>

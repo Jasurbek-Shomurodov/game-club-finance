@@ -3,6 +3,15 @@ import { isReservePaidExpense } from './reserveMoves';
 /** Which money paid an expense: the sources of the expense form's "Paid from". */
 export type ExpenseMoneySource = 'game_club' | 'bar' | 'collected' | 'collected_bar' | 'reserve';
 
+/**
+ * Whether the money is the day's own: a till, Game Club or Bar. A closed day (097)
+ * locks only what these pay: the reserve (199) and collected money (277) are not in
+ * the day's till, so an expense from them can be added, changed and deleted there.
+ */
+export function isDayTillSource(source: ExpenseMoneySource): boolean {
+  return source === 'game_club' || source === 'bar';
+}
+
 export interface ExpenseMoneySourceInput {
   /** `expenses.paid_from_reserve` (136). */
   paidFromReserve?: boolean | null;

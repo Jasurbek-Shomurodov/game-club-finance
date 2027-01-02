@@ -285,6 +285,10 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
       } else if (dialog === 'entry' && entryForm.payment_source === 'bar' && error instanceof SalaryRequestError && error.code === 'INSUFFICIENT_BALANCE') {
         // The bar till (255): say how its sales get into it.
         setError(te(barTillShortKey(isOwner || canAccessFeature(role, featureAccess, 'collection'))));
+      } else if (dialog === 'entry' && error instanceof SalaryRequestError && error.code === 'DAY_COLLECTED'
+        && (isOwner || canAccessFeature(role, featureAccess, 'collection'))) {
+        // Only the day's tills are closed (277): collected money can still pay.
+        setError(te('dayClosedTill'));
       } else setError(writeErrorMessage(error));
     }
     finally { mutating.current = false; setSavingTarget(null); }

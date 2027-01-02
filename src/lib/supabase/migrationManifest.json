@@ -6088,10 +6088,6 @@
       {
         "kind": "function",
         "signature": "public.expense_paid_from_reserve(boolean,text)"
-      },
-      {
-        "kind": "function",
-        "signature": "public.prevent_collected_day_expense_changes()"
       }
     ]
   },
@@ -7883,11 +7879,6 @@
     "probes": [
       {
         "kind": "functionBody",
-        "signature": "public.expenses_never_negative()",
-        "md5": "f636fc4fbcbc971d4bc1096a9aff8372"
-      },
-      {
-        "kind": "functionBody",
         "signature": "public.owner_reserve_never_negative()",
         "md5": "3a710e0704e30c6e6209b7b36294bab2"
       },
@@ -8829,6 +8820,25 @@
       {
         "kind": "function",
         "signature": "public.guard_bar_expense_money()"
+      }
+    ]
+  },
+  {
+    "file": "277_collected_expenses_skip_day_lock.sql",
+    "probes": [
+      {
+        "kind": "functionBody",
+        "signature": "public.expenses_never_negative()",
+        "md5": "a115a68d966829c169fe2d7a00d864d9"
+      },
+      {
+        "kind": "functionBody",
+        "signature": "public.prevent_collected_day_expense_changes()",
+        "md5": "184822af123ec9feaaa441e4cabc4636"
+      },
+      {
+        "kind": "function",
+        "signature": "public.expense_outside_day_till(boolean,text,boolean)"
       }
     ]
   }
