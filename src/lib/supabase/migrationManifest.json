@@ -8979,5 +8979,9 @@
         "signature": "public.reopen_month(uuid,date)"
       }
     ]
+  },
+  {
+    "file": "279_shohijahon_absent_1_jan.sql",
+    "probes": []
   }
 ]
