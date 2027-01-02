@@ -737,6 +737,30 @@ describe('a day whose Terminal comes from the reports', () => {
     }
   });
 
+  it('of a month the owner closed changes nothing (278): the alert names the month, also where the day is closed too', async () => {
+    const MONTH = { club_id: 'sq', month: `${DAY.slice(0, 7)}-01` };
+    const refused = { answer: PRESS_TEXTS.monthClosed(), alert: true, redrawn: [] };
+    // A late photo of a day closed without a report, a day with no entry yet, and a day closed with a report.
+    for (const [terminal, collections] of [[{}, [CLOSING()]], [undefined, []], [{ terminal_kind: 'report' }, [CLOSING()]]] as const) {
+      const test = setUp(undefined, { ...on(terminal), collections: [...collections], monthCloses: [MONTH] });
+      await test.send();
+      expect(await test.press('approved')).toEqual(refused);
+      expect([test.photos[0].status, test.notices()]).toEqual(['read', []]);
+      // Saying that the photo is wrong changes no sum.
+      expect(await test.press('denied')).toMatchObject({ alert: false });
+    }
+    const approved = setUp(undefined, on({}));
+    await approved.send();
+    await approved.press('approved');
+    approved.monthCloses.push(MONTH);
+    expect(await approved.press('withdrawn')).toEqual(refused);
+    expect(approved.photos[0].withdrawn_at).toBeNull();
+    // Reopened, the same button works.
+    approved.monthCloses.length = 0;
+    expect(await approved.press('withdrawn')).toMatchObject({ answer: '↩️ Отменено' });
+    expect(PRESS_TEXTS.monthClosed().length).toBeLessThanOrEqual(200);
+  });
+
   it('that is closed, or whose money is spent, changes nothing: an alert says why, and the buttons stay', async () => {
     const closed = setUp(undefined, { ...on({ terminal_kind: 'report' }), collections: [CLOSING()] });
     await closed.send();

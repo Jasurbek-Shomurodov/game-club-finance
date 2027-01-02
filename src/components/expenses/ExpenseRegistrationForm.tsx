@@ -30,6 +30,7 @@ import { expenseAmountFromInput, type ExpensePreset } from '@/lib/calculations/e
 import { useClubQuery } from '@/lib/useClubQuery';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useCollectedDay } from '@/lib/useCollectedDay';
 import { defaultPaymentMethod, dollarExpenseAmount, expensePaymentMethods, spendablePaymentMethods } from '@/lib/paymentMethods';
 import { cn } from '@/lib/utils';
@@ -136,6 +137,8 @@ export default function ExpenseRegistrationForm({
   const [form, setForm] = useState(emptyForm);
   // A date whose money was collected is closed (097); say so before saving.
   const collectedDay = useCollectedDay(selectedClubId, form.date);
+  // A month an owner closed takes no expense from any source (278).
+  const monthClosed = useClosedMonth(selectedClubId, form.date);
 
   // The club's planned expenses: picking one fills its category and money
   // source; the amount is still entered by hand. Hidden before migration 091.
@@ -162,6 +165,7 @@ export default function ExpenseRegistrationForm({
   const dayClosed = collectedDay && isDayTillSource(form.payment_source);
   // Whoever may pay from collected money is told that it still can.
   const dayClosedMessage = canPayFromCollected ? t('dayClosedTill') : tc('dayClosed');
+  const closedMessage = monthClosed ? tc('monthClosed') : dayClosed ? dayClosedMessage : undefined;
   // Collected bar money (201) is offered while it holds something on the day, or once chosen.
   const sources = PAYMENT_SOURCES.filter((source) => {
     if (isCollectedSource(source) && !canPayFromCollected) return false;
@@ -265,7 +269,8 @@ export default function ExpenseRegistrationForm({
   function expenseErrorMessage(code: string | null): string {
     // The bar till: say how its sales get into it (255).
     if (code === 'INSUFFICIENT_BALANCE' && form.payment_source === 'bar') return t(barTillShortKey(canPayFromCollected));
-    // The day was closed meanwhile.
+    // The month or the day was closed meanwhile.
+    if (code === 'MONTH_CLOSED') return tc('monthClosed');
     if (code === 'DAY_COLLECTED') return dayClosedMessage;
     if (code === 'TERMINAL_OWNER_ONLY') return tc('terminalOwnerOnly');
     if (code === 'BAR_MONEY_ONLY') return tc('barMoneyOnly');
@@ -413,8 +418,8 @@ export default function ExpenseRegistrationForm({
       setError(t('futureDateError'));
       return;
     }
-    if (dayClosed) {
-      setError(dayClosedMessage);
+    if (closedMessage) {
+      setError(closedMessage);
       return;
     }
     if (!note.check(form.comment)) {
@@ -527,7 +532,7 @@ export default function ExpenseRegistrationForm({
   const terminalHint = spendableMethods.length < enabledPaymentMethods.length && !onReserve && categorySource(form.payment_source) !== 'bar'
     ? tc('terminalOwnerOnly') : undefined;
 
-  const submitDisabled = enabledPaymentMethods.length === 0 || dayClosed || overBalance || dollarCostUnknown || !form.category;
+  const submitDisabled = enabledPaymentMethods.length === 0 || closedMessage !== undefined || overBalance || dollarCostUnknown || !form.category;
   useReportFormState(onFormState, saving, submitDisabled);
 
   return (
@@ -708,7 +713,7 @@ export default function ExpenseRegistrationForm({
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={t('date')} error={dayClosed ? dayClosedMessage : undefined}>
+        <Field label={t('date')} error={closedMessage}>
           <DatePicker ariaLabel={t('date')} value={form.date} max={businessToday} onChange={(value) => set('date', value)} />
         </Field>
         <Field label={t('category')} htmlFor="expense-category" required>

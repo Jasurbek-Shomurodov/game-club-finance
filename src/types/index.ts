@@ -359,6 +359,8 @@ export type AuditedTable =
   | 'new_debts'
   | 'debt_payments'
   | 'daily_cash_collections'
+  // Since migration 278: a month an owner closed.
+  | 'month_closes'
   | 'cash_shortages'
   | 'owner_reserve_entries'
   | 'money_collections'

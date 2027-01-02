@@ -5,6 +5,7 @@ import { recollectClosedDaysAndNotify } from '@/lib/closedDayCollect';
 import { validateEntryNote } from '@/lib/entryNote';
 import { isExpenseCategoryAllowedForSource, isManualExpenseCategory } from '@/lib/expenseCategories';
 import { expensePaymentMethods, normalizePaymentMethods } from '@/lib/paymentMethods';
+import { fetchIsMonthClosed } from '@/lib/supabase/monthCloses';
 import { createClient } from '@/lib/supabase/server';
 import { actorName } from '@/lib/telegram/actorName';
 import { buildExpenseNotification, expenseDollars, expenseFromReserve } from '@/lib/telegram/expenseNotification';
@@ -401,6 +402,17 @@ export async function PATCH(request: Request) {
     return expenseErrorResponse('INVALID_REQUEST');
   }
   if (!changeMethod && !changeDate && !changeCategory) return Response.json({ expense });
+
+  // Each change is its own RPC: one refused for a closed month (278) must not leave an earlier one saved.
+  if ([changeMethod, changeDate, changeCategory].filter(Boolean).length > 1) {
+    let isMonthClosed: boolean;
+    try {
+      isMonthClosed = await fetchIsMonthClosed(supabase, clubId, [expense.date, ...(date === null ? [] : [date])]);
+    } catch (error) {
+      return failure('closed month lookup', context, error as DatabaseError);
+    }
+    if (isMonthClosed) return expenseErrorResponse('MONTH_CLOSED');
+  }
 
   // Days whose till got money back from a step that succeeded: a new method or
   // day gives the old one's money back, and a closed day it belongs to collects

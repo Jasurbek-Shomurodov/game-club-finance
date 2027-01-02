@@ -4,9 +4,9 @@ import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import type { ClosingStockRowData, ClosingStockValidationError } from '@/lib/closingStock';
-import { formatDateOnly, formatNumber } from '@/lib/formatters';
+import { formatDateOnly, formatNumber, formatYearMonth } from '@/lib/formatters';
 import { productDisplayName } from '@/lib/productNames';
-import { archivedIngredientId, classifyStockWriteError, ingredientShortage, laterStockBelowZeroDay, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
+import { archivedIngredientId, classifyStockWriteError, closedMonthOf, ingredientShortage, laterStockBelowZeroDay, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 
 /** What the closing sheet says about its products and its saves, in the app's language. */
 export function useSheetMessages(rows: ClosingStockRowData[], isHistoricalDate: boolean) {
@@ -61,6 +61,11 @@ export function useSheetMessages(rows: ClosingStockRowData[], isHistoricalDate: 
       case 'ingredientShort': {
         const short = ingredientShortage(saveError);
         return short ? ingredientShortMessage(short.ingredientId, short.needed, short.available) : t('errorInvalid');
+      }
+      // A count of an older day moves the later ones, so the closed month can be another than the day's.
+      case 'monthClosed': {
+        const month = closedMonthOf(saveError);
+        return month ? t('errorMonthClosed', { month: formatYearMonth(month, locale) }) : tc('monthClosed');
       }
       case 'shortageCharged': return t('errorShortageCharged');
       case 'permission': return t('errorPermission');

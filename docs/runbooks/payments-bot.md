@@ -230,6 +230,8 @@ After an approval the message says what became of the amount and keeps one butto
   answered` in the log); the change itself is saved, and History on the Team page has it.
 - `🔒 День был закрыт без отчёта …`: the day was closed without a report, and this photo filled it (migration 275). The
   money was not in the closing: the owner opens that day's income entry in Reports and taps "Collect money". Nothing has to be reopened.
+- `🔒 Месяц закрыт …`: the owner closed the month (migration 278, TG-R100), so no photo of it is approved or taken back.
+  The owner opens the month on Owner Profit, then the same button works; close the month again afterwards.
 - `🔒 День закрыт. Владелец должен открыть его`: the closed day has a report already, and another photo or a cancel would change it. The owner reopens the day in Reports, then the button is pressed again. `⛔ Деньги
   терминала … уже потрачены или собраны`: a cancel would leave Terminal below what was spent. To cancel it all the same, the
   owner first moves that expense to another payment method (or deletes it, or takes the collection back), then

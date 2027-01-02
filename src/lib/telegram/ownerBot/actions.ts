@@ -137,6 +137,7 @@ export type OwnerBotRefusal =
   | 'cannot_undo'
   | 'till_short'
   | 'reserve_exceeds_available'
+  | 'month_closed'
   | 'day_closed'
   | 'already_spent';
 
@@ -153,6 +154,7 @@ const REFUSAL_BY_HINT: Readonly<Record<string, OwnerBotRefusal>> = {
   owner_bot_cannot_undo: 'cannot_undo',
   INSUFFICIENT_BALANCE: 'till_short',
   reserve_exceeds_available: 'reserve_exceeds_available',
+  month_closed: 'month_closed',
   day_collected: 'day_closed',
   COLLECTED_INSUFFICIENT: 'already_spent',
   reserve_already_used: 'already_spent',

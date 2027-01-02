@@ -556,7 +556,8 @@ describe('the database objects', () => {
     inOrder(await source('set_terminal_income'), ["'terminal_report_photos:'", 'terminal_report_sum(', 'assert_day_not_collected(']);
     inOrder(await source('refuse_closing_without_terminal'), ['for share', 'terminal_reports_from', "'terminal_report_photos:'"]);
     const { rows } = await db.query<{ tgname: string }>(`select tgname from pg_trigger where tgrelid = 'daily_cash_entries'::regclass and not tgisinternal and tgtype & 2 = 2 order by tgname`);
-    expect(rows.at(-1)?.tgname).toBe('set_terminal_income');
+    // 278's look at the finished row is the one after it.
+    expect(rows.slice(-2).map(({ tgname }) => tgname)).toEqual(['set_terminal_income', 'zz_month_open']);
   });
 
   it('are the same after the migration ran again, with every row as it was', async () => {

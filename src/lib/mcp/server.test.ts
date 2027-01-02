@@ -622,6 +622,21 @@ describe('bar purchases', () => {
     }
   });
 
+  it('say that the owner closed the month, in the preview and when saving, and save nothing (278)', async () => {
+    await fake.query(`insert into public.month_closes (club_id, month, closed_by) values ($1, '2026-11-01', $2)`, [SOUTH, owner.id]);
+    try {
+      const date = '2026-11-20';
+      for (const member of [owner, buyer]) {
+        const answer = await preview({ items, date }, member);
+        expect(answer.problems).toContainEqual(expect.stringMatching(/^The owner closed the month 2026-11: /));
+        expect(answer.saveId).toBeUndefined();
+      }
+      expect(await refusal({ date })).toMatch(/^The owner closed the month 2026-11: .* Nothing was saved by this call\.$/);
+    } finally {
+      await fake.query('delete from public.month_closes');
+    }
+  });
+
   it('refuse fractions, zero, nothing at all and more than 40 products', async () => {
     for (const wrong of [[bought(COLA, 1.5, 8000)], [bought(COLA, 0, 8000)], [bought(COLA, 1, 0)], [], Array.from({ length: 41 }, () => bought(COLA, 1, 1))]) {
       expect((await call(owner, 'preview_bar_purchase', { club: SOUTH, items: wrong }, server)).failed).toBe(true);

@@ -115,6 +115,7 @@ export default function WriteOffsPage() {
       case 'writeOffHasAdjustment': return tcs('writeOffHasAdjustment', { product: productName });
       case 'countHasWriteOff': return tcs('countHasWriteOff', { product: productName });
       case 'stockChangedSinceCount': return tcs('countStockChanged', { product: productName });
+      case 'monthClosed': return tc('monthClosed');
       case 'shortageCharged': return tcs('errorShortageCharged');
       case 'permission': return tcs('errorPermission');
       case 'adminPastDate': return tcs('errorAdminPastDate');

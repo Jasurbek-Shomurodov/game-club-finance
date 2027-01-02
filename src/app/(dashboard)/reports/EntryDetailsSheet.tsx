@@ -60,6 +60,8 @@ export interface EntryDetailsProps {
   error: string;
   /** Who collected the entry's day, when it is closed; null while the day is open. */
   closedBy: string | null;
+  /** An owner closed the entry's month (278): nothing in it changes, whatever paid it. */
+  monthClosed: boolean;
   /** The closed day locks this entry: its income, or an expense its tills paid. False for one paid from collected money or the reserve. */
   lockedByClose: boolean;
   /** The date and category can be changed. */
@@ -197,6 +199,7 @@ export function EntryDetailsBody({
   entry,
   error,
   closedBy,
+  monthClosed,
   lockedByClose,
   canCorrectExpense,
   canCorrectPaymentMethod,
@@ -312,7 +315,9 @@ export function EntryDetailsBody({
           {t('salaryPaymentProtected')}
         </InlineAlert>
       )}
-      {closedBy !== null && (
+      {/* The month's lock holds whatever its days are. */}
+      {monthClosed && <InlineAlert variant="danger" title={tc('monthClosedHint')}>{t('monthClosedDetails')}</InlineAlert>}
+      {closedBy !== null && !monthClosed && (
         <InlineAlert variant={lockedByClose ? 'danger' : 'info'} title={t('dayClosed')}>
           {t(lockedByClose ? 'dayClosedDetails' : 'dayClosedOtherMoney', { name: closedBy })}
         </InlineAlert>

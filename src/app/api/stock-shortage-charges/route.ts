@@ -29,6 +29,7 @@ const STATUS: Record<ShortageChargeErrorCode, number> = {
   migration_required: 503,
   request_conflict: 409,
   employee_not_found: 404,
+  month_closed: 409,
   not_a_shortage: 422,
   overcharged: 422,
   shares_too_large: 422,

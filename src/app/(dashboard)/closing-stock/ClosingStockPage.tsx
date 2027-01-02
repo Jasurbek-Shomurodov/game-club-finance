@@ -172,7 +172,7 @@ export default function ClosingStockPage() {
   const { countsSales, saveWriteOff } = useSheetWriteOff(sheet, { showToast, onSaved });
   const {
     date, today, day, rows, dirty, loading, refreshing, loadError, saving, keptOffer, staleProductIds, notRestoredIds,
-    isOwner, isAdmin, isHistoricalDate, usesSoldEntry, canSave, isReadOnly,
+    isOwner, isAdmin, isHistoricalDate, usesSoldEntry, canSave, isReadOnly, isMonthClosed,
     discardTypedCounts, hasUnsavedEdits, setError, placeKeptOffer, stopForKeptOffer, restoreKept, declineKept,
   } = sheet;
   const { hasSavedCounts, promotions, promotionsFailed, purchaseCostsByProduct, chargedToStaff, recipes } = day;
@@ -395,10 +395,10 @@ export default function ClosingStockPage() {
       onSelect: () => openDialog(setBulkUpdateOpen),
     },
   ];
-  const bannerTitle = isReadOnly
+  const bannerTitle = isMonthClosed ? tc('monthClosedHint') : isReadOnly
     ? (isHistoricalDate ? t('readOnlyTitle') : t('viewerReadOnlyTitle'))
     : t('ownerHistoricalEditTitle');
-  const bannerBody = isReadOnly
+  const bannerBody = isMonthClosed ? tc('monthClosed') : isReadOnly
     ? (isHistoricalDate ? t('readOnlyBody') : t('viewerReadOnlyBody'))
     : t('ownerHistoricalEditBody');
 

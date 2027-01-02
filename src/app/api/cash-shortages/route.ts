@@ -16,6 +16,7 @@ const METHODS: readonly string[] = ['cash', 'terminal', 'card', 'playstation'];
 
 const STATUS: Record<ShortageErrorCode, number> = {
   note_required: 400,
+  month_closed: 409,
   day_collected: 409,
   recovery_too_large: 409,
   no_employee: 400,

@@ -39,6 +39,7 @@ import {
   withSalaryPaymentSource,
   type SalaryPaymentSource,
 } from '@/lib/salaryPaidFrom';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useMoneySourceHoldings } from '@/lib/useMoneySourceHoldings';
 import { cn } from '@/lib/utils';
 import type { EntryPaymentMethod } from '@/types';
@@ -127,6 +128,8 @@ function OperationForm({
   const paysOut = entryForm.kind === 'payment' || entryForm.kind === 'advance' || entryForm.kind === 'loan';
   // What each source holds on the entry's date, read as the expense form reads it (SAL-R75).
   const sourceHoldings = useMoneySourceHoldings({ clubId: selectedClubId, date: entryForm.date, isOwner, enabled: dialog === 'entry' && paysOut });
+  // A month an owner closed takes no entry of any kind (278).
+  const monthClosed = useClosedMonth(dialog === 'entry' ? selectedClubId : null, entryForm.date);
   const paymentSources = salaryPaymentSources({
     isOwner, canPayFromCollected, collectedBarHeld: sourceHoldings.collected.data?.bar.collectedSpendable ?? null, current: entryForm.payment_source,
     enabledMethods: enabledPaymentMethods,
@@ -466,7 +469,7 @@ function OperationForm({
             <CurrencyInput id="salary-entry-amount" required value={entryForm.amount} onValueChange={changeAmount} />
           </Field>
         )}
-        <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined}>
+        <Field label={t('date')} className={entryForm.kind === 'absence' ? 'sm:col-span-2' : undefined} error={monthClosed ? tc('monthClosed') : undefined}>
           <DatePicker ariaLabel={t('date')} min={entryForm.kind === 'loan_repayment' && own.loans.since > (selected?.joined_on ?? '') ? own.loans.since : selected?.joined_on} max={today} disabled={savingTarget === 'entry'} value={entryForm.date} onChange={(date) => setEntryForm({ ...entryForm, date })} />
         </Field>
         {/* A payment stops at the balance (SAL-R39): said once the amount reaches it, or when nothing is owed. */}
@@ -595,7 +598,7 @@ function OperationForm({
           fullWidth
           loading={savingTarget === dialog}
           loadingLabel={tc('saving')}
-          disabled={loading || loadError || (saving && savingTarget !== dialog) || ((dialog === 'entry' || setupMode !== 'new') && !selected) || (dialog === 'entry' && paysOut && limit.over)}
+          disabled={loading || loadError || (saving && savingTarget !== dialog) || ((dialog === 'entry' || setupMode !== 'new') && !selected) || (dialog === 'entry' && (monthClosed || (paysOut && limit.over)))}
         >
           {dialog === 'entry' ? t(`record_${entryForm.kind}`) : tc('save')}
         </Button>

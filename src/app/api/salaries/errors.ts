@@ -1,5 +1,6 @@
 import { isTerminalOwnerOnlyError } from '@/lib/paymentMethods';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
 import { isInsufficientBalanceError } from '@/lib/supabase/errors';
 
 /**
@@ -21,6 +22,7 @@ export const SALARY_ERROR_CODES = [
   'SETTINGS_MISSING',
   'LAST_RATE',
   'EMPLOYEE_ACTIVE',
+  'MONTH_CLOSED',
   'DAY_COLLECTED',
   'INSUFFICIENT_BALANCE',
   'ALREADY_ABSENT',
@@ -55,6 +57,7 @@ export const SALARY_ERROR_TEXT: Record<SalaryErrorCode, string> = {
   SETTINGS_MISSING: 'Employee salary settings are missing',
   LAST_RATE: 'The last salary rate cannot be deleted',
   EMPLOYEE_ACTIVE: 'Deactivate the employee first',
+  MONTH_CLOSED: 'This changes a closed month; only the owner can reopen it',
   DAY_COLLECTED: 'The money for this day was collected; the day is closed',
   INSUFFICIENT_BALANCE: 'The payment method or the bar till does not hold enough money for this payment',
   ALREADY_ABSENT: 'The employee is already marked absent on this day',
@@ -87,6 +90,7 @@ const STATUS: Record<SalaryErrorCode, number> = {
   SETTINGS_MISSING: 409,
   LAST_RATE: 409,
   EMPLOYEE_ACTIVE: 409,
+  MONTH_CLOSED: 409,
   DAY_COLLECTED: 409,
   INSUFFICIENT_BALANCE: 409,
   ALREADY_ABSENT: 409,
@@ -111,6 +115,8 @@ export function isSalaryErrorCode(value: unknown): value is SalaryErrorCode {
 /** Maps a payroll RPC error to a stable code; anything unrecognised is a server fault. */
 export function salaryErrorCode(error: { code?: string | null; message?: string | null; hint?: string | null }): SalaryErrorCode {
   const message = error.message ?? '';
+  // The 278 trigger: an owner closed the month, or the one whose stock a shortage charge lowered.
+  if (isMonthClosedError(error)) return 'MONTH_CLOSED';
   // The 097 trigger: the payment's day was collected, so the day is closed.
   if (isDayCollectedError(error)) return 'DAY_COLLECTED';
   // The 146 trigger: the payment would leave its method, or the bar till (255), negative on some day.

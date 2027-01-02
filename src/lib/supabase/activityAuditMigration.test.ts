@@ -207,7 +207,7 @@ describe('activity audit (183)', () => {
       where t.tgname like 'record_activity_audit%' order by 1, 2`);
     expect(rows.map((row) => `${row.table}.${row.name}`)).toEqual([
       'club_memberships.record_activity_audit', 'clubs.record_activity_audit', 'daily_stock_counts.record_activity_audit',
-      'debt_payments.record_activity_audit', 'expense_presets.record_activity_audit', 'new_debts.record_activity_audit',
+      'debt_payments.record_activity_audit', 'expense_presets.record_activity_audit', 'month_closes.record_activity_audit', 'new_debts.record_activity_audit',
       'owner_money_handovers.record_activity_audit',
       'owner_profit_carryovers.record_activity_audit', 'owner_reserve_entries.record_activity_audit_collected',
       'owner_withdrawals.record_activity_audit', 'products.record_activity_audit', 'promotions.record_activity_audit',
@@ -222,6 +222,7 @@ describe('activity audit (183)', () => {
     expect(def('owner_withdrawals.record_activity_audit')).toMatch(/AFTER INSERT ON .*record_activity_audit\('club_id', 'id'\)/);
     expect(def('salary_entries.record_activity_audit_recovery')).toMatch(/WHEN \(\(new\.cash_shortage_id IS NOT NULL\)\)/);
     expect(def('owner_reserve_entries.record_activity_audit_collected')).toMatch(/WHEN \(new\.from_collected\)/);
+    expect(def('month_closes.record_activity_audit')).toMatch(/AFTER INSERT OR DELETE ON .*record_activity_audit\('club_id', 'month'\)/);
     expect(def('owner_money_handovers.record_activity_audit')).toMatch(/AFTER INSERT OR UPDATE .*record_activity_audit\('club_id', 'id', 'undone_at'\)/);
     // A shortage charge (215) is logged when made and when its salary entry is deleted.
     expect(def('stock_shortage_charges.record_activity_audit')).toMatch(/AFTER INSERT ON .*record_activity_audit\('club_id', 'id'\)/);

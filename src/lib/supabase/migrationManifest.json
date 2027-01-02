@@ -8841,5 +8841,143 @@
         "signature": "public.expense_outside_day_till(boolean,text,boolean)"
       }
     ]
+  },
+  {
+    "file": "278_close_month.sql",
+    "probes": [
+      {
+        "kind": "relation",
+        "name": "public.month_closes"
+      },
+      {
+        "kind": "column",
+        "table": "public.month_closes",
+        "column": "club_id"
+      },
+      {
+        "kind": "column",
+        "table": "public.month_closes",
+        "column": "month"
+      },
+      {
+        "kind": "column",
+        "table": "public.month_closes",
+        "column": "closed_by"
+      },
+      {
+        "kind": "column",
+        "table": "public.month_closes",
+        "column": "closed_at"
+      },
+      {
+        "kind": "policy",
+        "table": "public.month_closes",
+        "name": "month_closes_member_read"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.month_closes",
+        "name": "record_activity_audit"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.expenses",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.new_debts",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.debt_payments",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.money_exchanges",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.cash_shortages",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.salary_entries",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_stock_counts",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_shortage_charge_lines",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_cash_entries",
+        "name": "zz_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_purchases",
+        "name": "zz_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.daily_stock_counts",
+        "name": "zz_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.stock_shortage_charges",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "trigger",
+        "table": "public.terminal_report_photos",
+        "name": "a0_month_open"
+      },
+      {
+        "kind": "function",
+        "signature": "public.assert_month_open(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.refuse_closed_month_write()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.refuse_closed_month_charge()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.refuse_closed_month_photo()"
+      },
+      {
+        "kind": "function",
+        "signature": "public.close_month(uuid,date)"
+      },
+      {
+        "kind": "function",
+        "signature": "public.reopen_month(uuid,date)"
+      }
+    ]
   }
 ]

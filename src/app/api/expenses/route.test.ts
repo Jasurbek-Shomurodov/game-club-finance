@@ -5,10 +5,15 @@ const mocks = vi.hoisted(() => ({
   editTelegramMessage: vi.fn(),
   sendTelegramMessage: vi.fn(),
   recollect: vi.fn(async () => []),
+  isMonthClosed: vi.fn(async () => false),
   afterTasks: [] as Promise<unknown>[],
 }));
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }));
+vi.mock('@/lib/supabase/monthCloses', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/supabase/monthCloses')>()),
+  fetchIsMonthClosed: mocks.isMonthClosed,
+}));
 vi.mock('@/lib/closedDayCollect', () => ({ recollectClosedDaysAndNotify: mocks.recollect }));
 // after() needs a live request scope; run the task immediately and let tests await it.
 vi.mock('next/server', () => ({ after: (task: () => unknown) => { mocks.afterTasks.push(Promise.resolve().then(task)); } }));
@@ -763,6 +768,24 @@ describe('expense payment method route', () => {
       expect((await patchBody({ paymentMethod: 'terminal', date: '2026-10-20' })).status).not.toBe(200);
       expect(mocks.recollect).toHaveBeenCalledOnce();
       expect(mocks.recollect).toHaveBeenCalledWith(expect.anything(), { id: 'user-1' }, CLUB_ID, ['2026-10-24']);
+    });
+
+    it('makes no part of a correction whose day is in a closed month, or when that cannot be read (278)', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { rpc } = mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' });
+      mocks.isMonthClosed.mockResolvedValueOnce(true);
+      const refused = await patchBody({ paymentMethod: 'terminal', date: '2026-09-20' });
+      expect([refused.status, (await refused.json()).code]).toEqual([409, 'MONTH_CLOSED']);
+      expect(mocks.isMonthClosed).toHaveBeenLastCalledWith(expect.anything(), CLUB_ID, ['2026-10-24', '2026-09-20']);
+      mocks.isMonthClosed.mockRejectedValueOnce({ message: 'connection lost' });
+      expect((await patchBody({ paymentMethod: 'terminal', date: '2026-09-20' })).status).toBe(500);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(mocks.recollect).not.toHaveBeenCalled();
+      // One change is one RPC: the database's own refusal is enough.
+      mocks.isMonthClosed.mockClear();
+      mockPatchSupabase({ ...baseExpense, payment_source: 'game_club' }, { message: 'The month 2026-09 is closed', code: '55000', hint: 'month_closed' } as never);
+      expect((await (await patchBody({ date: '2026-09-20' })).json()).code).toBe('MONTH_CLOSED');
+      expect(mocks.isMonthClosed).not.toHaveBeenCalled();
     });
 
     it('collects nothing when the first step is refused', async () => {

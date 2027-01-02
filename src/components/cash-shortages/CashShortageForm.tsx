@@ -26,6 +26,7 @@ import {
   type ShortageErrorCode,
   type ShortageLimits,
 } from '@/lib/supabase/cashShortages';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { monthRange } from '@/lib/utils';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatYearMonth, parseCurrencyInput } from '@/lib/formatters';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
@@ -113,7 +114,9 @@ function ShortageForm({ clubId, defaultMonth, today, enabledPaymentMethods, empl
   const amountEntered = Number.isFinite(amountValue) && amountValue > 0;
   const overLimit = amountEntered && limit !== null && amountValue > limit;
   const amountValid = amountEntered && !overLimit;
-  const limitsReady = limits !== undefined && !limitsFailed && !allCollected;
+  // An owner closed the month (278): no shortage is added to it.
+  const monthClosed = useClosedMonth(clubId, `${month}-01`);
+  const limitsReady = !monthClosed && limits !== undefined && !limitsFailed && !allCollected;
   const recoverValue = recover ? parseCurrencyInput(recover) : 0;
   const recoverValid = !employeeId || !recover || (Number.isFinite(recoverValue) && recoverValue >= 0 && (!amountValid || recoverValue <= amountValue));
   const employeeName = employees.find((employee) => employee.id === employeeId)?.name ?? '';
@@ -206,7 +209,7 @@ function ShortageForm({ clubId, defaultMonth, today, enabledPaymentMethods, empl
   const form = (
     <form id="cash-shortage-form" onSubmit={handleSubmit} className="space-y-4" aria-busy={saving || undefined}>
       <div className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-        <Field label={t('month')} hint={date && limits ? t('datedOn', { date: formatDateOnly(date, locale) }) : undefined}>
+        <Field label={t('month')} error={monthClosed ? tc('monthClosed') : undefined} hint={date && limits ? t('datedOn', { date: formatDateOnly(date, locale) }) : undefined}>
           <MonthPicker value={month} max={maxMonth} disabled={saving} onChange={setMonth} />
         </Field>
         <Field label={t('source')}>
@@ -365,7 +368,7 @@ function ShortageForm({ clubId, defaultMonth, today, enabledPaymentMethods, empl
         disabled={saving}
       />
 
-      {allCollected ? <InlineAlert variant="warning">{t('allCollected', { month: formatYearMonth(month, locale) })}</InlineAlert> : null}
+      {allCollected && !monthClosed ? <InlineAlert variant="warning">{t('allCollected', { month: formatYearMonth(month, locale) })}</InlineAlert> : null}
       {limitsFailed ? <InlineAlert variant="danger">{t('limitsLoadError')}</InlineAlert> : null}
       {error ? <InlineAlert variant="danger">{t(`errors.${error}`)}</InlineAlert> : null}
 

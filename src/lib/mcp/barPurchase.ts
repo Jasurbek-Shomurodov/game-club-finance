@@ -13,6 +13,7 @@ import { matchesProductSearch } from '@/lib/productSearch';
 import { classifyStockWriteError, type StockWriteErrorLike } from '@/lib/stockWriteErrors';
 import { agentMayRecordPurchases } from '@/lib/supabase/agent';
 import { isInsufficientBalanceError, isMissingDatabaseFunction } from '@/lib/supabase/errors';
+import { fetchIsMonthClosed } from '@/lib/supabase/monthCloses';
 import { isCollectedInsufficientError } from '@/lib/supabase/moneyCollections';
 import { fetchActiveProductsOrdered } from '@/lib/supabase/products';
 import { recordStockPurchases } from '@/lib/supabase/stockPurchases';
@@ -130,6 +131,7 @@ function refusals(entry: AgentClub, paidFrom: PurchasePaidFrom | undefined): str
 
 const tillShort = (entry: AgentClub) => `The bar till does not hold this much on that day. Its sales reach the till once the day's closing stock is saved, so save that first${canPayFromCollected(entry) ? ', or pay from collected bar money' : ''}.`;
 const closedDay = (which: string, date: string) => `${which}: its stock count is already saved for ${date} or a later day, so no purchase can be added to that day.`;
+const closedMonth = (date: string) => `The owner closed the month ${date.slice(0, 7)}: nothing can be added to it. Only the owner can reopen it, in the app on Owner Profit.`;
 const COLLECTED_SHORT = 'Collected bar money cannot pay this much on that day.';
 
 const PURCHASES_OFF = 'Recording bar purchases is turned off for this app. Only the person can turn it on: in Game Club Finance, Settings → Connected apps, "Can record bar purchases" for this app.';
@@ -150,10 +152,11 @@ export async function previewBarPurchase(db: SupabaseClient, asker: Asker, entry
   if (wrongDate) throw new ToolError(wrongDate);
   const wrongPrices = priceProblems(input.items);
   if (wrongPrices.length) throw new ToolError(wrongPrices.join(' '));
-  const [{ lines, problems }, balances, turnedOn] = await Promise.all([
+  const [{ lines, problems }, balances, turnedOn, isMonthClosed] = await Promise.all([
     resolveItems(db, entry.club.id, input.items),
     loadMoneySourceCollected(db, entry.club.id, date),
     agentMayRecordPurchases(db),
+    fetchIsMonthClosed(db, entry.club.id, [date]),
   ]);
   const productIds = lines.map(({ product }) => product.id);
   const [recorded, closed] = lines.length
@@ -168,6 +171,7 @@ export async function previewBarPurchase(db: SupabaseClient, asker: Asker, entry
   const total = deliveryTotal(lines);
 
   if (!turnedOn) problems.unshift(`${PURCHASES_OFF} Then make a new preview.`);
+  if (isMonthClosed) problems.push(closedMonth(date));
   problems.push(...lines.filter(({ product }) => closed.has(product.id)).map((line) => closedDay(`Line ${line.line} (${line.product.name})`, date)));
   problems.push(...refusals(entry, input.paidFrom));
   if (purchaseOverHeld(total, paidFrom, money)) {
@@ -225,6 +229,7 @@ function refusalOf(error: StockWriteErrorLike, entry: AgentClub, lines: readonly
     case 'permission':
       return /collection access/i.test(error.message ?? '') ? 'This account may not pay from collected bar money in this club.' : 'This account may not record purchases in this club.';
     case 'futureDate': return 'The date is after the club\'s current business date.';
+    case 'monthClosed': return closedMonth(date);
     case 'closedDay': return closedDay(which, date);
     case 'productUnavailable': return `${which} is no longer an active product of this club.`;
     case 'invalid': return `${line ? `Line ${line.line} (${line.product.name})` : 'The purchase'} was refused as invalid: check the quantity, the cost and the date.`;

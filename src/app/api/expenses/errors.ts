@@ -1,6 +1,7 @@
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { isBarMoneyOnlyError, isTerminalOwnerOnlyError } from '@/lib/paymentMethods';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
 
 /**
  * Stable error codes returned by /api/expenses. The browser maps each code to a
@@ -21,6 +22,7 @@ export const EXPENSE_ERROR_CODES = [
   'SALARY_PAYMENT_IMMUTABLE',
   'SHORTAGE_IMMUTABLE',
   'PRESET_UNAVAILABLE',
+  'MONTH_CLOSED',
   'DAY_COLLECTED',
   'INSUFFICIENT_BALANCE',
   'RESERVE_INSUFFICIENT',
@@ -46,6 +48,7 @@ const ERRORS: Record<ExpenseErrorCode, { status: number; text: string }> = {
   SALARY_PAYMENT_IMMUTABLE: { status: 409, text: 'Salary payments can only be removed from Salaries' },
   SHORTAGE_IMMUTABLE: { status: 409, text: 'Cash shortages can only be removed from Owner Profit' },
   PRESET_UNAVAILABLE: { status: 409, text: 'The planned expense is archived or no longer matches this expense' },
+  MONTH_CLOSED: { status: 409, text: 'This month is closed; only the owner can reopen it' },
   DAY_COLLECTED: { status: 409, text: 'The money for this day was collected; the day is closed' },
   INSUFFICIENT_BALANCE: { status: 409, text: 'The payment method or the bar till does not hold enough money for this expense' },
   RESERVE_INSUFFICIENT: { status: 409, text: 'The owner reserve holds less than this expense' },
@@ -57,6 +60,8 @@ const ERRORS: Record<ExpenseErrorCode, { status: number; text: string }> = {
 /** Maps a database error to a stable code; anything unrecognised is a server fault. */
 export function expenseErrorCode(error: { code?: string | null; message?: string | null; hint?: string | null }): ExpenseErrorCode {
   const message = error.message ?? '';
+  // The 278 trigger: an owner closed the month, for every source.
+  if (isMonthClosedError(error)) return 'MONTH_CLOSED';
   // The 097 trigger: the day's money was collected, so the day is closed.
   if (isDayCollectedError(error)) return 'DAY_COLLECTED';
   // The 108 trigger: a manual expense needs a note of at least 3 words.

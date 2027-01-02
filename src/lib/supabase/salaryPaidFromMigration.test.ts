@@ -72,8 +72,8 @@ describe('salary paid from the reserve or collected money (212)', () => {
       where tgrelid = 'public.expenses'::regclass and not tgisinternal
         and (tgtype & 1) = 1 and (tgtype & 2) = 2 and (tgtype & 4) = 4
       order by tgname`)).rows.map((row) => row.tgname);
-    // 262's check comes first: it reads only the payment method, which the mark leaves alone. 276's passes every salary.
-    expect(triggers.slice(0, 4)).toEqual(['a_bar_money_only', 'a_terminal_owner_only', 'expenses_at_dollar_cost', 'expenses_b_salary_paid_from']);
+    // 262's check comes first: it reads only the payment method, which the mark leaves alone. 276's passes every salary, and 278's reads only the date.
+    expect(triggers.slice(0, 5)).toEqual(['a0_month_open', 'a_bar_money_only', 'a_terminal_owner_only', 'expenses_at_dollar_cost', 'expenses_b_salary_paid_from']);
   });
 
   it('pays a salary from the reserve: Game Club cash in the ledger, out of the reserve, not the till', async () => {

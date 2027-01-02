@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { isDayCollectedError } from './dailyCashCollections';
 import { isInsufficientBalanceError, isMissingDatabaseFunction } from './errors';
+import { isMonthClosedError } from './monthCloses';
 import type { OwnerWithdrawalPaymentMethod, OwnerWithdrawalSource } from '@/types';
 
 export type ReserveErrorCode =
@@ -12,6 +13,8 @@ export type ReserveErrorCode =
   | 'already_used'
   /** The deposit's id was recorded before for another amount or day: a one-tap entry move already went in (194). */
   | 'request_reused'
+  /** An owner closed the exchange's month (278). Deposits, returns and withdrawals are not refused by it. */
+  | 'month_closed'
   /** The exchange's day was collected, so it is closed (097). */
   | 'day_collected'
   /** An exchange needs a note of at least 3 words (108). */
@@ -27,6 +30,7 @@ export function reserveErrorCode(error: { code?: string | null; message?: string
   if (error.hint === 'reserve_insufficient') return 'insufficient';
   if (error.hint === 'reserve_already_used') return 'already_used';
   if (error.hint === 'reserve_request_reused') return 'request_reused';
+  if (isMonthClosedError(error)) return 'month_closed';
   if (isDayCollectedError(error)) return 'day_collected';
   if (isNoteRequiredError(error)) return 'note_required';
   if (/not enabled for this club/i.test(error.message ?? '')) return 'method_disabled';

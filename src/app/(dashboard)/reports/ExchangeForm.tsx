@@ -32,6 +32,7 @@ import { fetchExpenseMethodBalances, type ExpenseMethodBalances } from '@/lib/su
 import { fetchCollectionBalances } from '@/lib/supabase/moneyCollections';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useCollectedDay } from '@/lib/useCollectedDay';
 import { useClubQuery } from '@/lib/useClubQuery';
 
@@ -97,7 +98,10 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
     return held === null || method === 'usd' ? held : wholeSumLimit(held);
   };
   // A date whose money was collected is closed (097); say so before saving.
+  const monthClosed = useClosedMonth(selectedClubId, form.date);
   const dayClosed = useCollectedDay(selectedClubId, form.date);
+  // The month is named first: reopening its closed day would not help.
+  const closedText = monthClosed ? tc('monthClosed') : dayClosed ? tc('dayClosed') : undefined;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const note = useEntryNoteGuard();
@@ -190,8 +194,8 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
       setError(t('futureDateError'));
       return;
     }
-    if (dayClosed) {
-      setError(tc('dayClosed'));
+    if (closedText) {
+      setError(closedText);
       return;
     }
     if (!note.check(form.comment)) {
@@ -220,6 +224,10 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { code?: unknown } | null;
+        if (body?.code === 'MONTH_CLOSED') {
+          setError(tc('monthClosed'));
+          return;
+        }
         if (body?.code === 'DAY_COLLECTED') {
           setError(tc('dayClosed'));
           return;
@@ -257,7 +265,7 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
     }
   }
 
-  useReportFormState(onFormState, saving, dayClosed || nothingAvailable);
+  useReportFormState(onFormState, saving, closedText !== undefined || nothingAvailable);
 
   return (
     <form id={formId} onSubmit={handleSubmit} className="space-y-5">
@@ -322,7 +330,7 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
         </span>
       </div>
 
-      <Field label={t('date')} error={dayClosed ? tc('dayClosed') : undefined}>
+      <Field label={t('date')} error={closedText}>
         <DatePicker ariaLabel={t('date')} value={form.date} max={businessToday} onChange={(value) => set('date', value)} />
       </Field>
 
@@ -338,7 +346,7 @@ export default function ExchangeForm({ onSaved, formId, onFormState }: ExchangeF
 
       {/* In a dialog the Save button is in its footer (useModalForm). */}
       {!formId && (
-        <Button type="submit" size="lg" fullWidth disabled={dayClosed || nothingAvailable} loading={saving} loadingLabel={tc('saving')} icon={<ArrowRightLeft size={18} aria-hidden="true" />}>
+        <Button type="submit" size="lg" fullWidth disabled={closedText !== undefined || nothingAvailable} loading={saving} loadingLabel={tc('saving')} icon={<ArrowRightLeft size={18} aria-hidden="true" />}>
           {t('submit')}
         </Button>
       )}

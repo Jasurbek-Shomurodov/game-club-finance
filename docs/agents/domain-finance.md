@@ -494,6 +494,14 @@ A new shortage is posted once (through `/api/cash-shortages`) to the club's
 owners-only Telegram group (`TELEGRAM_<TARGET>_OWNER_CHAT_ID`), never to the
 club group that admins read; without that group nothing is sent.
 
+## A closed month
+
+An owner can close a month that is over (migration 278, Owner Profit). Nothing
+that makes its result changes from then on: no entry, count or charge is added,
+corrected or deleted in it. Money still moves (collections, the reserve,
+withdrawals, carryovers), because none of that is part of the result. No figure
+is stored: a closed month is computed from its rows like any other.
+
 ## Bar shortages charged to employees
 
 A bar shortage (missing stock, see `inventory.md`) can be charged to employees

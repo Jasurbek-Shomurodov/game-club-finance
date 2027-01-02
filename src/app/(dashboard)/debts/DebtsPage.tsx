@@ -53,6 +53,8 @@ import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cn } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { debtPaymentIsRecorded } from '@/lib/supabase/debtPayments';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
@@ -309,6 +311,10 @@ export default function DebtsPage() {
   // Reached through "Add a debt" in the quick-add sheet or the command palette.
   useQuickAction('debt', () => openAddDebtModal(), canManage && Boolean(selectedClubId));
 
+  // A month an owner closed takes no debt and no payment (278): say so at the date.
+  const addMonthClosed = useClosedMonth(addOpen ? selectedClubId : null, addForm.date);
+  const payMonthClosed = useClosedMonth(payDebtId ? selectedClubId : null, payForm.date);
+
   async function handleAddDebt(e: React.FormEvent) {
     e.preventDefault();
     const amount = parseCurrencyInput(addForm.amount);
@@ -318,6 +324,7 @@ export default function DebtsPage() {
     if (!addForm.person_name.trim()) { setError(tc('required')); return; }
     const dateIssue = getDebtDateIssue({ date: addForm.date, businessDate: businessToday });
     if (dateIssue) { setError(dateIssue === 'future' ? t('futureDateError') : tc('error')); return; }
+    if (addMonthClosed) { setError(tc('monthClosed')); return; }
     if (!addNote.check(addForm.comment)) { setError(''); return; }
     setSaving(true);
     setError('');
@@ -349,7 +356,7 @@ export default function DebtsPage() {
       if (err && err.code !== '23505') {
         console.error('Failed to save debt', err);
         if (isNoteRequiredError(err)) { addNote.reject(addForm.comment); return; }
-        setError(isDayCollectedError(err) ? tc('dayClosed') : t('saveError'));
+        setError(isMonthClosedError(err) ? tc('monthClosed') : isDayCollectedError(err) ? tc('dayClosed') : t('saveError'));
         return;
       }
 
@@ -395,6 +402,7 @@ export default function DebtsPage() {
       remainingDebt: remainingFor(debt),
     });
     if (!paymentValidation.valid) { setError(t('paymentExceedsRemaining')); return; }
+    if (payMonthClosed) { setError(tc('monthClosed')); return; }
     if (!payNote.check(payForm.comment)) { setError(''); return; }
     setSaving(true);
     setError('');
@@ -422,7 +430,9 @@ export default function DebtsPage() {
         console.error('Failed to save debt payment', err);
         if (isNoteRequiredError(err)) { payNote.reject(payForm.comment); return; }
         setError(
-          isDayCollectedError(err)
+          isMonthClosedError(err)
+            ? tc('monthClosed')
+            : isDayCollectedError(err)
             ? tc('dayClosed')
             : issue === 'exceeds_remaining'
               ? t('paymentExceedsRemaining')
@@ -872,7 +882,7 @@ export default function DebtsPage() {
         footer={(
           <>
             <Button variant="secondary" onClick={() => setAddOpen(false)} disabled={saving}>{tc('cancel')}</Button>
-            <Button type="submit" form="add-debt-form" loading={saving} loadingLabel={tc('saving')}>{tc('save')}</Button>
+            <Button type="submit" form="add-debt-form" disabled={addMonthClosed} loading={saving} loadingLabel={tc('saving')}>{tc('save')}</Button>
           </>
         )}
       >
@@ -904,7 +914,7 @@ export default function DebtsPage() {
               required
             />
           </Field>
-          <Field label={t('date')}>
+          <Field label={t('date')} error={addMonthClosed ? tc('monthClosed') : undefined}>
             <DatePicker
               ariaLabel={t('date')}
               value={addForm.date}
@@ -934,7 +944,7 @@ export default function DebtsPage() {
         footer={(
           <>
             <Button variant="secondary" onClick={closePayModal} disabled={saving}>{tc('cancel')}</Button>
-            <Button type="submit" form="add-payment-form" loading={saving} loadingLabel={tc('saving')}>{tc('save')}</Button>
+            <Button type="submit" form="add-payment-form" disabled={payMonthClosed} loading={saving} loadingLabel={tc('saving')}>{tc('save')}</Button>
           </>
         )}
       >
@@ -995,7 +1005,7 @@ export default function DebtsPage() {
                 size="lg"
               />
             </Field>
-            <Field label={t('date')}>
+            <Field label={t('date')} error={payMonthClosed ? tc('monthClosed') : undefined}>
               <DatePicker
                 ariaLabel={t('date')}
                 value={payForm.date}

@@ -9,6 +9,7 @@ import {
   type ReportPhoto, type WithdrawnPhoto,
 } from '@/lib/repositories/terminalReports';
 import { fetchDayClosedAt } from '@/lib/supabase/dailyCashCollections';
+import { fetchIsMonthClosed } from '@/lib/supabase/monthCloses';
 import { businessRangeInstants, serverTodayIso } from '@/lib/utils';
 import { ownGroupOf } from '../clubChat';
 import type { OwnerBotKeyboard } from '../ownerBot/keyboard';
@@ -300,8 +301,13 @@ interface PressAnswer {
 }
 
 /** The refusals that leave the photo and its buttons as they are. */
-const REFUSED = { unknown: PRESS_TEXTS.unknown, needs_reread: PRESS_TEXTS.needsReread, day_collected: PRESS_TEXTS.dayCollected, money_spent: PRESS_TEXTS.moneySpent };
-const refusal = (result: string): PressAnswer | null => (Object.hasOwn(REFUSED, result) ? { text: REFUSED[result as keyof typeof REFUSED]() } : null);
+const REFUSED = { unknown: PRESS_TEXTS.unknown, needs_reread: PRESS_TEXTS.needsReread, month_closed: PRESS_TEXTS.monthClosed, day_collected: PRESS_TEXTS.dayCollected, money_spent: PRESS_TEXTS.moneySpent };
+/** Reopening a closed day does not help while its month is closed (278), so the month is named then. */
+async function refusal(db: SupabaseClient, { clubId, businessDate }: ReportPhoto, result: string): Promise<PressAnswer | null> {
+  if (!Object.hasOwn(REFUSED, result)) return null;
+  const isMonthClosed = result === 'day_collected' && await told(fetchIsMonthClosed(db, clubId, [businessDate]));
+  return { text: REFUSED[isMonthClosed ? 'month_closed' : result as keyof typeof REFUSED]() };
+}
 
 /** What the database already did is only told here: a read that fails leaves out what it would have said. */
 async function told<T>(read: Promise<T>): Promise<T | null> {
@@ -320,7 +326,7 @@ async function decide(db: SupabaseClient, press: TerminalDecision, deadlineAt: n
 
   if (photo.status === 'read' && press.decision === 'approved') {
     const result = await approvePhoto(db, press);
-    const refused = refusal(result);
+    const refused = await refusal(db, photo, result);
     if (refused) return refused;
     if (result === 'already_counted') return { text: PRESS_TEXTS.countedMeanwhile(await countedMeanwhile(db, photo)) };
     if (result !== 'already_decided') {
@@ -355,7 +361,7 @@ async function withdraw(db: SupabaseClient, press: TerminalDecision): Promise<Pr
   const before = await fetchReportPhoto(db, press.chatId, press.photoId);
   if (!before) return { text: PRESS_TEXTS.unknown() };
   const result = await withdrawPhoto(db, press);
-  const refused = refusal(result);
+  const refused = await refusal(db, before, result);
   if (refused) return refused;
   const photo = await told(fetchReportPhoto(db, press.chatId, press.photoId)) ?? { ...before, withdrawnByName: press.personName };
   if (result === 'not_approved') return photo.withdrawnAt ? decidedBefore(db, press, photo) : { text: PRESS_TEXTS.unknown() };

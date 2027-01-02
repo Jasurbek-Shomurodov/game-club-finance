@@ -161,6 +161,7 @@ import {
   type ReportPaymentMethod,
 } from '@/lib/calculations/reportPaymentMethodFilter';
 import { fetchDailyCashCollections, type DailyCashCollection } from '@/lib/supabase/dailyCashCollections';
+import { fetchClosedMonths } from '@/lib/supabase/monthCloses';
 import { fetchTerminalMissingDates } from '@/lib/repositories/dailyCash';
 import type { ExchangeMethod, MoneyExchangeRow } from '@/lib/calculations/moneyExchanges';
 import { EXPENSE_CATEGORIES, isKnownExpenseCategory, manualExpenseCategoriesFor } from '@/lib/expenseCategories';
@@ -206,6 +207,8 @@ const emptyReportRows = {
   /** Money moved into or out of the owner reserve (156): kept out of money left. */
   reserveMoves: [] as ReserveMove[],
   collections: [] as DailyCashCollection[],
+  /** The period's months an owner closed (278), YYYY-MM: nothing in them changes. */
+  closedMonths: [] as string[],
   /** The period's days saved without an approved terminal report (265): the snapshot has only their 0. */
   terminalMissingDates: [] as string[],
   /**
@@ -488,11 +491,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
     const supabase = createClient();
     const period = { from: range.from, to: range.to };
-    const [money, collections, whereaboutsReads, earlierDollars, salaryExpenseKinds, terminalMissingDates] = await Promise.all([
+    const [money, collections, closedMonths, whereaboutsReads, earlierDollars, salaryExpenseKinds, terminalMissingDates] = await Promise.all([
       // The period's ledgers with each dollar expense's dollars, and what collected money paid
       // marked so a day's per-method money is the till's own (the assistant reads the same, D4).
       loadMoneyReport(supabase, selectedClubId, period, { dollarAmounts: true, collectedPaid: true, debtsWritten: true, isCurrent }),
       fetchDailyCashCollections(supabase, selectedClubId, range.from, range.to),
+      fetchClosedMonths(supabase, selectedClubId, range.from, range.to),
       // The reserve's sums (owners), the till's balance when the period is not that span, and the bar till.
       readMoneyWhereabouts(supabase, selectedClubId, { period, businessToday, reserve: isOwner }),
       loadEarlierDollars(selectedClubId),
@@ -518,6 +522,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       exchanges: ledgers.exchanges,
       reserveMoves: ledgers.reserveMoves,
       collections,
+      closedMonths,
       terminalMissingDates,
       collectedMoves: ledgers.collectedMoves,
       ...whereaboutsReads,
@@ -925,7 +930,9 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         });
         if (!response.ok) {
           const result = await response.json().catch(() => null) as { code?: string } | null;
-          deleteError = result?.code === 'DAY_COLLECTED'
+          deleteError = result?.code === 'MONTH_CLOSED'
+            ? tc('monthClosed')
+            : result?.code === 'DAY_COLLECTED'
             ? tc('dayClosed')
             : result?.code === 'INSUFFICIENT_BALANCE'
             ? t('exchangeDeleteSpent')
@@ -945,6 +952,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
             ? t('salaryPaymentProtected')
             : result?.code === 'SHORTAGE_IMMUTABLE'
             ? t('shortageProtected')
+            : result?.code === 'MONTH_CLOSED'
+              ? tc('monthClosed')
             : result?.code === 'DAY_COLLECTED'
               ? tc('dayClosed')
               : response.status === 401 || response.status === 403
@@ -956,6 +965,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         if (status !== 200) {
           deleteError = code === 'INSUFFICIENT_BALANCE'
             ? collectedOn ? tc('incomeAlreadyCollected', { date: formatDateOnly(collectedOn, locale) }) : tc('incomeAlreadySpent')
+            : code === 'MONTH_CLOSED'
+            ? tc('monthClosed')
             : status === 409
             ? tc('dayClosed')
             : status === 401 || status === 403 ? tc('accessDeniedDescription') : t('deleteError');
@@ -1033,6 +1044,8 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         const result = await response.json().catch(() => null) as { code?: string } | null;
         setActionError(result?.code === 'SALARY_PAYMENT_IMMUTABLE'
           ? t('salaryPaymentMethodProtected')
+          : result?.code === 'MONTH_CLOSED'
+            ? tc('monthClosed')
           : result?.code === 'DAY_COLLECTED'
             ? tc('dayClosed')
             : result?.code === 'BAR_MONEY_ONLY'
@@ -1235,7 +1248,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
 
   function canCorrectExpense(activity: MoneyReportActivity, date: string): boolean {
     // Payroll payments take their date and category from the salary entry.
-    return canCorrectPaymentMethod(activity, date) && activity.category !== 'salary';
+    return canChangeExpense(activity, date) && activity.category !== 'salary';
+  }
+
+  /** An owner closed the day's month (278): every entry in it is locked, whatever paid it. */
+  function isMonthClosed(date: string): boolean {
+    return reportRows.closedMonths.includes(date.slice(0, 7));
   }
 
   /**
@@ -1248,10 +1266,18 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
     return source === null || isDayTillSource(source);
   }
 
-  /** A payroll payment's method can be corrected too: its salary entry changes with it. */
-  function canCorrectPaymentMethod(activity: MoneyReportActivity, date: string): boolean {
+  function canChangeExpense(activity: MoneyReportActivity, date: string): boolean {
     // A cash shortage's expense mirrors its shortage (135): it changes and goes only on Owner Profit.
-    return isOwner && activity.source === 'expense' && Boolean(activity.id) && activity.category !== 'shortage' && !isLockedByClose(activity, date);
+    return isOwner && activity.source === 'expense' && Boolean(activity.id) && activity.category !== 'shortage'
+      && !isMonthClosed(date) && !isLockedByClose(activity, date);
+  }
+
+  /**
+   * A payroll payment's method can be corrected too: its salary entry changes with it. What the
+   * reserve paid has none to correct: its sums are one pot (155) and the database keeps the method (212).
+   */
+  function canCorrectPaymentMethod(activity: MoneyReportActivity, date: string): boolean {
+    return canChangeExpense(activity, date) && activityMoneySource(activity) !== 'reserve';
   }
 
   /** Methods this expense can use, plus the current one so a since-disabled method still displays. */
@@ -1519,6 +1545,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
   /** One line per day over its entries: date, day total, the figures that open their entries, and the collection tick. */
   function dayHeader(day: MoneyReport['days'][number], entryCount: number) {
     const closed = collectionsByDate.has(day.date);
+    const monthClosed = isMonthClosed(day.date);
     // A day whose only record is a debt written (D8): plain zeros, no collection tick.
     const moneyDay = isMoneyDay(day);
     // One method chosen: the day's figures are that method's money only, and the per-method chips step aside.
@@ -1543,7 +1570,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         <span className="flex items-center gap-2 whitespace-nowrap">
           <span className={closed ? 'text-danger-700' : 'text-gray-900'}>{formatDateOnly(day.date, locale)}</span>
           <Badge variant="outline" size="sm">{entryCount}</Badge>
-          {closed && <Badge variant="danger" size="sm" icon={<Lock size={11} aria-hidden="true" />}>{t('dayClosed')}</Badge>}
+          {(closed || monthClosed) && <Badge variant="danger" size="sm" icon={<Lock size={11} aria-hidden="true" />}>{monthClosed ? tc('monthClosedHint') : t('dayClosed')}</Badge>}
           {/* Its Terminal counts as 0 only because no report was approved (CASH-R81). */}
           {reportRows.terminalMissingDates.includes(day.date) && <Badge variant="warning" size="sm">{tTerminal('missing')}</Badge>}
         </span>
@@ -1768,10 +1795,12 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
       align: 'right' as const,
       className: 'w-14',
       render: (row: CloseoutRow) => {
-        if (isLockedByClose(row.activity, row.date)) {
+        const monthClosed = isMonthClosed(row.date);
+        if (monthClosed || isLockedByClose(row.activity, row.date)) {
+          const lockedHint = monthClosed ? tc('monthClosedHint') : t('dayClosedHint');
           return (
-            <span className="inline-flex h-8 w-8 items-center justify-center text-danger-400" title={t('dayClosedHint')}>
-              <Lock size={14} aria-label={t('dayClosedHint')} />
+            <span className="inline-flex h-8 w-8 items-center justify-center text-danger-400" title={lockedHint}>
+              <Lock size={14} aria-label={lockedHint} />
             </span>
           );
         }
@@ -2262,6 +2291,7 @@ export default function ReportsPage({ requestedFrom, requestedTo, requestedCateg
         closedBy={selectedEntry && collectionsByDate.has(selectedEntry.date)
           ? collectionsByDate.get(selectedEntry.date)?.collector_name || t('unknownCreator')
           : null}
+        monthClosed={selectedEntry !== null && isMonthClosed(selectedEntry.date)}
         lockedByClose={Boolean(selectedEntry && isLockedByClose(selectedEntry.activity, selectedEntry.date))}
         canCorrectExpense={Boolean(selectedEntry && canCorrectExpense(selectedEntry.activity, selectedEntry.date))}
         canCorrectPaymentMethod={Boolean(selectedEntry && canCorrectPaymentMethod(selectedEntry.activity, selectedEntry.date))}

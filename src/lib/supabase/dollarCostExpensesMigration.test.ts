@@ -66,8 +66,8 @@ describe('dollar expenses at cost (184)', () => {
       where tgrelid = 'public.expenses'::regclass and not tgisinternal
         and (tgtype & 1) = 1 and (tgtype & 2) = 2 and (tgtype & 4) = 4
       order by tgname`)).rows.map((row) => row.tgname);
-    // 276's and 262's checks come first: they read no sums, and pricing leaves what they read alone.
-    expect(triggers.slice(0, 3)).toEqual(['a_bar_money_only', 'a_terminal_owner_only', 'expenses_at_dollar_cost']);
+    // 278's, 276's and 262's checks come first: they read no sums, and pricing leaves what they read alone.
+    expect(triggers.slice(0, 4)).toEqual(['a0_month_open', 'a_bar_money_only', 'a_terminal_owner_only', 'expenses_at_dollar_cost']);
     expect(triggers).toEqual(expect.arrayContaining(['expenses_method_balance', 'expenses_reserve_guard', 'expenses_collected_guard']));
   });
 

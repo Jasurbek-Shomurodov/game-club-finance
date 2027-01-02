@@ -58,8 +58,10 @@ import {
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { cn, todayIso } from '@/lib/utils';
 import { useBusinessToday } from '@/lib/useBusinessToday';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useCollectedDay } from '@/lib/useCollectedDay';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
 import { useBusinessRollover } from '@/lib/useBusinessPeriod';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { formatCurrency, formatCurrencyInput, formatDateOnly, formatDateTime, parseCurrencyInput } from '@/lib/formatters';
@@ -379,7 +381,9 @@ export default function DailyCashPage() {
   const editable = entry ? canEditEntryForRole(currentRole, entry.created_at, now) : true;
   // A date whose money was collected is closed to everyone (097).
   const dayClosed = useCollectedDay(selectedClubId, form.date);
-  const locked = Boolean(entry && !editable) || dayClosed;
+  // So is every date of a month an owner closed (278); reopening its closed day would not help.
+  const monthClosed = useClosedMonth(selectedClubId, form.date);
+  const locked = Boolean(entry && !editable) || dayClosed || monthClosed;
   const deadline = entry ? getEditDeadline(entry.created_at) : null;
   const remainingMs = deadline ? deadline.getTime() - now.getTime() : 0;
   const disabled = loading || saving || locked || loadFailed;
@@ -507,6 +511,7 @@ export default function DailyCashPage() {
             : code === 'TERMINAL_REFUSED' ? t('terminalReport.refusedTyped')
             : code === 'BUSY' ? t('terminalReport.busy')
             : code === 'DUPLICATE_DATE' ? t('duplicateEntryError')
+            : code === 'MONTH_CLOSED' ? tc('monthClosed')
             : code === 'DAY_COLLECTED' ? tc('dayClosed')
             : code === 'INSUFFICIENT_BALANCE' ? incomeTakenText(collectedOn)
             : status === 401 || status === 403 ? tc('accessDeniedDescription') : t('saveError'));
@@ -561,6 +566,7 @@ export default function DailyCashPage() {
           if (isPaymentCountInvalidError(result.error)) refuseCount();
           setError(isPaymentCountInvalidError(result.error) ? t('onlinePayments.invalid')
             : result.error.code === '23505' ? t('duplicateEntryError')
+            : isMonthClosedError(result.error) ? tc('monthClosed')
             : isDayCollectedError(result.error) ? tc('dayClosed')
             : isInsufficientBalanceError(result.error) ? tc('incomeAlreadySpent') : t('saveError'));
           return;
@@ -617,6 +623,7 @@ export default function DailyCashPage() {
 
       if (status !== 200) {
         setError(code === 'INSUFFICIENT_BALANCE' ? incomeTakenText(collectedOn)
+          : code === 'MONTH_CLOSED' ? tc('monthClosed')
           : status === 409 ? tc('dayClosed') : t('deleteError'));
         return;
       }
@@ -794,7 +801,7 @@ export default function DailyCashPage() {
                   <span className="ml-1 rounded-full bg-surface/70 px-2 py-0.5 tabular-nums">{formatRemaining(remainingMs)}</span>
                 </Badge>
               )}
-              {editable && isOwner && !dayClosed && (
+              {editable && isOwner && !dayClosed && !monthClosed && (
                 <Button variant="dangerOutline" size="sm" disabled={saving} onClick={handleDelete} icon={<Trash2 size={15} aria-hidden="true" />}>
                   {tc('delete')}
                 </Button>
@@ -803,15 +810,16 @@ export default function DailyCashPage() {
           )}
         </div>
 
-        {dayClosed ? (
-          <InlineAlert variant="danger" className="mt-4">{tc('dayClosed')}</InlineAlert>
+        {dayClosed || monthClosed ? (
+          <InlineAlert variant="danger" className="mt-4">{tc(monthClosed ? 'monthClosed' : 'dayClosed')}</InlineAlert>
         ) : locked && (
           <InlineAlert variant="warning" className="mt-4">{t('entryLocked')}</InlineAlert>
         )}
 
-        {qr.status === 'uncounted' && <QrUncountedAlert isCollected={dayClosed} isLocked={locked} saving={saving} />}
+        {qr.status === 'uncounted' && !monthClosed && <QrUncountedAlert isCollected={dayClosed} isLocked={locked} saving={saving} />}
 
-        {terminal.status === 'missing' && <TerminalMissingAlert date={form.date} isCollected={dayClosed} />}
+        {/* A closed month takes no late photo either (278). */}
+        {terminal.status === 'missing' && !monthClosed && <TerminalMissingAlert date={form.date} isCollected={dayClosed} />}
 
         <div className={cn('mt-5 grid gap-4', PAYMENT_GRID[fields.length])}>
           {fields.map((card) => (card === 'qr_income' ? (

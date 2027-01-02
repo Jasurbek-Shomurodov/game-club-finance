@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from './pagination';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
+import { isMonthClosedError } from './monthCloses';
 import { measuredIn } from '@/lib/calculations/units';
 import type { ProductUnit } from '@/types';
 import { rateInForce, type SalaryEntry, type SalaryRate } from '@/lib/calculations/salaries';
@@ -312,6 +313,8 @@ export async function fetchShortageChargeOfEntry(db: SupabaseClient, clubId: str
 /** What the charge route answers, and what the sheet tells the owner. */
 export type ShortageChargeErrorCode =
   | 'not_a_shortage'
+  /** A row's stock is of a closed month, or the debt would be (278). */
+  | 'month_closed'
   | 'overcharged'
   | 'shares_too_large'
   | 'share_too_small'
@@ -326,6 +329,7 @@ export type ShortageChargeErrorCode =
 /** Maps a `charge_stock_shortage` error (migration 215) to a stable code; database text is never shown. */
 export function shortageChargeErrorCode(error: { code?: string | null; message?: string | null; hint?: string | null }): ShortageChargeErrorCode {
   if (isMissingDatabaseFunction(error as { code?: string; message?: string }, 'charge_stock_shortage')) return 'migration_required';
+  if (isMonthClosedError(error)) return 'month_closed';
   if (error.hint === 'not_a_shortage') return 'not_a_shortage';
   if (error.hint === 'shortage_overcharged') return 'overcharged';
   if (error.hint === 'shortage_shares_too_large') return 'shares_too_large';

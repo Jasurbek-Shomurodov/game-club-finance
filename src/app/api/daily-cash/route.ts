@@ -6,6 +6,7 @@ import { isTerminalMissing } from '@/lib/calculations/terminalReports';
 import { createClient } from '@/lib/supabase/server';
 import { deleteDailyCashEntry } from '@/lib/supabase/dailyCashEntries';
 import { isDayCollectedError } from '@/lib/supabase/dailyCashCollections';
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
 import { isInsufficientBalanceError, isPaymentCountInvalidError } from '@/lib/supabase/errors';
 import { fetchDayCloseLedger } from '@/lib/supabase/moneyCollections';
 import { qrRefusalOf } from '@/lib/qrField';
@@ -29,6 +30,7 @@ const ERRORS = {
   INVALID_REQUEST: 400,
   NOT_FOUND: 404,
   DUPLICATE_DATE: 409,
+  MONTH_CLOSED: 409,
   DAY_COLLECTED: 409,
   INSUFFICIENT_BALANCE: 409,
   PAYMENT_COUNT_INVALID: 409,
@@ -66,7 +68,7 @@ async function insufficientBalanceResponse(
 /**
  * Deletes a daily income entry and tells the club group. The delete runs as
  * the signed-in user, so RLS (owner only, migration 036) decides; a refused
- * or missing row is a 404, a collected day or already-spent money a 409 and a
+ * or missing row is a 404, a closed month, a collected day or already-spent money a 409 and a
  * database fault a 500,
  * and none of them sends anything.
  */
@@ -89,6 +91,7 @@ export async function DELETE(request: Request) {
 
   const deletion = await deleteDailyCashEntry(supabase, clubId, entryId);
   if (deletion === 'not_found') return errorResponse('NOT_FOUND');
+  if (deletion === 'month_closed') return errorResponse('MONTH_CLOSED');
   if (deletion === 'day_closed') return errorResponse('DAY_COLLECTED');
   if (deletion === 'already_spent') return insufficientBalanceResponse(supabase, clubId, entry, null);
   if (deletion === 'failed') {
@@ -183,6 +186,7 @@ export async function PATCH(request: Request) {
     .select('id, qr_income, qr_kind, terminal_income, terminal_kind');
   if (error) {
     if (error.code === '23505') return errorResponse('DUPLICATE_DATE');
+    if (isMonthClosedError(error)) return errorResponse('MONTH_CLOSED');
     if (isDayCollectedError(error)) return errorResponse('DAY_COLLECTED');
     if (isInsufficientBalanceError(error)) {
       // The QR amount is the typed one, or as it was: what the database would have counted is not known.

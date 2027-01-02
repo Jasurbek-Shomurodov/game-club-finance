@@ -91,6 +91,7 @@ import {
 import { METHOD_ICONS, SOURCE_ICONS } from '@/components/owner-money/profitIcons';
 import { useOwnerMoneyLabels } from './useOwnerMoneyLabels';
 import { OwnerMoneyPools, type CollectedPool } from './OwnerMoneyPools';
+import { MonthCloseBar } from './MonthCloseBar';
 import { MonthSummaryCard, type ProfitSide } from './MonthSummaryCard';
 import { CashShortagesSection, CashShortagesSectionSkeleton } from './CashShortagesSection';
 import { ReserveSection, ReserveSectionSkeleton } from './ReserveSection';
@@ -99,6 +100,7 @@ import { fetchStockWriteOffRows } from '@/lib/repositories/ownerProfit';
 import { useIngredientUnits } from '@/components/bar/useIngredients';
 import { parseWriteOffReason, summarizeStockWriteOffs, writeOffChargeCredit, type StockWriteOffCountRow } from '@/lib/stockWriteOffs';
 import { EMPTY_SHORTAGE_CHARGE_LEDGER, fetchShortageChargeLedger } from '@/lib/supabase/shortageCharges';
+import { fetchMonthClose, MONTH_CLOSE_UNKNOWN } from '@/lib/supabase/monthCloses';
 import { buildReserveView } from '@/lib/calculations/reserveView';
 import { requestReserveMove, requestReserveMoveParts } from '@/lib/ownerReserveRequests';
 import { CashShortageModal } from '@/components/cash-shortages/CashShortageForm';
@@ -158,7 +160,7 @@ export default function MoneyTakenPage() {
   const { locale } = useAppLocale();
   // The month on screen and its history tab (OWN-R64).
   const sectionTabs = useSectionTabs('ownerMoney');
-  const { selectedClubId, role, featureAccess, businessDayStartHour, enabledPaymentMethods } = useClub();
+  const { selectedClubId, selectedClub, role, featureAccess, businessDayStartHour, enabledPaymentMethods } = useClub();
   const { showToast, toastElement } = useToast();
   const { confirm, confirmDialog } = useConfirm();
   const note = useEntryNoteGuard();
@@ -203,6 +205,15 @@ export default function MoneyTakenPage() {
     selectedClubId && isOwner ? fetchCashShortages(createClient(), selectedClubId) : EMPTY_CASH_SHORTAGES
   ), [isOwner, selectedClubId]);
   const shortageQuery = useClubQuery(loadShortages, EMPTY_CASH_SHORTAGES);
+  // Only a month that is over can be closed (278); the running one reads nothing.
+  const isPastMonth = form.month < currentMonth;
+  const loadMonthClose = useMemo(
+    () => (selectedClubId && isPastMonth ? async () => fetchMonthClose(createClient(), selectedClubId, form.month) : null),
+    [form.month, isPastMonth, selectedClubId],
+  );
+  const monthCloseQuery = useClubQuery(loadMonthClose, MONTH_CLOSE_UNKNOWN);
+  // A closed month takes no shortage, recovery or deletion: the bar above the card says so.
+  const isMonthClosed = isPastMonth && monthCloseQuery.data.close !== null;
   // Bar write-offs already sit in bar cost (migration 141); they are listed here
   // so the month's loss is visible beside what the owner can take. Owner-only, like the tool.
   const loadWriteOffs = useCallback(async (): Promise<StockWriteOffCountRow[]> => {
@@ -934,7 +945,7 @@ export default function MoneyTakenPage() {
           }
           : null;
   const employeeNames = Object.fromEntries(shortages.employees.map((employee) => [employee.id, employee.name]));
-  const shortageActionsDisabled = loading || !!error || shortageQuery.loading || shortageBusy !== null || saving !== null;
+  const shortageActionsDisabled = isMonthClosed || loading || !!error || shortageQuery.loading || shortageBusy !== null || saving !== null;
   const recoverValue = parseCurrencyInput(recoverInput);
   const recoverMax = recoverTarget ? recoverableAmount(recoverTarget) : 0;
   const recoverValid = Number.isFinite(recoverValue) && recoverValue > 0 && recoverValue <= recoverMax;
@@ -1074,6 +1085,19 @@ export default function MoneyTakenPage() {
       {/* After a failed load the balances are unknown, not zero: show only the error. */}
       {!error && (
         <>
+          {isPastMonth && selectedClubId ? (
+            <MonthCloseBar
+              clubId={selectedClubId}
+              clubName={[selectedClub?.name, selectedClub?.address].filter(Boolean).join(', ')}
+              month={form.month}
+              isOwner={isOwner}
+              query={monthCloseQuery}
+              left={{ game_club: monthView.sides.game_club.available, bar: monthView.sides.bar.available }}
+              disabled={loading}
+              showToast={showToast}
+            />
+          ) : null}
+
           {/* The month: both sides' left to take once, then each side's flow (OWN-R01, OWN-R65). */}
           <MonthSummaryCard
             loading={loading}

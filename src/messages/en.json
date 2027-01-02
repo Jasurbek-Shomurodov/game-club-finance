@@ -676,7 +676,7 @@
       "toCollect": "To collect: {amount}"
     },
     "collectionMark": "Close the day",
-    "collectionMarkConfirm": "Close {date}? That day’s money goes from the admin to Collected money, the bar’s cash too. No income or expense can be added, changed or deleted on this day. Only an owner can reopen it.",
+    "collectionMarkConfirm": "Close {date}? That day’s money goes from the admin to Collected money, the bar’s cash too. No income, and no expense paid from the till, can be added, changed or deleted on this day. Only an owner can reopen it.",
     "collectionMarkAmounts": "Will be collected",
     "collectionMarkNotIncluded": "Not included, stays in the kassa",
     "collectionMarkRestGameClub": "Other Game Club money",
@@ -703,8 +703,9 @@
     "collectionError": "Could not update the day. Try again.",
     "dayClosed": "Closed",
     "dayClosedHint": "Day closed",
-    "dayClosedDetails": "{name} closed this day. Its income and the expenses its till paid cannot be added, changed or deleted until an owner reopens it.",
+    "dayClosedDetails": "{name} closed this day. Its income, exchanges, debt payments and the expenses its till paid cannot be added, changed or deleted until an owner reopens it.",
     "dayClosedOtherMoney": "{name} closed this day, but this expense was not paid from its till. An owner can still change or delete it.",
+    "monthClosedDetails": "The owner closed this month. Nothing in it can be added, changed or deleted until the owner reopens it on Owner Profit.",
     "viewSwitcher": "Reports view",
     "collectedTab": "Collected",
     "collectedTitle": "Collected money",
@@ -1181,6 +1182,7 @@
     "countSaved": "Count saved: {quantity} {unit} in stock",
     "countStockNow": "{count} {unit} in the app",
     "errorShortageCharged": "This shortage is charged to an employee, so it cannot go below the charged amount. Delete the charge on Salaries first.",
+    "errorMonthClosed": "{month} is closed and this change would alter its counts, so nothing was saved. Only the owner can reopen the month on Owner Profit.",
     "countSave": "Record the count",
     "countSaveMissing": "Record {quantity} missing",
     "countSaveExtra": "Record {quantity} extra",
@@ -1371,6 +1373,7 @@
       "foundLater": "{units} of this product were found again later ({dates}). If the shortage was a miscount, delete the charge on the employee's page.",
       "errors": {
         "not_a_shortage": "One of these rows is no longer a shortage. Reload the page and try again.",
+        "month_closed": "Part of this shortage is in a closed month, so nothing was charged. Only the owner can reopen the month on Owner Profit.",
         "overcharged": "Part of this shortage was charged meanwhile. Reload the page and try again.",
         "shares_too_large": "The shares add up to more than the shortage.",
         "share_too_small": "A share is too small to cover a part of every product.",
@@ -1770,6 +1773,7 @@
     "heldElsewhereSwitch": "Pay from there",
     "heldCollectedNoAccess": "No money is left here: it has been collected. Only the owner or a member who collects money can pay from collected money.",
     "dayClosedTill": "This day is closed: its Game Club and Bar money has been collected. Pay from Collected money or the reserve, or ask an owner to reopen the day in Reports.",
+    "dayClosedCollected": "This day is closed: its Game Club and Bar money has been collected. Pay from Collected money, or ask an owner to reopen the day in Reports.",
     "balancesHelp": "Each method shows the Game Club money it holds for the expense month; dollars show every dollar held.",
     "balancesLoadError": "Could not load what each payment method holds.",
     "reserveHint": "The reserve pays from its own sums and dollars: Game Club and Bar money stay as they are.",
@@ -2129,7 +2133,7 @@
       "assistant": "AI Assistant",
       "assistantDescription": "Ask questions about club data and export Excel reports. Answers only use data this member can already see.",
       "collection": "Money collection",
-      "collectionDescription": "Tick a date in Reports once its money has been collected. A ticked day is closed: no income or expense can be added, changed or deleted. Only an owner can undo a tick. Needs Reports access to see the dates.",
+      "collectionDescription": "Tick a date in Reports once its money has been collected. A ticked day is closed: no income, and no expense paid from the till, can be added, changed or deleted. Only an owner can undo a tick. Needs Reports access to see the dates.",
       "reserveDeposit": "Move to reserve",
       "reserveDepositDescription": "Admins: move a Daily club entry's money into the owner reserve from its details in Reports, with one tap, dated the entry's day. The club's Telegram group is told. Needs Reports access."
     },
@@ -2383,6 +2387,33 @@
       "lost": "Lost to shortages",
       "playstationTaken": "Part of Game Club · withdrawn {withdrawn} of {earned}",
       "collected": "Of what's left, already collected"
+    },
+    "monthClose": {
+      "label": "Month closing",
+      "open": "{month} is not closed",
+      "openHint": "Close it once everything is entered: then nobody can change what the month made.",
+      "closed": "{month} is closed",
+      "closedBy": "Closed by {name}, {date}",
+      "unknownPerson": "an owner",
+      "close": "Close month",
+      "reopen": "Reopen month",
+      "closeTitle": "Close {month}?",
+      "reopenTitle": "Reopen {month}?",
+      "closeConfirm": "Nobody, you included, will be able to add, change or delete this month’s income, expenses, debts, salary entries, exchanges, shortages, bar purchases and stock counts. Its money can still be collected and taken, and you can reopen the month.",
+      "reopenConfirm": "The entries of this month can be added, changed and deleted again by everyone who could before.",
+      "notClosedDays": "Days not closed yet: {days}",
+      "daysWithoutEntry": "Days without income entered: {days}",
+      "overdrawn": "{source}: {amount} more was taken, moved on or reserved than the month made. A late expense can do this. Check it before closing.",
+      "closedToast": "{month} is closed.",
+      "reopenedToast": "{month} is open again.",
+      "reviewError": "Could not check the days of this month. Nothing was closed. Try again.",
+      "loadError": "Could not check whether this month is closed. Try again.",
+      "errors": {
+        "forbidden": "Only the club owner can close or reopen a month.",
+        "not_finished": "Only a month that is over can be closed.",
+        "migration_required": "Closing a month requires database migration 278.",
+        "failed": "Could not change the month. Check your connection and try again."
+      }
     }
   },
   "calendar": {
@@ -2491,7 +2522,9 @@
     },
     "terminalOwnerOnly": "Only the owner can spend Terminal money.",
     "barMoneyOnly": "Bar items are bought only with bar money, in cash.",
-    "dayClosed": "The money for this day was collected, so the day is closed. No income or expense can be added, changed or deleted. Only an owner can reopen it in Reports.",
+    "dayClosed": "The money for this day was collected, so the day is closed. Its income, debts, exchanges and the expenses its till pays cannot be added, changed or deleted. Only an owner can reopen it in Reports.",
+    "monthClosed": "This month is closed: nothing in it can be added, changed or deleted. Only the owner can reopen it on Owner Profit.",
+    "monthClosedHint": "Month closed",
     "aboutSection": "About {title}",
     "entryNote": {
       "hint": "At least {required} words about what the money was for ({words} of {required})",
@@ -2717,6 +2750,7 @@
       "lastRate": "The last salary rate cannot be deleted. Change the salary settings or deactivate the employee instead.",
       "employeeActive": "Deactivate this employee first. Only deactivated employees can be deleted.",
       "dayCollected": "The money for this day was collected, so the day is closed. Pick another date or ask an owner to reopen it.",
+      "monthClosed": "This is in a closed month or would change one, so nothing was saved. Only the owner can reopen the month on Owner Profit.",
       "insufficientBalance": "The payment method does not hold enough money on this day for this payment.",
       "alreadyAbsent": "This employee is already marked as not come on this day.",
       "advanceUnavailable": "Advances are not available yet: the database needs an update.",
@@ -3527,7 +3561,7 @@
     "loadError": "Could not load the edit history.",
     "notInstalled": "Edit history is not set up in this database yet. Apply migration 111 to start recording edits and deletions.",
     "emptyTitle": "No changes this month",
-    "emptyDescription": "New products, promotions, team access and planned expenses appear here, and so does every correction or deletion, with what it was before.",
+    "emptyDescription": "New products, promotions, team access, planned expenses and closed months appear here, and so does every correction or deletion, with what it was before.",
     "tables": {
       "daily_cash_entries": "Daily income",
       "expenses": "Expense",
@@ -3548,7 +3582,8 @@
       "clubs": "Club settings",
       "expense_presets": "Planned expense",
       "salary_employees": "Employee",
-      "salary_entries": "Salary payment"
+      "salary_entries": "Salary payment",
+      "month_closes": "Closed month"
     },
     "fields": {
       "taken_on": "Taken on",
@@ -3609,7 +3644,8 @@
       "terminal_reports_from": "Terminal from reports since",
       "monthly_amount": "Monthly amount",
       "archived_at": "Archived on",
-      "job_title": "Job title"
+      "job_title": "Job title",
+      "month": "Month"
     },
     "kinds": {
       "deposit": "Put into the reserve",
@@ -3882,6 +3918,7 @@
     "errors": {
       "note_required": "Describe what happened in at least 3 words.",
       "day_collected": "That day's money was already collected and the day is closed. Choose another date or remove the collection tick.",
+      "month_closed": "This month is closed: nothing in it can be added, changed or deleted. Only the owner can reopen it on Owner Profit.",
       "recovery_too_large": "That is more than is still lost.",
       "no_employee": "Choose who is responsible before recovering from salary.",
       "has_recoveries": "Delete the salary fines that recover this shortage in Salaries first.",
@@ -3988,6 +4025,7 @@
       "forbidden": "You don't have access to this reserve action.",
       "failed": "Could not save. Check your connection and try again.",
       "day_collected": "The money for this day was collected, so the day is closed. Choose another date.",
+      "month_closed": "This month is closed: nothing in it can be added, changed or deleted. Only the owner can reopen it on Owner Profit.",
       "note_required": "Write a note of at least 3 words.",
       "method_disabled": "This payment method is not enabled for the club."
     },

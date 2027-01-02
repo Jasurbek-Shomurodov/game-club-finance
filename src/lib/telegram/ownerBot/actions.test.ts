@@ -70,6 +70,7 @@ describe('owner bot refusals', () => {
     expect(ownerBotRefusal({ code: 'P0001', hint: 'INSUFFICIENT_BALANCE' })).toBe('till_short');
     expect(ownerBotRefusal({ code: '23514', hint: 'reserve_exceeds_available' })).toBe('reserve_exceeds_available');
     expect(ownerBotRefusal({ code: '55000', hint: 'day_collected' })).toBe('day_closed');
+    expect(ownerBotRefusal({ code: '55000', hint: 'month_closed' })).toBe('month_closed');
     expect(ownerBotRefusal({ code: 'P0001', hint: 'COLLECTED_INSUFFICIENT' })).toBe('already_spent');
     expect(ownerBotRefusal({ code: '23514', hint: 'reserve_already_used' })).toBe('already_spent');
   });

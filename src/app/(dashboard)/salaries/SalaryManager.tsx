@@ -287,8 +287,8 @@ function SalaryManager({ clubId, view: initialView, employeeId }: { clubId: stri
         setError(te(barTillShortKey(isOwner || canAccessFeature(role, featureAccess, 'collection'))));
       } else if (dialog === 'entry' && error instanceof SalaryRequestError && error.code === 'DAY_COLLECTED'
         && (isOwner || canAccessFeature(role, featureAccess, 'collection'))) {
-        // Only the day's tills are closed (277): collected money can still pay.
-        setError(te('dayClosedTill'));
+        // Only the day's tills are closed (277): collected money can still pay, and the owner's reserve.
+        setError(te(isOwner ? 'dayClosedTill' : 'dayClosedCollected'));
       } else setError(writeErrorMessage(error));
     }
     finally { mutating.current = false; setSavingTarget(null); }

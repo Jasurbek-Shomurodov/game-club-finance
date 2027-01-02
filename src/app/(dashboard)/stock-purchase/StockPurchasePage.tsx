@@ -45,6 +45,7 @@ import {
 } from '@/components/PresentationFoundation';
 import { useAppLocale } from '@/components/i18n/AppLocaleContext';
 import { useBusinessToday } from '@/lib/useBusinessToday';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { canAccessFeature, canReadStockCounts } from '@/lib/permissions';
 import {
@@ -516,6 +517,8 @@ export default function StockPurchasePage() {
   const selectedUnit = tc(`productUnits.${selectedProduct?.unit ?? 'pcs'}`);
   const perUnit = t('perUnit', { unit: selectedUnit });
   const formDisabled = !canWrite;
+  // An owner closed the date's month (278): say so before saving.
+  const monthClosed = useClosedMonth(selectedClubId, form.date);
   const noTrackedProducts = !productsLoading && !productsError && products.length === 0;
 
   // A list with grams or millilitres (263) says what each such price is for in its row, not in the heading.
@@ -545,6 +548,7 @@ export default function StockPurchasePage() {
   function writeErrorMessage(writeError: StockWriteErrorLike, fallback: string) {
     if (isBarMoneyOnlyError(writeError)) return tc('barMoneyOnly');
     switch (classifyStockWriteError(writeError)) {
+      case 'monthClosed': return tc('monthClosed');
       case 'permission':
       case 'adminPastDate':
       case 'adjustmentOwnerOnly':
@@ -649,6 +653,11 @@ export default function StockPurchasePage() {
       return;
     }
 
+    if (monthClosed) {
+      setFormError(tc('monthClosed'));
+      return;
+    }
+
     // The database refuses an over-limit purchase too; the client check waits for the day's balances.
     if (overHeld) {
       setFormError(shortText());
@@ -687,7 +696,7 @@ export default function StockPurchasePage() {
         void balancesQuery.reload({ silent: true });
         return;
       }
-      setFormError(err.code === '55000' ? t('purchaseBlockedByClosing') : writeErrorMessage(err, t('saveFailed')));
+      setFormError(classifyStockWriteError(err) === 'closedDay' ? t('purchaseBlockedByClosing') : writeErrorMessage(err, t('saveFailed')));
       if (classifyStockWriteError(err) === 'productUnavailable') void loadProducts({ silent: true });
       return;
     }
@@ -732,7 +741,7 @@ export default function StockPurchasePage() {
     setDeletingId(null);
 
     if (deleteError) {
-      showToast(deleteError.code === '55000' ? t('deleteBlockedByClosing') : writeErrorMessage(deleteError, t('deleteFailed')), 'error');
+      showToast(classifyStockWriteError(deleteError) === 'closedDay' ? t('deleteBlockedByClosing') : writeErrorMessage(deleteError, t('deleteFailed')), 'error');
       if (classifyStockWriteError(deleteError) === 'notFound') await reloadAfterMutation(purchasePage);
       return;
     }
@@ -778,7 +787,7 @@ export default function StockPurchasePage() {
           <SectionHeading title={t('addStockPurchase')} className="mb-5" />
 
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label={t('date')} required>
+            <Field label={t('date')} required error={monthClosed ? tc('monthClosed') : undefined}>
               <DatePicker ariaLabel={t('date')} value={form.date} max={businessToday} disabled={formDisabled} onChange={(value) => set('date', value)} />
             </Field>
 
@@ -921,7 +930,7 @@ export default function StockPurchasePage() {
             <Button type="button" variant="ghost" onClick={resetForm} disabled={saving || formDisabled}>
               {t('reset')}
             </Button>
-            <Button type="submit" loading={saving} loadingLabel={tc('saving')} disabled={formDisabled || overHeld} icon={<Check size={17} aria-hidden="true" />}>
+            <Button type="submit" loading={saving} loadingLabel={tc('saving')} disabled={formDisabled || overHeld || monthClosed} icon={<Check size={17} aria-hidden="true" />}>
               {t('submit')}
             </Button>
           </div>

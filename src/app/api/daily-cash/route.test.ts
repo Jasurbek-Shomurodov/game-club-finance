@@ -88,6 +88,9 @@ describe('DELETE /api/daily-cash', () => {
   it('tells a closed day from a server fault and sends nothing for either', async () => {
     mockSupabase({ deleteError: { message: 'this day is closed.', hint: 'day_collected' } });
     expect((await call({ clubId: CLUB, entryId: ENTRY })).status).toBe(409);
+    mockSupabase({ deleteError: { message: 'The month 2026-10 is closed', hint: 'month_closed' } });
+    const inClosedMonth = await call({ clubId: CLUB, entryId: ENTRY });
+    expect([inClosedMonth.status, await inClosedMonth.json()]).toEqual([409, { code: 'MONTH_CLOSED' }]);
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     mockSupabase({ deleteError: { message: 'connection lost' } });
     expect((await call({ clubId: CLUB, entryId: ENTRY })).status).toBe(500);
@@ -183,6 +186,8 @@ describe('PATCH /api/daily-cash', () => {
     expect((await patch(edit)).status).toBe(404);
     mockUpdate({ updateError: { message: 'this day is closed.', hint: 'day_collected' } });
     expect(await (await patch(edit)).json()).toEqual({ code: 'DAY_COLLECTED' });
+    mockUpdate({ updateError: { message: 'The month 2026-10 is closed', hint: 'month_closed' } });
+    expect(await (await patch(edit)).json()).toEqual({ code: 'MONTH_CLOSED' });
     mockUpdate({ updateError: { message: 'duplicate key', code: '23505' } });
     expect(await (await patch(edit)).json()).toEqual({ code: 'DUPLICATE_DATE' });
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled();

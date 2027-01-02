@@ -18,6 +18,7 @@ const STATUS: Record<ReserveErrorCode, number> = {
   day_balance: 409,
   already_used: 409,
   request_reused: 409,
+  month_closed: 409,
   day_collected: 409,
   note_required: 400,
   method_disabled: 400,

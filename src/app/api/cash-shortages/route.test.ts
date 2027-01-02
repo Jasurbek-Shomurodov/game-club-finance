@@ -105,5 +105,8 @@ describe('POST /api/cash-shortages', () => {
     const response = await call(shortage);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ code: 'day_collected' });
+    mockSupabase({ rpcError: { message: 'The month 2026-11 is closed', code: '55000', hint: 'month_closed' } });
+    const inClosedMonth = await call(shortage);
+    expect([inClosedMonth.status, await inClosedMonth.json()]).toEqual([409, { code: 'month_closed' }]);
   });
 });

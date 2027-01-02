@@ -20,6 +20,7 @@ export const AUDIT_TABLE_GROUPS: Readonly<Record<AuditGroup, readonly AuditedTab
     'new_debts',
     'debt_payments',
     'daily_cash_collections',
+    'month_closes',
     'money_collections',
     'cash_shortages',
     'owner_reserve_entries',
@@ -35,13 +36,14 @@ export const AUDITED_TABLES: readonly AuditedTable[] = AUDIT_GROUPS.flatMap((gro
 
 /**
  * The record types whose creation /history shows: a new product, promotion,
- * team access or planned expense. Money entries appear only once they are
+ * team access or planned expense, and a month closed (278; its reopening is a
+ * deletion). Money entries appear only once they are
  * edited or deleted (the owner's decision, docs/plans/activity-history.md),
  * so the creations migration 183 logs for the activity notices of withdrawals,
  * carryovers, purchases, debts, debt payments, collected money moved into the
  * reserve and shortage recoveries are not shown.
  */
-export const AUDIT_CREATION_TABLES: readonly AuditedTable[] = ['products', 'promotions', 'club_memberships', 'expense_presets'];
+export const AUDIT_CREATION_TABLES: readonly AuditedTable[] = ['products', 'promotions', 'club_memberships', 'expense_presets', 'month_closes'];
 
 export function auditTableGroup(table: string): AuditGroup | null {
   return AUDIT_GROUPS.find((group) => AUDIT_TABLE_GROUPS[group].includes(table as AuditedTable)) ?? null;
@@ -61,6 +63,8 @@ const HIDDEN_FIELDS = new Set([
   'status',
   'collected_by',
   'collected_at',
+  'closed_by',
+  'closed_at',
   'debt_id',
   'preset_id',
   'salary_entry_id',
@@ -138,6 +142,7 @@ const FIELD_KINDS: Record<string, AuditFieldKind> = {
   ends_on: 'date',
   archived_at: 'dateTime',
   period_month: 'month',
+  month: 'month',
   from_month: 'month',
   to_month: 'month',
   payment_method: 'method',
@@ -375,6 +380,7 @@ export function auditRecordHref(table: string, date: string | null, row: Row = {
     case 'owner_profit_carryovers':
       return ownerProfitHistoryHref();
     case 'cash_shortages':
+    case 'month_closes':
       return '/money-taken';
     case 'new_debts':
       return debtsHref();

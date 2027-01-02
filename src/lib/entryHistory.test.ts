@@ -380,3 +380,15 @@ describe('auditRecordHref', () => {
     expect(auditRecordHref('mystery', '2026-11-01')).toBeNull();
   });
 });
+
+describe('a closed month (278)', () => {
+  const row = { club_id: 'c', month: '2026-12-01', closed_by: 'u', closed_at: '2027-01-02T09:00:00Z' };
+
+  it('shows its month when it was closed and when it was reopened, and opens Owner Profit', () => {
+    expect(auditFieldChanges({ table_name: 'month_closes', action: 'insert', old_row: null, new_row: row })).toEqual([{ field: 'month', before: undefined, after: '2026-12-01' }]);
+    expect(auditFieldChanges({ table_name: 'month_closes', action: 'delete', old_row: row, new_row: null })).toEqual([{ field: 'month', before: '2026-12-01', after: undefined }]);
+    expect(auditFieldKind('month', 'month_closes')).toBe('month');
+    expect(auditEntryDate(row)).toBeNull();
+    expect(auditRecordHref('month_closes', null)).toBe('/money-taken');
+  });
+});

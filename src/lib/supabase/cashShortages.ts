@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { fetchAllRows } from './pagination';
 import { isMissingDatabaseColumn, isMissingDatabaseFunction, isMissingDatabaseTable } from './errors';
 import { isDayCollectedError } from './dailyCashCollections';
+import { isMonthClosedError } from './monthCloses';
 import { isNoteRequiredError } from '@/lib/entryNote';
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 import type { CashShortageRecovery } from '@/lib/calculations/cashShortages';
@@ -59,6 +60,7 @@ export async function fetchCashShortages(supabase: SupabaseClient, clubId: strin
 
 export type ShortageErrorCode =
   | 'note_required'
+  | 'month_closed'
   | 'day_collected'
   | 'recovery_too_large'
   | 'no_employee'
@@ -72,6 +74,7 @@ export type ShortageErrorCode =
 export function shortageErrorCode(error: { code?: string | null; message?: string | null; hint?: string | null }, rpcName: string): ShortageErrorCode {
   if (isMissingDatabaseFunction(error as { code?: string; message?: string }, rpcName)) return 'migration_required';
   if (isNoteRequiredError(error)) return 'note_required';
+  if (isMonthClosedError(error)) return 'month_closed';
   if (isDayCollectedError(error)) return 'day_collected';
   if (error.hint === 'shortage_recovery_too_large') return 'recovery_too_large';
   if (error.hint === 'shortage_no_employee') return 'no_employee';

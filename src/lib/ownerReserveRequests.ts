@@ -10,7 +10,7 @@ import type { OwnerWithdrawalPaymentMethod, OwnerWithdrawalSource } from '@/type
  */
 
 const CODES: readonly ReserveErrorCode[] = [
-  'exceeds_available', 'insufficient', 'day_balance', 'already_used', 'request_reused', 'day_collected', 'note_required', 'method_disabled',
+  'exceeds_available', 'insufficient', 'day_balance', 'already_used', 'request_reused', 'month_closed', 'day_collected', 'note_required', 'method_disabled',
   'migration_required', 'forbidden', 'failed',
 ];
 
@@ -153,6 +153,7 @@ export const requestReserveExchange = (clubId: string, exchange: ReserveExchange
 const EXCHANGE_FAILURES: Record<string, ReserveErrorCode> = {
   RESERVE_USED: 'already_used',
   INSUFFICIENT_BALANCE: 'day_balance',
+  MONTH_CLOSED: 'month_closed',
   DAY_COLLECTED: 'day_collected',
   FORBIDDEN: 'forbidden',
   UNAUTHORIZED: 'forbidden',
@@ -172,6 +173,7 @@ export async function requestReserveExchangeDelete(clubId: string, exchangeId: s
 
 /** Expense codes from /api/expenses, as the reserve names them. */
 const PURCHASE_FAILURES: Record<string, ReserveErrorCode> = {
+  MONTH_CLOSED: 'month_closed',
   DAY_COLLECTED: 'day_collected',
   FORBIDDEN: 'forbidden',
   UNAUTHORIZED: 'forbidden',

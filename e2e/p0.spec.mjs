@@ -1012,6 +1012,89 @@ test('OWN-009 the owner takes money from collected money: collected and the mont
   await expect(form.getByRole('radio', { name: /Cash/ })).toContainText(uzs(1_000_000));
 });
 
+test('OWN-017 the owner closes a finished month: nothing is added to it until the owner reopens it, and its money can still be taken', async ({ page, browser }) => {
+  const lastDay = new Date(Date.parse(`${today.slice(0, 7)}-01`) - 86_400_000).toISOString().slice(0, 10);
+  const label = (date, parts) => new Intl.DateTimeFormat('en-GB', { ...parts, timeZone: 'UTC' }).format(new Date(date));
+  const month = label(lastDay, { month: 'long', year: 'numeric' });
+  const refusedRow = () => restAs(accounts.owner, 'POST', 'expenses', { club_id: clubs.arcade.id, date: lastDay, amount: 1000, category: 'repair', payment_method: 'cash', payment_source: 'game_club', comment: 'Repaired the broken chairs' });
+  expect((await restAs(accounts.owner, 'POST', 'daily_cash_entries', { club_id: clubs.arcade.id, date: lastDay, cash_income: 500_000, terminal_income: 0, card_income: 0, playstation_income: 0 })).status).toBe(201);
+
+  const openMonth = async onPage => {
+    await onPage.goto('/money-taken');
+    await onPage.getByRole('button', { name: label(today, { month: 'long', year: 'numeric' }), exact: true }).click();
+    const picker = onPage.getByRole('dialog', { name: 'Select month' });
+    if (lastDay.slice(0, 4) !== today.slice(0, 4)) await picker.getByRole('button', { name: 'Previous year' }).click();
+    await picker.getByRole('button', { name: month, exact: true }).click();
+  };
+  // The running month cannot be closed, so nothing offers it.
+  await page.goto('/money-taken');
+  await expect(page.getByRole('region', { name: 'Month profit' })).toContainText(uzs(expected.gameClubMoneyLeft));
+  await expect(page.getByRole('button', { name: 'Close month' })).toHaveCount(0);
+
+  await openMonth(page);
+  const bar = page.getByRole('region', { name: 'Month closing' });
+  await expect(bar).toContainText(`${month} is not closed`);
+  await bar.getByRole('button', { name: 'Close month' }).click();
+  // The question names the club and what is unfinished; none of it stops the close.
+  const closing = page.getByRole('dialog', { name: `Close ${month}?` });
+  await expect(closing).toContainText('E2E Arcade, E2E street 1');
+  await expect(closing).toContainText(`Days not closed yet: ${Number(lastDay.slice(8))}`);
+  await expect(closing).toContainText(`Days without income entered: 1–${Number(lastDay.slice(8)) - 1}`);
+  await closing.getByRole('button', { name: 'Close month' }).click();
+  await expect(bar).toContainText(`${month} is closed`);
+  await expect(bar).toContainText(`Closed by ${accounts.owner.name}`);
+
+  // An admin sees that it is closed, and no button.
+  const context = await browser.newContext({ storageState: storageStatePath('admin') });
+  const adminPage = await context.newPage();
+  await openMonth(adminPage);
+  await expect(adminPage.getByRole('region', { name: 'Month closing' })).toContainText(`${month} is closed`);
+  await expect(adminPage.getByRole('button', { name: 'Reopen month' })).toHaveCount(0);
+  await context.close();
+
+  // No expense goes into it, from any source; the database refuses it too.
+  const fillExpense = async () => {
+    await page.goto('/reports');
+    await page.getByRole('button', { name: 'Register Expense' }).click();
+    const form = page.getByRole('dialog', { name: 'Register Expense' });
+    await form.getByRole('button', { name: 'Date', exact: true }).click();
+    const calendar = page.getByRole('dialog', { name: 'Select date' });
+    await calendar.getByRole('button', { name: 'Previous month' }).click();
+    await calendar.getByRole('button', { name: label(lastDay, { day: 'numeric', month: 'long', year: 'numeric' }), exact: true }).first().click();
+    await form.locator('#expense-amount').fill('100000');
+    await form.locator('#expense-category').selectOption('repair');
+    await form.locator('#expense-comment').fill('Repaired the broken chairs');
+    return form;
+  };
+  const refused = await fillExpense();
+  for (const source of ['Game Club money', 'Reserve']) {
+    await refused.getByRole('radio', { name: source }).click();
+    await expect(refused.getByText('This month is closed')).toBeVisible();
+    await expect(refused.getByRole('button', { name: 'Save Expense' })).toBeDisabled();
+  }
+  const answer = await refusedRow();
+  expect([answer.ok, (await answer.json()).hint]).toEqual([false, 'month_closed']);
+
+  // Its profit can still be taken: that changes no result.
+  expect((await restAs(accounts.owner, 'POST', 'rpc/withdraw_owner_game_club_money_by_method', { p_club_id: clubs.arcade.id, p_period_month: `${lastDay.slice(0, 7)}-01`, p_payment_method: 'cash', p_amount: 200_000, p_comment: 'Paid for the new chairs' })).ok).toBe(true);
+
+  await openMonth(page);
+  await bar.getByRole('button', { name: 'Reopen month' }).click();
+  await page.getByRole('dialog', { name: `Reopen ${month}?` }).getByRole('button', { name: 'Reopen month' }).click();
+  await expect(bar).toContainText(`${month} is not closed`);
+
+  const saved = await fillExpense();
+  await expect(saved.getByText('This month is closed')).toHaveCount(0);
+  await saved.getByRole('button', { name: 'Save Expense' }).click();
+  await expect(page.getByText('Expense registered successfully.')).toBeVisible();
+  const rows = await (await restAs(accounts.owner, 'GET', `expenses?select=amount,date&club_id=eq.${clubs.arcade.id}&date=eq.${lastDay}`)).json();
+  expect(rows).toEqual([{ amount: 100_000, date: lastDay }]);
+
+  // Both are in the history.
+  await page.goto('/history');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Closed month' })).toHaveCount(2);
+});
+
 test('OWN-010 the owner takes money from the reserve: the reserve drops, the month does not, and deleting it gives it back', async ({ page }) => {
   await page.goto('/money-taken');
   const row = name => ownerMethodRow(page, name);

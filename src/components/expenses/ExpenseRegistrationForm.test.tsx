@@ -29,6 +29,8 @@ vi.mock('@/components/layout/DashboardShell', () => ({
 vi.mock('@/lib/useBusinessToday', () => ({ useBusinessToday: () => '2026-12-14' }));
 const day = vi.hoisted(() => ({ closed: false }));
 vi.mock('@/lib/useCollectedDay', () => ({ useCollectedDay: () => day.closed }));
+const month = vi.hoisted(() => ({ closed: false }));
+vi.mock('@/lib/useClosedMonth', () => ({ useClosedMonth: () => month.closed }));
 
 const sources = vi.hoisted(() => ({ holdings: null as unknown as MoneySourceHoldings, loading: false, refreshing: false }));
 vi.mock('@/lib/useMoneySourceHoldings', () => ({
@@ -117,5 +119,19 @@ describe('the expense form on a closed day (REP-R103)', () => {
     const html = render(OPEN_DAY, { member: { role: 'admin', featureAccess: ['expenses'] } });
     expect(html).toContain(messages.common.dayClosed);
     expect(html).not.toContain(messages.expenses.dayClosedTill);
+  });
+});
+
+describe('the expense form in a closed month (REP-R104)', () => {
+  beforeEach(() => { month.closed = true; });
+  afterEach(() => { month.closed = false; day.closed = false; });
+
+  it('refuses every source, and names the month rather than its closed day', () => {
+    day.closed = true;
+    for (const form of [{}, { defaultFromCollected: true }, { defaultFromReserve: true }]) {
+      const html = render(CLOSED_DAY, { form });
+      expect(html).toContain(messages.common.monthClosed);
+      expect(html).not.toContain(messages.expenses.dayClosedTill);
+    }
   });
 });

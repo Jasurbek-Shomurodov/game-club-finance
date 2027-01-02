@@ -79,6 +79,8 @@ describe('Pixel dollar expenses repriced at cost (185)', () => {
       where tgrelid = 'public.expenses'::regclass and not tgisinternal and (tgtype & 16) = 16
       order by tgname`)).rows;
     expect(triggers.map((trigger) => trigger.tgname)).toEqual([
+      // Added by 278: refuses a change in a closed month, and no month was closed when the reprice ran.
+      'a0_month_open',
       // Added by 276, for an update of where the money came from or the category: the reprice changes none.
       'a_bar_money_only',
       // Added by 262, for an update of the payment method only: the reprice changes none.

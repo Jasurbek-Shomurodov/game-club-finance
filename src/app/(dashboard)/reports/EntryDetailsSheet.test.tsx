@@ -36,6 +36,7 @@ function render(props: Partial<Omit<EntryDetailsProps, 'entry' | 'onClose'>> & {
           entry={{ activity, date: '2026-11-20' }}
           error=""
           closedBy={null}
+          monthClosed={false}
           lockedByClose={false}
           canCorrectExpense={false}
           canCorrectPaymentMethod={false}
@@ -160,6 +161,19 @@ describe('EntryDetailsBody', () => {
     expect(html).not.toContain(messages.reports.dayClosedDetails.replace('{name}', 'Aziz'));
     expect(html).toContain(`aria-label="${messages.reports.category}"`);
     expect(html).toContain(`aria-label="${messages.reports.paymentMethod}"`);
+  });
+
+  it('names the closed month, not its closed day, and keeps the collect actions: moving the money changes no result (278)', () => {
+    const html = render({ closedBy: 'Aziz', lockedByClose: true, monthClosed: true });
+    expect(html).toContain(messages.reports.monthClosedDetails);
+    expect(html).not.toContain(messages.reports.dayClosedDetails.replace('{name}', 'Aziz'));
+    expect(html).toContain('aria-label="Collect Cash"');
+  });
+
+  it('corrects the date and category of what the reserve paid, and shows its method as it is', () => {
+    const html = render({ activity: expense, moneySource: 'reserve', canCorrectExpense: true, canCorrectPaymentMethod: false, categoryOptions: ['cleaning', 'repair'] });
+    expect(html).toContain(`aria-label="${messages.reports.category}"`);
+    expect(html).not.toContain(`aria-label="${messages.reports.paymentMethod}"`);
   });
 
   it('links what was collected that day to the Collected page on that day', () => {

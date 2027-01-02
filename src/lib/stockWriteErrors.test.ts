@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archivedIngredientId, classifyStockWriteError, ingredientShortage, laterStockBelowZeroDay, writeOffAvailableQuantity } from './stockWriteErrors';
+import { archivedIngredientId, classifyStockWriteError, closedMonthOf, ingredientShortage, laterStockBelowZeroDay, writeOffAvailableQuantity } from './stockWriteErrors';
 
 describe('classifyStockWriteError', () => {
   it('maps the inventory RPC error codes to stable kinds', () => {
@@ -14,6 +14,11 @@ describe('classifyStockWriteError', () => {
     expect(classifyStockWriteError({ code: '23514', message: 'Cannot delete purchase because current stock is lower than its quantity.' })).toBe('insufficientStock');
     expect(classifyStockWriteError({ code: '22023' })).toBe('invalid');
     expect(classifyStockWriteError({ code: '55000' })).toBe('closedDay');
+    // A month an owner closed (278), with the month in the detail; a delivery's detail has its line instead.
+    expect(classifyStockWriteError({ code: '55000', hint: 'month_closed' })).toBe('monthClosed');
+    expect(closedMonthOf({ code: '55000', hint: 'month_closed', details: '2026-12' })).toBe('2026-12');
+    expect(closedMonthOf({ code: '55000', hint: 'month_closed', details: '{"line": 2}' })).toBeNull();
+    expect(closedMonthOf({ code: '55000', details: '2026-12' })).toBeNull();
     expect(classifyStockWriteError({ code: 'P0002' })).toBe('notFound');
   });
 

@@ -43,9 +43,9 @@ describe('fetchEntryHistory', () => {
     expect(history.products.get('prod-1')).toBe('Cola');
     expect(calls.entry_audit_logs).toContainEqual(['eq', 'club_id', 'club-1']);
     // Only the record types /history labels; of their creations only products, promotions,
-    // team access and planned expenses: money entries show once edited or deleted.
+    // team access, planned expenses and closed months: money entries show once edited or deleted.
     expect(calls.entry_audit_logs).toContainEqual(['in', 'table_name', [...AUDITED_TABLES]]);
-    expect(calls.entry_audit_logs).toContainEqual(['or', 'action.neq.insert,table_name.in.(products,promotions,club_memberships,expense_presets)']);
+    expect(calls.entry_audit_logs).toContainEqual(['or', 'action.neq.insert,table_name.in.(products,promotions,club_memberships,expense_presets,month_closes)']);
     expect(AUDITED_TABLES).toContain('money_collections');
     expect(AUDITED_TABLES).toContain('stock_purchases');
     for (const ledger of ['owner_withdrawals', 'owner_profit_carryovers', 'stock_purchases', 'new_debts', 'debt_payments', 'owner_reserve_entries', 'salary_entries']) {

@@ -22,6 +22,7 @@ import { formatCurrency, formatCurrencyInput, formatDecimalInput, parseCurrencyI
 import { wholeSumLimit } from '@/lib/withdrawalInput';
 import { requestReserveExchange } from '@/lib/ownerReserveRequests';
 import { useBusinessToday } from '@/lib/useBusinessToday';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useCollectedDay } from '@/lib/useCollectedDay';
 import type { ReserveErrorCode } from '@/lib/supabase/ownerReserve';
 
@@ -71,7 +72,10 @@ export function ReserveExchangeModal({ initialDirection, buyLimits, dollarsHeld,
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const note = useEntryNoteGuard();
+  const monthClosed = useClosedMonth(selectedClubId, form.date);
   const dayClosed = useCollectedDay(selectedClubId, form.date);
+  // The month is named first: reopening its closed day would not help.
+  const closedText = monthClosed ? tc('monthClosed') : dayClosed ? tc('dayClosed') : undefined;
   // One pair of ids per exchange being entered, so a retried submit is stored once.
   const requestIds = useRef<{ id: string; entryId: string } | null>(null);
 
@@ -114,7 +118,7 @@ export function ReserveExchangeModal({ initialDirection, buyLimits, dollarsHeld,
     if (!rate || rate <= 0) return setError(t('rateRequired'));
     if (received === null || received <= 0) return setError(tc('invalidAmount'));
     if (form.date > businessToday) return setError(tx('futureDateError'));
-    if (dayClosed) return setError(tc('dayClosed'));
+    if (closedText) return setError(closedText);
     if (!note.check(form.comment)) return setError('');
 
     setSaving(true);
@@ -164,7 +168,7 @@ export function ReserveExchangeModal({ initialDirection, buyLimits, dollarsHeld,
             form="reserve-exchange-form"
             loading={saving}
             loadingLabel={tc('saving')}
-            disabled={nothing || dayClosed}
+            disabled={nothing || closedText !== undefined}
             icon={<ArrowRightLeft size={16} aria-hidden="true" />}
           >
             {t('submit')}
@@ -254,7 +258,7 @@ export function ReserveExchangeModal({ initialDirection, buyLimits, dollarsHeld,
           </span>
         </div>
 
-        <Field label={t('date')} error={dayClosed ? tc('dayClosed') : undefined}>
+        <Field label={t('date')} error={closedText}>
           <DatePicker ariaLabel={t('date')} value={form.date} max={businessToday} onChange={(value) => set('date', value)} />
         </Field>
 

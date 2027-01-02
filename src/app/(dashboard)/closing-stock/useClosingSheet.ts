@@ -45,6 +45,7 @@ import { promotionsForProduct } from '@/lib/promotions';
 import { createClient, invalidateReadCache } from '@/lib/supabase/client';
 import { loadBarDay } from '@/lib/usecases/barDay';
 import { useBusinessToday } from '@/lib/useBusinessToday';
+import { useClosedMonth } from '@/lib/useClosedMonth';
 import { useClubQuery } from '@/lib/useClubQuery';
 import { getBrowserStorage } from './browserStorage';
 import { useSheetMessages } from './useSheetMessages';
@@ -139,8 +140,11 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
   const canEditStockCounts = isOwner || (isAdmin && !isHistoricalDate);
   const usesSoldEntry = canEditStockCounts && usesSoldQuantityEntry(selectedClub);
   const usesClosingEntry = canEditStockCounts && !usesSoldEntry;
-  const canSave = usesClosingEntry || usesSoldEntry;
+  // An owner closed the day's month (278): nobody changes its counts. Today's month never is.
+  const isMonthClosed = useClosedMonth(selectedClubId, isHistoricalDate ? date : null);
+  const canSave = !isMonthClosed && (usesClosingEntry || usesSoldEntry);
   const isReadOnly = !canSave;
+  const readOnlyText = isMonthClosed ? tc('monthClosed') : t('readOnlyBody');
 
   const loadDay = useCallback(async (): Promise<ClosingSheetDay> => {
     if (!selectedClubId) return EMPTY_DAY;
@@ -383,7 +387,7 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
 
   function saveDraft() {
     if (isReadOnly) {
-      setError(t('readOnlyBody'));
+      setError(readOnlyText);
       return;
     }
 
@@ -408,7 +412,7 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
 
   /** Saves the day with `nextRows` for its sheet. */
   async function save(nextRows: RowData[], successMessage: string, { isWriteOff = false, confirmNoSales }: SheetSaveOptions = {}): Promise<SheetSaveResult> {
-    if (isReadOnly) return { ok: false, message: t('readOnlyBody') };
+    if (isReadOnly) return { ok: false, message: readOnlyText };
     // A failed reload leaves stale rows (one may predate a write-off): never re-send them.
     if (loadError) return { ok: false, message: t('loadFailed') };
     if (keptOffer) return { ok: false, message: t('keptCounts.answerFirst') };
@@ -499,7 +503,7 @@ export function useClosingSheet({ requestedDate, showToast, onSaved }: ClosingSh
   return {
     // The day and who may do what on it.
     clubId: selectedClubId, today, date, openDate, day, loading, refreshing, loadError, reload,
-    isOwner, isAdmin, isHistoricalDate, usesSoldEntry, canSave, isReadOnly,
+    isOwner, isAdmin, isHistoricalDate, usesSoldEntry, canSave, isReadOnly, isMonthClosed,
     // The rows and what is typed on them.
     rows, dirty, hasUnsavedEdits, holdsUnsavedCounts, invalidProductId, discardTypedCounts,
     updateClosingStock, stepClosingStock, updateSoldQuantity, stepSoldQuantity, updateGiveaway, updatePromotion,

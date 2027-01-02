@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AcceptedTerminalReport } from '@/lib/calculations/terminalReports';
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
 import type { TerminalDecision, TerminalPhoto } from '../paymentsBot/update';
 import type { UnsureReason } from './read';
 
@@ -116,12 +117,12 @@ export async function saveReplyId(db: SupabaseClient, clubId: string, photoId: s
  * the saved amount is not the reports'. Not approved: `already_decided` when somebody was first,
  * `already_counted` when another photo's approval has one of its reports,
  * `needs_reread` when it left one to a photo that was taken back since,
- * `day_collected` when the day is closed with a report (before 275, closed at all), `unknown` when this chat has no such
+ * `month_closed` when an owner closed the day's month (278), `day_collected` when the day is closed with a report (before 275, closed at all), `unknown` when this chat has no such
  * photo to decide.
  */
 export type ApprovalResult =
   | 'approved' | 'approved_filled' | 'approved_filled_closed' | 'approved_waiting' | 'approved_kept'
-  | 'already_decided' | 'already_counted' | 'needs_reread' | 'day_collected' | 'unknown';
+  | 'already_decided' | 'already_counted' | 'needs_reread' | 'month_closed' | 'day_collected' | 'unknown';
 
 /**
  * Approves a photo that waits for it. The database checks and approves in one
@@ -132,6 +133,7 @@ export async function approvePhoto(db: SupabaseClient, { photoId, chatId, telegr
   const { data, error } = await db.rpc('terminal_report_approve_photo', {
     p_photo_id: photoId, p_chat_id: chatId, p_user_id: telegramUserId, p_name: personName,
   });
+  if (isMonthClosedError(error)) return 'month_closed';
   if (error) throw error;
   return data as ApprovalResult;
 }
@@ -144,13 +146,14 @@ export async function approvePhoto(db: SupabaseClient, { photoId, chatId, telegr
  */
 export type WithdrawalResult =
   | 'withdrawn' | 'withdrawn_changed' | 'withdrawn_others' | 'withdrawn_others_changed'
-  | 'not_approved' | 'day_collected' | 'money_spent' | 'unknown';
+  | 'not_approved' | 'month_closed' | 'day_collected' | 'money_spent' | 'unknown';
 
 /** Takes an approved photo back, for anyone in its group. */
 export async function withdrawPhoto(db: SupabaseClient, { photoId, chatId, telegramUserId, personName }: TerminalDecision): Promise<WithdrawalResult> {
   const { data, error } = await db.rpc('terminal_report_withdraw_photo', {
     p_photo_id: photoId, p_chat_id: chatId, p_user_id: telegramUserId, p_name: personName,
   });
+  if (isMonthClosedError(error)) return 'month_closed';
   if (error) throw error;
   return data as WithdrawalResult;
 }

@@ -1,3 +1,5 @@
+import { isMonthClosedError } from '@/lib/supabase/monthCloses';
+
 /**
  * Classifies errors raised by the inventory RPCs (`save_closing_stock_counts`,
  * `record_stock_write_off`, `record_stock_count`, `record_stock_count_with_sales`, `record_stock_purchase`,
@@ -14,6 +16,7 @@ export type StockWriteErrorKind =
   | 'laterStockBelowZero'
   | 'ingredientShort'
   | 'ingredientArchived'
+  | 'monthClosed'
   | 'closedDay'
   | 'insufficientStock'
   | 'writeOffExceedsStock'
@@ -55,7 +58,7 @@ export function classifyStockWriteError(error: StockWriteErrorLike | null | unde
     case '23503':
       return 'productUnavailable';
     case '55000':
-      return 'closedDay';
+      return isMonthClosedError(error) ? 'monthClosed' : 'closedDay';
     case 'P0002':
       return 'notFound';
     case '23514':
@@ -93,6 +96,14 @@ export function writeOffAvailableQuantity(error: StockWriteErrorLike | null | un
   if (error?.hint !== 'write_off_exceeds_stock') return null;
   const available = Number(error.details);
   return Number.isFinite(available) && available >= 0 ? available : null;
+}
+
+/**
+ * The closed month (YYYY-MM) a refused save would have changed (278): the saved
+ * day's own, or a later one whose counts follow it. Null when it is not told.
+ */
+export function closedMonthOf(error: StockWriteErrorLike | null | undefined): string | null {
+  return isMonthClosedError(error) && /^\d{4}-\d{2}$/.test(error?.details ?? '') ? error!.details! : null;
 }
 
 /**

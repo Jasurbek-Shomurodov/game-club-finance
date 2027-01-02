@@ -191,7 +191,7 @@ describe('owner bot texts', () => {
   it('answers every refusal with its own short alert', () => {
     const refusals: OwnerBotRefusal[] = [
       'forbidden', 'expired', 'already_marked', 'nothing_in_till', 'nothing_in_bar', 'bar_reserve_unavailable', 'undo_expired', 'cannot_undo',
-      'till_short', 'reserve_exceeds_available', 'day_closed', 'already_spent',
+      'till_short', 'reserve_exceeds_available', 'month_closed', 'day_closed', 'already_spent',
     ];
     const texts = refusals.map(refusalText);
     expect(new Set(texts).size).toBe(refusals.length);
